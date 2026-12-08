@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/server"
-	"github.com/hashicorp/nomad/api"
 )
 
 func main() {

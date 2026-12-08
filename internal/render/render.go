@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pipozzz/flotila/internal/app"
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // SystemNamespace holds platform jobs (edge, backups, snapshots). Its
@@ -38,7 +38,7 @@ func AppJob(a *app.App) *api.Job {
 		tags = append(tags, DomainTag+d)
 	}
 
-	tg := api.NewTaskGroup("web", a.Count)
+	tg := api.NewTaskGroup(AppGroup, a.Count)
 	tg.Networks = []*api.NetworkResource{{
 		DynamicPorts: []api.Port{{Label: "http", To: a.Port}},
 	}}
@@ -85,6 +85,9 @@ func AppJob(a *app.App) *api.Job {
 			ChangeMode: ptr("noop"), // rollout is driven by flotila.env in meta
 		}}
 	}
+	if len(a.Databases) > 0 {
+		task.Templates = append(task.Templates, linkTemplate(a))
+	}
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
@@ -98,62 +101,83 @@ func BackupJobID(appName string) string { return "flotila-backup-" + appName }
 // The backup source (DSN) is read from nomad/jobs/<job id> as SOURCE.
 func BackupJob(a *app.App) *api.Job {
 	b := a.Backup
-	id := BackupJobID(a.Name)
-	job := api.NewBatchJob(id, id, "", 40)
-	job.Namespace = ptr(SystemNamespace)
-	job.Datacenters = []string{"*"}
-	job.Meta = map[string]string{"flotila": "backup", "flotila.app": a.Name}
-	job.AddPeriodicConfig(&api.PeriodicConfig{
-		Enabled:         ptr(true),
-		Spec:            ptr(b.Schedule),
-		SpecType:        ptr("cron"),
-		ProhibitOverlap: ptr(true),
-	})
-
-	creds := &api.Template{
-		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ if nomadVarExists "nomad/jobs" }}{{ with nomadVar "nomad/jobs" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
-{{ end }}{{ end }}{{ end }}{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
-{{ end }}{{ end }}`, id)),
-		DestPath: ptr("secrets/backup.env"),
-		Envvars:  ptr(true),
-	}
-	cloneTmpl := func() []*api.Template { t := *creds; return []*api.Template{&t} }
-
-	tg := api.NewTaskGroup("backup", 1)
-	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(2), Mode: ptr("fail"), Delay: ptr(30 * time.Second)}
-	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
-
+	bj := newBackup(BackupJobID(a.Name), a.Name, b.Schedule)
 	backupPath := "/alloc/data"
-	restic := api.NewTask("restic", "docker").
-		SetConfig("image", "restic/restic:0.17.3").
-		SetConfig("entrypoint", []string{"/bin/sh", "-c"})
-	restic.Templates = cloneTmpl()
-	restic.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(512)}
-
 	switch b.Kind {
 	case "postgres":
-		dump := api.NewTask("dump", "docker").
-			SetConfig("image", "postgres:17-alpine").
-			SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-			SetConfig("args", []string{`pg_dump --no-owner -Fc "$SOURCE" -f /alloc/data/dump.pgc`}).
-			SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
-		dump.Templates = cloneTmpl()
-		dump.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
-		tg.Tasks = append(tg.Tasks, dump)
+		bj.dump("postgres:17-alpine", `pg_dump --no-owner -Fc "$SOURCE" -f /alloc/data/dump.pgc`, "")
 	case "volume":
 		// Host path mounted read-only; requires docker plugin volumes.enabled.
 		backupPath = "/data"
-		restic.SetConfig("volumes", []string{b.Source + ":/data:ro"})
+		bj.restic.SetConfig("volumes", []string{b.Source + ":/data:ro"})
 	}
+	return bj.finish(backupPath, b.KeepDaily)
+}
 
-	restic.SetConfig("args", []string{fmt.Sprintf(
+// backup assembles a periodic dump + restic job in the system namespace.
+type backup struct {
+	job    *api.Job
+	tg     *api.TaskGroup
+	restic *api.Task
+	tag    string
+	creds  string // template: repository creds + this job's own variable
+}
+
+func newBackup(id, tag, schedule string) *backup {
+	job := api.NewBatchJob(id, id, "", 40)
+	job.Namespace = ptr(SystemNamespace)
+	job.Datacenters = []string{"*"}
+	job.Meta = map[string]string{"flotila": "backup", "flotila.app": tag}
+	job.AddPeriodicConfig(&api.PeriodicConfig{
+		Enabled:         ptr(true),
+		Spec:            ptr(schedule),
+		SpecType:        ptr("cron"),
+		ProhibitOverlap: ptr(true),
+	})
+	tg := api.NewTaskGroup("backup", 1)
+	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(2), Mode: ptr("fail"), Delay: ptr(30 * time.Second)}
+	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
+	b := &backup{job: job, tg: tg, tag: tag, creds: fmt.Sprintf(`{{ if nomadVarExists "nomad/jobs" }}{{ with nomadVar "nomad/jobs" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
+{{ end }}{{ end }}{{ end }}{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
+{{ end }}{{ end }}`, id)}
+	b.restic = api.NewTask("restic", "docker").
+		SetConfig("image", "restic/restic:0.17.3").
+		SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	b.restic.Templates = b.templates("")
+	b.restic.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(512)}
+	return b
+}
+
+func (b *backup) templates(extra string) []*api.Template {
+	return []*api.Template{{
+		EmbeddedTmpl: ptr(b.creds + extra),
+		DestPath:     ptr("secrets/backup.env"),
+		Envvars:      ptr(true),
+	}}
+}
+
+// dump adds the prestart task writing into /alloc/data. extra is appended to
+// its env template (e.g. a Consul service lookup for the address).
+func (b *backup) dump(image, script, extra string) {
+	t := api.NewTask("dump", "docker").
+		SetConfig("image", image).
+		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
+		SetConfig("args", []string{"set -e; " + script}).
+		SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
+	t.Templates = b.templates(extra)
+	t.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
+	b.tg.Tasks = append(b.tg.Tasks, t)
+}
+
+func (b *backup) finish(path string, keep int) *api.Job {
+	b.restic.SetConfig("args", []string{fmt.Sprintf(
 		`set -e; restic cat config >/dev/null 2>&1 || restic init; `+
 			`restic backup --host flotila --tag %[1]s %[2]s; `+
 			`restic forget --host flotila --tag %[1]s --keep-daily %[3]d --prune`,
-		a.Name, backupPath, b.KeepDaily)})
-	tg.Tasks = append(tg.Tasks, restic)
-	job.TaskGroups = []*api.TaskGroup{tg}
-	return job
+		b.tag, path, keep)})
+	b.tg.Tasks = append(b.tg.Tasks, b.restic)
+	b.job.TaskGroups = []*api.TaskGroup{b.tg}
+	return b.job
 }
 
 // BuildJobID is the per-app build job; each build is a new job version.

@@ -14,7 +14,7 @@ docker build -q -t flotila-ha-node -f Dockerfile.node . >/dev/null
 
 echo "==> preloading workload images"
 mkdir -p .images
-for img in flotila:dev flotila-caddy:dev traefik/whoami:v1.10 traefik/whoami:v1.10; do
+for img in flotila:dev flotila-caddy:dev traefik/whoami:v1.10 postgres:17-alpine redis:7.4-alpine restic/restic:0.17.3; do
   f=".images/$(echo "$img" | tr '/:' '__').tar"
   # Cache pulled images; always refresh the ones built above.
   case "$img" in flotila:dev|flotila-caddy:dev) rm -f "$f" ;; esac

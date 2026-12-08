@@ -34,6 +34,8 @@ type App struct {
 	Env        map[string]string `json:"env,omitempty"`
 	EnvVersion uint64            `json:"-"` // modify index of the env variable
 	Backup     *Backup           `json:"backup,omitempty"`
+	// Databases are injected as connection URLs (env) into every instance.
+	Databases []DBLink `json:"databases,omitempty"`
 }
 
 // GitSource builds the app's image from a git repository with BuildKit.
@@ -99,8 +101,21 @@ func (a *App) Defaults() {
 // Validate checks the app is deployable.
 func (a *App) Validate() error {
 	var errs []error
-	if !nameRe.MatchString(a.Name) {
-		errs = append(errs, fmt.Errorf("name %q: lowercase letters, digits, dashes", a.Name))
+	if err := ValidName(a.Name); err != nil {
+		errs = append(errs, err)
+	}
+	seen := map[string]bool{}
+	for _, l := range a.Databases {
+		if !ValidEnvName(l.Env) {
+			errs = append(errs, fmt.Errorf("invalid env name %q for database %q", l.Env, l.DB))
+		}
+		if seen[l.Env] {
+			errs = append(errs, fmt.Errorf("env %q linked twice", l.Env))
+		}
+		if _, ok := a.Env[l.Env]; ok {
+			errs = append(errs, fmt.Errorf("env %q is both set and linked to database %q", l.Env, l.DB))
+		}
+		seen[l.Env] = true
 	}
 	if a.Image == "" && a.Source == nil {
 		errs = append(errs, errors.New("image or source is required"))

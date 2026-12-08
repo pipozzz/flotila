@@ -1,0 +1,341 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+type dbSummary struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Version string `json:"version"`
+	Status  string `json:"status"`
+	Running int    `json:"running"`
+	Node    string `json:"node,omitempty"` // where the data volume lives
+	Backup  bool   `json:"backup"`
+}
+
+func (s *Server) listDBs(w http.ResponseWriter, _ *http.Request) {
+	names, err := s.store.ListDBs()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	out := []dbSummary{}
+	for _, n := range names {
+		d, err := s.store.GetDB(n)
+		if err != nil {
+			continue
+		}
+		out = append(out, s.dbSummary(d))
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) dbSummary(d *app.Database) dbSummary {
+	sum := dbSummary{Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil}
+	if job, _, err := s.nomad.Jobs().Info(d.Name, store.Stale); err == nil && job.Status != nil {
+		sum.Status = *job.Status
+	}
+	if js, _, err := s.nomad.Jobs().Summary(d.Name, store.Stale); err == nil {
+		for _, tg := range js.Summary {
+			sum.Running += tg.Running
+		}
+	}
+	if vol, err := s.findVolume(d.VolumeName()); err == nil && vol != nil {
+		sum.Node = vol.NodeID
+		if len(sum.Node) > 8 {
+			sum.Node = sum.Node[:8]
+		}
+		if n, _, err := s.nomad.Nodes().Info(vol.NodeID, store.Stale); err == nil {
+			sum.Node = n.Name
+		}
+	}
+	return sum
+}
+
+func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
+	d, err := s.store.GetDB(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	linked, _ := s.linkedApps(d.Name)
+	writeJSON(w, map[string]any{"db": d, "summary": s.dbSummary(d), "linked_apps": linked})
+}
+
+// dbCredentials is a separate call so the password is only fetched on demand.
+func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	d, err := s.store.GetDB(name)
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	pw, err := s.store.DBPassword(name)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	out := map[string]string{"user": app.DBUser, "password": pw, "database": d.Name}
+	if d.Kind == "redis" {
+		out = map[string]string{"password": pw}
+	}
+	if addr := s.dbAddress(name); addr != "" {
+		out["address"] = addr
+		k := app.Kinds[d.Kind]
+		if d.Kind == "redis" {
+			out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
+		} else {
+			out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s", k.Scheme, app.DBUser, pw, addr, d.Name)
+		}
+	}
+	writeJSON(w, out)
+}
+
+// dbAddress is ip:port of the running instance (cluster-internal).
+func (s *Server) dbAddress(name string) string {
+	allocs, _, err := s.nomad.Jobs().Allocations(name, false, store.Stale)
+	if err != nil {
+		return ""
+	}
+	for _, stub := range allocs {
+		if stub.ClientStatus != "running" {
+			continue
+		}
+		al, _, err := s.nomad.Allocations().Info(stub.ID, store.Stale)
+		if err != nil || al.AllocatedResources == nil {
+			continue
+		}
+		for _, n := range al.AllocatedResources.Shared.Networks {
+			for _, p := range n.DynamicPorts {
+				if p.Label == "db" {
+					return fmt.Sprintf("%s:%d", n.IP, p.Value)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	var d app.Database
+	if err := json.Unmarshal(body, &d); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	d.Name = r.PathValue("name")
+	old, err := s.store.GetDB(d.Name)
+	switch {
+	case err == nil:
+		if d.Kind == "" {
+			d.Kind = old.Kind
+		}
+		if d.Kind != old.Kind {
+			httpErr(w, 422, errors.New("kind cannot change"))
+			return
+		}
+	case errors.Is(err, store.ErrNotFound):
+		if _, err := s.store.Get(d.Name); err == nil {
+			httpErr(w, 409, fmt.Errorf("an app named %q exists", d.Name))
+			return
+		}
+	default:
+		httpErr(w, 500, err)
+		return
+	}
+	d.Defaults()
+	if err := d.Validate(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if err := s.store.PutDB(&d); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if err := s.ensureVolume(&d); err != nil {
+		httpErr(w, 502, fmt.Errorf("volume: %w", err))
+		return
+	}
+	if err := s.syncDBBackup(&d); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	resp, _, err := s.nomad.Jobs().Register(render.DBJob(&d), nil)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	slog.Info("db deployed", "db", d.Name, "kind", d.Kind, "eval", resp.EvalID)
+	writeJSON(w, map[string]string{"db": d.Name, "eval_id": resp.EvalID})
+}
+
+func (s *Server) findVolume(name string) (*api.HostVolumeStub, error) {
+	vols, _, err := s.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, &api.QueryOptions{AllowStale: true, Prefix: ""})
+	if err != nil {
+		return nil, err
+	}
+	for _, v := range vols {
+		if v.Name == name && v.Namespace == "default" {
+			return v, nil
+		}
+	}
+	return nil, nil
+}
+
+// ensureVolume creates the data volume once. Nomad picks the node; the job
+// then always runs there (the data does not move).
+func (s *Server) ensureVolume(d *app.Database) error {
+	if v, err := s.findVolume(d.VolumeName()); err != nil || v != nil {
+		return err
+	}
+	_, _, err := s.nomad.HostVolumes().Create(&api.HostVolumeCreateRequest{Volume: &api.HostVolume{
+		Namespace: "default",
+		Name:      d.VolumeName(),
+		PluginID:  "mkdir",
+		RequestedCapabilities: []*api.HostVolumeCapability{{
+			AttachmentMode: api.HostVolumeAttachmentModeFilesystem,
+			AccessMode:     api.HostVolumeAccessModeSingleNodeSingleWriter,
+		}},
+		Constraints: []*api.Constraint{{LTarget: "${attr.driver.docker}", Operand: "is_set"}},
+	}}, nil)
+	return err
+}
+
+func (s *Server) syncDBBackup(d *app.Database) error {
+	id := render.BackupJobID(d.Name)
+	if d.Backup == nil {
+		if _, _, err := s.nomad.Jobs().Deregister(id, true, sysW); err != nil && !isNotFound(err) {
+			return err
+		}
+		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)
+	}
+	pw, err := s.store.DBPassword(d.Name)
+	if err != nil {
+		return err
+	}
+	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), map[string]string{"PASSWORD": pw}); err != nil {
+		return err
+	}
+	_, _, err = s.nomad.Jobs().Register(render.DBBackupJob(d), sysW)
+	return err
+}
+
+// linkedApps lists apps that use the database.
+func (s *Server) linkedApps(db string) ([]string, error) {
+	names, err := s.store.List()
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, n := range names {
+		a, err := s.store.Get(n)
+		if err != nil {
+			continue
+		}
+		for _, l := range a.Databases {
+			if l.DB == db {
+				out = append(out, n)
+			}
+		}
+	}
+	return out, nil
+}
+
+// deleteDB removes the job and secrets. The data volume is kept unless
+// ?purge_data=true, so deleting and re-creating a database keeps its data.
+func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if _, err := s.store.GetDB(name); errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	}
+	if linked, err := s.linkedApps(name); err != nil {
+		httpErr(w, 500, err)
+		return
+	} else if len(linked) > 0 {
+		httpErr(w, 409, fmt.Errorf("database is linked to: %s", strings.Join(linked, ", ")))
+		return
+	}
+	if _, _, err := s.nomad.Jobs().Deregister(name, true, nil); err != nil && !isNotFound(err) {
+		httpErr(w, 502, err)
+		return
+	}
+	if err := s.syncDBBackup(&app.Database{Name: name}); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	purge := r.URL.Query().Get("purge_data") == "true"
+	if purge {
+		if err := s.deleteVolume(name + "-data"); err != nil {
+			httpErr(w, 502, fmt.Errorf("volume: %w", err))
+			return
+		}
+	}
+	if err := s.store.DeleteDB(name, purge); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteVolume waits for the stopped alloc to release the volume.
+func (s *Server) deleteVolume(name string) error {
+	var err error
+	for range 30 {
+		var v *api.HostVolumeStub
+		if v, err = s.findVolume(name); err != nil || v == nil {
+			return err
+		}
+		if _, _, err = s.nomad.HostVolumes().Delete(&api.HostVolumeDeleteRequest{ID: v.ID}, nil); err == nil {
+			return nil
+		}
+		time.Sleep(2 * time.Second)
+	}
+	return err
+}
+
+// resolveLinks fills each link's kind and default env name and checks the
+// database exists. Returns {db: password} for LinkPath.
+func (s *Server) resolveLinks(a *app.App) (map[string]string, error) {
+	pw := map[string]string{}
+	for i := range a.Databases {
+		l := &a.Databases[i]
+		d, err := s.store.GetDB(l.DB)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, fmt.Errorf("database %q does not exist", l.DB)
+		} else if err != nil {
+			return nil, err
+		}
+		l.Kind = d.Kind
+		if l.Env == "" {
+			l.Env = app.Kinds[d.Kind].EnvVar
+		}
+		if pw[l.DB], err = s.store.DBPassword(l.DB); err != nil {
+			return nil, err
+		}
+	}
+	return pw, nil
+}

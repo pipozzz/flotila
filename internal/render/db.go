@@ -1,0 +1,136 @@
+package render
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+)
+
+// AppGroup is the app job's task group. Nomad lets the group's tasks read
+// nomad/jobs/<app>/<group>, where flotila keeps linked database passwords.
+const AppGroup = "web"
+
+// LinkPath holds {db name: password} for an app's linked databases.
+func LinkPath(appName string) string { return "nomad/jobs/" + appName + "/" + AppGroup }
+
+// DBTag marks database services (the edge ignores them: no "flotila" tag).
+const DBTag = "flotila-db"
+
+// DBJob renders a single-instance database on a dynamic host volume. The
+// volume pins it to one node: losing that node means restoring from backup
+// (HA Postgres via Patroni is a later milestone).
+func DBJob(d *app.Database) *api.Job {
+	k := app.Kinds[d.Kind]
+	job := api.NewServiceJob(d.Name, d.Name, "", 60)
+	job.Datacenters = []string{"*"}
+	job.Meta = map[string]string{"flotila": "db", "flotila.kind": d.Kind}
+
+	tg := api.NewTaskGroup("db", 1)
+	tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "db", To: k.Port}}}}
+	tg.Volumes = map[string]*api.VolumeRequest{"data": {
+		Name:           "data",
+		Type:           "host",
+		Source:         d.VolumeName(),
+		AccessMode:     "single-node-single-writer",
+		AttachmentMode: "file-system",
+	}}
+	// One writer: no canary, the old alloc stops before the new one starts.
+	tg.Update = &api.UpdateStrategy{
+		MaxParallel:      ptr(1),
+		Canary:           ptr(0),
+		AutoRevert:       ptr(true),
+		HealthCheck:      ptr("checks"),
+		MinHealthyTime:   ptr(10 * time.Second),
+		HealthyDeadline:  ptr(5 * time.Minute),
+		ProgressDeadline: ptr(10 * time.Minute),
+	}
+	tg.Services = []*api.Service{{
+		Name:      d.Name,
+		PortLabel: "db",
+		Provider:  "consul",
+		Tags:      []string{DBTag, "flotila.kind=" + d.Kind},
+		Checks: []api.ServiceCheck{{
+			Type:     "tcp",
+			Interval: 10 * time.Second,
+			Timeout:  3 * time.Second,
+		}},
+	}}
+
+	task := api.NewTask(d.Kind, "docker").
+		SetConfig("image", d.Image()).
+		SetConfig("ports", []string{"db"})
+	task.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(k.DataDir)}}
+	task.Resources = &api.Resources{CPU: ptr(d.CPU), MemoryMB: ptr(d.MemoryMB)}
+
+	var env string
+	switch d.Kind {
+	case "postgres":
+		task.Env = map[string]string{"POSTGRES_USER": app.DBUser, "POSTGRES_DB": d.Name}
+		env = "POSTGRES_PASSWORD"
+	case "mysql":
+		task.Env = map[string]string{"MYSQL_USER": app.DBUser, "MYSQL_DATABASE": d.Name}
+		env = "MYSQL_PASSWORD={{ $p }}\nMYSQL_ROOT_PASSWORD"
+	case "redis":
+		env = "REDIS_PASSWORD"
+		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+		task.SetConfig("args", []string{`exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`})
+	}
+	task.Templates = []*api.Template{{
+		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ $p := .PASSWORD.Value | toJSON }}%s={{ $p }}
+{{ end }}`, d.Name, env)),
+		DestPath: ptr("secrets/db.env"),
+		Envvars:  ptr(true),
+	}}
+	tg.Tasks = []*api.Task{task}
+	job.TaskGroups = []*api.TaskGroup{tg}
+	return job
+}
+
+// DBBackupJob dumps the database over the network (address from Consul) and
+// ships the dump with restic. PASSWORD is in the backup job's own variable.
+func DBBackupJob(d *app.Database) *api.Job {
+	bj := newBackup(BackupJobID(d.Name), d.Name, d.Backup.Schedule)
+	addr := fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
+DBPORT={{ .Port }}
+{{ end }}`, d.Name)
+	var script string
+	switch d.Kind {
+	case "postgres":
+		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc`, app.DBUser, d.Name)
+	case "mysql":
+		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
+	case "redis":
+		script = `redis-cli -h "$DBHOST" -p "$DBPORT" -a "$PASSWORD" --no-auth-warning --rdb /alloc/data/dump.rdb`
+	}
+	bj.dump(d.Image(), script, addr)
+	return bj.finish("/alloc/data", d.Backup.KeepDaily)
+}
+
+// linkTemplate renders each linked database's URL from its current Consul
+// address and the password in LinkPath. A moved/restarted database changes
+// the address, so instances restart (spread over a splay window).
+func linkTemplate(a *app.App) *api.Template {
+	var b strings.Builder
+	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, LinkPath(a.Name))
+	for _, l := range a.Databases {
+		var url string
+		switch l.Kind {
+		case "redis":
+			url = `printf "redis://default:%s@%s:%d/0" (index $v ` + fmt.Sprintf("%q", l.DB) + `).Value .Address .Port`
+		default:
+			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s" (index $v %q).Value .Address .Port`, app.Kinds[l.Kind].Scheme, app.DBUser, l.DB, l.DB)
+		}
+		fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n{{ end }}", l.DB, l.Env, url)
+	}
+	b.WriteString(`{{ end }}`)
+	return &api.Template{
+		EmbeddedTmpl: ptr(b.String()),
+		DestPath:     ptr("secrets/links.env"),
+		Envvars:      ptr(true),
+		ChangeMode:   ptr("restart"),
+		Splay:        ptr(30 * time.Second),
+	}
+}

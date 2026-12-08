@@ -27,6 +27,10 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Control-plane rolling update | admin API 150/150 |
 | Both edges | identical TLS certificate (shared Consul storage) |
 | One app instance health → 500 | gone from Consul `passing` and from the Caddyfile in ~12 s; 40/40 requests 200 |
+| Databases: postgres, mysql, redis | created via API on dynamic host volumes; app user connects; linked app gets `DATABASE_URL` / `REDIS_URL` (password not in job spec) |
+| Database alloc replaced (new port) | both app instances re-rendered the URL and restarted within ~20 s; data kept; web 20/20 |
+| Database backups (pg_dump, mysqldump) | dump → restic snapshot OK |
+| Delete db, re-create | data and password kept (row still there); `?purge_data=true` removes volume + password |
 | DNS-01 config (dummy creds, unreachable CA) | per-zone `tls { dns route53 / digitalocean }`, default cloudflare, wildcard site; tokens only in env |
 
 ## Fixes this test produced
@@ -40,5 +44,10 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
   optional settings rendered invalid Caddy config.
 - caddy-tlsconsul: wildcard lock key `issue_cert_*.…` is rejected by Consul;
   patched in `deploy/caddy/Dockerfile`.
+- Databases: the control plane's ACL policy needs `host_volume "*-data"`
+  (write) to submit jobs that mount the volume, and host-volume create/delete.
+- `redis-cli` rejects `redis://:pass@`; links use `redis://default:pass@`.
+- Deleting a database without purge must keep its password (Postgres/MySQL
+  keep the original one in the data dir).
 - `install.sh` merges into `nomad/jobs/flotila-edge` instead of overwriting
   (it would have wiped DNS tokens).

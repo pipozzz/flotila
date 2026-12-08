@@ -6,16 +6,17 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
 
+	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
-	"github.com/hashicorp/nomad/api"
 )
 
 //go:embed ui/index.html
@@ -59,6 +60,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.auth(s.listBuilds))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.auth(s.buildLogs))
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.auth(s.deployBuild))
+	mux.HandleFunc("GET /api/dbs", s.auth(s.listDBs))
+	mux.HandleFunc("GET /api/dbs/{name}", s.auth(s.getDB))
+	mux.HandleFunc("PUT /api/dbs/{name}", s.auth(s.putDB))
+	mux.HandleFunc("DELETE /api/dbs/{name}", s.auth(s.deleteDB))
+	mux.HandleFunc("GET /api/dbs/{name}/status", s.auth(s.status))
+	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.auth(s.dbCredentials))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
 	return mux
@@ -156,17 +163,31 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	a.Name = r.PathValue("name")
 	// Secret-bearing fields are never returned by GET, so a client editing an
 	// app cannot echo them back. Omitted = keep; {} / null = clear.
-	if _, ok := present["env"]; !ok || present["backup"] == nil {
-		if old, err := s.store.Get(a.Name); err == nil {
-			if _, ok := present["env"]; !ok {
-				a.Env = old.Env
-			}
-			if _, ok := present["backup"]; !ok {
-				a.Backup = old.Backup
-			}
+	if old, err := s.store.Get(a.Name); err == nil {
+		if _, ok := present["env"]; !ok {
+			a.Env = old.Env
 		}
+		if _, ok := present["backup"]; !ok {
+			a.Backup = old.Backup
+		}
+		if _, ok := present["databases"]; !ok {
+			a.Databases = old.Databases
+		}
+	} else if errors.Is(err, store.ErrNotFound) {
+		if _, err := s.store.GetDB(a.Name); err == nil {
+			httpErr(w, 409, fmt.Errorf("a database named %q exists", a.Name))
+			return
+		}
+	} else {
+		httpErr(w, 500, err)
+		return
 	}
 	a.Defaults()
+	linkPw, err := s.resolveLinks(&a)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if a.Source != nil {
 		if s.build.Registry == "" {
 			httpErr(w, 422, errors.New("builds disabled: FLOTILA_REGISTRY not configured"))
@@ -186,6 +207,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	// Persist first: if registration fails, the desired state is still recorded
 	// and a re-PUT (from any replica) converges.
 	if err := s.store.Put(&a); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	// Linked database passwords, readable only by this app's task group.
+	if err := s.store.PutVar("default", render.LinkPath(a.Name), linkPw); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
@@ -246,6 +272,10 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)
+		return
+	}
+	if err := s.store.PutVar("default", render.LinkPath(name), nil); err != nil {
+		httpErr(w, 500, err)
 		return
 	}
 	if err := s.store.Delete(name); err != nil {

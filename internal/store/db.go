@@ -1,0 +1,105 @@
+package store
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+)
+
+const dbPrefix = "flotila/dbs/"
+
+// GetDB returns the database record.
+func (s *Store) GetDB(name string) (*app.Database, error) {
+	v, _, err := s.c.Variables().Peek(dbPrefix+name, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var d app.Database
+	if err := json.Unmarshal([]byte(v.Items["spec"]), &d); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", name, err)
+	}
+	return &d, nil
+}
+
+// PutDB stores the spec and, on first write, mints the password into
+// nomad/jobs/<name>, which only the database's own job can read.
+func (s *Store) PutDB(d *app.Database) error {
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	if _, err := s.DBPassword(d.Name); err == ErrNotFound {
+		buf := make([]byte, 20)
+		rand.Read(buf)
+		// hex: safe inside URLs and shell without escaping
+		if _, _, err := s.c.Variables().Create(&api.Variable{
+			Path: EnvPath(d.Name), Items: api.VariableItems{"PASSWORD": hex.EncodeToString(buf)},
+		}, nil); err != nil {
+			return fmt.Errorf("write password: %w", err)
+		}
+	} else if err != nil {
+		return err
+	}
+	_, _, err = s.c.Variables().Create(&api.Variable{
+		Path: dbPrefix + d.Name, Items: api.VariableItems{"spec": string(b)},
+	}, nil)
+	return err
+}
+
+// DBPassword reads the generated password.
+func (s *Store) DBPassword(name string) (string, error) {
+	v, _, err := s.c.Variables().Peek(EnvPath(name), Stale)
+	if err != nil {
+		return "", err
+	}
+	if v == nil || v.Items["PASSWORD"] == "" {
+		return "", ErrNotFound
+	}
+	return v.Items["PASSWORD"], nil
+}
+
+// DeleteDB removes the record. The password is removed only with the data:
+// Postgres/MySQL keep the password they were initialised with in the data
+// directory, so a re-created database must get the same one.
+func (s *Store) DeleteDB(name string, withPassword bool) error {
+	if withPassword {
+		if _, err := s.c.Variables().Delete(EnvPath(name), nil); err != nil {
+			return err
+		}
+	}
+	_, err := s.c.Variables().Delete(dbPrefix+name, nil)
+	return err
+}
+
+func (s *Store) ListDBs() ([]string, error) {
+	metas, _, err := s.c.Variables().PrefixList(dbPrefix, Stale)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(metas))
+	for _, m := range metas {
+		names = append(names, strings.TrimPrefix(m.Path, dbPrefix))
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// PutVar writes (or, with no items, deletes) a variable.
+func (s *Store) PutVar(ns, path string, items map[string]string) error {
+	w := &api.WriteOptions{Namespace: ns}
+	if len(items) == 0 {
+		_, err := s.c.Variables().Delete(path, w)
+		return err
+	}
+	_, _, err := s.c.Variables().Create(&api.Variable{Namespace: ns, Path: path, Items: items}, w)
+	return err
+}

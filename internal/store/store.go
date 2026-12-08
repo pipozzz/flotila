@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/pipozzz/flotila/internal/app"
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 const appPrefix = "flotila/apps/"

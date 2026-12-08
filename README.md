@@ -15,6 +15,8 @@ Lightweight, HA-by-design PaaS on HashiCorp Nomad. See [DESIGN.md](DESIGN.md).
 - **Build from git**: BuildKit (rootless, no privileged containers) as a
   Nomad batch job, pushes to the registry; push webhooks (GitHub/GitLab);
   a reconciler on every replica deploys successful builds.
+- **Databases**: Postgres, MySQL, Redis in one click, on a Nomad host volume,
+  with backups; linking injects `DATABASE_URL` into the app.
 - **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
   Raft snapshots to S3.
 
@@ -74,6 +76,12 @@ POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{name}/builds   newest first: id, ref, image, status, deployed
 GET    /api/apps/{name}/builds/{id}/logs
 POST   /api/apps/{name}/builds/{id}/deploy   rollback / roll forward to a successful build
+GET    /api/dbs
+GET    /api/dbs/{name}           spec, node with the data, linked apps
+PUT    /api/dbs/{name}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
+DELETE /api/dbs/{name}           ?purge_data=true also deletes the volume (else kept)
+GET    /api/dbs/{name}/status    allocation + health
+GET    /api/dbs/{name}/credentials   user, password, cluster-internal address and URL
 POST   /hooks/{name}             push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{name}
 ```
@@ -101,6 +109,15 @@ PUT /api/apps/web
   "env": {"DATABASE_URL": "postgres://..."},
   "backup": {"kind": "postgres", "schedule": "0 3 * * *", "source": "postgres://..."}
 }
+```
+
+Link a database: the app gets the connection URL as env (password never in
+the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
+
+```json
+PUT /api/apps/web
+{"image": "ghcr.io/acme/web:1.4.2", "port": 3000,
+ "databases": [{"db": "maindb"}, {"db": "cache", "env": "REDIS_URL"}]}
 ```
 
 ## Local dev

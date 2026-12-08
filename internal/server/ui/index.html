@@ -58,6 +58,7 @@
   #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); padding:8px 14px; border-radius:8px; background:var(--fg); color:var(--bg); font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:calc(100% - 32px); }
   #toast.show { opacity:1; } #toast.err { background:var(--bad); color:#fff; }
   .hide { display:none !important; }
+  nav a { color:var(--muted); text-decoration:none; } nav a.on { color:var(--fg); font-weight:600; }
   .scroll-x { overflow-x:auto; }
   @media (max-width:600px) { header input { width:120px; } .hide-sm { display:none; } }
 </style>
@@ -65,6 +66,7 @@
 <body>
 <header>
   <h1><a href="#/">flotila</a></h1>
+  <nav class="row" style="gap:14px"><a href="#/" id="nav-apps">Apps</a><a href="#/dbs" id="nav-dbs">Databases</a></nav>
   <span class="sp"></span>
   <input id="token" type="password" placeholder="API token" aria-label="API token" autocomplete="off">
 </header>
@@ -108,6 +110,12 @@ function route() {
   clearTimers();
   const h = location.hash.replace(/^#/, '') || '/';
   let m;
+  $('#nav-dbs').classList.toggle('on', h.startsWith('/dbs'));
+  $('#nav-apps').classList.toggle('on', !h.startsWith('/dbs'));
+  if (h === '/dbs') return dbListView();
+  if (h === '/dbs/new') return dbFormView();
+  if ((m = h.match(/^\/dbs\/([a-z0-9-]+)\/edit$/))) return dbFormView(m[1]);
+  if ((m = h.match(/^\/dbs\/([a-z0-9-]+)$/))) return dbView(m[1]);
   if (h === '/') return listView();
   if (h === '/new') return formView();
   if ((m = h.match(/^\/apps\/([a-z0-9-]+)\/edit$/))) return formView(m[1]);
@@ -149,6 +157,7 @@ async function appView(name, openBuild) {
     <div class="grid">
       <div class="card"><h3>Running</h3><div id="summary" class="muted">Loading…</div></div>
       <div class="card"><h3>Source</h3><div id="source" class="muted">…</div></div>
+      <div class="card"><h3>Databases</h3><div id="links" class="muted">…</div></div>
     </div>
     <div class="card"><h3>Instances</h3><div id="instances" class="scroll-x muted">…</div></div>
     <div id="buildsCard" class="card hide">
@@ -178,6 +187,9 @@ async function appView(name, openBuild) {
     ? `<div class="mono">${esc(a.source.repo)}</div><div class="muted">ref <span class="mono">${esc(a.source.ref)}</span> · ${esc(a.source.dockerfile)}${a.source.context ? ' in ' + esc(a.source.context) : ''}</div>`
     : `<div class="mono">${esc(a.image)}</div><div class="muted">prebuilt image</div>`;
 
+  $('#links').innerHTML = (a.databases || []).length
+    ? a.databases.map(l => `<div><a href="#/dbs/${esc(l.db)}">${esc(l.db)}</a> <span class="muted">→</span> <span class="mono">${esc(l.env)}</span></div>`).join('')
+    : '<span class="muted">none linked</span>';
   if (a.source) {
     $('#buildsCard').classList.remove('hide');
     $('#hookCard').classList.remove('hide');
@@ -266,6 +278,9 @@ async function formView(name) {
     try { const info = await api('/api/apps/' + name); a = info.app; envKeys = info.env_keys || []; }
     catch (e) { toast(e.message, true); }
   }
+  const dbs = await api('/api/dbs').catch(() => []);
+  const linked = Object.fromEntries((a?.databases || []).map(l => [l.db, l.env]));
+  const defEnv = k => k === 'redis' ? 'REDIS_URL' : 'DATABASE_URL';
   const git = a ? !!a.source : false;
   const s = a?.source || {};
   view.innerHTML = `<div class="stack">
@@ -291,8 +306,15 @@ async function formView(name) {
         <label>Domains (comma separated) <input name="domains" placeholder="app.example.com" value="${esc((a?.domains || []).join(', '))}"></label>
         <label>Health check path <input name="health_path" value="${esc(a?.health_path || '/')}"></label>
       </div>
+      <div><h3>Databases</h3>
+        ${dbs.length ? `<div class="stack" id="dbLinks">${dbs.map(x => `<div class="row">
+          <label class="row" style="flex-direction:row;color:var(--fg);min-width:200px"><input type="checkbox" data-db="${esc(x.name)}" ${x.name in linked ? 'checked' : ''} style="width:auto"> ${esc(x.name)} <span class="muted">${esc(x.kind)}</span></label>
+          <input data-env="${esc(x.name)}" value="${esc(linked[x.name] || defEnv(x.kind))}" aria-label="Env variable for ${esc(x.name)}" class="mono" style="width:200px">
+        </div>`).join('')}<span class="muted">The connection URL (with password) is injected as this env variable; instances restart if the database moves.</span></div>`
+        : '<span class="muted">No databases yet. <a href="#/dbs/new">Create one</a>.</span>'}
+      </div>
       <label>Environment (KEY=value per line)
-        <textarea name="env" placeholder="${name && envKeys.length ? 'Leave empty to keep the current values' : 'DATABASE_URL=postgres://…'}"></textarea>
+        <textarea name="env" placeholder="${name && envKeys.length ? 'Leave empty to keep the current values' : 'SECRET_KEY=…'}"></textarea>
         ${name && envKeys.length ? `<span>Currently set: <span class="mono">${envKeys.map(esc).join(', ')}</span>. Values are never shown. Leave empty to keep them; typing replaces all of them.</span>` : ''}
         ${name && envKeys.length ? `<span class="row" style="color:var(--fg)"><input type="checkbox" name="clearEnv" style="width:auto"> Remove all environment variables</span>` : ''}
       </label>
@@ -316,6 +338,8 @@ async function formView(name) {
       body.source = { repo: d.repo.trim(), ref: d.ref.trim(), dockerfile: d.dockerfile.trim(), context: d.context.trim() };
       if (d.token) body.source.token = d.token;
     } else body.image = d.image.trim();
+    body.databases = [...view.querySelectorAll('[data-db]')].filter(c => c.checked)
+      .map(c => ({ db: c.dataset.db, env: view.querySelector(`[data-env="${c.dataset.db}"]`).value.trim() }));
     // Omit env to keep current values (the API never returns them).
     if (d.clearEnv) body.env = {};
     else if (d.env.trim()) {
@@ -329,6 +353,105 @@ async function formView(name) {
       toast(r.build_id ? 'Building…' : 'Deploying…');
       location.hash = r.build_id ? `#/apps/${d.name}/builds/${r.build_id}` : `#/apps/${d.name}`;
     } catch (err) { toast(err.message, true); btn.disabled = false; }
+  };
+}
+
+// ---------- databases ----------
+async function dbListView() {
+  view.innerHTML = `<div class="stack">
+    <div class="row between"><h2>Databases</h2><button onclick="location.hash='#/dbs/new'">New database</button></div>
+    <div class="card scroll-x" style="padding:0"><table>
+      <thead><tr><th>Name</th><th>Engine</th><th class="hide-sm">Node (data)</th><th>Backup</th><th>Status</th></tr></thead>
+      <tbody id="dbs"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
+    <p class="muted">Single instance with data on one node. Losing that node means restoring from backup, so turn backups on.</p></div>`;
+  const load = async () => {
+    try {
+      const dbs = await api('/api/dbs');
+      setHTML($('#dbs'), dbs.length ? dbs.map(d => `<tr class="click" onclick="location.hash='#/dbs/${esc(d.name)}'">
+        <td><strong>${esc(d.name)}</strong></td><td>${esc(d.kind)} <span class="muted mono">${esc(d.version)}</span></td>
+        <td class="hide-sm">${esc(d.node || '—')}</td><td>${d.backup ? '<span class="ok">on</span>' : '<span class="bad">off</span>'}</td>
+        <td>${badge(d.running ? d.status : d.status === 'running' ? 'starting' : d.status, d.running ? 'succeeded' : 'pending')}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No databases yet.</td></tr>');
+    } catch (e) { setHTML($('#dbs'), `<tr><td colspan="5" class="bad">${esc(e.message)}</td></tr>`); }
+  };
+  load(); every(load, 5000);
+}
+
+async function dbView(name) {
+  let info;
+  try { info = await api('/api/dbs/' + name); }
+  catch (e) { view.innerHTML = `<p class="bad">${esc(e.message)}</p><a href="#/dbs">Back</a>`; return; }
+  const d = info.db;
+  view.innerHTML = `<div class="stack">
+    <div class="row between">
+      <div class="row"><a href="#/dbs">Databases</a><span class="muted">/</span><h2>${esc(name)}</h2></div>
+      <div class="row"><button class="ghost" onclick="location.hash='#/dbs/${esc(name)}/edit'">Edit</button><button class="danger" id="del">Delete</button></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Engine</h3><div>${esc(d.kind)} <span class="mono muted">${esc(d.version)}</span></div><div class="muted">${d.cpu} MHz · ${d.memory_mb} MB</div></div>
+      <div class="card"><h3>Data</h3><div id="node">${esc(info.summary.node || '—')}</div><div class="muted">volume <span class="mono">${esc(name)}-data</span></div></div>
+      <div class="card"><h3>Backup</h3>${d.backup ? `<div class="mono">${esc(d.backup.schedule)}</div><div class="muted">keep ${d.backup.keep_daily} daily</div>` : '<span class="bad">off</span>'}</div>
+      <div class="card"><h3>Used by</h3>${info.linked_apps.length ? info.linked_apps.map(a => `<a href="#/apps/${esc(a)}">${esc(a)}</a>`).join(', ') : '<span class="muted">no apps</span>'}</div>
+    </div>
+    <div class="card"><h3>Instance</h3><div id="instances" class="scroll-x muted">…</div></div>
+    <div class="card"><div class="row between"><h3 style="margin:0">Connection</h3><button class="ghost small" id="creds">Show credentials</button></div>
+      <div id="credsBox" class="muted" style="margin-top:8px">Apps get the URL automatically when linked (Edit app → Databases). Address is cluster-internal.</div></div>
+  </div>`;
+  $('#creds').onclick = async e => {
+    if (e.target.textContent === 'Hide') { $('#credsBox').innerHTML = 'Hidden.'; e.target.textContent = 'Show credentials'; return; }
+    try { const c = await api(`/api/dbs/${name}/credentials`);
+      $('#credsBox').innerHTML = `<div class="stack">${Object.entries(c).map(([k, v]) => `<label>${esc(k)}<div class="secret"><code>${esc(v)}</code><button class="ghost small" data-copy="${esc(v)}">Copy</button></div></label>`).join('')}</div>`;
+      $('#credsBox').querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied'); } catch { toast('Copy failed', true); } });
+      e.target.textContent = 'Hide';
+    } catch (err) { toast(err.message, true); }
+  };
+  $('#del').onclick = async () => {
+    if (info.linked_apps.length) { toast('Unlink it from ' + info.linked_apps.join(', ') + ' first', true); return; }
+    if (!confirm(`Delete database ${name}? The data volume is kept; you can re-create ${name} to get it back.`)) return;
+    const purge = confirm(`Also permanently delete the data of ${name}? This cannot be undone. (Cancel = keep data)`);
+    try { await api(`/api/dbs/${name}` + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/dbs'; }
+    catch (e) { toast(e.message, true); }
+  };
+  const load = async () => {
+    try { const allocs = await api(`/api/dbs/${name}/status`); const live = allocs.filter(x => x.status !== 'complete');
+      setHTML($('#instances'), live.length ? `<table><thead><tr><th>Alloc</th><th>Node</th><th>Version</th><th>Status</th><th>Health</th></tr></thead><tbody>
+        ${live.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(x.node)}</td><td>v${x.version}</td><td>${badge(x.status)}</td>
+          <td>${x.healthy === true ? '<span class="ok">healthy</span>' : x.healthy === false ? '<span class="bad">unhealthy</span>' : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>`
+        : '<span class="muted">Not running.</span>');
+    } catch (e) { setHTML($('#instances'), `<span class="bad">${esc(e.message)}</span>`); }
+  };
+  load(); every(load, 5000);
+}
+
+async function dbFormView(name) {
+  let d = null;
+  if (name) { try { d = (await api('/api/dbs/' + name)).db; } catch (e) { toast(e.message, true); } }
+  view.innerHTML = `<div class="stack">
+    <div class="row"><a href="${name ? '#/dbs/' + esc(name) : '#/dbs'}">${name ? esc(name) : 'Databases'}</a><span class="muted">/</span><h2>${name ? 'Edit' : 'New database'}</h2></div>
+    <form id="f" class="card stack">
+      <div class="grid">
+        <label>Name <input name="name" required pattern="[a-z][a-z0-9\\-]*[a-z0-9]" title="lowercase letters, digits and dashes" value="${esc(name || '')}" ${name ? 'readonly' : ''} placeholder="maindb"></label>
+        <label>Engine <select name="kind" ${name ? 'disabled' : ''}>${['postgres', 'mysql', 'redis'].map(k => `<option ${d?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        <label>Version (image tag) <input name="version" placeholder="default" value="${esc(d?.version || '')}"></label>
+        <label>Memory (MB) <input name="memory_mb" type="number" min="64" placeholder="default" value="${d?.memory_mb || ''}"></label>
+      </div>
+      <div class="grid">
+        <label>Backup schedule (cron, empty = off) <input name="schedule" placeholder="0 3 * * *" value="${esc(d?.backup?.schedule || (name ? '' : '0 3 * * *'))}"></label>
+        <label>Keep daily backups <input name="keep_daily" type="number" min="1" value="${d?.backup?.keep_daily || 14}"></label>
+      </div>
+      <div class="row"><button>${name ? 'Save' : 'Create'}</button><a href="${name ? '#/dbs/' + esc(name) : '#/dbs'}">Cancel</a></div>
+    </form></div>`;
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const body = { kind: d?.kind || f.kind };
+    if (f.version.trim()) body.version = f.version.trim();
+    if (+f.memory_mb) body.memory_mb = +f.memory_mb;
+    if (d?.cpu) body.cpu = d.cpu;
+    if (f.schedule.trim()) body.backup = { schedule: f.schedule.trim(), keep_daily: +f.keep_daily || 14 };
+    const btn = e.target.querySelector('button'); btn.disabled = true;
+    try { await api('/api/dbs/' + f.name, { method: 'PUT', body: JSON.stringify(body) }); toast(name ? 'Saved' : 'Creating…'); location.hash = '#/dbs/' + f.name; }
+    catch (err) { toast(err.message, true); btn.disabled = false; }
   };
 }
 

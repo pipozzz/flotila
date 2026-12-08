@@ -97,13 +97,29 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
   reads work (stale), writes return 503.
 - Verified by `test/ha` (see its README for numbers).
 
-### Stateful services (the hard part)
-v0: DB templates pinned to a node with a host volume + continuous backups.
-v1: HA Postgres template (Patroni on Nomad, Nomad Variables as DCS or Consul).
+### Databases (one-click templates)
+- `PUT /api/dbs/{name}` with `kind` postgres | mysql | redis. Record in
+  `flotila/dbs/<name>`; a generated password in `nomad/jobs/<name>`, readable
+  only by the database job (workload identity).
+- Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
+  created once by the control plane; Nomad picks the node. Single writer: no
+  canary, the old alloc stops before the new one starts.
+- Registered in Consul (tag `flotila-db`, TCP check); the edge ignores it.
+- **Linking**: app `"databases": [{"db": "maindb", "env": "DATABASE_URL"}]`.
+  The passwords go to `nomad/jobs/<app>/web`, which only the app's task group
+  can read; a template builds the URL from the database's current Consul
+  address, so instances restart (30 s splay) if the database moves.
+- Backups: `flotila-backup-<db>` dumps over the network (pg_dump / mysqldump /
+  `redis-cli --rdb`) with the matching image, restic to S3.
+- Delete keeps the volume unless `?purge_data=true`; a linked database cannot
+  be deleted.
+- **Not HA**: losing the node with the volume means the database is down until
+  the node returns or you restore. v2: Patroni template (Nomad Variables or
+  Consul as DCS), or CSI volumes that can move.
 
 ## Milestones
 - **v0 (MVP)**: apps from image, domains + auto TLS, env, HA edge, cluster
   snapshots, app DB backups, minimal UI, logs via Nomad API.
 - **v1**: build from git (BuildKit/Railpack batch job → registry with S3 backend),
-  webhooks, restore UI, one-click DB templates, ACL/users.
+  webhooks, one-click DB templates (done), restore UI, ACL/users.
 - **v2**: preview deploys, metrics, Patroni template, multi-cluster.

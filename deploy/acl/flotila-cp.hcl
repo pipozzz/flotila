@@ -2,6 +2,8 @@
 # Manages app jobs + variables in "default" and backup jobs in "flotila-system".
 namespace "default" {
   policy = "write"
+  # databases: dynamic host volumes for their data
+  capabilities = ["host-volume-create", "host-volume-delete", "host-volume-read"]
   variables {
     path "flotila/*"   { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/*" { capabilities = ["read", "write", "list", "destroy"] }
@@ -18,4 +20,9 @@ namespace "flotila-system" {
 
 node {
   policy = "read"
+}
+
+# databases mount their data volume (<db>-data)
+host_volume "*-data" {
+  policy = "write"
 }
