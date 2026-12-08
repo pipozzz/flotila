@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flotila</title>
+<style>
+  :root {
+    --bg:#f7f7f5; --fg:#1b1b1a; --muted:#6b6b66; --line:#e3e2dd; --card:#fff; --soft:#f0efea;
+    --accent:#2f5bd3; --accent-fg:#fff; --ok:#17803d; --warn:#a15c00; --bad:#c42b2b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#121212; --fg:#ececea; --muted:#9a9a94; --line:#2b2b29; --card:#1a1a19; --soft:#222220;
+    --accent:#7d9bff; --accent-fg:#0d1020; --ok:#4cc77a; --warn:#e5a23c; --bad:#f07070;
+  } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; align-items:center; gap:12px; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--card); position:sticky; top:0; z-index:2; }
+  header h1 { font-size:16px; margin:0; font-weight:650; letter-spacing:-.01em; }
+  header h1 a { color:inherit; text-decoration:none; }
+  header .sp { flex:1; }
+  header input { width:200px; }
+  main { max-width:1040px; margin:0 auto; padding:20px 16px 60px; }
+  h2 { font-size:15px; margin:0; font-weight:600; }
+  h3 { font-size:13px; margin:0 0 8px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  a { color:var(--accent); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .between { justify-content:space-between; }
+  .stack > * + * { margin-top:14px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+  table { width:100%; border-collapse:collapse; }
+  th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  tr:last-child td { border-bottom:0; }
+  tbody tr.click { cursor:pointer; } tbody tr.click:hover { background:var(--soft); }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:4px; }
+  input,textarea,select { font:inherit; color:var(--fg); padding:6px 8px; border:1px solid var(--line); background:var(--bg); border-radius:6px; min-width:0; }
+  textarea { min-height:70px; font-family:var(--mono); font-size:12px; }
+  button { font:inherit; padding:6px 12px; border:1px solid transparent; border-radius:6px; background:var(--accent); color:var(--accent-fg); cursor:pointer; white-space:nowrap; }
+  button.ghost { background:transparent; color:var(--fg); border-color:var(--line); }
+  button.danger { background:transparent; color:var(--bad); border-color:var(--line); }
+  button.small { padding:2px 8px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); } .mono { font-family:var(--mono); font-size:12px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid currentColor; line-height:18px; }
+  .s-succeeded,.s-running-ok,.ok { color:var(--ok); }
+  .s-running,.s-queued,.s-pending { color:var(--warn); }
+  .s-failed,.bad { color:var(--bad); }
+  .s-dead,.s-complete { color:var(--muted); }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { border-radius:0; background:transparent; color:var(--muted); border:0; }
+  .seg button.on { background:var(--soft); color:var(--fg); font-weight:600; }
+  pre.logs { margin:0; background:#0e0f12; color:#d8dce4; font-family:var(--mono); font-size:12px; line-height:1.45; padding:12px; border-radius:8px; max-height:420px; overflow:auto; white-space:pre-wrap; word-break:break-all; }
+  .secret { display:flex; gap:6px; align-items:center; }
+  .secret code { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; background:var(--soft); padding:4px 8px; border-radius:6px; font-family:var(--mono); font-size:12px; }
+  #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); padding:8px 14px; border-radius:8px; background:var(--fg); color:var(--bg); font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:calc(100% - 32px); }
+  #toast.show { opacity:1; } #toast.err { background:var(--bad); color:#fff; }
+  .hide { display:none !important; }
+  .scroll-x { overflow-x:auto; }
+  @media (max-width:600px) { header input { width:120px; } .hide-sm { display:none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="#/">flotila</a></h1>
+  <span class="sp"></span>
+  <input id="token" type="password" placeholder="API token" aria-label="API token" autocomplete="off">
+</header>
+<main id="view"></main>
+<div id="toast" role="status"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const view = $('#view');
+const tok = $('#token');
+try { tok.value = localStorage.getItem('flotila-token') || ''; } catch {}
+tok.addEventListener('change', () => { try { localStorage.setItem('flotila-token', tok.value); } catch {} route(); });
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { 'Authorization': 'Bearer ' + tok.value, 'Content-Type': 'application/json' } });
+  if (r.status === 204) return null;
+  const ct = r.headers.get('content-type') || '';
+  const body = ct.includes('json') ? await r.json() : await r.text();
+  if (!r.ok) throw new Error(body.error || body || r.statusText);
+  return body;
+}
+let toastT;
+function toast(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'show' + (err ? ' err' : '');
+  clearTimeout(toastT); toastT = setTimeout(() => t.className = '', err ? 5000 : 2500);
+}
+// Polling re-renders only on change, so clicks never land on a swapped element.
+const setHTML = (el, html) => { if (el && el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; } };
+const badge = (s, cls) => `<span class="badge s-${esc(cls || s)}">${esc(s)}</span>`;
+const fmtBuild = id => { const m = /^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/.exec(id); return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]} UTC` : id; };
+const shortRef = r => /^[0-9a-f]{40}$/.test(r) ? r.slice(0, 10) : r;
+
+// Polling timers belong to the current view; cleared on navigation.
+let timers = [];
+const every = (fn, ms) => timers.push(setInterval(fn, ms));
+function clearTimers() { timers.forEach(clearInterval); timers = []; }
+
+// ---------- routing ----------
+function route() {
+  clearTimers();
+  const h = location.hash.replace(/^#/, '') || '/';
+  let m;
+  if (h === '/') return listView();
+  if (h === '/new') return formView();
+  if ((m = h.match(/^\/apps\/([a-z0-9-]+)\/edit$/))) return formView(m[1]);
+  if ((m = h.match(/^\/apps\/([a-z0-9-]+)(?:\/builds\/([\w-]+))?$/))) return appView(m[1], m[2]);
+  listView();
+}
+addEventListener('hashchange', route);
+
+// ---------- app list ----------
+async function listView() {
+  view.innerHTML = `<div class="stack">
+    <div class="row between"><h2>Apps</h2><button onclick="location.hash='#/new'">New app</button></div>
+    <div class="card scroll-x" style="padding:0"><table>
+      <thead><tr><th>Name</th><th class="hide-sm">Image</th><th>Domains</th><th>Instances</th><th>Status</th></tr></thead>
+      <tbody id="apps"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div></div>`;
+  const load = async () => {
+    try {
+      const apps = await api('/api/apps');
+      setHTML($('#apps'), apps.length ? apps.map(a => `<tr class="click" onclick="location.hash='#/apps/${esc(a.name)}'">
+        <td><strong>${esc(a.name)}</strong></td>
+        <td class="mono muted hide-sm">${esc(a.image || '— first build —')}</td>
+        <td>${(a.domains || []).map(esc).join('<br>') || '<span class="muted">—</span>'}</td>
+        <td class="${a.running >= a.count ? 'ok' : 'bad'}">${a.running}/${a.count}</td>
+        <td>${badge(a.status)}</td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No apps yet. Create one with “New app”.</td></tr>');
+    } catch (e) { setHTML($('#apps'), `<tr><td colspan="5" class="bad">${esc(e.message)}</td></tr>`); }
+  };
+  load(); every(load, 5000);
+}
+
+// ---------- app detail ----------
+async function appView(name, openBuild) {
+  view.innerHTML = `<div class="stack">
+    <div class="row between">
+      <div class="row"><a href="#/">Apps</a><span class="muted">/</span><h2>${esc(name)}</h2></div>
+      <div class="row"><button class="ghost" onclick="location.hash='#/apps/${esc(name)}/edit'">Edit</button>
+        <button class="danger" id="del">Delete</button></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Running</h3><div id="summary" class="muted">Loading…</div></div>
+      <div class="card"><h3>Source</h3><div id="source" class="muted">…</div></div>
+    </div>
+    <div class="card"><h3>Instances</h3><div id="instances" class="scroll-x muted">…</div></div>
+    <div id="buildsCard" class="card hide">
+      <div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Builds</h3>
+        <form id="buildForm" class="row"><input id="buildRef" placeholder="ref (default)" style="width:150px" aria-label="Git ref"><button>Build now</button></form></div>
+      <div id="builds" class="scroll-x"></div>
+      <div id="logsWrap" class="hide" style="margin-top:12px">
+        <div class="row between" style="margin-bottom:6px"><span id="logsTitle" class="mono"></span>
+          <button class="ghost small" onclick="location.hash='#/apps/${esc(name)}'">Close logs</button></div>
+        <pre class="logs" id="logs"></pre></div>
+    </div>
+    <div id="hookCard" class="card hide"><h3>Push webhook</h3><div id="hook"></div></div>
+  </div>`;
+
+  $('#del').onclick = async () => {
+    if (!confirm(`Delete ${name}? This stops all instances and removes its builds and backup job.`)) return;
+    try { await api('/api/apps/' + name, { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/'; }
+    catch (e) { toast(e.message, true); }
+  };
+
+  let info;
+  try { info = await api('/api/apps/' + name); }
+  catch (e) { view.innerHTML = `<p class="bad">${esc(e.message)}</p><a href="#/">Back</a>`; return; }
+  const a = info.app;
+
+  $('#source').innerHTML = a.source
+    ? `<div class="mono">${esc(a.source.repo)}</div><div class="muted">ref <span class="mono">${esc(a.source.ref)}</span> · ${esc(a.source.dockerfile)}${a.source.context ? ' in ' + esc(a.source.context) : ''}</div>`
+    : `<div class="mono">${esc(a.image)}</div><div class="muted">prebuilt image</div>`;
+
+  if (a.source) {
+    $('#buildsCard').classList.remove('hide');
+    $('#hookCard').classList.remove('hide');
+    const url = location.origin + info.webhook_url_path;
+    $('#hook').innerHTML = `<div class="stack">
+      <label>Payload URL<div class="secret"><code>${esc(url)}</code><button class="ghost small" data-copy="${esc(url)}">Copy</button></div></label>
+      <label>Secret<div class="secret"><code id="sec">••••••••••••••••</code><button class="ghost small" id="reveal">Show</button><button class="ghost small" data-copy="${esc(info.webhook_secret)}">Copy</button></div></label>
+      <div class="muted">GitHub: content type <span class="mono">application/json</span>, “Just the push event”. GitLab: put the secret in “Secret token”.
+      Pushes to <span class="mono">${esc(a.source.ref)}</span> build the pushed commit; other refs are ignored.</div></div>`;
+    $('#reveal').onclick = e => { const s = $('#sec'); const show = e.target.textContent === 'Show';
+      s.textContent = show ? info.webhook_secret : '••••••••••••••••'; e.target.textContent = show ? 'Hide' : 'Show'; };
+    $('#buildForm').onsubmit = async e => {
+      e.preventDefault();
+      const ref = $('#buildRef').value.trim();
+      try { const r = await api(`/api/apps/${name}/build`, { method: 'POST', body: JSON.stringify(ref ? { ref } : {}) });
+        toast('Build started'); location.hash = `#/apps/${name}/builds/${r.build_id}`; }
+      catch (err) { toast(err.message, true); }
+    };
+  }
+
+  const loadStatus = async () => {
+    try {
+      const [apps, allocs] = await Promise.all([api('/api/apps'), api(`/api/apps/${name}/status`).catch(() => [])]);
+      const s = apps.find(x => x.name === name);
+      if (s) setHTML($('#summary'), `<div class="row"><strong class="${s.running >= s.count ? 'ok' : 'bad'}" style="font-size:20px">${s.running}/${s.count}</strong>${badge(s.status)}</div>
+        <div class="muted">${(s.domains || []).map(d => `<a href="https://${esc(d)}" target="_blank" rel="noopener">${esc(d)}</a>`).join(' · ') || 'no domains'}</div>`);
+      const live = allocs.filter(x => x.status !== 'complete');
+      setHTML($('#instances'), live.length ? `<table><thead><tr><th>Alloc</th><th>Node</th><th>Version</th><th>Status</th><th>Health</th></tr></thead><tbody>
+        ${live.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(x.node)}</td><td>v${x.version}</td><td>${badge(x.status)}</td>
+          <td>${x.healthy === true ? '<span class="ok">healthy</span>' : x.healthy === false ? '<span class="bad">unhealthy</span>' : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>`
+        : '<span class="muted">No running instances.</span>');
+    } catch (e) { setHTML($('#summary'), `<span class="bad">${esc(e.message)}</span>`); }
+  };
+
+  let builds = [];
+  const loadBuilds = async () => {
+    if (!a.source) return;
+    try { builds = await api(`/api/apps/${name}/builds`); } catch (e) { setHTML($('#builds'), `<span class="bad">${esc(e.message)}</span>`); return; }
+    setHTML($('#builds'), builds.length ? `<table><thead><tr><th>Build</th><th>Ref</th><th>Status</th><th></th></tr></thead><tbody>
+      ${builds.map(b => `<tr><td><span class="mono">${esc(b.id.split('-').pop())}</span> <span class="muted hide-sm">${esc(fmtBuild(b.id))}</span></td>
+        <td class="mono">${esc(shortRef(b.ref))}</td>
+        <td>${badge(b.status)} ${b.deployed ? '<span class="badge ok">live</span>' : ''}</td>
+        <td style="text-align:right"><div class="row" style="justify-content:flex-end">
+          ${b.status !== 'queued' ? `<button class="ghost small" onclick="location.hash='#/apps/${esc(name)}/builds/${esc(b.id)}'">Logs</button>` : ''}
+          ${b.status === 'succeeded' && !b.deployed ? `<button class="small" data-deploy="${esc(b.id)}">Deploy</button>` : ''}
+        </div></td></tr>`).join('')}</tbody></table>`
+      : '<span class="muted">No builds yet.</span>');
+  };
+  $('#builds').addEventListener('click', async e => {
+    const id = e.target.dataset.deploy; if (!id) return;
+    if (!confirm(`Deploy build ${id}? Instances are replaced one by one (canary first).`)) return;
+    e.target.disabled = true;
+    try { await api(`/api/apps/${name}/builds/${id}/deploy`, { method: 'POST' }); toast('Deploying ' + id); loadBuilds(); loadStatus(); }
+    catch (err) { toast(err.message, true); e.target.disabled = false; }
+  });
+
+  let logsDone = false;
+  const loadLogs = async () => {
+    if (!openBuild || logsDone) return;
+    const b = builds.find(x => x.id === openBuild);
+    $('#logsWrap').classList.remove('hide');
+    setHTML($('#logsTitle'), `${esc(openBuild)} ${b ? badge(b.status) : ''}`);
+    if (!b || b.status === 'queued') { $('#logs').textContent = 'Waiting for the build to start…'; return; }
+    try {
+      const txt = await api(`/api/apps/${name}/builds/${openBuild}/logs`);
+      const el = $('#logs'); const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 30;
+      el.textContent = (txt && !/not started yet/.test(txt)) ? txt : 'Waiting for the build to start…';
+      if (atBottom) el.scrollTop = el.scrollHeight;
+      if (b.status !== 'running') logsDone = true;
+    } catch (e) { $('#logs').textContent = e.message; }
+  };
+
+  await Promise.all([loadStatus(), loadBuilds()]);
+  await loadLogs();
+  if (openBuild) $('#logsWrap').scrollIntoView({ block: 'nearest' });
+  every(loadStatus, 5000);
+  every(async () => { await loadBuilds(); await loadLogs(); }, 3000);
+  document.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast('Copied'); } catch { toast('Copy failed', true); } });
+}
+
+// ---------- create / edit ----------
+async function formView(name) {
+  let a = null, envKeys = [];
+  if (name) {
+    try { const info = await api('/api/apps/' + name); a = info.app; envKeys = info.env_keys || []; }
+    catch (e) { toast(e.message, true); }
+  }
+  const git = a ? !!a.source : false;
+  const s = a?.source || {};
+  view.innerHTML = `<div class="stack">
+    <div class="row"><a href="${name ? '#/apps/' + esc(name) : '#/'}">${name ? esc(name) : 'Apps'}</a><span class="muted">/</span><h2>${name ? 'Edit' : 'New app'}</h2></div>
+    <form id="f" class="card stack">
+      <div class="grid">
+        <label>Name <input name="name" required pattern="[a-z][a-z0-9\-]*[a-z0-9]" title="lowercase letters, digits and dashes" value="${esc(name || '')}" ${name ? 'readonly' : ''} placeholder="my-app"></label>
+        <label>Deploy from <span class="seg"><button type="button" data-mode="image" class="${git ? '' : 'on'}">Image</button><button type="button" data-mode="git" class="${git ? 'on' : ''}">Git repo</button></span></label>
+      </div>
+      <div id="m-image" class="grid ${git ? 'hide' : ''}">
+        <label>Image <input name="image" placeholder="ghcr.io/acme/web:1.4.2" value="${esc(git ? '' : a?.image || '')}"></label>
+      </div>
+      <div id="m-git" class="grid ${git ? '' : 'hide'}">
+        <label>Repository (https) <input name="repo" placeholder="https://github.com/acme/web" value="${esc(s.repo || '')}"></label>
+        <label>Branch / tag <input name="ref" placeholder="main" value="${esc(s.ref || '')}"></label>
+        <label>Dockerfile <input name="dockerfile" placeholder="Dockerfile" value="${esc(s.dockerfile || '')}"></label>
+        <label>Context dir <input name="context" placeholder="." value="${esc(s.context || '')}"></label>
+        <label>Access token (private repos) <input name="token" type="password" autocomplete="off" placeholder="${name && git ? 'unchanged' : 'optional'}"></label>
+      </div>
+      <div class="grid">
+        <label>Container port <input name="port" type="number" min="1" max="65535" required value="${a?.port || 80}"></label>
+        <label>Instances <input name="count" type="number" min="1" value="${a?.count || 2}"></label>
+        <label>Domains (comma separated) <input name="domains" placeholder="app.example.com" value="${esc((a?.domains || []).join(', '))}"></label>
+        <label>Health check path <input name="health_path" value="${esc(a?.health_path || '/')}"></label>
+      </div>
+      <label>Environment (KEY=value per line)
+        <textarea name="env" placeholder="${name && envKeys.length ? 'Leave empty to keep the current values' : 'DATABASE_URL=postgres://…'}"></textarea>
+        ${name && envKeys.length ? `<span>Currently set: <span class="mono">${envKeys.map(esc).join(', ')}</span>. Values are never shown. Leave empty to keep them; typing replaces all of them.</span>` : ''}
+        ${name && envKeys.length ? `<span class="row" style="color:var(--fg)"><input type="checkbox" name="clearEnv" style="width:auto"> Remove all environment variables</span>` : ''}
+      </label>
+      <div class="row"><button>${name ? 'Save and deploy' : 'Create'}</button><a href="${name ? '#/apps/' + esc(name) : '#/'}">Cancel</a></div>
+    </form></div>`;
+
+  let mode = git ? 'git' : 'image';
+  view.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
+    mode = b.dataset.mode;
+    view.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+    $('#m-image').classList.toggle('hide', mode !== 'image');
+    $('#m-git').classList.toggle('hide', mode !== 'git');
+  });
+
+  $('#f').onsubmit = async e => {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const body = { port: +d.port, count: +d.count, health_path: d.health_path,
+      domains: d.domains.split(',').map(x => x.trim()).filter(Boolean) };
+    if (mode === 'git') {
+      body.source = { repo: d.repo.trim(), ref: d.ref.trim(), dockerfile: d.dockerfile.trim(), context: d.context.trim() };
+      if (d.token) body.source.token = d.token;
+    } else body.image = d.image.trim();
+    // Omit env to keep current values (the API never returns them).
+    if (d.clearEnv) body.env = {};
+    else if (d.env.trim()) {
+      body.env = {};
+      for (const line of d.env.split('\n')) { const l = line.trim(); const i = l.indexOf('=');
+        if (l && !l.startsWith('#') && i > 0) body.env[l.slice(0, i).trim()] = l.slice(i + 1); }
+    }
+    const btn = e.target.querySelector('button:not([type])'); btn.disabled = true;
+    try {
+      const r = await api('/api/apps/' + d.name, { method: 'PUT', body: JSON.stringify(body) });
+      toast(r.build_id ? 'Building…' : 'Deploying…');
+      location.hash = r.build_id ? `#/apps/${d.name}/builds/${r.build_id}` : `#/apps/${d.name}`;
+    } catch (err) { toast(err.message, true); btn.disabled = false; }
+  };
+}
+
+route();
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# A cluster node: Nomad server+client, Consul server, its own dockerd.
+FROM hashicorp/nomad:1.11 AS nomad
+FROM hashicorp/consul:1.21 AS consul
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      docker.io iptables iproute2 curl ca-certificates procps \
+    && rm -rf /var/lib/apt/lists/* \
+    && update-alternatives --set iptables /usr/sbin/iptables-legacy
+COPY --from=nomad /bin/nomad /usr/local/bin/nomad
+COPY --from=consul /bin/consul /usr/local/bin/consul
+COPY nomad.hcl /etc/nomad.d/nomad.hcl
+COPY consul.hcl /etc/consul.d/consul.hcl
+COPY node-entrypoint.sh /usr/local/bin/node-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/node-entrypoint.sh"]

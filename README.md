@@ -1,0 +1,119 @@
+# flotila
+
+Lightweight, HA-by-design PaaS on HashiCorp Nomad. See [DESIGN.md](DESIGN.md).
+
+- **No database.** State lives in Nomad Variables (Raft-replicated).
+- **Stateless control plane** (one Go binary, API + UI), run 2+ replicas.
+- **HA edge**: Caddy `system` job, routes rendered by Nomad from Consul
+  service tags (healthy instances only), so routing and TLS keep working while
+  the control plane is down. Requires Nomad + Consul.
+- **TLS**: certs shared in Consul KV; HTTP-01 or DNS-01 with any number of DNS
+  providers (Cloudflare, Route 53, DigitalOcean, Hetzner built in), per zone,
+  plus wildcards.
+- **Zero-downtime deploys**: canary + auto-promote + auto-revert; env/secret
+  changes roll out as new job versions.
+- **Build from git**: BuildKit (rootless, no privileged containers) as a
+  Nomad batch job, pushes to the registry; push webhooks (GitHub/GitLab);
+  a reconciler on every replica deploys successful builds.
+- **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
+  Raft snapshots to S3.
+
+## Layout
+
+```
+cmd/flotila/          control plane binary
+internal/app          App model + validation
+internal/store        Nomad Variables persistence
+internal/render       App -> Nomad job (service + backup)
+internal/server       HTTP API + embedded UI
+deploy/jobs           edge (Caddy), control plane, registry, snapshot jobs
+deploy/acl            workload-identity policy for the control plane
+deploy/caddy          Caddy image with shared cert storage (multi-edge TLS)
+deploy/install.sh     one-time install
+test/ha               3-node HA test cluster (docker-in-docker) + results
+```
+
+## Edge, TLS & DNS
+
+```sh
+# build the edge image (add DNS providers via DNS_MODULES)
+docker build -t registry.example.com/flotila-caddy deploy/caddy
+
+# DNS-01: default provider, per-zone overrides, wildcards; other keys = env for Caddy
+nomad var put -force nomad/jobs/flotila-edge \
+  ACME_EMAIL=ops@example.com \
+  ACME_DNS='cloudflare {env.CF_API_TOKEN}' CF_API_TOKEN=... \
+  DNS_ZONES='firma.sk=route53
+example.org=digitalocean {env.DO_AUTH_TOKEN}' \
+  AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... AWS_REGION=eu-central-1 DO_AUTH_TOKEN=... \
+  WILDCARDS='*.apps.example.com'
+```
+
+Changing the variable restarts the edge allocs (each after a random delay of up to 30 s, so they rarely restart together).
+Without any DNS settings Caddy uses HTTP-01. Details in [DESIGN.md](DESIGN.md).
+
+## UI
+
+Embedded in the binary (one HTML file, no build step): app list, create/edit
+(image or git repo), instances with health, builds with live logs, one-click
+rollback to any successful build, webhook URL + secret. A rollback sticks: the
+reconciler only auto-deploys builds newer than the last one it handled.
+
+## API
+
+All `/api` calls take `Authorization: Bearer $FLOTILA_TOKEN`.
+
+```
+GET    /api/apps
+GET    /api/apps/{name}          env values and backup source are never returned
+PUT    /api/apps/{name}          create/update + deploy; omitted "env"/"backup" keep
+                                 their values (GET never returns them), {} / null clear
+DELETE /api/apps/{name}
+GET    /api/apps/{name}/status   allocations + health
+POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
+GET    /api/apps/{name}/builds   newest first: id, ref, image, status, deployed
+GET    /api/apps/{name}/builds/{id}/logs
+POST   /api/apps/{name}/builds/{id}/deploy   rollback / roll forward to a successful build
+POST   /hooks/{name}             push webhook; X-Hub-Signature-256 (GitHub)
+                                 or X-Gitlab-Token, secret from GET /api/apps/{name}
+```
+
+Git app: send `source` instead of `image`. The first PUT starts a build; the
+app is deployed when it succeeds. Later pushes build the pushed commit.
+
+```json
+PUT /api/apps/api
+{
+  "source": {"repo": "https://github.com/acme/api", "ref": "main",
+             "dockerfile": "Dockerfile", "context": ".", "token": "<optional, write-only>"},
+  "port": 8080,
+  "domains": ["api.example.com"]
+}
+```
+
+```json
+PUT /api/apps/web
+{
+  "image": "ghcr.io/acme/web:1.4.2",
+  "port": 3000,
+  "domains": ["web.example.com"],
+  "count": 2,
+  "env": {"DATABASE_URL": "postgres://..."},
+  "backup": {"kind": "postgres", "schedule": "0 3 * * *", "source": "postgres://..."}
+}
+```
+
+## Local dev
+
+```sh
+nomad agent -dev            # on Apple Silicon also set client.cpu_total_compute
+go build -o bin/flotila ./cmd/flotila
+NOMAD_ADDR=http://127.0.0.1:4646 FLOTILA_TOKEN=dev ./bin/flotila
+nomad job run -var http_port=8081 -var https_port=8443 deploy/jobs/edge.nomad.hcl
+```
+
+Builds: set `FLOTILA_REGISTRY` (and `FLOTILA_REGISTRY_INSECURE=true`,
+`FLOTILA_BUILD_HOST_NETWORK=true` for a plain-HTTP registry on localhost).
+
+Edge nodes need client meta `flotila_edge = "true"`. Volume backups need the
+docker plugin option `volumes { enabled = true }`.

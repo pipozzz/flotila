@@ -1,0 +1,109 @@
+# flotila — design
+
+A lightweight, HA-by-design PaaS on HashiCorp Nomad.
+
+## Principles
+
+1. **Nomad is the database.** All platform state (apps, domains, env, backup
+   config) lives in Nomad Variables (`flotila/apps/<name>`), replicated by
+   Nomad's Raft. No Postgres, no Redis for the control plane.
+2. **The control plane is stateless and off the data path.** `flotila` is a
+   single Go binary (API + embedded UI) that runs as a Nomad job with
+   `count >= 2`. If every copy dies, running apps, routing, TLS and backups
+   keep working; you just can't change anything until it comes back.
+3. **Everything is a Nomad job.** Apps, the edge LB, builds, backups and
+   cluster snapshots are plain Nomad jobs you can inspect with `nomad job status`.
+   No hidden agents.
+4. **HA by default.** App jobs get `count >= 2`, `distinct_hosts`/spread,
+   rolling updates with canary + `auto_revert`. Single-instance is opt-in.
+
+## Components
+
+```
+            floating IP / DNS RR / cloud LB
+                     │
+     ┌───────────────┼───────────────┐
+  edge node A     edge node B     edge node C      ← Caddy, Nomad *system* job
+     │  routes rendered by Nomad template from the Consul catalog (tag "flotila")
+     ▼
+  app allocs (service jobs, count>=2, spread across nodes)
+
+  flotila API/UI (service job, count 2)  ──►  Nomad API  ──►  Nomad Variables (Raft)
+  periodic jobs: nomad snapshot → S3, per-app DB/volume backups → S3 (restic)
+```
+
+### Edge / load balancer
+- Caddy runs as a `system` job on nodes with `meta.flotila_edge = "true"`,
+  ports 80/443 on the host network.
+- **Consul is required** (service discovery + cert storage). App services
+  register with `provider = "consul"`; the Caddyfile is a Nomad `template`
+  over the Consul catalog: every service tagged `flotila` with
+  `flotila.domain=<host>` becomes a site with `reverse_proxy` to its
+  **passing** instances only (Consul health-aware `service` lookup). A failing
+  health check drops the instance from the edge in ~10 s without a restart of
+  anything; routing never involves the control plane.
+- **TLS in HA**: all Caddy instances share certificate storage in **Consul**
+  (`caddy-tlsconsul`, image from `deploy/caddy/Dockerfile`), so exactly one
+  node obtains each cert (Consul lock) and the others reuse it. Consul is
+  Raft-replicated like Nomad: no single point of failure. Edge runs in host
+  networking and talks to the local Consul agent. Upstream tlsconsul can't lock
+  wildcard names (`*` is not a valid Consul key); our build patches it
+  (`*` → `wildcard_`, pinned commit).
+- **DNS-01, any provider** (settings in Nomad variable `nomad/jobs/flotila-edge`):
+  - `ACME_DNS` – default provider for all sites, e.g. `cloudflare {env.CF_API_TOKEN}`
+  - `DNS_ZONES` – per-zone override, one `zone=provider config` per line;
+    first suffix match wins, e.g. `firma.sk=route53`, `example.org=digitalocean {env.DO_AUTH_TOKEN}`
+  - `WILDCARDS` – e.g. `*.apps.example.com`; one wildcard cert covers every app below it
+  - every other key (tokens: `CF_API_TOKEN`, `AWS_*`, `DO_AUTH_TOKEN`, …) is
+    exported as env to Caddy only – secrets never land in the Caddyfile
+  - `CF_API_TOKEN` alone (no `ACME_DNS`) = Cloudflare shortcut
+  - New provider = add `github.com/caddy-dns/<name>` to the `DNS_MODULES`
+    build arg and rebuild; built in: cloudflare, route53, digitalocean, hetzner.
+- Production: with Consul ACLs on, give the edge a token with
+  `service:read`, `node:read` and `key:write` on `flotila/caddytls/`, and the
+  Nomad clients a token that can register services.
+- Dead upstreams: `dial_timeout 1s` + `lb_try_duration` retries, so a crashed
+  node costs at most one slow request per 30 s instead of every Nth request.
+- Frontend failover: keepalived VIP (on-prem, Hetzner floating IP via hook) or
+  provider LB / DNS round robin. Documented, not managed, in v0.
+
+### Apps
+`App` → Nomad service job: docker task, port `http`, env from the app record,
+service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
+`spread` on `node.unique.id`.
+
+### Builds
+- `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
+  version (meta: build id, ref, target image), so build history is Nomad's
+  job version history. BuildKit rootless + daemonless clones `repo#ref`
+  itself (git token via BuildKit secret, never in the job spec) and pushes
+  `<registry>/<app>:<build id>`.
+- Every control-plane replica runs an idempotent reconciler: latest build
+  succeeded and differs from the deployed image -> store + register app job.
+  No leader election needed; if all replicas are down, the next one catches up.
+- Registry: `registry:2` with S3, count 2, exposed via the edge with TLS.
+
+### Backups
+- **Cluster**: periodic job `flotila-snapshot` takes `nomad operator snapshot save`
+  in a prestart task, then restic pushes it to S3.
+- **Apps**: an app with `backup` set gets `flotila-backup-<app>`: a prestart
+  task dumps (pg_dump / mysqldump / a host volume path) into the alloc dir,
+  restic pushes to S3 with retention. Restore = one-off batch job (v1).
+
+### Production Nomad settings
+- `server { failover_heartbeat_ttl = "30s" }`: default 5m delays rescheduling
+  of everything on a dead *leader* node by 5 minutes.
+- 3 (or 5) servers; with quorum lost, apps and routing keep running, admin
+  reads work (stale), writes return 503.
+- Verified by `test/ha` (see its README for numbers).
+
+### Stateful services (the hard part)
+v0: DB templates pinned to a node with a host volume + continuous backups.
+v1: HA Postgres template (Patroni on Nomad, Nomad Variables as DCS or Consul).
+
+## Milestones
+- **v0 (MVP)**: apps from image, domains + auto TLS, env, HA edge, cluster
+  snapshots, app DB backups, minimal UI, logs via Nomad API.
+- **v1**: build from git (BuildKit/Railpack batch job → registry with S3 backend),
+  webhooks, restore UI, one-click DB templates, ACL/users.
+- **v2**: preview deploys, metrics, Patroni template, multi-cluster.

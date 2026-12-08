@@ -1,0 +1,198 @@
+# flotila edge: Caddy on every node with meta.flotila_edge = "true".
+#
+# Routing: rendered from the Consul catalog. Every service tagged "flotila"
+# with "flotila.domain=<host>" becomes a site, proxied to the instances whose
+# health checks pass (Consul filters out failing ones). Nomad re-renders on any
+# change and Caddy reloads gracefully; the flotila control plane is not involved.
+#
+# TLS: certificates live in Consul KV (shared by all edge nodes, so only one
+# node obtains each cert). Image: deploy/caddy/Dockerfile.
+#
+# Optional variable nomad/jobs/flotila-edge (namespace default):
+#   ACME_EMAIL   contact for Let's Encrypt
+#   ACME_CA      e.g. https://acme-staging-v02.api.letsencrypt.org/directory
+#   ACME_DNS     default DNS-01 provider for all certs (Caddy syntax), e.g.
+#                  cloudflare {env.CF_API_TOKEN}
+#                  route53
+#                  digitalocean {env.DO_AUTH_TOKEN}
+#                  hetzner {env.HETZNER_API_TOKEN}
+#   DNS_ZONES    per-zone overrides, one "zone=provider" per line, e.g.
+#                  example.com=cloudflare {env.CF_API_TOKEN}
+#                  firma.sk=route53
+#                a site uses the first zone it equals or ends with.
+#   WILDCARDS    comma-separated, e.g. "*.apps.example.com" (needs DNS-01);
+#                apps below it share the wildcard cert
+#   STORAGE      override the cert storage block (default: local Consul agent)
+#   any other key (CF_API_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+#   AWS_REGION, DO_AUTH_TOKEN, ...) is exported to Caddy as an env var, so
+#   provider credentials never appear in the Caddyfile or the job spec.
+#   Shortcut: CF_API_TOKEN without ACME_DNS means Cloudflare.
+#
+# Providers in the image: deploy/caddy/Dockerfile (DNS_MODULES build arg).
+
+variable "caddy_image" {
+  type = string
+}
+
+variable "http_port" {
+  type    = number
+  default = 80
+}
+
+variable "https_port" {
+  type    = number
+  default = 443
+}
+
+job "flotila-edge" {
+  type        = "system"
+  datacenters = ["*"]
+  meta = { flotila = "edge" }
+
+  constraint {
+    attribute = "${meta.flotila_edge}"
+    value     = "true"
+  }
+
+  update {
+    max_parallel = 1
+    stagger      = "30s"
+  }
+
+  group "caddy" {
+    # Host networking: upstream addresses are node IPs, the local Consul agent
+    # is on 127.0.0.1, and the proxy sees real client IPs.
+    network {
+      mode = "host"
+      port "http" {
+        static = var.http_port
+      }
+      port "https" {
+        static = var.https_port
+      }
+    }
+
+    task "caddy" {
+      driver = "docker"
+
+      config {
+        image        = var.caddy_image
+        network_mode = "host"
+        command      = "caddy"
+        args         = ["run", "--config", "/local/Caddyfile", "--adapter", "caddyfile"]
+      }
+
+      # Secrets as env, never in the Caddyfile. A change restarts Caddy
+      # (staggered by splay so edge nodes do not restart at the same moment).
+      template {
+        destination = "secrets/edge.env"
+        env         = true
+        change_mode = "restart"
+        splay       = "30s"
+        data        = <<-EOT
+        {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE)$") }}
+        {{ .K }}={{ .V | toJSON }}
+        {{- end }}{{ end }}{{ end }}{{ end }}
+        EOT
+      }
+
+      template {
+        destination = "local/Caddyfile"
+        change_mode = "script"
+        change_script {
+          command       = "/usr/bin/caddy"
+          args          = ["reload", "--config", "/local/Caddyfile", "--adapter", "caddyfile"]
+          timeout       = "20s"
+          fail_on_error = false
+        }
+        data = <<-EOT
+        {
+          http_port {{ env "NOMAD_PORT_http" }}
+          https_port {{ env "NOMAD_PORT_https" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}
+        {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
+        {{- with .ACME_EMAIL.Value }}
+          email {{ . }}
+        {{- end }}
+        {{- with .ACME_CA.Value }}
+          acme_ca {{ . }}
+        {{- end }}
+        {{- if .ACME_DNS.Value }}
+          acme_dns {{ .ACME_DNS.Value }}
+        {{- else if .CF_API_TOKEN.Value }}
+          acme_dns cloudflare {env.CF_API_TOKEN}
+        {{- end }}
+        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}
+        {{- end }}{{ end }}
+        {{- if $storage }}
+          {{ $storage }}
+        {{- else }}
+          storage consul {
+            address "127.0.0.1:8500"
+            prefix "flotila/caddytls"
+          }
+        {{- end }}
+        }
+
+        :{{ env "NOMAD_PORT_http" }} {
+          respond /healthz "ok" 200
+        }
+        {{- if $wild }}{{ range $wild | split "," }}{{ with . | trimSpace }}
+
+        # Wildcard site: one cert (DNS-01) for every app below it. Unknown
+        # subdomains get a 404 instead of a TLS error.
+        {{ $d := . }}{{ $d }} {
+        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
+        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
+        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
+        {{- end }}{{ end }}
+        {{- with $p }}
+          tls {
+            dns {{ . }}
+          }
+        {{- end }}
+          respond "unknown app" 404
+        }
+        {{- end }}{{ end }}{{ end }}
+        {{ range services }}{{ if .Tags | contains "flotila" }}{{ $svc := .Name }}
+        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}
+        {{ $d := . | regexReplaceAll "^flotila\\.domain=" "" }}{{ $d }} {
+        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
+        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
+        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
+        {{- end }}{{ end }}
+        {{- with $p }}
+          tls {
+            dns {{ . }}
+          }
+        {{- end }}
+          encode zstd gzip
+        {{- with service $svc }}
+          reverse_proxy {{ range . }}{{ .Address }}:{{ .Port }} {{ end }}{
+            lb_policy round_robin
+            # A dead node black-holes TCP; fail the dial fast, retry on another
+            # upstream within the same request and sideline the dead one for 30s.
+            # (Retries happen only for GETs or when the dial itself failed.)
+            fail_duration 30s
+            lb_try_duration 5s
+            lb_try_interval 100ms
+            transport http {
+              dial_timeout 1s
+            }
+          }
+        {{- else }}
+          respond "no healthy instance" 503
+        {{- end }}
+        }
+        {{ end }}{{ end }}{{ end }}{{ end }}
+        EOT
+      }
+
+      resources {
+        cpu    = 300
+        memory = 256
+      }
+    }
+  }
+}

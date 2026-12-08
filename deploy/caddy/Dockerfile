@@ -1,0 +1,26 @@
+# flotila edge image: Caddy + Consul certificate storage + DNS providers.
+#  - caddy-tlsconsul: certs in Consul KV, shared by every edge node, so only
+#    one node obtains each certificate (Consul is Raft-replicated: no SPOF).
+#  - caddy-dns/*: DNS-01 challenges (required for wildcard certs).
+#
+# Add a provider: append its module (github.com/caddy-dns/<name>[@version])
+# to DNS_MODULES, rebuild, then set ACME_DNS / DNS_ZONES (see edge job).
+#   docker build --build-arg DNS_MODULES="cloudflare@v0.2.4 gandi" deploy/caddy
+FROM caddy:2.11-builder AS build
+ARG DNS_MODULES="cloudflare@v0.2.4 route53@v1.6.3 digitalocean hetzner/v2@v2.0.1"
+# caddy-tlsconsul, pinned + patched: certmagic lock names for wildcard certs
+# contain "*" ("issue_cert_*.example.com"), which Consul rejects as a KV key,
+# so wildcard issuance could never take the lock. Map "*" -> "wildcard_"
+# (certmagic already does that for the certificate keys themselves).
+ARG TLSCONSUL_REF=d585db3
+RUN set -e; apk add --no-cache git; \
+    git clone -q https://github.com/pteich/caddy-tlsconsul /src/tlsconsul; \
+    cd /src/tlsconsul; git checkout -q "$TLSCONSUL_REF"; \
+    sed -i 's|return path.Join(cs.Prefix, key)|return path.Join(cs.Prefix, strings.ReplaceAll(key, "*", "wildcard_"))|' storage.go; \
+    grep -q 'ReplaceAll(key, "\*", "wildcard_")' storage.go
+RUN set -e; with=""; \
+    for m in $DNS_MODULES; do with="$with --with github.com/caddy-dns/$m"; done; \
+    xcaddy build --with github.com/pteich/caddy-tlsconsul=/src/tlsconsul $with
+
+FROM caddy:2.11
+COPY --from=build /usr/bin/caddy /usr/bin/caddy

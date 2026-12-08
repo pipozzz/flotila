@@ -1,0 +1,21 @@
+# Workload-identity policy for the flotila control plane job.
+# Manages app jobs + variables in "default" and backup jobs in "flotila-system".
+namespace "default" {
+  policy = "write"
+  variables {
+    path "flotila/*"   { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/*" { capabilities = ["read", "write", "list", "destroy"] }
+  }
+}
+
+namespace "flotila-system" {
+  policy = "write"
+  variables {
+    path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
+  }
+}
+
+node {
+  policy = "read"
+}

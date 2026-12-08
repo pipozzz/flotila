@@ -1,0 +1,176 @@
+// Package store persists platform state in Nomad Variables, so the control
+// plane itself is stateless and inherits Nomad's Raft replication.
+package store
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"sort"
+	"strings"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/hashicorp/nomad/api"
+)
+
+const appPrefix = "flotila/apps/"
+
+var ErrNotFound = errors.New("not found")
+
+// Stale lets reads be served by any server, so listing and status keep
+// working while the cluster has no leader (writes still need quorum).
+var Stale = &api.QueryOptions{AllowStale: true}
+
+type Store struct{ c *api.Client }
+
+func New(c *api.Client) *Store { return &Store{c: c} }
+
+// Get returns the app record. Env is loaded from the app's job variable.
+func (s *Store) Get(name string) (*app.App, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+name, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var a app.App
+	if err := json.Unmarshal([]byte(v.Items["spec"]), &a); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", name, err)
+	}
+	env, _, err := s.c.Variables().Peek(EnvPath(name), Stale)
+	if err != nil {
+		return nil, err
+	}
+	if env != nil {
+		a.Env = map[string]string(env.Items)
+		a.EnvVersion = env.ModifyIndex
+	}
+	return &a, nil
+}
+
+// Put stores the app spec and its env. Env goes to nomad/jobs/<name>, which
+// Nomad workload identity lets the app's own tasks read — and nobody else.
+func (s *Store) Put(a *app.App) error {
+	env := a.Env
+	spec := *a
+	spec.Env = nil
+	if a.Source != nil {
+		src := *a.Source
+		src.Token = "" // write-only, lives in the build job's variable
+		spec.Source = &src
+	}
+	b, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	items := api.VariableItems{"spec": string(b)}
+	// Keep (or mint) the per-app webhook secret alongside the spec.
+	if old, _, err := s.c.Variables().Peek(appPrefix+a.Name, nil); err != nil {
+		return err
+	} else if old != nil && old.Items["webhook_secret"] != "" {
+		items["webhook_secret"] = old.Items["webhook_secret"]
+	} else if a.Source != nil {
+		buf := make([]byte, 24)
+		rand.Read(buf)
+		items["webhook_secret"] = hex.EncodeToString(buf)
+	}
+	if _, _, err := s.c.Variables().Create(&api.Variable{
+		Path:  appPrefix + a.Name,
+		Items: items,
+	}, nil); err != nil {
+		return fmt.Errorf("write spec: %w", err)
+	}
+	// Only write the env when it changed, so EnvVersion (and with it the job
+	// version) moves only on a real change.
+	cur, _, err := s.c.Variables().Peek(EnvPath(a.Name), nil)
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(env) == 0:
+		a.EnvVersion = 0
+		if cur != nil {
+			_, err = s.c.Variables().Delete(EnvPath(a.Name), nil)
+		}
+		return err
+	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
+		a.EnvVersion = cur.ModifyIndex
+		return nil
+	}
+	v, _, err := s.c.Variables().Create(&api.Variable{
+		Path:  EnvPath(a.Name),
+		Items: api.VariableItems(env),
+	}, nil)
+	if err != nil {
+		return err
+	}
+	a.EnvVersion = v.ModifyIndex
+	return nil
+}
+
+func (s *Store) Delete(name string) error {
+	if _, err := s.c.Variables().Delete(EnvPath(name), nil); err != nil {
+		return err
+	}
+	_, err := s.c.Variables().Delete(appPrefix+name, nil)
+	return err
+}
+
+func (s *Store) List() ([]string, error) {
+	metas, _, err := s.c.Variables().PrefixList(appPrefix, Stale)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(metas))
+	for _, m := range metas {
+		names = append(names, strings.TrimPrefix(m.Path, appPrefix))
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// EnvPath is the variable Nomad exposes to the app job's tasks automatically.
+func EnvPath(name string) string { return "nomad/jobs/" + name }
+
+// PutBackupSource stores the backup source (e.g. a DSN) where only the app's
+// backup job can read it: nomad/jobs/<backup job> in the system namespace.
+func (s *Store) PutBackupSource(ns, jobID, source string) error {
+	_, _, err := s.c.Variables().Create(&api.Variable{
+		Namespace: ns,
+		Path:      EnvPath(jobID),
+		Items:     api.VariableItems{"SOURCE": source},
+	}, &api.WriteOptions{Namespace: ns})
+	return err
+}
+
+func (s *Store) DeleteBackupSource(ns, jobID string) error {
+	_, err := s.c.Variables().Delete(EnvPath(jobID), &api.WriteOptions{Namespace: ns})
+	return err
+}
+
+// WebhookSecret returns the app's webhook HMAC secret ("" if none).
+func (s *Store) WebhookSecret(name string) (string, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+name, Stale)
+	if err != nil || v == nil {
+		return "", err
+	}
+	return v.Items["webhook_secret"], nil
+}
+
+// PutGitToken stores a git token for the app's build job. An empty token
+// leaves the stored one in place (write-only field).
+func (s *Store) PutGitToken(ns, jobID, token string) error {
+	if token == "" {
+		return nil
+	}
+	_, _, err := s.c.Variables().Create(&api.Variable{
+		Namespace: ns,
+		Path:      EnvPath(jobID),
+		Items:     api.VariableItems{"GIT_TOKEN": token},
+	}, &api.WriteOptions{Namespace: ns})
+	return err
+}

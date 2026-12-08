@@ -1,0 +1,399 @@
+package server
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
+	"github.com/hashicorp/nomad/api"
+)
+
+var (
+	sysQ = &api.QueryOptions{Namespace: render.SystemNamespace}
+	sysW = &api.WriteOptions{Namespace: render.SystemNamespace}
+
+	shaRe = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	refRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
+)
+
+// newBuildID is sortable by time and unique enough across replicas.
+func newBuildID() string {
+	b := make([]byte, 3)
+	rand.Read(b)
+	return time.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(b)
+}
+
+// startBuild registers a new version of the app's build job. Nomad runs it;
+// the reconciler (on any replica) deploys the result.
+func (s *Server) startBuild(a *app.App, ref string) (string, error) {
+	if a.Source == nil {
+		return "", errors.New("app has no git source")
+	}
+	if !refRe.MatchString(ref) || strings.Contains(ref, "..") {
+		return "", fmt.Errorf("invalid ref %q", ref)
+	}
+	id := newBuildID()
+	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, s.build), sysW); err != nil {
+		return "", err
+	}
+	slog.Info("build started", "app", a.Name, "build", id, "ref", ref)
+	return id, nil
+}
+
+func (s *Server) removeBuilds(name string) error {
+	id := render.BuildJobID(name)
+	if _, _, err := s.nomad.Jobs().Deregister(id, true, sysW); err != nil && !isNotFound(err) {
+		return err
+	}
+	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
+	return err
+}
+
+func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Get(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if a.Source == nil {
+		httpErr(w, 422, errors.New("app has no git source"))
+		return
+	}
+	var body struct {
+		Ref string `json:"ref"`
+	}
+	json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
+	ref := a.Source.Ref
+	if body.Ref != "" {
+		ref = body.Ref
+	}
+	id, err := s.startBuild(a, ref)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	writeJSON(w, map[string]string{"app": a.Name, "build_id": id})
+}
+
+type buildView struct {
+	ID       string `json:"id"`
+	Ref      string `json:"ref"`
+	Image    string `json:"image"`
+	Status   string `json:"status"` // queued | running | succeeded | failed
+	Deployed bool   `json:"deployed"`
+	allocID  string
+}
+
+// builds lists builds newest first, from the build job's version history.
+func (s *Server) builds(name string) ([]buildView, error) {
+	id := render.BuildJobID(name)
+	versions, _, _, err := s.nomad.Jobs().Versions(id, false, sysQ)
+	if err != nil {
+		if isNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	allocs, _, err := s.nomad.Jobs().Allocations(id, true, sysQ)
+	if err != nil {
+		return nil, err
+	}
+	byVersion := map[uint64]*api.AllocationListStub{}
+	for _, al := range allocs {
+		if cur, ok := byVersion[al.JobVersion]; !ok || al.CreateIndex > cur.CreateIndex {
+			byVersion[al.JobVersion] = al
+		}
+	}
+	var current string
+	if a, err := s.store.Get(name); err == nil {
+		current = a.Image
+	}
+	out := []buildView{}
+	for _, v := range versions {
+		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued"}
+		if b.ID == "" {
+			continue
+		}
+		b.Deployed = b.Image != "" && b.Image == current
+		if al := byVersion[*v.Version]; al != nil {
+			b.allocID = al.ID
+			b.Status = allocBuildStatus(al)
+		}
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+func allocBuildStatus(al *api.AllocationListStub) string {
+	switch al.ClientStatus {
+	case "pending", "running":
+		return "running"
+	case "complete":
+		if ts := al.TaskStates["build"]; ts != nil && ts.Failed {
+			return "failed"
+		}
+		return "succeeded"
+	default:
+		return "failed"
+	}
+}
+
+func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request) {
+	bs, err := s.builds(r.PathValue("name"))
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if bs == nil {
+		bs = []buildView{}
+	}
+	writeJSON(w, bs)
+}
+
+func (s *Server) buildLogs(w http.ResponseWriter, r *http.Request) {
+	bs, err := s.builds(r.PathValue("name"))
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	var allocID string
+	for _, b := range bs {
+		if b.ID == r.PathValue("id") {
+			allocID = b.allocID
+		}
+	}
+	if allocID == "" {
+		httpErr(w, 404, errors.New("build not found or not started"))
+		return
+	}
+	alloc, _, err := s.nomad.Allocations().Info(allocID, sysQ)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// BuildKit writes progress to stderr; our own echo goes to stdout.
+	for _, typ := range []string{"stdout", "stderr"} {
+		cancel := make(chan struct{})
+		frames, errs := s.nomad.AllocFS().Logs(alloc, false, "build", typ, api.OriginStart, 0, cancel, sysQ)
+		timeout := time.After(20 * time.Second)
+	loop:
+		for {
+			select {
+			case f, ok := <-frames:
+				if !ok {
+					break loop
+				}
+				w.Write(f.Data)
+			case err := <-errs:
+				if err != nil {
+					fmt.Fprintf(w, "\n[flotila: log error: %v]\n", err)
+				}
+				break loop
+			case <-timeout:
+				break loop
+			}
+		}
+		close(cancel)
+	}
+}
+
+// deployBuild deploys an earlier successful build (rollback / roll forward).
+func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
+	name, id := r.PathValue("name"), r.PathValue("id")
+	a, err := s.store.Get(name)
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	bs, err := s.builds(name)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	var target *buildView
+	for i := range bs {
+		if bs[i].ID == id {
+			target = &bs[i]
+		}
+	}
+	if target == nil {
+		httpErr(w, 404, errors.New("build not found"))
+		return
+	}
+	if target.Status != "succeeded" {
+		httpErr(w, 409, fmt.Errorf("build %s is %s", id, target.Status))
+		return
+	}
+	a.Image = target.Image
+	// Mark the newest *finished* build as handled, so the reconciler keeps this
+	// choice; a build still running will deploy normally when it succeeds.
+	for _, b := range bs {
+		if b.Status == "succeeded" || b.Status == "failed" {
+			if b.ID > a.Build {
+				a.Build = b.ID
+			}
+			break
+		}
+	}
+	if err := s.store.Put(a); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	resp, _, err := s.nomad.Jobs().Register(render.AppJob(a), nil)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	slog.Info("deployed build (manual)", "app", name, "build", id)
+	writeJSON(w, map[string]string{"app": name, "build_id": id, "eval_id": resp.EvalID})
+}
+
+// webhook accepts GitHub-style (X-Hub-Signature-256) or GitLab-style
+// (X-Gitlab-Token) push hooks and builds the pushed commit when it matches
+// the app's ref.
+func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	body, err := io.ReadAll(io.LimitReader(r.Body, 5<<20))
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	secret, err := s.store.WebhookSecret(name)
+	if err != nil || secret == "" || !verifyHook(r, body, secret) {
+		httpErr(w, 401, errors.New("invalid signature"))
+		return
+	}
+	if ev := r.Header.Get("X-GitHub-Event"); ev == "ping" {
+		writeJSON(w, map[string]string{"status": "pong"})
+		return
+	}
+	a, err := s.store.Get(name)
+	if err != nil || a.Source == nil {
+		httpErr(w, 404, errors.New("app not found or has no git source"))
+		return
+	}
+	var push struct {
+		Ref   string `json:"ref"`
+		After string `json:"after"`
+	}
+	if err := json.Unmarshal(body, &push); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	if push.Ref != "refs/heads/"+a.Source.Ref && push.Ref != "refs/tags/"+a.Source.Ref {
+		w.WriteHeader(http.StatusAccepted)
+		writeJSON(w, map[string]string{"status": "ignored", "reason": "ref " + push.Ref + " does not match " + a.Source.Ref})
+		return
+	}
+	ref := a.Source.Ref
+	if shaRe.MatchString(push.After) && strings.Trim(push.After, "0") != "" {
+		ref = push.After // build exactly the pushed commit
+	}
+	id, err := s.startBuild(a, ref)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	writeJSON(w, map[string]string{"status": "building", "build_id": id})
+}
+
+func verifyHook(r *http.Request, body []byte, secret string) bool {
+	if sig := r.Header.Get("X-Hub-Signature-256"); strings.HasPrefix(sig, "sha256=") {
+		got, err := hex.DecodeString(strings.TrimPrefix(sig, "sha256="))
+		if err != nil {
+			return false
+		}
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write(body)
+		return hmac.Equal(got, m.Sum(nil))
+	}
+	if tok := r.Header.Get("X-Gitlab-Token"); tok != "" {
+		return subtle.ConstantTimeCompare([]byte(tok), []byte(secret)) == 1
+	}
+	return false
+}
+
+// Reconcile runs on every replica. It is idempotent: when the latest build of
+// a git app succeeded and differs from the deployed image, it deploys it.
+// Concurrent replicas register the same job spec, which Nomad treats as a no-op.
+func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		s.reconcileOnce()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (s *Server) reconcileOnce() {
+	names, err := s.store.List()
+	if err != nil {
+		slog.Warn("reconcile: list", "err", err)
+		return
+	}
+	for _, n := range names {
+		a, err := s.store.Get(n)
+		if err != nil || a.Source == nil {
+			continue
+		}
+		job, _, err := s.nomad.Jobs().Info(render.BuildJobID(n), sysQ)
+		if err != nil || job.Version == nil {
+			continue
+		}
+		image, buildID := job.Meta["flotila.image"], job.Meta["flotila.build"]
+		if image == "" || buildID == a.Build || image == a.Image {
+			continue
+		}
+		allocs, _, err := s.nomad.Jobs().Allocations(render.BuildJobID(n), false, sysQ)
+		if err != nil {
+			continue
+		}
+		ok := false
+		for _, al := range allocs {
+			if al.JobVersion == *job.Version && allocBuildStatus(al) == "succeeded" {
+				ok = true
+			}
+		}
+		if !ok {
+			continue
+		}
+		a.Image, a.Build = image, buildID
+		if err := s.store.Put(a); err != nil {
+			slog.Warn("reconcile: store", "app", n, "err", err)
+			continue
+		}
+		if _, _, err := s.nomad.Jobs().Register(render.AppJob(a), nil); err != nil {
+			slog.Warn("reconcile: deploy", "app", n, "err", err)
+			continue
+		}
+		slog.Info("deployed build", "app", n, "image", image)
+	}
+}

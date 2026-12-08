@@ -1,0 +1,78 @@
+// Command flotila runs the stateless control plane. Run several replicas;
+// all state lives in Nomad.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/server"
+	"github.com/hashicorp/nomad/api"
+)
+
+func main() {
+	addr := flag.String("listen", envOr("FLOTILA_LISTEN", ":8080"), "listen address")
+	flag.Parse()
+
+	token := os.Getenv("FLOTILA_TOKEN")
+	if token == "" {
+		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
+	}
+
+	// NOMAD_ADDR / NOMAD_TOKEN / TLS settings come from the standard env vars.
+	nc, err := api.NewClient(api.DefaultConfig())
+	if err != nil {
+		slog.Error("nomad client", "err", err)
+		os.Exit(1)
+	}
+	build := render.BuildOpts{
+		Registry:    os.Getenv("FLOTILA_REGISTRY"),
+		Insecure:    os.Getenv("FLOTILA_REGISTRY_INSECURE") == "true",
+		HostNetwork: os.Getenv("FLOTILA_BUILD_HOST_NETWORK") == "true",
+	}
+	if build.Registry == "" {
+		slog.Warn("FLOTILA_REGISTRY not set: git builds disabled")
+	}
+	srv := server.New(nc, token, build)
+	for i := 0; ; i++ {
+		if err = srv.Bootstrap(); err == nil {
+			break
+		}
+		if i == 10 {
+			slog.Error("bootstrap", "err", err)
+			os.Exit(1)
+		}
+		time.Sleep(2 * time.Second)
+	}
+
+	hs := &http.Server{Addr: *addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go srv.Reconcile(ctx, 10*time.Second)
+	go func() {
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		hs.Shutdown(sctx)
+	}()
+	slog.Info("flotila listening", "addr", *addr)
+	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		slog.Error("serve", "err", err)
+		os.Exit(1)
+	}
+}
+
+func envOr(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}

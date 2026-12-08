@@ -1,0 +1,88 @@
+# flotila control plane: stateless, run >= 2 replicas.
+# Talks to Nomad through the task API socket with its workload identity, so
+# no long-lived token. Bind the ACL policy first (see deploy/install.sh):
+#   nomad acl policy apply -namespace default -job flotila flotila-cp deploy/acl/flotila-cp.hcl
+#
+# Variable nomad/jobs/flotila: FLOTILA_TOKEN (API bearer token).
+
+variable "image" {
+  type = string
+}
+
+# Registry git builds push to, e.g. registry.example.com. Empty disables builds.
+variable "registry" {
+  type    = string
+  default = ""
+}
+
+# Admin UI/API hostname routed through the edge. Empty: not exposed.
+variable "domain" {
+  type    = string
+  default = ""
+}
+
+job "flotila" {
+  datacenters = ["*"]
+  meta = { flotila = "control-plane" }
+
+  group "api" {
+    count = 2
+
+    spread {
+      attribute = "${node.unique.id}"
+    }
+
+    update {
+      max_parallel = 1
+      auto_revert  = true
+    }
+
+    network {
+      port "http" { to = 8080 }
+    }
+
+    service {
+      name     = "flotila"
+      provider = "consul"
+      port     = "http"
+      tags     = concat(["flotila"], var.domain == "" ? [] : ["flotila.domain=${var.domain}"])
+      check {
+        type     = "http"
+        path     = "/healthz"
+        interval = "10s"
+        timeout  = "2s"
+      }
+    }
+
+    task "flotila" {
+      driver = "docker"
+
+      config {
+        image = var.image
+        ports = ["http"]
+      }
+
+      identity {
+        env = true
+      }
+
+      env {
+        NOMAD_ADDR       = "unix://${NOMAD_SECRETS_DIR}/api.sock"
+        FLOTILA_REGISTRY = var.registry
+      }
+
+      template {
+        destination = "secrets/flotila.env"
+        env         = true
+        data        = <<-EOT
+        {{ with nomadVar "nomad/jobs/flotila" }}FLOTILA_TOKEN={{ .FLOTILA_TOKEN | toJSON }}{{ end }}
+        EOT
+      }
+
+      resources {
+        cpu    = 200
+        memory = 128
+      }
+    }
+  }
+}
