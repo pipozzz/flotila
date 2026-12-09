@@ -1,0 +1,72 @@
+package store
+
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+const ssoPrefix = "flotila/sso/"
+
+// SSOProvider is a single sign-on provider: any OpenID Connect issuer
+// (Google, Microsoft, GitLab, Keycloak, Authentik, …) or GitHub (OAuth).
+// ClientSecret is write-only in the API.
+type SSOProvider struct {
+	Name         string `json:"name"`
+	Kind         string `json:"kind"`             // oidc | github
+	Title        string `json:"title,omitempty"`  // button label, default the name
+	Issuer       string `json:"issuer,omitempty"` // oidc: https://accounts.google.com
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	// Scopes beyond the default (oidc: openid email profile; github: read:user
+	// user:email, + read:org with Orgs).
+	Scopes []string `json:"scopes,omitempty"`
+	// Who may sign in at all (each empty = no limit): email domains (oidc),
+	// GitHub organisations, or values of the OIDC "groups" claim.
+	Domains []string `json:"domains,omitempty"`
+	Orgs    []string `json:"orgs,omitempty"`
+	Groups  []string `json:"groups,omitempty"`
+	// AutoCreate: a role ("viewer", …) gives people the provider lets in an
+	// account on first sign-in. Empty: only users an admin linked can sign in.
+	AutoCreate string `json:"auto_create,omitempty"`
+}
+
+func (s *Store) GetSSO(name string) (*SSOProvider, error) {
+	v, err := s.peekFresh(ssoPrefix + name)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var p SSOProvider
+	return &p, json.Unmarshal([]byte(v.Items["provider"]), &p)
+}
+
+func (s *Store) PutSSO(p *SSOProvider) error {
+	b, _ := json.Marshal(p)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: ssoPrefix + p.Name, Items: api.VariableItems{"provider": string(b)}}, nil)
+	return err
+}
+
+func (s *Store) DeleteSSO(name string) error {
+	_, err := s.c.Variables().Delete(ssoPrefix+name, nil)
+	return err
+}
+
+func (s *Store) ListSSO() ([]*SSOProvider, error) {
+	metas, _, err := s.c.Variables().PrefixList(ssoPrefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []*SSOProvider{}
+	for _, m := range metas {
+		if p, err := s.GetSSO(strings.TrimPrefix(m.Path, ssoPrefix)); err == nil {
+			out = append(out, p)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

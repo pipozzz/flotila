@@ -230,7 +230,7 @@ func clientIP(r *http.Request) string {
 // ---- handlers ----
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var body struct{ Username, Password string }
+	var body struct{ Username, Password, Code string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
 		return
@@ -260,16 +260,26 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, http.StatusUnauthorized, errors.New("wrong username or password"))
 		return
 	}
-	key, err := s.sessionKey()
-	if err != nil {
+	if u.TOTP != "" {
+		if strings.TrimSpace(body.Code) == "" {
+			// The password was right; ask for the second factor.
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			json.NewEncoder(w).Encode(map[string]any{"error": "enter the code from your authenticator app", "totp_required": true})
+			return
+		}
+		if !s.checkSecondFactor(u, body.Code) {
+			s.logins.failed("u:" + name)
+			s.logins.failed("ip:" + ip)
+			slog.Warn("login failed: two-factor code", "user", name, "ip", ip)
+			httpErr(w, http.StatusUnauthorized, errors.New("wrong two-factor code"))
+			return
+		}
+	}
+	if err := s.issueSession(w, r, u); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	exp := time.Now().Add(auth.SessionTTL)
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: auth.SignSession(key, auth.Session{User: u.Name, Gen: u.Gen, Expires: exp}),
-		Path: "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
-	})
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip)
 	writeJSON(w, identity{Name: u.Name, Role: u.Role, Via: "session", Projects: u.Projects})
 }
@@ -324,17 +334,25 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	key, err := s.sessionKey()
-	if err != nil {
+	if err := s.issueSession(w, r, u); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// issueSession sets the session cookie for u.
+func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, u *auth.User) error {
+	key, err := s.sessionKey()
+	if err != nil {
+		return err
 	}
 	exp := time.Now().Add(auth.SessionTTL)
 	http.SetCookie(w, &http.Cookie{
 		Name: sessionCookie, Value: auth.SignSession(key, auth.Session{User: u.Name, Gen: u.Gen, Expires: exp}),
 		Path: "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
 	})
-	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 type userView struct {
@@ -344,6 +362,17 @@ type userView struct {
 	Tokens      int       `json:"tokens"`
 	Created     time.Time `json:"created"`
 	Projects    []string  `json:"projects"`
+	TOTP        bool      `json:"totp"`
+	// SSO: provider → linked email or login.
+	SSO map[string]string `json:"sso"`
+}
+
+func viewUser(u *auth.User, tokens int) userView {
+	sso := u.SSO
+	if sso == nil {
+		sso = map[string]string{}
+	}
+	return userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso}
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
@@ -355,7 +384,7 @@ func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
 	out := []userView{}
 	for _, u := range us {
 		toks, _ := s.store.ListTokens(u.Name)
-		out = append(out, userView{u.Name, u.Role, u.Hash != "", len(toks), u.Created, u.Projects})
+		out = append(out, viewUser(u, len(toks)))
 	}
 	writeJSON(w, out)
 }
@@ -368,6 +397,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		Role     auth.Role `json:"role"`
 		Password *string   `json:"password"`
 		Projects *[]string `json:"projects"` // omitted = keep, [] = everything
+		// SSO links per provider: {"google":"jane@firma.sk","github":"jane"};
+		// omitted = keep, a provider with "" (or null) = unlink.
+		SSO map[string]*string `json:"sso"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -426,6 +458,36 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		}
 		u.Projects = ps
 	}
+	for prov, v := range body.SSO {
+		if !ssoNameRe.MatchString(prov) {
+			httpErr(w, 422, fmt.Errorf("sso: invalid provider name %q", prov))
+			return
+		}
+		key := ""
+		if v != nil {
+			key = strings.ToLower(strings.TrimSpace(*v))
+		}
+		if len(key) > 200 {
+			httpErr(w, 422, errors.New("sso: value too long"))
+			return
+		}
+		if key == "" {
+			delete(u.SSO, prov)
+			delete(u.SSOSubject, prov)
+			continue
+		}
+		if u.SSO[prov] != key {
+			if err := s.ssoKeyFree(name, prov, key); err != nil {
+				httpErr(w, 422, err)
+				return
+			}
+			if u.SSO == nil {
+				u.SSO = map[string]string{}
+			}
+			u.SSO[prov] = key
+			delete(u.SSOSubject, prov) // pinned again at the next sign-in
+		}
+	}
 	if u.Role == auth.Admin && len(u.Projects) > 0 {
 		httpErr(w, 422, errors.New("admins are global: remove the projects or pick deployer/viewer"))
 		return
@@ -434,7 +496,8 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, userView{Name: u.Name, Role: u.Role, HasPassword: u.Hash != "", Created: u.Created, Projects: u.Projects})
+	toks, _ := s.store.ListTokens(u.Name)
+	writeJSON(w, viewUser(u, len(toks)))
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {

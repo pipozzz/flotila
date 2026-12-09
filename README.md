@@ -344,15 +344,59 @@ admin, then keep it as break-glass).
 | deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
 | admin | + users, delete databases, restore |
 
+### Sign-in: two-factor and single sign-on
+
+**Two-factor (TOTP).** Any user with a password turns it on under Account:
+scan the QR code with an authenticator app, confirm a code, keep the ten
+recovery codes (each works once). Then a password sign-in also needs a
+code; a code works once. Turning it on signs out the user's other sessions.
+An admin can turn it off for a user who lost their phone. API tokens and
+single sign-on do not ask for it.
+
+**Single sign-on.** Admins add providers under Users (or
+`PUT /api/sso/providers/{name}`): any OpenID Connect issuer (Google,
+Microsoft, GitLab, Keycloak, Authentik, …) or GitHub. Register
+`https://<admin host>/api/sso/<name>/callback` at the provider
+(`FLOTILA_PUBLIC_URL` overrides the host the request came in on).
+
+```
+PUT /api/sso/providers/google
+{"kind":"oidc","title":"Google","issuer":"https://accounts.google.com",
+ "client_id":"…","client_secret":"…","domains":["firma.sk"],"auto_create":"viewer"}
+
+PUT /api/sso/providers/github
+{"kind":"github","client_id":"…","client_secret":"…","orgs":["acme"]}
+```
+
+- Who gets in: `domains` (verified email), `orgs` (GitHub) and `groups`
+  (the OIDC `groups` claim) limit it; then a user must be linked, or
+  `auto_create` (a role) creates an account on first sign-in (it needs a
+  limit, else anyone with a Google account would get in).
+- Linking: `PUT /api/users/eva {"sso":{"google":"eva@firma.sk","github":"eva"}}`.
+  The first sign-in pins the provider's stable id, so a recycled email or
+  a renamed GitHub login cannot take the account over.
+- SSO users need no password; roles, projects and tokens work as for anyone.
+  `client_secret` is write-only. Sign-ins are in the audit log as `sso:<name>`.
+
 **Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. A limited user sees and changes only apps and databases of those projects and cannot link or clone databases of others. Admins are always global; only they create projects and environments.
 
 ```
-POST   /api/login                {"username","password"} → HttpOnly session cookie (12 h)
+POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
+                                 code: 2FA code or recovery code, needed when the user has 2FA
+                                 (401 {"totp_required":true} without it)
 POST   /api/logout
 GET    /api/me                   name, role
 PUT    /api/me/password          {"current","new"}; signs out other sessions
 GET|POST /api/me/tokens          own API tokens ({"name"}); the token is shown once
 DELETE /api/me/tokens/{id}
+GET    /api/me/totp              {"enabled","recovery_left"}
+POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
+POST   /api/me/totp/confirm      {"code"} turns it on → {"recovery_codes"} (shown once)
+POST   /api/me/totp/recovery     {"code"} new recovery codes
+DELETE /api/me/totp              {"code"} turns it off
+DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin)
+GET    /api/sso                  sign-in buttons (no auth)
+GET|PUT|DELETE /api/sso/providers[/{name}]               (admin), see "Sign-in"
 GET    /api/users                                         (admin)
 PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
 DELETE /api/users/{name}         also revokes their tokens

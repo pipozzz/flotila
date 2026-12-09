@@ -515,10 +515,10 @@ function planMock(p, file, url) {
 const fail = (status, msg, body) => { throw Object.assign(new Error(msg), { status, body }) }
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 const users = [
-  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [] },
-  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'] },
-  { name: 'marek', role: 'viewer', has_password: true, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'] },
-  { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'] },
+  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [], totp: false, sso: {} },
+  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, sso: { google: 'eva@firma.sk' } },
+  { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk' } },
+  { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'], totp: false, sso: {} },
 ]
 const tokens = {
   peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40) }],
@@ -534,6 +534,12 @@ function renameMe(name) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+const ssoProviders = [
+  { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
+]
+const totp = { enabled: false, recovery_left: 0, has_password: true, pending: false }
+const mockCodes = () => Array.from({ length: 10 }, () => [5, 5].map((n) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('')).join('-'))
+
 export async function handle(method, path, body, { raw, signal, token } = {}) {
   body = body === undefined ? undefined : JSON.parse(JSON.stringify(body)) // as if sent over the wire
   await wait(raw ? 50 : 180)
@@ -546,9 +552,47 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     signedIn = true; return { ...structuredClone(me), via: 'token' }
   }
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
-  if (p === '/api/login') { signedIn = true; renameMe(body?.username); return structuredClone(me) }
+  if (p === '/api/login') {
+    if (totp.enabled && !body?.code) fail(401, 'enter the code from your authenticator app', { error: 'enter the code from your authenticator app', totp_required: true })
+    signedIn = true; renameMe(body?.username); return structuredClone(me)
+  }
   if (p === '/api/logout') { signedIn = false; return null }
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
+  if (p === '/api/sso') return ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind }))
+  if (p === '/api/sso/providers') return ssoProviders.map((x) => ({ ...structuredClone(x), callback: `${location.origin}/api/sso/${x.name}/callback` }))
+  if ((m = p.match(/^\/api\/sso\/providers\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1])
+    const i = ssoProviders.findIndex((x) => x.name === name)
+    if (method === 'DELETE') { if (i < 0) fail(404, 'not found'); ssoProviders.splice(i, 1); return null }
+    if (body.kind === 'oidc' && !/^https:\/\//.test(body.issuer ?? '')) fail(422, 'issuer: an https URL, e.g. https://accounts.google.com')
+    if (i < 0 && !body.client_secret) fail(422, 'client_id and client_secret are required')
+    const rec = { ...(ssoProviders[i] ?? {}), ...body, name, has_secret: true }
+    delete rec.client_secret
+    if (i < 0) ssoProviders.push(rec); else ssoProviders[i] = rec
+    return { ...rec, callback: `${location.origin}/api/sso/${name}/callback` }
+  }
+  if (p === '/api/me/totp' && method === 'GET') return { enabled: totp.enabled, recovery_left: totp.recovery_left, has_password: true }
+  if (p === '/api/me/totp' && method === 'POST') {
+    if (totp.enabled) fail(409, 'two-factor sign-in is already on; turn it off first to use a new device')
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
+    return { secret, url: `otpauth://totp/flotila:${me.name}?secret=${secret}&issuer=flotila&algorithm=SHA1&digits=6&period=30` }
+  }
+  if (p === '/api/me/totp/confirm' || p === '/api/me/totp/recovery') {
+    if (!/^\d{6}$/.test((body?.code ?? '').trim())) fail(422, 'that code does not match; check the time on your phone and try the next one')
+    totp.enabled = true; totp.recovery_left = 10
+    users.find((x) => x.name === me.name) && (users.find((x) => x.name === me.name).totp = true)
+    return { recovery_codes: mockCodes() }
+  }
+  if (p === '/api/me/totp' && method === 'DELETE') {
+    if (!(body?.code ?? '').trim()) fail(403, 'wrong two-factor code')
+    totp.enabled = false; totp.recovery_left = 0
+    users.find((x) => x.name === me.name) && (users.find((x) => x.name === me.name).totp = false)
+    return null
+  }
+  if ((m = p.match(/^\/api\/users\/([^/]+)\/totp$/))) {
+    const u = users.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such user')
+    u.totp = false; return null
+  }
   if (p.startsWith('/api/me/password')) {
     if (!body?.current) fail(403, 'current password is wrong')
     if ((body?.new ?? '').length < 10) fail(422, 'password: at least 10 characters')
@@ -599,6 +643,10 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       u.has_password = true
     }
     if (body?.projects) u.projects = body.projects
+    for (const [k, v] of Object.entries(body?.sso ?? {})) {
+      u.sso ??= {}
+      if (v) u.sso[k] = v; else delete u.sso[k]
+    }
     if (u.role === 'admin' && u.projects.length) fail(422, 'admins are global: remove the projects or pick deployer/viewer')
     return structuredClone(u)
   }
