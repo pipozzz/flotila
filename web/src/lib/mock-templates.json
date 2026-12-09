@@ -1,0 +1,333 @@
+[
+ {
+  "name": "ghost",
+  "title": "Ghost",
+  "description": "Publishing platform (blog, newsletter) with a MySQL database backed up daily.",
+  "notes": "Open https://${domain}/ghost to create the admin account. Mail (newsletters, sign-in links) needs mail__* env vars.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. blog.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the ghost image",
+    "default": "5-alpine"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "mysql"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "database__connection__database",
+       "host": "database__connection__host",
+       "password": "database__connection__password",
+       "port": "database__connection__port",
+       "user": "database__connection__user"
+      }
+     }
+    ],
+    "env": {
+     "NODE_ENV": "production",
+     "database__client": "mysql",
+     "url": "https://${domain}"
+    },
+    "image": "ghost:${version}",
+    "labels": {
+     "template": "ghost"
+    },
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "memory_mb": 512,
+      "name": "web",
+      "port": 2368,
+      "volumes": [
+       {
+        "name": "content",
+        "path": "/var/lib/ghost/content",
+        "uid": 1000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "n8n",
+  "title": "n8n",
+  "description": "Workflow automation with a PostgreSQL database backed up daily.",
+  "notes": "Open https://${domain} to create the owner account.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. n8n.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the n8nio/n8n image",
+    "default": "latest"
+   },
+   {
+    "name": "timezone",
+    "title": "Time zone",
+    "description": "For schedules, e.g. Europe/Bratislava",
+    "default": "UTC"
+   },
+   {
+    "name": "encryption_key",
+    "title": "Encryption key",
+    "description": "Encrypts stored credentials; generated if empty",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "DB_POSTGRESDB_DATABASE",
+       "host": "DB_POSTGRESDB_HOST",
+       "password": "DB_POSTGRESDB_PASSWORD",
+       "port": "DB_POSTGRESDB_PORT",
+       "user": "DB_POSTGRESDB_USER"
+      }
+     }
+    ],
+    "env": {
+     "DB_TYPE": "postgresdb",
+     "GENERIC_TIMEZONE": "${timezone}",
+     "N8N_ENCRYPTION_KEY": "${encryption_key}",
+     "N8N_HOST": "${domain}",
+     "N8N_PROTOCOL": "https",
+     "N8N_PROXY_HOPS": "1",
+     "WEBHOOK_URL": "https://${domain}/"
+    },
+    "image": "n8nio/n8n:${version}",
+    "labels": {
+     "template": "n8n"
+    },
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/healthz",
+      "memory_mb": 512,
+      "name": "web",
+      "port": 5678,
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/home/node/.n8n",
+        "uid": 1000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "umami",
+  "title": "Umami",
+  "description": "Privacy-friendly web analytics with a PostgreSQL database backed up daily.",
+  "notes": "Open https://${domain} and sign in as admin / umami, then change the password.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. stats.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the umami image",
+    "default": "postgresql-latest"
+   },
+   {
+    "name": "app_secret",
+    "title": "App secret",
+    "description": "Signs sessions; generated if empty",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db"
+     }
+    ],
+    "env": {
+     "APP_SECRET": "${app_secret}"
+    },
+    "image": "ghcr.io/umami-software/umami:${version}",
+    "labels": {
+     "template": "umami"
+    },
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/heartbeat",
+      "memory_mb": 512,
+      "name": "web",
+      "port": 3000
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "uptime-kuma",
+  "title": "Uptime Kuma",
+  "description": "Uptime monitoring and status pages; data on a volume.",
+  "notes": "Open https://${domain} to create the admin account.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. status.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the louislam/uptime-kuma image",
+    "default": "1"
+   }
+  ],
+  "apps": {
+   "${name}": {
+    "image": "louislam/uptime-kuma:${version}",
+    "labels": {
+     "template": "uptime-kuma"
+    },
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "memory_mb": 256,
+      "name": "web",
+      "port": 3001,
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/app/data"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "wordpress",
+  "title": "WordPress",
+  "description": "WordPress with a MySQL database backed up daily.",
+  "notes": "Open https://${domain} to finish the installation.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. www.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the wordpress image",
+    "default": "6-apache"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "mysql"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "WORDPRESS_DB_NAME",
+       "hostport": "WORDPRESS_DB_HOST",
+       "password": "WORDPRESS_DB_PASSWORD",
+       "user": "WORDPRESS_DB_USER"
+      }
+     }
+    ],
+    "image": "wordpress:${version}",
+    "labels": {
+     "template": "wordpress"
+    },
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/license.txt",
+      "memory_mb": 512,
+      "name": "web",
+      "port": 80,
+      "volumes": [
+       {
+        "name": "html",
+        "path": "/var/www/html"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ }
+]

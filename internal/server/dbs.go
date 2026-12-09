@@ -252,6 +252,11 @@ func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 		}
 		return "", err
 	}
+	if node == "" {
+		// The job follows its volume, so put the volume where the job fits:
+		// left alone, Nomad may pick a node with no CPU or memory left.
+		node = s.roomiestNode()
+	}
 	var params map[string]string
 	if uid > 0 {
 		params = map[string]string{"uid": strconv.Itoa(uid), "gid": strconv.Itoa(uid)}
@@ -453,4 +458,49 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 		}
 	}
 	return pw, nil
+}
+
+// roomiestNode returns the ready, eligible node with the most free CPU and
+// memory (the smaller share of the two), or "" to let Nomad choose.
+func (s *Server) roomiestNode() string {
+	nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{Params: map[string]string{"resources": "true"}})
+	if err != nil {
+		return ""
+	}
+	allocs, _, err := s.nomad.Allocations().List(&api.QueryOptions{Params: map[string]string{"resources": "true"}})
+	if err != nil {
+		return ""
+	}
+	usedCPU, usedMem := map[string]int64{}, map[string]int64{}
+	for _, a := range allocs {
+		if a.ClientStatus != "running" && a.ClientStatus != "pending" || a.DesiredStatus != "run" || a.AllocatedResources == nil {
+			continue
+		}
+		for _, t := range a.AllocatedResources.Tasks {
+			usedCPU[a.NodeID] += t.Cpu.CpuShares
+			usedMem[a.NodeID] += t.Memory.MemoryMB
+		}
+	}
+	best, bestFree := "", -1.0
+	for _, n := range nodes {
+		if n.Status != "ready" || n.SchedulingEligibility != "eligible" || n.Drain || n.NodeResources == nil {
+			continue
+		}
+		if d, ok := n.Drivers["docker"]; !ok || !d.Healthy {
+			continue
+		}
+		cpu, mem := float64(n.NodeResources.Cpu.CpuShares), float64(n.NodeResources.Memory.MemoryMB)
+		if n.ReservedResources != nil {
+			cpu -= float64(n.ReservedResources.Cpu.CpuShares)
+			mem -= float64(n.ReservedResources.Memory.MemoryMB)
+		}
+		if cpu <= 0 || mem <= 0 {
+			continue
+		}
+		free := min((cpu-float64(usedCPU[n.ID]))/cpu, (mem-float64(usedMem[n.ID]))/mem)
+		if free > bestFree {
+			best, bestFree = n.ID, free
+		}
+	}
+	return best
 }

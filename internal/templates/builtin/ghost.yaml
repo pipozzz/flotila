@@ -1,0 +1,33 @@
+name: ghost
+title: Ghost
+description: Publishing platform (blog, newsletter) with a MySQL database backed up daily.
+notes: "Open https://${domain}/ghost to create the admin account. Mail (newsletters, sign-in links) needs mail__* env vars."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. blog.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the ghost image", default: "5-alpine"}
+databases:
+  "${name}-db":
+    kind: mysql
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "ghost:${version}"
+    labels: {template: ghost}
+    env:
+      url: "https://${domain}"
+      NODE_ENV: production
+      database__client: mysql
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          host: database__connection__host
+          port: database__connection__port
+          user: database__connection__user
+          password: database__connection__password
+          database: database__connection__database
+    services:
+      - name: web
+        port: 2368
+        domains: ["${domain}"]
+        memory_mb: 512
+        volumes: [{name: content, path: /var/lib/ghost/content, uid: 1000}]

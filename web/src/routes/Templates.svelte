@@ -1,0 +1,170 @@
+<script>
+  // Templates: everyone sees them and can start one in an environment;
+  // admins add, edit and delete their own (built-ins are read-only).
+  import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Copy from '../components/Copy.svelte'
+  import TemplateCard from '../components/TemplateCard.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet, can } from '../lib/data.svelte.js'
+  import { href, go } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName } from '../lib/templates.svelte.js'
+
+  loadTemplates(true)
+  const builtins = $derived((tpl.list ?? []).filter((t) => t.builtin))
+  const custom = $derived((tpl.list ?? []).filter((t) => !t.builtin))
+
+  // ---- use: pick where ----
+  let useOf = $state(null)
+  let useOpen = $state(false)
+  let where = $state('')
+  const targets = $derived(fleet.projects.flatMap((p) => p.environments.map((e) => `${p.name}/${e}`)))
+  function openUse(t) { useOf = t; where = targets[0] ?? ''; useOpen = true }
+  function doUse() { const [p, e] = where.split('/'); useOpen = false; go(href.fromTemplate(p, e, useOf.name)) }
+
+  // ---- view / edit ----
+  let edOpen = $state(false)
+  let ed = $state(null) // { mode: 'view'|'new'|'edit', name, src }
+  let edError = $state('')
+  let saving = $state(false)
+  const srcName = $derived(ed ? sourceName(ed.src) : '')
+  function openView(t) { ed = { mode: 'view', name: t.name, title: t.title, src: templateYAML(t) }; edError = ''; edOpen = true }
+  function openNew(from) {
+    const src = from ? templateYAML({ ...from, name: `${from.name}-custom`, title: `${from.title} (custom)` }) : exampleTemplate
+    ed = { mode: 'new', name: '', src }; edError = ''; edOpen = true
+  }
+  async function openEdit(t) {
+    // The list may be older than the store: edit what GET returns now.
+    let cur = t
+    try { cur = await api.template(t.name) } catch {}
+    ed = { mode: 'edit', name: t.name, src: templateYAML(cur) }; edError = ''; edOpen = true
+  }
+  async function save() {
+    edError = ''
+    const n = srcName
+    if (!n) { edError = 'The template needs a top-level name: line.'; return }
+    if (ed.mode === 'edit' && n !== ed.name) { edError = `Renaming is not supported here: keep name: ${ed.name}, or add a new template.`; return }
+    if (ed.mode === 'new' && tpl.list?.some((t) => t.name === n)) { edError = `A template named ${n} already exists.`; return }
+    saving = true
+    try {
+      await api.putTemplate(n, ed.src)
+      toast(ed.mode === 'new' ? `Added template ${n}` : `Saved template ${n}`)
+      edOpen = false
+      loadTemplates(true)
+    } catch (e) { edError = e.message } finally { saving = false }
+  }
+  function onKey(e) {
+    // Tab indents in the editor (Esc then Tab leaves it).
+    if (e.key !== 'Tab' || e.shiftKey || ed.mode === 'view') return
+    e.preventDefault()
+    const el = e.currentTarget, a = el.selectionStart
+    ed.src = ed.src.slice(0, a) + '  ' + ed.src.slice(el.selectionEnd)
+    queueMicrotask(() => el.setSelectionRange(a + 2, a + 2))
+  }
+
+  // ---- delete ----
+  let delOf = $state(null)
+  let delOpen = $state(false)
+  let deleting = $state(false)
+  async function doDelete() {
+    deleting = true
+    try { await api.deleteTemplate(delOf.name); toast(`Deleted template ${delOf.name}`); delOpen = false; loadTemplates(true) }
+    catch (e) { toast(e.message, 'bad') } finally { deleting = false }
+  }
+</script>
+
+<div class="mx-auto max-w-5xl">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-[28px] font-semibold leading-tight tracking-tight">Templates</h1>
+      <p class="mt-1 max-w-2xl text-muted">An app with its database in one step. Start one from an environment with <b class="font-medium text-ink">From template</b>, or here.</p>
+    </div>
+    {#if can.admin()}<button type="button" class="btn-primary" onclick={() => openNew()}><Icon name="plus" class="size-3.5" />New template</button>{/if}
+  </div>
+  {#if tpl.error}<p role="alert" class="mt-4 text-[13px] text-bad">{tpl.error}</p>{/if}
+
+  {#if !tpl.list}
+    <p class="mt-6 text-muted">Loading…</p>
+  {:else}
+    {#snippet grid(list)}
+      <ul class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {#each list as t (t.name)}
+          <li class="flex">
+            <TemplateCard {t}>
+              {#if can.deploy()}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openUse(t)}><Icon name="rocket" class="size-3.5" />Use…</button>{/if}
+              {#if can.admin() && !t.builtin}
+                <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" onclick={() => openEdit(t)}>Edit</button>
+                <button type="button" class="btn-ghost ml-auto size-8 px-0 text-faint hover:text-bad" aria-label="Delete {t.title}" title="Delete" onclick={() => { delOf = t; delOpen = true }}><Icon name="x" class="size-4" /></button>
+              {:else}
+                <button type="button" class="btn-ghost h-8 px-3 text-[12.5px]" onclick={() => openView(t)}><Icon name="code" class="size-3.5" />Source</button>
+              {/if}
+            </TemplateCard>
+          </li>
+        {/each}
+      </ul>
+    {/snippet}
+
+    <section class="mt-8" aria-labelledby="h-custom">
+      <h2 id="h-custom" class="label">Custom · {custom.length}</h2>
+      {#if custom.length}
+        {@render grid(custom)}
+      {:else}
+        <div class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong p-4">
+          <p class="text-[13px] text-muted">No custom templates yet.{can.admin() ? ' Write one in YAML, or copy a built-in one from its source.' : ' An admin can add them.'}</p>
+          {#if can.admin()}<button type="button" class="btn-outline" onclick={() => openNew()}><Icon name="plus" class="size-3.5" />New template</button>{/if}
+        </div>
+      {/if}
+    </section>
+
+    <section class="mt-8" aria-labelledby="h-builtin">
+      <h2 id="h-builtin" class="label">Built in · {builtins.length}</h2>
+      {@render grid(builtins)}
+    </section>
+  {/if}
+</div>
+
+<Modal bind:open={useOpen} title="Use {useOf?.title}">
+  <label for="tu-where" class="mb-1.5 block text-[13px] font-medium text-ink">Environment</label>
+  <select id="tu-where" class="input" bind:value={where}>
+    {#each fleet.projects as p (p.name)}
+      <optgroup label={p.name}>{#each p.environments as e (e)}<option value="{p.name}/{e}">{p.name} / {e}</option>{/each}</optgroup>
+    {/each}
+  </select>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (useOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={!where} onclick={doUse}>Continue</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={edOpen} xl title={ed?.mode === 'new' ? 'New template' : ed?.mode === 'edit' ? `Edit ${ed?.name}` : `${ed?.title ?? ''} (built in)`}>
+  {#if ed}
+    {#if ed.mode === 'view'}
+      <p class="mb-2 text-[13px]">Built-in templates are read-only. To change one, start a custom template from it.</p>
+    {:else}
+      <p class="mb-2 text-[13px]">A fragment of a <span class="mono">flotila.yaml</span> environment with <span class="mono">${'{'}param{'}'}</span> placeholders; <span class="mono">${'{'}name{'}'}</span> is the instance name. Secret params get a random value when left empty. Built-in names are reserved.</p>
+    {/if}
+    <label for="tp-src" class="sr-only">Template source (YAML)</label>
+    <textarea id="tp-src" class="input mono h-[min(52vh,460px)] w-full resize-y py-2.5 text-[12.5px] leading-relaxed" spellcheck="false"
+      readonly={ed.mode === 'view'} bind:value={ed.src} onkeydown={onKey} aria-describedby={edError ? 'tp-src-err' : undefined}></textarea>
+    {#if edError}<p id="tp-src-err" role="alert" class="mt-2 text-[12.5px] text-bad">{edError}</p>{/if}
+  {/if}
+  {#snippet footer()}
+    {#if ed?.mode === 'view'}
+      <span class="mr-auto"><Copy text={ed.src} label="Copy source" /></span>
+      {#if can.admin()}<button type="button" class="btn-outline" onclick={() => openNew(tpl.list.find((t) => t.name === ed.name))}>Copy as custom…</button>{/if}
+      <button type="button" class="btn-primary" onclick={() => (edOpen = false)}>Close</button>
+    {:else}
+      <button type="button" class="btn-ghost" onclick={() => (edOpen = false)}>Cancel</button>
+      <button type="button" class="btn-primary" disabled={saving} onclick={save}>{saving ? 'Saving…' : ed?.mode === 'new' ? 'Add template' : 'Save'}</button>
+    {/if}
+  {/snippet}
+</Modal>
+
+<Modal bind:open={delOpen} title="Delete template {delOf?.name}?">
+  <p>Apps already deployed from it stay as they are (and keep the label <span class="mono">template={delOf?.name}</span>).</p>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" disabled={deleting} onclick={doDelete}>{deleting ? 'Deleting…' : 'Delete'}</button>
+  {/snippet}
+</Modal>

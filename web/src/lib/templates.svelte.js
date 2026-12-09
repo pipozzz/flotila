@@ -1,0 +1,64 @@
+// App templates: the list (cached for this tab), their YAML source and the
+// note shown on the new app after a deploy.
+import { api } from './api.js'
+import { toYAML } from './yaml.js'
+
+export const tpl = $state({ list: null, error: '' })
+export async function loadTemplates(force = false) {
+  if (tpl.list && !force) return tpl.list
+  try { tpl.list = await api.templates(); tpl.error = '' } catch (e) { tpl.error = e.message; tpl.list ??= [] }
+  return tpl.list
+}
+
+// GET returns the parsed template, not its source: rebuild YAML in the
+// order a person would write it.
+export function templateYAML(t) {
+  const o = {}
+  for (const k of ['name', 'title', 'description', 'notes', 'params', 'databases', 'apps']) {
+    if (t[k] !== undefined && t[k] !== '' && !(Array.isArray(t[k]) && !t[k].length)) o[k] = t[k]
+  }
+  return toYAML(o)
+}
+
+export const exampleTemplate = `name: whoami
+title: Whoami
+description: Test service
+notes: "Open https://\${domain} to see the request echoed."
+params:
+  - {name: domain, title: Domain, required: true}
+  - {name: version, default: v1.11}
+  - {name: token, secret: true}   # generated when empty, never shown
+apps:
+  "\${name}":
+    image: "traefik/whoami:\${version}"
+    env: {TOKEN: "\${token}"}
+    services: [{name: web, port: 80, domains: ["\${domain}"]}]
+`
+
+// Top-level "name:" of a YAML or JSON source, for the PUT URL.
+export function sourceName(src) {
+  try { const j = JSON.parse(src); if (typeof j?.name === 'string') return j.name } catch {}
+  return src.match(/^name:\s*["']?([^"'\s#]+)/m)?.[1] ?? ''
+}
+
+// The deploy's notes travel to the app page (one read).
+const NOTE = 'flotila-template-note'
+export function setNote(appId, notes) { try { notes && sessionStorage.setItem(NOTE, JSON.stringify({ appId, notes })) } catch {} }
+export function takeNote(appId) {
+  try {
+    const n = JSON.parse(sessionStorage.getItem(NOTE) ?? 'null')
+    if (n?.appId !== appId) return ''
+    sessionStorage.removeItem(NOTE)
+    return n.notes
+  } catch { return '' }
+}
+
+// Text → [{text}|{url}] so notes can link their URLs.
+export const linkify = (s) => (s ?? '').split(/(https?:\/\/[^\s"'<>]+[^\s"'<>.,;:!?)])/).map((x, i) => (i % 2 ? { url: x } : { text: x }))
+
+// Monogram colour per template name.
+export function tint(name) {
+  let h = 0
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360
+  return `oklch(0.62 0.14 ${h})`
+}

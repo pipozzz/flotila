@@ -238,6 +238,9 @@ func canonApp(a *app.App, token string) map[string]any {
 		if l.Env != "" && l.Env != app.Kinds[l.Kind].EnvVar {
 			m["env"] = l.Env
 		}
+		if len(l.EnvParts) > 0 {
+			m["env_parts"] = l.EnvParts
+		}
 		links = append(links, m)
 	}
 	if len(links) > 0 {
@@ -703,10 +706,16 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"error": "the state changed since the plan; plan again", "plan": pl})
 		return
 	}
-	failed := false
-	// Deletes of apps before databases they link; creates of databases
-	// before apps: the plan's order already is project, databases, apps,
-	// deleted apps, deleted databases.
+	if !s.runPlan(r, pl) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	writeJSON(w, pl)
+}
+
+// runPlan applies the changes in order and stops at the first failure.
+// The plan's order: project, databases, apps, deleted apps, deleted
+// databases (apps link databases).
+func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 	for i := range pl.Changes {
 		c := &pl.Changes[i]
 		var e string
@@ -723,15 +732,12 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 			e = s.internal(r, http.MethodPut, s.putApp, "/api/apps/", c.ID, "", c.body)
 		}
 		if e != "" {
-			c.Error, failed = e, true
-			break
+			c.Error = e
+			return false
 		}
 		c.Done = true
 	}
-	if failed {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-	}
-	writeJSON(w, pl)
+	return true
 }
 
 func (s *Server) internalProject(r *http.Request, name string, body any) string {

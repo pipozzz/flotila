@@ -145,6 +145,50 @@ Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
 
+## Templates
+
+A template deploys an app with its database in one step, already labelled
+for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
+(PostgreSQL), **Umami** (PostgreSQL), **Uptime Kuma**; each database gets a
+daily backup.
+
+```
+POST /api/templates/ghost/deploy
+{"project": "sites", "environment": "production", "name": "news",
+ "params": {"domain": "news.example.com"}, "dry_run": true}
+```
+
+creates the database `news-db` and the app `news` (label `template=ghost`),
+so `{"selector": {"labels": {"template": "ghost"}}, "patch": {"image":
+"ghost:5.120-alpine"}}` later upgrades every Ghost site in batches. A
+template only creates: if an app or database of that name exists in the
+environment, 409. After the deploy the instance is an ordinary app (edit
+it, export it with the project).
+
+A template is a fragment of a `flotila.yaml` environment with `${param}`
+placeholders (`${name}` is the instance name). Admins add their own with
+`PUT /api/templates/{name}` (YAML body); built-in names are reserved.
+
+```yaml
+name: whoami
+title: Whoami
+description: Test service
+params:
+  - {name: domain, required: true}
+  - {name: version, default: v1.11}
+  - {name: token, secret: true}          # generated when empty, never shown
+apps:
+  "${name}":
+    image: "traefik/whoami:${version}"
+    env: {TOKEN: "${token}"}
+    services: [{name: web, port: 80, domains: ["${domain}"]}]
+```
+
+Apps that do not read a connection URL get its parts from a link:
+`databases: [{db: news-db, env_parts: {host: DB_HOST, port: DB_PORT,
+user: DB_USER, password: DB_PASSWORD, database: DB_NAME}}]` (also
+`hostport`), next to the URL in `env` (default `DATABASE_URL`).
+
 ## Projects as code (flotila.yaml)
 
 A project can live in a file in git: export it, change it, plan, apply.
@@ -302,6 +346,8 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
+GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
+POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see "Labels and rollouts"

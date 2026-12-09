@@ -1,0 +1,17 @@
+name: uptime-kuma
+title: Uptime Kuma
+description: Uptime monitoring and status pages; data on a volume.
+notes: "Open https://${domain} to create the admin account."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. status.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the louislam/uptime-kuma image", default: "1"}
+apps:
+  "${name}":
+    image: "louislam/uptime-kuma:${version}"
+    labels: {template: uptime-kuma}
+    services:
+      - name: web
+        port: 3001
+        domains: ["${domain}"]
+        memory_mb: 256
+        volumes: [{name: data, path: /app/data}]

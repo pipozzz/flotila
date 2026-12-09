@@ -15,6 +15,8 @@
   import Rollout from './routes/Rollout.svelte'
   import RolloutForm from './routes/RolloutForm.svelte'
   import Plan from './routes/Plan.svelte'
+  import Templates from './routes/Templates.svelte'
+  import TemplateDeploy from './routes/TemplateDeploy.svelte'
   import Project from './routes/Project.svelte'
   import Environment from './routes/Environment.svelte'
   import AppDetail from './routes/AppDetail.svelte'
@@ -86,6 +88,10 @@
         <a href={href.rollouts()} aria-current={cur.name.startsWith('rollout') ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('rollout') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="rollout" /> Rollouts
+        </a>
+        <a href={href.templates()} aria-current={cur.name === 'templates' ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'templates' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="template" /> Templates
         </a>
         {#if can.admin()}
           <a href={href.users()} aria-current={cur.name === 'users' ? 'page' : undefined}
@@ -186,6 +192,10 @@
           {#key cur.id}<Rollout id={cur.id} />{/key}
         {:else if cur.name === 'plan'}
           <Plan />
+        {:else if cur.name === 'templates'}
+          <Templates />
+        {:else if cur.name === 'tplDeploy'}
+          {#key cur.project + '/' + cur.env}<TemplateDeploy project={cur.project} env={cur.env} template={cur.template} />{/key}
         {:else if cur.name === 'rolloutForm' && can.deploy()}
           <RolloutForm />
         {:else if cur.name === 'notifications' && can.admin()}

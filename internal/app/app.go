@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -314,16 +315,25 @@ func (a *App) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, l := range a.Databases {
-		if !ValidEnvName(l.Env) {
-			errs = append(errs, fmt.Errorf("invalid env name %q for database %q", l.Env, l.DB))
+		names := []string{l.Env}
+		for part, n := range l.EnvParts {
+			if !slices.Contains(LinkParts, part) {
+				errs = append(errs, fmt.Errorf("database %q: env_parts: unknown part %q (%s)", l.DB, part, strings.Join(LinkParts, ", ")))
+			}
+			names = append(names, n)
 		}
-		if seen[l.Env] {
-			errs = append(errs, fmt.Errorf("env %q linked twice", l.Env))
+		for _, n := range names {
+			if !ValidEnvName(n) {
+				errs = append(errs, fmt.Errorf("invalid env name %q for database %q", n, l.DB))
+			}
+			if seen[n] {
+				errs = append(errs, fmt.Errorf("env %q linked twice", n))
+			}
+			if _, ok := a.Env[n]; ok {
+				errs = append(errs, fmt.Errorf("env %q is both set and linked to database %q", n, l.DB))
+			}
+			seen[n] = true
 		}
-		if _, ok := a.Env[l.Env]; ok {
-			errs = append(errs, fmt.Errorf("env %q is both set and linked to database %q", l.Env, l.DB))
-		}
-		seen[l.Env] = true
 	}
 	if a.Image == "" && a.Source == nil {
 		errs = append(errs, errors.New("image or source is required"))

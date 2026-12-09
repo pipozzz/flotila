@@ -50,6 +50,9 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | MR preview (GitLab `Merge Request Hook`) | open → `pr-7` running; merge → removed with data |
 | Close right after deleting the app | the database delete first saw the app in a stale read ("linked"); now retried, clean on first close |
 | Environment delete | the previews source 409; without `purge_data` the data volume is kept |
+| Template Ghost: dry run, deploy `news` with `domain=news.localhost`, deploy again | dry run lists database + app; MySQL and Ghost healthy, `https://news.localhost` 200 with title Ghost (connection from `env_parts`); again 409 |
+| Same, before the fix | both host volumes landed on a node with no CPU left; jobs never placed ("missing compatible host volumes") |
+| Custom template: PUT, built-in name, unknown placeholder, list, deploy, DELETE | stored; 409; 422 naming the placeholder; listed right after PUT (leader read); app with label `template=whoami` and generated `TOKEN`; 204 |
 | IaC: export project `sites` (6 apps, 6 databases), plan the file | no changes (round trip) |
 | IaC: edit file (image, count, env from `${MAIL_PASSWORD}` with `: "` and `#`, new app + database, drop an app + database), plan / plan -prune / apply -prune -yes | plan lists exactly those changes (removals as notes without -prune); apply done in order; the password reaches the job's env unchanged; plan afterwards: no changes; apply with a stale plan ID 409 |
 | IaC: env key `Y` exported and re-read | stays the string "Y" (YAML 1.2); with a YAML 1.1 reader it became `true` |

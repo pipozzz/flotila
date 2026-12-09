@@ -1,0 +1,40 @@
+name: n8n
+title: n8n
+description: Workflow automation with a PostgreSQL database backed up daily.
+notes: "Open https://${domain} to create the owner account."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. n8n.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the n8nio/n8n image", default: latest}
+  - {name: timezone, title: Time zone, description: "For schedules, e.g. Europe/Bratislava", default: UTC}
+  - {name: encryption_key, title: Encryption key, description: "Encrypts stored credentials; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "n8nio/n8n:${version}"
+    labels: {template: n8n}
+    env:
+      DB_TYPE: postgresdb
+      N8N_ENCRYPTION_KEY: "${encryption_key}"
+      N8N_HOST: "${domain}"
+      N8N_PROTOCOL: https
+      N8N_PROXY_HOPS: "1"
+      WEBHOOK_URL: "https://${domain}/"
+      GENERIC_TIMEZONE: "${timezone}"
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          host: DB_POSTGRESDB_HOST
+          port: DB_POSTGRESDB_PORT
+          user: DB_POSTGRESDB_USER
+          password: DB_POSTGRESDB_PASSWORD
+          database: DB_POSTGRESDB_DATABASE
+    services:
+      - name: web
+        port: 5678
+        domains: ["${domain}"]
+        health_path: /healthz
+        memory_mb: 512
+        volumes: [{name: data, path: /home/node/.n8n, uid: 1000}]

@@ -115,6 +115,7 @@
       <ExportCode project={projectName} />
       {#if can.admin()}<a href={href.project(projectName)} class="btn-ghost size-9 px-0" aria-label="Project settings" title="Project settings"><Icon name="settings" /></a>{/if}
       <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
+      <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
       <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
     </div>
   </div>
@@ -135,9 +136,10 @@
     <div class="dotgrid mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong px-6 py-20 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface text-accent shadow-card"><Icon name="rocket" class="size-6" /></span>
       <p class="text-[15px] font-medium">Environment <span class="mono">{env}</span> is empty</p>
-      <p class="max-w-sm text-[13px] text-muted">Add an app from a Docker image or a Git repository, or copy another environment.</p>
+      <p class="max-w-sm text-[13px] text-muted">Add an app from a Docker image or a Git repository, start Ghost, WordPress or another template, or copy another environment.</p>
       <div class="mt-2 flex flex-wrap justify-center gap-2">
         <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
+        <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
         {#if can.admin()}<a href={href.project(projectName)} class="btn-outline"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
       </div>
     </div>

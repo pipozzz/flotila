@@ -19,6 +19,7 @@
       { group: 'Navigation', icon: 'rollout', title: 'Rollouts', run: () => go(href.rollouts()) },
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New rollout', run: () => go(href.newRollout()) }] : []),
       { group: 'Navigation', icon: 'code', title: 'Plan from file (flotila.yaml)', run: () => go(href.plan()) },
+      { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
       ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }] : []),
       ...(can.admin() ? fleet.projects.map((p) => ({ group: 'Navigation', icon: 'settings', title: `Project settings: ${p.name}`, run: () => go(href.project(p.name)) })) : []),
       { group: 'Navigation', icon: 'key', title: 'Account and API tokens', run: () => go(href.account()) },

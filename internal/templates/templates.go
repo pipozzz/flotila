@@ -1,0 +1,210 @@
+// Package templates describes apps (with their databases) that can be
+// deployed in one step: a fragment of a flotila.yaml environment with
+// ${param} placeholders.
+package templates
+
+import (
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"regexp"
+	"slices"
+	"sort"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/yamlx"
+)
+
+//go:embed builtin/*.yaml
+var builtinFS embed.FS
+
+type Template struct {
+	Name        string                    `json:"name"`
+	Title       string                    `json:"title"`
+	Description string                    `json:"description,omitempty"`
+	Notes       string                    `json:"notes,omitempty"` // shown after deploy; may use ${params}
+	Params      []Param                   `json:"params,omitempty"`
+	Databases   map[string]map[string]any `json:"databases,omitempty"`
+	Apps        map[string]map[string]any `json:"apps"`
+	Builtin     bool                      `json:"builtin"`
+}
+
+type Param struct {
+	Name        string `json:"name"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Default     string `json:"default,omitempty"`
+	Required    bool   `json:"required,omitempty"`
+	// Secret: generated (32 random bytes, hex) when empty; never returned.
+	Secret bool `json:"secret,omitempty"`
+}
+
+var (
+	placeRe = regexp.MustCompile(`\$\{([a-z_][a-z0-9_]*)\}`)
+	paramRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+)
+
+// Parse reads and checks a template (YAML 1.2 or JSON).
+func Parse(b []byte) (*Template, error) {
+	js, err := yamlx.ToJSON(b)
+	if err != nil {
+		return nil, err
+	}
+	var t Template
+	if err := json.Unmarshal(js, &t); err != nil {
+		return nil, err
+	}
+	t.Builtin = false
+	if err := app.ValidSegment("template", t.Name); err != nil {
+		return nil, err
+	}
+	if t.Title == "" {
+		t.Title = t.Name
+	}
+	if len(t.Apps) == 0 {
+		return nil, errors.New("apps: at least one")
+	}
+	known := map[string]bool{"name": true}
+	for _, p := range t.Params {
+		if !paramRe.MatchString(p.Name) || p.Name == "name" {
+			return nil, fmt.Errorf("param %q: lowercase letters, digits and _ (\"name\" is the instance name)", p.Name)
+		}
+		if known[p.Name] {
+			return nil, fmt.Errorf("param %q twice", p.Name)
+		}
+		known[p.Name] = true
+	}
+	var unknown []string
+	walk(map[string]any{"d": t.Databases, "a": t.Apps, "n": t.Notes}, func(s string) string {
+		for _, m := range placeRe.FindAllStringSubmatch(s, -1) {
+			if !known[m[1]] && !slices.Contains(unknown, m[1]) {
+				unknown = append(unknown, m[1])
+			}
+		}
+		return s
+	})
+	if len(unknown) > 0 {
+		sort.Strings(unknown)
+		return nil, fmt.Errorf("placeholders without a param: %v", unknown)
+	}
+	// Placeholders filled with a sample must give a valid fragment.
+	sample := map[string]string{}
+	for _, p := range t.Params {
+		sample[p.Name] = "x"
+	}
+	if _, _, _, err := t.Expand("sample", sample); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// Builtin returns the templates shipped with flotila.
+func Builtin() []*Template {
+	var out []*Template
+	files, _ := fs.Glob(builtinFS, "builtin/*.yaml")
+	for _, f := range files {
+		b, _ := builtinFS.ReadFile(f)
+		t, err := Parse(b)
+		if err != nil {
+			panic(fmt.Sprintf("builtin template %s: %v", f, err)) // caught by tests
+		}
+		t.Builtin = true
+		out = append(out, t)
+	}
+	return out
+}
+
+// Expand fills the placeholders for an instance named name. values holds
+// the params given; missing ones take their default, secret ones are
+// generated. Every app gets the label template=<template name> unless set.
+func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[string]map[string]any, notes string, err error) {
+	if err := app.ValidSegment("name", name); err != nil {
+		return nil, nil, "", err
+	}
+	vals := map[string]string{"name": name}
+	for k := range values {
+		if !slices.ContainsFunc(t.Params, func(p Param) bool { return p.Name == k }) {
+			return nil, nil, "", fmt.Errorf("unknown param %q", k)
+		}
+	}
+	for _, p := range t.Params {
+		v := values[p.Name]
+		switch {
+		case v != "":
+		case p.Default != "":
+			v = p.Default
+		case p.Secret:
+			b := make([]byte, 32)
+			rand.Read(b)
+			v = hex.EncodeToString(b)
+		case p.Required:
+			return nil, nil, "", fmt.Errorf("param %s is required", p.Name)
+		}
+		vals[p.Name] = v
+	}
+	fill := func(s string) string {
+		return placeRe.ReplaceAllStringFunc(s, func(m string) string { return vals[m[2:len(m)-1]] })
+	}
+	var raw struct {
+		D map[string]map[string]any `json:"d"`
+		A map[string]map[string]any `json:"a"`
+	}
+	b, _ := json.Marshal(map[string]any{"d": t.Databases, "a": t.Apps})
+	var doc any
+	json.Unmarshal(b, &doc)
+	doc = walk(doc, fill)
+	b, _ = json.Marshal(doc)
+	json.Unmarshal(b, &raw)
+	for n, a := range raw.A {
+		if err := app.ValidSegment("app", n); err != nil {
+			return nil, nil, "", err
+		}
+		labels, _ := a["labels"].(map[string]any)
+		if labels == nil {
+			labels = map[string]any{}
+		}
+		if _, ok := labels["template"]; !ok {
+			labels["template"] = t.Name
+		}
+		a["labels"] = labels
+	}
+	for n := range raw.D {
+		if err := app.ValidSegment("database", n); err != nil {
+			return nil, nil, "", err
+		}
+		if _, clash := raw.A[n]; clash {
+			return nil, nil, "", fmt.Errorf("%s is both an app and a database", n)
+		}
+	}
+	return raw.D, raw.A, fill(t.Notes), nil
+}
+
+// walk replaces every string (map keys too).
+func walk(v any, f func(string) string) any {
+	switch x := v.(type) {
+	case string:
+		return f(x)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for _, k := range slices.Sorted(maps.Keys(x)) {
+			out[f(k)] = walk(x[k], f)
+		}
+		return out
+	case []any:
+		for i, e := range x {
+			x[i] = walk(e, f)
+		}
+	case map[string]map[string]any:
+		out := map[string]any{}
+		for k, e := range x {
+			out[f(k)] = walk(map[string]any(e), f)
+		}
+		return out
+	}
+	return v
+}

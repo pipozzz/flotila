@@ -11,12 +11,15 @@
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
+//   #/templates              app templates (admins manage custom ones)
+//   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
 function parse(h) {
   const parts = h.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   switch (parts[0]) {
     case 'p':
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
+      if (parts[3] === 'template') return { name: 'tplDeploy', project: parts[1], env: parts[2], template: parts[4] }
       if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
       if (parts[2] === 'settings') return { name: 'project', project: parts[1] }
       return { name: 'env', project: parts[1], env: parts[2] }
@@ -27,6 +30,7 @@ function parse(h) {
     case 'notifications': return { name: 'notifications' }
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
+    case 'templates': return { name: 'templates' }
     default: return { name: 'overview' }
   }
 }
@@ -49,6 +53,8 @@ export const href = {
   rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
   newRollout: () => '#/rollouts/new',
   plan: () => '#/plan',
+  templates: () => '#/templates',
+  fromTemplate: (p, e, t) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/template${t ? '/' + encodeURIComponent(t) : ''}`,
   project: (p) => `#/p/${encodeURIComponent(p)}/settings`,
   db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }

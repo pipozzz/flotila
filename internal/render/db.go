@@ -2,6 +2,8 @@ package render
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -126,7 +128,29 @@ func linkTemplate(a *app.App, service string) *api.Template {
 			}
 			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s" (index $v %q).Value .Address .Port`, app.Kinds[l.Kind].Scheme, app.DBUser, dbName, l.DB)
 		}
-		fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n{{ end }}", l.DB, l.Env, url)
+		fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n", l.DB, l.Env, url)
+		dbName := l.Name
+		if dbName == "" {
+			dbName = l.DB
+		}
+		user := app.DBUser
+		if l.Kind == "redis" {
+			user, dbName = "default", "0"
+		}
+		parts := map[string]string{
+			"host":     `.Address`,
+			"port":     `.Port`,
+			"hostport": `printf "%s:%d" .Address .Port`,
+			"user":     fmt.Sprintf("%q", user),
+			"password": fmt.Sprintf(`(index $v %q).Value`, l.DB),
+			"database": fmt.Sprintf("%q", dbName),
+		}
+		for _, part := range slices.Sorted(maps.Keys(l.EnvParts)) {
+			if expr, ok := parts[part]; ok {
+				fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.EnvParts[part], expr)
+			}
+		}
+		b.WriteString("{{ end }}")
 	}
 	b.WriteString(`{{ end }}`)
 	return &api.Template{

@@ -81,8 +81,11 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			Provider: "consul",
 			Tags:     tags,
 			Checks: []api.ServiceCheck{{
-				Type:     "http",
-				Path:     sv.Health,
+				Type: "http",
+				Path: sv.Health,
+				// As the edge forwards it: apps with an https URL (Ghost,
+				// WordPress) would otherwise redirect the check to https.
+				Header:   map[string][]string{"X-Forwarded-Proto": {"https"}},
 				Interval: 10 * time.Second,
 				Timeout:  3 * time.Second,
 			}},

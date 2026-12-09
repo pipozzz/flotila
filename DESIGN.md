@@ -164,6 +164,13 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+### Templates
+A template expands to the databases and apps of one environment and goes
+through the projects-as-code plan and apply, so it is validated like a file
+and creates nothing a plan would not. New host volumes are pinned to the
+node with the most free CPU and memory: the job follows its volume, and
+Nomad alone may pick a full node, leaving the job unplaceable.
+
 ### Projects as code
 Plan compares a canonical form of each app and database (defaults filled,
 links by name, env by key) built from the file and from the stored record;

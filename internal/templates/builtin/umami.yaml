@@ -1,0 +1,26 @@
+name: umami
+title: Umami
+description: Privacy-friendly web analytics with a PostgreSQL database backed up daily.
+notes: "Open https://${domain} and sign in as admin / umami, then change the password."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. stats.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the umami image", default: postgresql-latest}
+  - {name: app_secret, title: App secret, description: "Signs sessions; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "ghcr.io/umami-software/umami:${version}"
+    labels: {template: umami}
+    env:
+      APP_SECRET: "${app_secret}"
+    databases:
+      - db: "${name}-db"
+    services:
+      - name: web
+        port: 3000
+        domains: ["${domain}"]
+        health_path: /api/heartbeat
+        memory_mb: 512

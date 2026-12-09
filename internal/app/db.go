@@ -9,7 +9,7 @@ import (
 )
 
 var tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-var envRe = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,63}$`)
+var envRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 // Kind describes a database template.
 type Kind struct {
@@ -73,7 +73,13 @@ type DBLink struct {
 	Name string `json:"name,omitempty"` // its name, filled in by the platform
 	Env  string `json:"env,omitempty"`  // default by kind: DATABASE_URL / REDIS_URL
 	Kind string `json:"kind,omitempty"` // filled in by the platform
+	// EnvParts also injects parts of the connection, for apps that do not
+	// read a URL: {"host": "DB_HOST", "password": "DB_PASSWORD"}.
+	EnvParts map[string]string `json:"env_parts,omitempty"`
 }
+
+// LinkParts are the keys of DBLink.EnvParts.
+var LinkParts = []string{"host", "port", "hostport", "user", "password", "database"}
 
 func (d *Database) Image() string {
 	k := Kinds[d.Kind]

@@ -1,5 +1,7 @@
 // Demo fixtures, shaped exactly like the real responses (see README "API").
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
+import { toYAML } from "./yaml.js"
+import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
 const projects = [
@@ -312,15 +314,70 @@ function exportDoc(name, format) {
   if (format === 'json') return JSON.stringify(doc, null, 2) + '\n'
   return `# flotila project ${name}: flotila plan / flotila apply.\n# null env values and backup sources keep the current (secret) value.\n` + toYAML(doc)
 }
-function toYAML(v, ind = '') {
-  const sc = (x) => x === null ? 'null' : typeof x === 'string' && (/^[\w./:@-][\w ./:@*-]*$/.test(x) && !/^(y|n|yes|no|on|off|true|false|null|\d.*)$/i.test(x)) ? x : JSON.stringify(x)
-  if (Array.isArray(v)) return v.map((x) => typeof x === 'object' && x ? `${ind}- ${toYAML(x, ind + '  ').trimStart()}` : `${ind}- ${sc(x)}\n`).join('')
-  return Object.entries(v).map(([k, x]) => {
-    const kk = sc(k)
-    if (x && typeof x === 'object') return Object.keys(x).length ? `${ind}${kk}:\n${toYAML(x, Array.isArray(x) ? ind : ind + '  ')}` : `${ind}${kk}: ${Array.isArray(x) ? '[]' : '{}'}\n`
-    return `${ind}${kk}: ${sc(x)}\n`
-  }).join('')
+// ---- templates ----
+const customTemplates = [{
+  name: 'whoami', title: 'Whoami', description: 'Test service that echoes the request.', builtin: false,
+  params: [{ name: 'domain', title: 'Domain', required: true }, { name: 'version', default: 'v1.11' }, { name: 'token', secret: true }],
+  apps: { '${name}': { image: 'traefik/whoami:${version}', env: { TOKEN: '${token}' }, services: [{ name: 'web', port: 80, domains: ['${domain}'] }] } },
+}]
+const allTemplates = () => [...builtinTemplates, ...customTemplates]
+function templatesMock(method, p, body) {
+  if (p === '/api/templates') return structuredClone(allTemplates())
+  const m = p.match(/^\/api\/templates\/([^/]+)(\/deploy)?$/) ?? fail(404, 'not found')
+  const name = decodeURIComponent(m[1])
+  const t = allTemplates().find((x) => x.name === name)
+  if (m[2]) return deployMock(t ?? fail(404, 'no such template'), body)
+  if (method === 'GET') return structuredClone(t ?? fail(404, 'no such template'))
+  if (method === 'DELETE') {
+    const i = customTemplates.findIndex((x) => x.name === name)
+    if (i < 0) fail(404, 'no such template')
+    customTemplates.splice(i, 1); return null
+  }
+  // PUT: JSON is taken as is; YAML only for name/title/description (a demo has no YAML parser).
+  let doc
+  try { doc = JSON.parse(body) } catch {
+    const get = (k) => body.match(new RegExp(`^${k}:\\s*"?([^"\\n]*?)"?\\s*$`, 'm'))?.[1]
+    doc = { name: get('name'), title: get('title'), description: get('description'),
+      apps: /^apps:/m.test(body) ? { '${name}': { image: 'nginx:alpine', services: [{ name: 'web', port: 80 }] } } : undefined }
+  }
+  if (!doc.name || !/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(doc.name)) fail(422, 'template: lowercase letters, digits and dashes')
+  if (doc.name !== name) fail(422, `name in the template (${doc.name}) differs from the URL`)
+  if (builtinTemplates.some((x) => x.name === name)) fail(409, `${name} is a built-in template; pick another name`)
+  if (!doc.apps || !Object.keys(doc.apps).length) fail(422, 'apps: at least one')
+  const t2 = { ...doc, title: doc.title || doc.name, builtin: false }
+  const i = customTemplates.findIndex((x) => x.name === name)
+  if (i >= 0) customTemplates[i] = t2; else customTemplates.push(t2)
+  return structuredClone(t2)
 }
+function deployMock(t, b) {
+  const { project, environment, name, params = {}, dry_run } = b ?? {}
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name ?? '') || name.length > 30) fail(422, `name "${name ?? ''}": lowercase letters, digits and dashes`)
+  if (!projects.some((x) => x.name === project)) fail(422, `no project "${project}"`)
+  const vals = { name }
+  for (const k of Object.keys(params)) if (!t.params?.some((q) => q.name === k)) fail(422, `unknown param "${k}"`)
+  for (const q of t.params ?? []) {
+    const v = params[q.name] || q.default || (q.secret ? Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('') : '')
+    if (!v && q.required) fail(422, `param ${q.name} is required`)
+    vals[q.name] = v
+  }
+  const fill = (x) => JSON.parse(JSON.stringify(x ?? {}).replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (_, k) => vals[k] ?? ''))
+  const D = fill(t.databases), A = fill(t.apps)
+  const id = (n) => `${project}--${environment}--${n}`
+  const taken = [...Object.keys(A), ...Object.keys(D)].filter((n) => apps.some((a) => a.id === id(n)) || dbs.some((d) => d.id === id(n)))
+  if (taken.length) fail(409, `already in ${project}/${environment}: ${taken.sort().join(', ')}; pick another name`)
+  const changes = [...Object.keys(D).map((n) => ({ kind: 'database', id: id(n), action: 'create' })),
+    ...Object.keys(A).map((n) => ({ kind: 'app', id: id(n), action: 'create' }))]
+  const notes = (t.notes ?? '').replace(/\$\{([a-z_][a-z0-9_]*)\}/g, (_, k) => vals[k] ?? '')
+  if (!dry_run) {
+    for (const [n, d] of Object.entries(D)) putDB(id(n), d)
+    for (const [n, a] of Object.entries(A)) {
+      putApp(id(n), { ...a, name: n, labels: { template: t.name, ...(a.labels ?? {}) }, databases: (a.databases ?? []).map((l) => ({ ...l, db: id(l.db) })) })
+    }
+    changes.forEach((c) => (c.done = true))
+  }
+  return { plan: { project, changes }, notes }
+}
+
 let planSeq = 0
 function planMock(p, file, url) {
   if (typeof file !== 'string' || !file.trim()) fail(400, 'parse: empty document')
@@ -444,6 +501,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return raw ? new Response(t) : t
   }
   if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
+  if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))

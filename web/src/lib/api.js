@@ -99,6 +99,15 @@ export const api = {
   plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
 
+  // Templates: an app with its databases in one step. deploy body:
+  // {project, environment, name, params, dry_run} → {plan:{changes}, notes};
+  // 409 if a name is taken, 422 with per-change done/error if it failed.
+  templates: () => req('GET', '/api/templates'),
+  template: (n) => req('GET', `/api/templates/${enc(n)}`),
+  putTemplate: (n, src) => req('PUT', `/api/templates/${enc(n)}`, src, { text: true }),
+  deleteTemplate: (n) => req('DELETE', `/api/templates/${enc(n)}`),
+  deployTemplate: (n, body) => req('POST', `/api/templates/${enc(n)}/deploy`, body),
+
   // Partial update: {"services":{"web":{"count":3}}} merges per service.
   patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),
   // Rollouts: one merge patch across every app a label selector matches.

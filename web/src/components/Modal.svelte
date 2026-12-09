@@ -1,6 +1,6 @@
 <script>
   // Native <dialog>: focus trap, Esc and inert background for free.
-  let { open = $bindable(false), title, children, footer, wide = false } = $props()
+  let { open = $bindable(false), title, children, footer, wide = false, xl = false } = $props()
   let dlg = $state()
   $effect(() => {
     if (!dlg) return
@@ -11,7 +11,7 @@
 
 <dialog bind:this={dlg} onclose={() => (open = false)} aria-labelledby="dlg-title"
   onclick={(e) => e.target === dlg && (open = false)}
-  class="m-auto {wide ? 'w-[min(600px,calc(100vw-32px))]' : 'w-[min(480px,calc(100vw-32px))]'} rounded-2xl border border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 backdrop:backdrop-blur-sm">
+  class="m-auto {xl ? 'w-[min(860px,calc(100vw-32px))]' : wide ? 'w-[min(600px,calc(100vw-32px))]' : 'w-[min(480px,calc(100vw-32px))]'} rounded-2xl border border-line bg-surface p-0 text-ink shadow-pop backdrop:bg-black/50 backdrop:backdrop-blur-sm">
   {#if open}
     <div class="animate-rise">
       <h2 id="dlg-title" class="px-6 pt-6 text-[17px] font-semibold">{title}</h2>

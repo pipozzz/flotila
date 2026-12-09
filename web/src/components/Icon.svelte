@@ -44,6 +44,7 @@
     download: 'M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3',
     upload: 'M12 15V3m0 0L8 7m4-4l4 4M4 17v3h16v-3',
     plus: 'M12 5v14M5 12h14',
+    template: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
   }
 </script>
 

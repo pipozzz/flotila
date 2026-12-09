@@ -1,0 +1,29 @@
+name: wordpress
+title: WordPress
+description: WordPress with a MySQL database backed up daily.
+notes: "Open https://${domain} to finish the installation."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. www.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the wordpress image", default: "6-apache"}
+databases:
+  "${name}-db":
+    kind: mysql
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "wordpress:${version}"
+    labels: {template: wordpress}
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          hostport: WORDPRESS_DB_HOST
+          user: WORDPRESS_DB_USER
+          password: WORDPRESS_DB_PASSWORD
+          database: WORDPRESS_DB_NAME
+    services:
+      - name: web
+        port: 80
+        domains: ["${domain}"]
+        health_path: /license.txt
+        memory_mb: 512
+        volumes: [{name: html, path: /var/www/html}]

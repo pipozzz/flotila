@@ -195,3 +195,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 
 - 2026-12-09: parita so starým UI overená (checklist v zdieľaných poznámkach ui-switch-checklist.md); staré UI ostáva na /legacy/ jedno vydanie ako záloha.
 - 2026-12-09: projects as code (export, #/plan s apply).
+- 2026-12-09: šablóny (gallery, deploy, admin správa) a env_parts v link editore — hotové, necommitnuté.

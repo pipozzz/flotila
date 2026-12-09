@@ -44,7 +44,13 @@
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
   })
   let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
-  let links = $state({}) // dbId -> { on, env }
+  let links = $state({}) // dbId -> { on, env, parts: {host: 'DB_HOST', …}, adv }
+  // Parts of a connection for apps that do not read a URL (env_parts).
+  const linkParts = [
+    { k: 'host', hint: 'DB_HOST' }, { k: 'port', hint: 'DB_PORT' }, { k: 'hostport', hint: 'DB_HOSTPORT' },
+    { k: 'user', hint: 'DB_USER' }, { k: 'password', hint: 'DB_PASSWORD' }, { k: 'database', hint: 'DB_NAME' },
+  ]
+  const noParts = () => Object.fromEntries(linkParts.map((p) => [p.k, '']))
   let envKeys = $state([])
   let envMode = $state('replace') // keep | replace | clear
   let envRows = $state([{ k: '', v: '' }])
@@ -54,7 +60,7 @@
 
   const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
   $effect(() => {
-    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: d.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL' }
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: d.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL', parts: noParts(), adv: false }
   })
 
   if (editing) {
@@ -66,7 +72,10 @@
       image = a.source ? '' : a.image
       if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
-      for (const l of a.databases ?? []) links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL') }
+      for (const l of a.databases ?? []) {
+        const parts = { ...noParts(), ...(l.env_parts ?? {}) }
+        links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
+      }
       envKeys = env_keys ?? []
       envMode = envKeys.length ? 'keep' : 'replace'
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
@@ -97,6 +106,10 @@
     if (envMode === 'replace') envRows.forEach((r, i) => {
       if ((r.k || r.v) && !envKeyRe.test(r.k)) e[`env${i}`] = 'Invalid variable name.'
     })
+    for (const [db, l] of Object.entries(links)) if (l.on) for (const p of linkParts) {
+      const v = l.parts[p.k].trim()
+      if (v && !envKeyRe.test(v)) e[`link.${db}.${p.k}`] = `“${v}” is not a valid variable name.`
+    }
     if (backup.kind && !backup.source.trim() && !(hadBackup && editing)) e.bsource = 'Enter what to back up.'
     return e
   })
@@ -104,6 +117,7 @@
     source: ['name', 'image', 'repo'].some((k) => errors[k]),
     services: Object.keys(errors).some((k) => k === 'services' || k.startsWith('s')),
     env: Object.keys(errors).some((k) => k.startsWith('env')),
+    dbs: Object.keys(errors).some((k) => k.startsWith('link.')),
     backup: !!errors.bsource,
   })
   const err = (k) => (tried ? errors[k] ?? '' : '')
@@ -126,7 +140,10 @@
       return o
     })
     b.labels = tagsToLabels(labels)
-    b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => ({ db, env: l.env.trim() }))
+    b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
+      const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
+      return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}) }
+    })
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
     b.backup = backup.kind ? { kind: backup.kind, source: backup.source.trim(), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
@@ -362,6 +379,26 @@
                 {#if l.on}
                   <label class="sr-only" for="dbenv-{d.id}">Variable for {d.name}</label>
                   <input id="dbenv-{d.id}" class="input mono h-9 w-48 text-[13px]" bind:value={l.env} />
+                  <button type="button" class="btn-ghost h-9 px-2 text-[12.5px]" aria-expanded={l.adv} aria-controls="dbparts-{d.id}" onclick={() => (l.adv = !l.adv)}>
+                    Parts{#if Object.values(l.parts).some((v) => v.trim())}{' '}<span class="rounded-full bg-accent/15 px-1.5 text-[11px] text-accent">{Object.values(l.parts).filter((v) => v.trim()).length}</span>{/if}
+                    <Icon name="down" class="size-3.5 transition-transform {l.adv ? 'rotate-180' : ''}" /></button>
+                  {#if l.adv}
+                    <div id="dbparts-{d.id}" class="basis-full border-t border-line pt-3">
+                      <p class="text-[12.5px] text-muted">For apps that do not read a URL: put parts of the connection into their own variables, next to <span class="mono">{l.env || 'the URL'}</span>. Leave empty what the app does not need.</p>
+                      <div class="mt-3 grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+                        {#each linkParts as p (p.k)}
+                          {@const eid = `dbpart-${d.id}-${p.k}`}
+                          {@const e = err(`link.${d.id}.${p.k}`)}
+                          <div>
+                            <label for={eid} class="mb-1 block text-[12px] font-medium text-muted">{p.k}</label>
+                            <input id={eid} class="input mono h-9 text-[13px]" bind:value={l.parts[p.k]} placeholder={p.hint} autocomplete="off" spellcheck="false"
+                              aria-invalid={!!e} aria-describedby={e ? `${eid}-err` : undefined} />
+                            {#if e}<p id="{eid}-err" class="mt-1 text-[11.5px] text-bad">{e}</p>{/if}
+                          </div>
+                        {/each}
+                      </div>
+                    </div>
+                  {/if}
                 {/if}
               </div>
             {/if}

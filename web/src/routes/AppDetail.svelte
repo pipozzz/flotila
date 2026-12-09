@@ -17,8 +17,10 @@
   import { href, go } from '../lib/router.svelte.js'
   import { appHealth, splitId, dbKind } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { takeNote, linkify } from '../lib/templates.svelte.js'
 
   let { id, tab } = $props()
+  let note = $state(takeNote(id)) // after a template deploy: what to do next
   const sum = $derived(fleet.apps.find((a) => a.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
@@ -130,6 +132,15 @@
       </div>
     </div>
   </div>
+
+  {#if note}
+    <div role="status" class="animate-rise mt-5 flex items-start gap-3 rounded-xl border border-accent/40 bg-accent/[.05] px-4 py-3 text-[13.5px]">
+      <span class="mt-0.5 text-accent"><Icon name="rocket" class="size-4" /></span>
+      <p class="min-w-0 flex-1"><span class="font-medium">Next:</span>
+        {#each linkify(note) as part}{#if part.url}<a href={part.url} target="_blank" rel="noopener noreferrer" class="text-accent hover:underline">{part.url}</a>{:else}{part.text}{/if}{/each}</p>
+      <button type="button" class="btn-ghost -my-1 size-7 px-0" aria-label="Dismiss" onclick={() => (note = '')}><Icon name="x" class="size-3.5" /></button>
+    </div>
+  {/if}
 
   <div class="mt-6"><Tabs {tabs} active={tab} /></div>
 
@@ -280,7 +291,7 @@
                 {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}
                 <li><a href={href.db(l.db)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
                   <span class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
-                  <span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium">{l.name}</span><span class="mono block text-[11.5px] text-faint">{l.env}</span></span>
+                  <span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium">{l.name}</span><span class="mono block text-[11.5px] text-faint">{l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL')}{#if l.env_parts && Object.keys(l.env_parts).length}{@const ps = Object.entries(l.env_parts)}<span title={ps.map(([k, v]) => `${v} = ${k}`).join('\n')}>{' · '}+{ps.length} part{ps.length === 1 ? '' : 's'}</span>{/if}</span></span>
                   <span class="text-faint"><Icon name="chevron" /></span>
                 </a></li>
               {:else}
