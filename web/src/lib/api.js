@@ -1,0 +1,127 @@
+// Thin client over the flotila API. Same-origin: the HttpOnly session cookie
+// from POST /api/login travels automatically. An API token (or the install
+// token) is the alternative: kept in sessionStorage, so only for this tab, and
+// sent as a Bearer header. A 401 anywhere sends the UI back to the login
+// screen (see data.svelte.js).
+
+export const isMock = import.meta.env.VITE_MOCK === '1' || new URLSearchParams(location.search).has('mock')
+
+export class HttpError extends Error {
+  constructor(status, message, body) { super(message); this.status = status; this.body = body }
+}
+
+let token = ''
+try { token = sessionStorage.getItem('flotila-token') || '' } catch {}
+export const apiToken = () => token
+export function setToken(t) {
+  token = t
+  try { t ? sessionStorage.setItem('flotila-token', t) : sessionStorage.removeItem('flotila-token') } catch {}
+}
+
+let onUnauthorized = () => {}
+export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn)
+
+async function req(method, path, body, { raw = false, signal } = {}) {
+  if (isMock) return (await import('./mock.js')).handle(method, path, body, { raw, signal, token })
+  const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {}
+  if (token) headers.Authorization = `Bearer ${token}`
+  const r = await fetch(path, { method, signal, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+  if (r.status === 401 && path !== '/api/login') { setToken(''); onUnauthorized() }
+  if (!r.ok) {
+    let msg = r.statusText, data
+    try { data = await r.json(); msg = data.error ?? msg } catch {}
+    throw new HttpError(r.status, msg, data)
+  }
+  if (raw) return r
+  if (r.status === 204) return null
+  return r.json()
+}
+
+const enc = encodeURIComponent
+
+export const api = {
+  me: () => req('GET', '/api/me'),
+  login: (username, password) => { setToken(''); return req('POST', '/api/login', { username, password }) },
+  // Checks the token against /api/me before keeping it.
+  tokenLogin: async (t) => {
+    setToken(t)
+    try { return await req('GET', '/api/me') } catch (e) { setToken(''); throw e }
+  },
+  logout: () => { setToken(''); return req('POST', '/api/logout') },
+
+  projects: () => req('GET', '/api/projects'),
+  apps: () => req('GET', '/api/apps'),
+  dbs: () => req('GET', '/api/dbs'),
+
+  app: (id) => req('GET', `/api/apps/${enc(id)}`),
+  db: (id) => req('GET', `/api/dbs/${enc(id)}`),
+  dbCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/credentials`),
+
+  // kind: "apps" | "dbs"
+  status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),
+  metrics: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/metrics`),
+  logs: (kind, id, alloc, { follow = true, tail = 32768, signal } = {}) =>
+    req('GET', `/api/${kind}/${enc(id)}/logs?alloc=${enc(alloc)}&tail=${tail}&follow=${follow}`, undefined, { raw: true, signal }),
+
+  builds: (id) => req('GET', `/api/apps/${enc(id)}/builds`),
+  build: (id, ref) => req('POST', `/api/apps/${enc(id)}/build`, ref ? { ref } : {}),
+  buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),
+  deploy: (id, build) => req('POST', `/api/apps/${enc(id)}/builds/${enc(build)}/deploy`),
+
+  // Create or update. A new ID is <project>--<environment>--<name>.
+  putApp: (id, body) => req('PUT', `/api/apps/${enc(id)}`, body),
+  putDB: (id, body) => req('PUT', `/api/dbs/${enc(id)}`, body),
+  deleteApp: (id, purge) => req('DELETE', `/api/apps/${enc(id)}${purge ? '?purge_data=true' : ''}`),
+  deleteDB: (id, purge) => req('DELETE', `/api/dbs/${enc(id)}${purge ? '?purge_data=true' : ''}`),
+
+  // Backups. from = another database of the same kind whose snapshots to list.
+  backups: (kind, id, from) => req('GET', `/api/${kind}/${enc(id)}/backups${from && from !== id ? '?from=' + enc(from) : ''}`),
+  restore: (kind, id, snapshot, node) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '' }),
+  restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
+
+  // Notifications (admin): { channels:[{name,kind,target,events,projects}], events:[…] }
+  notifications: () => req('GET', '/api/notifications'),
+  putChannel: (name, body) => req('PUT', `/api/notifications/${enc(name)}`, body),
+  deleteChannel: (name) => req('DELETE', `/api/notifications/${enc(name)}`),
+  testChannel: (name) => req('POST', `/api/notifications/${enc(name)}/test`),
+
+  // Projects (admin to change)
+  putProject: (name, body) => req('PUT', `/api/projects/${enc(name)}`, body),
+  deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
+  copyEnv: (project, name, from) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from }),
+  deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
+
+  // Partial update: {"services":{"web":{"count":3}}} merges per service.
+  patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),
+  // Rollouts: one merge patch across every app a label selector matches.
+  rollouts: () => req('GET', '/api/rollouts'),
+  rollout: (id) => req('GET', `/api/rollouts/${enc(id)}`),
+  createRollout: (body) => req('POST', '/api/rollouts', body),
+  rolloutAction: (id, action) => req('POST', `/api/rollouts/${enc(id)}/${action}`),
+
+  // Accounts. Tokens live under /api/me/tokens (own) or /api/users/<name>/tokens (admin).
+  changePassword: (current, next) => req('PUT', '/api/me/password', { current, new: next }),
+  tokens: (base) => req('GET', base),
+  createToken: (base, name) => req('POST', base, { name }),
+  revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),
+  users: () => req('GET', '/api/users'),
+  // Omitted fields keep their value; projects [] = every project.
+  putUser: (name, body) => req('PUT', `/api/users/${enc(name)}`, body),
+  deleteUser: (name) => req('DELETE', `/api/users/${enc(name)}`),
+}
+
+// Reads a text/plain streaming response line by line.
+export async function streamLines(res, onLines) {
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buf += dec.decode(value, { stream: true })
+    const parts = buf.split('\n')
+    buf = parts.pop()
+    if (parts.length) onLines(parts)
+  }
+  if (buf) onLines([buf])
+}

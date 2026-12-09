@@ -1,0 +1,52 @@
+// Hash router. Routes:
+//   #/                       overview
+//   #/p/<project>/<env>      environment canvas
+//   #/apps/<id>[/<tab>]      app detail
+//   #/dbs/<id>[/<tab>]       database detail
+//   #/p/<p>/<e>/new|newdb    create app / database
+//   #/apps|dbs/<id>/edit     edit
+//   #/users                  users (admin)
+//   #/account                own password and API tokens
+//   #/notifications          channels (admin)
+//   #/p/<project>/settings   project settings (admin)
+//   #/rollouts[/new|/<id>]   batch changes across apps
+// Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
+function parse(h) {
+  const parts = h.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
+  switch (parts[0]) {
+    case 'p':
+      if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
+      if (parts[3] === 'newdb') return { name: 'dbForm', project: parts[1], env: parts[2] }
+      if (parts[2] === 'settings') return { name: 'project', project: parts[1] }
+      return { name: 'env', project: parts[1], env: parts[2] }
+    case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1] } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
+    case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
+    case 'users': return { name: 'users' }
+    case 'account': return { name: 'account' }
+    case 'notifications': return { name: 'notifications' }
+    case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
+    default: return { name: 'overview' }
+  }
+}
+
+export const route = $state({ current: parse(location.hash) })
+addEventListener('hashchange', () => { route.current = parse(location.hash); window.scrollTo({ top: 0 }) })
+
+export const href = {
+  overview: () => '#/',
+  env: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}`,
+  app: (id, tab) => `#/apps/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
+  newApp: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/new`,
+  newDB: (p, e) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/newdb`,
+  editApp: (id) => `#/apps/${encodeURIComponent(id)}/edit`,
+  editDB: (id) => `#/dbs/${encodeURIComponent(id)}/edit`,
+  users: () => '#/users',
+  account: () => '#/account',
+  notifications: () => '#/notifications',
+  rollouts: () => '#/rollouts',
+  rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
+  newRollout: () => '#/rollouts/new',
+  project: (p) => `#/p/${encodeURIComponent(p)}/settings`,
+  db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
+}
+export const go = (h) => { location.hash = h }

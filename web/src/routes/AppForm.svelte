@@ -1,0 +1,458 @@
+<script>
+  import { untrack } from 'svelte'
+  // Create or edit an app: source, services, databases, env, backup.
+  // Saving PUTs the whole definition; the platform deploys (or builds) it.
+  import Icon from '../components/Icon.svelte'
+  import Field from '../components/form/Field.svelte'
+  import TagInput from '../components/form/TagInput.svelte'
+  import Stepper from '../components/form/Stepper.svelte'
+  import Choice from '../components/form/Choice.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet, refresh } from '../lib/data.svelte.js'
+  import { href, go } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+  import { dbKind, splitId } from '../lib/format.js'
+  import { labelsToTags, tagsToLabels, labelError, maxLabels, nameError, domainError, volNameRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
+
+  let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
+  // App.svelte keys this form by route, so a different target remounts it:
+  // read the props once.
+  const { id, where } = untrack(() => ({
+    id: idProp,
+    where: idProp ? splitId(idProp) : { project: newProject, environment: newEnv },
+  }))
+  const editing = !!id
+
+  let loading = $state(editing)
+  let loadError = $state('')
+  let saving = $state(false)
+  let serverError = $state('')
+  let tried = $state(false)
+
+  // ---- form state ----
+  let name = $state('')
+  let mode = $state('image')
+  let image = $state('')
+  let src = $state({ repo: '', ref: '', dockerfile: '', context: '', token: '' })
+  let hadSource = $state(false)
+  let seq = 0
+  const svc = (s = {}) => ({
+    key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
+    count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/',
+    cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
+    volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
+  })
+  let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
+  let links = $state({}) // dbId -> { on, env }
+  let envKeys = $state([])
+  let envMode = $state('replace') // keep | replace | clear
+  let envRows = $state([{ k: '', v: '' }])
+  let backup = $state({ kind: '', source: '', schedule: '0 3 * * *', keep_daily: 14 })
+  let hadBackup = $state(false)
+  let labels = $state([])
+
+  const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
+  $effect(() => {
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: d.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL' }
+  })
+
+  if (editing) {
+    api.app(id).then(({ app: a, env_keys }) => {
+      name = a.name
+      labels = labelsToTags(a.labels)
+      mode = a.source ? 'git' : 'image'
+      hadSource = !!a.source
+      image = a.source ? '' : a.image
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '' }
+      services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
+      for (const l of a.databases ?? []) links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL') }
+      envKeys = env_keys ?? []
+      envMode = envKeys.length ? 'keep' : 'replace'
+      if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
+      loading = false
+    }).catch((e) => { loadError = e.message; loading = false })
+  }
+
+  // ---- validation ----
+  const errors = $derived.by(() => {
+    const e = {}
+    if (!editing) { const n = nameError(name); if (n) e.name = n }
+    if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
+    if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
+    if (!services.length) e.services = 'An app needs at least one service.'
+    const seen = new Set()
+    services.forEach((s, i) => {
+      const n = nameError(s.name, 'Service name')
+      if (n) e[`s${i}.name`] = n
+      else if (seen.has(s.name)) e[`s${i}.name`] = 'This service name is already used.'
+      seen.add(s.name)
+      if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
+      if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      s.volumes.forEach((v, j) => {
+        if (!volNameRe.test(v.name)) e[`s${i}.v${j}`] = 'Volume name: lowercase letters, digits, dashes.'
+        else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
+      })
+    })
+    if (envMode === 'replace') envRows.forEach((r, i) => {
+      if ((r.k || r.v) && !envKeyRe.test(r.k)) e[`env${i}`] = 'Invalid variable name.'
+    })
+    if (backup.kind && !backup.source.trim() && !(hadBackup && editing)) e.bsource = 'Enter what to back up.'
+    return e
+  })
+  const sectionErr = $derived({
+    source: ['name', 'image', 'repo'].some((k) => errors[k]),
+    services: Object.keys(errors).some((k) => k === 'services' || k.startsWith('s')),
+    env: Object.keys(errors).some((k) => k.startsWith('env')),
+    backup: !!errors.bsource,
+  })
+  const err = (k) => (tried ? errors[k] ?? '' : '')
+
+  // ---- save ----
+  function body() {
+    const b = {}
+    if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
+    if (mode === 'image') b.image = image.trim()
+    else {
+      b.source = { repo: src.repo.trim(), ref: src.ref.trim(), dockerfile: src.dockerfile.trim(), context: src.context.trim() }
+      if (src.token) b.source.token = src.token
+    }
+    b.services = services.map((s) => {
+      const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
+      const cmd = parseCommand(s.command)
+      if (cmd.length) o.command = cmd
+      if (s.web) { o.port = +s.port; o.health_path = s.health_path || '/'; if (s.domains.length) o.domains = s.domains }
+      if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
+      return o
+    })
+    b.labels = tagsToLabels(labels)
+    b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => ({ db, env: l.env.trim() }))
+    if (envMode === 'clear') b.env = {}
+    else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
+    b.backup = backup.kind ? { kind: backup.kind, source: backup.source.trim(), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
+    return $state.snapshot(b) // plain data, no reactive proxies
+  }
+
+  async function save(e) {
+    e?.preventDefault()
+    tried = true; serverError = ''
+    if (Object.keys(errors).length) {
+      queueMicrotask(() => document.querySelector('[aria-invalid="true"], .text-bad[role="alert"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+      return
+    }
+    saving = true
+    const target = id ?? `${where.project}--${where.environment}--${name}`
+    try {
+      const r = await api.putApp(target, body())
+      toast(r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
+      await refresh()
+      go(href.app(target, r?.build_id ? 'builds' : 'overview'))
+    } catch (e) {
+      serverError = e.message
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } finally { saving = false }
+  }
+
+  // ---- helpers ----
+  function addService() {
+    const n = services.some((s) => s.name === 'worker') ? '' : 'worker'
+    services.push({ ...svc({ name: n, count: 1 }), web: false })
+  }
+  function pasteEnv(e, i) {
+    const t = e.clipboardData?.getData('text') ?? ''
+    if (!t.includes('\n') && !/^[^=\s]+=/.test(t)) return
+    const rows = parseEnv(t)
+    if (!rows.length) return
+    e.preventDefault()
+    envRows.splice(i, envRows[i].k || envRows[i].v ? 0 : 1, ...rows)
+    toast(`Pasted ${rows.length} variables`)
+  }
+  const sizeOf = (s) => sizes.find((z) => z.cpu === +s.cpu && z.mem === +s.memory_mb)?.key
+  const back = editing ? href.app(id) : href.env(where.project, where.environment)
+
+  const sections = [
+    { id: 'sec-source', label: 'Source', key: 'source', icon: 'box' },
+    { id: 'sec-services', label: 'Services', key: 'services', icon: 'layers' },
+    { id: 'sec-dbs', label: 'Databases', key: 'dbs', icon: 'db' },
+    { id: 'sec-env', label: 'Variables', key: 'env', icon: 'key' },
+    { id: 'sec-backup', label: 'Backup', key: 'backup', icon: 'shield' },
+  ]
+</script>
+
+{#if loadError}
+  <div role="alert" class="card border-bad/40 p-4 text-bad">{loadError}</div>
+{:else if loading}
+  <div class="space-y-4" aria-busy="true"><div class="h-8 w-60 animate-pulse rounded-lg bg-surface-2"></div><div class="h-64 animate-pulse rounded-xl bg-surface-2"></div></div>
+{:else}
+<form onsubmit={save} novalidate class="pb-24">
+  <div class="animate-rise">
+    <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+      <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
+      <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.project}</a><Icon name="chevron" class="size-3 text-faint" />
+      <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
+      <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new app'}</span>
+    </nav>
+    <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New app'}</h1>
+    <p class="mt-1 text-muted">{editing ? 'Saving redeploys the app with the new configuration.' : `In ${where.project} / ${where.environment}. It deploys as soon as you save.`}</p>
+  </div>
+
+  {#if serverError}
+    <div role="alert" class="animate-rise mt-6 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad">
+      <Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span><b class="font-semibold">Could not save.</b> {serverError}</span>
+    </div>
+  {/if}
+
+  <div class="mt-8 grid gap-8 lg:grid-cols-[180px_minmax(0,1fr)]">
+    <nav aria-label="Form sections" class="hidden lg:block">
+      <ul class="sticky top-20 space-y-0.5">
+        {#each sections as s}
+          <li><a href="#{s.id}" onclick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+            class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] text-muted hover:bg-surface-2 hover:text-ink">
+            <Icon name={s.icon} class="size-3.5" /><span class="flex-1">{s.label}</span>
+            {#if tried && sectionErr[s.key]}<span class="size-1.5 rounded-full bg-bad" aria-label="has errors"></span>{/if}
+          </a></li>
+        {/each}
+      </ul>
+    </nav>
+
+    <div class="min-w-0 space-y-6">
+      <!-- Source -->
+      <section id="sec-source" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-source">
+        <h2 id="h-source" class="text-[16px] font-semibold">Source</h2>
+        <p class="mt-1 text-[13px] text-muted">A ready image from a registry, or a build from a Git repository on every push.</p>
+        <div class="mt-5 grid gap-5">
+          <Field label="Name" id="f-name" error={err('name')} hint={editing ? 'The name is part of the app address and cannot change.' : `Address: ${where.project}--${where.environment}--${name || '…'}`}>
+            <input id="f-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="web" autocomplete="off" aria-invalid={!!err('name')} />
+          </Field>
+          <Choice label="Deploy from" bind:value={mode} options={[
+            { value: 'image', title: 'Docker image', sub: 'From any registry', icon: 'box' },
+            { value: 'git', title: 'Git repository', sub: 'BuildKit build, webhook', icon: 'branch' },
+          ]} />
+          {#if mode === 'image'}
+            <Field label="Image" id="f-image" error={err('image')} hint="Prefer a specific tag over :latest, so rollbacks know where to go.">
+              <input id="f-image" class="input mono" bind:value={image} placeholder="ghcr.io/acme/web:1.4.2" autocomplete="off" aria-invalid={!!err('image')} />
+            </Field>
+          {:else}
+            <div class="grid gap-5 sm:grid-cols-2">
+              <div class="sm:col-span-2">
+                <Field label="Repository" id="f-repo" error={err('repo')}>
+                  <input id="f-repo" class="input mono" bind:value={src.repo} placeholder="https://github.com/acme/web" autocomplete="off" aria-invalid={!!err('repo')} />
+                </Field>
+              </div>
+              <Field label="Branch or tag" id="f-ref" optional hint="Defaults to main."><input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" /></Field>
+              <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
+              <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
+              <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
+                <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
+              </Field>
+            </div>
+          {/if}
+          <Field label="Labels" id="f-labels" optional hint="key=value, e.g. template=ghost or team=web. Rollouts pick apps by label. Up to {maxLabels}.">
+            <TagInput id="f-labels" bind:values={labels} lower={false} max={maxLabels} mono placeholder="template=ghost" validate={(s) => labelError(s, labels)} />
+          </Field>
+        </div>
+      </section>
+
+      <!-- Services -->
+      <section id="sec-services" class="scroll-mt-20" aria-labelledby="h-svc">
+        <div class="flex items-end justify-between gap-3">
+          <div>
+            <h2 id="h-svc" class="text-[16px] font-semibold">Services</h2>
+            <p class="mt-1 text-[13px] text-muted">Every service runs the same image with the same variables, e.g. web and worker.</p>
+          </div>
+          <button type="button" class="btn-outline shrink-0" onclick={addService}><Icon name="plus" class="size-3.5" />Add service</button>
+        </div>
+        {#if err('services')}<p class="mt-2 text-[12px] text-bad" role="alert">{err('services')}</p>{/if}
+        <div class="mt-4 space-y-4">
+          {#each services as s, i (s.key)}
+            <article class="card animate-rise overflow-hidden">
+              <div class="flex items-center gap-3 px-5 py-3.5">
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={s.open} onclick={() => (s.open = !s.open)}>
+                  <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.web ? 'globe' : 'cpu'} /></span>
+                  <span class="min-w-0">
+                    <span class="block truncate text-[14.5px] font-semibold">{s.name || 'new service'}</span>
+                    <span class="block text-[12px] text-faint">{s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
+                  </span>
+                  {#if tried && Object.keys(errors).some((k) => k.startsWith(`s${i}.`))}<span class="ml-1 size-1.5 rounded-full bg-bad"></span>{/if}
+                  <span class="ml-auto text-faint transition-transform {s.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
+                </button>
+                {#if services.length > 1}
+                  <button type="button" class="btn-ghost size-8 px-0 hover:!text-bad" aria-label="Remove service {s.name}" onclick={() => services.splice(i, 1)}><Icon name="x" /></button>
+                {/if}
+              </div>
+              {#if s.open}
+                <div class="grid gap-5 border-t border-line p-5 sm:grid-cols-2">
+                  <Field label="Service name" id="s{s.key}-name" error={err(`s${i}.name`)}>
+                    <input id="s{s.key}-name" class="input mono" bind:value={s.name} maxlength="30" placeholder="web" aria-invalid={!!err(`s${i}.name`)} />
+                  </Field>
+                  <div>
+                    <p class="mb-1.5 text-[13px] font-medium">Type</p>
+                    <div class="flex h-10 rounded-lg border border-line bg-surface p-0.5" role="radiogroup" aria-label="Service type">
+                      {#each [[true, 'Web (HTTP)', 'globe'], [false, 'Worker', 'cpu']] as [w, l, ic]}
+                        <button type="button" role="radio" aria-checked={s.web === w} onclick={() => (s.web = w)}
+                          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium {s.web === w ? 'bg-surface-3 text-ink' : 'text-muted hover:text-ink'}"><Icon name={ic} class="size-3.5" />{l}</button>
+                      {/each}
+                    </div>
+                  </div>
+                  {#if s.web}
+                    <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
+                    <Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>
+                    <div class="sm:col-span-2">
+                      <Field label="Domains" id="s{s.key}-dom" optional hint="Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.">
+                        <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
+                      </Field>
+                    </div>
+                  {/if}
+                  <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : '2+ for high availability, 0 = paused.'}>
+                    <Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />
+                  </Field>
+                  <div>
+                    <p class="mb-1.5 text-[13px] font-medium">Size</p>
+                    <div class="flex gap-1.5" role="radiogroup" aria-label="Service size">
+                      {#each sizes as z}
+                        <button type="button" role="radio" aria-checked={sizeOf(s) === z.key} onclick={() => { s.cpu = z.cpu; s.memory_mb = z.mem }} title="{z.cpu} MHz · {z.mem} MB"
+                          class="h-10 flex-1 rounded-lg border text-[13px] font-semibold transition-colors {sizeOf(s) === z.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong hover:text-ink'}">{z.key}</button>
+                      {/each}
+                    </div>
+                  </div>
+                  <Field label="CPU" id="s{s.key}-cpu"><Stepper id="s{s.key}-cpu" bind:value={s.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
+                  <Field label="Memory" id="s{s.key}-mem"><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+                  <div class="sm:col-span-2">
+                    <Field label="Command" id="s{s.key}-cmd" optional hint="Empty = the image's CMD. The entrypoint stays.">
+                      <input id="s{s.key}-cmd" class="input mono" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} autocomplete="off" />
+                    </Field>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <div class="mb-1.5 flex items-center justify-between">
+                      <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                      <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => { s.volumes.push({ name: '', path: '', uid: '' }); s.count = Math.min(s.count, 1) }}><Icon name="plus" class="size-3" />Volume</button>
+                    </div>
+                    {#each s.volumes as v, j}
+                      <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_80px_auto] items-start gap-2">
+                        <input class="input mono" bind:value={v.name} placeholder="uploads" aria-label="Volume name" aria-invalid={!!err(`s${i}.v${j}`)} />
+                        <input class="input mono" bind:value={v.path} placeholder="/app/uploads" aria-label="Path in the container" />
+                        <input class="input mono" type="number" min="0" bind:value={v.uid} placeholder="uid" aria-label="Owner UID" title="UID owning the directory (for images running as non-root)" />
+                        <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove volume" onclick={() => s.volumes.splice(j, 1)}><Icon name="x" /></button>
+                        {#if err(`s${i}.v${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.v${j}`)}</p>{/if}
+                      </div>
+                    {:else}
+                      <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No volumes: the service is stateless and can run on any node.</p>
+                    {/each}
+                  </div>
+                </div>
+              {/if}
+            </article>
+          {/each}
+        </div>
+      </section>
+
+      <!-- Databases -->
+      <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
+        <h2 id="h-dbs" class="text-[16px] font-semibold">Databases</h2>
+        <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
+        <div class="mt-4 space-y-2">
+          {#each envDbs as d (d.id)}
+            {@const k = dbKind[d.kind] ?? { short: '?', color: '#64748b', label: d.kind }}
+            {@const l = links[d.id]}
+            {#if l}
+              <div class="flex flex-wrap items-center gap-3 rounded-xl border p-3 transition-colors {l.on ? 'border-accent/50 bg-accent/[.04]' : 'border-line'}">
+                <Toggle bind:checked={l.on} label="Link {d.name}" />
+                <span class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
+                <span class="min-w-0 flex-1"><span class="block text-[14px] font-medium">{d.name}</span><span class="block text-[12px] text-faint">{k.label} {d.version}</span></span>
+                {#if l.on}
+                  <label class="sr-only" for="dbenv-{d.id}">Variable for {d.name}</label>
+                  <input id="dbenv-{d.id}" class="input mono h-9 w-48 text-[13px]" bind:value={l.env} />
+                {/if}
+              </div>
+            {/if}
+          {:else}
+            <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line-strong p-4">
+              <p class="text-[13px] text-muted">There is no database in this environment yet.</p>
+              <a class="btn-outline" href={href.newDB(where.project, where.environment)}><Icon name="db" class="size-3.5" />Create database</a>
+            </div>
+          {/each}
+        </div>
+      </section>
+
+      <!-- Env -->
+      <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
+        <h2 id="h-env" class="text-[16px] font-semibold">Environment variables</h2>
+        <p class="mt-1 text-[13px] text-muted">Stored in Nomad Variables, never in the job spec. Values are not shown again after saving.</p>
+        {#if editing && envKeys.length}
+          <div class="mt-4 flex flex-wrap gap-1.5">{#each envKeys as k}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{/each}</div>
+          <div class="mt-4 flex flex-wrap gap-1.5" role="radiogroup" aria-label="What to do with variables">
+            {#each [['keep', 'Keep'], ['replace', 'Replace all'], ['clear', 'Remove all']] as [m, l]}
+              <button type="button" role="radio" aria-checked={envMode === m}
+                onclick={() => { envMode = m; if (m === 'replace' && !envRows.some((r) => r.k)) envRows = envKeys.map((k) => ({ k, v: '' })) }}
+                class="h-8 rounded-lg border px-3 text-[13px] font-medium {envMode === m ? (m === 'clear' ? 'border-bad bg-bad/10 text-bad' : 'border-accent bg-accent/10 text-accent') : 'border-line text-muted hover:text-ink'}">{l}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if envMode === 'replace'}
+          {#if editing && envKeys.length}<p class="mt-3 text-[12.5px] text-warn">Saving replaces all variables with the ones below. The API never returns values, so fill them in.</p>{/if}
+          <div class="mt-4 space-y-2">
+            {#each envRows as r, i}
+              <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto] gap-2">
+                <input class="input mono" bind:value={r.k} placeholder="KEY" aria-label="Variable name" onpaste={(e) => pasteEnv(e, i)} aria-invalid={!!err(`env${i}`)} />
+                <input class="input mono" bind:value={r.v} placeholder="value" aria-label="Value of {r.k}" autocomplete="off" />
+                <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove variable" onclick={() => (envRows.length > 1 ? envRows.splice(i, 1) : (envRows[0] = { k: '', v: '' }))}><Icon name="x" /></button>
+                {#if err(`env${i}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`env${i}`)}</p>{/if}
+              </div>
+            {/each}
+          </div>
+          <div class="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" class="btn-ghost" onclick={() => envRows.push({ k: '', v: '' })}><Icon name="plus" class="size-3.5" />Variable</button>
+            <span class="text-[12px] text-faint">Tip: paste a whole <code class="mono">.env</code> into a KEY field.</span>
+          </div>
+        {:else if envMode === 'clear'}
+          <p class="mt-3 text-[13px] text-bad">After saving, the app will have no variables of its own.</p>
+        {/if}
+      </section>
+
+      <!-- Backup -->
+      <section id="sec-backup" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-bk">
+        <h2 id="h-bk" class="text-[16px] font-semibold">Backup</h2>
+        <p class="mt-1 text-[13px] text-muted">For data outside flotila. Databases created in flotila have their own backups.</p>
+        <div class="mt-4">
+          <Choice label="What to back up" bind:value={backup.kind} options={[
+            { value: '', title: 'Nothing', sub: 'No backup', icon: 'x' },
+            { value: 'postgres', title: 'External Postgres', sub: 'pg_dump via URL', icon: 'db' },
+            { value: 'volume', title: 'Host directory', sub: 'Files via restic', icon: 'layers' },
+          ]} />
+        </div>
+        {#if backup.kind}
+          <div class="mt-5 grid gap-5 sm:grid-cols-2">
+            <div class="sm:col-span-2">
+              <Field label={backup.kind === 'postgres' ? 'Postgres URL' : 'Host path'} id="f-bsrc" error={err('bsource')} hint={hadBackup ? 'Leave empty to keep it (the value is never shown).' : ''}>
+                <input id="f-bsrc" class="input mono" type={backup.kind === 'postgres' ? 'password' : 'text'} bind:value={backup.source} autocomplete="off"
+                  placeholder={hadBackup ? 'unchanged' : backup.kind === 'postgres' ? 'postgres://user:pass@host/db' : '/srv/data'} aria-invalid={!!err('bsource')} />
+              </Field>
+            </div>
+            <Field label="Schedule" id="f-bsch" hint="Cron expression, server time.">
+              <input id="f-bsch" class="input mono" bind:value={backup.schedule} placeholder="0 3 * * *" />
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                {#each schedules as sc}<button type="button" class="chip hover:text-ink {backup.schedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (backup.schedule = sc.cron)}>{sc.label}</button>{/each}
+              </div>
+            </Field>
+            <Field label="Keep daily backups" id="f-bkeep"><Stepper id="f-bkeep" bind:value={backup.keep_daily} min={1} max={365} suffix="days" /></Field>
+          </div>
+        {/if}
+      </section>
+    </div>
+  </div>
+
+  <div class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/80 backdrop-blur-xl lg:left-[260px]">
+    <div class="mx-auto flex max-w-[1400px] items-center gap-3 px-4 py-3 sm:px-6 lg:px-10">
+      {#if tried && Object.keys(errors).length}
+        <span class="flex items-center gap-1.5 text-[13px] text-bad"><Icon name="alert" class="size-3.5" />Fix {Object.keys(errors).length} {Object.keys(errors).length === 1 ? 'error' : 'errors'}</span>
+      {:else}
+        <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : 'Saving deploys the app (rolling update).'}</span>
+      {/if}
+      <a href={back} class="btn-ghost ml-auto">Cancel</a>
+      <button type="submit" class="btn-primary h-9 px-4" disabled={saving}>
+        <Icon name="rocket" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save and deploy' : 'Create and deploy'}
+      </button>
+    </div>
+  </div>
+</form>
+{/if}

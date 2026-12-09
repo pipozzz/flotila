@@ -1,0 +1,128 @@
+<script>
+  // Interactive shell in one running instance: xterm.js over the
+  // /api/{kind}/{id}/exec websocket (see internal/server/exec.go).
+  //   binary frames = terminal bytes both ways
+  //   text frames   = JSON control: up {resize:{cols,rows}}, down {exit} | {error}
+  // xterm is loaded on first use, so it never weighs on the rest of the UI.
+  import { tick } from 'svelte'
+  import Icon from './Icon.svelte'
+  import { isMock, apiToken } from '../lib/api.js'
+
+  let { kind, id, allocs = [] } = $props()
+  const running = $derived(allocs.filter((a) => a.status === 'running'))
+  let alloc = $state('')
+  $effect(() => { if (!running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? '' })
+
+  let phase = $state('idle') // idle | loading | connecting | open | closed
+  let note = $state('')
+  let box = $state()
+  let term, ws, ro, fit
+
+  const dim = (s) => `\x1b[2m${s}\x1b[0m`
+
+  async function open() {
+    if (!alloc || phase === 'loading' || phase === 'connecting' || phase === 'open') return
+    phase = 'loading'
+    let Terminal, FitAddon
+    try {
+      ;[{ Terminal }, { FitAddon }] = await Promise.all([
+        import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/xterm/css/xterm.css'),
+      ])
+    } catch (e) { phase = 'idle'; note = 'Could not load the terminal.'; return }
+
+    dispose()
+    term = new Terminal({
+      cursorBlink: true, fontSize: 13, lineHeight: 1.25, scrollback: 5000,
+      fontFamily: '"Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace',
+      theme: {
+        background: '#07090d', foreground: '#c9d3df', cursor: '#2dd4bf', cursorAccent: '#07090d',
+        selectionBackground: '#2dd4bf44', black: '#0b0f14', brightBlack: '#5b6675',
+        green: '#34d399', brightGreen: '#6ee7b7', cyan: '#2dd4bf', brightCyan: '#5eead4',
+        blue: '#60a5fa', brightBlue: '#93c5fd', yellow: '#fbbf24', red: '#f87171',
+      },
+    })
+    fit = new FitAddon()
+    term.loadAddon(fit)
+    term.open(box)
+
+    const target = alloc
+    phase = 'connecting'
+    note = ''
+    await tick() // the box is visible from now on, so it can take focus
+    try { fit.fit() } catch {}
+    term.focus()
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/${kind}/${encodeURIComponent(id)}/exec?alloc=${encodeURIComponent(target)}`
+    ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, apiToken() ? ['flotila', `bearer.${apiToken()}`] : ['flotila'])
+    ws.binaryType = 'arraybuffer'
+    const sock = ws
+    const enc = new TextEncoder()
+    const resize = () => {
+      try { fit.fit() } catch {}
+      if (sock.readyState === 1 && term) sock.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }))
+    }
+    sock.onopen = () => { phase = 'open'; resize(); term?.writeln(dim(`connected to ${target}`)) }
+    sock.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') { term?.write(new Uint8Array(ev.data)); return }
+      const m = JSON.parse(ev.data)
+      if ('exit' in m) term?.writeln(`\r\n${dim(`[shell exited with code ${m.exit}]`)}`)
+      if (m.error) term?.writeln(`\r\n\x1b[31m${m.error}\x1b[0m`)
+    }
+    sock.onclose = (ev) => {
+      if (sock !== ws) return
+      phase = 'closed'
+      term?.writeln(`\r\n${dim(`[disconnected${ev.code === 1006 ? ': connection refused or lost' : ''}]`)}`)
+    }
+    term.onData((d) => { if (sock.readyState === 1) sock.send(enc.encode(d)) })
+    ro = new ResizeObserver(resize)
+    ro.observe(box)
+  }
+
+  function dispose() {
+    const s = ws
+    ws = null
+    try { s?.close() } catch {}
+    ro?.disconnect(); ro = null
+    term?.dispose(); term = null
+  }
+  function close() { dispose(); phase = 'idle' }
+  $effect(() => () => dispose())
+
+  const live = $derived(phase === 'connecting' || phase === 'open')
+  const dot = $derived({ open: 'bg-ok', connecting: 'bg-warn animate-pulse', loading: 'bg-warn animate-pulse', closed: 'bg-faint', idle: 'bg-faint' }[phase])
+  const label = $derived({ open: 'connected', connecting: 'connecting…', loading: 'loading…', closed: 'disconnected', idle: 'not connected' }[phase])
+</script>
+
+<div class="card overflow-hidden">
+  <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+    <label class="sr-only" for="sh-alloc">Instance</label>
+    <select id="sh-alloc" bind:value={alloc} disabled={live} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px] disabled:opacity-60">
+      {#each running as a (a.id)}<option value={a.id}>{a.service ? `${a.service} · ` : ''}{a.id} · {a.node}</option>{/each}
+      {#if !running.length}<option value="">no running instance</option>{/if}
+    </select>
+    <span class="flex items-center gap-1.5 text-[12px] text-muted"><span class="size-1.5 rounded-full {dot}"></span>{label}</span>
+    <div class="ml-auto flex items-center gap-1">
+      {#if live}
+        <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}><Icon name="x" class="size-3.5" />Close</button>
+      {:else if phase === 'closed'}
+        <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}>Clear</button>
+        <button type="button" class="btn-primary h-8 text-[12.5px]" onclick={() => { dispose(); phase = 'idle'; open() }} disabled={!alloc}><Icon name="rotate" class="size-3.5" />Reconnect</button>
+      {/if}
+    </div>
+  </div>
+
+  <div class="relative h-[60vh] min-h-72 bg-[#07090d]">
+    <div bind:this={box} class="absolute inset-0 p-3 {phase === 'idle' || phase === 'loading' ? 'invisible' : ''}"></div>
+    {#if phase === 'idle' || phase === 'loading'}
+      <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+        <span class="flex size-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#5eead4]"><Icon name="terminal" class="size-5" /></span>
+        <p class="text-[15px] font-medium text-[#e6edf3]">Shell inside the running container</p>
+        <p class="max-w-md text-[13px] leading-relaxed text-[#8b96a5]">Opens bash (or sh) as the image's user. Everything you type runs for real, and the session is recorded in the audit log.</p>
+        <button type="button" class="btn-primary mt-1" onclick={open} disabled={!alloc || phase === 'loading'}>
+          <Icon name="terminal" class="size-3.5" />{phase === 'loading' ? 'Loading…' : 'Open shell'}
+        </button>
+        {#if !running.length}<p class="text-[12px] text-[#8b96a5]">No running instance to connect to.</p>{/if}
+        {#if note}<p class="text-[12px] text-[#f87171]">{note}</p>{/if}
+      </div>
+    {/if}
+  </div>
+</div>

@@ -1,0 +1,150 @@
+<script>
+  import { untrack } from 'svelte'
+  // Create or edit a database. Engine and name are fixed after creation.
+  import Icon from '../components/Icon.svelte'
+  import Field from '../components/form/Field.svelte'
+  import Stepper from '../components/form/Stepper.svelte'
+  import Choice from '../components/form/Choice.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
+  import { api } from '../lib/api.js'
+  import { refresh } from '../lib/data.svelte.js'
+  import { href, go } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+  import { dbKind, splitId } from '../lib/format.js'
+  import { nameError, schedules } from '../lib/forms.js'
+
+  let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
+  // App.svelte keys this form by route, so a different target remounts it:
+  // read the props once.
+  const { id, where } = untrack(() => ({
+    id: idProp,
+    where: idProp ? splitId(idProp) : { project: newProject, environment: newEnv },
+  }))
+  const editing = !!id
+  // Mirrors app.Kinds (internal/app/db.go).
+  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, redis: { version: '7.4-alpine', mem: 256 } }
+
+  let loading = $state(editing)
+  let loadError = $state('')
+  let saving = $state(false)
+  let serverError = $state('')
+  let tried = $state(false)
+
+  let name = $state('')
+  let kind = $state('postgres')
+  let version = $state('')
+  let memory = $state(512)
+  let cpu = $state(0)
+  let backupOn = $state(true)
+  let schedule = $state('0 3 * * *')
+  let keep = $state(14)
+
+  $effect(() => { if (!editing) memory = defaults[kind].mem })
+
+  if (editing) {
+    api.db(id).then(({ db }) => {
+      name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
+      backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14
+      loading = false
+    }).catch((e) => { loadError = e.message; loading = false })
+  }
+
+  const errors = $derived.by(() => {
+    const e = {}
+    if (!editing) { const n = nameError(name); if (n) e.name = n }
+    if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
+    return e
+  })
+  const err = (k) => (tried ? errors[k] ?? '' : '')
+
+  async function save(ev) {
+    ev.preventDefault()
+    tried = true; serverError = ''
+    if (Object.keys(errors).length) return
+    const b = { kind }
+    if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
+    if (version.trim()) b.version = version.trim()
+    if (+memory) b.memory_mb = +memory
+    if (cpu) b.cpu = cpu
+    if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14 }
+    const target = id ?? `${where.project}--${where.environment}--${name}`
+    saving = true
+    try {
+      await api.putDB(target, b)
+      toast(editing ? 'Saved' : 'Creating database…')
+      await refresh()
+      go(href.db(target))
+    } catch (e) { serverError = e.message } finally { saving = false }
+  }
+  const back = editing ? href.db(id) : href.env(where.project, where.environment)
+</script>
+
+{#if loadError}
+  <div role="alert" class="card border-bad/40 p-4 text-bad">{loadError}</div>
+{:else if loading}
+  <div class="h-64 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
+{:else}
+<form onsubmit={save} novalidate class="mx-auto max-w-3xl">
+  <div class="animate-rise">
+    <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+      <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
+      <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.project}</a><Icon name="chevron" class="size-3 text-faint" />
+      <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
+      <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new database'}</span>
+    </nav>
+    <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database'}</h1>
+    <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password; linked apps get it automatically.</p>
+  </div>
+
+  {#if serverError}
+    <div role="alert" class="mt-6 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13.5px] text-bad"><Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span><b>Could not save.</b> {serverError}</span></div>
+  {/if}
+
+  <section class="card mt-8 p-5 sm:p-6" aria-labelledby="h-eng">
+    <h2 id="h-eng" class="text-[16px] font-semibold">Engine</h2>
+    <div class="mt-4">
+      <Choice label="Engine" bind:value={kind} disabled={editing} options={Object.entries(dbKind).map(([k, v]) => ({
+        value: k, title: v.label, sub: k === 'redis' ? 'Cache and queues' : 'Relational database', swatch: v.color, short: v.short,
+      }))} />
+      {#if editing}<p class="mt-2 text-[12px] text-faint">The engine cannot change after creation.</p>{/if}
+    </div>
+    <div class="mt-5 grid gap-5 sm:grid-cols-2">
+      <Field label="Name" id="d-name" error={err('name')} hint={editing ? 'Cannot be changed.' : 'Also the database name inside the engine.'}>
+        <input id="d-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="main" autocomplete="off" aria-invalid={!!err('name')} />
+      </Field>
+      <Field label="Version (image tag)" id="d-ver" optional hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
+        <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
+      </Field>
+      <Field label="Memory" id="d-mem"><Stepper id="d-mem" bind:value={memory} min={64} max={65536} step={128} suffix="MB" /></Field>
+    </div>
+  </section>
+
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 id="h-bk" class="text-[16px] font-semibold">Backups</h2>
+        <p class="mt-1 text-[13px] text-muted">A dump into the restic repository. Restore lives on the database page.</p>
+      </div>
+      <Toggle bind:checked={backupOn} label="Back up" />
+    </div>
+    {#if backupOn}
+      <div class="mt-5 grid gap-5 sm:grid-cols-2">
+        <Field label="Schedule" id="d-sch" error={err('schedule')} hint="Cron expression, server time.">
+          <input id="d-sch" class="input mono" bind:value={schedule} aria-invalid={!!err('schedule')} />
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            {#each schedules as sc}<button type="button" class="chip hover:text-ink {schedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (schedule = sc.cron)}>{sc.label}</button>{/each}
+          </div>
+        </Field>
+        <Field label="Keep daily backups" id="d-keep"><Stepper id="d-keep" bind:value={keep} min={1} max={365} suffix="days" /></Field>
+      </div>
+    {:else}
+      <p class="mt-4 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" class="size-3.5" />Without backups a disk failure loses the data.</p>
+    {/if}
+  </section>
+
+  <div class="mt-6 flex items-center justify-end gap-2">
+    <a href={back} class="btn-ghost">Cancel</a>
+    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : 'Create database'}</button>
+  </div>
+</form>
+{/if}

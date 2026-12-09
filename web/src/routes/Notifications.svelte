@@ -1,0 +1,200 @@
+<script>
+  // Notification channels (admin): where failures (and optionally successes) go.
+  import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Field from '../components/form/Field.svelte'
+  import Choice from '../components/form/Choice.svelte'
+  import TagInput from '../components/form/TagInput.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { segRe } from '../lib/forms.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let data = $state(null)
+  let error = $state('')
+  async function load() {
+    try { data = await api.notifications(); error = '' } catch (e) { error = e.message; data ??= { channels: [], events: [] } }
+  }
+  load()
+
+  const kinds = [
+    { value: 'slack', title: 'Slack', sub: 'Incoming webhook', swatch: '#4a154b', short: 'S' },
+    { value: 'discord', title: 'Discord', sub: 'Channel webhook', swatch: '#5865f2', short: 'D' },
+    { value: 'telegram', title: 'Telegram', sub: 'Bot token and chat', swatch: '#229ed9', short: 'T' },
+    { value: 'webhook', title: 'Webhook', sub: 'JSON POST to any URL', swatch: '#475569', short: '{}' },
+  ]
+  const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
+  const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+  const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : 'text-ok bg-ok/10')
+
+  // ---- add / edit ----
+  let open = $state(false)
+  let ed = $state(null)
+  let tried = $state(false)
+  let saving = $state(false)
+  const nameRe = /^[a-z][a-z0-9-]{0,30}$/
+  const errs = $derived(!ed ? {} : {
+    ...(ed.isNew && !nameRe.test(ed.name) ? { name: 'Lowercase letters, digits and dashes; starts with a letter.' } : {}),
+    ...(ed.isNew && data?.channels.some((c) => c.name === ed.name) ? { name: 'A channel with this name exists.' } : {}),
+    ...(ed.kind !== 'telegram' && (ed.isNew || ed.url) && !/^https:\/\/\S+$/.test(ed.url) ? { url: 'An https:// URL.' } : {}),
+    ...(ed.kind === 'telegram' && (ed.isNew || ed.token) && !ed.token.trim() ? { token: 'The bot token from @BotFather.' } : {}),
+    ...(ed.kind === 'telegram' && !ed.chat.trim() ? { chat: 'The chat ID, e.g. -1001234567890.' } : {}),
+    ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
+  })
+  function openNew() {
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', projects: [], events: (data?.events ?? []).filter((e) => e.endsWith('failed')) }
+    tried = false; open = true
+  }
+  function openEdit(c) {
+    ed = { isNew: false, name: c.name, kind: c.kind, url: '', token: '', chat: c.kind === 'telegram' ? c.target.replace(/^chat /, '') : '', projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
+    tried = false; open = true
+  }
+  const toggle = (e) => (ed.events = ed.events.includes(e) ? ed.events.filter((x) => x !== e) : [...ed.events, e])
+  async function save(ev) {
+    ev?.preventDefault()
+    tried = true
+    if (Object.keys(errs).length) return
+    saving = true
+    const body = { kind: ed.kind, events: ed.events, projects: ed.projects }
+    if (ed.kind === 'telegram') { body.chat = ed.chat.trim(); if (ed.token) body.token = ed.token.trim() }
+    else if (ed.url) body.url = ed.url.trim()
+    try {
+      await api.putChannel(ed.name, body)
+      toast(ed.isNew ? `Channel ${ed.name} added` : `Saved ${ed.name}`)
+      open = false
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { saving = false }
+  }
+  let testing = $state('')
+  async function test(c) {
+    testing = c.name
+    try { await api.testChannel(c.name); toast(`Test message sent to ${c.name}`) } catch (e) { toast(e.message, 'bad', 8000) } finally { testing = '' }
+  }
+  let delOpen = $state(false)
+  let del = $state(null)
+  let deleting = $state(false)
+  async function doDelete() {
+    deleting = true
+    try { await api.deleteChannel(del.name); toast(`Deleted ${del.name}`); delOpen = false; await load() }
+    catch (e) { toast(e.message, 'bad') } finally { deleting = false }
+  }
+  const projectNames = $derived(fleet.projects.map((p) => p.name))
+</script>
+
+<div class="mx-auto max-w-5xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Notifications</span>
+  </nav>
+  <div class="mt-3 flex flex-wrap items-end gap-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-[26px] font-semibold tracking-tight">Notifications</h1>
+      <p class="mt-1 text-[13.5px] text-muted">Tell a chat or a webhook when a deploy, build or backup fails. Checked about every 20 seconds.</p>
+    </div>
+    <button type="button" class="btn-primary" onclick={openNew} disabled={!data}><Icon name="plus" class="size-3.5" />Add channel</button>
+  </div>
+
+  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+
+  <ul class="mt-6 grid gap-3" aria-busy={data === null}>
+    {#if data === null}
+      {#each [1, 2] as i (i)}<li class="card h-20 animate-pulse"></li>{/each}
+    {:else}
+      {#each data.channels as c (c.name)}
+        {@const k = kindOf(c.kind)}
+        <li class="card flex flex-wrap items-center gap-x-4 gap-y-3 p-4">
+          <span class="flex size-10 shrink-0 items-center justify-center rounded-xl text-[13px] font-bold text-white" style="background:{k.swatch}">{k.short}</span>
+          <div class="min-w-0 flex-1 basis-56">
+            <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">{k.title}</span></p>
+            <p class="mono mt-0.5 truncate text-[12px] text-faint" title={c.target}>{c.target}</p>
+          </div>
+          <div class="flex min-w-0 basis-64 flex-wrap gap-1">
+            {#each c.events as e (e)}<span class="rounded-md px-1.5 py-0.5 text-[11.5px] font-medium {evTone(e)}">{evLabel(e)}</span>{/each}
+            <span class="px-1 text-[11.5px] text-faint">· {c.projects?.length ? c.projects.join(', ') : 'all projects'}</span>
+          </div>
+          <div class="ml-auto flex items-center gap-1">
+            <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => test(c)} disabled={testing === c.name}><Icon name="play" class="size-3.5" />{testing === c.name ? 'Sending…' : 'Send test'}</button>
+            <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEdit(c)}><Icon name="settings" class="size-3.5" />Edit</button>
+            <button type="button" class="btn-ghost size-8 px-0 text-faint hover:bg-bad/10 hover:text-bad" aria-label="Delete {c.name}" title="Delete" onclick={() => { del = c; delOpen = true }}><Icon name="x" class="size-4" /></button>
+          </div>
+        </li>
+      {:else}
+        <li class="card flex flex-col items-center gap-2 px-6 py-12 text-center">
+          <span class="flex size-11 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="bell" class="size-5" /></span>
+          <p class="text-[15px] font-medium">Nobody hears about failures yet</p>
+          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord or Telegram channel, or a webhook, and failed deploys, builds and backups show up there.</p>
+          <button type="button" class="btn-primary mt-2" onclick={openNew}><Icon name="plus" class="size-3.5" />Add channel</button>
+        </li>
+      {/each}
+    {/if}
+  </ul>
+</div>
+
+<Modal bind:open wide title={ed?.isNew ? 'Add channel' : `Edit ${ed?.name ?? ''}`}>
+  {#snippet children()}
+    {#if ed}
+      <form id="ch-form" class="grid gap-5 text-ink" onsubmit={save} novalidate>
+        {#if ed.isNew}
+          <Field label="Name" id="ch-name" error={tried ? errs.name : ''} hint="For you, e.g. ops-slack.">
+            <!-- svelte-ignore a11y_autofocus -->
+            <input id="ch-name" class="input mono" bind:value={ed.name} placeholder="ops-slack" autocomplete="off" autofocus aria-invalid={tried && !!errs.name} />
+          </Field>
+        {/if}
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">Send to</p>
+          <Choice bind:value={ed.kind} label="Kind" options={kinds} disabled={!ed.isNew} />
+        </div>
+        {#if ed.kind === 'telegram'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Bot token" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'Write-only: never shown again.' : 'Empty = keep the current one.'}>
+              <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? '123456:ABC…' : 'unchanged'} aria-invalid={tried && !!errs.token} />
+            </Field>
+            <Field label="Chat ID" id="ch-chat" error={tried ? errs.chat : ''}>
+              <input id="ch-chat" class="input mono" bind:value={ed.chat} placeholder="-1001234567890" aria-invalid={tried && !!errs.chat} />
+            </Field>
+          </div>
+        {:else}
+          <Field label="Webhook URL" id="ch-url" error={tried ? errs.url : ''} hint={ed.isNew ? 'Write-only: stored in Nomad Variables, never shown again.' : `Now: ${ed.target}. Empty = keep it.`}>
+            <input id="ch-url" class="input mono" type="password" autocomplete="off" bind:value={ed.url} aria-invalid={tried && !!errs.url}
+              placeholder={ed.isNew ? { slack: 'https://hooks.slack.com/services/…', discord: 'https://discord.com/api/webhooks/…', webhook: 'https://example.com/hooks/flotila' }[ed.kind] : 'unchanged'} />
+          </Field>
+        {/if}
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">Events</p>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Events">
+            {#each data.events as e (e)}
+              {@const on = ed.events.includes(e)}
+              <button type="button" aria-pressed={on} onclick={() => toggle(e)}
+                class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] transition-colors {on ? (e.endsWith('failed') ? 'border-bad/50 bg-bad/10 text-bad' : 'border-ok/50 bg-ok/10 text-ok') : 'border-line text-muted hover:border-line-strong'}">
+                <Icon name={on ? 'check' : 'plus'} class="size-3" />{evLabel(e)}
+              </button>
+            {/each}
+          </div>
+          {#if tried && errs.events}<p class="mt-1.5 text-[12px] text-bad">{errs.events}</p>{/if}
+        </div>
+        <Field label="Only projects" id="ch-proj" optional hint="Empty = every project.">
+          <TagInput id="ch-proj" bind:values={ed.projects} mono placeholder="shop" validate={(p) => (segRe.test(p) ? '' : 'Not a valid project name.')} />
+          {@const rest = projectNames.filter((p) => !ed.projects.includes(p))}
+          {#if rest.length}
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              {#each rest as p (p)}<button type="button" class="chip mono !text-[11.5px] hover:border-accent hover:text-accent" onclick={() => (ed.projects = [...ed.projects, p])}><Icon name="plus" class="size-3" />{p}</button>{/each}
+            </div>
+          {/if}
+        </Field>
+        <p class="-mt-1 text-[12px] text-faint">Events from before a channel existed are not sent.</p>
+      </form>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
+    <button type="submit" form="ch-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : ed?.isNew ? 'Add channel' : 'Save'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={delOpen} title="Delete {del?.name}?">
+  {#snippet children()}Nothing is sent to it any more.{/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" onclick={doDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete channel'}</button>
+  {/snippet}
+</Modal>

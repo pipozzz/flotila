@@ -1,0 +1,72 @@
+// Shared validation and conversions for the app and database forms. The
+// regexes mirror internal/app (segRe, domainRe, volNameRe, HostPathRe).
+export const segRe = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
+export const domainRe = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/
+export const volNameRe = /^[a-z][a-z0-9-]{0,30}$/
+export const envKeyRe = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+export const nameError = (n, what = 'Name') =>
+  !n ? `${what} is required.` : n.length > 30 ? `${what} can be at most 30 characters.`
+    : !segRe.test(n) ? 'Lowercase letters, digits and dashes; starts with a letter.' : ''
+
+export const domainError = (d) => (domainRe.test(d) ? '' : `“${d}” is not a valid domain.`)
+
+// "bundle exec 'my arg'" ⇄ ["bundle","exec","my arg"]
+export function parseCommand(s) {
+  const out = []
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
+  let m
+  while ((m = re.exec(s))) out.push(m[1] ?? m[2] ?? m[3])
+  return out
+}
+export const formatCommand = (c) => (c ?? []).map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')
+
+// KEY=value lines (a pasted .env) → rows. Ignores comments and blanks.
+export function parseEnv(text) {
+  const rows = []
+  for (const line of text.split(/\r?\n/)) {
+    const l = line.trim()
+    if (!l || l.startsWith('#')) continue
+    const i = l.indexOf('=')
+    if (i <= 0) continue
+    let v = l.slice(i + 1)
+    if (/^(['"]).*\1$/.test(v)) v = v.slice(1, -1)
+    rows.push({ k: l.slice(0, i).replace(/^export\s+/, '').trim(), v })
+  }
+  return rows
+}
+
+export const sizes = [
+  { key: 'S', cpu: 200, mem: 256 },
+  { key: 'M', cpu: 500, mem: 512 },
+  { key: 'L', cpu: 1000, mem: 1024 },
+  { key: 'XL', cpu: 2000, mem: 2048 },
+]
+
+export const schedules = [
+  { label: 'Daily at 3:00', cron: '0 3 * * *' },
+  { label: 'Every 6 hours', cron: '0 */6 * * *' },
+  { label: 'Hourly', cron: '0 * * * *' },
+  { label: 'Weekly (Sunday)', cron: '0 3 * * 0' },
+]
+
+export const roles = [
+  { value: 'viewer', title: 'Viewer', sub: 'Reads everything except secrets', icon: 'eye' },
+  { value: 'deployer', title: 'Deployer', sub: 'Deploys apps, creates databases, opens shells in apps', icon: 'rocket' },
+  { value: 'admin', title: 'Admin', sub: 'Everything, including users and restores', icon: 'shield' },
+]
+
+// App labels: "key=value" chips ⇄ {key: value}. Mirrors internal/app.
+export const labelKeyRe = /^[a-z0-9][a-z0-9._/-]{0,62}$/
+export const labelValRe = /^[A-Za-z0-9._-]{0,63}$/
+export const maxLabels = 20
+export const splitLabel = (s) => { const i = s.indexOf('='); return i < 0 ? [s, ''] : [s.slice(0, i), s.slice(i + 1)] }
+export const labelsToTags = (l) => Object.entries(l ?? {}).map(([k, v]) => (v ? `${k}=${v}` : k))
+export const tagsToLabels = (t) => Object.fromEntries(t.map(splitLabel))
+export function labelError(s, tags = []) {
+  const [k, v] = splitLabel(s)
+  if (!labelKeyRe.test(k)) return `“${k}”: a key is lowercase letters, digits and . _ / - (up to 63).`
+  if (!labelValRe.test(v)) return `“${v}”: a value is letters, digits and . _ - (up to 63).`
+  if (tags.some((t) => splitLabel(t)[0] === k)) return `“${k}” is already set; remove it first.`
+  return ''
+}

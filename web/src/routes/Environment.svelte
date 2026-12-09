@@ -1,0 +1,283 @@
+<script>
+  // One environment as a live harbour chart: edge → apps → databases, with
+  // the wiring drawn between them. Hover a node to trace its connections.
+  import { tick } from 'svelte'
+  import Icon from '../components/Icon.svelte'
+  import Health from '../components/Health.svelte'
+  import Pips from '../components/Pips.svelte'
+  import Labels from '../components/Labels.svelte'
+  import { fleet, can } from '../lib/data.svelte.js'
+  import { api } from '../lib/api.js'
+  import { href, go } from '../lib/router.svelte.js'
+  import { appHealth, dbHealth, dbKind } from '../lib/format.js'
+
+  let { project: projectName, env: envName } = $props()
+
+  const project = $derived(fleet.projects.find((p) => p.name === projectName))
+  const env = $derived(project?.environments.includes(envName) ? envName : project?.environments[0])
+  const apps = $derived(fleet.apps.filter((a) => a.project === projectName && a.environment === env))
+  const dbs = $derived(fleet.dbs.filter((d) => d.project === projectName && d.environment === env))
+  const edgeApps = $derived(apps.filter((a) => a.domains?.length))
+
+  let view = $state((() => { try { return localStorage.getItem('envView') ?? 'canvas' } catch { return 'canvas' } })())
+  $effect(() => { try { localStorage.setItem('envView', view) } catch {} })
+
+  // App → linked databases, from GET /api/apps/{id} (the list has no links).
+  let links = $state({})
+  $effect(() => {
+    for (const a of apps) if (!(a.id in links)) {
+      links[a.id] = []
+      api.app(a.id).then((d) => { links[a.id] = d.app.databases ?? [] }).catch(() => {})
+    }
+  })
+
+  // ---- wiring ----
+  let canvas = $state()
+  let nodes = {}
+  let wires = $state([])
+  let hover = $state(null) // node id
+  const register = (node, id) => { nodes[id] = node; return { destroy() { delete nodes[id] } } }
+
+  async function measure() {
+    await tick()
+    if (!canvas) return
+    const c = canvas.getBoundingClientRect()
+    const pt = (id, side) => {
+      const n = nodes[id]
+      if (!n) return null
+      const r = n.getBoundingClientRect()
+      return { x: (side === 'r' ? r.right : r.left) - c.left, y: r.top + Math.min(r.height / 2, 44) - c.top }
+    }
+    const out = []
+    for (const a of edgeApps) {
+      const from = pt('edge', 'r'), to = pt(a.id, 'l')
+      if (from && to) out.push({ id: `edge>${a.id}`, a: 'edge', b: a.id, from, to, live: appHealth(a) === 'healthy', label: a.domains[0] })
+    }
+    for (const a of apps) for (const l of links[a.id] ?? []) {
+      const from = pt(a.id, 'r'), to = pt(l.db, 'l')
+      if (from && to) out.push({ id: `${a.id}>${l.db}`, a: a.id, b: l.db, from, to, live: appHealth(a) === 'healthy', label: l.env })
+    }
+    wires = out
+  }
+  $effect(() => {
+    apps; dbs; JSON.stringify(links); view
+    measure()
+    if (!canvas) return
+    const ro = new ResizeObserver(measure)
+    ro.observe(canvas)
+    return () => ro.disconnect()
+  })
+
+  const path = (w) => {
+    const dx = Math.max(40, (w.to.x - w.from.x) / 2)
+    return `M${w.from.x} ${w.from.y} C${w.from.x + dx} ${w.from.y}, ${w.to.x - dx} ${w.to.y}, ${w.to.x} ${w.to.y}`
+  }
+  const lit = (w) => hover && (w.a === hover || w.b === hover)
+  const related = (id) => !hover || id === hover || wires.some((w) => lit(w) && (w.a === id || w.b === id))
+
+  const counts = $derived(Object.fromEntries((project?.environments ?? []).map((e) => [e,
+    fleet.apps.filter((a) => a.project === projectName && a.environment === e).length])))
+
+  let tabs = []
+  function tabKey(e, i) {
+    const n = project.environments.length
+    const j = { ArrowRight: (i + 1) % n, ArrowLeft: (i - 1 + n) % n, Home: 0, End: n - 1 }[e.key]
+    if (j === undefined) return
+    e.preventDefault()
+    go(href.env(projectName, project.environments[j]))
+    queueMicrotask(() => tabs[j]?.focus())
+  }
+</script>
+
+{#if !project}
+  <p class="text-muted">Project <b>{projectName}</b> does not exist or you have no access to it.</p>
+{:else}
+  <div class="animate-rise flex flex-wrap items-end justify-between gap-4">
+    <div class="min-w-0">
+      <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+        <a href={href.overview()} class="hover:text-ink">Projects</a>
+        <Icon name="chevron" class="size-3 text-faint" />
+        <span aria-current="page" class="text-ink">{project.name}</span>
+      </nav>
+      <h1 class="mt-1.5 text-[28px] font-semibold leading-tight tracking-tight">{project.name}</h1>
+      {#if project.description}<p class="mt-1 text-muted">{project.description}</p>{/if}
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <div class="flex rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="View">
+        {#each [['canvas', 'Map', 'canvas'], ['list', 'List', 'list']] as [v, l, ic]}
+          <button type="button" aria-pressed={view === v} onclick={() => (view = v)}
+            class="inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12.5px] font-medium {view === v ? 'bg-surface-3 text-ink' : 'text-muted hover:text-ink'}">
+            <Icon name={ic} class="size-3.5" />{l}
+          </button>
+        {/each}
+      </div>
+      {#if can.admin()}<a href={href.project(projectName)} class="btn-ghost size-9 px-0" aria-label="Project settings" title="Project settings"><Icon name="settings" /></a>{/if}
+      <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
+      <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
+    </div>
+  </div>
+
+  <div role="tablist" aria-label="Environments" class="mt-6 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line [scrollbar-width:none]">
+    {#each project.environments as e, i (e)}
+      {@const sel = e === env}
+      <a bind:this={tabs[i]} role="tab" href={href.env(projectName, e)} aria-selected={sel} tabindex={sel ? 0 : -1} onkeydown={(ev) => tabKey(ev, i)}
+        class="relative inline-flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-1 text-[13.5px] font-medium {sel ? 'text-ink' : 'text-muted hover:text-ink'}">
+        {#if /^pr-\d+$/.test(e)}<Icon name="branch" class="size-3.5 text-info" />{/if}{e}
+        <span class="rounded-full bg-surface-3 px-1.5 text-[11px] tabular-nums text-muted">{counts[e]}</span>
+        {#if sel}<span class="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" style="box-shadow:0 0 12px var(--accent)"></span>{/if}
+      </a>
+    {/each}
+  </div>
+
+  {#if apps.length === 0 && dbs.length === 0}
+    <div class="dotgrid mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong px-6 py-20 text-center">
+      <span class="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface text-accent shadow-card"><Icon name="rocket" class="size-6" /></span>
+      <p class="text-[15px] font-medium">Environment <span class="mono">{env}</span> is empty</p>
+      <p class="max-w-sm text-[13px] text-muted">Add an app from a Docker image or a Git repository, or copy another environment.</p>
+      <div class="mt-2 flex flex-wrap justify-center gap-2">
+        <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
+        {#if can.admin()}<a href={href.project(projectName)} class="btn-outline"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
+      </div>
+    </div>
+  {:else if view === 'canvas'}
+    <div bind:this={canvas} role="tabpanel" aria-label="Map of environment {env}"
+      class="dotgrid relative mt-6 overflow-hidden rounded-2xl border border-line bg-surface-2/40 p-5 sm:p-8">
+      <svg class="pointer-events-none absolute inset-0 hidden h-full w-full md:block" aria-hidden="true">
+        {#each wires as w (w.id)}
+          <path d={path(w)} fill="none" stroke="var(--line-strong)" stroke-width={lit(w) ? 2 : 1.5} opacity={hover && !lit(w) ? 0.25 : 1} />
+          {#if w.live}
+            <path d={path(w)} fill="none" stroke="var(--accent)" stroke-width={lit(w) ? 2 : 1.5} stroke-dasharray="4 8" class="animate-flow"
+              opacity={hover && !lit(w) ? 0.1 : lit(w) ? 1 : 0.65} />
+          {/if}
+          <circle cx={w.to.x} cy={w.to.y} r="3.5" fill="var(--surface)" stroke={w.live ? 'var(--accent)' : 'var(--line-strong)'} stroke-width="1.5" />
+          {#if lit(w)}
+            {@const mx = (w.from.x + w.to.x) / 2}{@const my = (w.from.y + w.to.y) / 2}
+            <g transform="translate({mx} {my})">
+              <rect x={-(w.label.length * 3.4 + 8)} y="-10" width={w.label.length * 6.8 + 16} height="20" rx="6" fill="var(--surface)" stroke="var(--line)" />
+              <text text-anchor="middle" y="4" font-size="11" fill="var(--muted)" font-family="var(--font-mono)">{w.label}</text>
+            </g>
+          {/if}
+        {/each}
+      </svg>
+
+      <div class="relative grid items-start gap-6 md:grid-cols-[auto_minmax(0,1fr)_minmax(220px,280px)] md:gap-x-16 lg:gap-x-24">
+        <!-- Edge -->
+        <div class="hidden md:block md:pt-6">
+          {#if edgeApps.length}
+            <div use:register={'edge'} onmouseenter={() => (hover = 'edge')} onmouseleave={() => (hover = null)} role="img" aria-label="Edge (Caddy), public internet"
+              class="flex size-16 flex-col items-center justify-center gap-1 rounded-2xl border border-line bg-surface shadow-card transition-opacity {related('edge') ? '' : 'opacity-40'}">
+              <span class="text-accent"><Icon name="globe" class="size-6" /></span>
+              <span class="text-[10px] font-medium uppercase tracking-wider text-faint">edge</span>
+            </div>
+          {/if}
+        </div>
+
+        <!-- Apps -->
+        <div>
+          <p class="label mb-3">Apps · {apps.length}</p>
+          <ul class="grid gap-4 xl:grid-cols-2">
+            {#each apps as a, i (a.id)}
+              {@const h = appHealth(a)}
+              <li use:register={a.id} onmouseenter={() => (hover = a.id)} onmouseleave={() => (hover = null)}
+                class="animate-rise transition-opacity duration-200 {related(a.id) ? '' : 'opacity-40'}" style="animation-delay:{i * 60}ms">
+                <a href={href.app(a.id)} class="card group block p-0 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-pop {h === 'healthy' ? '' : h === 'down' ? '!border-bad/40' : ''}">
+                  <div class="flex items-start gap-3 p-4 pb-3">
+                    <span class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-2 text-muted group-hover:text-accent"><Icon name="box" class="size-[18px]" /></span>
+                    <span class="min-w-0 flex-1">
+                      <span class="flex items-center justify-between gap-2">
+                        <span class="truncate text-[15px] font-semibold">{a.name}</span>
+                        <Health health={h} />
+                      </span>
+                      <span class="mono mt-0.5 block truncate text-[11.5px] text-faint" title={a.image}>{a.image || 'awaiting first build'}</span>
+                      <Labels labels={a.labels} max={3} class="mt-1.5" />
+                    </span>
+                  </div>
+                  {#if a.domains?.length}
+                    <div class="flex flex-wrap gap-1.5 px-4 pb-3">
+                      {#each a.domains.slice(0, 2) as d}<span class="chip"><Icon name="globe" class="size-3" />{d}</span>{/each}
+                      {#if a.domains.length > 2}<span class="chip">+{a.domains.length - 2}</span>{/if}
+                    </div>
+                  {/if}
+                  <ul class="space-y-1.5 border-t border-line px-4 py-3">
+                    {#each a.services as s (s.name)}
+                      <li class="flex items-center gap-2 text-[13px]">
+                        <span class="flex-1 truncate">{s.name}</span>
+                        <span class="mono w-12 text-right text-[11.5px] text-faint">{s.port ? ':' + s.port : 'worker'}</span>
+                        <Pips running={s.running} count={s.count} />
+                      </li>
+                    {/each}
+                  </ul>
+                  {#if links[a.id]?.length}
+                    <div class="flex flex-wrap gap-1.5 border-t border-line px-4 py-2.5 md:hidden">
+                      {#each links[a.id] as l}<span class="chip"><Icon name="db" class="size-3" />{l.name} · <span class="mono">{l.env}</span></span>{/each}
+                    </div>
+                  {/if}
+                </a>
+              </li>
+            {/each}
+          </ul>
+        </div>
+
+        <!-- Databases -->
+        <div>
+          <p class="label mb-3">Databases · {dbs.length}</p>
+          <ul class="space-y-4">
+            {#each dbs as d, i (d.id)}
+              {@const k = dbKind[d.kind] ?? { label: d.kind, short: '?', color: '#64748b' }}
+              <li use:register={d.id} onmouseenter={() => (hover = d.id)} onmouseleave={() => (hover = null)}
+                class="animate-rise transition-opacity duration-200 {related(d.id) ? '' : 'opacity-40'}" style="animation-delay:{120 + i * 60}ms">
+                <a href={href.db(d.id)} class="card group flex items-center gap-3 p-3.5 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-pop">
+                  <span class="mono flex size-10 shrink-0 items-center justify-center rounded-xl text-[12px] font-bold text-white" style="background:linear-gradient(135deg, {k.color}, color-mix(in oklab, {k.color} 60%, black)); box-shadow:0 6px 16px -6px {k.color}">{k.short}</span>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex items-center justify-between gap-2">
+                      <span class="truncate text-[14px] font-semibold">{d.name}</span>
+                      <Health health={dbHealth(d)} label={false} />
+                    </span>
+                    <span class="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-faint">
+                      <span class="shrink-0 whitespace-nowrap">{k.label} {d.version}</span>
+                      {#if d.backup}<span class="inline-flex items-center gap-0.5 text-ok" title="Backed up"><Icon name="shield" class="size-3" /><span class="sr-only">backed up</span></span>{/if}
+                      {#if d.node}<span class="mono ml-auto min-w-0 truncate" title="node {d.node}">{d.node}</span>{/if}
+                    </span>
+                  </span>
+                </a>
+              </li>
+            {:else}
+              <li class="rounded-xl border border-dashed border-line-strong p-5 text-center text-[13px] text-faint">No databases</li>
+            {/each}
+          </ul>
+        </div>
+      </div>
+    </div>
+    <p class="mt-3 hidden text-xs text-faint md:block">Tip: hover an app or database to trace its connections. <kbd class="mono">⌘K</kbd> opens search.</p>
+  {:else}
+    <div role="tabpanel" aria-label="List of environment {env}" class="card mt-6 overflow-x-auto">
+      <table class="w-full text-[13px]">
+        <thead class="border-b border-line text-left">
+          <tr class="[&>th]:label [&>th]:px-4 [&>th]:py-2.5 [&>th]:font-medium">
+            <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Instances</th><th scope="col">Domains / node</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {#each apps as a (a.id)}
+            <tr class="hover:bg-surface-2/60">
+              <th scope="row" class="px-4 py-3 text-left font-medium"><a href={href.app(a.id)} class="hover:text-accent">{a.name}</a><Labels labels={a.labels} max={4} class="ml-2 align-middle" /></th>
+              <td class="px-4 py-3 text-muted">app · {a.services.length} {a.services.length === 1 ? 'service' : 'services'}</td>
+              <td class="px-4 py-3"><Health health={appHealth(a)} /></td>
+              <td class="px-4 py-3"><Pips running={a.services.reduce((n, s) => n + s.running, 0)} count={a.services.reduce((n, s) => n + s.count, 0)} /></td>
+              <td class="px-4 py-3 text-muted">{a.domains?.join(', ') || '—'}</td>
+            </tr>
+          {/each}
+          {#each dbs as d (d.id)}
+            <tr class="hover:bg-surface-2/60">
+              <th scope="row" class="px-4 py-3 text-left font-medium"><a href={href.db(d.id)} class="hover:text-accent">{d.name}</a></th>
+              <td class="px-4 py-3 text-muted">{dbKind[d.kind]?.label ?? d.kind} {d.version}</td>
+              <td class="px-4 py-3"><Health health={dbHealth(d)} /></td>
+              <td class="px-4 py-3"><Pips running={d.running} count={1} /></td>
+              <td class="mono px-4 py-3 text-muted">{d.node || '—'}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {/if}
+{/if}

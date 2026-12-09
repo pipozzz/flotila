@@ -1,0 +1,290 @@
+<script>
+  // Project settings (admin): description, environments (add empty, copy,
+  // tear down), PR preview environments, delete the project.
+  import { untrack } from 'svelte'
+  import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Field from '../components/form/Field.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
+  import Stepper from '../components/form/Stepper.svelte'
+  import Choice from '../components/form/Choice.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet, refresh } from '../lib/data.svelte.js'
+  import { href, go } from '../lib/router.svelte.js'
+  import { nameError, domainRe } from '../lib/forms.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let { project } = $props()
+  const p = $derived(fleet.projects.find((x) => x.name === project))
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
+  const isPreview = (e) => /^pr-\d+$/.test(e)
+  const count = (e) => (p?.apps?.[e] ?? 0) + (p?.dbs?.[e] ?? 0)
+  const empty = $derived(!!p && p.environments.every((e) => count(e) === 0))
+
+  // Full body for PUT: the server replaces the project.
+  const body = (patch = {}) => ({ description: p.description ?? '', environments: [...p.environments], previews: p.previews ?? null, ...patch })
+  async function put(patch, msg) {
+    await api.putProject(project, body(patch))
+    await refresh()
+    if (msg) toast(msg)
+  }
+
+  // ---- description ----
+  let desc = $state('')
+  let descSaved = $state('')
+  $effect(() => { const d = p?.description ?? ''; untrack(() => { if (desc === descSaved) desc = d; descSaved = d }) })
+  let savingDesc = $state(false)
+  async function saveDesc(e) {
+    e.preventDefault()
+    savingDesc = true
+    try { await put({ description: desc.trim() }, 'Description saved') } catch (e) { toast(e.message, 'bad') } finally { savingDesc = false }
+  }
+
+  // ---- add / copy environment ----
+  let envOpen = $state(false)
+  let envName = $state('')
+  let envFrom = $state('')
+  let envTried = $state(false)
+  let envBusy = $state(false)
+  let copyResult = $state(null)
+  const envErr = $derived(nameError(envName, 'Environment name') || (p?.environments.includes(envName) ? 'This environment exists.' : ''))
+  function openEnv(from = '') { envName = ''; envFrom = from; envTried = false; copyResult = null; envOpen = true }
+  async function addEnv(e) {
+    e?.preventDefault()
+    envTried = true
+    if (envErr) return
+    envBusy = true
+    try {
+      if (envFrom) {
+        const r = await api.copyEnv(project, envName, envFrom)
+        await refresh()
+        const failed = (r.created ?? []).filter((x) => x.error)
+        copyResult = { env: envName, created: r.created ?? [], failed }
+        toast(failed.length ? `${envName} created, ${failed.length} item(s) failed` : `${envName} created from ${envFrom}`, failed.length ? 'bad' : 'ok')
+      } else {
+        await put({ environments: [...p.environments, envName] }, `Environment ${envName} added`)
+        envOpen = false
+      }
+    } catch (e) { toast(e.message, 'bad') } finally { envBusy = false }
+  }
+
+  // ---- tear down an environment ----
+  let delEnvOpen = $state(false)
+  let delEnv = $state('')
+  let delTyped = $state('')
+  let delPurge = $state(false)
+  let delBusy = $state(false)
+  const cantDelete = (e) => p.environments.length < 2 ? 'The last environment cannot be removed; delete the project.'
+    : p.previews?.from === e ? 'Previews are copied from here; change that first.' : ''
+  function askDelEnv(e) { delEnv = e; delTyped = ''; delPurge = false; delEnvOpen = true }
+  async function doDelEnv() {
+    delBusy = true
+    try {
+      const r = await api.deleteEnv(project, delEnv, delPurge)
+      const failed = (r?.deleted ?? []).filter((x) => x.error)
+      await refresh()
+      toast(failed.length ? `${delEnv} removed; ${failed.length} item(s) failed: ${failed.map((x) => x.id).join(', ')}` : `Environment ${delEnv} torn down`, failed.length ? 'bad' : 'ok', failed.length ? 9000 : 3500)
+      delEnvOpen = false
+    } catch (e) { toast(e.message, 'bad') } finally { delBusy = false }
+  }
+
+  // ---- previews ----
+  let pvOn = $state(false)
+  let pvFrom = $state('')
+  let pvDomain = $state('')
+  let pvMax = $state(5)
+  let pvTried = $state(false)
+  let pvBusy = $state(false)
+  let pvLoadedFor = ''
+  $effect(() => {
+    if (!p || pvLoadedFor === p.name) return
+    pvLoadedFor = p.name
+    pvOn = !!p.previews
+    pvFrom = p.previews?.from ?? (p.environments.includes('staging') ? 'staging' : p.environments[0])
+    pvDomain = p.previews?.domain ?? ''
+    pvMax = p.previews?.max ?? 5
+  })
+  const pvErr = $derived(pvOn && !domainRe.test(pvDomain.trim()) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
+  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max))))
+  const previewEnvs = $derived((p?.environments ?? []).filter(isPreview))
+  async function savePreviews(e) {
+    e.preventDefault()
+    pvTried = true
+    if (pvErr) return
+    pvBusy = true
+    try {
+      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
+      pvTried = false
+    } catch (e) { toast(e.message, 'bad') } finally { pvBusy = false }
+  }
+
+  // ---- delete project ----
+  let delPOpen = $state(false)
+  let delPTyped = $state('')
+  let delPBusy = $state(false)
+  async function doDelProject() {
+    delPBusy = true
+    try { await api.deleteProject(project); await refresh(); toast(`Project ${project} deleted`); delPOpen = false; go(href.overview()) }
+    catch (e) { toast(e.message, 'bad') } finally { delPBusy = false }
+  }
+</script>
+
+{#if !p}
+  <p class="text-muted">{fleet.loaded ? `Project ${project} does not exist.` : 'Loading…'}</p>
+{:else}
+<div class="mx-auto max-w-4xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
+    <a href={href.env(project, p.environments[0])} class="hover:text-ink">{project}</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Settings</span>
+  </nav>
+  <div class="mt-3 flex items-center gap-3">
+    <span class="flex size-11 items-center justify-center rounded-xl bg-gradient-to-br from-accent to-info text-[18px] font-semibold text-accent-ink">{project[0].toUpperCase()}</span>
+    <div>
+      <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{project}</h1>
+      <p class="text-[13px] text-muted">Project settings</p>
+    </div>
+  </div>
+
+  <form class="card mt-6 flex flex-wrap items-end gap-3 p-5" onsubmit={saveDesc}>
+    <div class="min-w-0 flex-1 basis-72">
+      <Field label="Description" id="pj-desc" optional hint="Shown on the overview. Up to 200 characters.">
+        <input id="pj-desc" class="input" bind:value={desc} maxlength="200" placeholder="What runs here?" />
+      </Field>
+    </div>
+    <button class="btn-outline mb-[22px]" disabled={savingDesc || desc.trim() === (p.description ?? '')}>{savingDesc ? 'Saving…' : 'Save'}</button>
+  </form>
+
+  <!-- Environments -->
+  <section class="card mt-6 overflow-hidden" aria-labelledby="h-envs">
+    <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
+      <div class="mr-auto">
+        <h2 id="h-envs" class="text-[15px] font-semibold">Environments</h2>
+        <p class="text-[12.5px] text-muted">Each has its own apps, databases, variables and domains.</p>
+      </div>
+      <button type="button" class="btn-primary" onclick={() => openEnv(p.environments.find((e) => !isPreview(e)) ?? '')}><Icon name="plus" class="size-3.5" />Add environment</button>
+    </div>
+    <ul class="divide-y divide-line">
+      {#each p.environments as e (e)}
+        {@const why = cantDelete(e)}
+        <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+          <span class="flex size-8 items-center justify-center rounded-lg {isPreview(e) ? 'bg-info/10 text-info' : 'bg-surface-2 text-muted'}"><Icon name={isPreview(e) ? 'branch' : 'layers'} class="size-4" /></span>
+          <a href={href.env(project, e)} class="mono min-w-0 flex-1 text-[14px] font-medium hover:text-accent">{e}
+            {#if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
+            {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
+          </a>
+          <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.dbs?.[e] ?? 0, 'database')}</span>
+          <div class="flex items-center gap-1">
+            <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEnv(e)} title="Copy {e} into a new environment"><Icon name="copy" class="size-3.5" />Copy</button>
+            <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10 disabled:text-faint disabled:hover:bg-transparent" disabled={!!why} title={why || `Tear down ${e}`} onclick={() => askDelEnv(e)}>Tear down</button>
+          </div>
+        </li>
+      {/each}
+    </ul>
+  </section>
+
+  <!-- Previews -->
+  <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">
+    <div class="flex items-start gap-4">
+      <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
+      <div class="min-w-0 flex-1">
+        <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
+        <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes.</p>
+      </div>
+      <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
+    </div>
+    {#if pvOn}
+      <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-[1fr_1.4fr_auto]">
+        <Field label="Copy of" id="pv-from" hint="Databases start empty; no backups.">
+          <select id="pv-from" class="input" bind:value={pvFrom}>
+            {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
+          </select>
+        </Field>
+        <Field label="Domain" id="pv-domain" error={pvTried ? pvErr : ''} hint="Apps get pr-<n>-<app>.{pvDomain || 'preview.example.com'}">
+          <input id="pv-domain" class="input mono" bind:value={pvDomain} placeholder="preview.example.com" aria-invalid={pvTried && !!pvErr} />
+        </Field>
+        <Field label="At most" id="pv-max" hint="Running at once.">
+          <Stepper id="pv-max" bind:value={pvMax} min={1} max={50} />
+        </Field>
+      </div>
+      <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>
+      {#if previewEnvs.length}<p class="mt-2 text-[12.5px] text-muted">Running now: {#each previewEnvs as e, i (e)}<a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a>{i < previewEnvs.length - 1 ? ', ' : ''}{/each}</p>{/if}
+    {/if}
+    <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={pvBusy || !pvChanged}>{pvBusy ? 'Saving…' : 'Save previews'}</button></div>
+  </form>
+
+  <section class="mt-6 rounded-xl border border-bad/30 p-5" aria-labelledby="h-pdel">
+    <h2 id="h-pdel" class="text-[14px] font-semibold text-bad">Danger zone</h2>
+    <div class="mt-2 flex flex-wrap items-center justify-between gap-3">
+      <p class="text-[13px] text-muted">{empty ? 'Deletes the project and its environments.' : 'Only an empty project can be deleted: tear down its environments first.'}</p>
+      <button type="button" class="btn-danger" disabled={!empty} onclick={() => { delPTyped = ''; delPOpen = true }}><Icon name="x" class="size-3.5" />Delete project</button>
+    </div>
+  </section>
+</div>
+
+<Modal bind:open={envOpen} wide title={copyResult ? `${copyResult.env} is ready` : 'Add environment'}>
+  {#snippet children()}
+    {#if copyResult}
+      <ul class="grid gap-1.5 text-[13px] text-ink">
+        {#each copyResult.created as x (x.id)}
+          <li class="flex items-center gap-2"><Icon name={x.error ? 'x' : 'check'} class="size-3.5 {x.error ? 'text-bad' : 'text-ok'}" /><span class="chip !text-[10.5px]">{x.kind}</span><span class="mono">{x.id}</span>{#if x.error}<span class="text-bad">{x.error}</span>{/if}</li>
+        {:else}
+          <li class="text-faint">Nothing to copy: the environment is empty.</li>
+        {/each}
+      </ul>
+      <p class="mt-3 text-[12.5px]">Domains and backups were not copied. Add domains to the apps that need them.</p>
+    {:else}
+      <form id="env-form" class="grid gap-5 text-ink" onsubmit={addEnv} novalidate>
+        <Field label="Name" id="env-name" error={envTried ? envErr : ''} hint="e.g. staging, qa, demo.">
+          <!-- svelte-ignore a11y_autofocus -->
+          <input id="env-name" class="input mono" bind:value={envName} placeholder="staging" autocomplete="off" autofocus aria-invalid={envTried && !!envErr} />
+        </Field>
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">Start from</p>
+          <Choice bind:value={envFrom} label="Start from" options={[
+            { value: '', title: 'Empty', sub: 'Add apps yourself', icon: 'box' },
+            ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.dbs?.[e] ?? 0, 'database')}`, icon: 'copy' })),
+          ]} />
+        </div>
+        {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without domains and backups. Everything deploys right away.</p>{/if}
+      </form>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    {#if copyResult}
+      <button type="button" class="btn-ghost" onclick={() => (envOpen = false)}>Close</button>
+      <a class="btn-primary" href={href.env(project, copyResult.env)} onclick={() => (envOpen = false)}>Open {copyResult.env}</a>
+    {:else}
+      <button type="button" class="btn-ghost" onclick={() => (envOpen = false)}>Cancel</button>
+      <button type="submit" form="env-form" class="btn-primary" disabled={envBusy}>{envBusy ? (envFrom ? 'Copying…' : 'Adding…') : envFrom ? 'Copy environment' : 'Add environment'}</button>
+    {/if}
+  {/snippet}
+</Modal>
+
+<Modal bind:open={delEnvOpen} title="Tear down {delEnv}?">
+  {#snippet children()}
+    <p>Deletes its {plural(p.apps?.[delEnv] ?? 0, 'app')} and {plural(p.dbs?.[delEnv] ?? 0, 'database')}, then removes the environment. This cannot be undone. To confirm, type <b class="mono text-ink">{delEnv}</b>.</p>
+    <input class="input mono mt-3" bind:value={delTyped} aria-label="Type the environment name to confirm" autocomplete="off" />
+    {#if (p.dbs?.[delEnv] ?? 0) + (p.apps?.[delEnv] ?? 0) > 0}
+      <label class="mt-3 flex items-start gap-2.5 text-[13px] text-ink">
+        <input type="checkbox" bind:checked={delPurge} class="mt-0.5 size-4 accent-[var(--bad)]" />
+        <span>Also delete data on volumes<span class="block text-[12px] text-muted">Unchecked, the data stays on its nodes and a new environment with the same name picks it up again.</span></span>
+      </label>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delEnvOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" onclick={doDelEnv} disabled={delBusy || delTyped !== delEnv}>{delBusy ? 'Tearing down…' : 'Tear down'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={delPOpen} title="Delete project {project}?">
+  {#snippet children()}
+    <p>To confirm, type <b class="mono text-ink">{project}</b>.</p>
+    <input class="input mono mt-3" bind:value={delPTyped} aria-label="Type the project name to confirm" autocomplete="off" />
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delPOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" onclick={doDelProject} disabled={delPBusy || delPTyped !== project}>{delPBusy ? 'Deleting…' : 'Delete project'}</button>
+  {/snippet}
+</Modal>
+{/if}

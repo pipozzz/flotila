@@ -1,0 +1,5 @@
+web/node_modules
+web/dist-demo
+internal/server/ui/dist
+bin
+test/ha/.images

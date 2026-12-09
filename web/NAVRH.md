@@ -1,0 +1,196 @@
+# Nové admin UI pre flotilu
+
+**Stav (2026-12-09):** implementované a zapojené, necommitnuté. Overené na skutočnom serveri
+(`flotila` + dev Nomad na porte 34646) aj na mock dátach; obnovu zo zálohy len na
+mock dátach (dev server nemá restic úložisko).
+
+- `web/` – Svelte 5 + Vite + Tailwind v4, Geist (self-hosted, len latin + latin-ext).
+- Obrazovky: prihlásenie, prehľad flotily, mapa prostredia (edge → appky → databázy
+  s animovanými prepojeniami, hover zvýrazní väzby; zoznamový režim), detail appky
+  (živé metriky, služby a inštancie, logy so streamom/filtrom, buildy s logom a
+  rollbackom, konfigurácia), detail databázy (metriky, logy, prístupové údaje na
+  požiadanie, zálohy, napojené appky), ⌘K paleta, tmavý/svetlý/systémový režim.
+- UI je v angličtine.
+- Formuláre: nová/úprava appky (zdroj image/git, služby s doménami, veľkosťou,
+  príkazom a volumes, napojenie DB, premenné vrátane vloženia `.env`, záloha) a
+  databázy; mazanie s potvrdením názvom a voľbou zmazania dát.
+- Shell: záložka Shell v detaile appky (deployer) a databázy (admin), xterm.js
+  cez `/api/{apps|dbs}/{id}/exec`; xterm sa načíta až pri otvorení (vlastný chunk).
+- Používatelia (`#/users`, admin): pridanie, rola, obmedzenie na projekty, heslo,
+  tokeny, zmazanie. Účet (`#/account`): zmena hesla a vlastné API tokeny.
+- Zálohy: záložka Backups v detaile databázy aj appky (ak má zálohu): plán,
+  snapshoty (pri DB aj z iných databáz rovnakého typu), obnova s potvrdením
+  názvom (admin) a živý log poslednej obnovy.
+- Notifikácie (`#/notifications`, admin): kanály slack/discord/telegram/webhook,
+  udalosti, projekty, testovacia správa.
+- Nastavenia projektu (`#/p/<p>/settings`, admin): popis, prostredia (kópia
+  prostredia, zrušenie), PR náhľady (`previews`), zmazanie prázdneho projektu.
+  Nový projekt z prehľadu. Škálovanie služby (−/+) cez `PATCH /api/apps/{id}`.
+- Prihlásenie heslom alebo API tokenom / `FLOTILA_TOKEN` (token len pre túto kartu,
+  `sessionStorage`; posiela sa ako `Bearer` aj ako websocket subprotokol `bearer.<token>`).
+- Štítky appiek (`labels`): pole vo formulári appky (`key=value`), čipy v mape,
+  zozname a detaile appky.
+- Rollouty (`#/rollouts`): zoznam, detail po dávkach so živou obnovou a
+  Pause/Resume/Abort, nový rollout (štítky + projekt/prostredie, image, premenné,
+  JSON merge patch, kanárik, veľkosť dávky, pauza, záloha, náhľad cez `dry_run`
+  pred spustením). Notifikácie ponúkajú aj `rollout_*` udalosti zo servera.
+  Overené na skutočnom serveri: náhľad s chybami jednotlivých appiek
+  (spustenie zablokované), rollout 4 appiek po dávkach, pauza a pokračovanie.
+  API čísluje dávky od 0, UI ich ukazuje od 1.
+- Nové UI pokrýva všetko, čo staré UI.
+- Go: `internal/server/fs.go` – `uiHandler()` servíruje `ui/dist` na `/` a staré
+  UI na `/legacy/`; bez buildu (čistý `go build`) ostáva staré UI na `/`.
+  `/assets/*` immutable cache, `index.html` no-cache. Test: `fs_test.go`.
+- Dockerfile: Node stage → `ui/dist` → Go stage; image distroless, 19 MB.
+- `npm run dev` (proxy na `FLOTILA_URL`), `npm run build`, `npm run demo`
+  (jeden HTML súbor s mock dátami v `web/dist-demo/`), `?mock` v dev.
+- Veľkosť: JS 47 kB gzip, CSS 9 kB gzip, fonty ~84 kB (woff2, cache navždy).
+
+Pôvodný návrh nasleduje.
+
+---
+
+## Návrh
+
+## Odporúčanie
+
+**Svelte 5 + Vite + Tailwind v4, čisté SPA (bez SvelteKitu), build do
+`internal/server/ui/dist`, embedované cez `go:embed`.**
+
+Prečo:
+
+- Najbližšie k tomu, čo robí Stalwart (Leptos = reaktívne komponenty kompilované
+  bez virtuálneho DOM-u). Svelte je to isté pre JS: komponenty sa skompilujú,
+  runtime je malý, žiadny WASM.
+- Komponenty v štýle Preline/Tailwind UI sa dajú prepísať 1:1 (Preline je len
+  HTML + Tailwind triedy; jeho JS pluginy netreba, Svelte rieši stav sám).
+- SvelteKit netreba: flotila má jeden `index.html`, hash routing (`#/p/shop/staging`)
+  a Go server nemusí riešiť SPA fallback. SvelteKit + adapter-static by pridal
+  konvencie a build zložitosť bez prínosu.
+
+## Porovnanie
+
+| | **Svelte 5 + Tailwind** (odporúčam) | Preact + Tailwind | Vanilla + Tailwind CLI |
+|---|---|---|---|
+| Jedna binárka, bez CDN | áno (`dist/` → `go:embed`) | áno | áno |
+| Build v Dockerfile/CI | Node stage, `npm ci && vite build` (~5 s) | rovnako | len Tailwind standalone binárka, bez Node |
+| Veľkosť (gzip) | prototyp: 21.5 kB JS + 5.5 kB CSS (meraný) | odhad podobný, runtime ~4 kB, kód JSX väčší | CSS ~5 kB, JS ako dnes (~22 kB celé UI) |
+| Údržba | komponenty, reaktivita bez boilerplate, `svelte-check` pre typy | React ekosystém, ale hooky/JSX viac kódu na formuláre | ťažko rastie: dnešných 1000 riadkov string templating, ručné escapovanie, žiadne komponenty |
+| Dark mode | `dark:` varianty, `.dark` na `<html>`, prepínač system/light/dark | rovnako | rovnako (to je vlastnosť Tailwindu) |
+| Prístupnosť | dobré: kompilátor hlási a11y varovania (chýbajúci label, alt, role…) | žiadne vstavané kontroly | žiadne kontroly |
+| Učenie pre Go vývojára | nízke, HTML + trochu `$state` | stredné (React mentálny model) | žiadne |
+
+Vanilla + Tailwind CLI je rozumná *medzi-krok* (pekný vzhľad, žiadny Node), ale
+neodstráni hlavný problém – ručne skladané HTML stringy pri formulároch
+(appka s viacerými službami, volumes, env, DB linky). Preact je OK, ale v ničom
+nie je lepší ako Svelte a a11y lint v kompilátore Svelte je pri cieli
+„vymakané UI“ veľké plus.
+
+## Štruktúra
+
+```
+web/                         # zdroj frontendu (nový)
+  package.json, package-lock.json
+  vite.config.js             # outDir: ../internal/server/ui/dist
+  index.html                 # téma sa nastaví pred prvým vykreslením
+  src/
+    main.js, app.css         # Tailwind v4 + @theme tokeny (accent farba na 1 mieste)
+    App.svelte               # shell: sidebar, topbar, hash router
+    lib/api.js               # fetch wrapper, 401 → login
+    lib/mock.js              # fixtures v tvare skutočných odpovedí (?mock)
+    components/              # StatusBadge, Replicas, EnvTabs, ThemeToggle, …
+    routes/Projects.svelte   # prototypovaná obrazovka
+internal/server/ui/
+  index.html, vendor/        # dnešné UI (počas migrácie /legacy/)
+  dist/                      # build výstup, v .gitignore
+```
+
+xterm.js: ostáva ako npm závislosť (`@xterm/xterm`, `@xterm/addon-fit`) a načíta
+sa lazy (`import()`) len pri otvorení shellu, takže nezväčší hlavný bundle.
+
+## Zmeny v Go
+
+```go
+//go:embed ui
+var uiFS embed.FS
+
+func subFS() fs.FS {
+	// Nové UI, ak je zbuildované; inak dnešné (go build bez Node stále funguje).
+	if f, err := fs.Sub(uiFS, "ui/dist"); err == nil {
+		if _, err := fs.Stat(f, "index.html"); err == nil {
+			return f
+		}
+	}
+	f, _ := fs.Sub(uiFS, "ui")
+	return f
+}
+```
+
+- Počas migrácie: nové UI na `/`, staré na `/legacy/` (alebo naopak s
+  prepínačom), kým nová obsahuje všetky obrazovky.
+- `/assets/*` majú hash v názve → `Cache-Control: public, max-age=31536000, immutable`;
+  `index.html` → `no-cache`.
+- `dist/` v `.gitignore` znamená, že `go install` bez Node dá staré UI. Ak má
+  `go install github.com/pipozzz/flotila/cmd/flotila` dávať nové UI, treba
+  `dist/` commitovať (CI overí, že je aktuálny). Flotila sa nasadzuje ako
+  image, takže odporúčam necommitovať.
+
+## Zmeny v Dockerfile
+
+```dockerfile
+FROM node:24-alpine AS ui
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build            # → /src/internal/server/ui/dist
+
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+COPY --from=ui /src/internal/server/ui/dist ./internal/server/ui/dist
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /flotila ./cmd/flotila
+
+FROM gcr.io/distroless/static:nonroot
+COPY --from=build /flotila /flotila
+EXPOSE 8080
+ENTRYPOINT ["/flotila"]
+```
+
+Do `.dockerignore` pridať `web/node_modules`. Výsledný image ostáva distroless,
+Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
+`go test`, plus `npx svelte-check`.
+
+## Prototyp
+
+- Spustenie: `cd web && npm install && npm run dev`, otvoriť `http://localhost:5173/?mock`.
+- Proti skutočnej flotile: `FLOTILA_URL=http://127.0.0.1:18080 npm run dev`
+  (Vite proxy na `/api`; session cookie sa nastaví pre `localhost:5173`, takže
+  stačí login obrazovka v novom UI – v prototype zatiaľ nie je, 401 len vypíše hlášku).
+- Čo ukazuje: sidebar s projektmi, záložky prostredí (ARIA tabs, šípky),
+  karty appiek s doménami a tabuľkou služieb (bežiace/želané inštancie),
+  tabuľka databáz, skeleton pri načítaní, prázdne stavy, prepínač témy
+  system/light/dark, skip-link, responzívny off-canvas sidebar.
+- Dáta: `GET /api/projects`, `/api/apps`, `/api/dbs`; filtrovanie podľa
+  projektu/prostredia na klientovi.
+
+## Postrehy k API (pre neskôr, nie súčasť tohto návrhu)
+
+- `GET /api/apps` a `/api/dbs` vracajú všetko; pri veľa appkách by pomohlo
+  `?project=&environment=`.
+- Súhrn appky (`appSummary`) neobsahuje napojené databázy – karta appky ich
+  preto nevie ukázať bez `GET /api/apps/{id}` pre každú appku.
+- `listApps` volá Nomad 2× na appku; pri live obnovovaní zoznamu (polling)
+  to stojí za zváženie (napr. jeden `Jobs().List` s prefixom).
+
+## Postup migrácie (návrh)
+
+1. Zaviesť `web/`, Dockerfile stage a fallback v `subFS` (nové UI na `/next/`).
+2. Login + projekty (táto obrazovka) + detail appky (status, logy, metriky).
+3. Formuláre appky/DB (služby, volumes, env, linky), buildy, zálohy.
+4. Shell (xterm lazy), používatelia, tokeny, notifikácie.
+5. Prepnúť `/` na nové UI, staré zmazať.
+
+- 2026-12-09: parita so starým UI overená (checklist v zdieľaných poznámkach ui-switch-checklist.md); staré UI ostáva na /legacy/ jedno vydanie ako záloha.

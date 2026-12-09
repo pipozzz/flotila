@@ -1,0 +1,91 @@
+<script>
+  // Own account: who am I, change password, personal API tokens.
+  import Icon from '../components/Icon.svelte'
+  import Field from '../components/form/Field.svelte'
+  import TokenList from '../components/TokenList.svelte'
+  import { api } from '../lib/api.js'
+  import { session } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+  import { roles } from '../lib/forms.js'
+
+  const me = $derived(session.me)
+  const hasAccount = $derived(me.via === 'session' || me.via === 'token')
+  let current = $state('')
+  let next = $state('')
+  let again = $state('')
+  let tried = $state(false)
+  let saving = $state(false)
+  const errs = $derived({
+    current: current ? '' : 'Enter your current password.',
+    next: next.length >= 10 ? '' : 'At least 10 characters.',
+    again: !again ? 'Repeat the new password.' : again === next ? '' : 'The passwords do not match.',
+  })
+
+  async function save(e) {
+    e.preventDefault()
+    tried = true
+    if (errs.current || errs.next || errs.again) return
+    saving = true
+    try {
+      await api.changePassword(current, next)
+      toast('Password changed. Your other sessions were signed out.')
+      current = next = again = ''; tried = false
+    } catch (e) { toast(e.message, 'bad') } finally { saving = false }
+  }
+  const role = $derived(roles.find((r) => r.value === me.role))
+</script>
+
+<div class="mx-auto max-w-3xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Account</span>
+  </nav>
+
+  <section class="card relative mt-4 overflow-hidden p-6">
+    <div class="dotgrid pointer-events-none absolute inset-0 opacity-60"></div>
+    <div class="relative flex flex-wrap items-center gap-4">
+      <span class="flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-info text-[22px] font-semibold text-accent-ink shadow-pop">{me.name[0]?.toUpperCase()}</span>
+      <div class="min-w-0 flex-1">
+        <h1 class="text-[22px] font-semibold tracking-tight">{me.name}</h1>
+        <p class="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+          <span class="chip"><Icon name={role?.icon ?? 'users'} class="size-3" />{role?.title ?? me.role}</span>
+          {#if me.via === 'root'}<span>Install token: full access, no account</span>
+          {:else if me.via === 'token'}<span>Signed in with an API token</span>
+          {:else if me.projects?.length}<span>Projects: {me.projects.join(', ')}</span>
+          {:else}<span>All projects</span>{/if}
+        </p>
+      </div>
+    </div>
+    {#if role}<p class="relative mt-4 text-[13px] text-muted">{role.sub}.</p>{/if}
+  </section>
+
+  {#if me.via === 'session'}
+    <form class="card mt-6 p-6" onsubmit={save} novalidate aria-labelledby="h-pw">
+      <h2 id="h-pw" class="text-[15px] font-semibold">Change password</h2>
+      <p class="mt-1 text-[13px] text-muted">Your other sessions are signed out when you change it.</p>
+      <input type="text" autocomplete="username" value={me.name} hidden readonly />
+      <div class="mt-5 grid gap-4 sm:grid-cols-3">
+        <Field label="Current password" id="pw-cur" error={tried ? errs.current : ''}>
+          <input id="pw-cur" class="input" type="password" autocomplete="current-password" bind:value={current} aria-invalid={tried && !!errs.current} />
+        </Field>
+        <Field label="New password" id="pw-new" error={tried || next ? errs.next : ''} hint="10+ characters.">
+          <input id="pw-new" class="input" type="password" autocomplete="new-password" bind:value={next} aria-invalid={(tried || !!next) && !!errs.next} />
+        </Field>
+        <Field label="Repeat new password" id="pw-again" error={tried || again ? errs.again : ''}>
+          <input id="pw-again" class="input" type="password" autocomplete="new-password" bind:value={again} aria-invalid={(tried || !!again) && !!errs.again} />
+        </Field>
+      </div>
+      <div class="mt-5 flex justify-end"><button class="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Change password'}</button></div>
+    </form>
+  {/if}
+
+  <section class="card mt-6 p-6" aria-labelledby="h-tok">
+    <h2 id="h-tok" class="text-[15px] font-semibold">API tokens</h2>
+    {#if hasAccount}
+      <p class="mb-4 mt-1 text-[13px] text-muted">For CI and scripts. Up to 20 per user.</p>
+      <TokenList base="/api/me/tokens" />
+    {:else}
+      <p class="mt-1 text-[13px] text-muted">The install token has no account, so it has no personal tokens. {#if me.role === 'admin'}<a class="text-accent hover:underline" href={href.users()}>Create a user</a> and sign in as them.{/if}</p>
+    {/if}
+  </section>
+</div>

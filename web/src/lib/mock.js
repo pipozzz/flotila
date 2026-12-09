@@ -1,0 +1,607 @@
+// Demo fixtures, shaped exactly like the real responses (see README "API").
+// Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
+const me = { name: 'peter', role: 'admin', via: 'session' }
+
+const projects = [
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'],
+    apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
+  { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 } },
+  { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
+    apps: { production: 1, staging: 0 }, dbs: { production: 2 } },
+  { name: 'sites', description: 'Client sites on Ghost', environments: ['production', 'staging'],
+    apps: { production: 4, staging: 1 }, dbs: { production: 1, staging: 1 } },
+  { name: 'default', description: 'Apps from before projects', environments: ['production'], apps: {}, dbs: {} },
+]
+
+const svc = (name, port, count, running, extra = {}) => ({ name, port, count, running, ...extra })
+const apps = [
+  { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
+    domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
+    services: [svc('web', 8080, 3, 3), svc('worker', 0, 2, 2)] },
+  { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
+    domains: ['api.shop.example.com'], status: 'running', services: [svc('api', 3000, 2, 1)] },
+  { id: 'shop--production--cron', name: 'cron', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
+    domains: [], status: 'running', services: [svc('scheduler', 0, 1, 1)] },
+  { id: 'shop--staging--web', name: 'web', project: 'shop', environment: 'staging', image: 'ghcr.io/acme/shop:1.15.0-rc1',
+    domains: ['staging.shop.example.com'], status: 'running', services: [svc('web', 8080, 1, 1), svc('worker', 0, 1, 1)] },
+  { id: 'shop--staging--api', name: 'api', project: 'shop', environment: 'staging', image: '',
+    domains: ['api.staging.shop.example.com'], status: 'awaiting build', services: [svc('api', 3000, 1, 0)] },
+  { id: 'shop--preview--web', name: 'web', project: 'shop', environment: 'preview', image: 'ghcr.io/acme/shop:pr-412',
+    domains: ['pr-412.shop.example.com'], status: 'pending', services: [svc('web', 8080, 1, 0)] },
+  { id: 'blog--production--ghost', name: 'ghost', project: 'blog', environment: 'production', image: 'ghost:6-alpine',
+    domains: ['blog.example.com'], status: 'running', services: [svc('ghost', 2368, 1, 1)] },
+  { id: 'analytics--production--plausible', name: 'plausible', project: 'analytics', environment: 'production',
+    image: 'ghcr.io/plausible/community-edition:v3', domains: ['stats.example.com'], status: 'dead',
+    services: [svc('plausible', 8000, 1, 0)] },
+  ...['acme', 'bistro', 'studio', 'clinic'].map((n, i) => ({
+    id: `sites--production--${n}`, name: n, project: 'sites', environment: 'production', image: 'ghost:5.116',
+    domains: [`${n}.example.com`], status: 'running', services: [svc('ghost', 2368, 1, 1)],
+    labels: { template: 'ghost', client: n, ...(i < 2 ? { tier: 'pro' } : {}) } })),
+  { id: 'sites--staging--acme', name: 'acme', project: 'sites', environment: 'staging', image: 'ghost:5.116',
+    domains: ['acme.staging.example.com'], status: 'running', services: [svc('ghost', 2368, 1, 1)], labels: { template: 'ghost', client: 'acme' } },
+]
+for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' }
+apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
+
+const dbs = [
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-2', backup: true, project: 'shop', environment: 'production' },
+  { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
+  { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
+  { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-3', backup: true, project: 'blog', environment: 'production' },
+  { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
+  { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
+  { id: 'sites--staging--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'staging' },
+  { id: 'analytics--production--clickhouse', name: 'cache', kind: 'redis', version: '7', status: 'pending', running: 0, node: '', backup: false, project: 'analytics', environment: 'production' },
+]
+
+const links = {
+  'shop--production--web': [['shop--production--main', 'DATABASE_URL'], ['shop--production--cache', 'REDIS_URL']],
+  'shop--production--api': [['shop--production--main', 'DATABASE_URL'], ['shop--production--cache', 'REDIS_URL']],
+  'shop--production--cron': [['shop--production--main', 'DATABASE_URL']],
+  'shop--staging--web': [['shop--staging--main', 'DATABASE_URL']],
+  'shop--staging--api': [['shop--staging--main', 'DATABASE_URL']],
+  'blog--production--ghost': [['blog--production--db', 'DATABASE_URL']],
+  'sites--production--acme': [['sites--production--mysql', 'DATABASE_URL']],
+  'sites--production--bistro': [['sites--production--mysql', 'DATABASE_URL']],
+  'sites--production--studio': [['sites--production--mysql', 'DATABASE_URL']],
+  'sites--production--clinic': [['sites--production--mysql', 'DATABASE_URL']],
+  'sites--staging--acme': [['sites--staging--mysql', 'DATABASE_URL']],
+  'analytics--production--plausible': [['analytics--production--events', 'DATABASE_URL'], ['analytics--production--clickhouse', 'REDIS_URL']],
+}
+
+const defs = {} // apps saved through the form: the definition as sent
+const envKeys = {}
+
+function putApp(id, b) {
+  const [project, environment, name] = id.split('--')
+  const prev = defs[id] ?? (apps.some((a) => a.id === id) ? appDetail(id).app : null)
+  const def = { ...(prev ?? {}), ...b, id, name: prev?.name ?? b.name ?? name, project: prev?.project ?? project, environment: prev?.environment ?? environment }
+  if (!('databases' in b) && prev) def.databases = prev.databases
+  def.databases = (def.databases ?? []).map((l) => { const d = dbs.find((x) => x.id === l.db); return { ...l, name: d?.name, kind: d?.kind } })
+  if (b.env) envKeys[id] = Object.keys(b.env).sort()
+  delete def.env
+  if (b.source) def.image = prev?.image ?? ''
+  defs[id] = def
+  links[id] = def.databases.map((l) => [l.db, l.env])
+  const sum = {
+    id, name: def.name, project: def.project, environment: def.environment, image: def.image ?? '',
+    labels: def.labels && Object.keys(def.labels).length ? def.labels : undefined,
+    domains: def.services.flatMap((v) => v.domains ?? []), status: b.source && !prev?.image ? 'awaiting build' : 'pending',
+    services: def.services.map((v) => ({ name: v.name, port: v.port ?? 0, count: v.count ?? 2, running: 0 })),
+  }
+  const i = apps.findIndex((a) => a.id === id)
+  if (i >= 0) apps[i] = sum; else apps.push(sum)
+  // Pretend the rollout finishes a few seconds later.
+  setTimeout(() => { if (sum.status === 'pending') sum.status = 'running'; sum.services.forEach((v) => (v.running = v.count)) }, 4000)
+  return b.source ? { build_id: '1' } : { app: id }
+}
+
+// JSON merge patch, as PATCH /api/apps/{id}: services by name, env and labels
+// by key, null deletes, anything else replaces.
+function patchApp(id, patch) {
+  const cur = appDetail(id).app
+  const next = structuredClone(cur)
+  for (const [k, v] of Object.entries(patch ?? {})) {
+    if (k === 'services') next.services = cur.services.map((s) => ({ ...s, ...(v?.[s.name] ?? {}) }))
+    else if (k === 'env') {
+      const keys = new Set(envKeys[id] ?? appDetail(id).env_keys)
+      for (const [ek, ev] of Object.entries(v ?? {})) ev === null ? keys.delete(ek) : keys.add(ek)
+      envKeys[id] = [...keys].sort()
+    } else if (k === 'labels') next.labels = Object.fromEntries(Object.entries({ ...(cur.labels ?? {}), ...v }).filter(([, x]) => x !== null))
+    else if (v === null) delete next[k]
+    else next[k] = v
+  }
+  const changed = JSON.stringify(next) !== JSON.stringify(cur) || 'env' in (patch ?? {})
+  return { changed, res: changed ? putApp(id, next) : { app: id } }
+}
+
+// Rollouts: a timer walks running rollouts batch by batch, a few seconds per step.
+const rollouts = []
+let rolloutSeq = 0
+const pub = ({ _wait, _step, ...r }) => r
+const matches = (sel, a) => Object.entries(sel?.labels ?? {}).every(([k, v]) => (a.labels ?? {})[k] === v)
+  && (!sel?.project || a.project === sel.project) && (!sel?.environment || a.environment === sel.environment)
+function planTargets(b) {
+  const hit = apps.filter((a) => matches(b.selector, a))
+    .sort((x, y) => (x.environment === 'production') - (y.environment === 'production') || x.id.localeCompare(y.id))
+  const first = Math.max(1, b.first_batch ?? 1), size = Math.max(1, b.batch_size ?? 1)
+  return hit.map((a, i) => ({ id: a.id, batch: i < first ? 0 : 1 + Math.floor((i - first) / size) }))
+}
+function startRollout(b) {
+  if (!Object.keys(b?.patch ?? {}).length) fail(422, 'patch: nothing to change')
+  for (const k of ['backup', 'id', 'name', 'project', 'environment']) if (k in b.patch) fail(422, `patch: ${k} cannot be changed by a rollout`)
+  const targets = planTargets(b)
+  if (!targets.length) fail(422, 'no apps match the selector')
+  // Check the patch against each app, as the server does.
+  for (const t of targets) {
+    const have = appDetail(t.id).app.services.map((s) => s.name)
+    const miss = Object.keys(b.patch.services ?? {}).find((s) => !have.includes(s))
+    if (miss) t.error = `no service "${miss}"`
+    else if (rollouts.some((r) => ['running', 'paused'].includes(r.status) && r.targets.some((x) => x.id === t.id))) t.error = 'already in an unfinished rollout'
+  }
+  const bad = targets.filter((t) => t.error)
+  if (bad.length && !b.dry_run) fail(422, `${bad.length} of ${targets.length} apps cannot take this change`, { error: `${bad.length} of ${targets.length} apps cannot take this change`, targets })
+  if (b.dry_run) return { targets }
+  const masked = structuredClone(b.patch)
+  if (masked.env) for (const k in masked.env) if (masked.env[k] !== null) masked.env[k] = '***'
+  const now = new Date().toISOString()
+  const r = {
+    id: `r${String(++rolloutSeq).padStart(4, '0')}`, created: now, created_by: me.name, status: 'running', message: '',
+    selector: b.selector, patch: masked, batch_size: b.batch_size ?? 1, first_batch: b.first_batch ?? 1,
+    wait_seconds: b.wait_seconds ?? 0, backup: !!b.backup, updated: now, _patch: b.patch,
+    targets: targets.map((t) => ({ ...t, status: 'pending', error: '', started: '', finished: '' })),
+  }
+  rollouts.unshift(r)
+  return structuredClone(pub(r))
+}
+function stepRollouts() {
+  const now = Date.now()
+  for (const r of rollouts) {
+    if (r.status !== 'running' || (r._wait && r._wait > now)) continue
+    const iso = new Date().toISOString()
+    const open = r.targets.filter((t) => !['healthy', 'unchanged', 'failed'].includes(t.status))
+    const batch = Math.min(...open.map((t) => t.batch))
+    for (const t of r.targets.filter((x) => x.batch === batch)) {
+      if (t.status === 'pending') {
+        t.started = iso
+        if (r.backup) {
+          const missing = (links[t.id] ?? []).map(([db]) => dbs.find((d) => d.id === db)).find((d) => d && !d.backup)
+          if (missing) { t.status = 'failed'; t.error = `database ${missing.name} has no backup schedule`; t.finished = iso; continue }
+          t.status = 'backing_up'
+        } else t.status = 'deploying'
+      } else if (t.status === 'backing_up') t.status = 'deploying'
+      else if (t.status === 'deploying') {
+        if (String(r._patch.image ?? '').includes('broken')) { t.status = 'failed'; t.error = 'deployment failed: Failed due to progress deadline (previous config put back)'; t.finished = iso; continue }
+        const { changed } = patchApp(t.id, r._patch)
+        t.status = changed ? 'healthy' : 'unchanged'; t.finished = iso
+      }
+    }
+    r.updated = iso
+    const failed = r.targets.find((t) => t.status === 'failed')
+    if (failed) { r.status = 'failed'; r.message = `${failed.id}: ${failed.error}`; continue }
+    const left = r.targets.filter((t) => !['healthy', 'unchanged'].includes(t.status))
+    if (!left.length) { r.status = 'succeeded'; r.message = ''; continue }
+    if (!left.some((t) => t.batch === batch)) {
+      r._wait = now + Math.min(r.wait_seconds, 6) * 1000 // the demo waits at most 6 s
+      r.message = r.wait_seconds ? `batch ${batch + 1} healthy; waiting ${r.wait_seconds}s before batch ${batch + 2}` : ''
+    } else r.message = ''
+  }
+}
+setInterval(stepRollouts, 1500)
+// One finished rollout, so the list is not empty.
+{
+  const r = startRollout({ selector: { labels: { template: 'ghost' }, project: 'sites' }, patch: { image: 'ghost:5.116' }, batch_size: 2, first_batch: 1, wait_seconds: 60, backup: true })
+  const x = rollouts[0], t0 = Date.now() - 86400e3
+  x.created = new Date(t0).toISOString(); x.updated = new Date(t0 + 9 * 60e3).toISOString(); x.status = 'succeeded'; x.created_by = 'marta'
+  x.targets.forEach((t, i) => { t.status = 'healthy'; t.started = new Date(t0 + i * 120e3).toISOString(); t.finished = new Date(t0 + i * 120e3 + 70e3).toISOString() })
+  void r
+}
+
+function putDB(id, b) {
+  const [project, environment, name] = id.split('--')
+  const i = dbs.findIndex((d) => d.id === id)
+  const prev = dbs[i]
+  const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
+    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', redis: '7.4-alpine' }[b.kind], backup: !!b.backup,
+    _def: { memory_mb: b.memory_mb, backup: b.backup } }
+  if (i >= 0) dbs[i] = d; else dbs.push(d)
+  setTimeout(() => { d.status = 'running'; d.running = 1; d.node ||= 'node-2' }, 3000)
+  return null
+}
+
+function appDetail(id) {
+  if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], webhook_url_path: `/hooks/${id}` }
+  const s = apps.find((a) => a.id === id)
+  if (!s) throw Object.assign(new Error('not found'), { status: 404 })
+  return {
+    app: {
+      id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
+      source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main' } : undefined,
+      databases: (links[id] ?? []).map(([db, env]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind } }),
+      services: s.services.map((v) => ({
+        name: v.name, port: v.port || undefined, count: v.count, domains: v.port ? s.domains : undefined,
+        cpu: 500, memory_mb: 512, health_path: v.port ? '/healthz' : undefined,
+        command: v.port ? undefined : ['bin/worker', '--queue=default'],
+        volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
+      })),
+      backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+    },
+    env_keys: envKeys[id] ?? ['APP_ENV', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
+    webhook_url_path: `/hooks/${id}`,
+    ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
+  }
+}
+
+function allocs(id) {
+  const s = apps.find((a) => a.id === id)
+  if (s) return s.services.flatMap((v) => Array.from({ length: v.count }, (_, i) => ({
+    id: hash(id + v.name + i), node: `node-${(i % 3) + 1}`, status: i < v.running ? 'running' : 'pending',
+    version: 14, healthy: i < v.running, service: v.name,
+  })))
+  const d = dbs.find((x) => x.id === id)
+  return [{ id: hash(id), node: d.node || 'node-1', status: d.running ? 'running' : 'pending', version: 3, healthy: !!d.running, service: d.kind }]
+}
+
+function hash(s) {
+  let h = 2166136261
+  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  return (h >>> 0).toString(16).padStart(8, '0')
+}
+
+const builds = {}
+function buildsFor(id) {
+  return (builds[id] ??= [
+    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true },
+    { id: '6', ref: 'main', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
+    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false },
+    { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
+  ])
+}
+
+const t0 = Date.now()
+function metrics(id) {
+  const t = (Date.now() - t0) / 1000
+  return allocs(id).filter((a) => a.status === 'running').map((a, i) => ({
+    alloc: a.id, node: a.node,
+    cpu_mhz: 120 + 90 * Math.sin(t / 7 + i) + Math.random() * 60, cpu_limit_mhz: 500,
+    mem_bytes: (180 + 40 * Math.sin(t / 13 + i) + Math.random() * 8) * 2 ** 20, mem_limit_bytes: 512 * 2 ** 20,
+  }))
+}
+
+const logLines = [
+  'GET /healthz 200 0.4ms', 'GET / 200 18.2ms', 'GET /products/42 200 31.7ms', 'POST /cart 201 44.0ms',
+  'GET /api/session 200 6.1ms', 'job ProcessOrder#9142 done in 212ms', 'WARN slow query 412ms: SELECT * FROM orders WHERE …',
+  'GET /checkout 200 52.3ms', 'ERROR payment provider timeout after 5000ms (retry 1/3)', 'GET /static/app.css 304 0.2ms',
+]
+function logStream(signal, follow) {
+  let i = 0
+  const stamp = () => new Date().toISOString().slice(0, 23).replace('T', ' ')
+  return new ReadableStream({
+    start(ctl) {
+      const e = new TextEncoder()
+      for (let k = 0; k < 40; k++) ctl.enqueue(e.encode(`${stamp()} ${logLines[(i++) % logLines.length]}\n`))
+      if (!follow) return ctl.close()
+      const t = setInterval(() => ctl.enqueue(e.encode(`${stamp()} ${logLines[Math.floor(Math.random() * logLines.length)]}\n`)), 700)
+      signal?.addEventListener('abort', () => { clearInterval(t); try { ctl.close() } catch {} })
+    },
+  })
+}
+
+let signedIn = false
+const channels = [
+  { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [] },
+  { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
+]
+const contentsOf = (project, env) => [...apps, ...dbs].filter((x) => x.project === project && x.environment === env).map((x) => x.id)
+const fail = (status, msg, body) => { throw Object.assign(new Error(msg), { status, body }) }
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
+const users = [
+  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [] },
+  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'] },
+  { name: 'marek', role: 'viewer', has_password: true, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'] },
+  { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'] },
+]
+const tokens = {
+  peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40) }],
+  'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150) }, { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3) }],
+}
+// The demo signs in as whoever you type; that user becomes the admin you see.
+function renameMe(name) {
+  if (!name || !/^[a-z][a-z0-9-]{1,30}$/.test(name) || name === me.name) return
+  const u = users.find((x) => x.name === me.name)
+  if (users.some((x) => x.name === name)) users.splice(users.findIndex((x) => x.name === name), 1)
+  if (u) { tokens[name] = tokens[u.name] ?? []; delete tokens[u.name]; u.name = name }
+  me.name = name
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+
+export async function handle(method, path, body, { raw, signal, token } = {}) {
+  body = body === undefined ? undefined : JSON.parse(JSON.stringify(body)) // as if sent over the wire
+  await wait(raw ? 50 : 180)
+  const url = new URL(path, 'http://mock.invalid')
+  const p = url.pathname
+  let m
+  // The demo opens on the login screen; any name and password get in.
+  if (p === '/api/me' && token) {
+    if (!/^flt_\w{8,}$/.test(token)) throw Object.assign(new Error('unauthorized'), { status: 401 })
+    signedIn = true; return { ...structuredClone(me), via: 'token' }
+  }
+  if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
+  if (p === '/api/login') { signedIn = true; renameMe(body?.username); return structuredClone(me) }
+  if (p === '/api/logout') { signedIn = false; return null }
+  if (p.startsWith('/api/me/password')) {
+    if (!body?.current) fail(403, 'current password is wrong')
+    if ((body?.new ?? '').length < 10) fail(422, 'password: at least 10 characters')
+    return null
+  }
+  if ((m = p.match(/^\/api\/(?:me|users\/([^/]+))\/tokens(?:\/([^/]+))?$/))) {
+    const owner = m[1] ? decodeURIComponent(m[1]) : me.name
+    const u = users.find((x) => x.name === owner) ?? fail(404, 'no such user')
+    const list = (tokens[owner] ??= [])
+    if (method === 'GET') return structuredClone(list)
+    if (method === 'POST') {
+      const name = (body?.name ?? '').trim()
+      if (!name || name.length > 60) fail(422, 'name is required (what is this token for?), max 60 characters')
+      if (list.length >= 20) fail(422, 'token limit reached (20); revoke one first')
+      const rec = { id: Math.random().toString(16).slice(2, 10), name, created: new Date().toISOString() }
+      list.push(rec); u.tokens = list.length
+      return { ...rec, token: 'flt_' + Array.from({ length: 40 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('') }
+    }
+    if (method === 'DELETE') {
+      const i = list.findIndex((t) => t.id === decodeURIComponent(m[2]))
+      if (i < 0) fail(404, 'no such token')
+      list.splice(i, 1); u.tokens = list.length
+      return null
+    }
+  }
+  if (p === '/api/users') return structuredClone(users)
+  if ((m = p.match(/^\/api\/users\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1])
+    let u = users.find((x) => x.name === name)
+    if (method === 'DELETE') {
+      if (name === me.name) fail(422, 'you cannot delete yourself')
+      if (!u) fail(404, 'no such user')
+      users.splice(users.indexOf(u), 1); delete tokens[name]
+      return null
+    }
+    if (!/^[a-z][a-z0-9-]{1,30}$/.test(name)) fail(422, `username "${name}": 2-31 lowercase letters, digits, dashes`)
+    if (!u) {
+      if (!body?.role) fail(422, 'role is required: admin, deployer or viewer')
+      u = { name, role: body.role, has_password: false, tokens: 0, created: new Date().toISOString(), projects: [] }
+      users.push(u)
+    }
+    if (body?.role && body.role !== u.role) {
+      if (name === me.name) fail(422, 'you cannot change your own role')
+      u.role = body.role
+    }
+    if (body?.password != null) {
+      if (body.password.length < 10) fail(422, 'password: at least 10 characters')
+      u.has_password = true
+    }
+    if (body?.projects) u.projects = body.projects
+    if (u.role === 'admin' && u.projects.length) fail(422, 'admins are global: remove the projects or pick deployer/viewer')
+    return structuredClone(u)
+  }
+  if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
+    apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
+    dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
+  if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
+  if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return patchApp(decodeURIComponent(m[1]), body).res
+  // ---- rollouts ----
+  if (p === '/api/rollouts' && method === 'GET') return structuredClone(rollouts.map(pub))
+  if (p === '/api/rollouts' && method === 'POST') return startRollout(body)
+  if ((m = p.match(/^\/api\/rollouts\/([^/]+)(?:\/(pause|resume|abort))?$/))) {
+    const r = rollouts.find((x) => x.id === m[1]) ?? fail(404, 'no such rollout')
+    if (m[2]) {
+      const ok = { pause: ['running'], resume: ['paused'], abort: ['running', 'paused'] }[m[2]]
+      if (!ok.includes(r.status)) fail(409, `rollout is ${r.status}`)
+      r.status = { pause: 'paused', resume: 'running', abort: 'aborted' }[m[2]]
+      r.message = { pause: `paused by ${me.name}`, resume: '', abort: `aborted by ${me.name}` }[m[2]]
+      r.updated = new Date().toISOString()
+    }
+    return structuredClone(pub(r))
+  }
+  // ---- projects ----
+  if (method === 'PUT' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1])
+    if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `project "${name}": lowercase letters, digits and dashes`)
+    let pr = projects.find((x) => x.name === name)
+    const envs = body.environments?.length ? body.environments : ['production']
+    for (const e of pr?.environments ?? []) if (!envs.includes(e) && contentsOf(name, e).length) fail(409, `environment ${e} is not empty: ${contentsOf(name, e).join(', ')}`)
+    if (body.previews && !envs.includes(body.previews.from)) fail(422, `previews.from: no environment "${body.previews.from}"`)
+    if (!pr) { pr = { name }; projects.push(pr) }
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined })
+    return structuredClone(pr)
+  }
+  if (method === 'DELETE' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1])
+    const pr = projects.find((x) => x.name === name) ?? fail(404, 'no such project')
+    if (pr.environments.some((e) => contentsOf(name, e).length)) fail(409, 'project is not empty')
+    projects.splice(projects.indexOf(pr), 1)
+    return null
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/environments(?:\/([^/]+))?$/))) {
+    const name = decodeURIComponent(m[1])
+    const pr = projects.find((x) => x.name === name) ?? fail(404, 'no such project')
+    if (method === 'POST') {
+      const { name: to, from } = body
+      if (pr.environments.includes(to)) fail(409, `environment ${to} exists`)
+      if (!pr.environments.includes(from)) fail(404, `project ${name} has no environment "${from}"`)
+      pr.environments.push(to)
+      const created = []
+      for (const d of dbs.filter((x) => x.project === name && x.environment === from)) {
+        const id = `${name}--${to}--${d.name}`
+        dbs.push({ ...structuredClone(d), id, environment: to, backup: false, status: 'running' }); created.push({ kind: 'db', id })
+      }
+      for (const a of apps.filter((x) => x.project === name && x.environment === from)) {
+        const id = `${name}--${to}--${a.name}`
+        const src = appDetail(a.id).app
+        putApp(id, { ...src, services: src.services.map((v) => ({ ...v, domains: undefined })), backup: undefined,
+          databases: (src.databases ?? []).map((l) => ({ ...l, db: `${name}--${to}--${l.name}` })) })
+        created.push({ kind: 'app', id })
+      }
+      return { environment: to, created }
+    }
+    if (method === 'DELETE') {
+      const env = decodeURIComponent(m[2])
+      if (pr.environments.length < 2) fail(409, 'the last environment cannot be removed; delete the project')
+      if (pr.previews?.from === env) fail(409, `previews are copied from ${env}; change that first`)
+      const deleted = []
+      for (const a of apps.filter((x) => x.project === name && x.environment === env)) { apps.splice(apps.indexOf(a), 1); delete defs[a.id]; delete links[a.id]; deleted.push({ kind: 'app', id: a.id }) }
+      for (const d of dbs.filter((x) => x.project === name && x.environment === env)) { dbs.splice(dbs.indexOf(d), 1); deleted.push({ kind: 'db', id: d.id }) }
+      pr.environments = pr.environments.filter((e) => e !== env)
+      return { environment: env, deleted }
+    }
+  }
+  // ---- notifications ----
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded'] }
+  if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
+    const name = decodeURIComponent(m[1])
+    let c = channels.find((x) => x.name === name)
+    if (m[2]) { if (!c) fail(404, 'no such channel'); await wait(600); return null }
+    if (method === 'DELETE') { if (c) channels.splice(channels.indexOf(c), 1); return null }
+    if (!c) { if (!body.url && !body.token) fail(422, body.kind === 'telegram' ? 'token is required' : 'url is required'); c = { name }; channels.push(c) }
+    const target = body.kind === 'telegram' ? `chat ${body.chat}` : body.url ? new URL(body.url).host : c.target
+    Object.assign(c, { kind: body.kind, events: body.events, projects: body.projects ?? [], target })
+    return structuredClone(c)
+  }
+  if (method === 'PUT' && (m = p.match(/^\/api\/dbs\/([^/]+)$/))) return putDB(decodeURIComponent(m[1]), body)
+  if (method === 'DELETE' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/))) {
+    const list = m[1] === 'apps' ? apps : dbs, id = decodeURIComponent(m[2])
+    list.splice(list.findIndex((x) => x.id === id), 1)
+    delete defs[id]; delete links[id]
+    return null
+  }
+  if (p === '/api/apps') return structuredClone(apps)
+  if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/logs$/)))
+    return new Response(['#1 [internal] load build definition from Dockerfile', '#2 [internal] load metadata for docker.io/library/node:24-alpine',
+      '#5 [build 3/6] RUN npm ci', 'added 812 packages in 14s', '#8 [build 6/6] RUN npm run build', '✓ built in 9.81s',
+      '#10 exporting to image', '#10 pushing layers done', 'build succeeded'].join('\n') + '\n')
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/deploy$/))) {
+    const id = decodeURIComponent(m[1])
+    for (const b of buildsFor(id)) b.deployed = b.id === m[2]
+    return null
+  }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
+    const list = buildsFor(decodeURIComponent(m[1]))
+    const b = { id: String(Number(list[0]?.id ?? 0) + 1), ref: body?.ref || 'main', image: '', status: 'running', deployed: false }
+    list.unshift(b)
+    setTimeout(() => { b.status = 'succeeded'; b.image = 'ghcr.io/acme/shop:1.14.3' }, 6000)
+    return { app: decodeURIComponent(m[1]), build_id: b.id }
+  }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)$/))) return appDetail(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
+    const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
+    const address = `10.0.0.12:${d.kind === 'redis' ? 6379 : d.kind === 'mysql' ? 3306 : 5432}`
+    return d.kind === 'redis'
+      ? { password: 'demo-not-a-secret', address, url: `redis://default:demo-not-a-secret@${address}/0` }
+      : { user: 'app', password: 'demo-not-a-secret', database: d.name, address, url: `${d.kind}://app:demo-not-a-secret@${address}/${d.name}` }
+  }
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)$/))) {
+    const id = decodeURIComponent(m[1])
+    const d = dbs.find((x) => x.id === id)
+    const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
+    const { _def, ...plain } = d
+    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7 } : undefined },
+      summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
+  }
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
+    const from = url.searchParams.get('from') || decodeURIComponent(m[2])
+    await wait(700) // listing asks restic, which is slow
+    return snapshotsOf(from, m[1] === 'apps')
+  }
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/restore$/))) {
+    const id = decodeURIComponent(m[2])
+    const cur = restores[id]
+    if (method === 'GET') return cur ? restoreView(cur) : {}
+    if (cur && restoreView(cur).status !== 'succeeded') fail(409, `restore ${cur.id} is still running`)
+    restores[id] = { id: 'r' + Date.now().toString(36), snapshot: body.snapshot, started: Date.now(), kind: m[1], target: id }
+    return { name: id, restore_id: restores[id].id }
+  }
+  throw new Error(`mock: ${method} ${p} not handled`)
+}
+
+// A pretend shell for the demo: same interface as the WebSocket the Shell
+// component opens (binary frames for bytes, JSON text frames for control).
+export function mockSocket(url) {
+  // Parse by hand: in the demo the page origin may be data: or file:.
+  const [, kind = 'apps', rawId = 'app'] = url.match(/\/api\/(apps|dbs)\/([^/?]+)\/exec/) ?? []
+  const id = decodeURIComponent(rawId)
+  const host = decodeURIComponent(url.match(/[?&]alloc=([^&]+)/)?.[1] ?? 'a1b2c3d4')
+  const isDb = kind === 'dbs'
+  const enc = new TextEncoder()
+  const s = { readyState: 0, binaryType: 'arraybuffer', onopen: null, onmessage: null, onclose: null }
+  const out = (t) => s.readyState === 1 && s.onmessage?.({ data: enc.encode(t).buffer })
+  const prompt = () => out(`\x1b[1;32m${isDb ? 'postgres' : 'app'}@${host}\x1b[0m:\x1b[1;34m${isDb ? '/' : '/app'}\x1b[0m$ `)
+  const files = isDb ? 'bin  data  etc  tmp  usr  var' : 'Dockerfile  bin  config  node_modules  package.json  public  server.js'
+  const cmds = {
+    help: () => 'Demo shell. Try: ls, pwd, whoami, env, ps, df -h, uname -a, date, clear, exit',
+    ls: () => files, pwd: () => (isDb ? '/' : '/app'), whoami: () => (isDb ? 'postgres' : 'app'),
+    'uname -a': () => `Linux ${host} 6.8.0-flotila #1 SMP x86_64 GNU/Linux`,
+    date: () => new Date().toUTCString(),
+    env: () => (isDb ? 'PGDATA=/var/lib/postgresql/data\nPOSTGRES_DB=main\nHOSTNAME=' + host
+      : `NODE_ENV=production\nPORT=8080\nDATABASE_URL=postgres://app:••••••@db.internal:5432/main\nFLOTILA_APP=${id}\nHOSTNAME=${host}`).replace(/\n/g, '\r\n'),
+    ps: () => (isDb ? '  PID USER     COMMAND\n    1 postgres postgres\n   42 postgres postgres: checkpointer\n   43 postgres postgres: walwriter\n   88 postgres sh'
+      : '  PID USER     COMMAND\n    1 app      node server.js\n   27 app      sh').replace(/\n/g, '\r\n'),
+    'df -h': () => 'Filesystem  Size  Used Avail Use% Mounted on\r\noverlay      40G   12G   28G  31% /\r\n/dev/vdb     20G  3.1G   17G  16% /data',
+  }
+  let line = ''
+  s.send = (d) => {
+    if (typeof d === 'string') return // resize and other control messages
+    for (const ch of new TextDecoder().decode(d)) {
+      if (ch === '\r' || ch === '\n') {
+        const c = line.trim(); line = ''
+        out('\r\n')
+        if (c === 'exit') { s.onmessage?.({ data: JSON.stringify({ exit: 0 }) }); s.close(1000); return }
+        if (c === 'clear') { out('\x1b[2J\x1b[H'); prompt(); continue }
+        if (c) out((cmds[c] ? cmds[c]() : `sh: ${c.split(' ')[0]}: not found in the demo (try help)`) + '\r\n')
+        prompt()
+      } else if (ch === '\x7f') { if (line) { line = line.slice(0, -1); out('\b \b') } }
+      else if (ch === '\x03') { line = ''; out('^C\r\n'); prompt() }
+      else if (ch >= ' ') { line += ch; out(ch) }
+    }
+  }
+  s.close = (code = 1000) => {
+    if (s.readyState >= 2) return
+    s.readyState = 3
+    setTimeout(() => s.onclose?.({ code }), 0)
+  }
+  setTimeout(() => {
+    s.readyState = 1; s.onopen?.()
+    out('\x1b[2mThis is a demo shell; nothing runs for real. Type help.\x1b[0m\r\n')
+    prompt()
+  }, 400)
+  return s
+}
+
+// ---- backups: daily snapshots, and a restore that plays out over ~12 s ----
+const restores = {}
+function snapshotsOf(id, isApp) {
+  let h = 0
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  const hex = (n) => ((h ^ (n * 2654435761)) >>> 0).toString(16).padStart(8, '0')
+  const day = new Date(); day.setUTCHours(isApp ? 4 : 3, 0, 7, 0)
+  if (day > Date.now()) day.setUTCDate(day.getUTCDate() - 1)
+  return Array.from({ length: 7 }, (_, i) => {
+    const t = new Date(day.getTime() - i * 864e5 + (h % 50) * 1000)
+    const sid = hex(i + 1) + hex(i + 11) + hex(i + 21) + hex(i + 31)
+    return { id: sid, short_id: sid.slice(0, 8), time: t.toISOString(), tags: [id], node: isApp ? 'node-2' : undefined }
+  })
+}
+function restoreView(r) {
+  const s = (Date.now() - r.started) / 1000
+  const steps = [
+    [1, '── fetch stdout', 'restoring snapshot ' + r.snapshot.slice(0, 8) + ' of ' + r.target],
+    [3, '', 'repository 7c1e2f opened (version 2, compression level auto)'],
+    [5, '', r.kind === 'apps' ? 'restoring 1,284 files (212.6 MiB) to /srv/ghost/content' : 'downloading dump.sql.zst (48.3 MiB)'],
+    [8, '── restore stdout', r.kind === 'apps' ? 'removed 3 files not in the snapshot' : 'DROP TABLE … CREATE TABLE … COPY 184213'],
+    [11, '', 'done in ' + (r.kind === 'apps' ? '9.4s' : '10.2s')],
+  ]
+  const logs = steps.filter(([t]) => s >= t).flatMap(([, h, l]) => (h ? [h, l] : [l])).join('\n')
+  return { id: r.id, snapshot: r.snapshot, status: s < 1 ? 'queued' : s < 12 ? 'running' : 'succeeded', logs }
+}

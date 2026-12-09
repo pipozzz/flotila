@@ -59,7 +59,12 @@ Without any DNS settings Caddy uses HTTP-01. Details in [DESIGN.md](DESIGN.md).
 
 ## UI
 
-Embedded in the binary (one HTML file plus vendored xterm.js, no build step, no CDN):
+Embedded in the binary, no CDN. The UI is Svelte + Tailwind in `web/`, built
+to `internal/server/ui/dist` by the Dockerfile (`cd web && npm ci && npm run
+build` for a local binary; `npm run dev` proxies to `FLOTILA_URL`). A binary
+built without it serves the previous single-file UI, which for this release
+also stays at `/legacy/`. It covers an overview of the fleet, a map of each
+environment, rollouts, a command palette, light and dark themes, and
 projects with their environments, apps and databases per environment, create/edit
 (image or git repo), instances with health, builds with live logs, one-click
 rollback to any successful build, webhook URL + secret. A rollback sticks: the

@@ -1,3 +1,4 @@
 bin/
 test/ha/.images/
 test/ha/.bootstrap.json
+internal/server/ui/dist/

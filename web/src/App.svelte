@@ -1,0 +1,204 @@
+<script>
+  import { onMount } from 'svelte'
+  import Logo from './components/Logo.svelte'
+  import Icon from './components/Icon.svelte'
+  import Health from './components/Health.svelte'
+  import ThemeToggle from './components/ThemeToggle.svelte'
+  import CommandPalette from './components/CommandPalette.svelte'
+  import Toasts from './components/Toasts.svelte'
+  import Login from './routes/Login.svelte'
+  import Overview from './routes/Overview.svelte'
+  import Users from './routes/Users.svelte'
+  import Account from './routes/Account.svelte'
+  import Notifications from './routes/Notifications.svelte'
+  import Rollouts from './routes/Rollouts.svelte'
+  import Rollout from './routes/Rollout.svelte'
+  import RolloutForm from './routes/RolloutForm.svelte'
+  import Project from './routes/Project.svelte'
+  import Environment from './routes/Environment.svelte'
+  import AppDetail from './routes/AppDetail.svelte'
+  import DbDetail from './routes/DbDetail.svelte'
+  import AppForm from './routes/AppForm.svelte'
+  import DbForm from './routes/DbForm.svelte'
+  import { api, isMock } from './lib/api.js'
+  import { session, fleet, can, checkSession, startPolling, stopPolling } from './lib/data.svelte.js'
+  import { route, href } from './lib/router.svelte.js'
+  import { appHealth, dbHealth } from './lib/format.js'
+  import { applyTheme } from './lib/theme.svelte.js'
+
+  let paletteOpen = $state(false)
+  let navOpen = $state(false)
+  let now = $state(Date.now())
+
+  onMount(() => {
+    applyTheme()
+    checkSession()
+    const t = setInterval(() => (now = Date.now()), 1000)
+    return () => clearInterval(t)
+  })
+  $effect(() => { if (session.me) startPolling(); else stopPolling() })
+  $effect(() => { route.current; navOpen = false })
+
+  async function logout() {
+    try { await api.logout() } catch {}
+    session.me = null
+  }
+
+  // Worst health per environment, for the sidebar dots.
+  const rank = { down: 5, degraded: 4, deploying: 3, building: 2, stopped: 1, healthy: 0 }
+  function envHealth(p, e) {
+    const hs = [...fleet.apps.filter((a) => a.project === p && a.environment === e).map(appHealth),
+      ...fleet.dbs.filter((d) => d.project === p && d.environment === e).map(dbHealth)]
+    if (!hs.length) return null
+    return hs.reduce((w, h) => (rank[h] > rank[w] ? h : w), 'healthy')
+  }
+  const cur = $derived(route.current)
+  const curProject = $derived(cur.project ?? (cur.id ? cur.id.split('--')[0] : null))
+  const ago = $derived(fleet.updated ? Math.max(0, Math.round((now - fleet.updated) / 1000)) : null)
+</script>
+
+<a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-pop">Skip to content</a>
+
+{#if !session.checked}
+  <div class="flex min-h-screen items-center justify-center"><Logo class="size-10 animate-pulse" /></div>
+{:else if !session.me}
+  <Login />
+{:else}
+  <div class="flex min-h-screen">
+    <aside class="fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-surface transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 {navOpen ? 'translate-x-0 shadow-pop' : '-translate-x-full'}" aria-label="Navigation">
+      <div class="flex h-14 items-center gap-2.5 px-4">
+        <Logo />
+        <span class="text-[15px] font-semibold tracking-tight">flotila</span>
+        {#if isMock}<span class="chip ml-auto !text-[10px]">demo</span>{/if}
+      </div>
+      <div class="px-3">
+        <button type="button" onclick={() => (paletteOpen = true)} class="flex h-9 w-full items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 text-[13px] text-faint transition-colors hover:border-line-strong hover:text-muted">
+          <Icon name="search" /> Search…
+          <kbd class="mono ml-auto rounded border border-line bg-surface px-1.5 text-[10.5px]">⌘K</kbd>
+        </button>
+      </div>
+      <nav class="mt-4 flex-1 overflow-y-auto px-3 pb-4">
+        <a href={href.overview()} aria-current={cur.name === 'overview' ? 'page' : undefined}
+          class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'overview' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="grid" /> Overview
+        </a>
+        <a href={href.rollouts()} aria-current={cur.name.startsWith('rollout') ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('rollout') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="rollout" /> Rollouts
+        </a>
+        {#if can.admin()}
+          <a href={href.users()} aria-current={cur.name === 'users' ? 'page' : undefined}
+            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'users' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+            <Icon name="users" /> Users
+          </a>
+          <a href={href.notifications()} aria-current={cur.name === 'notifications' ? 'page' : undefined}
+            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'notifications' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+            <Icon name="bell" /> Notifications
+          </a>
+        {/if}
+        <p class="label mt-6 mb-1.5 px-2.5">Projects</p>
+        <ul class="space-y-0.5">
+          {#each fleet.projects as p (p.name)}
+            {@const open = curProject === p.name}
+            <li>
+              <a href={href.env(p.name, p.environments[0])}
+                class="group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {open ? 'font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+                <span class="flex size-5 items-center justify-center rounded-md text-[10px] font-semibold uppercase {open ? 'bg-accent text-accent-ink' : 'bg-surface-3 text-muted'}">{p.name[0]}</span>
+                <span class="flex-1 truncate">{p.name}</span>
+                <span class="text-faint transition-transform {open ? 'rotate-90' : ''}"><Icon name="chevron" class="size-3.5" /></span>
+              </a>
+              {#if open}
+                <ul class="relative ml-[21px] mt-0.5 space-y-0.5 border-l border-line pl-2.5">
+                  {#each p.environments as e (e)}
+                    {@const here = cur.name === 'env' && cur.project === p.name && (cur.env ?? p.environments[0]) === e}
+                    {@const h = envHealth(p.name, e)}
+                    <li>
+                      <a href={href.env(p.name, e)} aria-current={here ? 'page' : undefined}
+                        class="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] {here ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}">
+                        <span class="flex-1 truncate">{e}</span>
+                        {#if h}<Health health={h} label={false} />{/if}
+                      </a>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </nav>
+      <div class="border-t border-line p-3">
+        <div class="flex items-center gap-2.5 rounded-lg px-1.5 py-1">
+          <a href={href.account()} title="Account and API tokens" aria-current={cur.name === 'account' ? 'page' : undefined}
+            class="-m-1 flex min-w-0 flex-1 items-center gap-2.5 rounded-lg p-1 hover:bg-surface-2 {cur.name === 'account' ? 'bg-surface-2' : ''}">
+          <span class="flex size-8 items-center justify-center rounded-full bg-gradient-to-br from-accent to-info text-[13px] font-semibold text-accent-ink">{session.me.name[0]?.toUpperCase()}</span>
+          <span class="min-w-0 flex-1 leading-tight">
+            <span class="block truncate text-[13px] font-medium">{session.me.name}</span>
+            <span class="block truncate text-[11.5px] text-faint" title={session.me.projects?.length ? `Only ${session.me.projects.join(', ')}` : ''}>{({ admin: 'Admin', deployer: 'Deployer', viewer: 'Read only' })[session.me.role] ?? session.me.role}{session.me.projects?.length ? ` · ${session.me.projects.join(', ')}` : ''}</span>
+          </span>
+          </a>
+          <ThemeToggle />
+          <button type="button" onclick={logout} class="btn-ghost size-8 px-0" aria-label="Sign out" title="Sign out"><Icon name="logout" /></button>
+        </div>
+      </div>
+    </aside>
+    {#if navOpen}
+      <button type="button" aria-label="Close menu" class="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] lg:hidden" onclick={() => (navOpen = false)}></button>
+    {/if}
+
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header class="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-line bg-bg/75 px-4 backdrop-blur-xl sm:px-6">
+        <button type="button" class="btn-ghost size-8 px-0 lg:hidden" aria-label="Open menu" aria-expanded={navOpen} onclick={() => (navOpen = true)}>
+          <Icon name="menu" />
+        </button>
+        <div class="flex-1"></div>
+        <span class="hidden items-center gap-2 text-xs text-faint sm:inline-flex" aria-live="off">
+          {#if fleet.error}
+            <span class="text-bad">Connection lost</span>
+          {:else}
+            <span class="relative flex size-2"><span class="animate-ping-soft absolute inset-0 rounded-full bg-ok"></span><span class="relative size-2 rounded-full bg-ok"></span></span>
+            Live{#if ago !== null} · {ago}s ago{/if}
+          {/if}
+        </span>
+        <button type="button" onclick={() => (paletteOpen = true)} class="btn-ghost lg:hidden" aria-label="Search"><Icon name="search" /></button>
+      </header>
+
+      <main id="main" class="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
+        {#if !fleet.loaded}
+          <div class="space-y-6" aria-busy="true" aria-label="Loading">
+            <div class="h-8 w-64 animate-pulse rounded-lg bg-surface-2"></div>
+            <div class="grid gap-4 sm:grid-cols-4">{#each Array(4) as _}<div class="h-24 animate-pulse rounded-xl bg-surface-2"></div>{/each}</div>
+            <div class="grid gap-4 lg:grid-cols-3">{#each Array(3) as _}<div class="h-48 animate-pulse rounded-xl bg-surface-2"></div>{/each}</div>
+          </div>
+        {:else if cur.name === 'env'}
+          {#key cur.project + '/' + cur.env}<Environment project={cur.project} env={cur.env} />{/key}
+        {:else if cur.name === 'app'}
+          {#key cur.id}<AppDetail id={cur.id} tab={cur.tab} />{/key}
+        {:else if cur.name === 'appForm'}
+          {#key cur.id ?? cur.project + '/' + cur.env}<AppForm id={cur.id} project={cur.project} env={cur.env} />{/key}
+        {:else if cur.name === 'dbForm'}
+          {#key cur.id ?? cur.project + '/' + cur.env}<DbForm id={cur.id} project={cur.project} env={cur.env} />{/key}
+        {:else if cur.name === 'users' && can.admin()}
+          <Users />
+        {:else if cur.name === 'rollouts'}
+          <Rollouts />
+        {:else if cur.name === 'rollout'}
+          {#key cur.id}<Rollout id={cur.id} />{/key}
+        {:else if cur.name === 'rolloutForm' && can.deploy()}
+          <RolloutForm />
+        {:else if cur.name === 'notifications' && can.admin()}
+          <Notifications />
+        {:else if cur.name === 'project' && can.admin()}
+          {#key cur.project}<Project project={cur.project} />{/key}
+        {:else if cur.name === 'account'}
+          <Account />
+        {:else if cur.name === 'db'}
+          {#key cur.id}<DbDetail id={cur.id} tab={cur.tab} />{/key}
+        {:else}
+          <Overview />
+        {/if}
+      </main>
+    </div>
+  </div>
+  <CommandPalette bind:open={paletteOpen} onlogout={logout} />
+{/if}
+<Toasts />

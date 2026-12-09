@@ -57,7 +57,7 @@ func (s *Server) Bootstrap() error {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
-	mux.Handle("GET /", http.FileServerFS(subFS()))
+	mux.Handle("GET /", uiHandler())
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))

@@ -1,0 +1,329 @@
+<script>
+  import Icon from '../components/Icon.svelte'
+  import Health from '../components/Health.svelte'
+  import Pips from '../components/Pips.svelte'
+  import Labels from '../components/Labels.svelte'
+  import Tabs from '../components/Tabs.svelte'
+  import Logs from '../components/Logs.svelte'
+  import Shell from '../components/Shell.svelte'
+  import Backups from '../components/Backups.svelte'
+  import Scale from '../components/Scale.svelte'
+  import Metrics from '../components/Metrics.svelte'
+  import Copy from '../components/Copy.svelte'
+  import Modal from '../components/Modal.svelte'
+  import DangerZone from '../components/DangerZone.svelte'
+  import { api, streamLines } from '../lib/api.js'
+  import { fleet, can, refresh } from '../lib/data.svelte.js'
+  import { href, go } from '../lib/router.svelte.js'
+  import { appHealth, splitId, dbKind } from '../lib/format.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let { id, tab } = $props()
+  const sum = $derived(fleet.apps.find((a) => a.id === id))
+  const ids = $derived(splitId(id))
+  let detail = $state(null)
+  let error = $state('')
+  let allocs = $state([])
+
+  const reload = () => api.app(id).then((d) => (detail = d)).catch((e) => (error = e.message))
+  $effect(() => {
+    reload()
+    let alive = true
+    const poll = () => api.status('apps', id).then((s) => alive && (allocs = s)).catch(() => {})
+    poll()
+    const t = setInterval(() => !document.hidden && poll(), 5000)
+    return () => { alive = false; clearInterval(t) }
+  })
+
+  const app = $derived(detail?.app)
+  const hasSource = $derived(!!app?.source)
+  const tabs = $derived([
+    { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
+    { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
+    ...(can.deploy() ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
+    ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
+    ...(app?.backup ? [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.app(id, 'backups') }] : []),
+    { key: 'config', label: 'Settings', icon: 'settings', href: href.app(id, 'config') },
+  ])
+
+  // ---- builds ----
+  let builds = $state([])
+  let openBuild = $state(null)
+  let buildLog = $state([])
+  let busy = $state(false)
+  const loadBuilds = () => api.builds(id).then((b) => (builds = b)).catch(() => {})
+  $effect(() => {
+    if (!hasSource) return
+    loadBuilds()
+    const t = setInterval(() => !document.hidden && loadBuilds(), 4000)
+    return () => clearInterval(t)
+  })
+  // Open the newest build when the tab opens, e.g. right after saving a git app.
+  $effect(() => { if (tab === 'builds' && !openBuild && builds.length) openBuild = builds[0].id })
+  // A queued build has no log yet: wait, and start streaming once it runs.
+  const openQueued = $derived(builds.find((b) => b.id === openBuild)?.status === 'queued')
+  $effect(() => {
+    const b = openBuild
+    if (!b) return
+    if (openQueued) { buildLog = ['Waiting for the build to start…']; return }
+    const c = new AbortController()
+    buildLog = []
+    api.buildLogs(id, b, c.signal).then((r) => streamLines(r, (ls) => buildLog.push(...ls))).catch((e) => { if (!c.signal.aborted) buildLog.push(e.message) })
+    return () => c.abort()
+  })
+  let buildOpen = $state(false)
+  let buildRef = $state('')
+  let secretShown = $state(false)
+  async function build(e) {
+    e?.preventDefault()
+    busy = true
+    try {
+      const r = await api.build(id, buildRef.trim())
+      toast('Build started'); buildOpen = false; buildRef = ''
+      await loadBuilds()
+      openBuild = r?.build_id ?? openBuild
+      go(href.app(id, 'builds'))
+    } catch (err) { toast(err.message, 'bad') } finally { busy = false }
+  }
+  let deployB = $state(null) // build waiting for confirmation
+  let deployOpen = $state(false)
+  async function deploy(b) {
+    busy = true
+    try { await api.deploy(id, b.id); toast(`Deploying build #${b.id}`); deployOpen = false; loadBuilds(); refresh() } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
+  const bstat = {
+    succeeded: ['text-ok', 'check', 'Succeeded'], failed: ['text-bad', 'x', 'Failed'],
+    running: ['text-info', 'rotate', 'Running'], queued: ['text-faint', 'pause', 'Queued'],
+  }
+</script>
+
+{#if error}
+  <div role="alert" class="card border-bad/40 p-4 text-bad">{error}</div>
+{:else}
+  <div class="animate-rise">
+    <nav aria-label="Breadcrumb" class="flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+      <a href={href.overview()} class="hover:text-ink">Projects</a><Icon name="chevron" class="size-3 text-faint" />
+      <a href={href.env(ids.project, ids.environment)} class="hover:text-ink">{sum?.project ?? ids.project}</a><Icon name="chevron" class="size-3 text-faint" />
+      <a href={href.env(ids.project, ids.environment)} class="hover:text-ink">{sum?.environment ?? ids.environment}</a><Icon name="chevron" class="size-3 text-faint" />
+      <span aria-current="page" class="text-ink">{sum?.name ?? ids.name}</span>
+    </nav>
+    <div class="mt-3 flex flex-wrap items-start justify-between gap-4">
+      <div class="flex min-w-0 items-center gap-4">
+        <span class="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-line bg-surface text-accent shadow-card"><Icon name="box" class="size-6" /></span>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-3">
+            <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{sum?.name ?? ids.name}</h1>
+            {#if sum}<Health health={appHealth(sum)} size="lg" />{/if}
+          </div>
+          <p class="mono mt-1 flex items-center gap-1 truncate text-[12.5px] text-faint">{sum?.image || app?.image || 'awaiting first build'}</p>
+          <Labels labels={app?.labels ?? sum?.labels} class="mt-2" />
+        </div>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {#each (sum?.domains ?? []).slice(0, 1) as d}
+          <a class="btn-outline" href="https://{d}" target="_blank" rel="noopener"><Icon name="external" class="size-3.5" />Open</a>
+        {/each}
+        {#if can.deploy()}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
+        {#if hasSource && can.deploy()}
+          <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
+        {/if}
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-6"><Tabs {tabs} active={tab} /></div>
+
+  <div class="mt-6">
+    {#if tab === 'logs'}
+      <Logs kind="apps" {id} {allocs} />
+    {:else if tab === 'shell' && can.deploy()}
+      <Shell kind="apps" {id} {allocs} />
+    {:else if tab === 'backups' && app?.backup}
+      <Backups o={{ kind: 'apps', id, name: app.name, backup: app.backup, editHref: href.editApp(id), showNode: app.backup.kind === 'volume',
+        summary: app.backup.kind === 'volume' ? 'Host directory via restic' : 'External Postgres via pg_dump',
+        target: app.backup.kind === 'volume' ? 'the backed-up host path' : 'the backed-up database',
+        warn: app.backup.kind === 'volume'
+          ? 'Files are written back to the host path on the node the backup ran on; files that are not in the backup are deleted. The app keeps running: restart it afterwards if it caches data.'
+          : 'Tables in the backup are dropped and re-created in the database the backup reads from; current data in them is replaced.' }} />
+    {:else if tab === 'builds' && hasSource}
+      <div class="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        <ol class="card divide-y divide-line overflow-hidden">
+          {#each builds as b (b.id)}
+            {@const s = bstat[b.status] ?? ['text-faint', 'pause', b.status]}
+            <li>
+              <div class="flex items-center gap-3 px-4 py-3 {openBuild === b.id ? 'bg-surface-2' : ''}">
+                <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" onclick={() => (openBuild = openBuild === b.id ? null : b.id)} aria-expanded={openBuild === b.id}>
+                  <span class="flex size-8 items-center justify-center rounded-full border border-line bg-surface {s[0]}"><Icon name={s[1]} class="size-3.5 {b.status === 'running' ? 'animate-spin' : ''}" /></span>
+                  <span class="min-w-0 flex-1">
+                    <span class="flex items-center gap-2 text-[13.5px] font-medium">#{b.id} <span class="chip"><Icon name="branch" class="size-3" />{b.ref}</span>
+                      {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>{/if}</span>
+                    <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
+                  </span>
+                </button>
+                {#if b.status === 'succeeded' && !b.deployed && can.deploy()}
+                  <button type="button" class="btn-outline h-7 px-2 text-[12px]" onclick={() => { deployB = b; deployOpen = true }}><Icon name="rotate" class="size-3" />Deploy</button>
+                {/if}
+              </div>
+            </li>
+          {:else}
+            <li class="px-4 py-8 text-center text-[13px] text-faint">No builds yet.</li>
+          {/each}
+        </ol>
+        <div class="card overflow-hidden">
+          <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? `Build #${openBuild} log` : 'Select a build to see its log'}</div>
+          <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
+        </div>
+      </div>
+    {:else if tab === 'config'}
+      {#if app}
+        <div class="grid gap-4 lg:grid-cols-2">
+          <section class="card p-5">
+            <h2 class="text-[14px] font-semibold">Source</h2>
+            <dl class="mt-3 space-y-2 text-[13px]">
+              <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Image</dt><dd class="mono min-w-0 break-all">{app.image || '—'}</dd></div>
+              {#if app.source}
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}</dd></div>
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Dockerfile</dt><dd class="mono">{app.source.dockerfile || 'Dockerfile'}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
+                <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">Webhook</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{location.origin}{detail.webhook_url_path}<Copy text={location.origin + detail.webhook_url_path} label="Copy webhook URL" /></dd></div>
+                {#if detail.webhook_secret}
+                  <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">Secret</dt>
+                    <dd class="mono flex min-w-0 items-center gap-1 break-all">{secretShown ? detail.webhook_secret : '••••••••••••••••'}
+                      <button type="button" class="btn-ghost h-7 px-2" onclick={() => (secretShown = !secretShown)} aria-label={secretShown ? 'Hide secret' : 'Show secret'}><Icon name="eye" class="size-3.5" /></button>
+                      <Copy text={detail.webhook_secret} label="Copy webhook secret" /></dd></div>
+                  <p class="text-[12px] leading-snug text-faint">GitHub: content type <span class="mono">application/json</span>, push events (and pull requests, if the project has previews). GitLab: put the secret in “Secret token”. Pushes to <span class="mono">{app.source.ref || 'main'}</span> build the pushed commit; other refs are ignored.</p>
+                {/if}
+              {/if}
+            </dl>
+          </section>
+          <section class="card p-5">
+            <h2 class="text-[14px] font-semibold">Environment variables</h2>
+            <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.</p>
+            <div class="mt-3 flex flex-wrap gap-1.5">
+              {#each detail.env_keys as k}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{:else}<span class="text-[13px] text-faint">None</span>{/each}
+            </div>
+          </section>
+          <section class="card overflow-hidden lg:col-span-2">
+            <div class="flex items-center justify-between border-b border-line px-5 py-3">
+              <h2 class="text-[14px] font-semibold">Definition (JSON)</h2>
+              <div class="flex items-center gap-1"><Copy text={JSON.stringify(app, null, 2)} /><a href={href.editApp(id)} class="btn-outline h-7 text-[12px]">Edit</a></div>
+            </div>
+            <pre class="mono max-h-[50vh] overflow-auto p-5 text-[12.5px] leading-relaxed">{JSON.stringify(app, null, 2)}</pre>
+          </section>
+          {#if can.deploy()}
+            <div class="lg:col-span-2">
+              <DangerZone what="app" name={app.name} dataLabel={app.services.some((s) => s.volumes?.length) ? 'Also delete the data on volumes' : ''}
+                ondelete={async (purge) => { await api.deleteApp(id, purge); toast(`App ${app.name} deleted`); await refresh(); go(href.env(app.project, app.environment)) }} />
+            </div>
+          {/if}
+        </div>
+      {/if}
+    {:else}
+      <section aria-labelledby="h-m">
+        <h2 id="h-m" class="mb-3 text-[15px] font-semibold">Performance</h2>
+        <Metrics kind="apps" {id} />
+      </section>
+
+      <div class="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section aria-labelledby="h-svc">
+          <h2 id="h-svc" class="mb-3 text-[15px] font-semibold">Services</h2>
+          <div class="space-y-4">
+            {#each app?.services ?? [] as s (s.name)}
+              {@const live = sum?.services.find((x) => x.name === s.name)}
+              {@const mine = allocs.filter((a) => a.service === s.name)}
+              <article class="card overflow-hidden">
+                <div class="flex flex-wrap items-center gap-3 px-5 py-4">
+                  <h3 class="text-[15px] font-semibold">{s.name}</h3>
+                  <span class="chip mono">{s.port ? ':' + s.port : 'worker'}</span>
+                  {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
+                  <span class="ml-auto flex items-center gap-3">
+                    {#if live}<Pips running={live.running} count={live.count} />{/if}
+                    {#if can.deploy()}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
+                  </span>
+                </div>
+                {#if s.domains?.length || s.command || s.volumes?.length || s.health_path}
+                  <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
+                    {#each s.domains ?? [] as d}<a href="https://{d}" target="_blank" rel="noopener" class="chip hover:text-ink"><Icon name="globe" class="size-3" />{d}</a>{/each}
+                    {#if s.health_path}<span class="chip"><Icon name="check" class="size-3" />{s.health_path}</span>{/if}
+                    {#if s.command}<span class="chip mono">{s.command.join(' ')}</span>{/if}
+                    {#each s.volumes ?? [] as v}<span class="chip"><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span></span>{/each}
+                  </div>
+                {/if}
+                {#if mine.length}
+                  <table class="w-full border-t border-line text-[12.5px]">
+                    <caption class="sr-only">Instances of service {s.name}</caption>
+                    <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Instance</th><th scope="col">Node</th><th scope="col">Status</th><th scope="col">Version</th></tr></thead>
+                    <tbody class="divide-y divide-line">
+                      {#each mine as a (a.id)}
+                        <tr>
+                          <td class="mono px-5 py-2">{a.id}</td>
+                          <td class="mono px-5 py-2 text-muted">{a.node}</td>
+                          <td class="px-5 py-2"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} /></td>
+                          <td class="mono px-5 py-2 text-muted">v{a.version}</td>
+                        </tr>
+                      {/each}
+                    </tbody>
+                  </table>
+                {/if}
+              </article>
+            {:else}
+              <div class="h-40 animate-pulse rounded-xl bg-surface-2"></div>
+            {/each}
+          </div>
+        </section>
+
+        <aside class="space-y-6">
+          <section aria-labelledby="h-db">
+            <h2 id="h-db" class="mb-3 text-[15px] font-semibold">Databases</h2>
+            <ul class="card divide-y divide-line overflow-hidden">
+              {#each app?.databases ?? [] as l (l.db)}
+                {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}
+                <li><a href={href.db(l.db)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
+                  <span class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
+                  <span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium">{l.name}</span><span class="mono block text-[11.5px] text-faint">{l.env}</span></span>
+                  <span class="text-faint"><Icon name="chevron" /></span>
+                </a></li>
+              {:else}
+                <li class="px-4 py-5 text-center text-[13px] text-faint">No database</li>
+              {/each}
+            </ul>
+          </section>
+          {#if sum?.domains?.length}
+            <section aria-labelledby="h-dom">
+              <h2 id="h-dom" class="mb-3 text-[15px] font-semibold">Domains</h2>
+              <ul class="card divide-y divide-line overflow-hidden">
+                {#each sum.domains as d}
+                  <li class="flex items-center gap-2 px-4 py-2.5 text-[13px]">
+                    <span class="text-ok"><Icon name="shield" class="size-3.5" /></span>
+                    <a href="https://{d}" target="_blank" rel="noopener" class="min-w-0 flex-1 truncate hover:text-accent">{d}</a>
+                    <Copy text="https://{d}" />
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+        </aside>
+      </div>
+    {/if}
+  </div>
+{/if}
+
+<Modal bind:open={buildOpen} title="New build">
+  <form id="build-form" onsubmit={build}>
+    <label for="b-ref" class="mb-1.5 block text-[13px] font-medium text-ink">Branch, tag or commit</label>
+    <input id="b-ref" class="input mono" bind:value={buildRef} placeholder={app?.source?.ref || 'main'} autocomplete="off" />
+    <p class="mt-1.5 text-[12px] text-faint">Empty builds {app?.source?.ref || 'main'}. A successful build deploys right away.</p>
+  </form>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (buildOpen = false)}>Cancel</button>
+    <button type="submit" form="build-form" class="btn-primary" disabled={busy}><Icon name="hammer" class="size-3.5" />{busy ? 'Starting…' : 'Build'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={deployOpen} title="Deploy build #{deployB?.id}?">
+  Instances are replaced one by one, a canary first. {#if deployB?.ref}It runs the code of <span class="mono">{deployB.ref}</span>.{/if}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (deployOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={() => deploy(deployB)}><Icon name="rotate" class="size-3.5" />{busy ? 'Deploying…' : 'Deploy'}</button>
+  {/snippet}
+</Modal>

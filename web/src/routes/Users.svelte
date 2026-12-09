@@ -1,0 +1,208 @@
+<script>
+  // Users (admin): role, project scope, password, API tokens, delete.
+  import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Field from '../components/form/Field.svelte'
+  import Choice from '../components/form/Choice.svelte'
+  import TagInput from '../components/form/TagInput.svelte'
+  import TokenList from '../components/TokenList.svelte'
+  import { api } from '../lib/api.js'
+  import { session, fleet } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { since } from '../lib/format.js'
+  import { roles, segRe } from '../lib/forms.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let users = $state(null)
+  let error = $state('')
+  let q = $state('')
+  let tokensOf = $state(null) // username whose tokens are expanded
+
+  async function load() {
+    try { users = await api.users(); error = '' } catch (e) { error = e.message; users ??= [] }
+  }
+  load()
+
+  const shown = $derived((users ?? []).filter((u) => !q.trim() || u.name.includes(q.trim().toLowerCase())))
+  const roleOf = (r) => roles.find((x) => x.value === r) ?? { title: r, icon: 'users' }
+  const roleTone = { admin: 'text-accent bg-accent/10', deployer: 'text-info bg-info/10', viewer: 'text-muted bg-surface-2' }
+
+  // ---- add / edit ----
+  let edOpen = $state(false)
+  let ed = $state(null) // { isNew, name, role, projects, password, self }
+  let tried = $state(false)
+  let saving = $state(false)
+  const userRe = /^[a-z][a-z0-9-]{1,30}$/
+  const edErr = $derived(!ed ? {} : {
+    ...(ed.isNew && !userRe.test(ed.name) ? { name: '2–31 lowercase letters, digits and dashes; starts with a letter.' } : {}),
+    ...(ed.isNew && users?.some((u) => u.name === ed.name) ? { name: 'This user already exists.' } : {}),
+    ...(ed.password && ed.password.length < 10 ? { password: 'At least 10 characters.' } : {}),
+  })
+  function openNew() {
+    ed = { isNew: true, name: '', role: 'deployer', projects: [], password: '', self: false }
+    tried = false; edOpen = true
+  }
+  function openEdit(u) {
+    ed = { isNew: false, name: u.name, role: u.role, projects: [...(u.projects ?? [])], password: '', self: u.name === session.me.name, hadPassword: u.has_password }
+    tried = false; edOpen = true
+  }
+  async function saveUser(e) {
+    e?.preventDefault()
+    tried = true
+    if (Object.keys(edErr).length) return
+    saving = true
+    const body = { projects: ed.role === 'admin' ? [] : ed.projects }
+    if (!ed.self) body.role = ed.role
+    if (ed.password) body.password = ed.password
+    try {
+      await api.putUser(ed.name, body)
+      toast(ed.isNew ? `Added ${ed.name}` : `Saved ${ed.name}`)
+      edOpen = false
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { saving = false }
+  }
+  const projectNames = $derived(fleet.projects.map((p) => p.name))
+  const projectErr = (p) => !segRe.test(p) ? 'Not a valid project name.' : ''
+
+  // ---- delete ----
+  let delOpen = $state(false)
+  let del = $state(null)
+  let deleting = $state(false)
+  async function doDelete() {
+    deleting = true
+    try {
+      await api.deleteUser(del.name)
+      toast(`Deleted ${del.name}`)
+      if (tokensOf === del.name) tokensOf = null
+      delOpen = false
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { deleting = false }
+  }
+</script>
+
+<div class="mx-auto max-w-5xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Users</span>
+  </nav>
+  <div class="mt-3 flex flex-wrap items-end gap-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-[26px] font-semibold tracking-tight">Users</h1>
+      <p class="mt-1 text-[13.5px] text-muted">Who can sign in, what they may do, and which projects they see.</p>
+    </div>
+    {#if (users?.length ?? 0) > 5}
+      <label class="relative">
+        <span class="sr-only">Filter users</span>
+        <Icon name="search" class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+        <input class="input h-9 w-48 pl-8" placeholder="Filter…" bind:value={q} />
+      </label>
+    {/if}
+    <button type="button" class="btn-primary" onclick={openNew}><Icon name="plus" class="size-3.5" />Add user</button>
+  </div>
+
+  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+
+  <ul class="card mt-6 divide-y divide-line overflow-hidden" aria-busy={users === null}>
+    {#if users === null}
+      {#each [1, 2, 3] as i (i)}<li class="flex items-center gap-3 px-5 py-4"><span class="size-9 animate-pulse rounded-full bg-surface-2"></span><span class="h-3 w-40 animate-pulse rounded bg-surface-2"></span></li>{/each}
+    {:else}
+      {#each shown as u (u.name)}
+        {@const r = roleOf(u.role)}
+        {@const self = u.name === session.me.name}
+        <li>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 md:grid md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_minmax(0,11rem)_auto]">
+            <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent/80 to-info/80 text-[14px] font-semibold text-accent-ink">{u.name[0]?.toUpperCase()}</span>
+            <div class="min-w-0 flex-1 basis-48 md:basis-auto">
+              <p class="flex items-center gap-2 text-[14px] font-medium">{u.name}{#if self}<span class="chip !text-[10.5px]">you</span>{/if}</p>
+              <p class="mt-0.5 text-[12px] text-faint">
+                {[u.has_password ? 'Password' : 'API tokens only', `${u.tokens} ${u.tokens === 1 ? 'token' : 'tokens'}`, u.created && `added ${since(u.created)}`].filter(Boolean).join(' · ')}
+              </p>
+            </div>
+            <span class="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium {roleTone[u.role] ?? ''}"><Icon name={r.icon} class="size-3" />{r.title}</span>
+            <div class="flex min-w-0 flex-wrap gap-1">
+              {#if u.role === 'admin' || !u.projects?.length}
+                <span class="text-[12.5px] text-faint">All projects</span>
+              {:else}
+                {#each u.projects as p (p)}<span class="chip mono !text-[11.5px]">{p}</span>{/each}
+              {/if}
+            </div>
+            <div class="ml-auto flex items-center gap-1">
+              <button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={tokensOf === u.name} onclick={() => (tokensOf = tokensOf === u.name ? null : u.name)}>
+                <Icon name="key" class="size-3.5" />Tokens<Icon name="down" class="size-3 transition-transform {tokensOf === u.name ? 'rotate-180' : ''}" />
+              </button>
+              <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEdit(u)}><Icon name="settings" class="size-3.5" />Edit</button>
+              {#if self}
+                <span class="size-8" aria-hidden="true"></span>
+              {:else}
+                <button type="button" class="btn-ghost size-8 px-0 text-faint hover:bg-bad/10 hover:text-bad" aria-label="Delete {u.name}" title="Delete" onclick={() => { del = u; delOpen = true }}><Icon name="x" class="size-4" /></button>
+              {/if}
+            </div>
+          </div>
+          {#if tokensOf === u.name}
+            <div class="animate-rise border-t border-line bg-surface-2/50 px-5 py-4">
+              <TokenList base="/api/users/{encodeURIComponent(u.name)}/tokens" onchange={load} />
+            </div>
+          {/if}
+        </li>
+      {:else}
+        <li class="px-5 py-10 text-center">
+          {#if users.length}
+            <p class="text-[13px] text-faint">No user matches “{q}”.</p>
+          {:else}
+            <p class="text-[14px] font-medium">No users yet</p>
+            <p class="mt-1 text-[13px] text-muted">Until you add one, only the install token can sign in.</p>
+            <button type="button" class="btn-primary mt-4" onclick={openNew}><Icon name="plus" class="size-3.5" />Add the first user</button>
+          {/if}
+        </li>
+      {/each}
+    {/if}
+  </ul>
+</div>
+
+<Modal bind:open={edOpen} wide title={ed?.isNew ? 'Add user' : `Edit ${ed?.name ?? ''}`}>
+  {#snippet children()}
+    {#if ed}
+      <form id="user-form" class="grid gap-5 text-ink" onsubmit={saveUser} novalidate>
+        {#if ed.isNew}
+          <Field label="Username" id="u-name" error={tried ? edErr.name : ''} hint="Lowercase letters, digits and dashes.">
+            <!-- svelte-ignore a11y_autofocus -->
+            <input id="u-name" class="input mono" bind:value={ed.name} placeholder="eva" autocomplete="off" autofocus aria-invalid={tried && !!edErr.name} />
+          </Field>
+        {/if}
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">Role</p>
+          <Choice bind:value={ed.role} label="Role" disabled={ed.self} options={roles.map((r) => ({ ...r }))} />
+          {#if ed.self}<p class="mt-1.5 text-[12px] text-faint">You cannot change your own role.</p>{/if}
+        </div>
+        <Field label="Projects" id="u-proj" hint={ed.role === 'admin' ? 'Admins always see every project.' : 'Empty = every project, including ones created later.'}>
+          {#if ed.role === 'admin'}
+            <p class="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] text-faint">All projects</p>
+          {:else}
+            <TagInput id="u-proj" bind:values={ed.projects} mono placeholder="shop" validate={projectErr} />
+            {@const rest = projectNames.filter((p) => !ed.projects.includes(p))}
+            {#if rest.length}
+              <div class="mt-2 flex flex-wrap gap-1.5">
+                {#each rest as p (p)}<button type="button" class="chip mono !text-[11.5px] hover:border-accent hover:text-accent" onclick={() => (ed.projects = [...ed.projects, p])}><Icon name="plus" class="size-3" />{p}</button>{/each}
+              </div>
+            {/if}
+          {/if}
+        </Field>
+        <Field label={ed.isNew ? 'Password' : 'New password'} id="u-pw" optional error={tried ? edErr.password : ''}
+          hint={ed.isNew ? 'Empty = API tokens only, e.g. for CI.' : ed.hadPassword ? 'Empty = keep the current one. A new one signs them out everywhere.' : 'This user signs in with tokens only. Set one to allow sign-in.'}>
+          <input id="u-pw" class="input" type="password" autocomplete="new-password" bind:value={ed.password} placeholder="10+ characters" aria-invalid={tried && !!edErr.password} />
+        </Field>
+      </form>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (edOpen = false)}>Cancel</button>
+    <button type="submit" form="user-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : ed?.isNew ? 'Add user' : 'Save'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={delOpen} title="Delete {del?.name}?">
+  {#snippet children()}Their sessions and API tokens stop working right away. Apps and databases are not affected.{/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" onclick={doDelete} disabled={deleting}>{deleting ? 'Deleting…' : 'Delete user'}</button>
+  {/snippet}
+</Modal>
