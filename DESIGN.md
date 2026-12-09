@@ -108,6 +108,16 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
 - Every write is logged: `audit user=… via=session|token|root method path`.
 - Not yet: per-app/project scoping, SSO/OIDC, 2FA.
 
+### Logs and metrics
+
+No extra component: the control plane proxies Nomad's client APIs. Logs are
+`AllocFS.Logs` for stdout and stderr, streamed as chunked plain text (the edge
+proxies with `flush_interval -1`); metrics are a point-in-time read of
+`/v1/client/allocation/<id>/stats` per running instance. A request can only
+name an allocation of the app or database in its path. Nothing is stored, so
+there is no history after the page closes and no logs from a node that is
+gone. Clients must set `telemetry { publish_allocation_metrics = true }`.
+
 ### Production Nomad settings
 - `server { failover_heartbeat_ttl = "30s" }`: default 5m delays rescheduling
   of everything on a dead *leader* node by 5 minutes.

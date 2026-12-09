@@ -177,6 +177,8 @@ job "flotila-edge" {
             fail_duration 30s
             lb_try_duration 5s
             lb_try_interval 100ms
+            # Stream responses as they come (live logs, SSE) instead of buffering.
+            flush_interval -1
             transport http {
               dial_timeout 1s
             }

@@ -1,0 +1,191 @@
+package server
+
+import (
+	"errors"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// workload resolves {name} to its job and main task: apps and databases share
+// the default namespace, so one set of handlers serves both.
+func (s *Server) workload(w http.ResponseWriter, r *http.Request) (job, task string, ok bool) {
+	name := r.PathValue("name")
+	if strings.HasPrefix(r.URL.Path, "/api/dbs/") {
+		d, okDB := s.loadDB(w, name)
+		if !okDB {
+			return "", "", false
+		}
+		return name, d.Kind, true
+	}
+	if _, err := s.store.Get(name); errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return "", "", false
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return "", "", false
+	}
+	return name, "app", true
+}
+
+// findAlloc returns the job's allocation whose ID starts with prefix.
+func (s *Server) findAlloc(job, prefix string) (*api.Allocation, error) {
+	if len(prefix) < 8 {
+		return nil, errors.New("alloc: at least 8 characters")
+	}
+	stubs, _, err := s.nomad.Jobs().Allocations(job, true, store.Stale)
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range stubs {
+		if strings.HasPrefix(st.ID, prefix) {
+			al, _, err := s.nomad.Allocations().Info(st.ID, store.Stale)
+			return al, err
+		}
+	}
+	return nil, errors.New("no such instance")
+}
+
+// logs streams an instance's stdout+stderr as plain text: the last ?tail=
+// bytes (default 16 KiB), then, with ?follow=true, new output until the
+// client disconnects. Only an allocation of this app/database can be read.
+func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
+	job, task, ok := s.workload(w, r)
+	if !ok {
+		return
+	}
+	al, err := s.findAlloc(job, r.URL.Query().Get("alloc"))
+	if err != nil {
+		httpErr(w, 404, err)
+		return
+	}
+	tail := int64(16 << 10)
+	if n, err := strconv.ParseInt(r.URL.Query().Get("tail"), 10, 64); err == nil && n >= 0 && n <= 1<<20 {
+		tail = n
+	}
+	follow := r.URL.Query().Get("follow") == "true"
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Accel-Buffering", "no")
+	fl, _ := w.(http.Flusher)
+	w.WriteHeader(200)
+	if fl != nil {
+		fl.Flush()
+	}
+
+	cancel := make(chan struct{})
+	var mu sync.Mutex // one writer at a time; frames are whole chunks
+	var wg sync.WaitGroup
+	for _, typ := range []string{"stdout", "stderr"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			frames, errs := s.nomad.AllocFS().Logs(al, follow, task, typ, api.OriginEnd, tail, cancel, nil)
+			// Without follow, an empty stream never closes: give up quickly.
+			var idle <-chan time.Time
+			if !follow {
+				idle = time.After(3 * time.Second)
+			}
+			for {
+				select {
+				case f, ok := <-frames:
+					if !ok {
+						return
+					}
+					if len(f.Data) == 0 {
+						continue
+					}
+					mu.Lock()
+					w.Write(f.Data)
+					if fl != nil {
+						fl.Flush()
+					}
+					mu.Unlock()
+				case <-errs:
+					return
+				case <-idle:
+					return
+				case <-cancel:
+					return
+				}
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-r.Context().Done(): // client went away
+	case <-done:
+	}
+	close(cancel)
+	<-done
+}
+
+type metric struct {
+	Alloc    string  `json:"alloc"`
+	Node     string  `json:"node"`
+	CPUMHz   float64 `json:"cpu_mhz"`
+	CPULimit int     `json:"cpu_limit_mhz"`
+	MemBytes uint64  `json:"mem_bytes"`
+	MemLimit uint64  `json:"mem_limit_bytes"`
+}
+
+// metrics is a point-in-time reading per running instance (Nomad client
+// stats). flotila keeps no history: the UI plots what it has seen.
+func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
+	job, task, ok := s.workload(w, r)
+	if !ok {
+		return
+	}
+	stubs, _, err := s.nomad.Jobs().Allocations(job, false, store.Stale)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	out := []metric{}
+	for _, st := range stubs {
+		if st.ClientStatus != "running" {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			al, _, err := s.nomad.Allocations().Info(st.ID, store.Stale)
+			if err != nil {
+				return
+			}
+			m := metric{Alloc: st.ID[:8], Node: st.NodeName}
+			if al.AllocatedResources != nil {
+				if tr := al.AllocatedResources.Tasks[task]; tr != nil {
+					m.CPULimit = int(tr.Cpu.CpuShares)
+					m.MemLimit = uint64(tr.Memory.MemoryMB) << 20
+				}
+			}
+			if st, err := s.nomad.Allocations().Stats(al, &api.QueryOptions{AllowStale: true}); err == nil && st.Tasks[task] != nil && st.Tasks[task].ResourceUsage != nil {
+				ru := st.Tasks[task].ResourceUsage
+				if ru.CpuStats != nil {
+					m.CPUMHz = ru.CpuStats.TotalTicks
+				}
+				if ms := ru.MemoryStats; ms != nil {
+					// cgroup v2 reports Usage; v1 reports RSS.
+					m.MemBytes = max(ms.Usage, ms.RSS)
+				}
+			}
+			mu.Lock()
+			out = append(out, m)
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	sort.Slice(out, func(i, j int) bool { return out[i].Alloc < out[j].Alloc })
+	writeJSON(w, out)
+}

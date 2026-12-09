@@ -64,6 +64,16 @@ Embedded in the binary (one HTML file, no build step): app list, create/edit
 rollback to any successful build, webhook URL + secret. A rollback sticks: the
 reconciler only auto-deploys builds newer than the last one it handled.
 
+Every app and database page shows **metrics** (CPU and memory in total with a
+graph, and per instance against its limit, refreshed every 5 s) and **logs**
+(one instance or all of them, tailing live). flotila stores no history: the
+graph covers the time the page has been open, logs are what Nomad keeps on the
+node (rotated files). For long-term retention ship both to your own stack.
+
+Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
+client config (since Nomad 1.10.2 clients do not collect per-allocation usage
+without it); otherwise the numbers stay at 0.
+
 ## API
 
 Sign in with a user's password (session cookie, used by the UI) or send
@@ -73,7 +83,7 @@ admin, then keep it as break-glass).
 
 | Role | Can |
 |---|---|
-| viewer | read apps, databases, builds, logs. No secrets. |
+| viewer | read apps, databases, builds, metrics, logs. No stored secrets (but logs show whatever the app prints). |
 | deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
 | admin | + users, delete databases, restore |
 
@@ -98,6 +108,8 @@ PUT    /api/apps/{name}          create/update + deploy; omitted "env"/"backup" 
 DELETE /api/apps/{name}
 GET    /api/apps/{name}/status   allocations + health
 POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
+GET    /api/apps/{name}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
+GET    /api/apps/{name}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
 GET    /api/apps/{name}/builds   newest first: id, ref, image, status, deployed
 GET    /api/apps/{name}/builds/{id}/logs
 POST   /api/apps/{name}/builds/{id}/deploy   rollback / roll forward to a successful build
@@ -106,6 +118,8 @@ GET    /api/dbs/{name}           spec, node with the data, linked apps
 PUT    /api/dbs/{name}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
 DELETE /api/dbs/{name}           ?purge_data=true also deletes the volume (else kept)
 GET    /api/dbs/{name}/status    allocation + health
+GET    /api/dbs/{name}/metrics   as for apps
+GET    /api/dbs/{name}/logs      as for apps
 GET    /api/dbs/{name}/credentials   user, password, cluster-internal address and URL
 GET    /api/dbs/{name}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here)

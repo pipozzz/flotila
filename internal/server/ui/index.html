@@ -58,6 +58,14 @@
   #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); padding:8px 14px; border-radius:8px; background:var(--fg); color:var(--bg); font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:calc(100% - 32px); }
   #toast.show { opacity:1; } #toast.err { background:var(--bad); color:#fff; }
   .hide { display:none !important; }
+  .tile .v { font-size:22px; font-weight:650; letter-spacing:-.01em; } .tile .u { font-size:12px; color:var(--muted); font-weight:400; }
+  .spark { display:block; width:100%; height:56px; margin-top:6px; overflow:visible; }
+  .spark path.l { fill:none; stroke:var(--accent); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+  .spark line.x { stroke:var(--muted); stroke-width:1; vector-effect:non-scaling-stroke; }
+  .sparkwrap { position:relative; } .tip { position:absolute; top:-4px; transform:translate(-50%,-100%); background:var(--fg); color:var(--bg); font-size:12px; padding:2px 8px; border-radius:6px; white-space:nowrap; pointer-events:none; }
+  .meter { height:8px; border-radius:4px; background:var(--soft); overflow:hidden; min-width:90px; }
+  .meter i { display:block; height:100%; border-radius:4px; background:var(--accent); }
+  .meter i.warn { background:var(--warn); } .meter i.bad { background:var(--bad); }
   /* Controls a role cannot use are hidden (the API enforces it regardless). */
   body.r-viewer [data-need], body.r-deployer [data-need="admin"] { display:none !important; }
   nav a { color:var(--muted); text-decoration:none; } nav a.on { color:var(--fg); font-weight:600; }
@@ -111,7 +119,8 @@ const shortRef = r => /^[0-9a-f]{40}$/.test(r) ? r.slice(0, 10) : r;
 // Polling timers belong to the current view; cleared on navigation.
 let timers = [];
 const every = (fn, ms) => timers.push(setInterval(fn, ms));
-function clearTimers() { timers.forEach(clearInterval); timers = []; }
+let cleanups = []; // e.g. abort open log streams
+function clearTimers() { timers.forEach(clearInterval); timers = []; cleanups.forEach(f => { try { f(); } catch {} }); cleanups = []; }
 
 // ---------- routing ----------
 async function route() {
@@ -316,6 +325,7 @@ async function appView(name, openBuild) {
       <div class="card"><h3>Databases</h3><div id="links" class="muted">…</div></div>
     </div>
     <div class="card"><h3>Instances</h3><div id="instances" class="scroll-x muted">…</div></div>
+    <div id="observe" class="stack"></div>
     <div id="buildsCard" class="card hide">
       <div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Builds</h3>
         <form id="buildForm" class="row" data-need="deployer"><input id="buildRef" placeholder="ref (default)" style="width:150px" aria-label="Git ref"><button>Build now</button></form></div>
@@ -418,6 +428,7 @@ async function appView(name, openBuild) {
     } catch (e) { $('#logs').textContent = e.message; }
   };
 
+  observe($('#observe'), `/api/apps/${name}`);
   await Promise.all([loadStatus(), loadBuilds()]);
   await loadLogs();
   if (openBuild) $('#logsWrap').scrollIntoView({ block: 'nearest' });
@@ -512,6 +523,89 @@ async function formView(name) {
   };
 }
 
+// ---------- metrics + logs (apps and databases) ----------
+const fmtBytes = b => b >= 1 << 30 ? (b / (1 << 30)).toFixed(2) + ' GiB' : (b / (1 << 20)).toFixed(b < 100 << 20 ? 1 : 0) + ' MiB';
+const fmtCPU = m => m >= 1000 ? (m / 1000).toFixed(2) + ' GHz' : Math.round(m) + ' MHz';
+const sev = p => p >= 90 ? ['bad', 'near limit'] : p >= 75 ? ['warn', 'high'] : ['', ''];
+function meter(used, limit, fmt) {
+  const p = limit ? Math.min(100, used / limit * 100) : 0; const [c, word] = sev(p);
+  return `<div class="row" style="flex-wrap:nowrap;gap:8px"><div class="meter" style="flex:1" role="meter" aria-valuenow="${Math.round(p)}" aria-valuemin="0" aria-valuemax="100"><i class="${c}" style="width:${p.toFixed(1)}%"></i></div>
+    <span style="white-space:nowrap">${fmt(used)} <span class="muted">/ ${fmt(limit)}${word ? ' · ' + word : ''}</span></span></div>`;
+}
+// One series per tile, so the title names it: no legend. Hover = crosshair + value.
+function spark(el, pts, fmt) {
+  if (pts.length < 2) { el.innerHTML = '<div class="muted" style="height:62px;font-size:12px;display:flex;align-items:flex-end">Collecting… the graph covers the time this page is open.</div>'; return; }
+  const W = 300, H = 56, t0 = pts[0].t, t1 = pts[pts.length - 1].t, top = Math.max(...pts.map(p => p.v)) * 1.2 || 1;
+  const x = t => (t - t0) / (t1 - t0 || 1) * W, y = v => H - 1 - v / top * (H - 4);
+  el.innerHTML = `<div class="sparkwrap"><svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="last ${Math.round((t1 - t0) / 1000)} seconds">
+    <path class="l" d="${pts.map((p, i) => (i ? 'L' : 'M') + x(p.t).toFixed(1) + ' ' + y(p.v).toFixed(1)).join('')}"/><line class="x hide" y1="0" y2="${H}"/></svg><div class="tip hide"></div></div>
+    <div class="row between muted" style="font-size:12px"><span>${new Date(t0).toLocaleTimeString()}</span><span>peak ${fmt(Math.max(...pts.map(p => p.v)))}</span><span>now</span></div>`;
+  const svg = el.querySelector('svg'), line = el.querySelector('line'), tip = el.querySelector('.tip');
+  svg.onmousemove = e => { const r = svg.getBoundingClientRect(); const t = t0 + (e.clientX - r.left) / r.width * (t1 - t0);
+    const p = pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a);
+    line.setAttribute('x1', x(p.t)); line.setAttribute('x2', x(p.t)); line.classList.remove('hide');
+    tip.textContent = `${new Date(p.t).toLocaleTimeString()} · ${fmt(p.v)}`; tip.style.left = (x(p.t) / W * 100) + '%'; tip.classList.remove('hide'); };
+  svg.onmouseleave = () => { line.classList.add('hide'); tip.classList.add('hide'); };
+}
+function observe(root, base) {
+  root.innerHTML = `<div class="grid">
+      <div class="card tile"><h3>CPU, all instances</h3><div class="v" id="mCpu">—</div><div id="sCpu"></div></div>
+      <div class="card tile"><h3>Memory, all instances</h3><div class="v" id="mMem">—</div><div id="sMem"></div></div>
+    </div>
+    <div class="card"><h3>Usage per instance</h3><div id="mRows" class="scroll-x muted">…</div></div>
+    <div class="card"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Logs</h3>
+        <div class="row"><select id="logAlloc" aria-label="Instance"></select>
+          <label class="row" style="flex-direction:row;color:var(--fg)"><input type="checkbox" id="logLive" checked style="width:auto"> Live</label>
+          <button class="ghost small" id="logClear">Clear</button></div></div>
+      <pre class="logs" id="appLogs" style="min-height:120px"></pre></div>`;
+  const hist = []; let allocs = [], hovering = false;
+  root.querySelector('.grid').addEventListener('mouseover', () => hovering = true);
+  root.querySelector('.grid').addEventListener('mouseleave', () => hovering = false);
+  const loadM = async () => {
+    let m; try { m = await api(base + '/metrics'); } catch { return; }
+    const cpu = m.reduce((a, x) => a + x.cpu_mhz, 0), mem = m.reduce((a, x) => a + x.mem_bytes, 0);
+    const cl = m.reduce((a, x) => a + x.cpu_limit_mhz, 0), ml = m.reduce((a, x) => a + x.mem_limit_bytes, 0);
+    if (m.length) { hist.push({ t: Date.now(), cpu, mem }); if (hist.length > 180) hist.shift(); }
+    $('#mCpu').innerHTML = m.length ? `${fmtCPU(cpu)} <span class="u">of ${fmtCPU(cl)} reserved</span>` : '—';
+    $('#mMem').innerHTML = m.length ? `${fmtBytes(mem)} <span class="u">of ${fmtBytes(ml)} limit</span>` : '—';
+    if (!hovering) { spark($('#sCpu'), hist.map(h => ({ t: h.t, v: h.cpu })), fmtCPU); spark($('#sMem'), hist.map(h => ({ t: h.t, v: h.mem })), fmtBytes); }
+    setHTML($('#mRows'), m.length ? `<table><thead><tr><th>Instance</th><th class="hide-sm">Node</th><th>CPU</th><th>Memory</th></tr></thead><tbody>${m.map(x => `<tr>
+      <td class="mono">${esc(x.alloc)}</td><td class="hide-sm">${esc(x.node)}</td><td>${meter(x.cpu_mhz, x.cpu_limit_mhz, fmtCPU)}</td><td>${meter(x.mem_bytes, x.mem_limit_bytes, fmtBytes)}</td></tr>`).join('')}</tbody></table>`
+      : 'No running instances.');
+    const ids = m.map(x => x.alloc);
+    if (ids.join() !== allocs.join()) { allocs = ids; const sel = $('#logAlloc'), cur = sel.value;
+      sel.innerHTML = (ids.length > 1 ? '<option value="*">all instances</option>' : '') + m.map(x => `<option value="${esc(x.alloc)}">${esc(x.alloc)} · ${esc(x.node)}</option>`).join('');
+      if ([...sel.options].some(o => o.value === cur)) sel.value = cur; else startLogs(); }
+  };
+  // Logs: one streaming fetch per instance; aborted on navigation or change.
+  let ctl = null;
+  const out = $('#appLogs');
+  const append = txt => { const bottom = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
+    out.textContent = (out.textContent + txt.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')).slice(-200000); if (bottom) out.scrollTop = out.scrollHeight; };
+  const stream = async (id, prefix, signal, follow) => {
+    try {
+      const headers = {}; if (apiToken) headers.Authorization = 'Bearer ' + apiToken;
+      const r = await fetch(`${base}/logs?alloc=${id}&follow=${follow}`, { headers, signal, credentials: 'same-origin' });
+      if (!r.ok) { append(`[${id}] ${(await r.text()).slice(0, 200)}\n`); return; }
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) { const { done, value } = await rd.read(); if (done) break;
+        if (!prefix) { append(dec.decode(value, { stream: true })); continue; }
+        buf += dec.decode(value, { stream: true }); const i = buf.lastIndexOf('\n'); if (i < 0) continue;
+        append(buf.slice(0, i + 1).replace(/^(?=.)/gm, `[${id}] `)); buf = buf.slice(i + 1); }
+    } catch {}
+  };
+  function startLogs() {
+    if (ctl) ctl.abort(); ctl = new AbortController(); out.textContent = '';
+    const sel = $('#logAlloc').value; if (!sel) { out.textContent = 'No running instance.'; return; }
+    const ids = sel === '*' ? allocs : [sel];
+    ids.forEach(id => stream(id, ids.length > 1, ctl.signal, $('#logLive').checked));
+  }
+  $('#logAlloc').onchange = startLogs; $('#logLive').onchange = startLogs;
+  $('#logClear').onclick = () => out.textContent = '';
+  cleanups.push(() => ctl && ctl.abort());
+  loadM(); every(loadM, 5000);
+}
+
 // ---------- databases ----------
 async function dbListView() {
   view.innerHTML = `<div class="stack">
@@ -550,6 +644,7 @@ async function dbView(name) {
       <div class="card"><h3>Used by</h3>${info.linked_apps.length ? info.linked_apps.map(a => `<a href="#/apps/${esc(a)}">${esc(a)}</a>`).join(', ') : '<span class="muted">no apps</span>'}</div>
     </div>
     <div class="card"><h3>Instance</h3><div id="instances" class="scroll-x muted">…</div></div>
+    <div id="observe" class="stack"></div>
     <div class="card"><div class="row between"><h3 style="margin:0">Backups &amp; restore</h3>
         <div class="row">${d.kind === 'redis' ? '' : `<select id="from" aria-label="Snapshots of">${(info.peers || []).map(p => `<option value="${esc(p)}" ${p === name ? 'selected' : ''}>${p === name ? 'this database' : 'from ' + esc(p)}</option>`).join('')}</select>`}
         <button class="ghost small" data-need="deployer" id="loadSnaps">List backups</button></div></div>
@@ -608,6 +703,7 @@ async function dbView(name) {
   // Poll only while a restore is in flight.
   let restoreBusy = false;
   const restorePoll = async () => { if (restoreBusy) await restoreLoad(); };
+  observe($('#observe'), `/api/dbs/${name}`);
   restoreLoad(); every(restorePoll, 3000);
   const load = async () => {
     try { const allocs = await api(`/api/dbs/${name}/status`); const live = allocs.filter(x => x.status !== 'complete');

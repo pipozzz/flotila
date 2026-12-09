@@ -33,3 +33,9 @@ plugin "docker" {
     volumes { enabled = true }
   }
 }
+
+# Since Nomad 1.10.2 clients only collect per-allocation CPU/memory when this
+# is on; flotila's metrics (and `nomad alloc status -stats`) need it.
+telemetry {
+  publish_allocation_metrics = true
+}
