@@ -114,6 +114,19 @@ func BackupJob(a *app.App) *api.Job {
 	return bj.finish(backupPath, b.KeepDaily)
 }
 
+// repoCreds renders the restic repository settings (system namespace
+// nomad/jobs, readable by every job there).
+const repoCreds = `{{ if nomadVarExists "nomad/jobs" }}{{ with nomadVar "nomad/jobs" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
+{{ end }}{{ end }}{{ end }}`
+
+// ownVar renders the job's own variable nomad/jobs/<id>.
+func ownVar(id string) string {
+	return fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
+{{ end }}{{ end }}`, id)
+}
+
+const resticImage = "restic/restic:0.17.3"
+
 // backup assembles a periodic dump + restic job in the system namespace.
 type backup struct {
 	job    *api.Job
@@ -137,11 +150,9 @@ func newBackup(id, tag, schedule string) *backup {
 	tg := api.NewTaskGroup("backup", 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(2), Mode: ptr("fail"), Delay: ptr(30 * time.Second)}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
-	b := &backup{job: job, tg: tg, tag: tag, creds: fmt.Sprintf(`{{ if nomadVarExists "nomad/jobs" }}{{ with nomadVar "nomad/jobs" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
-{{ end }}{{ end }}{{ end }}{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
-{{ end }}{{ end }}`, id)}
+	b := &backup{job: job, tg: tg, tag: tag, creds: repoCreds + ownVar(id)}
 	b.restic = api.NewTask("restic", "docker").
-		SetConfig("image", "restic/restic:0.17.3").
+		SetConfig("image", resticImage).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"})
 	b.restic.Templates = b.templates("")
 	b.restic.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(512)}

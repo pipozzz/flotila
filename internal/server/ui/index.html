@@ -394,6 +394,14 @@ async function dbView(name) {
       <div class="card"><h3>Used by</h3>${info.linked_apps.length ? info.linked_apps.map(a => `<a href="#/apps/${esc(a)}">${esc(a)}</a>`).join(', ') : '<span class="muted">no apps</span>'}</div>
     </div>
     <div class="card"><h3>Instance</h3><div id="instances" class="scroll-x muted">…</div></div>
+    <div class="card"><div class="row between"><h3 style="margin:0">Backups &amp; restore</h3>
+        <div class="row">${d.kind === 'redis' ? '' : `<select id="from" aria-label="Snapshots of">${(info.peers || []).map(p => `<option value="${esc(p)}" ${p === name ? 'selected' : ''}>${p === name ? 'this database' : 'from ' + esc(p)}</option>`).join('')}</select>`}
+        <button class="ghost small" id="loadSnaps">List backups</button></div></div>
+      <div id="snaps" class="scroll-x muted" style="margin-top:8px">${d.backup ? 'Listing asks the backup repository and takes a few seconds.' : 'Backups are off for this database (Edit → Backup schedule).'}</div>
+      <div id="restoreWrap" class="hide" style="margin-top:12px">
+        <div class="row between" style="margin-bottom:6px"><span id="restoreTitle"></span></div>
+        <pre class="logs" id="restoreLogs"></pre></div>
+    </div>
     <div class="card"><div class="row between"><h3 style="margin:0">Connection</h3><button class="ghost small" id="creds">Show credentials</button></div>
       <div id="credsBox" class="muted" style="margin-top:8px">Apps get the URL automatically when linked (Edit app → Databases). Address is cluster-internal.</div></div>
   </div>`;
@@ -412,6 +420,39 @@ async function dbView(name) {
     try { await api(`/api/dbs/${name}` + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/dbs'; }
     catch (e) { toast(e.message, true); }
   };
+  const restoreLoad = async () => {
+    let r; try { r = await api(`/api/dbs/${name}/restore`); } catch { return; }
+    if (!r.id) return;
+    restoreBusy = r.status === 'running' || r.status === 'queued';
+    $('#restoreWrap').classList.remove('hide');
+    setHTML($('#restoreTitle'), `Last restore <span class="mono">${esc(r.snapshot.slice(0, 8))}</span> ${badge(r.status, r.status === 'running' ? 'running' : r.status)}`);
+    const el = $('#restoreLogs'); const t = r.logs || (r.status === 'queued' ? 'Waiting to start…' : '');
+    if (el.textContent !== t) { el.textContent = t; el.scrollTop = el.scrollHeight; }
+  };
+  $('#loadSnaps').onclick = async e => {
+    const from = $('#from')?.value || name;
+    e.target.disabled = true; setHTML($('#snaps'), 'Asking the backup repository…');
+    try {
+      const snaps = await api(`/api/dbs/${name}/backups` + (from !== name ? '?from=' + encodeURIComponent(from) : ''));
+      setHTML($('#snaps'), snaps.length ? `<table><thead><tr><th>Taken</th><th>Snapshot</th><th></th></tr></thead><tbody>
+        ${snaps.map(x => `<tr><td>${esc(new Date(x.time).toLocaleString())}</td><td class="mono">${esc(x.short_id)}</td>
+          <td style="text-align:right">${d.kind === 'redis' ? '<span class="muted">restore: not yet for redis</span>' : `<button class="small" data-restore="${esc(x.id)}" data-when="${esc(new Date(x.time).toLocaleString())}">Restore</button>`}</td></tr>`).join('')}</tbody></table>`
+        : '<span class="muted">No backups yet.</span>');
+    } catch (err) { setHTML($('#snaps'), `<span class="bad">${esc(err.message)}</span>`); }
+    e.target.disabled = false;
+  };
+  $('#snaps').addEventListener('click', async e => {
+    const id = e.target.dataset.restore; if (!id) return;
+    const from = $('#from')?.value || name;
+    const typed = prompt(`Restore ${from === name ? '' : 'the backup of ' + from + ' '}from ${e.target.dataset.when} into ${name}?\n\nTables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.\n\nType the database name to confirm:`);
+    if (typed !== name) { if (typed !== null) toast('Name did not match; nothing restored', true); return; }
+    try { await api(`/api/dbs/${name}/restore`, { method: 'POST', body: JSON.stringify({ snapshot: id }) }); toast('Restore started'); restoreBusy = true; restoreLoad(); }
+    catch (err) { toast(err.message, true); }
+  });
+  // Poll only while a restore is in flight.
+  let restoreBusy = false;
+  const restorePoll = async () => { if (restoreBusy) await restoreLoad(); };
+  restoreLoad(); every(restorePoll, 3000);
   const load = async () => {
     try { const allocs = await api(`/api/dbs/${name}/status`); const live = allocs.filter(x => x.status !== 'complete');
       setHTML($('#instances'), live.length ? `<table><thead><tr><th>Alloc</th><th>Node</th><th>Version</th><th>Status</th><th>Health</th></tr></thead><tbody>

@@ -75,7 +75,16 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	linked, _ := s.linkedApps(d.Name)
-	writeJSON(w, map[string]any{"db": d, "summary": s.dbSummary(d), "linked_apps": linked})
+	// Databases of the same kind: their backups can be restored here (clone).
+	peers := []string{d.Name}
+	if names, err := s.store.ListDBs(); err == nil {
+		for _, n := range names {
+			if o, err := s.store.GetDB(n); err == nil && n != d.Name && o.Kind == d.Kind {
+				peers = append(peers, n)
+			}
+		}
+	}
+	writeJSON(w, map[string]any{"db": d, "summary": s.dbSummary(d), "linked_apps": linked, "peers": peers})
 }
 
 // dbCredentials is a separate call so the password is only fetched on demand.

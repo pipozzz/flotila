@@ -66,6 +66,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/dbs/{name}", s.auth(s.deleteDB))
 	mux.HandleFunc("GET /api/dbs/{name}/status", s.auth(s.status))
 	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.auth(s.dbCredentials))
+	mux.HandleFunc("GET /api/dbs/{name}/backups", s.auth(s.listBackups))
+	mux.HandleFunc("POST /api/dbs/{name}/restore", s.auth(s.restoreDB))
+	mux.HandleFunc("GET /api/dbs/{name}/restore", s.auth(s.getRestore))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
 	return mux

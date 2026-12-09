@@ -30,6 +30,11 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Databases: postgres, mysql, redis | created via API on dynamic host volumes; app user connects; linked app gets `DATABASE_URL` / `REDIS_URL` (password not in job spec) |
 | Database alloc replaced (new port) | both app instances re-rendered the URL and restarted within ~20 s; data kept; web 20/20 |
 | Database backups (pg_dump, mysqldump) | dump → restic snapshot OK |
+| Restore postgres (990 of 1000 rows deleted) | backup → list → restore: 1000 rows back; job logs in UI |
+| Restore mysql (table dropped) | mysqldump backup → restore: table and 3 rows back |
+| Restore redis | 422, not supported yet |
+| Clone maindb backup into staging db | `?from=maindb` lists its snapshots; restore into staging: 1000 rows |
+| Second restore while one is queued/running | 409 |
 | Delete db, re-create | data and password kept (row still there); `?purge_data=true` removes volume + password |
 | DNS-01 config (dummy creds, unreachable CA) | per-zone `tls { dns route53 / digitalocean }`, default cloudflare, wildcard site; tokens only in env |
 
@@ -49,5 +54,10 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 - `redis-cli` rejects `redis://:pass@`; links use `redis://default:pass@`.
 - Deleting a database without purge must keep its password (Postgres/MySQL
   keep the original one in the data dir).
+- Restore: reading logs via the streaming API waited on empty streams
+  (~11 s per request); now reads the log file directly.
+- Test repo: `restic/rest-server` container on the test network
+  (`rest:http://10.77.0.50:8000/flotila`), so backup and restore jobs on
+  different nodes share it.
 - `install.sh` merges into `nomad/jobs/flotila-edge` instead of overwriting
   (it would have wiped DNS tokens).

@@ -15,6 +15,7 @@ namespace "flotila-system" {
   variables {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/flotila-restore-*" { capabilities = ["read", "write", "list", "destroy"] }
   }
 }
 

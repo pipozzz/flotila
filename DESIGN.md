@@ -113,6 +113,15 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
   `redis-cli --rdb`) with the matching image, restic to S3.
 - Delete keeps the volume unless `?purge_data=true`; a linked database cannot
   be deleted.
+- **Restore**: `flotila-restore-<db>` (system namespace, one job version per
+  restore): a prestart task `restic dump`s the file from the snapshot, then
+  the database's own image loads it over the network: `pg_restore --clean
+  --if-exists --single-transaction` (a failed restore changes nothing) or
+  `mysql < dump.sql` (drops and re-creates each table). Apps keep running.
+  Any snapshot of the same kind can be restored, so prod → staging clones
+  are the same operation. One restore per database at a time; never retried.
+  Listing snapshots runs a one-shot `restic snapshots --json` job.
+  Redis restore is not supported yet (needs the RDB in place while stopped).
 - **Not HA**: losing the node with the volume means the database is down until
   the node returns or you restore. v2: Patroni template (Nomad Variables or
   Consul as DCS), or CSI volumes that can move.
@@ -121,5 +130,5 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
 - **v0 (MVP)**: apps from image, domains + auto TLS, env, HA edge, cluster
   snapshots, app DB backups, minimal UI, logs via Nomad API.
 - **v1**: build from git (BuildKit/Railpack batch job → registry with S3 backend),
-  webhooks, one-click DB templates (done), restore UI, ACL/users.
+  webhooks, one-click DB templates (done), database restore (done), ACL/users.
 - **v2**: preview deploys, metrics, Patroni template, multi-cluster.

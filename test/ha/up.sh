@@ -14,7 +14,7 @@ docker build -q -t flotila-ha-node -f Dockerfile.node . >/dev/null
 
 echo "==> preloading workload images"
 mkdir -p .images
-for img in flotila:dev flotila-caddy:dev traefik/whoami:v1.10 postgres:17-alpine redis:7.4-alpine restic/restic:0.17.3; do
+for img in flotila:dev flotila-caddy:dev traefik/whoami:v1.10 postgres:17-alpine mysql:8.4 redis:7.4-alpine restic/restic:0.17.3; do
   f=".images/$(echo "$img" | tr '/:' '__').tar"
   # Cache pulled images; always refresh the ones built above.
   case "$img" in flotila:dev|flotila-caddy:dev) rm -f "$f" ;; esac
@@ -24,6 +24,10 @@ for img in flotila:dev flotila-caddy:dev traefik/whoami:v1.10 postgres:17-alpine
 done
 
 docker network inspect $NET >/dev/null 2>&1 || docker network create --subnet 10.77.0.0/24 $NET >/dev/null
+# Shared restic repository for backup/restore tests (stands in for S3):
+# install with RESTIC_REPOSITORY=rest:http://10.77.0.50:8000/flotila
+docker rm -f flotila-restic >/dev/null 2>&1
+docker run -d --name flotila-restic --network $NET --ip 10.77.0.50 -e DISABLE_AUTHENTICATION=1 restic/rest-server:0.13.0 >/dev/null
 
 start() { # name ip ports... ; extra nomad args in $EXTRA
   local name=$1 ip=$2; shift 2

@@ -16,7 +16,8 @@ Lightweight, HA-by-design PaaS on HashiCorp Nomad. See [DESIGN.md](DESIGN.md).
   Nomad batch job, pushes to the registry; push webhooks (GitHub/GitLab);
   a reconciler on every replica deploys successful builds.
 - **Databases**: Postgres, MySQL, Redis in one click, on a Nomad host volume,
-  with backups; linking injects `DATABASE_URL` into the app.
+  with backups and restore (also into another database: clone prod → staging);
+  linking injects `DATABASE_URL` into the app.
 - **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
   Raft snapshots to S3.
 
@@ -82,6 +83,10 @@ PUT    /api/dbs/{name}           {"kind":"postgres","version":"17-alpine","backu
 DELETE /api/dbs/{name}           ?purge_data=true also deletes the volume (else kept)
 GET    /api/dbs/{name}/status    allocation + health
 GET    /api/dbs/{name}/credentials   user, password, cluster-internal address and URL
+GET    /api/dbs/{name}/backups   restic snapshots, newest first (?from=<db> lists another
+                                 database of the same kind, to clone it here)
+POST   /api/dbs/{name}/restore   {"snapshot": "<id>"}: load the dump into the running db
+GET    /api/dbs/{name}/restore   last restore: status + logs
 POST   /hooks/{name}             push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{name}
 ```
