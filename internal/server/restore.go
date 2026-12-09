@@ -40,7 +40,7 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	from := r.URL.Query().Get("from")
 	if from == "" {
 		from = name
-	} else if src, err := s.store.GetDB(from); err != nil || src.Kind != d.Kind {
+	} else if src, err := s.store.GetDB(from); err != nil || src.Kind != d.Kind || !who(r).sees(src.Project) {
 		httpErr(w, 422, fmt.Errorf("from: no %s database %q", d.Kind, from))
 		return
 	}

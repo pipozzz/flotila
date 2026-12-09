@@ -1,12 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,9 +26,10 @@ type dbSummary struct {
 	Running int    `json:"running"`
 	Node    string `json:"node,omitempty"` // where the data volume lives
 	Backup  bool   `json:"backup"`
+	Project string `json:"project,omitempty"`
 }
 
-func (s *Server) listDBs(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 	names, err := s.store.ListDBs()
 	if err != nil {
 		httpErr(w, 500, err)
@@ -35,7 +38,7 @@ func (s *Server) listDBs(w http.ResponseWriter, _ *http.Request) {
 	out := []dbSummary{}
 	for _, n := range names {
 		d, err := s.store.GetDB(n)
-		if err != nil {
+		if err != nil || !who(r).sees(d.Project) {
 			continue
 		}
 		out = append(out, s.dbSummary(d))
@@ -44,7 +47,7 @@ func (s *Server) listDBs(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) dbSummary(d *app.Database) dbSummary {
-	sum := dbSummary{Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil}
+	sum := dbSummary{Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil, Project: d.Project}
 	if job, _, err := s.nomad.Jobs().Info(d.Name, store.Stale); err == nil && job.Status != nil {
 		sum.Status = *job.Status
 	}
@@ -75,11 +78,17 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	linked, _ := s.linkedApps(d.Name)
+	if id := who(r); len(id.Projects) > 0 { // do not name apps of other projects
+		linked = slices.DeleteFunc(linked, func(n string) bool {
+			a, err := s.store.Get(n)
+			return err != nil || !id.sees(a.Project)
+		})
+	}
 	// Databases of the same kind: their backups can be restored here (clone).
 	peers := []string{d.Name}
 	if names, err := s.store.ListDBs(); err == nil {
 		for _, n := range names {
-			if o, err := s.store.GetDB(n); err == nil && n != d.Name && o.Kind == d.Kind {
+			if o, err := s.store.GetDB(n); err == nil && n != d.Name && o.Kind == d.Kind && who(r).sees(o.Project) {
 				peers = append(peers, n)
 			}
 		}
@@ -166,6 +175,9 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("kind cannot change"))
 			return
 		}
+		if !bytes.Contains(body, []byte(`"project"`)) {
+			d.Project = old.Project
+		}
 	case errors.Is(err, store.ErrNotFound):
 		if _, err := s.store.Get(d.Name); err == nil {
 			httpErr(w, 409, fmt.Errorf("an app named %q exists", d.Name))
@@ -173,6 +185,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		httpErr(w, 500, err)
+		return
+	}
+	if err := s.checkProject(r, d.Project); err != nil {
+		httpErr(w, 422, err)
 		return
 	}
 	d.Defaults()
@@ -328,8 +344,14 @@ func (s *Server) deleteVolume(name string) error {
 
 // resolveLinks fills each link's kind and default env name and checks the
 // database exists. Returns {db: password} for LinkPath.
-func (s *Server) resolveLinks(a *app.App) (map[string]string, error) {
+func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, error) {
 	pw := map[string]string{}
+	had := map[string]bool{}
+	if old, err := s.store.Get(a.Name); err == nil {
+		for _, l := range old.Databases {
+			had[l.DB] = true
+		}
+	}
 	for i := range a.Databases {
 		l := &a.Databases[i]
 		d, err := s.store.GetDB(l.DB)
@@ -337,6 +359,10 @@ func (s *Server) resolveLinks(a *app.App) (map[string]string, error) {
 			return nil, fmt.Errorf("database %q does not exist", l.DB)
 		} else if err != nil {
 			return nil, err
+		}
+		// A link an admin made across projects stays editable by the app's users.
+		if !who(r).sees(d.Project) && !had[l.DB] {
+			return nil, fmt.Errorf("database %q is not in your projects", l.DB)
 		}
 		l.Kind = d.Kind
 		if l.Env == "" {

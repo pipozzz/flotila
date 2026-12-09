@@ -114,6 +114,18 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
 - Every write is logged: `audit user=… via=session|token|root method path`.
 - Not yet: per-app/project scoping, SSO/OIDC, 2FA.
 
+### Projects
+
+A project is only a label (`project`) on apps and databases; it exists while
+something carries it. A user record may list `projects`: the middleware then
+refuses (403) any `/api/apps/{name}` or `/api/dbs/{name}` request for a
+resource of another project (or of none), lists are filtered, and writes must
+set a project from the user's list. Links and clone sources are checked the
+same way; a cross-project link made by an admin stays editable. The user is
+loaded on every request, so a change applies at once. Projects do not
+isolate workloads from each other at runtime (same Nomad namespace, same
+network): they limit who can operate what through flotila.
+
 ### Logs and metrics
 
 No extra component: the control plane proxies Nomad's client APIs. Logs are

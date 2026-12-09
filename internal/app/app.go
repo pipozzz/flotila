@@ -36,6 +36,8 @@ type App struct {
 	Backup     *Backup           `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every instance.
 	Databases []DBLink `json:"databases,omitempty"`
+	// Project groups apps and databases; users can be limited to projects.
+	Project string `json:"project,omitempty"`
 }
 
 // GitSource builds the app's image from a git repository with BuildKit.

@@ -11,10 +11,12 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -28,6 +30,32 @@ type identity struct {
 	// Via: "session" (cookie), "token" (user API token), "root"
 	// (FLOTILA_TOKEN, break-glass admin) or "open" (dev: no token, no users).
 	Via string `json:"via"`
+	// Projects: non-empty limits the user to these projects.
+	Projects []string `json:"projects,omitempty"`
+}
+
+// sees reports whether the identity may touch a resource of this project.
+func (id identity) sees(project string) bool {
+	return len(id.Projects) == 0 || slices.Contains(id.Projects, project)
+}
+
+// outOfScope is true when a project-limited user addresses an existing app
+// or database of another project. New names pass: the handler checks the
+// project in the body.
+func (s *Server) outOfScope(id identity, r *http.Request) bool {
+	name := r.PathValue("name")
+	if len(id.Projects) == 0 || name == "" {
+		return false
+	}
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/api/apps/"):
+		a, err := s.store.Get(name)
+		return err == nil && !id.sees(a.Project)
+	case strings.HasPrefix(r.URL.Path, "/api/dbs/"):
+		d, err := s.store.GetDB(name)
+		return err == nil && !id.sees(d.Project)
+	}
+	return false
 }
 
 type idKey struct{}
@@ -47,6 +75,10 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 		}
 		if !id.Role.Allows(role) {
 			httpErr(w, http.StatusForbidden, fmt.Errorf("role %q cannot do this (needs %s)", id.Role, role))
+			return
+		}
+		if s.outOfScope(id, r) {
+			httpErr(w, http.StatusForbidden, errors.New("not in your projects"))
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -76,7 +108,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil {
 			return identity{}, errUnauth
 		}
-		return identity{Name: u.Name, Role: u.Role, Via: "token"}, nil
+		return identity{Name: u.Name, Role: u.Role, Via: "token", Projects: u.Projects}, nil
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		key, err := s.sessionKey()
@@ -95,7 +127,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil || u.Gen != sess.Gen {
 			return identity{}, errUnauth
 		}
-		return identity{Name: u.Name, Role: u.Role, Via: "session"}, nil
+		return identity{Name: u.Name, Role: u.Role, Via: "session", Projects: u.Projects}, nil
 	}
 	// Dev mode: no root token and no users yet.
 	if s.token == "" {
@@ -225,7 +257,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		Path: "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
 	})
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip)
-	writeJSON(w, identity{Name: u.Name, Role: u.Role, Via: "session"})
+	writeJSON(w, identity{Name: u.Name, Role: u.Role, Via: "session", Projects: u.Projects})
 }
 
 func isHTTPS(r *http.Request) bool {
@@ -297,6 +329,7 @@ type userView struct {
 	HasPassword bool      `json:"has_password"`
 	Tokens      int       `json:"tokens"`
 	Created     time.Time `json:"created"`
+	Projects    []string  `json:"projects"`
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
@@ -308,7 +341,7 @@ func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
 	out := []userView{}
 	for _, u := range us {
 		toks, _ := s.store.ListTokens(u.Name)
-		out = append(out, userView{u.Name, u.Role, u.Hash != "", len(toks), u.Created})
+		out = append(out, userView{u.Name, u.Role, u.Hash != "", len(toks), u.Created, u.Projects})
 	}
 	writeJSON(w, out)
 }
@@ -320,6 +353,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Role     auth.Role `json:"role"`
 		Password *string   `json:"password"`
+		Projects *[]string `json:"projects"` // omitted = keep, [] = everything
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -368,11 +402,25 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		}
 		u.Gen++
 	}
+	if body.Projects != nil {
+		ps := slices.Compact(slices.Sorted(slices.Values(*body.Projects)))
+		for _, p := range ps {
+			if err := app.ValidProject(p); err != nil || p == "" {
+				httpErr(w, 422, fmt.Errorf("projects: invalid name %q", p))
+				return
+			}
+		}
+		u.Projects = ps
+	}
+	if u.Role == auth.Admin && len(u.Projects) > 0 {
+		httpErr(w, 422, errors.New("admins are global: remove the projects or pick deployer/viewer"))
+		return
+	}
 	if err := s.store.PutUser(u); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, userView{Name: u.Name, Role: u.Role, HasPassword: u.Hash != "", Created: u.Created})
+	writeJSON(w, userView{Name: u.Name, Role: u.Role, HasPassword: u.Hash != "", Created: u.Created, Projects: u.Projects})
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {

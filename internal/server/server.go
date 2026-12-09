@@ -108,9 +108,10 @@ type appSummary struct {
 	Count   int      `json:"count"`
 	Running int      `json:"running"`
 	Status  string   `json:"status"`
+	Project string   `json:"project,omitempty"`
 }
 
-func (s *Server) listApps(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 	names, err := s.store.List()
 	if err != nil {
 		httpErr(w, 500, err)
@@ -119,10 +120,10 @@ func (s *Server) listApps(w http.ResponseWriter, _ *http.Request) {
 	out := []appSummary{}
 	for _, n := range names {
 		a, err := s.store.Get(n)
-		if err != nil {
+		if err != nil || !who(r).sees(a.Project) {
 			continue
 		}
-		sum := appSummary{Name: a.Name, Image: a.Image, Domains: a.Domains, Count: a.Count, Status: "missing"}
+		sum := appSummary{Name: a.Name, Image: a.Image, Domains: a.Domains, Count: a.Count, Status: "missing", Project: a.Project}
 		if a.Image == "" && a.Source != nil {
 			sum.Status = "awaiting build"
 		}
@@ -196,6 +197,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		if _, ok := present["databases"]; !ok {
 			a.Databases = old.Databases
 		}
+		if _, ok := present["project"]; !ok {
+			a.Project = old.Project
+		}
 	} else if errors.Is(err, store.ErrNotFound) {
 		if _, err := s.store.GetDB(a.Name); err == nil {
 			httpErr(w, 409, fmt.Errorf("a database named %q exists", a.Name))
@@ -205,8 +209,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	if err := s.checkProject(r, a.Project); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	a.Defaults()
-	linkPw, err := s.resolveLinks(&a)
+	linkPw, err := s.resolveLinks(r, &a)
 	if err != nil {
 		httpErr(w, 422, err)
 		return
@@ -356,4 +364,16 @@ func httpErr(w http.ResponseWriter, code int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+// checkProject validates the project of a resource being written: a valid
+// name, and one of the caller's projects when the caller is limited.
+func (s *Server) checkProject(r *http.Request, project string) error {
+	if err := app.ValidProject(project); err != nil {
+		return err
+	}
+	if id := who(r); !id.sees(project) {
+		return fmt.Errorf("project: you can only use %s", strings.Join(id.Projects, ", "))
+	}
+	return nil
 }

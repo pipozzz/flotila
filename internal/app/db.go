@@ -39,6 +39,7 @@ type Database struct {
 	CPU      int       `json:"cpu,omitempty"`
 	MemoryMB int       `json:"memory_mb,omitempty"`
 	Backup   *DBBackup `json:"backup,omitempty"`
+	Project  string    `json:"project,omitempty"`
 }
 
 // DBBackup schedules a dump of the database to the restic repository.
@@ -115,3 +116,14 @@ func ValidName(n string) error {
 
 // ValidEnvName checks a link's env variable name.
 func ValidEnvName(s string) bool { return envRe.MatchString(s) }
+
+var projectRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+
+// ValidProject checks a project label ("" = none). Projects are only labels
+// on apps and databases; they exist while something carries them.
+func ValidProject(p string) error {
+	if p != "" && !projectRe.MatchString(p) {
+		return fmt.Errorf("project %q: lowercase letters, digits and dashes, at most 31 characters", p)
+	}
+	return nil
+}

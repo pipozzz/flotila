@@ -47,6 +47,9 @@ type User struct {
 	// Gen invalidates sessions: bumped on password or role change.
 	Gen     int       `json:"gen"`
 	Created time.Time `json:"created"`
+	// Projects limits a viewer or deployer to apps and databases of these
+	// projects. Empty = everything. Admins are always global.
+	Projects []string `json:"projects,omitempty"`
 }
 
 // Token is an API token's record (flotila/tokens/<user>/<id>); the secret

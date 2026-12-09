@@ -87,6 +87,8 @@ admin, then keep it as break-glass).
 | deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
 | admin | + users, delete databases, restore |
 
+**Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. Apps and databases carry an optional `"project"`; a limited user sees and changes only those, must create inside their projects and cannot link or clone databases of others. Admins are always global.
+
 ```
 POST   /api/login                {"username","password"} → HttpOnly session cookie (12 h)
 POST   /api/logout
