@@ -145,6 +145,14 @@ Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
 
+## Terraform
+
+[terraform-provider-flotila](terraform-provider-flotila/) manages
+projects, databases, apps and image watches (`flotila_project`,
+`flotila_database`, `flotila_app`, `flotila_watch`), with import and
+waiting for healthy deployments. `flotila.yaml` (below) covers the same
+ground without Terraform; use one of the two per project.
+
 ## Image watches
 
 A watch looks for newer tags of the images of labelled apps and either
@@ -378,6 +386,7 @@ GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templa
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
+GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see "Labels and rollouts"

@@ -1,0 +1,231 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+type databaseResource struct{ c *client }
+
+func newDatabaseResource() resource.Resource { return &databaseResource{} }
+
+type dbBackupModel struct {
+	Schedule  types.String `tfsdk:"schedule"`
+	KeepDaily types.Int64  `tfsdk:"keep_daily"`
+}
+
+type databaseModel struct {
+	ID             types.String   `tfsdk:"id"`
+	Project        types.String   `tfsdk:"project"`
+	Environment    types.String   `tfsdk:"environment"`
+	Name           types.String   `tfsdk:"name"`
+	Kind           types.String   `tfsdk:"kind"`
+	Version        types.String   `tfsdk:"version"`
+	CPU            types.Int64    `tfsdk:"cpu"`
+	MemoryMB       types.Int64    `tfsdk:"memory_mb"`
+	Backup         *dbBackupModel `tfsdk:"backup"`
+	PurgeOnDestroy types.Bool     `tfsdk:"purge_data_on_destroy"`
+	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
+}
+
+type apiDB struct {
+	ID          string `json:"id"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Version     string `json:"version,omitempty"`
+	CPU         int64  `json:"cpu,omitempty"`
+	MemoryMB    int64  `json:"memory_mb,omitempty"`
+	Backup      *struct {
+		Schedule  string `json:"schedule"`
+		KeepDaily int64  `json:"keep_daily,omitempty"`
+	} `json:"backup,omitempty"`
+}
+
+func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_database"
+}
+
+func idAttrs(what string) map[string]schema.Attribute {
+	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	return map[string]schema.Attribute{
+		"id":          schema.StringAttribute{Computed: true, Description: "<project>--<environment>--<name>", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+		"project":     schema.StringAttribute{Required: true, PlanModifiers: replace},
+		"environment": schema.StringAttribute{Required: true, PlanModifiers: replace},
+		"name":        schema.StringAttribute{Required: true, Description: what + " name, unique in the environment.", PlanModifiers: replace},
+		"wait_for_healthy": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true),
+			Description: "Wait until the deployment of a change is healthy (up to 15 min)."},
+	}
+}
+
+func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	attrs := idAttrs("Database")
+	keepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}
+	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql or redis.", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
+	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
+	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
+	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}
+	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Daily (or cron) restic backups.",
+		Attributes: map[string]schema.Attribute{
+			"schedule":   schema.StringAttribute{Required: true, Description: "Cron, e.g. \"0 3 * * *\"."},
+			"keep_daily": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
+		}}
+	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
+	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
+}
+
+func (r *databaseResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	r.c = clientFrom(req.ProviderData, &resp.Diagnostics)
+}
+
+func dbID(m *databaseModel) string {
+	return m.Project.ValueString() + "--" + m.Environment.ValueString() + "--" + m.Name.ValueString()
+}
+
+func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
+	id := dbID(m)
+	if !m.ID.IsNull() && !m.ID.IsUnknown() {
+		id = m.ID.ValueString()
+	}
+	b := map[string]any{"project": m.Project.ValueString(), "environment": m.Environment.ValueString(), "name": m.Name.ValueString(), "kind": m.Kind.ValueString()}
+	if v := strPtr(m.Version); v != nil {
+		b["version"] = *v
+	}
+	if v := intPtr(m.CPU); v != nil {
+		b["cpu"] = *v
+	}
+	if v := intPtr(m.MemoryMB); v != nil {
+		b["memory_mb"] = *v
+	}
+	if m.Backup != nil {
+		bk := map[string]any{"schedule": m.Backup.Schedule.ValueString()}
+		if v := intPtr(m.Backup.KeepDaily); v != nil {
+			bk["keep_daily"] = *v
+		}
+		b["backup"] = bk
+	}
+	before := r.c.jobVersion(ctx, "dbs", id)
+	if err := r.c.do(ctx, "PUT", "/api/dbs/"+url.PathEscape(id), b, nil); err != nil {
+		return err
+	}
+	var werr error
+	if m.WaitForHealthy.ValueBool() {
+		werr = r.c.waitHealthy(ctx, "dbs", id, before, 15*time.Minute)
+	}
+	if err := r.read(ctx, id, m); err != nil {
+		return err
+	}
+	return werr // the database exists: state is kept (tainted on create)
+}
+
+func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel) error {
+	var out struct {
+		DB apiDB `json:"db"`
+	}
+	if err := r.c.do(ctx, "GET", "/api/dbs/"+url.PathEscape(id), nil, &out); err != nil {
+		return err
+	}
+	d := out.DB
+	m.ID, m.Project, m.Environment, m.Name = types.StringValue(d.ID), types.StringValue(d.Project), types.StringValue(d.Environment), types.StringValue(d.Name)
+	m.Kind, m.Version = types.StringValue(d.Kind), types.StringValue(d.Version)
+	m.CPU, m.MemoryMB = types.Int64Value(d.CPU), types.Int64Value(d.MemoryMB)
+	if d.Backup == nil {
+		m.Backup = nil
+	} else {
+		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily)}
+	}
+	if m.PurgeOnDestroy.IsNull() || m.PurgeOnDestroy.IsUnknown() {
+		m.PurgeOnDestroy = types.BoolValue(false)
+	}
+	if m.WaitForHealthy.IsNull() || m.WaitForHealthy.IsUnknown() {
+		m.WaitForHealthy = types.BoolValue(true)
+	}
+	return nil
+}
+
+func (r *databaseResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m databaseModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("create database", err.Error())
+		if m.ID.IsUnknown() {
+			return
+		}
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *databaseResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m databaseModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := r.read(ctx, m.ID.ValueString(), &m)
+	if errors.Is(err, errNotFound) {
+		resp.State.RemoveResource(ctx)
+		return
+	} else if err != nil {
+		resp.Diagnostics.AddError("read database", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *databaseResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var m databaseModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("update database", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *databaseResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m databaseModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	q := ""
+	if m.PurgeOnDestroy.ValueBool() {
+		q = "?purge_data=true"
+	}
+	// An app that linked it may still be going away: retry "is linked to".
+	var err error
+	for range 12 {
+		err = r.c.do(ctx, "DELETE", "/api/dbs/"+url.PathEscape(m.ID.ValueString())+q, nil, nil)
+		if err == nil || errors.Is(err, errNotFound) || !strings.Contains(err.Error(), "linked to") {
+			break
+		}
+		time.Sleep(5 * time.Second)
+	}
+	if err != nil && !errors.Is(err, errNotFound) {
+		resp.Diagnostics.AddError("delete database", err.Error())
+	}
+}
+
+func (r *databaseResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}

@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/rollouts/{id}/{action}", s.need(D, s.controlRollout))
 	mux.HandleFunc("DELETE /api/apps/{name}", s.need(D, s.deleteApp))
 	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
+	mux.HandleFunc("GET /api/apps/{name}/deployment", s.need(V, s.deployment))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
@@ -121,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/dbs/{name}", s.need(D, s.putDB))
 	mux.HandleFunc("DELETE /api/dbs/{name}", s.need(A, s.deleteDB))
 	mux.HandleFunc("GET /api/dbs/{name}/status", s.need(V, s.status))
+	mux.HandleFunc("GET /api/dbs/{name}/deployment", s.need(V, s.deployment))
 	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.need(D, s.dbCredentials))
 	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
 	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.restoreApp))
@@ -451,6 +453,25 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 			v.Healthy = al.DeploymentStatus.Healthy
 		}
 		out = append(out, v)
+	}
+	writeJSON(w, out)
+}
+
+// deployment: GET /api/{apps,dbs}/{name}/deployment: the job's version and
+// its latest deployment, so a client can wait for the version it caused.
+func (s *Server) deployment(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("name")
+	job, _, err := s.nomad.Jobs().Info(id, nil)
+	if isNotFound(err) {
+		httpErr(w, 404, store.ErrNotFound)
+		return
+	} else if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	out := map[string]any{"version": job.Version, "status": job.Status}
+	if dep, _, err := s.nomad.Jobs().LatestDeployment(id, nil); err == nil && dep != nil {
+		out["deployment"] = map[string]any{"version": dep.JobVersion, "status": dep.Status, "description": dep.StatusDescription}
 	}
 	writeJSON(w, out)
 }

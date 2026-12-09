@@ -1,0 +1,57 @@
+# Terraform provider for flotila
+
+Manages projects, databases, apps and image watches through the flotila
+API. Each change goes through the same handlers as the UI (validation,
+roles, audit log), and by default waits until the change is deployed and
+healthy.
+
+```hcl
+terraform {
+  required_providers {
+    flotila = { source = "pipozzz/flotila" }
+  }
+}
+
+provider "flotila" {}   # FLOTILA_URL, FLOTILA_TOKEN (an API token)
+```
+
+See [examples/main.tf](examples/main.tf): a project with two environments,
+a Redis database with backups, an app with a web service and a worker, a
+secret from a variable, and a watch.
+
+## Resources
+
+| Resource | ID | Notes |
+|---|---|---|
+| `flotila_project` | name | `environments` can lose an entry only when it is empty; `previews` for PR previews. Destroy needs it empty. |
+| `flotila_database` | `<project>--<env>--<name>` | `kind` postgres / mysql / redis. Destroy keeps the data on disk unless `purge_data_on_destroy = true`. |
+| `flotila_app` | `<project>--<env>--<name>` | `image` or `source` (git build); `services` (web with `port`, workers without); `databases` links by database ID, with optional `env_parts`. |
+| `flotila_watch` | name | `labels`, `policy` patch / minor / major, `action` notify / rollout. |
+
+All support `terraform import <address> <id>`.
+
+- `env` is sensitive and write-only on the server: a refresh notices keys
+  added or removed outside Terraform, not changed values.
+- `wait_for_healthy` (default true): apply waits up to 15 minutes for the
+  Nomad deployment of the new version. A failed deployment (Nomad's
+  progress deadline is 10 minutes) fails the apply; a new resource is then
+  tainted and replaced by the next apply.
+- Fields with server defaults (`count`, `cpu`, `memory_mb`, `health_path`,
+  `version`) are computed when left out.
+
+## Build and use locally
+
+```bash
+cd terraform-provider-flotila
+go build -o ~/.terraform.d/flotila-dev/terraform-provider-flotila .
+cat > ~/.terraformrc <<'RC'
+provider_installation {
+  dev_overrides { "registry.terraform.io/pipozzz/flotila" = "/Users/<you>/.terraform.d/flotila-dev" }
+  direct {}
+}
+RC
+```
+
+With `dev_overrides` skip `terraform init`. Publishing to the Terraform
+Registry needs the provider in its own public repository named
+`terraform-provider-flotila` with signed releases (GoReleaser).

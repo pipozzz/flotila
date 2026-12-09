@@ -3,3 +3,4 @@ web/dist-demo
 internal/server/ui/dist
 bin
 test/ha/.images
+terraform-provider-flotila

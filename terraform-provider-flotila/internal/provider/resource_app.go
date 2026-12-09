@@ -1,0 +1,394 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"time"
+
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+type appResource struct{ c *client }
+
+func newAppResource() resource.Resource { return &appResource{} }
+
+type sourceModel struct {
+	Repo       types.String `tfsdk:"repo"`
+	Ref        types.String `tfsdk:"ref"`
+	Dockerfile types.String `tfsdk:"dockerfile"`
+	Context    types.String `tfsdk:"context"`
+	Token      types.String `tfsdk:"token"`
+}
+
+type linkModel struct {
+	DB       types.String `tfsdk:"db"`
+	Env      types.String `tfsdk:"env"`
+	EnvParts types.Map    `tfsdk:"env_parts"`
+}
+
+type volumeModel struct {
+	Name types.String `tfsdk:"name"`
+	Path types.String `tfsdk:"path"`
+	UID  types.Int64  `tfsdk:"uid"`
+}
+
+type serviceModel struct {
+	Name       types.String  `tfsdk:"name"`
+	Command    types.List    `tfsdk:"command"`
+	Port       types.Int64   `tfsdk:"port"`
+	Domains    types.List    `tfsdk:"domains"`
+	HealthPath types.String  `tfsdk:"health_path"`
+	Count      types.Int64   `tfsdk:"count"`
+	CPU        types.Int64   `tfsdk:"cpu"`
+	MemoryMB   types.Int64   `tfsdk:"memory_mb"`
+	Volumes    []volumeModel `tfsdk:"volumes"`
+}
+
+type appModel struct {
+	ID             types.String   `tfsdk:"id"`
+	Project        types.String   `tfsdk:"project"`
+	Environment    types.String   `tfsdk:"environment"`
+	Name           types.String   `tfsdk:"name"`
+	Image          types.String   `tfsdk:"image"`
+	Source         *sourceModel   `tfsdk:"source"`
+	Env            types.Map      `tfsdk:"env"`
+	Labels         types.Map      `tfsdk:"labels"`
+	Databases      []linkModel    `tfsdk:"databases"`
+	Services       []serviceModel `tfsdk:"services"`
+	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
+}
+
+type apiApp struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	Image       string `json:"image"`
+	Source      *struct {
+		Repo       string `json:"repo"`
+		Ref        string `json:"ref,omitempty"`
+		Dockerfile string `json:"dockerfile,omitempty"`
+		Context    string `json:"context,omitempty"`
+	} `json:"source,omitempty"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	Databases []struct {
+		DB       string            `json:"db"`
+		Env      string            `json:"env,omitempty"`
+		EnvParts map[string]string `json:"env_parts,omitempty"`
+	} `json:"databases,omitempty"`
+	Services []struct {
+		Name     string   `json:"name"`
+		Command  []string `json:"command,omitempty"`
+		Port     int64    `json:"port,omitempty"`
+		Domains  []string `json:"domains,omitempty"`
+		Health   string   `json:"health_path,omitempty"`
+		Count    int64    `json:"count"`
+		CPU      int64    `json:"cpu,omitempty"`
+		MemoryMB int64    `json:"memory_mb,omitempty"`
+		Volumes  []struct {
+			Name string `json:"name"`
+			Path string `json:"path"`
+			UID  int64  `json:"uid,omitempty"`
+		} `json:"volumes,omitempty"`
+	} `json:"services"`
+}
+
+func (r *appResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_app"
+}
+
+func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	keepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}
+	keepStr := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
+	attrs := idAttrs("App")
+	attrs["image"] = schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr,
+		Description: "Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build."}
+	attrs["source"] = schema.SingleNestedAttribute{Optional: true, Description: "Build from a git repository (needs FLOTILA_REGISTRY).",
+		Attributes: map[string]schema.Attribute{
+			"repo":       schema.StringAttribute{Required: true, Description: "https URL."},
+			"ref":        schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
+			"dockerfile": schema.StringAttribute{Optional: true},
+			"context":    schema.StringAttribute{Optional: true, Description: "Subdirectory."},
+			"token":      schema.StringAttribute{Optional: true, Sensitive: true, Description: "For private repositories; write-only."},
+		}}
+	attrs["env"] = schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
+		Description: "Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values."}
+	attrs["labels"] = schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Select apps for rollouts and watches."}
+	attrs["databases"] = schema.ListNestedAttribute{Optional: true, Description: "Linked databases of the same environment.",
+		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+			"db":        schema.StringAttribute{Required: true, Description: "Database ID (flotila_database.x.id)."},
+			"env":       schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "URL variable (default DATABASE_URL / REDIS_URL)."},
+			"env_parts": schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Parts as variables: host, port, hostport, user, password, database → name."},
+		}}}
+	attrs["services"] = schema.ListNestedAttribute{Required: true, Description: "One Nomad task group each: web with a port, or workers without.",
+		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+			"name":        schema.StringAttribute{Required: true},
+			"command":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
+			"port":        schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
+			"domains":     schema.ListAttribute{Optional: true, ElementType: types.StringType},
+			"health_path": schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /)."},
+			"count":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes)."},
+			"cpu":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MHz per instance."},
+			"memory_mb":   schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
+			"volumes": schema.ListNestedAttribute{Optional: true, NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+				"name": schema.StringAttribute{Required: true},
+				"path": schema.StringAttribute{Required: true},
+				"uid":  schema.Int64Attribute{Optional: true, Description: "Owner of the directory, for images running as non-root."},
+			}}},
+		}}}
+	resp.Schema = schema.Schema{Description: "An app: one Nomad job with one task group per service.", Attributes: attrs}
+}
+
+func (r *appResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	r.c = clientFrom(req.ProviderData, &resp.Diagnostics)
+}
+
+func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
+	b := map[string]any{
+		"project": m.Project.ValueString(), "environment": m.Environment.ValueString(), "name": m.Name.ValueString(),
+		// Sent even when empty: the API keeps omitted env and links.
+		"env": map[string]string{}, "databases": []any{}, "labels": strMap(ctx, m.Labels),
+	}
+	if env := strMap(ctx, m.Env); env != nil {
+		b["env"] = env
+	}
+	if m.Source != nil {
+		src := map[string]any{"repo": m.Source.Repo.ValueString()}
+		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "token": m.Source.Token} {
+			if p := strPtr(v); p != nil && *p != "" {
+				src[k] = *p
+			}
+		}
+		b["source"] = src
+	} else if p := strPtr(m.Image); p != nil {
+		b["image"] = *p
+	}
+	var links []any
+	for _, l := range m.Databases {
+		lm := map[string]any{"db": l.DB.ValueString()}
+		if p := strPtr(l.Env); p != nil && *p != "" {
+			lm["env"] = *p
+		}
+		if parts := strMap(ctx, l.EnvParts); len(parts) > 0 {
+			lm["env_parts"] = parts
+		}
+		links = append(links, lm)
+	}
+	if links != nil {
+		b["databases"] = links
+	}
+	var svcs []any
+	for _, s := range m.Services {
+		sm := map[string]any{"name": s.Name.ValueString()}
+		if c := strList(ctx, s.Command); len(c) > 0 {
+			sm["command"] = c
+		}
+		if d := strList(ctx, s.Domains); len(d) > 0 {
+			sm["domains"] = d
+		}
+		for k, v := range map[string]types.Int64{"port": s.Port, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB} {
+			if p := intPtr(v); p != nil {
+				sm[k] = *p
+			}
+		}
+		if p := strPtr(s.HealthPath); p != nil {
+			sm["health_path"] = *p
+		}
+		var vols []any
+		for _, v := range s.Volumes {
+			vm := map[string]any{"name": v.Name.ValueString(), "path": v.Path.ValueString()}
+			if p := intPtr(v.UID); p != nil {
+				vm["uid"] = *p
+			}
+			vols = append(vols, vm)
+		}
+		if vols != nil {
+			sm["volumes"] = vols
+		}
+		svcs = append(svcs, sm)
+	}
+	b["services"] = svcs
+	return b
+}
+
+func appID(m *appModel) string {
+	if !m.ID.IsNull() && !m.ID.IsUnknown() {
+		return m.ID.ValueString()
+	}
+	return m.Project.ValueString() + "--" + m.Environment.ValueString() + "--" + m.Name.ValueString()
+}
+
+func (r *appResource) write(ctx context.Context, m *appModel) error {
+	id := appID(m)
+	before := r.c.jobVersion(ctx, "apps", id)
+	if err := r.c.do(ctx, "PUT", "/api/apps/"+url.PathEscape(id), r.body(ctx, m), nil); err != nil {
+		return err
+	}
+	var werr error
+	if m.WaitForHealthy.ValueBool() {
+		werr = r.c.waitHealthy(ctx, "apps", id, before, 15*time.Minute)
+	}
+	if err := r.read(ctx, id, m); err != nil {
+		return err
+	}
+	return werr
+}
+
+// read fills m from the API, keeping what the API never returns (env
+// values, git token) and the prior null/empty shape of lists and maps.
+func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
+	var out struct {
+		App     apiApp   `json:"app"`
+		EnvKeys []string `json:"env_keys"`
+	}
+	if err := r.c.do(ctx, "GET", "/api/apps/"+url.PathEscape(id), nil, &out); err != nil {
+		return err
+	}
+	a := out.App
+	m.ID, m.Project, m.Environment, m.Name = types.StringValue(a.ID), types.StringValue(a.Project), types.StringValue(a.Environment), types.StringValue(a.Name)
+	m.Image = types.StringValue(a.Image)
+
+	if a.Source == nil {
+		m.Source = nil
+	} else {
+		prior := m.Source
+		m.Source = &sourceModel{Repo: types.StringValue(a.Source.Repo), Token: types.StringNull()}
+		var pr sourceModel
+		if prior != nil {
+			pr = *prior
+			m.Source.Token = prior.Token
+		} else {
+			pr = sourceModel{Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull()}
+		}
+		m.Source.Ref = optString(a.Source.Ref, pr.Ref)
+		m.Source.Dockerfile = optString(a.Source.Dockerfile, pr.Dockerfile)
+		m.Source.Context = optString(a.Source.Context, pr.Context)
+	}
+
+	// Env: keys from the API, values from the prior state; a key added
+	// outside Terraform gets "" (so a plan removes or sets it).
+	prior := strMap(ctx, m.Env)
+	env := map[string]string{}
+	for _, k := range out.EnvKeys {
+		env[k] = prior[k]
+	}
+	m.Env = mapOf(env, m.Env)
+	m.Labels = mapOf(a.Labels, m.Labels)
+
+	links := make([]linkModel, 0, len(a.Databases))
+	for i, l := range a.Databases {
+		var p linkModel
+		if i < len(m.Databases) {
+			p = m.Databases[i]
+		} else {
+			p = linkModel{EnvParts: types.MapNull(types.StringType)}
+		}
+		links = append(links, linkModel{DB: types.StringValue(l.DB), Env: types.StringValue(l.Env), EnvParts: mapOf(l.EnvParts, p.EnvParts)})
+	}
+	if len(links) == 0 && m.Databases == nil {
+		links = nil
+	}
+	m.Databases = links
+
+	svcs := make([]serviceModel, 0, len(a.Services))
+	for i, s := range a.Services {
+		var p serviceModel
+		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
+			p = m.Services[i]
+		} else {
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null()}
+		}
+		sm := serviceModel{
+			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
+			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
+			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB),
+		}
+		for j, v := range s.Volumes {
+			uid := types.Int64Null()
+			if j < len(p.Volumes) {
+				uid = optInt(v.UID, p.Volumes[j].UID)
+			} else if v.UID != 0 {
+				uid = types.Int64Value(v.UID)
+			}
+			sm.Volumes = append(sm.Volumes, volumeModel{Name: types.StringValue(v.Name), Path: types.StringValue(v.Path), UID: uid})
+		}
+		if len(sm.Volumes) == 0 && p.Volumes != nil {
+			sm.Volumes = []volumeModel{}
+		}
+		svcs = append(svcs, sm)
+	}
+	m.Services = svcs
+	if m.WaitForHealthy.IsNull() || m.WaitForHealthy.IsUnknown() {
+		m.WaitForHealthy = types.BoolValue(true)
+	}
+	return nil
+}
+
+func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m appModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("create app", err.Error())
+		if m.ID.IsUnknown() {
+			return
+		}
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *appResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m appModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := r.read(ctx, m.ID.ValueString(), &m)
+	if errors.Is(err, errNotFound) {
+		resp.State.RemoveResource(ctx)
+		return
+	} else if err != nil {
+		resp.Diagnostics.AddError("read app", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var m, state appModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	m.ID = state.ID
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("update app", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *appResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m appModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.c.do(ctx, "DELETE", "/api/apps/"+url.PathEscape(m.ID.ValueString()), nil, nil); err != nil && !errors.Is(err, errNotFound) {
+		resp.Diagnostics.AddError("delete app", err.Error())
+	}
+}
+
+func (r *appResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}

@@ -50,6 +50,10 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | MR preview (GitLab `Merge Request Hook`) | open → `pr-7` running; merge → removed with data |
 | Close right after deleting the app | the database delete first saw the app in a stale read ("linked"); now retried, clean on first close |
 | Environment delete | the previews source 409; without `purge_data` the data volume is kept |
+| Terraform (provider via dev_overrides): project + Redis with backup + app (web + worker, secret with `: " #`, link) + watch | apply waits for health (DB 30 s, app 25 s); plan afterwards: no changes |
+| Terraform: image, count, drop an env key; then change env and count outside Terraform | in-place update, plan clean; drift shown as env (sensitive) and count; apply restores; ADDED key removed |
+| Terraform: import `sites--production--db1` with matching config; destroy | no changes after import; destroy in dependency order (app, database, project) |
+| Terraform: new app whose health check never passes (port 81) | apply fails after Nomad's progress deadline (10 min) with "deployment of version 0 failed"; resource tainted, next plan replaces it; destroy cleans up |
 | Watch `minor`, action rollout, on 5 apps labelled `template=ghost` (`traefik/whoami:v1.10`/`v1.11`) against Docker Hub | dry run: newest `v1.12` for each, `ghost:5-alpine` current (minor); check: one rollout to `v1.12` created by `watch:whoami (root)`, staging first |
 | Same, rollout aborted after the canary, check again | apps "failed … not retried for v1.12"; periodic check keeps it; `retry=true` starts a new rollout → succeeded; next check: all current |
 | Watch `major`, action notify | `ghost:5-alpine` → `6-alpine` reported as update |
