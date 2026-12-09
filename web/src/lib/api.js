@@ -21,11 +21,12 @@ export function setToken(t) {
 let onUnauthorized = () => {}
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn)
 
-async function req(method, path, body, { raw = false, signal } = {}) {
+// text: body is a string sent as is (YAML), not JSON.
+async function req(method, path, body, { raw = false, signal, text = false } = {}) {
   if (isMock) return (await import('./mock.js')).handle(method, path, body, { raw, signal, token })
-  const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {}
+  const headers = body !== undefined ? { 'Content-Type': text ? 'application/yaml' : 'application/json' } : {}
   if (token) headers.Authorization = `Bearer ${token}`
-  const r = await fetch(path, { method, signal, headers, body: body !== undefined ? JSON.stringify(body) : undefined })
+  const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text ? body : JSON.stringify(body) })
   if (r.status === 401 && path !== '/api/login') { setToken(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
@@ -90,6 +91,13 @@ export const api = {
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
   copyEnv: (project, name, from) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from }),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
+
+  // Projects as code. Export: YAML text (or JSON with format "json"). Plan and
+  // apply take the file as is; apply runs only the plan it names (409 if the
+  // state changed since) and stops at the first failing change (422, same shape).
+  exportProject: (p, format) => req('GET', `/api/projects/${enc(p)}/export${format === 'json' ? '?format=json' : ''}`, undefined, { raw: true }).then((r) => r.text()),
+  plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
+  apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
 
   // Partial update: {"services":{"web":{"count":3}}} merges per service.
   patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),

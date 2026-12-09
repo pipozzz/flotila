@@ -164,6 +164,15 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+### Projects as code
+Plan compares a canonical form of each app and database (defaults filled,
+links by name, env by key) built from the file and from the stored record;
+apply sends the file's entries to the normal PUT/DELETE handlers, so there
+is one validation path. The plan ID is a hash of the changes and the bodies
+apply would send; apply recomputes the plan and refuses if it differs.
+Secrets never leave the server: export writes nulls, and null in the file
+resolves to the stored value on the server.
+
 ### Rollouts
 A rollout record (`flotila/rollouts/<id>`) holds the selector, the patch and
 each target's state (pending → backing_up → deploying → healthy | unchanged

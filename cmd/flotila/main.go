@@ -19,6 +19,9 @@ import (
 )
 
 func main() {
+	if isCLI(os.Args) {
+		os.Exit(runCLI(os.Args))
+	}
 	addr := flag.String("listen", envOr("FLOTILA_LISTEN", ":8080"), "listen address")
 	flag.Parse()
 

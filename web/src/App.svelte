@@ -14,6 +14,7 @@
   import Rollouts from './routes/Rollouts.svelte'
   import Rollout from './routes/Rollout.svelte'
   import RolloutForm from './routes/RolloutForm.svelte'
+  import Plan from './routes/Plan.svelte'
   import Project from './routes/Project.svelte'
   import Environment from './routes/Environment.svelte'
   import AppDetail from './routes/AppDetail.svelte'
@@ -183,6 +184,8 @@
           <Rollouts />
         {:else if cur.name === 'rollout'}
           {#key cur.id}<Rollout id={cur.id} />{/key}
+        {:else if cur.name === 'plan'}
+          <Plan />
         {:else if cur.name === 'rolloutForm' && can.deploy()}
           <RolloutForm />
         {:else if cur.name === 'notifications' && can.admin()}

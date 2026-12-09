@@ -145,6 +145,53 @@ Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
 
+## Projects as code (flotila.yaml)
+
+A project can live in a file in git: export it, change it, plan, apply.
+The same binary is the client:
+
+```
+export FLOTILA_URL=https://admin.example.com FLOTILA_TOKEN=<api token>
+flotila export sites -o flotila.yaml
+flotila plan            # what would change (-f file, default flotila.yaml)
+flotila apply           # asks for "yes"; -yes in CI; -prune also deletes
+```
+
+```yaml
+project: sites
+description: Customer blogs
+environments:
+  production:
+    databases:
+      blog: {kind: postgres, backup: {schedule: "0 3 * * *"}}
+    apps:
+      blog:
+        image: ghost:5.120
+        labels: {template: ghost}
+        env:
+          url: https://blog.example.com
+          mail__options__auth__pass: ${MAIL_PASSWORD}   # from the CLI's environment
+          database__client: null                        # null: keep the current value
+        databases: [{db: blog}]
+        services:
+          - {name: web, port: 2368, domains: [blog.example.com], volumes: [{name: content, path: /var/lib/ghost/content}]}
+```
+
+- The file is the whole truth for what it names: a field left out is empty.
+  Secrets are the exception: export writes every env value and backup
+  source as `null`, which keeps the value on the server, so an exported file
+  applies unchanged and holds no secrets. `${NAME}` takes a value from the
+  CLI's environment (CI secrets); a missing variable is an error.
+- Apps and databases the file does not name are listed as notes; with
+  `-prune` they are deleted (databases keep their data on disk).
+  Environments are only added, never deleted; preview environments are
+  ignored.
+- Apply runs the plan it showed: if the state changed in between, it stops
+  (409) and asks to plan again. It goes through the normal API (validation,
+  roles, audit log) and stops at the first failure. Project changes and
+  deleting databases need the admin role.
+- The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
+
 ## Labels and rollouts
 
 Apps carry labels: `"labels":{"template":"ghost","tier":"customer"}`. A
@@ -252,6 +299,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
+GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
+POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
+POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see "Labels and rollouts"

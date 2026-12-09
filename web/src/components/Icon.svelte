@@ -40,6 +40,9 @@
     bell: 'M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.9 1.9 0 0 0 3.4 0',
     menu: 'M4 6h16M4 12h16M4 18h16',
     rollout: 'M13 19l9-7-9-7v14zM2 19l9-7-9-7v14z',
+    code: 'M16 18l6-6-6-6M8 6l-6 6 6 6',
+    download: 'M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3',
+    upload: 'M12 15V3m0 0L8 7m4-4l4 4M4 17v3h16v-3',
     plus: 'M12 5v14M5 12h14',
   }
 </script>

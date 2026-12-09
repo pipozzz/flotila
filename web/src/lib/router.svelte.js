@@ -10,6 +10,7 @@
 //   #/notifications          channels (admin)
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
+//   #/plan                   plan/apply a flotila.yaml
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
 function parse(h) {
   const parts = h.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
@@ -25,6 +26,7 @@ function parse(h) {
     case 'account': return { name: 'account' }
     case 'notifications': return { name: 'notifications' }
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
+    case 'plan': return { name: 'plan' }
     default: return { name: 'overview' }
   }
 }
@@ -46,6 +48,7 @@ export const href = {
   rollouts: () => '#/rollouts',
   rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
   newRollout: () => '#/rollouts/new',
+  plan: () => '#/plan',
   project: (p) => `#/p/${encodeURIComponent(p)}/settings`,
   db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,
 }

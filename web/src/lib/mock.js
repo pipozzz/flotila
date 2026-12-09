@@ -293,6 +293,63 @@ const channels = [
   { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
 ]
 const contentsOf = (project, env) => [...apps, ...dbs].filter((x) => x.project === project && x.environment === env).map((x) => x.id)
+// Projects as code. Export mirrors the server's shape; plan compares the file
+// with the export line by line (good enough for a demo).
+function exportDoc(name, format) {
+  const pr = projects.find((x) => x.name === name) ?? fail(404, 'not found')
+  const envs = {}
+  for (const e of pr.environments.filter((x) => x !== 'preview')) {
+    const ad = {}, dd = {}
+    for (const a of apps.filter((x) => x.project === name && x.environment === e))
+      ad[a.name] = { image: a.image || undefined, ...(a.labels ? { labels: a.labels } : {}), env: Object.fromEntries((envKeys[a.id] ?? ['SECRET_KEY_BASE']).map((k) => [k, null])),
+        services: a.services.map((v) => ({ name: v.name, ...(v.port ? { port: v.port, health_path: '/' } : {}), count: v.count, cpu: 500, memory_mb: 512,
+          ...(v.port && a.domains?.length ? { domains: a.domains } : {}) })) }
+    for (const d of dbs.filter((x) => x.project === name && x.environment === e))
+      dd[d.name] = { kind: d.kind, version: d.version, ...(d.backup ? { backup: { schedule: '0 3 * * *', keep_daily: 14 } } : {}) }
+    envs[e] = { ...(Object.keys(ad).length ? { apps: ad } : {}), ...(Object.keys(dd).length ? { databases: dd } : {}) }
+  }
+  const doc = JSON.parse(JSON.stringify({ project: name, description: pr.description || undefined, environments: envs }))
+  if (format === 'json') return JSON.stringify(doc, null, 2) + '\n'
+  return `# flotila project ${name}: flotila plan / flotila apply.\n# null env values and backup sources keep the current (secret) value.\n` + toYAML(doc)
+}
+function toYAML(v, ind = '') {
+  const sc = (x) => x === null ? 'null' : typeof x === 'string' && (/^[\w./:@-][\w ./:@*-]*$/.test(x) && !/^(y|n|yes|no|on|off|true|false|null|\d.*)$/i.test(x)) ? x : JSON.stringify(x)
+  if (Array.isArray(v)) return v.map((x) => typeof x === 'object' && x ? `${ind}- ${toYAML(x, ind + '  ').trimStart()}` : `${ind}- ${sc(x)}\n`).join('')
+  return Object.entries(v).map(([k, x]) => {
+    const kk = sc(k)
+    if (x && typeof x === 'object') return Object.keys(x).length ? `${ind}${kk}:\n${toYAML(x, Array.isArray(x) ? ind : ind + '  ')}` : `${ind}${kk}: ${Array.isArray(x) ? '[]' : '{}'}\n`
+    return `${ind}${kk}: ${sc(x)}\n`
+  }).join('')
+}
+let planSeq = 0
+function planMock(p, file, url) {
+  if (typeof file !== 'string' || !file.trim()) fail(400, 'parse: empty document')
+  const name = file.match(/^project:\s*"?([\w-]+)/m)?.[1] ?? fail(400, 'project: required')
+  if (!projects.some((x) => x.name === name)) return { project: name, changes: [{ kind: 'project', id: name, action: 'create' }], plan_id: 'new-' + name }
+  const was = new Set(exportDoc(name).split('\n').map((l) => l.trim())), now = file.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'))
+  const changed = now.filter((l) => !was.has(l))
+  const prune = url.searchParams.get('prune') === 'true'
+  const first = apps.find((a) => a.project === name)
+  const changes = changed.length && first ? [{ kind: 'app', id: first.id, action: 'update', fields: [...new Set(changed.map((l) => l.split(':')[0].replace(/^- /, '')))].slice(0, 4) }] : []
+  if (changed.some((l) => /^kind:/.test(l))) changes.unshift({ kind: 'database', id: `${name}--staging--new`, action: 'create' })
+  const notes = [], last = apps.filter((a) => a.project === name).at(-1)
+  if (last && last !== first && !file.includes(`${last.name}:`)) {
+    if (prune) changes.push({ kind: 'app', id: last.id, action: 'delete' })
+    else notes.push(`app ${last.id} is not in the file (kept; --prune deletes it)`)
+  }
+  const id = 'p' + changes.length + ':' + changed.join('|').length
+  const out = { project: name, changes, ...(notes.length ? { notes } : {}), plan_id: id }
+  if (p === '/api/plan') return out
+  if (url.searchParams.get('plan') !== id || ++planSeq % 4 === 0) fail(409, 'the state changed since the plan; plan again', { error: 'x', plan: { ...out, plan_id: id + 'b' } })
+  if (file.includes('broken')) {
+    out.changes.forEach((c, i) => { if (i === 0) c.done = true; else if (i === 1) c.error = 'image: pull access denied' })
+    if (out.changes.length < 2) out.changes[0].error = 'image: pull access denied', delete out.changes[0].done
+    fail(422, 'Unprocessable Entity', out)
+  }
+  out.changes.forEach((c) => (c.done = true))
+  return out
+}
+
 const fail = (status, msg, body) => { throw Object.assign(new Error(msg), { status, body }) }
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 const users = [
@@ -382,6 +439,11 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (u.role === 'admin' && u.projects.length) fail(422, 'admins are global: remove the projects or pick deployer/viewer')
     return structuredClone(u)
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/export$/))) {
+    const t = exportDoc(decodeURIComponent(m[1]), url.searchParams.get('format'))
+    return raw ? new Response(t) : t
+  }
+  if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))

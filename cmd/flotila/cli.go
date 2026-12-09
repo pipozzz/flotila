@@ -1,0 +1,263 @@
+package main
+
+// Client commands: flotila export | plan | apply, against FLOTILA_URL.
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/yamlx"
+)
+
+const cliUsage = `usage:
+  flotila export <project> [-o flotila.yaml]   write the project as a file
+  flotila plan  [-f flotila.yaml] [-prune]      show what apply would change
+  flotila apply [-f flotila.yaml] [-prune] [-yes]
+
+FLOTILA_URL (https://admin.example.com) and FLOTILA_TOKEN (an API token)
+select the server; FLOTILA_INSECURE=true skips TLS verification (tests).
+In the file, ${NAME} is replaced by the environment variable NAME (missing
+ones are an error); write $${ for a literal ${.
+`
+
+func isCLI(args []string) bool {
+	return len(args) > 1 && (args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "help")
+}
+
+func runCLI(args []string) int {
+	if err := cli(args); err != nil {
+		fmt.Fprintln(os.Stderr, "flotila:", err)
+		return 1
+	}
+	return 0
+}
+
+func cli(args []string) error {
+	cmd := args[1]
+	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
+	file := fs.String("f", "flotila.yaml", "project file")
+	out := fs.String("o", "", "output file (export; default stdout)")
+	prune := fs.Bool("prune", false, "delete apps and databases the file does not name")
+	yes := fs.Bool("yes", false, "apply without asking")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	rest := args[2:]
+	var project string
+	if cmd == "export" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		project, rest = rest[0], rest[1:]
+	}
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if cmd == "export" && project == "" && fs.NArg() > 0 {
+		project = fs.Arg(0)
+	}
+	if cmd == "help" || (cmd == "export" && project == "") {
+		fmt.Fprint(os.Stderr, cliUsage)
+		return nil
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	if cmd == "export" {
+		b, _, err := c.do("GET", "/api/projects/"+url.PathEscape(project)+"/export", nil)
+		if err != nil {
+			return err
+		}
+		if *out == "" {
+			_, err = os.Stdout.Write(b)
+			return err
+		}
+		return os.WriteFile(*out, b, 0o644)
+	}
+
+	raw, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	doc, err := interpolate(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", *file, err)
+	}
+	q := url.Values{}
+	if *prune {
+		q.Set("prune", "true")
+	}
+	b, _, err := c.do("POST", "/api/plan?"+q.Encode(), doc)
+	if err != nil {
+		return err
+	}
+	var pl cliPlan
+	if err := json.Unmarshal(b, &pl); err != nil {
+		return err
+	}
+	printPlan(pl)
+	if cmd == "plan" || len(pl.Changes) == 0 {
+		return nil
+	}
+	if !*yes {
+		fmt.Print("\nApply these changes? Only 'yes' is accepted: ")
+		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if strings.TrimSpace(line) != "yes" {
+			return errors.New("not applied")
+		}
+	}
+	q.Set("plan", pl.ID)
+	b, code, err := c.do("POST", "/api/apply?"+q.Encode(), doc)
+	if err != nil && code != http.StatusUnprocessableEntity {
+		return err
+	}
+	var res cliPlan
+	json.Unmarshal(b, &res)
+	fmt.Println()
+	for _, ch := range res.Changes {
+		switch {
+		case ch.Done:
+			fmt.Printf("  done    %s %s (%s)\n", ch.Kind, ch.ID, ch.Action)
+		case ch.Error != "":
+			fmt.Printf("  FAILED  %s %s: %s\n", ch.Kind, ch.ID, ch.Error)
+		default:
+			fmt.Printf("  skipped %s %s\n", ch.Kind, ch.ID)
+		}
+	}
+	if code != http.StatusOK {
+		return errors.New("apply stopped at the first failure")
+	}
+	fmt.Println("\nApplied. Deployments roll out in Nomad now; follow them in the UI.")
+	return nil
+}
+
+type cliPlan struct {
+	ID      string `json:"plan_id"`
+	Changes []struct {
+		Kind, ID, Action, Error string
+		Fields                  []string
+		Done                    bool
+	} `json:"changes"`
+	Notes []string `json:"notes"`
+}
+
+func printPlan(pl cliPlan) {
+	sym := map[string]string{"create": "+", "update": "~", "delete": "-"}
+	n := map[string]int{}
+	for _, c := range pl.Changes {
+		n[c.Action]++
+		line := fmt.Sprintf("%s %-8s %s", sym[c.Action], c.Kind, c.ID)
+		if len(c.Fields) > 0 {
+			line += "  (" + strings.Join(c.Fields, ", ") + ")"
+		}
+		fmt.Println(line)
+	}
+	for _, note := range pl.Notes {
+		fmt.Println("  note:", note)
+	}
+	if len(pl.Changes) == 0 {
+		fmt.Println("No changes: the project matches the file.")
+		return
+	}
+	fmt.Printf("\nPlan: %d to create, %d to change, %d to delete.\n", n["create"], n["update"], n["delete"])
+}
+
+var varRe = regexp.MustCompile(`\$\$\{|\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// interpolate parses the file and replaces ${NAME} in its string values
+// with environment variables, so a secret never has to be YAML-escaped.
+// It returns JSON.
+func interpolate(b []byte) ([]byte, error) {
+	js, err := yamlx.ToJSON(b)
+	if err != nil {
+		return nil, err
+	}
+	var doc any
+	if err := json.Unmarshal(js, &doc); err != nil {
+		return nil, err
+	}
+	var missing []string
+	var walk func(v any) any
+	walk = func(v any) any {
+		switch x := v.(type) {
+		case string:
+			return varRe.ReplaceAllStringFunc(x, func(m string) string {
+				if m == "$${" {
+					return "${"
+				}
+				name := m[2 : len(m)-1]
+				val, ok := os.LookupEnv(name)
+				if !ok {
+					missing = append(missing, name)
+				}
+				return val
+			})
+		case map[string]any:
+			for k, e := range x {
+				x[k] = walk(e)
+			}
+		case []any:
+			for i, e := range x {
+				x[i] = walk(e)
+			}
+		}
+		return v
+	}
+	doc = walk(doc)
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("environment variables not set: %s", strings.Join(missing, ", "))
+	}
+	return json.Marshal(doc)
+}
+
+type client struct {
+	base, token string
+	http        *http.Client
+}
+
+func newClient() (*client, error) {
+	base := strings.TrimRight(os.Getenv("FLOTILA_URL"), "/")
+	if base == "" {
+		return nil, errors.New("FLOTILA_URL is not set")
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	if os.Getenv("FLOTILA_INSECURE") == "true" {
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	return &client{base: base, token: os.Getenv("FLOTILA_TOKEN"), http: &http.Client{Transport: tr, Timeout: 10 * time.Minute}}, nil
+}
+
+func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
+	req, err := http.NewRequest(method, c.base+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, 0, err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Error != "" {
+			return b, resp.StatusCode, fmt.Errorf("%s (HTTP %d)", e.Error, resp.StatusCode)
+		}
+		return b, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	return b, resp.StatusCode, nil
+}

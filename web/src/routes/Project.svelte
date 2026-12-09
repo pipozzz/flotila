@@ -2,6 +2,7 @@
   // Project settings (admin): description, environments (add empty, copy,
   // tear down), PR preview environments, delete the project.
   import { untrack } from 'svelte'
+  import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -143,6 +144,7 @@
       <h1 class="text-[26px] font-semibold leading-tight tracking-tight">{project}</h1>
       <p class="text-[13px] text-muted">Project settings</p>
     </div>
+    <div class="ml-auto"><ExportCode {project} /></div>
   </div>
 
   <form class="card mt-6 flex flex-wrap items-end gap-3 p-5" onsubmit={saveDesc}>

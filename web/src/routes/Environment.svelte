@@ -2,6 +2,7 @@
   // One environment as a live harbour chart: edge → apps → databases, with
   // the wiring drawn between them. Hover a node to trace its connections.
   import { tick } from 'svelte'
+  import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
   import Health from '../components/Health.svelte'
   import Pips from '../components/Pips.svelte'
@@ -111,6 +112,7 @@
           </button>
         {/each}
       </div>
+      <ExportCode project={projectName} />
       {#if can.admin()}<a href={href.project(projectName)} class="btn-ghost size-9 px-0" aria-label="Project settings" title="Project settings"><Icon name="settings" /></a>{/if}
       <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
       <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>

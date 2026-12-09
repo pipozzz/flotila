@@ -1,0 +1,172 @@
+<script>
+  // Plan from file: paste or upload flotila.yaml, see what would change
+  // (+ create, ~ update, - delete), then apply exactly that plan.
+  import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet, can, refresh } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+  import { getDraft, setDraft, actionLook, counts, needsAdmin } from '../lib/plan.js'
+
+  let file = $state(getDraft())
+  let prune = $state(false)
+  let plan = $state(null) // last plan from the server
+  let planKey = $state('') // file + prune it was made for
+  let applied = $state(false) // plan shows an apply result (done/error per change)
+  let error = $state('')
+  let notice = $state('') // e.g. "state changed, here is the new plan"
+  let busy = $state('') // 'plan' | 'apply' | 'load'
+  let confirmOpen = $state(false)
+  let fromProject = $state('')
+
+  $effect(() => setDraft(file))
+  const key = $derived(JSON.stringify([file, prune]))
+  const stale = $derived(!!plan && !applied && planKey !== key)
+  const n = $derived(counts(plan?.changes))
+  const adminOnly = $derived((plan?.changes ?? []).filter(needsAdmin))
+  const blocked = $derived(!can.deploy() ? 'Applying needs the deployer role.' : adminOnly.length && !can.admin() ? 'Project changes and deleting databases need an admin.' : '')
+
+  async function doPlan(e) {
+    e?.preventDefault()
+    if (!file.trim()) { error = 'Paste or upload a flotila.yaml first.'; return }
+    busy = 'plan'; error = ''; notice = ''
+    try {
+      const k = key
+      plan = await api.plan(file, prune); planKey = k; applied = false
+    } catch (err) { error = err.message; plan = null } finally { busy = '' }
+  }
+
+  async function doApply() {
+    confirmOpen = false
+    busy = 'apply'; error = ''; notice = ''
+    try {
+      plan = await api.apply(file, plan.plan_id, prune); applied = true
+      const k = plan.changes.length
+      toast(`Applied ${k} change${k === 1 ? '' : 's'} to ${plan.project}`)
+      refresh()
+    } catch (err) {
+      if (err.status === 409 && err.body?.plan) {
+        plan = err.body.plan; planKey = key; applied = false
+        notice = 'Something changed on the server since you planned. This is the new plan: check it and apply again.'
+      } else if (err.status === 422 && err.body?.changes) {
+        plan = err.body; applied = true
+        error = 'Apply stopped at the first failing change. The changes marked done stay applied.'
+        refresh()
+      } else error = err.message
+    } finally { busy = '' }
+  }
+
+  async function upload(e) {
+    const f = e.currentTarget.files?.[0]
+    e.currentTarget.value = ''
+    if (!f) return
+    if (f.size > 4 << 20) { error = 'That file is over 4 MiB.'; return }
+    file = await f.text(); error = ''
+  }
+  async function load() {
+    if (!fromProject) return
+    busy = 'load'
+    try { file = await api.exportProject(fromProject); error = '' } catch (err) { error = err.message } finally { busy = ''; fromProject = '' }
+  }
+  const linkOf = (c) => c.kind === 'app' && fleet.apps.some((a) => a.id === c.id) ? href.app(c.id)
+    : c.kind === 'database' && fleet.dbs.some((d) => d.id === c.id) ? href.db(c.id)
+    : c.kind === 'project' && fleet.projects.some((p) => p.name === c.id) ? href.project(c.id) : ''
+  const shortId = (c) => c.kind === 'project' ? c.id : c.id.split('--').slice(1).join(' / ')
+</script>
+
+<div class="mx-auto max-w-5xl pb-10">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Plan from file</span>
+  </nav>
+  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Plan from file</h1>
+  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Paste or upload a <span class="mono">flotila.yaml</span> to see what it would change, then apply exactly that. Export a project (the <span class="text-ink">Code</span> button on its page) to start from what runs now.</p>
+
+  <form class="card mt-6 overflow-hidden" onsubmit={doPlan}>
+    <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
+      <label class="btn-ghost h-8 cursor-pointer text-[12.5px]"><Icon name="upload" class="size-3.5" />Upload file
+        <input type="file" accept=".yaml,.yml,.json,application/yaml,application/json,text/yaml" class="sr-only" onchange={upload} /></label>
+      <label class="sr-only" for="pl-from">Load the export of a project</label>
+      <select id="pl-from" bind:value={fromProject} onchange={load} disabled={busy === 'load'} class="h-8 rounded-lg border border-line bg-surface px-2 text-[12.5px]">
+        <option value="">{busy === 'load' ? 'Loading…' : 'Start from a project…'}</option>
+        {#each fleet.projects as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
+      </select>
+      {#if file}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { file = ''; plan = null; error = '' }}>Clear</button>{/if}
+      <span class="ml-auto text-[11.5px] text-faint">YAML or JSON</span>
+    </div>
+    <label class="sr-only" for="pl-file">flotila.yaml</label>
+    <textarea id="pl-file" bind:value={file} spellcheck="false" autocomplete="off"
+      placeholder={'project: sites\nenvironments:\n  production:\n    apps:\n      blog:\n        image: ghost:5.120\n        services:\n          - {name: web, port: 2368}'}
+      class="mono block h-[42vh] min-h-56 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
+      <span class="flex items-center gap-2.5">
+        <Toggle id="pl-prune" bind:checked={prune} label="Delete what the file does not name" />
+        <label for="pl-prune" class="text-[13px]">Delete apps and databases the file does not name <span class="text-faint">(databases keep their data on disk)</span></label>
+      </span>
+      <button class="btn-primary ml-auto" disabled={busy === 'plan' || !file.trim()}><Icon name="code" class="size-3.5" />{busy === 'plan' ? 'Planning…' : plan && !stale ? 'Plan again' : 'Plan'}</button>
+    </div>
+  </form>
+
+  {#if error}<p role="alert" class="mt-4 rounded-xl border border-bad/40 bg-bad/5 px-4 py-3 text-[13px] text-bad">{error}</p>{/if}
+  {#if notice}<p role="status" class="mt-4 rounded-xl border border-warn/40 bg-warn/5 px-4 py-3 text-[13px] text-warn">{notice}</p>{/if}
+
+  {#if plan}
+    <section class="card mt-6 overflow-hidden {stale ? 'opacity-60' : ''}" aria-labelledby="h-plan" aria-live="polite">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3">
+        <h2 id="h-plan" class="text-[14px] font-semibold">{applied ? (plan.changes.some((c) => c.error) ? 'Partly applied to' : 'Applied to') : 'Plan for'} <span class="mono">{plan.project}</span></h2>
+        {#if plan.changes.length}
+          <span class="mono text-[12.5px]"><span class="text-ok">+{n.create}</span> to create · <span class="text-warn">~{n.update}</span> to update · <span class="text-bad">-{n.delete}</span> to delete</span>
+        {/if}
+        {#if stale}<span class="ml-auto text-[12.5px] text-warn">The file changed since this plan: plan again.</span>{/if}
+      </div>
+      {#if !plan.changes.length}
+        <p class="flex items-center gap-2 px-5 py-5 text-[13.5px] text-muted"><span class="text-ok"><Icon name="check" /></span>No changes: {plan.project} already matches the file.</p>
+      {:else}
+        <ul class="mono divide-y divide-line text-[12.5px]">
+          {#each plan.changes as c, i (c.kind + c.id + i)}
+            {@const lk = actionLook[c.action] ?? actionLook.update}
+            {@const to = linkOf(c)}
+            <li class="flex flex-wrap items-start gap-x-3 gap-y-1 px-5 py-2.5">
+              <span class="w-3 shrink-0 text-center font-bold {lk.tone}" aria-hidden="true">{lk.sym}</span>
+              <span class="w-16 shrink-0 text-faint">{c.kind}</span>
+              <span class="min-w-0 flex-1">
+                {#if to}<a href={to} class="font-medium text-ink hover:text-accent">{shortId(c)}</a>{:else}<span class="font-medium text-ink">{shortId(c)}</span>{/if}
+                <span class="sr-only">will be {lk.label}d</span>
+                {#if c.fields?.length}<span class="ml-2 inline-flex flex-wrap gap-1 align-middle">{#each c.fields as f (f)}<span class="rounded bg-surface-2 px-1.5 py-px text-[11.5px] text-muted">{f}</span>{/each}</span>{/if}
+                {#if c.error}<span class="mt-1 block font-sans text-[12.5px] text-bad">{c.error}</span>{/if}
+              </span>
+              {#if applied}
+                <span class="shrink-0 font-sans text-[12px] {c.done ? 'text-ok' : c.error ? 'text-bad' : 'text-faint'}">{c.done ? 'done' : c.error ? 'failed' : 'not run'}</span>
+              {:else if needsAdmin(c)}
+                <span class="shrink-0 font-sans text-[11.5px] text-faint">admin</span>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if plan.notes?.length}
+        <ul class="space-y-1 border-t border-line bg-surface-2/40 px-5 py-3 text-[12.5px] text-muted">
+          {#each plan.notes as note}<li class="flex gap-2"><span class="text-faint"><Icon name="alert" class="size-3.5" /></span>{note}</li>{/each}
+        </ul>
+      {/if}
+      {#if !applied && plan.changes.length}
+        <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
+          <p class="text-[12.5px] text-faint">{blocked || 'Applies in this order and stops at the first failure. Deploys start as usual.'}</p>
+          <button type="button" class="btn-primary ml-auto" disabled={stale || !!blocked || busy === 'apply'} onclick={() => (confirmOpen = true)}>
+            <Icon name="rocket" class="size-3.5" />{busy === 'apply' ? 'Applying…' : `Apply ${plan.changes.length} change${plan.changes.length === 1 ? '' : 's'}`}</button>
+        </div>
+      {/if}
+    </section>
+  {/if}
+</div>
+
+<Modal bind:open={confirmOpen} title="Apply to {plan?.project}?">
+  <span class="mono"><span class="text-ok">+{n.create}</span> · <span class="text-warn">~{n.update}</span> · <span class="text-bad">-{n.delete}</span></span>
+  {#if n.delete}<p class="mt-2 text-bad">{n.delete} app{n.delete === 1 ? '' : 's'} or database{n.delete === 1 ? '' : 's'} will be deleted. Database data stays on disk.</p>{/if}
+  <p class="mt-2">Updated apps redeploy. If the server state changes before this runs, nothing is applied and you get a new plan.</p>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (confirmOpen = false)}>Cancel</button>
+    <button type="button" class={n.delete ? 'btn-danger' : 'btn-primary'} onclick={doApply}>Apply</button>
+  {/snippet}
+</Modal>

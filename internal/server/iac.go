@@ -1,0 +1,751 @@
+package server
+
+// Infrastructure as code: a project described in one file (flotila.yaml),
+// exported from the running state, planned against it and applied.
+//
+//	project: sites
+//	description: Customer blogs
+//	previews: {from: staging, domain: preview.example.com}
+//	environments:
+//	  production:
+//	    databases:
+//	      db: {kind: postgres, backup: {schedule: "0 3 * * *"}}
+//	    apps:
+//	      blog:
+//	        image: ghost:5.120
+//	        env: {url: https://blog.example.com, mail__password: null}
+//	        databases: [{db: db}]
+//	        services: [{name: web, port: 2368, domains: [blog.example.com]}]
+//
+// The file is the whole truth for what it names: a field left out is empty
+// (not "keep"), except that secrets are never exported, so an env value or a
+// backup source written as null keeps the current value. Apply goes through
+// the normal handlers (validation, roles, audit log).
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
+	"github.com/pipozzz/flotila/internal/yamlx"
+	"sigs.k8s.io/yaml"
+)
+
+type iacDoc struct {
+	Project      string            `json:"project"`
+	Description  string            `json:"description,omitempty"`
+	Previews     *app.Previews     `json:"previews,omitempty"`
+	Environments map[string]iacEnv `json:"environments"`
+}
+
+type iacEnv struct {
+	Databases map[string]map[string]any `json:"databases,omitempty"`
+	Apps      map[string]map[string]any `json:"apps,omitempty"`
+}
+
+// change is one step of a plan.
+type change struct {
+	Kind   string   `json:"kind"`   // project | database | app
+	ID     string   `json:"id"`     // project name, or database/app ID
+	Action string   `json:"action"` // create | update | delete
+	Fields []string `json:"fields,omitempty"`
+	Error  string   `json:"error,omitempty"` // apply: what failed
+	Done   bool     `json:"done,omitempty"`
+
+	body any // what apply sends
+}
+
+type plan struct {
+	Project string   `json:"project"`
+	Changes []change `json:"changes"`
+	Notes   []string `json:"notes,omitempty"`
+	ID      string   `json:"plan_id"` // hash of the changes; apply can insist on it
+}
+
+// readDoc accepts YAML or JSON.
+func readDoc(r *http.Request, w http.ResponseWriter) (*iacDoc, error) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	js, err := yamlx.ToJSON(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	var d iacDoc
+	dec := json.NewDecoder(bytes.NewReader(js))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&d); err != nil {
+		return nil, fmt.Errorf("parse: %w", err)
+	}
+	if err := app.ValidProject(d.Project); err != nil {
+		return nil, err
+	}
+	if len(d.Environments) == 0 {
+		return nil, errors.New("environments: at least one")
+	}
+	for e := range d.Environments {
+		if err := app.ValidSegment("environment", e); err != nil {
+			return nil, err
+		}
+	}
+	return &d, nil
+}
+
+// exportProject: GET /api/projects/{project}/export[?format=json]
+func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("project")
+	p, err := s.store.GetProject(name)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !who(r).sees(name)) {
+		httpErr(w, 404, store.ErrNotFound)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	apps, dbs, err := s.state(name)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	doc := map[string]any{"project": p.Name}
+	if p.Description != "" {
+		doc["description"] = p.Description
+	}
+	if p.Previews != nil {
+		doc["previews"] = p.Previews
+	}
+	envs := map[string]any{}
+	for _, e := range p.Environments {
+		if isPreview(e) {
+			continue
+		}
+		env := map[string]any{}
+		ad, dd := map[string]any{}, map[string]any{}
+		for _, d := range dbs {
+			if d.Environment == e {
+				dd[d.Name] = canonDB(d)
+			}
+		}
+		for _, a := range apps {
+			if a.Environment == e {
+				c := canonApp(a, "")
+				for k := range a.Env {
+					c["env"].(map[string]any)[k] = nil // secrets stay on the server
+				}
+				if b, ok := c["backup"].(map[string]any); ok {
+					b["source"] = nil
+				}
+				ad[a.Name] = c
+			}
+		}
+		if len(dd) > 0 {
+			env["databases"] = dd
+		}
+		if len(ad) > 0 {
+			env["apps"] = ad
+		}
+		envs[e] = env
+	}
+	doc["environments"] = envs
+	js, err := json.Marshal(doc)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if r.URL.Query().Get("format") == "json" {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(js)
+		return
+	}
+	out, err := yaml.JSONToYAML(js)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/yaml")
+	fmt.Fprintf(w, "# flotila project %s: flotila plan / flotila apply.\n# null env values and backup sources keep the current (secret) value.\n", p.Name)
+	w.Write(out)
+}
+
+func isPreview(env string) bool { return strings.HasPrefix(env, "pr-") }
+
+// state returns the project's apps and databases by ID.
+func (s *Server) state(project string) (map[string]*app.App, map[string]*app.Database, error) {
+	apps, dbs := map[string]*app.App{}, map[string]*app.Database{}
+	ids, err := s.store.List()
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, id := range ids {
+		if a, err := s.store.Get(id); err == nil && a.Project == project {
+			apps[a.ID] = a
+		}
+	}
+	if ids, err = s.store.ListDBs(); err != nil {
+		return nil, nil, err
+	}
+	for _, id := range ids {
+		if d, err := s.store.GetDB(id); err == nil && d.Project == project {
+			dbs[d.ID] = d
+		}
+	}
+	return apps, dbs, nil
+}
+
+// canonApp is the comparable (and exported) form of an app. token is the
+// stored git token, compared but never shown.
+func canonApp(a *app.App, token string) map[string]any {
+	c := map[string]any{}
+	if a.Source == nil {
+		c["image"] = a.Image
+	} else {
+		src := *a.Source
+		src.Token = ""
+		c["source"] = src
+		if token != "" {
+			c["source.token"] = token
+		}
+	}
+	env := map[string]any{}
+	for k, v := range a.Env {
+		env[k] = v
+	}
+	c["env"] = env
+	if a.Backup != nil {
+		c["backup"] = map[string]any{"kind": a.Backup.Kind, "schedule": a.Backup.Schedule, "keep_daily": a.Backup.KeepDaily, "source": a.Backup.Source}
+	}
+	links := []map[string]any{}
+	for _, l := range a.Databases {
+		_, _, name := splitID(l.DB)
+		m := map[string]any{"db": name}
+		if l.Env != "" && l.Env != app.Kinds[l.Kind].EnvVar {
+			m["env"] = l.Env
+		}
+		links = append(links, m)
+	}
+	if len(links) > 0 {
+		c["databases"] = links
+	}
+	var svcs []any
+	b, _ := json.Marshal(a.Services)
+	json.Unmarshal(b, &svcs)
+	c["services"] = svcs
+	if len(a.Labels) > 0 {
+		c["labels"] = a.Labels
+	}
+	return c
+}
+
+func canonDB(d *app.Database) map[string]any {
+	c := map[string]any{"kind": d.Kind, "version": d.Version, "cpu": d.CPU, "memory_mb": d.MemoryMB}
+	if d.Backup != nil {
+		c["backup"] = d.Backup
+	}
+	return c
+}
+
+func splitID(id string) (project, env, name string) {
+	parts := strings.Split(id, app.Sep)
+	if len(parts) != 3 {
+		return "", "", id
+	}
+	return parts[0], parts[1], parts[2]
+}
+
+// diff lists the fields that differ: services by name and field, env by key.
+func diff(old, new map[string]any) []string {
+	var out []string
+	keys := slices.Sorted(maps.Keys(merge(old, new)))
+	for _, k := range keys {
+		ov, nv := norm(old[k]), norm(new[k])
+		switch k {
+		case "env":
+			om, _ := ov.(map[string]any)
+			nm, _ := nv.(map[string]any)
+			for _, ek := range slices.Sorted(maps.Keys(merge(om, nm))) {
+				if !reflect.DeepEqual(om[ek], nm[ek]) {
+					out = append(out, "env."+ek)
+				}
+			}
+		case "services":
+			byName := func(v any) map[string]any {
+				m := map[string]any{}
+				l, _ := v.([]any)
+				for _, x := range l {
+					if sm, ok := x.(map[string]any); ok {
+						m[fmt.Sprint(sm["name"])] = sm
+					}
+				}
+				return m
+			}
+			om, nm := byName(ov), byName(nv)
+			for _, n := range slices.Sorted(maps.Keys(merge(om, nm))) {
+				o, ok1 := om[n].(map[string]any)
+				nn, ok2 := nm[n].(map[string]any)
+				switch {
+				case !ok1:
+					out = append(out, "services."+n+" (new)")
+				case !ok2:
+					out = append(out, "services."+n+" (removed)")
+				default:
+					for _, f := range slices.Sorted(maps.Keys(merge(o, nn))) {
+						if !reflect.DeepEqual(o[f], nn[f]) {
+							out = append(out, "services."+n+"."+f)
+						}
+					}
+				}
+			}
+		case "source.token":
+			if !reflect.DeepEqual(ov, nv) && nv != nil {
+				out = append(out, "source.token")
+			}
+		default:
+			if !reflect.DeepEqual(ov, nv) {
+				out = append(out, k)
+			}
+		}
+	}
+	return out
+}
+
+func merge[V any](a, b map[string]V) map[string]V {
+	m := map[string]V{}
+	maps.Copy(m, a)
+	maps.Copy(m, b)
+	return m
+}
+
+// norm makes values comparable: JSON round trip (structs → maps, ints →
+// float64), empty maps and lists → nil.
+func norm(v any) any {
+	b, _ := json.Marshal(v)
+	var out any
+	json.Unmarshal(b, &out)
+	switch x := out.(type) {
+	case map[string]any:
+		if len(x) == 0 {
+			return nil
+		}
+	case []any:
+		if len(x) == 0 {
+			return nil
+		}
+	}
+	return out
+}
+
+// makePlan compares the document with the running state.
+func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error) {
+	id := who(r)
+	if !id.sees(d.Project) {
+		return nil, fmt.Errorf("project %s: not allowed", d.Project)
+	}
+	admin := id.Role.Allows(auth.Admin)
+	pl := &plan{Project: d.Project, Changes: []change{}}
+	old, err := s.store.GetProject(d.Project)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+
+	// Project: environments are added, never removed (that deletes data:
+	// DELETE /api/projects/{p}/environments/{e}).
+	envs := slices.Sorted(maps.Keys(d.Environments))
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews}
+	if want.Previews != nil && want.Previews.Max == 0 {
+		want.Previews.Max = 5
+	}
+	if old == nil {
+		want.Environments = envs
+		if err := want.Validate(); err != nil {
+			return nil, err
+		}
+		pl.Changes = append(pl.Changes, change{Kind: "project", ID: d.Project, Action: "create", body: want})
+	} else {
+		want.Environments = slices.Clone(old.Environments)
+		var fields []string
+		for _, e := range envs {
+			if !slices.Contains(want.Environments, e) {
+				want.Environments = append(want.Environments, e)
+				fields = append(fields, "environments+"+e)
+			}
+		}
+		for _, e := range old.Environments {
+			if _, ok := d.Environments[e]; !ok && !isPreview(e) {
+				pl.Notes = append(pl.Notes, fmt.Sprintf("environment %s is not in the file; it is kept (delete it with DELETE /api/projects/%s/environments/%s)", e, d.Project, e))
+			}
+		}
+		if old.Description != want.Description {
+			fields = append(fields, "description")
+		}
+		if !reflect.DeepEqual(norm(old.Previews), norm(want.Previews)) {
+			fields = append(fields, "previews")
+		}
+		if err := want.Validate(); err != nil {
+			return nil, err
+		}
+		if len(fields) > 0 {
+			pl.Changes = append(pl.Changes, change{Kind: "project", ID: d.Project, Action: "update", Fields: fields, body: want})
+		}
+	}
+	if len(pl.Changes) > 0 && !admin {
+		return nil, errors.New("creating or changing a project needs the admin role")
+	}
+
+	apps, dbs, err := s.state(d.Project)
+	if err != nil {
+		return nil, err
+	}
+	kinds := map[string]string{} // database ID → kind, for link defaults
+	appAt, dbAt := map[string]*app.App{}, map[string]*app.Database{}
+	for _, a := range apps {
+		appAt[a.Environment+"/"+a.Name] = a
+	}
+	for _, db := range dbs {
+		dbAt[db.Environment+"/"+db.Name] = db
+	}
+	dbIDs := map[string]string{} // env/name → database ID, existing or to be created
+
+	// Databases.
+	for _, e := range envs {
+		for _, n := range slices.Sorted(maps.Keys(d.Environments[e].Databases)) {
+			dbID := app.MakeID(d.Project, e, n)
+			cur, exists := dbAt[e+"/"+n]
+			if exists {
+				dbID = cur.ID
+			}
+			dbIDs[e+"/"+n] = dbID
+			var want app.Database
+			if err := remarshal(d.Environments[e].Databases[n], &want); err != nil {
+				return nil, fmt.Errorf("database %s/%s: %w", e, n, err)
+			}
+			want.ID, want.Name, want.Project, want.Environment = dbID, n, d.Project, e
+			want.Defaults()
+			if err := want.Validate(); err != nil {
+				return nil, fmt.Errorf("database %s/%s: %w", e, n, err)
+			}
+			kinds[dbID] = want.Kind
+			body := d.Environments[e].Databases[n]
+			body["project"], body["environment"], body["name"] = d.Project, e, n
+			if exists {
+				if cur.Kind != want.Kind {
+					return nil, fmt.Errorf("database %s/%s: kind cannot change (%s → %s)", e, n, cur.Kind, want.Kind)
+				}
+				if f := diff(canonDB(cur), canonDB(&want)); len(f) > 0 {
+					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body})
+				}
+			} else {
+				if _, ok := appAt[e+"/"+n]; ok {
+					return nil, fmt.Errorf("database %s/%s: an app has this name", e, n)
+				}
+				pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "create", body: body})
+			}
+		}
+	}
+	for id, db := range dbs {
+		if _, ok := kinds[id]; !ok {
+			kinds[id] = db.Kind
+		}
+		if _, ok := dbIDs[db.Environment+"/"+db.Name]; !ok {
+			dbIDs[db.Environment+"/"+db.Name] = id
+		}
+	}
+
+	// Apps.
+	for _, e := range envs {
+		for _, n := range slices.Sorted(maps.Keys(d.Environments[e].Apps)) {
+			appID := app.MakeID(d.Project, e, n)
+			cur := appAt[e+"/"+n]
+			if cur != nil {
+				appID = cur.ID
+			}
+			body, want, err := desiredApp(d.Environments[e].Apps[n], cur, appID, d.Project, e, n, dbIDs, kinds)
+			if err != nil {
+				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
+			}
+			if cur == nil {
+				if _, ok := dbAt[e+"/"+n]; ok {
+					return nil, fmt.Errorf("app %s/%s: a database has this name", e, n)
+				}
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body})
+				continue
+			}
+			token := ""
+			if cur.Source != nil {
+				token, _ = s.store.GitToken(render.SystemNamespace, render.BuildJobID(cur.ID))
+			}
+			newTok := ""
+			if want.Source != nil {
+				newTok = want.Source.Token
+			}
+			oc, nc := canonApp(cur, token), canonApp(want, "")
+			if newTok != "" {
+				nc["source.token"] = newTok
+			} else if token != "" {
+				nc["source.token"] = token // omitted: kept
+			}
+			if f := diff(oc, nc); len(f) > 0 {
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body})
+			}
+		}
+	}
+
+	// Prune: apps and databases in the file's environments that the file
+	// does not name. Databases keep their data (no purge).
+	var gone []string
+	for id, a := range apps {
+		if _, inFile := d.Environments[a.Environment]; inFile {
+			if _, named := d.Environments[a.Environment].Apps[a.Name]; !named {
+				gone = append(gone, id)
+			}
+		}
+	}
+	sort.Strings(gone)
+	for _, id := range gone {
+		if prune {
+			pl.Changes = append(pl.Changes, change{Kind: "app", ID: id, Action: "delete"})
+		} else {
+			pl.Notes = append(pl.Notes, "app "+id+" is not in the file (kept; --prune deletes it)")
+		}
+	}
+	gone = gone[:0]
+	for id, db := range dbs {
+		if _, inFile := d.Environments[db.Environment]; inFile {
+			if _, named := d.Environments[db.Environment].Databases[db.Name]; !named {
+				gone = append(gone, id)
+			}
+		}
+	}
+	sort.Strings(gone)
+	for _, id := range gone {
+		switch {
+		case !prune:
+			pl.Notes = append(pl.Notes, "database "+id+" is not in the file (kept; --prune deletes it, its data stays on disk)")
+		case !admin:
+			return nil, fmt.Errorf("deleting database %s needs the admin role", id)
+		default:
+			pl.Changes = append(pl.Changes, change{Kind: "database", ID: id, Action: "delete", Fields: []string{"data kept on disk"}})
+		}
+	}
+	h := sha256.New()
+	json.NewEncoder(h).Encode(pl.Changes)
+	for _, c := range pl.Changes {
+		json.NewEncoder(h).Encode(c.body) // the plan ID covers the values too
+	}
+	pl.ID = hex.EncodeToString(h.Sum(nil))[:16]
+	return pl, nil
+}
+
+// desiredApp builds the PUT body for one app of the file and the app it
+// would produce (for the diff).
+func desiredApp(entry map[string]any, cur *app.App, id, project, env, name string, dbIDs, kinds map[string]string) (map[string]any, *app.App, error) {
+	for _, k := range []string{"id", "name", "project", "environment"} {
+		if _, ok := entry[k]; ok {
+			return nil, nil, fmt.Errorf("%s comes from the file's structure, not a field", k)
+		}
+	}
+	svcs, ok := entry["services"].([]any)
+	if !ok || len(svcs) == 0 {
+		return nil, nil, errors.New("services: at least one")
+	}
+	body := map[string]any{}
+	maps.Copy(body, entry)
+	body["project"], body["environment"], body["name"] = project, env, name
+	// Left out = empty (the file is the whole truth); putApp would keep them.
+	if _, ok := body["env"]; !ok {
+		body["env"] = map[string]any{}
+	}
+	if _, ok := body["backup"]; !ok {
+		body["backup"] = nil
+	}
+	if _, ok := body["databases"]; !ok {
+		body["databases"] = []any{}
+	}
+	// null env value: keep the current one.
+	envIn, ok := body["env"].(map[string]any)
+	if !ok && body["env"] != nil {
+		return nil, nil, errors.New("env: a map of names to values")
+	}
+	envOut := map[string]any{}
+	for k, v := range envIn {
+		switch v := v.(type) {
+		case nil:
+			if cur == nil || !hasKey(cur.Env, k) {
+				return nil, nil, fmt.Errorf("env %s: null keeps the current value, but there is none; set it (for example from ${%s} in the CLI)", k, k)
+			}
+			envOut[k] = cur.Env[k]
+		case string:
+			envOut[k] = v
+		default:
+			envOut[k] = fmt.Sprint(v) // numbers and booleans in YAML
+		}
+	}
+	body["env"] = envOut
+	if b, ok := body["backup"].(map[string]any); ok {
+		if src, _ := b["source"].(string); src == "" {
+			if cur == nil || cur.Backup == nil || cur.Backup.Kind != b["kind"] {
+				return nil, nil, errors.New("backup.source: null keeps the current value, but there is none")
+			}
+			b["source"] = cur.Backup.Source
+		}
+	}
+	// Links name databases of the same environment.
+	if links, ok := body["databases"].([]any); ok {
+		out := []any{}
+		for _, l := range links {
+			m, ok := l.(map[string]any)
+			if !ok {
+				return nil, nil, errors.New("databases: a list of {db: name}")
+			}
+			m = maps.Clone(m)
+			n, _ := m["db"].(string)
+			dbID, ok := dbIDs[env+"/"+n]
+			if !ok {
+				return nil, nil, fmt.Errorf("databases: no database %s in %s/%s", n, project, env)
+			}
+			m["db"] = dbID
+			out = append(out, m)
+		}
+		body["databases"] = out
+	}
+
+	var a app.App
+	if err := remarshal(body, &a); err != nil {
+		return nil, nil, err
+	}
+	for i, sv := range svcs {
+		m, _ := sv.(map[string]any)
+		if _, ok := m["count"]; !ok && i < len(a.Services) {
+			a.Services[i].Count = -1 // default, as PUT does
+		}
+	}
+	a.ID = id
+	a.Normalize()
+	if a.Source != nil {
+		if cur != nil && cur.Source != nil {
+			a.Image = cur.Image
+		} else {
+			a.Image = ""
+		}
+	}
+	a.Defaults()
+	for i := range a.Databases {
+		l := &a.Databases[i]
+		l.Kind = kinds[l.DB]
+		if l.Env == "" {
+			l.Env = app.Kinds[l.Kind].EnvVar
+		}
+		_, _, l.Name = splitID(l.DB)
+	}
+	if err := a.Validate(); err != nil {
+		return nil, nil, err
+	}
+	return body, &a, nil
+}
+
+func hasKey(m map[string]string, k string) bool { _, ok := m[k]; return ok }
+
+func remarshal(in any, out any) error {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, out)
+}
+
+// planProject: POST /api/plan[?prune=true] with the file as the body.
+func (s *Server) planProject(w http.ResponseWriter, r *http.Request) {
+	d, err := readDoc(r, w)
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	pl, err := s.makePlan(r, d, r.URL.Query().Get("prune") == "true")
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	writeJSON(w, pl)
+}
+
+// applyProject: POST /api/apply[?prune=true][&plan=<plan_id>]. With
+// plan, the changes must be exactly those of that plan (409 otherwise).
+// Stops at the first failing change.
+func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
+	d, err := readDoc(r, w)
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	pl, err := s.makePlan(r, d, r.URL.Query().Get("prune") == "true")
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if want := r.URL.Query().Get("plan"); want != "" && want != pl.ID {
+		w.WriteHeader(http.StatusConflict)
+		writeJSON(w, map[string]any{"error": "the state changed since the plan; plan again", "plan": pl})
+		return
+	}
+	failed := false
+	// Deletes of apps before databases they link; creates of databases
+	// before apps: the plan's order already is project, databases, apps,
+	// deleted apps, deleted databases.
+	for i := range pl.Changes {
+		c := &pl.Changes[i]
+		var e string
+		switch {
+		case c.Kind == "project":
+			e = s.internalProject(r, c.ID, c.body)
+		case c.Kind == "database" && c.Action == "delete":
+			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", c.ID, "", nil)
+		case c.Kind == "database":
+			e = s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", c.ID, "", c.body)
+		case c.Kind == "app" && c.Action == "delete":
+			e = s.internal(r, http.MethodDelete, s.deleteApp, "/api/apps/", c.ID, "", nil)
+		default:
+			e = s.internal(r, http.MethodPut, s.putApp, "/api/apps/", c.ID, "", c.body)
+		}
+		if e != "" {
+			c.Error, failed = e, true
+			break
+		}
+		c.Done = true
+	}
+	if failed {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	writeJSON(w, pl)
+}
+
+func (s *Server) internalProject(r *http.Request, name string, body any) string {
+	b, _ := json.Marshal(body)
+	req := httptest.NewRequestWithContext(context.WithoutCancel(r.Context()), http.MethodPut, "/api/projects/"+name, bytes.NewReader(b))
+	req.SetPathValue("project", name)
+	rec := httptest.NewRecorder()
+	s.putProject(rec, req)
+	if rec.Code < 300 {
+		return ""
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	json.Unmarshal(rec.Body.Bytes(), &e)
+	return e.Error
+}
