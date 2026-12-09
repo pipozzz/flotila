@@ -59,7 +59,7 @@ Without any DNS settings Caddy uses HTTP-01. Details in [DESIGN.md](DESIGN.md).
 
 ## UI
 
-Embedded in the binary (one HTML file, no build step): app list, create/edit
+Embedded in the binary (one HTML file plus vendored xterm.js, no build step, no CDN): app list, create/edit
 (image or git repo), instances with health, builds with live logs, one-click
 rollback to any successful build, webhook URL + secret. A rollback sticks: the
 reconciler only auto-deploys builds newer than the last one it handled.
@@ -73,6 +73,15 @@ node (rotated files). For long-term retention ship both to your own stack.
 Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
 client config (since Nomad 1.10.2 clients do not collect per-allocation usage
 without it); otherwise the numbers stay at 0.
+
+## Terminal
+
+App and database pages have a **Terminal** card: a shell (bash, else sh) in a
+running instance, through `nomad alloc exec` over a websocket, with a real TTY
+(resize, `top`, `vi`). Deployers can open one in apps of their projects; a
+database shell is admin-only. Each session is written to the audit log with
+its user, instance and duration. Images without a shell (distroless, scratch)
+cannot be entered.
 
 ## Volumes
 
@@ -135,6 +144,10 @@ POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{name}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
 GET    /api/apps/{name}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
 DELETE /api/apps/{name}?purge_data=true   also delete the app's volumes (else kept)
+GET    /api/apps/{name}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
+                                 Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,
+                                 {"exit":n} / {"error":"…"} down. Cookie (same origin only) or
+                                 subprotocol "bearer.<token>" next to "flotila".
 GET    /api/notifications        channels (secrets hidden) + event names (admin)
 PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed"],"projects":["shop"]}
 DELETE /api/notifications/{name}

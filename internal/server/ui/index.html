@@ -342,6 +342,7 @@ async function appView(name, openBuild) {
         <pre class="logs" id="logs"></pre></div>
     </div>
     <div id="backups"></div>
+    <div id="terminal"></div>
     <div id="hookCard" class="card hide" data-need="deployer"><h3>Push webhook</h3><div id="hook"></div></div>
   </div>`;
 
@@ -439,6 +440,7 @@ async function appView(name, openBuild) {
   };
 
   observe($('#observe'), `/api/apps/${name}`);
+  terminalCard($('#terminal'), `/api/apps/${name}`, 'deployer');
   api('/api/apps/' + name).then(i => { const b = i.app.backup; if (!b) return;
     backupsCard($('#backups'), { base: `/api/apps/${name}`, name, showNode: b.kind === 'volume',
       target: b.kind === 'volume' ? 'the backed-up host path' : 'the backed-up database',
@@ -550,6 +552,54 @@ async function formView(name) {
       toast(r.build_id ? 'Building…' : 'Deploying…');
       location.hash = r.build_id ? `#/apps/${d.name}/builds/${r.build_id}` : `#/apps/${d.name}`;
     } catch (err) { toast(err.message, true); btn.disabled = false; }
+  };
+}
+
+// ---------- terminal (nomad alloc exec over a websocket) ----------
+let xtermReady;
+function loadXterm() {
+  return xtermReady ||= new Promise((ok, fail) => {
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'vendor/xterm.css'; document.head.appendChild(css);
+    const js = src => new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('could not load ' + src)); document.head.appendChild(el); });
+    js('vendor/xterm.js').then(() => js('vendor/addon-fit.js')).then(ok, e => { xtermReady = null; fail(e); });
+  });
+}
+function terminalCard(root, base, need) {
+  root.innerHTML = `<div class="card" data-need="${need}"><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Terminal</h3>
+      <div class="row"><select id="termAlloc" aria-label="Instance"></select><button class="small" id="termOpen">Open shell</button><button class="ghost small hide" id="termClose">Close</button></div></div>
+    <div id="termBox" class="muted">A shell (bash or sh) inside the running container, as the image's user. Everything you type runs for real; the session is in the audit log.</div></div>`;
+  const sel = $('#termAlloc');
+  const fill = async () => { try { const al = (await api(base + '/status')).filter(x => x.status === 'running');
+    const cur = sel.value; sel.innerHTML = al.map(x => `<option value="${esc(x.id)}">${esc(x.id)} · ${esc(x.node)}</option>`).join('') || '<option value="">no running instance</option>';
+    if ([...sel.options].some(o => o.value === cur)) sel.value = cur; } catch {} };
+  fill(); every(fill, 10000);
+  let ws = null, term = null, ro = null;
+  const close = () => { try { ws && ws.close(); } catch {} ws = null; ro && ro.disconnect(); ro = null; term && term.dispose(); term = null;
+    $('#termOpen').classList.remove('hide'); $('#termClose').classList.add('hide'); sel.disabled = false; };
+  cleanups.push(close);
+  $('#termClose').onclick = () => { close(); $('#termBox').textContent = 'Closed.'; };
+  $('#termOpen').onclick = async () => {
+    if (!sel.value) return;
+    try { await loadXterm(); } catch (e) { toast(e.message, true); return; }
+    const box = $('#termBox'); box.className = ''; box.innerHTML = '<div id="term" style="height:420px;background:#0d0d0f;border-radius:8px;padding:6px"></div>';
+    term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', theme: { background: '#0d0d0f' }, scrollback: 5000 });
+    const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open($('#term')); fit.fit(); term.focus();
+    const proto = ['flotila']; if (apiToken) proto.push('bearer.' + apiToken);
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${base}/exec?alloc=${encodeURIComponent(sel.value)}`, proto);
+    ws.binaryType = 'arraybuffer';
+    const enc = new TextEncoder();
+    const resize = () => { try { fit.fit(); } catch {} if (ws?.readyState === 1) ws.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } })); };
+    ws.onopen = () => { resize(); term.writeln('\x1b[2mconnected to ' + sel.value + '\x1b[0m'); };
+    ws.onmessage = ev => {
+      if (typeof ev.data !== 'string') { term.write(new Uint8Array(ev.data)); return; }
+      const m = JSON.parse(ev.data);
+      if ('exit' in m) term.writeln(`\r\n\x1b[2m[shell exited with code ${m.exit}]\x1b[0m`);
+      if (m.error) term.writeln(`\r\n\x1b[31m${m.error}\x1b[0m`);
+    };
+    ws.onclose = ev => { if (term) term.writeln(`\r\n\x1b[2m[disconnected${ev.code === 1006 ? ': connection refused or lost' : ''}]\x1b[0m`); };
+    term.onData(d => { if (ws?.readyState === 1) ws.send(enc.encode(d)); });
+    ro = new ResizeObserver(resize); ro.observe($('#term'));
+    $('#termOpen').classList.add('hide'); $('#termClose').classList.remove('hide'); sel.disabled = true;
   };
 }
 
@@ -787,6 +837,7 @@ async function dbView(name) {
     <div class="card"><h3>Instance</h3><div id="instances" class="scroll-x muted">…</div></div>
     <div id="observe" class="stack"></div>
     <div id="backups"></div>
+    <div id="terminal"></div>
     <div class="card"><div class="row between"><h3 style="margin:0">Connection</h3><button class="ghost small" data-need="deployer" id="creds">Show credentials</button></div>
       <div id="credsBox" class="muted" style="margin-top:8px">Apps get the URL automatically when linked (Edit app → Databases). Address is cluster-internal.</div></div>
   </div>`;
@@ -806,6 +857,7 @@ async function dbView(name) {
     catch (e) { toast(e.message, true); }
   };
   observe($('#observe'), `/api/dbs/${name}`);
+  terminalCard($('#terminal'), `/api/dbs/${name}`, 'admin');
   backupsCard($('#backups'), { base: `/api/dbs/${name}`, name, peers: info.peers || [name],
     idle: d.backup ? 'Listing asks the backup repository and takes a few seconds.' : 'Backups are off for this database (Edit → Backup schedule).',
     warn: d.kind === 'redis' ? 'All keys are replaced by the ones in the backup. Apps stay connected.'

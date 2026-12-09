@@ -1,0 +1,157 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/hashicorp/nomad/api"
+)
+
+// Browser <-> flotila protocol on the websocket:
+//   binary frames carry terminal bytes (stdin up, stdout/stderr down);
+//   text frames carry JSON control messages:
+//     up:   {"resize": {"cols": 120, "rows": 30}}
+//     down: {"exit": 0} or {"error": "..."}
+// The browser cannot set an Authorization header on a websocket, so a UI
+// signed in with an API token sends it as the subprotocol "bearer.<token>"
+// (never echoed back); a session cookie needs no extra step.
+
+var upgrader = websocket.Upgrader{
+	Subprotocols: []string{"flotila"},
+	// need() already authenticated the request and, for cookie sessions,
+	// refused other origins (see authenticate).
+	CheckOrigin: func(*http.Request) bool { return true },
+}
+
+// shell prefers bash and falls back to sh.
+var shell = []string{"/bin/sh", "-c", "if command -v bash >/dev/null 2>&1; then exec bash; else exec sh; fi"}
+
+func isWebsocket(r *http.Request) bool {
+	return strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+}
+
+// bearerSubprotocol returns the token a browser passed as "bearer.<token>".
+func bearerSubprotocol(r *http.Request) string {
+	for _, p := range websocket.Subprotocols(r) {
+		if t, ok := strings.CutPrefix(p, "bearer."); ok {
+			return t
+		}
+	}
+	return ""
+}
+
+// exec opens an interactive shell in one instance of an app or database.
+func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
+	job, task, ok := s.workload(w, r)
+	if !ok {
+		return
+	}
+	al, err := s.findAlloc(job, r.URL.Query().Get("alloc"))
+	if err != nil {
+		httpErr(w, 404, err)
+		return
+	}
+	if al.ClientStatus != "running" {
+		httpErr(w, 409, fmt.Errorf("instance %s is %s", al.ID[:8], al.ClientStatus))
+		return
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return // Upgrade already answered
+	}
+	defer conn.Close()
+	id := who(r)
+	start := time.Now()
+	slog.Info("audit", "user", id.Name, "via", id.Via, "method", "EXEC", "path", r.URL.Path, "alloc", al.ID[:8])
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	var wmu sync.Mutex // gorilla allows one concurrent writer
+	send := func(typ int, b []byte) error {
+		wmu.Lock()
+		defer wmu.Unlock()
+		conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return conn.WriteMessage(typ, b)
+	}
+	sendJSON := func(v any) { b, _ := json.Marshal(v); send(websocket.TextMessage, b) }
+
+	stdinR, stdinW := io.Pipe()
+	sizes := make(chan api.TerminalSize, 4)
+
+	// Reader: browser -> stdin / resize. Ends the session when the socket closes.
+	conn.SetReadLimit(1 << 20)
+	go func() {
+		defer cancel()
+		defer stdinW.Close()
+		for {
+			typ, b, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			if typ == websocket.BinaryMessage {
+				if _, err := stdinW.Write(b); err != nil {
+					return
+				}
+				continue
+			}
+			var msg struct {
+				Resize *struct{ Cols, Rows int } `json:"resize"`
+			}
+			if json.Unmarshal(b, &msg) == nil && msg.Resize != nil && msg.Resize.Cols > 0 && msg.Resize.Rows > 0 {
+				select {
+				case sizes <- api.TerminalSize{Width: msg.Resize.Cols, Height: msg.Resize.Rows}:
+				default:
+				}
+			}
+		}
+	}()
+	// Keepalive through proxies.
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				wmu.Lock()
+				conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(5*time.Second))
+				wmu.Unlock()
+			}
+		}
+	}()
+
+	out := wsWriter{send}
+	code, err := s.nomad.Allocations().Exec(ctx, al, task, true, shell, stdinR, out, out, sizes, nil)
+	switch {
+	case ctx.Err() != nil: // browser went away
+	case err != nil:
+		sendJSON(map[string]string{"error": err.Error()})
+	default:
+		sendJSON(map[string]int{"exit": code})
+	}
+	slog.Info("exec ended", "user", id.Name, "path", r.URL.Path, "alloc", al.ID[:8], "duration", time.Since(start).Round(time.Second))
+	wmu.Lock()
+	conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second))
+	wmu.Unlock()
+}
+
+type wsWriter struct {
+	send func(int, []byte) error
+}
+
+func (w wsWriter) Write(b []byte) (int, error) {
+	if err := w.send(websocket.BinaryMessage, b); err != nil {
+		return 0, err
+	}
+	return len(b), nil
+}

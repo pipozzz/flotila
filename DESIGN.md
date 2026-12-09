@@ -76,6 +76,14 @@ Volumes: dynamic host volumes `<app>.<volume>-data` (plugin `mkdir`, uid/gid
 as parameters), all created on the node of the first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
+### Terminal
+`GET …/exec` upgrades to a websocket (gorilla/websocket, already a Nomad API
+dependency) and runs `Allocations().Exec` with a TTY, piping frames both
+ways; a ping every 30 s keeps proxies from closing idle sessions, and the
+edge proxies websockets as is. Browsers send cookies on cross-site websocket
+opens, so cookie sessions must come from the same origin; API tokens travel
+as a subprotocol because a browser cannot set headers on a websocket.
+
 ### Notifications
 No queue and no extra component. Each replica, every 20 s, lists finished
 deployments (Nomad deployments of flotila apps and databases), builds (build

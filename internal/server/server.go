@@ -20,7 +20,7 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-//go:embed ui/index.html
+//go:embed ui
 var uiFS embed.FS
 
 type Server struct {
@@ -87,6 +87,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.deployBuild))
 	mux.HandleFunc("GET /api/apps/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
+	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
+	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/dbs/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/dbs", s.need(V, s.listDBs))

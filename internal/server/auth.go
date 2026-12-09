@@ -91,7 +91,13 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 var errUnauth = errors.New("unauthorized")
 
 func (s *Server) authenticate(r *http.Request) (identity, error) {
-	if h := r.Header.Get("Authorization"); h != "" {
+	h := r.Header.Get("Authorization")
+	if h == "" && isWebsocket(r) {
+		if t := bearerSubprotocol(r); t != "" {
+			h = "Bearer " + t
+		}
+	}
+	if h != "" {
 		tok := strings.TrimPrefix(h, "Bearer ")
 		if s.token != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
 			return identity{Name: "root", Role: auth.Admin, Via: "root"}, nil
@@ -119,8 +125,9 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil {
 			return identity{}, errUnauth
 		}
-		// The cookie is SameSite=Strict; also refuse cross-origin writes.
-		if r.Method != http.MethodGet && !sameOrigin(r) {
+		// The cookie is SameSite=Strict; also refuse cross-origin writes and
+		// websockets (browsers send cookies on cross-site websocket opens).
+		if (r.Method != http.MethodGet || isWebsocket(r)) && !sameOrigin(r) {
 			return identity{}, errors.New("cross-origin request refused")
 		}
 		u, err := s.store.GetUser(sess.User)

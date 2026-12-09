@@ -20,7 +20,7 @@ const (
 
 // GetUser returns the user record (ErrNotFound if none).
 func (s *Store) GetUser(name string) (*auth.User, error) {
-	v, _, err := s.c.Variables().Peek(userPrefix+name, Stale)
+	v, err := s.peekFresh(userPrefix + name)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (s *Store) PutToken(user string, t auth.Token) error {
 }
 
 func (s *Store) GetToken(user, id string) (*auth.Token, error) {
-	v, _, err := s.c.Variables().Peek(tokenPath(user, id), Stale)
+	v, err := s.peekFresh(tokenPath(user, id))
 	if err != nil {
 		return nil, err
 	}
@@ -244,4 +244,15 @@ func (s *Store) checkedPut(v *api.Variable) error {
 		_, _, err = s.c.Variables().CheckedUpdate(v, nil)
 	}
 	return err
+}
+
+// peekFresh reads a variable from any server and, if it is not there, once
+// more from the leader: a user or token created a moment ago through
+// another replica may not have reached the follower serving stale reads.
+func (s *Store) peekFresh(path string) (*api.Variable, error) {
+	v, _, err := s.c.Variables().Peek(path, Stale)
+	if err == nil && v == nil {
+		v, _, err = s.c.Variables().Peek(path, nil)
+	}
+	return v, err
 }
