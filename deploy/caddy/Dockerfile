@@ -6,7 +6,9 @@
 # Add a provider: append its module (github.com/caddy-dns/<name>[@version])
 # to DNS_MODULES, rebuild, then set ACME_DNS / DNS_ZONES (see edge job).
 #   docker build --build-arg DNS_MODULES="cloudflare@v0.2.4 gandi" deploy/caddy
-FROM caddy:2.11-builder AS build
+# Runs on the build host and cross-compiles (multi-arch without QEMU).
+FROM --platform=$BUILDPLATFORM caddy:2.11-builder AS build
+ARG TARGETOS TARGETARCH
 ARG DNS_MODULES="cloudflare@v0.2.4 route53@v1.6.3 digitalocean hetzner/v2@v2.0.1"
 # caddy-tlsconsul, pinned + patched: certmagic lock names for wildcard certs
 # contain "*" ("issue_cert_*.example.com"), which Consul rejects as a KV key,
@@ -20,7 +22,7 @@ RUN set -e; apk add --no-cache git; \
     grep -q 'ReplaceAll(key, "\*", "wildcard_")' storage.go
 RUN set -e; with=""; \
     for m in $DNS_MODULES; do with="$with --with github.com/caddy-dns/$m"; done; \
-    xcaddy build --with github.com/pteich/caddy-tlsconsul=/src/tlsconsul $with
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH xcaddy build --with github.com/pteich/caddy-tlsconsul=/src/tlsconsul $with
 
 FROM caddy:2.11
 COPY --from=build /usr/bin/caddy /usr/bin/caddy

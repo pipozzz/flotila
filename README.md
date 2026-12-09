@@ -23,6 +23,57 @@ Lightweight, HA-by-design PaaS on HashiCorp Nomad. See [DESIGN.md](DESIGN.md).
 - **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
   Raft snapshots to S3.
 
+## Install
+
+A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
+RAM or more) with a private address (private network, WireGuard or
+Tailscale). First node:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/main/deploy/bootstrap.sh \
+  | sudo sh -s -- --domain admin.example.com --email ops@example.com
+```
+
+It installs Docker, Nomad and Consul (HashiCorp apt repo), configures them
+for one node that grows to three servers (gossip encryption, Nomad ACLs,
+strict client introduction), installs flotila from the latest release
+(`ghcr.io/pipozzz/flotila`, `flotila-caddy`) and makes the node an edge.
+Then it prints how to sign in and the command for the next node:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/v0.1.0/deploy/bootstrap.sh | sudo sh -s -- \
+  --join 10.0.0.2 --keys '<nomad key>:<consul key>' --intro-token '<jwt, 24 h>'
+```
+
+Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
+every node is an edge unless `--no-edge`. A new join command:
+`... | sudo sh -s -- --join-command` on the first node. Other flags:
+`--version`, `--private-ip`, `--cpu-total-compute`; `--help`. Re-running is
+safe and changes only what differs. Secrets and tokens: `/etc/flotila`
+(root only).
+
+- Nomad and Consul listen on the private address only (Consul's HTTP API on
+  loopback); without one the script stops (`--private-ip`, `--allow-public`).
+  Task ports are published on the private interface, so only the edge's 80
+  and 443 face the internet. Point the domains at the edge nodes.
+- Not done for you: a firewall, Consul ACLs and Nomad mTLS (keep the private
+  network trusted), backups (`RESTIC_*`, below).
+- Two servers have no fault tolerance (losing either stops changes): add the
+  third soon.
+
+On an existing Nomad + Consul cluster (ACL management token in
+`NOMAD_TOKEN`; clients with the settings at the end of this file):
+
+```sh
+FLOTILA_IMAGE=ghcr.io/pipozzz/flotila:<version> EDGE_IMAGE=ghcr.io/pipozzz/flotila-caddy:<version> \
+FLOTILA_TOKEN=$(openssl rand -hex 24) FLOTILA_DOMAIN=admin.example.com ACME_EMAIL=ops@example.com \
+  deploy/install.sh
+```
+
+Or build the images yourself (`docker build .`, `docker build deploy/caddy`).
+Releases (tag `v*`, `.github/workflows/release.yml`) publish both images for
+amd64 and arm64 and the `flotila` CLI for Linux and macOS.
+
 ## Layout
 
 ```
@@ -34,7 +85,8 @@ internal/server       HTTP API + embedded UI
 deploy/jobs           edge (Caddy), control plane, registry, snapshot jobs
 deploy/acl            workload-identity policy for the control plane
 deploy/caddy          Caddy image with shared cert storage (multi-edge TLS)
-deploy/install.sh     one-time install
+deploy/install.sh     one-time install on an existing cluster
+deploy/bootstrap.sh   bare server -> Docker, Nomad, Consul, flotila
 test/ha               3-node HA test cluster (docker-in-docker) + results
 ```
 
