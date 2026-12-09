@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 func TestMergePatch(t *testing.T) {
@@ -13,5 +15,31 @@ func TestMergePatch(t *testing.T) {
 	json.Unmarshal([]byte(`{"b":{"c":5,"d":3},"e":[2],"f":"x"}`), &want)
 	if got := mergePatch(target, patch); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v", got)
+	}
+}
+
+func TestPreviousValuesUndo(t *testing.T) {
+	a := &app.App{ID: "p--e--x", Name: "x", Project: "p", Environment: "e", Image: "ghost:5.1",
+		Env:      map[string]string{"A": "1"},
+		Services: []app.Service{{Name: "web", Port: 2368, Count: 1, CPU: 100, MemoryMB: 128, Health: "/"}}}
+	var patch map[string]any
+	json.Unmarshal([]byte(`{"image":"ghost:5.2","env":{"A":"2","B":"new"},"services":{"web":{"count":3}},"labels":{"t":"ghost"}}`), &patch)
+	prev, err := previousValues(a, patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := mergedApp(a, patch)
+	var after app.App
+	json.Unmarshal(body, &after)
+	if after.Image != "ghost:5.2" || after.Env["B"] != "new" || after.Services[0].Count != 3 || after.Labels["t"] != "ghost" {
+		t.Fatalf("after: %+v", after)
+	}
+	var undo map[string]any
+	json.Unmarshal(prev, &undo)
+	body, _ = mergedApp(&after, undo)
+	var back app.App
+	json.Unmarshal(body, &back)
+	if back.Image != "ghost:5.1" || back.Env["A"] != "1" || len(back.Env) != 1 || back.Services[0].Count != 1 || back.Labels != nil {
+		t.Fatalf("undo: %+v", back)
 	}
 }

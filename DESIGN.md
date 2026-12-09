@@ -164,6 +164,20 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+### Rollouts
+A rollout record (`flotila/rollouts/<id>`) holds the selector, the patch and
+each target's state (pending → backing_up → deploying → healthy | unchanged
+| failed). Every replica looks every 5 s; it takes a 30 s lease by a
+check-and-set write and advances the current batch as far as it can without
+waiting, then writes the state. Each action is safe to repeat (forcing a
+backup, PUT of the same spec), so a lost write only repeats a step. A
+target is healthy when the Nomad deployment of exactly the job version it
+produced succeeds; a failed one is followed by Nomad's auto-revert (a newer
+version), which is why the version is matched and not "the latest". Before
+a change the target stores the old values of the keys the patch touches;
+on failure they are applied back, so the stored app matches the reverted
+instances.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

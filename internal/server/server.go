@@ -87,6 +87,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}", s.need(V, s.getApp))
 	mux.HandleFunc("PUT /api/apps/{name}", s.need(D, s.putApp))
 	mux.HandleFunc("PATCH /api/apps/{name}", s.need(D, s.patchApp))
+	mux.HandleFunc("GET /api/rollouts", s.need(V, s.listRollouts))
+	mux.HandleFunc("POST /api/rollouts", s.need(D, s.createRollout))
+	mux.HandleFunc("GET /api/rollouts/{id}", s.need(V, s.getRollout))
+	mux.HandleFunc("POST /api/rollouts/{id}/{action}", s.need(D, s.controlRollout))
 	mux.HandleFunc("DELETE /api/apps/{name}", s.need(D, s.deleteApp))
 	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
@@ -117,16 +121,17 @@ func (s *Server) Handler() http.Handler {
 }
 
 type appSummary struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name"`
-	Project     string       `json:"project"`
-	Environment string       `json:"environment"`
-	Image       string       `json:"image"`
-	Domains     []string     `json:"domains"`
-	Count       int          `json:"count"`
-	Running     int          `json:"running"`
-	Status      string       `json:"status"`
-	Services    []svcSummary `json:"services"`
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Project     string            `json:"project"`
+	Environment string            `json:"environment"`
+	Image       string            `json:"image"`
+	Domains     []string          `json:"domains"`
+	Count       int               `json:"count"`
+	Running     int               `json:"running"`
+	Status      string            `json:"status"`
+	Services    []svcSummary      `json:"services"`
+	Labels      map[string]string `json:"labels,omitempty"`
 }
 
 type svcSummary struct {
@@ -149,7 +154,7 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
-			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}}
+			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels}
 		if a.Image == "" && a.Source != nil {
 			sum.Status = "awaiting build"
 		}

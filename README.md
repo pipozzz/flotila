@@ -140,6 +140,43 @@ Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
 
+## Labels and rollouts
+
+Apps carry labels: `"labels":{"template":"ghost","tier":"customer"}`. A
+**rollout** applies one change to every app with given labels, in batches,
+for example upgrading ten Ghost sites:
+
+```
+POST /api/rollouts
+{"selector": {"labels": {"template": "ghost"}, "project": "sites"},
+ "patch": {"image": "ghost:5.120", "env": {"NODE_ENV": "production"}},
+ "first_batch": 1, "batch_size": 3, "wait_seconds": 300, "backup": true,
+ "dry_run": true}
+```
+
+- `patch` is the same merge patch as `PATCH /api/apps/{id}` (services by
+  name, env by key). `dry_run` lists the apps and their batch, and checks
+  the patch against each app, without changing anything. A rollout changes
+  existing services only: a service name the app lacks is an error.
+- Apps outside production go first; the first batch (`first_batch` apps,
+  default 1) is the canary, then `batch_size` at a time.
+- With `backup`, the app's linked databases (and its own backup, if any)
+  are backed up before it changes, and a database without a backup schedule
+  stops the rollout before anything changes. Ghost and most CMSs migrate the
+  database on start, so keep this on for upgrades.
+- After a change flotila waits for the app's Nomad deployment to be
+  healthy; after a batch it waits `wait_seconds` (default 60).
+- The first failure stops the rollout. Nomad has already put the failed
+  app's instances back; flotila also puts back the values the patch
+  changed, so the app's config matches what runs. Nomad declares a
+  deployment failed at its progress deadline (10 min).
+- `POST /api/rollouts/{id}/pause|resume|abort`. An app is in at most one
+  unfinished rollout. Rollouts run inside the control plane (any replica
+  continues one; state in `flotila/rollouts/<id>`, kept 30 days).
+- A rollout changes apps as its creator (same project limits) and is
+  audit-logged as `rollout:<id> (<user>)`. Env values in a rollout's patch are
+  never returned by the API.
+
 ## Volumes
 
 A service can have persistent directories: `"volumes":[{"name":"uploads","path":"/app/uploads"}]`
@@ -157,7 +194,7 @@ Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
 Slack or Discord webhook, Telegram bot (`token` + `chat`), or a generic
 webhook that receives the event as JSON. Each channel picks events
 (`deploy_failed`, `build_failed`, `backup_failed` by default; also
-`deploy_succeeded`, `build_succeeded`) and optionally projects. The URL or
+`deploy_succeeded`, `build_succeeded`, `rollout_failed`, `rollout_succeeded`) and optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
 sent once per channel (and is not retried after three failed attempts).
@@ -210,6 +247,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
+GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
+POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
+                                 "backup","dry_run"} (deployer), see "Labels and rollouts"
+POST   /api/rollouts/{id}/pause|resume|abort
 PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge patch); "services"
                                  merges per name (null removes, new name adds), "env" per key:
                                  {"services":{"worker":{"count":4}}}

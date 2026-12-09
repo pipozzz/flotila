@@ -39,6 +39,8 @@ type App struct {
 	// Databases are injected as connection URLs (env) into every service.
 	Databases []DBLink  `json:"databases,omitempty"`
 	Services  []Service `json:"services"`
+	// Labels select apps for rollouts: {"template":"ghost","tier":"customer"}.
+	Labels map[string]string `json:"labels,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -68,6 +70,35 @@ type Service struct {
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
+}
+
+var labelKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,62}$`)
+var labelValRe = regexp.MustCompile(`^[A-Za-z0-9._-]{0,63}$`)
+
+// ValidLabels checks label keys and values (also used for selectors).
+func ValidLabels(l map[string]string) error {
+	if len(l) > 20 {
+		return errors.New("labels: at most 20")
+	}
+	for k, v := range l {
+		if !labelKeyRe.MatchString(k) {
+			return fmt.Errorf("label key %q: lowercase letters, digits and . _ / -", k)
+		}
+		if !labelValRe.MatchString(v) {
+			return fmt.Errorf("label %s: value %q: letters, digits and . _ -, at most 63", k, v)
+		}
+	}
+	return nil
+}
+
+// Matches reports whether the app carries every label of sel.
+func (a *App) Matches(sel map[string]string) bool {
+	for k, v := range sel {
+		if a.Labels[k] != v {
+			return false
+		}
+	}
+	return true
 }
 
 // Sep joins project, environment and name into IDs. Names cannot contain
@@ -312,6 +343,9 @@ func (a *App) Validate() error {
 	}
 	if len(a.Services) == 0 {
 		errs = append(errs, errors.New("an app needs at least one service"))
+	}
+	if err := ValidLabels(a.Labels); err != nil {
+		errs = append(errs, err)
 	}
 	seenSvc := map[string]bool{}
 	for _, sv := range a.Services {

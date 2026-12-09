@@ -22,7 +22,7 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "deploy_succeeded", "build_succeeded"}
+var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded"}
 
 var defaultEvents = []string{"deploy_failed", "build_failed", "backup_failed"}
 
@@ -239,6 +239,17 @@ func (s *Server) findEvents(from time.Time) []event {
 		case "successful":
 			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
 				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t})
+		}
+	}
+
+	// Rollouts that finished.
+	if ros, err := s.store.ListRollouts(); err == nil {
+		for _, ro := range ros {
+			if (ro.Status != "failed" && ro.Status != "succeeded") || ro.Updated.Before(from) {
+				continue
+			}
+			out = append(out, event{Key: "rollout/" + ro.ID, Event: "rollout_" + ro.Status, Name: "rollout " + ro.ID,
+				Project: ro.Selector.Project, Detail: fmt.Sprintf("%d apps: %s", len(ro.Targets), ro.Message), Time: ro.Updated})
 		}
 	}
 

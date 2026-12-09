@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -38,14 +39,30 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	b, err := json.Marshal(old) // includes env values and the backup source
+	body, err := mergedApp(old, patch)
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	s.putApp(w, r)
+}
+
+// mergedApp applies a patch (see patchApp) to an app and returns the body
+// for the PUT handler.
+func mergedApp(old *app.App, patch map[string]any) ([]byte, error) {
+	b, err := json.Marshal(old) // includes env values and the backup source
+	if err != nil {
+		return nil, err
+	}
 	var doc map[string]any
 	json.Unmarshal(b, &doc)
-	if svcs, ok := patch["services"].(map[string]any); ok {
+	rest := map[string]any{}
+	for k, v := range patch {
+		rest[k] = v
+	}
+	if svcs, ok := rest["services"].(map[string]any); ok {
 		list, _ := doc["services"].([]any)
 		for name, sp := range svcs {
 			i := -1
@@ -69,17 +86,40 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		doc["services"] = list
-		delete(patch, "services")
+		delete(rest, "services")
 	}
-	merged := mergePatch(doc, patch)
-	body, err := json.Marshal(merged)
+	return json.Marshal(mergePatch(doc, rest))
+}
+
+// previousValues is the patch that undoes patch on old: the old values of
+// the top-level keys it touches (all services, and each env key it sets).
+func previousValues(old *app.App, patch map[string]any) (json.RawMessage, error) {
+	b, err := json.Marshal(old)
 	if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, err
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
-	s.putApp(w, r)
+	var doc map[string]any
+	json.Unmarshal(b, &doc)
+	prev := map[string]any{}
+	for k, v := range patch {
+		switch {
+		case k == "env":
+			env := map[string]any{}
+			if pe, ok := v.(map[string]any); ok {
+				for ek := range pe {
+					if ov, ok := old.Env[ek]; ok {
+						env[ek] = ov
+					} else {
+						env[ek] = nil
+					}
+				}
+			}
+			prev["env"] = env
+		default:
+			prev[k] = doc[k] // nil (absent before) removes it again
+		}
+	}
+	return json.Marshal(prev)
 }
 
 // mergePatch implements RFC 7396.

@@ -58,6 +58,7 @@ func main() {
 	defer stop()
 	go srv.Reconcile(ctx, 10*time.Second)
 	go srv.Notify(ctx, 20*time.Second)
+	go srv.Rollouts(ctx, 5*time.Second)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

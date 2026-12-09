@@ -50,6 +50,11 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | MR preview (GitLab `Merge Request Hook`) | open → `pr-7` running; merge → removed with data |
 | Close right after deleting the app | the database delete first saw the app in a stale read ("linked"); now retried, clean on first close |
 | Environment delete | the previews source 409; without `purge_data` the data volume is kept |
+| Rollout: 5 apps labelled `template=ghost` (staging + production), each with a redis with backups; image + env, first batch 1, then 2 | staging canary first, then production 2 + 2; every app backed up before its change (5 backup runs), then healthy; app with another label untouched; env values shown as `***` |
+| Rollout validation | empty selector 422; patch of `backup` 422; negative count reported per app in dry run; app already in an unfinished rollout 422 with per-app error; linked database without backup schedule → failed before any change |
+| Rollout whose deployment fails (port 81) | canary fails at Nomad's progress deadline (10 min), rollout stops, other 4 untouched, the canary's stored config put back (port 80) |
+| Same, before the fix | Nomad's auto-revert deploys a newer version; matching "latest deployment" took that as success and went on to the next batch |
+| Rollout pause / resume | paused after the canary: no further changes during 40 s; pause again 409; resume → succeeded |
 | Notifications: webhook, slack (project shop), failing channel | failed deploy → each channel once (2 replicas); slack only for project shop; failed backup → webhook; HTTP 500 retried 3×; secret URL not in API or logs |
 | Clone maindb backup into staging db | `?from=maindb` lists its snapshots; restore into staging: 1000 rows |
 | Second restore while one is queued/running | 409 |
