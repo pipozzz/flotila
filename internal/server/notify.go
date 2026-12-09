@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -45,9 +46,9 @@ func (e event) text() string {
 	}
 	s := fmt.Sprintf("%s flotila: %s", icon, what)
 	if e.Name != "" {
-		s += ": " + e.Name
+		s += ": " + strings.ReplaceAll(e.Name, app.Sep, "/")
 	}
-	if e.Project != "" {
+	if e.Project != "" && !strings.Contains(e.Name, app.Sep) {
 		s += " (" + e.Project + ")"
 	}
 	if e.Detail != "" {

@@ -31,8 +31,8 @@ type Store struct{ c *api.Client }
 func New(c *api.Client) *Store { return &Store{c: c} }
 
 // Get returns the app record. Env is loaded from the app's job variable.
-func (s *Store) Get(name string) (*app.App, error) {
-	v, _, err := s.c.Variables().Peek(appPrefix+name, Stale)
+func (s *Store) Get(id string) (*app.App, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+id, Stale)
 	if err != nil {
 		return nil, err
 	}
@@ -41,9 +41,11 @@ func (s *Store) Get(name string) (*app.App, error) {
 	}
 	var a app.App
 	if err := json.Unmarshal([]byte(v.Items["spec"]), &a); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", name, err)
+		return nil, fmt.Errorf("decode %s: %w", id, err)
 	}
-	env, _, err := s.c.Variables().Peek(EnvPath(name), Stale)
+	a.ID = id
+	a.Normalize()
+	env, _, err := s.c.Variables().Peek(EnvPath(id), Stale)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +56,7 @@ func (s *Store) Get(name string) (*app.App, error) {
 	return &a, nil
 }
 
-// Put stores the app spec and its env. Env goes to nomad/jobs/<name>, which
+// Put stores the app spec and its env. Env goes to nomad/jobs/<id>, which
 // Nomad workload identity lets the app's own tasks read — and nobody else.
 func (s *Store) Put(a *app.App) error {
 	env := a.Env
@@ -71,7 +73,7 @@ func (s *Store) Put(a *app.App) error {
 	}
 	items := api.VariableItems{"spec": string(b)}
 	// Keep (or mint) the per-app webhook secret alongside the spec.
-	if old, _, err := s.c.Variables().Peek(appPrefix+a.Name, nil); err != nil {
+	if old, _, err := s.c.Variables().Peek(appPrefix+a.ID, nil); err != nil {
 		return err
 	} else if old != nil && old.Items["webhook_secret"] != "" {
 		items["webhook_secret"] = old.Items["webhook_secret"]
@@ -81,14 +83,14 @@ func (s *Store) Put(a *app.App) error {
 		items["webhook_secret"] = hex.EncodeToString(buf)
 	}
 	if _, _, err := s.c.Variables().Create(&api.Variable{
-		Path:  appPrefix + a.Name,
+		Path:  appPrefix + a.ID,
 		Items: items,
 	}, nil); err != nil {
 		return fmt.Errorf("write spec: %w", err)
 	}
 	// Only write the env when it changed, so EnvVersion (and with it the job
 	// version) moves only on a real change.
-	cur, _, err := s.c.Variables().Peek(EnvPath(a.Name), nil)
+	cur, _, err := s.c.Variables().Peek(EnvPath(a.ID), nil)
 	if err != nil {
 		return err
 	}
@@ -96,7 +98,7 @@ func (s *Store) Put(a *app.App) error {
 	case len(env) == 0:
 		a.EnvVersion = 0
 		if cur != nil {
-			_, err = s.c.Variables().Delete(EnvPath(a.Name), nil)
+			_, err = s.c.Variables().Delete(EnvPath(a.ID), nil)
 		}
 		return err
 	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
@@ -104,7 +106,7 @@ func (s *Store) Put(a *app.App) error {
 		return nil
 	}
 	v, _, err := s.c.Variables().Create(&api.Variable{
-		Path:  EnvPath(a.Name),
+		Path:  EnvPath(a.ID),
 		Items: api.VariableItems(env),
 	}, nil)
 	if err != nil {
@@ -114,11 +116,11 @@ func (s *Store) Put(a *app.App) error {
 	return nil
 }
 
-func (s *Store) Delete(name string) error {
-	if _, err := s.c.Variables().Delete(EnvPath(name), nil); err != nil {
+func (s *Store) Delete(id string) error {
+	if _, err := s.c.Variables().Delete(EnvPath(id), nil); err != nil {
 		return err
 	}
-	_, err := s.c.Variables().Delete(appPrefix+name, nil)
+	_, err := s.c.Variables().Delete(appPrefix+id, nil)
 	return err
 }
 
@@ -135,8 +137,8 @@ func (s *Store) List() ([]string, error) {
 	return names, nil
 }
 
-// EnvPath is the variable Nomad exposes to the app job's tasks automatically.
-func EnvPath(name string) string { return "nomad/jobs/" + name }
+// EnvPath is the variable Nomad exposes to the job's tasks automatically.
+func EnvPath(jobID string) string { return "nomad/jobs/" + jobID }
 
 // PutBackupSource stores the backup source (e.g. a DSN) where only the app's
 // backup job can read it: nomad/jobs/<backup job> in the system namespace.
@@ -175,4 +177,13 @@ func (s *Store) PutGitToken(ns, jobID, token string) error {
 		Items:     api.VariableItems{"GIT_TOKEN": token},
 	}, &api.WriteOptions{Namespace: ns})
 	return err
+}
+
+// GitToken reads the stored git token of a build job ("" if none).
+func (s *Store) GitToken(ns, jobID string) (string, error) {
+	v, _, err := s.c.Variables().Peek(EnvPath(jobID), &api.QueryOptions{Namespace: ns})
+	if err != nil || v == nil {
+		return "", err
+	}
+	return v.Items["GIT_TOKEN"], nil
 }

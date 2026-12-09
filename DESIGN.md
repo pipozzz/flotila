@@ -68,12 +68,24 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   provider LB / DNS round robin. Documented, not managed, in v0.
 
 ### Apps
-`App` → Nomad service job: docker task, port `http`, env from the app record,
-service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
-`spread` on `node.unique.id`.
+`App` → one Nomad service job (ID `<project>--<environment>--<name>`), one
+task group per `Service`: docker task running the app image (the service's
+command replaces CMD), env from `nomad/jobs/<id>` (shared by all groups),
+`update { canary, auto_revert }`, `spread` on `node.unique.id`. A service with
+a port gets port `http` and a Consul service `<id>-<service>` with an HTTP
+check and the flotila tags; a worker has neither and is healthy once running.
+Linked database passwords are written once per service to
+`nomad/jobs/<id>/<service>`, the only sub-path a task group can read.
 
-Volumes: dynamic host volumes `<app>.<volume>-data` (plugin `mkdir`, uid/gid
-as parameters), all created on the node of the first one. The job mounts
+Names exclude `--` and `.`, so IDs never collide and volume names stay
+unique. Records from before projects keep their ID (= name), Consul name and
+volume names; on load they are normalised (one `web` service, project
+`default` unless labelled, environment `production`) and the control plane
+registers their projects at start.
+
+Volumes: dynamic host volumes `<id>.<volume>-data` (`web`) or
+`<id>.<service>.<volume>-data`, plugin `mkdir`, uid/gid as parameters; a
+service's volumes are all created on the node of its first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
 ### Terminal
@@ -133,19 +145,24 @@ replica dying between the write and the send loses those messages.
 - `FLOTILA_TOKEN` stays a break-glass admin ("root"). With no token and no
   users the API is open (dev only).
 - Every write is logged: `audit user=… via=session|token|root method path`.
-- Not yet: per-app/project scoping, SSO/OIDC, 2FA.
+- Not yet: SSO/OIDC, 2FA.
 
 ### Projects
 
-A project is only a label (`project`) on apps and databases; it exists while
-something carries it. A user record may list `projects`: the middleware then
+A project (`flotila/projects/<name>`) lists its environments; apps and
+databases belong to one environment of one project, which is part of their
+ID and cannot change. Copying an environment re-runs the normal create
+handlers as the calling user, so validation and scoping are the same as by
+hand. A user record may list `projects`: the middleware then
 refuses (403) any `/api/apps/{name}` or `/api/dbs/{name}` request for a
-resource of another project (or of none), lists are filtered, and writes must
-set a project from the user's list. Links and clone sources are checked the
+resource of another project, lists are filtered, and writes must be inside
+the user's projects. Links and clone sources are checked the
 same way; a cross-project link made by an admin stays editable. The user is
 loaded on every request, so a change applies at once. Projects do not
 isolate workloads from each other at runtime (same Nomad namespace, same
-network): they limit who can operate what through flotila.
+network): they limit who can operate what through flotila. Environments
+are not Nomad namespaces either; that would isolate them better but move
+variables, volumes and ACL policies per namespace.
 
 ### Logs and metrics
 

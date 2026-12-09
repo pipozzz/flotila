@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,14 +19,16 @@ import (
 )
 
 type dbSummary struct {
-	Name    string `json:"name"`
-	Kind    string `json:"kind"`
-	Version string `json:"version"`
-	Status  string `json:"status"`
-	Running int    `json:"running"`
-	Node    string `json:"node,omitempty"` // where the data volume lives
-	Backup  bool   `json:"backup"`
-	Project string `json:"project,omitempty"`
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	Version     string `json:"version"`
+	Status      string `json:"status"`
+	Running     int    `json:"running"`
+	Node        string `json:"node,omitempty"` // where the data volume lives
+	Backup      bool   `json:"backup"`
+	ID          string `json:"id"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
 }
 
 func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
@@ -48,11 +49,12 @@ func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) dbSummary(d *app.Database) dbSummary {
-	sum := dbSummary{Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil, Project: d.Project}
-	if job, _, err := s.nomad.Jobs().Info(d.Name, store.Stale); err == nil && job.Status != nil {
+	sum := dbSummary{ID: d.ID, Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil,
+		Project: d.Project, Environment: d.Environment}
+	if job, _, err := s.nomad.Jobs().Info(d.ID, store.Stale); err == nil && job.Status != nil {
 		sum.Status = *job.Status
 	}
-	if js, _, err := s.nomad.Jobs().Summary(d.Name, store.Stale); err == nil {
+	if js, _, err := s.nomad.Jobs().Summary(d.ID, store.Stale); err == nil {
 		for _, tg := range js.Summary {
 			sum.Running += tg.Running
 		}
@@ -78,7 +80,7 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	linked, _ := s.linkedApps(d.Name)
+	linked, _ := s.linkedApps(d.ID)
 	if id := who(r); len(id.Projects) > 0 { // do not name apps of other projects
 		linked = slices.DeleteFunc(linked, func(n string) bool {
 			a, err := s.store.Get(n)
@@ -86,10 +88,10 @@ func (s *Server) getDB(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	// Databases of the same kind: their backups can be restored here (clone).
-	peers := []string{d.Name}
+	peers := []string{d.ID}
 	if names, err := s.store.ListDBs(); err == nil {
 		for _, n := range names {
-			if o, err := s.store.GetDB(n); err == nil && n != d.Name && o.Kind == d.Kind && who(r).sees(o.Project) {
+			if o, err := s.store.GetDB(n); err == nil && n != d.ID && o.Kind == d.Kind && who(r).sees(o.Project) {
 				peers = append(peers, n)
 			}
 		}
@@ -165,10 +167,11 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
-	d.Name = r.PathValue("name")
-	old, err := s.store.GetDB(d.Name)
+	d.ID = r.PathValue("name")
+	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
+		d.Name, d.Project, d.Environment = old.Name, old.Project, old.Environment // part of the ID
 		if d.Kind == "" {
 			d.Kind = old.Kind
 		}
@@ -176,12 +179,13 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("kind cannot change"))
 			return
 		}
-		if !bytes.Contains(body, []byte(`"project"`)) {
-			d.Project = old.Project
-		}
 	case errors.Is(err, store.ErrNotFound):
-		if _, err := s.store.Get(d.Name); err == nil {
-			httpErr(w, 409, fmt.Errorf("an app named %q exists", d.Name))
+		if d.Project, d.Environment, d.Name, err = s.newID(d.ID, d.Project, d.Environment, d.Name); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		if _, err := s.store.Get(d.ID); err == nil {
+			httpErr(w, 409, fmt.Errorf("an app named %q exists in this environment", d.Name))
 			return
 		}
 	default:
@@ -214,8 +218,8 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	slog.Info("db deployed", "db", d.Name, "kind", d.Kind, "eval", resp.EvalID)
-	writeJSON(w, map[string]string{"db": d.Name, "eval_id": resp.EvalID})
+	slog.Info("db deployed", "db", d.ID, "kind", d.Kind, "eval", resp.EvalID)
+	writeJSON(w, map[string]string{"db": d.ID, "eval_id": resp.EvalID})
 }
 
 func (s *Server) findVolume(name string) (*api.HostVolumeStub, error) {
@@ -270,24 +274,34 @@ func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 	return resp.Volume.NodeID, nil
 }
 
-// ensureAppVolumes creates the app's volumes, all on the node of the first.
+// ensureAppVolumes creates the volumes of each service, all of a service's
+// on the node of its first.
 func (s *Server) ensureAppVolumes(a *app.App) error {
+	for _, sv := range a.Services {
+		if err := s.ensureServiceVolumes(a, sv); err != nil {
+			return fmt.Errorf("service %s: %w", sv.Name, err)
+		}
+	}
+	return nil
+}
+
+func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
 	node := ""
-	for _, v := range a.Volumes { // an existing volume decides the node
-		if hv, err := s.findVolume(a.VolumeName(v.Name)); err != nil {
+	for _, v := range sv.Volumes { // an existing volume decides the node
+		if hv, err := s.findVolume(a.VolumeName(sv.Name, v.Name)); err != nil {
 			return err
 		} else if hv != nil {
 			node = hv.NodeID
 			break
 		}
 	}
-	for _, v := range a.Volumes {
-		n, err := s.ensureVol(a.VolumeName(v.Name), node, v.UID)
+	for _, v := range sv.Volumes {
+		n, err := s.ensureVol(a.VolumeName(sv.Name, v.Name), node, v.UID)
 		if err != nil {
 			return fmt.Errorf("volume %s: %w", v.Name, err)
 		}
 		if node != "" && n != node {
-			return fmt.Errorf("volume %s lives on another node than the app's other volumes; delete the app with its data and re-create it", v.Name)
+			return fmt.Errorf("volume %s lives on another node than the service's other volumes; delete the app with its data and re-create it", v.Name)
 		}
 		node = n
 	}
@@ -312,14 +326,14 @@ func (s *Server) deleteAppVolumes(name string) error {
 }
 
 func (s *Server) syncDBBackup(d *app.Database) error {
-	id := render.BackupJobID(d.Name)
+	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
 		if _, _, err := s.nomad.Jobs().Deregister(id, true, sysW); err != nil && !isNotFound(err) {
 			return err
 		}
 		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)
 	}
-	pw, err := s.store.DBPassword(d.Name)
+	pw, err := s.store.DBPassword(d.ID)
 	if err != nil {
 		return err
 	}
@@ -370,7 +384,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	if err := s.syncDBBackup(&app.Database{Name: name}); err != nil {
+	if err := s.syncDBBackup(&app.Database{ID: name}); err != nil {
 		httpErr(w, 502, err)
 		return
 	}
@@ -409,7 +423,7 @@ func (s *Server) deleteVolume(name string) error {
 func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, error) {
 	pw := map[string]string{}
 	had := map[string]bool{}
-	if old, err := s.store.Get(a.Name); err == nil {
+	if old, err := s.store.Get(a.ID); err == nil {
 		for _, l := range old.Databases {
 			had[l.DB] = true
 		}
@@ -422,11 +436,15 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 		} else if err != nil {
 			return nil, err
 		}
-		// A link an admin made across projects stays editable by the app's users.
+		// Apps link to databases of their own environment: staging must not
+		// write to production. (Older cross-project links stay editable.)
+		if !had[l.DB] && (d.Project != a.Project || d.Environment != a.Environment) {
+			return nil, fmt.Errorf("database %q is not in %s/%s", l.DB, a.Project, a.Environment)
+		}
 		if !who(r).sees(d.Project) && !had[l.DB] {
 			return nil, fmt.Errorf("database %q is not in your projects", l.DB)
 		}
-		l.Kind = d.Kind
+		l.Kind, l.Name = d.Kind, d.Name
 		if l.Env == "" {
 			l.Env = app.Kinds[d.Kind].EnvVar
 		}

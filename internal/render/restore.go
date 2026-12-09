@@ -111,15 +111,15 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	case "redis":
 		script = redisRestore
 	}
-	restore := shTask(d.Image(), snapshot+" into "+d.Name, script)
+	restore := shTask(d.Image(), snapshot+" into "+d.ID, script)
 	restore.Templates = []*api.Template{{
-		EmbeddedTmpl: ptr(ownVar(RestoreJobID(d.Name)) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
+		EmbeddedTmpl: ptr(ownVar(RestoreJobID(d.ID)) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
-{{ end }}`, d.Name)),
+{{ end }}`, d.ID)),
 		DestPath: ptr("secrets/db.env"),
 		Envvars:  ptr(true),
 	}}
-	job, tg := restoreJob(d.Name, restoreID, snapshot, fetchDump(snapshot, file), restore)
+	job, tg := restoreJob(d.ID, restoreID, snapshot, fetchDump(snapshot, file), restore)
 	if d.Kind == "redis" {
 		// The database connects back to the throwaway redis on this port.
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "src", To: 6379}}}}
@@ -131,7 +131,7 @@ DBPORT={{ .Port }}
 // AppRestoreJob restores an app's own backup: a postgres dump back into the
 // DSN it was taken from, or a host path on the node it was taken on.
 func AppRestoreJob(a *app.App, restoreID, snapshot, node string) *api.Job {
-	id := RestoreJobID(a.Name)
+	id := RestoreJobID(a.ID)
 	switch a.Backup.Kind {
 	case "volume":
 		// restic writes straight into the host path; --delete removes files
@@ -139,7 +139,7 @@ func AppRestoreJob(a *app.App, restoreID, snapshot, node string) *api.Job {
 		fetch := fmt.Sprintf(`restic restore %s:/data --target /data --delete`, snapshot)
 		done := shTask(resticImage, snapshot+" into "+a.Backup.Source, "ls -la /data | head -20")
 		done.Resources = &api.Resources{CPU: ptr(100), MemoryMB: ptr(64)}
-		job, tg := restoreJob(a.Name, restoreID, snapshot, fetch, done)
+		job, tg := restoreJob(a.ID, restoreID, snapshot, fetch, done)
 		for _, t := range tg.Tasks {
 			t.SetConfig("volumes", []string{a.Backup.Source + ":/data"})
 		}
@@ -150,7 +150,7 @@ func AppRestoreJob(a *app.App, restoreID, snapshot, node string) *api.Job {
 		restore := shTask("postgres:17-alpine", snapshot+" into the backup source database",
 			`pg_restore -d "$SOURCE" --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/dump.pgc`)
 		restore.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
-		job, _ := restoreJob(a.Name, restoreID, snapshot, fetchDump(snapshot, "dump.pgc"), restore)
+		job, _ := restoreJob(a.ID, restoreID, snapshot, fetchDump(snapshot, "dump.pgc"), restore)
 		return job
 	}
 }

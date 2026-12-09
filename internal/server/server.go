@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -42,14 +43,15 @@ func New(c *api.Client, token string, build render.BuildOpts) *Server {
 // management token, so in production deploy/install.sh does it once and the
 // control plane (with a narrower workload identity) only checks.
 func (s *Server) Bootstrap() error {
-	if ns, _, err := s.nomad.Namespaces().Info(render.SystemNamespace, nil); err == nil && ns != nil {
-		return nil
+	if ns, _, err := s.nomad.Namespaces().Info(render.SystemNamespace, nil); err != nil || ns == nil {
+		if _, err := s.nomad.Namespaces().Register(&api.Namespace{
+			Name:        render.SystemNamespace,
+			Description: "flotila platform jobs: edge, backups, snapshots",
+		}, nil); err != nil {
+			return err
+		}
 	}
-	_, err := s.nomad.Namespaces().Register(&api.Namespace{
-		Name:        render.SystemNamespace,
-		Description: "flotila platform jobs: edge, backups, snapshots",
-	}, nil)
-	return err
+	return s.migrateProjects()
 }
 
 func (s *Server) Handler() http.Handler {
@@ -58,6 +60,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /", http.FileServerFS(subFS()))
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
 	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
+	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
+	mux.HandleFunc("DELETE /api/projects/{project}", s.need(A, s.deleteProject))
+	mux.HandleFunc("POST /api/projects/{project}/environments", s.need(A, s.cloneEnvironment))
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.need(V, s.me))
 	mux.HandleFunc("PUT /api/me/password", s.need(V, s.changePassword))
@@ -109,13 +115,23 @@ func (s *Server) Handler() http.Handler {
 }
 
 type appSummary struct {
-	Name    string   `json:"name"`
-	Image   string   `json:"image"`
-	Domains []string `json:"domains"`
-	Count   int      `json:"count"`
-	Running int      `json:"running"`
-	Status  string   `json:"status"`
-	Project string   `json:"project,omitempty"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Project     string       `json:"project"`
+	Environment string       `json:"environment"`
+	Image       string       `json:"image"`
+	Domains     []string     `json:"domains"`
+	Count       int          `json:"count"`
+	Running     int          `json:"running"`
+	Status      string       `json:"status"`
+	Services    []svcSummary `json:"services"`
+}
+
+type svcSummary struct {
+	Name    string `json:"name"`
+	Port    int    `json:"port,omitempty"`
+	Count   int    `json:"count"`
+	Running int    `json:"running"`
 }
 
 func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
@@ -130,17 +146,23 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		if err != nil || !who(r).sees(a.Project) {
 			continue
 		}
-		sum := appSummary{Name: a.Name, Image: a.Image, Domains: a.Domains, Count: a.Count, Status: "missing", Project: a.Project}
+		sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
+			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}}
 		if a.Image == "" && a.Source != nil {
 			sum.Status = "awaiting build"
 		}
 		if job, _, err := s.nomad.Jobs().Info(n, store.Stale); err == nil && job.Status != nil {
 			sum.Status = *job.Status
 		}
-		if js, _, err := s.nomad.Jobs().Summary(n, store.Stale); err == nil {
-			for _, tg := range js.Summary {
-				sum.Running += tg.Running
+		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
+		for _, sv := range a.Services {
+			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count}
+			if js != nil {
+				ss.Running = js.Summary[sv.Name].Running
 			}
+			sum.Count += ss.Count
+			sum.Running += ss.Running
+			sum.Services = append(sum.Services, ss)
 		}
 		out = append(out, sum)
 	}
@@ -168,9 +190,9 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"app": a, "env_keys": keys}
 	if a.Source != nil {
-		out["webhook_url_path"] = "/hooks/" + a.Name
+		out["webhook_url_path"] = "/hooks/" + a.ID
 		if who(r).Role.Allows(auth.Deployer) { // a secret: not for viewers
-			out["webhook_secret"], _ = s.store.WebhookSecret(a.Name)
+			out["webhook_secret"], _ = s.store.WebhookSecret(a.ID)
 		}
 	}
 	writeJSON(w, out)
@@ -189,10 +211,24 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	json.Unmarshal(body, &present)
-	a.Name = r.PathValue("name")
+	// A service without "count" gets the default (2, or 1 with volumes), not 0.
+	var rawSvcs []map[string]json.RawMessage
+	json.Unmarshal(present["services"], &rawSvcs)
+	for i := range a.Services {
+		if i < len(rawSvcs) && rawSvcs[i]["count"] == nil {
+			a.Services[i].Count = -1
+		}
+	}
+	a.ID = r.PathValue("name")
+	a.Normalize() // older clients send port/domains/count: one "web" service
+	old, err := s.store.Get(a.ID)
 	// Secret-bearing fields are never returned by GET, so a client editing an
 	// app cannot echo them back. Omitted = keep; {} / null = clear.
-	if old, err := s.store.Get(a.Name); err == nil {
+	if err == nil {
+		a.Name, a.Project, a.Environment = old.Name, old.Project, old.Environment // part of the ID
+		if len(a.Services) == 0 {
+			a.Services = old.Services
+		}
 		if _, ok := present["env"]; !ok {
 			a.Env = old.Env
 		}
@@ -204,12 +240,24 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		if _, ok := present["databases"]; !ok {
 			a.Databases = old.Databases
 		}
-		if _, ok := present["project"]; !ok {
-			a.Project = old.Project
-		}
 	} else if errors.Is(err, store.ErrNotFound) {
-		if _, err := s.store.GetDB(a.Name); err == nil {
-			httpErr(w, 409, fmt.Errorf("a database named %q exists", a.Name))
+		old = nil
+		var p, e, n string
+		if b, ok := present["project"]; ok {
+			json.Unmarshal(b, &p)
+		}
+		if b, ok := present["environment"]; ok {
+			json.Unmarshal(b, &e)
+		}
+		if b, ok := present["name"]; ok {
+			json.Unmarshal(b, &n)
+		}
+		if a.Project, a.Environment, a.Name, err = s.newID(a.ID, p, e, n); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		if _, err := s.store.GetDB(a.ID); err == nil {
+			httpErr(w, 409, fmt.Errorf("a database named %q exists in this environment", a.Name))
 			return
 		}
 	} else {
@@ -232,7 +280,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// For git apps the image is owned by the platform: keep the last build.
-		if old, err := s.store.Get(a.Name); err == nil && old.Source != nil {
+		if old != nil && old.Source != nil {
 			a.Image, a.Build = old.Image, old.Build
 		} else {
 			a.Image = ""
@@ -248,13 +296,23 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	// Linked database passwords, readable only by this app's task group.
-	if err := s.store.PutVar("default", render.LinkPath(a.Name), linkPw); err != nil {
-		httpErr(w, 500, err)
-		return
+	// Linked database passwords, one copy per service: a task group can read
+	// only nomad/jobs/<job>/<group>. Copies of removed services go.
+	for _, sv := range a.Services {
+		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), linkPw); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+	}
+	if old != nil {
+		for _, sv := range old.Services {
+			if a.Service(sv.Name) == nil {
+				s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), nil)
+			}
+		}
 	}
 	if a.Source != nil {
-		if err := s.store.PutGitToken(render.SystemNamespace, render.BuildJobID(a.Name), a.Source.Token); err != nil {
+		if err := s.store.PutGitToken(render.SystemNamespace, render.BuildJobID(a.ID), a.Source.Token); err != nil {
 			httpErr(w, 500, err)
 			return
 		}
@@ -274,7 +332,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 502, err)
 			return
 		}
-		writeJSON(w, map[string]string{"app": a.Name, "build_id": id})
+		writeJSON(w, map[string]string{"app": a.ID, "build_id": id})
 		return
 	}
 	resp, _, err := s.nomad.Jobs().Register(render.AppJob(&a), nil)
@@ -282,12 +340,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	slog.Info("deployed", "app", a.Name, "eval", resp.EvalID)
-	writeJSON(w, map[string]string{"app": a.Name, "eval_id": resp.EvalID})
+	slog.Info("deployed", "app", a.ID, "eval", resp.EvalID)
+	writeJSON(w, map[string]string{"app": a.ID, "eval_id": resp.EvalID})
 }
 
 func (s *Server) syncBackup(a *app.App) error {
-	id := render.BackupJobID(a.Name)
+	id := render.BackupJobID(a.ID)
 	sys := &api.WriteOptions{Namespace: render.SystemNamespace}
 	if a.Backup == nil {
 		if _, _, err := s.nomad.Jobs().Deregister(id, true, sys); err != nil && !isNotFound(err) {
@@ -304,11 +362,18 @@ func (s *Server) syncBackup(a *app.App) error {
 
 func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	services := []string{"web"}
+	if a, err := s.store.Get(name); err == nil {
+		services = services[:0]
+		for _, sv := range a.Services {
+			services = append(services, sv.Name)
+		}
+	}
 	if _, _, err := s.nomad.Jobs().Deregister(name, true, nil); err != nil && !isNotFound(err) {
 		httpErr(w, 502, err)
 		return
 	}
-	if err := s.syncBackup(&app.App{Name: name}); err != nil {
+	if err := s.syncBackup(&app.App{ID: name}); err != nil {
 		httpErr(w, 502, err)
 		return
 	}
@@ -320,9 +385,11 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	if err := s.store.PutVar("default", render.LinkPath(name), nil); err != nil {
-		httpErr(w, 500, err)
-		return
+	for _, sv := range services {
+		if err := s.store.PutVar("default", render.LinkPath(name, sv), nil); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
 	}
 	// Volumes (data) are kept unless asked; re-creating the app finds them.
 	if r.URL.Query().Get("purge_data") == "true" {
@@ -344,6 +411,7 @@ type allocView struct {
 	Status  string `json:"status"`
 	Version uint64 `json:"version"`
 	Healthy *bool  `json:"healthy,omitempty"`
+	Service string `json:"service"` // task group
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
@@ -354,7 +422,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []allocView{}
 	for _, al := range allocs {
-		v := allocView{ID: al.ID[:8], Node: al.NodeName, Status: al.ClientStatus, Version: al.JobVersion}
+		v := allocView{ID: al.ID[:8], Node: al.NodeName, Status: al.ClientStatus, Version: al.JobVersion, Service: al.TaskGroup}
 		if al.DeploymentStatus != nil {
 			v.Healthy = al.DeploymentStatus.Healthy
 		}
@@ -386,6 +454,31 @@ func httpErr(w http.ResponseWriter, code int, err error) {
 
 // checkProject validates the project of a resource being written: a valid
 // name, and one of the caller's projects when the caller is limited.
+// newID splits the ID of a new app or database into project, environment
+// and name, checks them against the body (if it names them) and that the
+// environment exists.
+func (s *Server) newID(id, project, env, name string) (string, string, string, error) {
+	parts := strings.Split(id, app.Sep)
+	if len(parts) != 3 {
+		return "", "", "", fmt.Errorf("new apps and databases are addressed as <project>%s<environment>%s<name>, e.g. shop%sproduction%sweb", app.Sep, app.Sep, app.Sep, app.Sep)
+	}
+	for i, given := range []string{project, env, name} {
+		if given != "" && given != parts[i] {
+			return "", "", "", fmt.Errorf("%q does not match the address %s", given, id)
+		}
+	}
+	p, err := s.store.GetProject(parts[0])
+	if errors.Is(err, store.ErrNotFound) {
+		return "", "", "", fmt.Errorf("project %q does not exist", parts[0])
+	} else if err != nil {
+		return "", "", "", err
+	}
+	if !slices.Contains(p.Environments, parts[1]) {
+		return "", "", "", fmt.Errorf("project %s has no environment %q", parts[0], parts[1])
+	}
+	return parts[0], parts[1], parts[2], nil
+}
+
 func (s *Server) checkProject(r *http.Request, project string) error {
 	if err := app.ValidProject(project); err != nil {
 		return err

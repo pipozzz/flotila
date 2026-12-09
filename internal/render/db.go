@@ -9,12 +9,10 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// AppGroup is the app job's task group. Nomad lets the group's tasks read
-// nomad/jobs/<app>/<group>, where flotila keeps linked database passwords.
-const AppGroup = "web"
-
-// LinkPath holds {db name: password} for an app's linked databases.
-func LinkPath(appName string) string { return "nomad/jobs/" + appName + "/" + AppGroup }
+// LinkPath holds {db id: password} for an app's linked databases. Nomad lets
+// the tasks of a task group (a service) read nomad/jobs/<job>/<group>, so
+// flotila writes one copy per service.
+func LinkPath(appID, service string) string { return "nomad/jobs/" + appID + "/" + service }
 
 // DBTag marks database services (the edge ignores them: no "flotila" tag).
 const DBTag = "flotila-db"
@@ -24,9 +22,10 @@ const DBTag = "flotila-db"
 // (HA Postgres via Patroni is a later milestone).
 func DBJob(d *app.Database) *api.Job {
 	k := app.Kinds[d.Kind]
-	job := api.NewServiceJob(d.Name, d.Name, "", 60)
+	job := api.NewServiceJob(d.ID, d.ID, "", 60)
 	job.Datacenters = []string{"*"}
-	job.Meta = map[string]string{"flotila": "db", "flotila.kind": d.Kind}
+	job.Meta = map[string]string{"flotila": "db", "flotila.kind": d.Kind,
+		"flotila.project": d.Project, "flotila.environment": d.Environment, "flotila.name": d.Name}
 
 	tg := api.NewTaskGroup("db", 1)
 	tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "db", To: k.Port}}}}
@@ -48,7 +47,7 @@ func DBJob(d *app.Database) *api.Job {
 		ProgressDeadline: ptr(10 * time.Minute),
 	}
 	tg.Services = []*api.Service{{
-		Name:      d.Name,
+		Name:      d.ID,
 		PortLabel: "db",
 		Provider:  "consul",
 		Tags:      []string{DBTag, "flotila.kind=" + d.Kind},
@@ -80,7 +79,7 @@ func DBJob(d *app.Database) *api.Job {
 	}
 	task.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ $p := .PASSWORD.Value | toJSON }}%s={{ $p }}
-{{ end }}`, d.Name, env)),
+{{ end }}`, d.ID, env)),
 		DestPath: ptr("secrets/db.env"),
 		Envvars:  ptr(true),
 	}}
@@ -92,10 +91,10 @@ func DBJob(d *app.Database) *api.Job {
 // DBBackupJob dumps the database over the network (address from Consul) and
 // ships the dump with restic. PASSWORD is in the backup job's own variable.
 func DBBackupJob(d *app.Database) *api.Job {
-	bj := newBackup(BackupJobID(d.Name), d.Name, d.Backup.Schedule)
+	bj := newBackup(BackupJobID(d.ID), d.ID, d.Backup.Schedule)
 	addr := fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
-{{ end }}`, d.Name)
+{{ end }}`, d.ID)
 	var script string
 	switch d.Kind {
 	case "postgres":
@@ -112,16 +111,20 @@ DBPORT={{ .Port }}
 // linkTemplate renders each linked database's URL from its current Consul
 // address and the password in LinkPath. A moved/restarted database changes
 // the address, so instances restart (spread over a splay window).
-func linkTemplate(a *app.App) *api.Template {
+func linkTemplate(a *app.App, service string) *api.Template {
 	var b strings.Builder
-	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, LinkPath(a.Name))
+	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, LinkPath(a.ID, service))
 	for _, l := range a.Databases {
 		var url string
 		switch l.Kind {
 		case "redis":
 			url = `printf "redis://default:%s@%s:%d/0" (index $v ` + fmt.Sprintf("%q", l.DB) + `).Value .Address .Port`
 		default:
-			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s" (index $v %q).Value .Address .Port`, app.Kinds[l.Kind].Scheme, app.DBUser, l.DB, l.DB)
+			dbName := l.Name // the database inside the engine
+			if dbName == "" {
+				dbName = l.DB
+			}
+			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s" (index $v %q).Value .Address .Port`, app.Kinds[l.Kind].Scheme, app.DBUser, dbName, l.DB)
 		}
 		fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n{{ end }}", l.DB, l.Env, url)
 	}

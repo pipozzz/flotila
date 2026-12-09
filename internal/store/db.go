@@ -15,8 +15,8 @@ import (
 const dbPrefix = "flotila/dbs/"
 
 // GetDB returns the database record.
-func (s *Store) GetDB(name string) (*app.Database, error) {
-	v, _, err := s.c.Variables().Peek(dbPrefix+name, Stale)
+func (s *Store) GetDB(id string) (*app.Database, error) {
+	v, _, err := s.c.Variables().Peek(dbPrefix+id, Stale)
 	if err != nil {
 		return nil, err
 	}
@@ -25,24 +25,26 @@ func (s *Store) GetDB(name string) (*app.Database, error) {
 	}
 	var d app.Database
 	if err := json.Unmarshal([]byte(v.Items["spec"]), &d); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", name, err)
+		return nil, fmt.Errorf("decode %s: %w", id, err)
 	}
+	d.ID = id
+	d.Normalize()
 	return &d, nil
 }
 
 // PutDB stores the spec and, on first write, mints the password into
-// nomad/jobs/<name>, which only the database's own job can read.
+// nomad/jobs/<id>, which only the database's own job can read.
 func (s *Store) PutDB(d *app.Database) error {
 	b, err := json.Marshal(d)
 	if err != nil {
 		return err
 	}
-	if _, err := s.DBPassword(d.Name); err == ErrNotFound {
+	if _, err := s.DBPassword(d.ID); err == ErrNotFound {
 		buf := make([]byte, 20)
 		rand.Read(buf)
 		// hex: safe inside URLs and shell without escaping
 		if _, _, err := s.c.Variables().Create(&api.Variable{
-			Path: EnvPath(d.Name), Items: api.VariableItems{"PASSWORD": hex.EncodeToString(buf)},
+			Path: EnvPath(d.ID), Items: api.VariableItems{"PASSWORD": hex.EncodeToString(buf)},
 		}, nil); err != nil {
 			return fmt.Errorf("write password: %w", err)
 		}
@@ -50,7 +52,7 @@ func (s *Store) PutDB(d *app.Database) error {
 		return err
 	}
 	_, _, err = s.c.Variables().Create(&api.Variable{
-		Path: dbPrefix + d.Name, Items: api.VariableItems{"spec": string(b)},
+		Path: dbPrefix + d.ID, Items: api.VariableItems{"spec": string(b)},
 	}, nil)
 	return err
 }

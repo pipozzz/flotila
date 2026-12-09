@@ -59,7 +59,8 @@ Without any DNS settings Caddy uses HTTP-01. Details in [DESIGN.md](DESIGN.md).
 
 ## UI
 
-Embedded in the binary (one HTML file plus vendored xterm.js, no build step, no CDN): app list, create/edit
+Embedded in the binary (one HTML file plus vendored xterm.js, no build step, no CDN):
+projects with their environments, apps and databases per environment, create/edit
 (image or git repo), instances with health, builds with live logs, one-click
 rollback to any successful build, webhook URL + secret. A rollback sticks: the
 reconciler only auto-deploys builds newer than the last one it handled.
@@ -83,11 +84,40 @@ database shell is admin-only. Each session is written to the audit log with
 its user, instance and duration. Images without a shell (distroless, scratch)
 cannot be entered.
 
+## Projects, environments, services
+
+```
+project (shop) ─┬─ environment production ─┬─ app web ─┬─ service web     (port 8080, 3×, shop.example.com)
+                │                           │           ├─ service worker  (bundle exec sidekiq, 2×)
+                │                           │           └─ service cron    (bin/scheduler, 1×)
+                │                           └─ database pg
+                └─ environment staging ─── (copies, own databases and domains)
+```
+
+- **Project**: created by an admin with its environments
+  (`PUT /api/projects/shop {"environments":["production","staging"]}`).
+  Users can be limited to projects.
+- **Environment**: its own apps, databases, env variables and domains. An app
+  links only to databases of its own environment, so staging cannot write to
+  production. *Copy environment* creates a new one from an existing one: the
+  same databases (new and empty) and apps (image, env variables, services,
+  links remapped), without domains and backups.
+- **App**: one image (prebuilt or built from git), one set of env variables
+  and database links, deployed as one Nomad job.
+- **Service**: one process of the app (a task group): its own command, port
+  (none for a worker), instances, domains, resources and volumes. All services
+  roll out together, each with its own canary.
+
+An app's address is `<project>--<environment>--<name>`, e.g.
+`/api/apps/shop--production--web`. Apps and databases from before projects
+keep their old address and appear in `default/production` (or in the project
+their label named); their jobs, routes and volumes stay as they were.
+
 ## Volumes
 
-An app can have persistent directories: `"volumes":[{"name":"uploads","path":"/app/uploads"}]`
+A service can have persistent directories: `"volumes":[{"name":"uploads","path":"/app/uploads"}]`
 (add `"uid":1000` if the image runs as that user). Each is a Nomad dynamic host
-volume created next to the others on one node, so such an app runs as **one
+volume created next to the service's others on one node, so such a service runs as **one
 instance**: a deploy stops the old instance before starting the new one, and
 losing that node takes the app down until the node returns. Keep state in a
 database where you can. A new volume is empty and hides whatever the image had
@@ -118,7 +148,7 @@ admin, then keep it as break-glass).
 | deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
 | admin | + users, delete databases, restore |
 
-**Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. Apps and databases carry an optional `"project"`; a limited user sees and changes only those, must create inside their projects and cannot link or clone databases of others. Admins are always global.
+**Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. A limited user sees and changes only apps and databases of those projects and cannot link or clone databases of others. Admins are always global; only they create projects and environments.
 
 ```
 POST   /api/login                {"username","password"} → HttpOnly session cookie (12 h)
@@ -134,17 +164,30 @@ GET|POST|DELETE /api/users/{name}/tokens[/{id}]           (admin)
 ```
 
 ```
+GET    /api/projects             with environments and app/database counts
+PUT    /api/projects/{project}   {"description","environments":[…]} (admin); only empty
+                                 environments can be removed
+DELETE /api/projects/{project}   only when empty (admin)
+POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
+```
+
+`{id}` below is `<project>--<environment>--<name>` (older apps: their name).
+
+```
 GET    /api/apps
-GET    /api/apps/{name}          env values and backup source are never returned
-PUT    /api/apps/{name}          create/update + deploy; omitted "env"/"backup" keep
-                                 their values (GET never returns them), {} / null clear
-DELETE /api/apps/{name}
-GET    /api/apps/{name}/status   allocations + health
-POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
-GET    /api/apps/{name}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
-GET    /api/apps/{name}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
-DELETE /api/apps/{name}?purge_data=true   also delete the app's volumes (else kept)
-GET    /api/apps/{name}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
+GET    /api/apps/{id}            env values and backup source are never returned
+PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" keep
+                                 their values (GET never returns them), {} / null clear.
+                                 {"image":…,"services":[{"name":"web","port":8080,"count":2,
+                                 "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
+                                 (top-level port/count/domains/volumes = one "web" service)
+DELETE /api/apps/{id}
+GET    /api/apps/{id}/status   allocations + health
+POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
+GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
+GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
+DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
+GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
                                  Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,
                                  {"exit":n} / {"error":"…"} down. Cookie (same origin only) or
                                  subprotocol "bearer.<token>" next to "flotila".
@@ -152,28 +195,28 @@ GET    /api/notifications        channels (secrets hidden) + event names (admin)
 PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed"],"projects":["shop"]}
 DELETE /api/notifications/{name}
 POST   /api/notifications/{name}/test   send a test message now
-GET    /api/apps/{name}/backups  snapshots of the app's own backup (each with its node)
-POST   /api/apps/{name}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
+GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node)
+POST   /api/apps/{id}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
                                  into the backup source; host path back onto that node (node: volume only)
-GET    /api/apps/{name}/restore  last restore: status + logs
-GET    /api/apps/{name}/builds   newest first: id, ref, image, status, deployed
-GET    /api/apps/{name}/builds/{id}/logs
-POST   /api/apps/{name}/builds/{id}/deploy   rollback / roll forward to a successful build
+GET    /api/apps/{id}/restore  last restore: status + logs
+GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed
+GET    /api/apps/{id}/builds/{id}/logs
+POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
 GET    /api/dbs
-GET    /api/dbs/{name}           spec, node with the data, linked apps
-PUT    /api/dbs/{name}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
-DELETE /api/dbs/{name}           ?purge_data=true also deletes the volume (else kept)
-GET    /api/dbs/{name}/status    allocation + health
-GET    /api/dbs/{name}/metrics   as for apps
-GET    /api/dbs/{name}/logs      as for apps
-GET    /api/dbs/{name}/credentials   user, password, cluster-internal address and URL
-GET    /api/dbs/{name}/backups   restic snapshots, newest first (?from=<db> lists another
+GET    /api/dbs/{id}           spec, node with the data, linked apps
+PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
+DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
+GET    /api/dbs/{id}/status    allocation + health
+GET    /api/dbs/{id}/metrics   as for apps
+GET    /api/dbs/{id}/logs      as for apps
+GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
+GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here)
-POST   /api/dbs/{name}/restore   {"snapshot": "<id>"}: load the backup into the running db
+POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the running db
                                  (redis: one-off replication from the backup, no downtime)
-GET    /api/dbs/{name}/restore   last restore: status + logs
-POST   /hooks/{name}             push webhook; X-Hub-Signature-256 (GitHub)
-                                 or X-Gitlab-Token, secret from GET /api/apps/{name}
+GET    /api/dbs/{id}/restore   last restore: status + logs
+POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
+                                 or X-Gitlab-Token, secret from GET /api/apps/{id}
 ```
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the

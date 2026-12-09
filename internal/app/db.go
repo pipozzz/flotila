@@ -33,13 +33,31 @@ const DBUser = "app"
 // Database is a single-instance database on a Nomad dynamic host volume.
 // Its password lives in nomad/jobs/<name> (readable only by its own job).
 type Database struct {
-	Name     string    `json:"name"`
-	Kind     string    `json:"kind"`              // postgres | mysql | redis
-	Version  string    `json:"version,omitempty"` // image tag
-	CPU      int       `json:"cpu,omitempty"`
-	MemoryMB int       `json:"memory_mb,omitempty"`
-	Backup   *DBBackup `json:"backup,omitempty"`
-	Project  string    `json:"project,omitempty"`
+	// ID is the Nomad job ID and storage key: <project>--<environment>--<name>
+	// (older databases: their name). Name is also the database inside the
+	// engine (POSTGRES_DB / MYSQL_DATABASE).
+	ID          string    `json:"id"`
+	Environment string    `json:"environment"`
+	Name        string    `json:"name"`
+	Kind        string    `json:"kind"`              // postgres | mysql | redis
+	Version     string    `json:"version,omitempty"` // image tag
+	CPU         int       `json:"cpu,omitempty"`
+	MemoryMB    int       `json:"memory_mb,omitempty"`
+	Backup      *DBBackup `json:"backup,omitempty"`
+	Project     string    `json:"project"`
+}
+
+// Normalize upgrades older records (see App.Normalize).
+func (d *Database) Normalize() {
+	if d.ID == "" {
+		d.ID = d.Name // a record from before projects
+	}
+	if d.Project == "" {
+		d.Project = "default"
+	}
+	if d.Environment == "" {
+		d.Environment = "production"
+	}
 }
 
 // DBBackup schedules a dump of the database to the restic repository.
@@ -50,7 +68,8 @@ type DBBackup struct {
 
 // DBLink injects a database's connection URL into an app as Env.
 type DBLink struct {
-	DB   string `json:"db"`
+	DB   string `json:"db"`             // database ID
+	Name string `json:"name,omitempty"` // its name, filled in by the platform
 	Env  string `json:"env,omitempty"`  // default by kind: DATABASE_URL / REDIS_URL
 	Kind string `json:"kind,omitempty"` // filled in by the platform
 }
@@ -61,7 +80,7 @@ func (d *Database) Image() string {
 }
 
 // VolumeName is the dynamic host volume holding the data.
-func (d *Database) VolumeName() string { return d.Name + "-data" }
+func (d *Database) VolumeName() string { return d.ID + "-data" }
 
 func (d *Database) Defaults() {
 	k, ok := Kinds[d.Kind]
@@ -84,7 +103,7 @@ func (d *Database) Defaults() {
 
 func (d *Database) Validate() error {
 	var errs []error
-	if err := ValidName(d.Name); err != nil {
+	if err := validIDs(d.ID, d.Project, d.Environment, d.Name); err != nil {
 		errs = append(errs, err)
 	}
 	if _, ok := Kinds[d.Kind]; !ok {
@@ -117,13 +136,63 @@ func ValidName(n string) error {
 // ValidEnvName checks a link's env variable name.
 func ValidEnvName(s string) bool { return envRe.MatchString(s) }
 
-var projectRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+// segRe is a project, environment, app, database or service name: no
+// double dash (the ID separator), no dots (volume names), at most 30 chars.
+var segRe = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
-// ValidProject checks a project label ("" = none). Projects are only labels
-// on apps and databases; they exist while something carries them.
-func ValidProject(p string) error {
-	if p != "" && !projectRe.MatchString(p) {
-		return fmt.Errorf("project %q: lowercase letters, digits and dashes, at most 31 characters", p)
+// ValidSegment checks one name of the hierarchy.
+func ValidSegment(kind, n string) error {
+	if !segRe.MatchString(n) || len(n) > 30 {
+		return fmt.Errorf("%s name %q: lowercase letters, digits and single dashes, at most 30 characters", kind, n)
 	}
 	return nil
+}
+
+// validIDs checks the names and that the ID is the one they make (or a
+// legacy ID, kept by records from before projects).
+func validIDs(id, project, env, name string) error {
+	var errs []error
+	for _, p := range [][2]string{{"project", project}, {"environment", env}} {
+		if err := ValidSegment(p[0], p[1]); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if project == "flotila" {
+		errs = append(errs, errors.New(`project name "flotila" is reserved`))
+	}
+	if Legacy(id) {
+		if id != name {
+			errs = append(errs, fmt.Errorf("id %q does not match name %q", id, name))
+		}
+		if err := ValidName(name); err != nil {
+			errs = append(errs, err)
+		}
+	} else {
+		if err := ValidSegment("name", name); err != nil {
+			errs = append(errs, err)
+		}
+		if id != MakeID(project, env, name) {
+			errs = append(errs, fmt.Errorf("id %q does not match %s/%s/%s", id, project, env, name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ValidProject checks a project name.
+func ValidProject(p string) error {
+	if err := ValidSegment("project", p); err != nil {
+		return err
+	}
+	if p == "flotila" {
+		return errors.New(`project name "flotila" is reserved`)
+	}
+	return nil
+}
+
+// Project groups apps and databases into environments (production,
+// staging, ...). Users can be limited to projects.
+type Project struct {
+	Name         string   `json:"name"`
+	Description  string   `json:"description,omitempty"`
+	Environments []string `json:"environments"`
 }

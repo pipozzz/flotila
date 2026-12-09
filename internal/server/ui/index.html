@@ -76,7 +76,7 @@
 <body>
 <header>
   <h1><a href="#/">flotila</a></h1>
-  <nav class="row hide" id="nav" style="gap:14px"><a href="#/" id="nav-apps">Apps</a><a href="#/dbs" id="nav-dbs">Databases</a><a href="#/users" id="nav-users" class="hide">Users</a><a href="#/notifications" id="nav-notif" class="hide">Notifications</a></nav>
+  <nav class="row hide" id="nav" style="gap:14px"><a href="#/" id="nav-apps">Projects</a><a href="#/users" id="nav-users" class="hide">Users</a><a href="#/notifications" id="nav-notif" class="hide">Notifications</a></nav>
   <span class="sp"></span>
   <div class="row hide" id="userBox"><a href="#/account" id="userName"></a><span class="badge" id="userRole"></span><button class="ghost small" id="logout">Sign out</button></div>
 </header>
@@ -138,20 +138,18 @@ async function route() {
   let m;
   $('#nav-users').classList.toggle('on', h === '/users');
   $('#nav-notif').classList.toggle('hide', !can('admin')); $('#nav-notif').classList.toggle('on', h === '/notifications');
-  $('#nav-dbs').classList.toggle('on', h.startsWith('/dbs'));
-  $('#nav-apps').classList.toggle('on', !h.startsWith('/dbs') && h !== '/users' && h !== '/account' && h !== '/notifications');
+  $('#nav-apps').classList.toggle('on', h !== '/users' && h !== '/account' && h !== '/notifications');
   if (h === '/notifications' && can('admin')) return notifView();
   if (h === '/users' && can('admin')) return usersView();
   if (h === '/account') return accountView();
-  if (h === '/dbs') return dbListView();
-  if (h === '/dbs/new') return dbFormView();
+  if ((m = h.match(/^\/p\/([a-z0-9-]+)\/([a-z0-9-]+)$/))) return envView(m[1], m[2]);
+  if ((m = h.match(/^\/p\/([a-z0-9-]+)\/([a-z0-9-]+)\/new$/))) return formView(null, m[1], m[2]);
+  if ((m = h.match(/^\/p\/([a-z0-9-]+)\/([a-z0-9-]+)\/newdb$/))) return dbFormView(null, m[1], m[2]);
   if ((m = h.match(/^\/dbs\/([a-z0-9-]+)\/edit$/))) return dbFormView(m[1]);
-  if ((m = h.match(/^\/dbs\/([a-z0-9-]+)$/))) return dbView(m[1]);
-  if (h === '/') return listView();
-  if (h === '/new') return formView();
+  if ((m = h.match(/^\/dbs\/([a-z0-9-]+)$/)) && m[1] !== 'new') return dbView(m[1]);
   if ((m = h.match(/^\/apps\/([a-z0-9-]+)\/edit$/))) return formView(m[1]);
   if ((m = h.match(/^\/apps\/([a-z0-9-]+)(?:\/builds\/([\w-]+))?$/))) return appView(m[1], m[2]);
-  listView();
+  projectsView();
 }
 addEventListener('hashchange', route);
 $('#logout').onclick = async () => {
@@ -295,24 +293,114 @@ async function usersView() {
   load();
 }
 
-// ---------- app list ----------
-async function listView() {
+// ---------- projects & environments ----------
+const envHref = (p, e) => `#/p/${p}/${e}`;
+const shortName = id => id.split('--').pop();
+function crumbs(p, e, rest) {
+  return `<a href="#/">Projects</a><span class="muted">/</span><a href="${envHref(p, e)}">${esc(p)} <span class="muted">·</span> ${esc(e)}</a>${rest ? '<span class="muted">/</span>' + rest : ''}`;
+}
+const segRe = '[a-z][a-z0-9]*(-[a-z0-9]+)*';
+
+async function projectsView() {
   view.innerHTML = `<div class="stack">
-    <div class="row between"><h2>Apps</h2><div class="row"><span id="projBar"></span><button data-need="deployer" onclick="location.hash='#/new'">New app</button></div></div>
-    <div class="card scroll-x" style="padding:0"><table>
-      <thead><tr><th>Name</th><th class="hide-sm">Image</th><th>Domains</th><th>Instances</th><th>Status</th></tr></thead>
-      <tbody id="apps"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div></div>`;
+    <div class="row between"><h2>Projects</h2><button data-need="admin" id="np">New project</button></div>
+    <form id="npf" class="card stack hide" data-need="admin"><h3>New project</h3><div class="grid">
+      <label>Name <input name="name" required pattern="${segRe}" maxlength="30" title="lowercase letters, digits and single dashes" placeholder="shop"></label>
+      <label>Environments (comma separated) <input name="envs" value="production, staging"></label>
+      <label>Description <input name="description" maxlength="200" placeholder="optional"></label></div>
+      <div class="row"><button>Create</button><button type="button" class="ghost" id="npc">Cancel</button></div></form>
+    <div id="projects" class="grid"><span class="muted">Loading…</span></div></div>`;
+  $('#np').onclick = () => { $('#npf').classList.remove('hide'); $('#npf').name.focus(); };
+  $('#npc').onclick = () => $('#npf').classList.add('hide');
+  $('#npf').onsubmit = async e => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    const envs = d.envs.split(',').map(x => x.trim()).filter(Boolean);
+    try { await api('/api/projects/' + d.name, { method: 'PUT', body: JSON.stringify({ description: d.description.trim(), environments: envs }) });
+      toast('Created ' + d.name); location.hash = envHref(d.name, envs[0] || 'production'); }
+    catch (err) { toast(err.message, true); }
+  };
   const load = async () => {
     try {
-      const apps = projBar(await api('/api/apps'), load);
-      setHTML($('#apps'), apps.length ? apps.map(a => `<tr class="click" onclick="location.hash='#/apps/${esc(a.name)}'">
-        <td><strong>${esc(a.name)}</strong>${projTag(a.project)}</td>
-        <td class="mono muted hide-sm">${esc(a.image || '— first build —')}</td>
+      const ps = await api('/api/projects');
+      setHTML($('#projects'), ps.length ? ps.map(p => `<div class="card">
+        <a href="${envHref(p.name, p.environments[0])}"><strong style="font-size:15px">${esc(p.name)}</strong></a>
+        ${p.description ? `<div class="muted">${esc(p.description)}</div>` : ''}
+        <div style="margin-top:10px">${p.environments.map(e => `<div class="row between" style="padding:3px 0">
+          <a href="${envHref(p.name, e)}">${esc(e)}</a><span class="muted">${p.apps[e] || 0} apps · ${p.dbs[e] || 0} databases</span></div>`).join('')}</div></div>`).join('')
+        : '<span class="muted">No projects yet.</span>');
+    } catch (e) { setHTML($('#projects'), `<span class="bad">${esc(e.message)}</span>`); }
+  };
+  load(); every(load, 10000);
+}
+
+async function envView(p, e) {
+  const here = envHref(p, e);
+  view.innerHTML = `<div class="stack">
+    <div class="row between">
+      <div class="row"><a href="#/">Projects</a><span class="muted">/</span><h2>${esc(p)}</h2><span class="seg" id="envs"></span></div>
+      <div class="row"><button data-need="deployer" onclick="location.hash='${here}/new'">New app</button>
+        <button class="ghost" data-need="deployer" onclick="location.hash='${here}/newdb'">New database</button>
+        <button class="ghost" data-need="admin" id="clone">Copy environment</button>
+        <button class="ghost" data-need="admin" id="editp">Project settings</button></div>
+    </div>
+    <form id="pf" class="card stack hide" data-need="admin"><h3>Project ${esc(p)}</h3><div class="grid">
+      <label>Environments (comma separated; only empty ones can be removed) <input name="envs"></label>
+      <label>Description <input name="description" maxlength="200"></label></div>
+      <div class="row between"><div class="row"><button>Save</button><button type="button" class="ghost" id="pfc">Cancel</button></div>
+        <button type="button" class="danger" id="delp">Delete project</button></div></form>
+    <div class="card scroll-x" style="padding:0"><table>
+      <thead><tr><th>App</th><th>Services</th><th>Domains</th><th>Status</th></tr></thead>
+      <tbody id="apps"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody></table></div>
+    <div class="card scroll-x" style="padding:0"><table>
+      <thead><tr><th>Database</th><th>Engine</th><th class="hide-sm">Node (data)</th><th>Backup</th><th>Status</th></tr></thead>
+      <tbody id="dbs"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
+    <p class="muted">Each environment has its own apps, databases, env variables and domains. Apps link only to databases of their own environment.
+      Databases run as one instance with data on one node: turn backups on.</p>
+  </div>`;
+  let proj;
+  try { proj = (await api('/api/projects')).find(x => x.name === p); } catch (err) { toast(err.message, true); }
+  if (!proj) { view.innerHTML = `<p class="bad">No project ${esc(p)}.</p><a href="#/">Projects</a>`; return; }
+  if (!proj.environments.includes(e)) { location.hash = envHref(p, proj.environments[0]); return; }
+  $('#envs').innerHTML = proj.environments.map(x => `<button type="button" class="${x === e ? 'on' : ''}" onclick="location.hash='${envHref(p, x)}'">${esc(x)}</button>`).join('');
+  const pf = $('#pf');
+  $('#editp').onclick = () => { pf.envs.value = proj.environments.join(', '); pf.description.value = proj.description || ''; pf.classList.remove('hide'); };
+  $('#pfc').onclick = () => pf.classList.add('hide');
+  pf.onsubmit = async ev => {
+    ev.preventDefault();
+    const envs = pf.envs.value.split(',').map(x => x.trim()).filter(Boolean);
+    try { await api('/api/projects/' + p, { method: 'PUT', body: JSON.stringify({ description: pf.description.value.trim(), environments: envs }) });
+      toast('Saved'); route(); } catch (err) { toast(err.message, true); }
+  };
+  $('#delp').onclick = async () => {
+    if (!confirm(`Delete project ${p}? Only an empty project can be deleted.`)) return;
+    try { await api('/api/projects/' + p, { method: 'DELETE' }); toast('Deleted ' + p); location.hash = '#/'; } catch (err) { toast(err.message, true); }
+  };
+  $('#clone').onclick = async () => {
+    const n = prompt(`Name of the new environment. It gets copies of the apps (image, env variables, services, no domains) and the databases (empty) of ${e}.`, 'staging');
+    if (!n) return;
+    try {
+      const r = await api(`/api/projects/${p}/environments`, { method: 'POST', body: JSON.stringify({ name: n.trim(), from: e }) });
+      const bad = r.created.filter(x => x.error);
+      if (bad.length) alert('Created, with errors:\n' + bad.map(x => `${shortName(x.id)}: ${x.error}`).join('\n'));
+      else toast(`Created ${n}: ${r.created.length} apps and databases`);
+      location.hash = envHref(p, n.trim());
+    } catch (err) { toast(err.message, true); }
+  };
+  const load = async () => {
+    try {
+      const [apps, dbs] = await Promise.all([api('/api/apps'), api('/api/dbs')]);
+      const mine = x => x.project === p && x.environment === e;
+      setHTML($('#apps'), apps.filter(mine).map(a => `<tr class="click" onclick="location.hash='#/apps/${esc(a.id)}'">
+        <td><strong>${esc(a.name)}</strong><div class="mono muted hide-sm">${esc(a.image || '— first build —')}</div></td>
+        <td>${a.services.map(s => `<div><span class="${s.running >= s.count ? 'ok' : 'bad'}">${s.running}/${s.count}</span> ${esc(s.name)}${s.port ? ' <span class="muted">:' + s.port + '</span>' : ''}</div>`).join('')}</td>
         <td>${(a.domains || []).map(esc).join('<br>') || '<span class="muted">—</span>'}</td>
-        <td class="${a.running >= a.count ? 'ok' : 'bad'}">${a.running}/${a.count}</td>
-        <td>${badge(a.status)}</td></tr>`).join('')
-        : '<tr><td colspan="5" class="muted">No apps yet. Create one with “New app”.</td></tr>');
-    } catch (e) { setHTML($('#apps'), `<tr><td colspan="5" class="bad">${esc(e.message)}</td></tr>`); }
+        <td>${badge(a.status)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No apps in this environment.</td></tr>');
+      setHTML($('#dbs'), dbs.filter(mine).map(d => `<tr class="click" onclick="location.hash='#/dbs/${esc(d.id)}'">
+        <td><strong>${esc(d.name)}</strong></td><td>${esc(d.kind)} <span class="muted mono">${esc(d.version)}</span></td>
+        <td class="hide-sm">${esc(d.node || '—')}</td><td>${d.backup ? '<span class="ok">on</span>' : '<span class="bad">off</span>'}</td>
+        <td>${badge(d.running ? d.status : d.status === 'running' ? 'starting' : d.status, d.running ? 'succeeded' : 'pending')}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="muted">No databases in this environment.</td></tr>');
+    } catch (err) { setHTML($('#apps'), `<tr><td colspan="4" class="bad">${esc(err.message)}</td></tr>`); }
   };
   load(); every(load, 5000);
 }
@@ -321,12 +409,13 @@ async function listView() {
 async function appView(name, openBuild) {
   view.innerHTML = `<div class="stack">
     <div class="row between">
-      <div class="row"><a href="#/">Apps</a><span class="muted">/</span><h2>${esc(name)}</h2></div>
+      <div class="row" id="crumbs"><a href="#/">Projects</a></div>
       <div class="row" data-need="deployer"><button class="ghost" onclick="location.hash='#/apps/${esc(name)}/edit'">Edit</button>
         <button class="danger" id="del">Delete</button></div>
     </div>
     <div class="grid">
       <div class="card"><h3>Running</h3><div id="summary" class="muted">Loading…</div></div>
+      <div class="card"><h3>Services</h3><div id="services" class="muted">…</div></div>
       <div class="card"><h3>Source</h3><div id="source" class="muted">…</div></div>
       <div class="card"><h3>Databases</h3><div id="links" class="muted">…</div></div>
     </div>
@@ -347,9 +436,11 @@ async function appView(name, openBuild) {
   </div>`;
 
   $('#del').onclick = async () => {
-    if (!confirm(`Delete ${name}? This stops all instances and removes its builds and backup job.`)) return;
-    const purge = hasVolumes && confirm(`Also permanently delete the data in the volumes of ${name}? This cannot be undone. (Cancel = keep the data; re-creating ${name} finds it again)`);
-    try { await api('/api/apps/' + name + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/'; }
+    const n = info?.app.name || name;
+    if (!confirm(`Delete ${n}? This stops all its services and removes its builds and backup job.`)) return;
+    const purge = hasVolumes && confirm(`Also permanently delete the data in the volumes of ${n}? This cannot be undone. (Cancel = keep the data; re-creating ${n} finds it again)`);
+    try { await api('/api/apps/' + name + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + n);
+      location.hash = info ? envHref(info.app.project, info.app.environment) : '#/'; }
     catch (e) { toast(e.message, true); }
   };
 
@@ -357,15 +448,17 @@ async function appView(name, openBuild) {
   try { info = await api('/api/apps/' + name); }
   catch (e) { view.innerHTML = `<p class="bad">${esc(e.message)}</p><a href="#/">Back</a>`; return; }
   const a = info.app;
+  $('#crumbs').innerHTML = crumbs(a.project, a.environment, `<h2>${esc(a.name)}</h2>`);
 
   $('#source').innerHTML = a.source
     ? `<div class="mono">${esc(a.source.repo)}</div><div class="muted">ref <span class="mono">${esc(a.source.ref)}</span> · ${esc(a.source.dockerfile)}${a.source.context ? ' in ' + esc(a.source.context) : ''}</div>`
     : `<div class="mono">${esc(a.image)}</div><div class="muted">prebuilt image</div>`;
 
-  hasVolumes = (a.volumes || []).length > 0;
-  if (hasVolumes) $('#source').innerHTML += `<div style="margin-top:6px">${a.volumes.map(v => `<div><span class="muted">volume</span> <span class="mono">${esc(v.name)}</span> <span class="muted">→</span> <span class="mono">${esc(v.path)}</span></div>`).join('')}</div>`;
+  hasVolumes = a.services.some(sv => (sv.volumes || []).length);
+  const vols = a.services.flatMap(sv => (sv.volumes || []).map(v => `<div><span class="muted">volume ${esc(sv.name)}/</span><span class="mono">${esc(v.name)}</span> <span class="muted">→</span> <span class="mono">${esc(v.path)}</span></div>`));
+  if (vols.length) $('#source').innerHTML += `<div style="margin-top:6px">${vols.join('')}</div>`;
   $('#links').innerHTML = (a.databases || []).length
-    ? a.databases.map(l => `<div><a href="#/dbs/${esc(l.db)}">${esc(l.db)}</a> <span class="muted">→</span> <span class="mono">${esc(l.env)}</span></div>`).join('')
+    ? a.databases.map(l => `<div><a href="#/dbs/${esc(l.db)}">${esc(l.name || shortName(l.db))}</a> <span class="muted">→</span> <span class="mono">${esc(l.env)}</span></div>`).join('')
     : '<span class="muted">none linked</span>';
   if (a.source) {
     $('#buildsCard').classList.remove('hide');
@@ -390,12 +483,15 @@ async function appView(name, openBuild) {
   const loadStatus = async () => {
     try {
       const [apps, allocs] = await Promise.all([api('/api/apps'), api(`/api/apps/${name}/status`).catch(() => [])]);
-      const s = apps.find(x => x.name === name);
+      const s = apps.find(x => x.id === name);
       if (s) setHTML($('#summary'), `<div class="row"><strong class="${s.running >= s.count ? 'ok' : 'bad'}" style="font-size:20px">${s.running}/${s.count}</strong>${badge(s.status)}</div>
         <div class="muted">${(s.domains || []).map(d => `<a href="https://${esc(d)}" target="_blank" rel="noopener">${esc(d)}</a>`).join(' · ') || 'no domains'}</div>`);
+      if (s) setHTML($('#services'), s.services.map(sv => { const spec = a.services.find(x => x.name === sv.name) || {};
+        return `<div class="row between"><span><strong>${esc(sv.name)}</strong> <span class="muted">${sv.port ? ':' + sv.port : 'no port'}${spec.command?.length ? ' · <span class="mono">' + esc(fmtCmd(spec.command)) + '</span>' : ''}</span></span>
+          <span class="${sv.running >= sv.count ? 'ok' : 'bad'}">${sv.running}/${sv.count}</span></div>`; }).join(''));
       const live = allocs.filter(x => x.status !== 'complete');
-      setHTML($('#instances'), live.length ? `<table><thead><tr><th>Alloc</th><th>Node</th><th>Version</th><th>Status</th><th>Health</th></tr></thead><tbody>
-        ${live.map(x => `<tr><td class="mono">${esc(x.id)}</td><td>${esc(x.node)}</td><td>v${x.version}</td><td>${badge(x.status)}</td>
+      setHTML($('#instances'), live.length ? `<table><thead><tr><th>Service</th><th>Alloc</th><th>Node</th><th>Version</th><th>Status</th><th>Health</th></tr></thead><tbody>
+        ${live.map(x => `<tr><td>${esc(x.service)}</td><td class="mono">${esc(x.id)}</td><td>${esc(x.node)}</td><td>v${x.version}</td><td>${badge(x.status)}</td>
           <td>${x.healthy === true ? '<span class="ok">healthy</span>' : x.healthy === false ? '<span class="bad">unhealthy</span>' : '<span class="muted">—</span>'}</td></tr>`).join('')}</tbody></table>`
         : '<span class="muted">No running instances.</span>');
     } catch (e) { setHTML($('#summary'), `<span class="bad">${esc(e.message)}</span>`); }
@@ -457,23 +553,50 @@ async function appView(name, openBuild) {
 }
 
 // ---------- create / edit ----------
-async function formView(name) {
+const fmtCmd = c => (c || []).map(x => /[\s"'\\]/.test(x) || x === '' ? JSON.stringify(x) : x).join(' ');
+function parseCmd(s) {
+  const out = [], re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g; let m;
+  while ((m = re.exec(s))) out.push(m[1] !== undefined ? JSON.parse('"' + m[1] + '"') : m[2] !== undefined ? m[2] : m[3]);
+  return out;
+}
+const fmtVols = vs => (vs || []).map(v => `${v.name}=${v.path}${v.uid ? ':' + v.uid : ''}`).join('\n');
+const parseVols = t => t.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([^=\s]+)\s*=\s*([^:\s]+)(?::(\d+))?$/); return m ? { name: m[1], path: m[2], uid: +m[3] || 0 } : { name: l, path: '' }; });
+function svcHTML(s) {
+  return `<div class="card stack svc" style="background:var(--bg)">
+    <div class="row between"><h3 style="margin:0">Service</h3><button type="button" class="danger small" data-rm>Remove</button></div>
+    <div class="grid">
+      <label>Name <input data-k="name" required pattern="${segRe}" maxlength="30" title="lowercase letters, digits and single dashes" value="${esc(s.name || '')}" placeholder="web"></label>
+      <label>Command (empty = the image's own) <input data-k="command" class="mono" value="${esc(fmtCmd(s.command))}" placeholder="bundle exec sidekiq"></label>
+      <label>HTTP port (empty = worker, gets no traffic) <input data-k="port" type="number" min="1" max="65535" value="${s.port || ''}"></label>
+      <label>Instances <input data-k="count" type="number" min="0" max="100" required value="${s.count ?? 2}"></label>
+      <label>Domains (comma separated) <input data-k="domains" value="${esc((s.domains || []).join(', '))}" placeholder="app.example.com"></label>
+      <label>Health check path <input data-k="health_path" value="${esc(s.health_path || '/')}"></label>
+      <label>CPU (MHz) <input data-k="cpu" type="number" min="10" value="${s.cpu || 200}"></label>
+      <label>Memory (MB) <input data-k="memory_mb" type="number" min="16" value="${s.memory_mb || 256}"></label>
+    </div>
+    <label>Volumes (persistent directories, one per line: name=/path, optional :uid for non-root images)
+      <textarea data-k="volumes" class="mono" style="min-height:40px" placeholder="uploads=/app/uploads">${esc(fmtVols(s.volumes))}</textarea></label>
+  </div>`;
+}
+
+async function formView(id, p, e) {
   let a = null, envKeys = [];
-  if (name) {
-    try { const info = await api('/api/apps/' + name); a = info.app; envKeys = info.env_keys || []; }
-    catch (e) { toast(e.message, true); }
+  if (id) {
+    try { const info = await api('/api/apps/' + id); a = info.app; envKeys = info.env_keys || []; p = a.project; e = a.environment; }
+    catch (err) { view.innerHTML = `<p class="bad">${esc(err.message)}</p><a href="#/">Projects</a>`; return; }
   }
-  const dbs = await api('/api/dbs').catch(() => []);
+  const dbs = (await api('/api/dbs').catch(() => [])).filter(x => x.project === p && x.environment === e);
   const linked = Object.fromEntries((a?.databases || []).map(l => [l.db, l.env]));
   const defEnv = k => k === 'redis' ? 'REDIS_URL' : 'DATABASE_URL';
   const git = a ? !!a.source : false;
   const s = a?.source || {};
-  const projHTML = await projectField(a?.project);
+  const back = id ? '#/apps/' + id : envHref(p, e);
+  const svcs = a?.services?.length ? a.services : [{ name: 'web', port: 80, count: 2 }];
   view.innerHTML = `<div class="stack">
-    <div class="row"><a href="${name ? '#/apps/' + esc(name) : '#/'}">${name ? esc(name) : 'Apps'}</a><span class="muted">/</span><h2>${name ? 'Edit' : 'New app'}</h2></div>
+    <div class="row">${crumbs(p, e, id ? `<a href="#/apps/${esc(id)}">${esc(a.name)}</a><span class="muted">/</span><h2>Edit</h2>` : '<h2>New app</h2>')}</div>
     <form id="f" class="card stack">
       <div class="grid">
-        <label>Name <input name="name" required pattern="[a-z][a-z0-9\-]*[a-z0-9]" title="lowercase letters, digits and dashes" value="${esc(name || '')}" ${name ? 'readonly' : ''} placeholder="my-app"></label>
+        <label>Name <input name="name" required pattern="${segRe}" maxlength="30" title="lowercase letters, digits and single dashes" value="${esc(a?.name || '')}" ${id ? 'readonly' : ''} placeholder="my-app"></label>
         <label>Deploy from <span class="seg"><button type="button" data-mode="image" class="${git ? '' : 'on'}">Image</button><button type="button" data-mode="git" class="${git ? 'on' : ''}">Git repo</button></span></label>
       </div>
       <div id="m-image" class="grid ${git ? 'hide' : ''}">
@@ -484,37 +607,31 @@ async function formView(name) {
         <label>Branch / tag <input name="ref" placeholder="main" value="${esc(s.ref || '')}"></label>
         <label>Dockerfile <input name="dockerfile" placeholder="Dockerfile" value="${esc(s.dockerfile || '')}"></label>
         <label>Context dir <input name="context" placeholder="." value="${esc(s.context || '')}"></label>
-        <label>Access token (private repos) <input name="token" type="password" autocomplete="off" placeholder="${name && git ? 'unchanged' : 'optional'}"></label>
+        <label>Access token (private repos) <input name="token" type="password" autocomplete="off" placeholder="${id && git ? 'unchanged' : 'optional'}"></label>
       </div>
-      <div class="grid">
-        <label>Container port <input name="port" type="number" min="1" max="65535" required value="${a?.port || 80}"></label>
-        <label>Instances <input name="count" type="number" min="1" value="${a?.count || 2}"></label>
-        <label>Domains (comma separated) <input name="domains" placeholder="app.example.com" value="${esc((a?.domains || []).join(', '))}"></label>
-        <label>Health check path <input name="health_path" value="${esc(a?.health_path || '/')}"></label>
-        ${projHTML}
-      </div>
+      <div><div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Services</h3><button type="button" class="ghost small" id="addSvc">Add service</button></div>
+        <div class="stack" id="svcs">${svcs.map(svcHTML).join('')}</div>
+        <p class="muted" style="margin:8px 0 0">Every service runs the app's image with the same env variables and databases, and is deployed together with the others.
+          A service with a volume runs as one instance on the node holding the data; its data is kept when the app is deleted unless you choose otherwise.</p></div>
       <div><h3>Databases</h3>
         ${dbs.length ? `<div class="stack" id="dbLinks">${dbs.map(x => `<div class="row">
-          <label class="row" style="flex-direction:row;color:var(--fg);min-width:200px"><input type="checkbox" data-db="${esc(x.name)}" ${x.name in linked ? 'checked' : ''} style="width:auto"> ${esc(x.name)} <span class="muted">${esc(x.kind)}</span></label>
-          <input data-env="${esc(x.name)}" value="${esc(linked[x.name] || defEnv(x.kind))}" aria-label="Env variable for ${esc(x.name)}" class="mono" style="width:200px">
-        </div>`).join('')}<span class="muted">The connection URL (with password) is injected as this env variable; instances restart if the database moves.</span></div>`
-        : '<span class="muted">No databases yet. <a href="#/dbs/new">Create one</a>.</span>'}
+          <label class="row" style="flex-direction:row;color:var(--fg);min-width:200px"><input type="checkbox" data-db="${esc(x.id)}" ${x.id in linked ? 'checked' : ''} style="width:auto"> ${esc(x.name)} <span class="muted">${esc(x.kind)}</span></label>
+          <input data-env="${esc(x.id)}" value="${esc(linked[x.id] || defEnv(x.kind))}" aria-label="Env variable for ${esc(x.name)}" class="mono" style="width:200px">
+        </div>`).join('')}<span class="muted">The connection URL (with password) is injected as this env variable into every service; instances restart if the database moves.</span></div>`
+        : `<span class="muted">No databases in ${esc(p)} · ${esc(e)}. <a href="${envHref(p, e)}/newdb">Create one</a>.</span>`}
       </div>
-      <label>Volumes (persistent directories, one per line: name=/path, optional :uid for non-root images)
-        <textarea name="volumes" class="mono" style="min-height:52px" placeholder="uploads=/app/uploads">${esc((a?.volumes || []).map(v => `${v.name}=${v.path}${v.uid ? ':' + v.uid : ''}`).join('\n'))}</textarea>
-        <span>With a volume the app runs as one instance on the node holding the data: a deploy stops the old instance before starting the new one, and if that node is lost the app is down until it returns. Data is kept when the app is deleted unless you choose otherwise.</span></label>
       <div><h3>Backup</h3><div class="grid">
         <label>What to back up <select name="bkind"><option value="">nothing</option><option value="postgres" ${a?.backup?.kind === 'postgres' ? 'selected' : ''}>external Postgres (URL)</option><option value="volume" ${a?.backup?.kind === 'volume' ? 'selected' : ''}>host path</option></select></label>
         <label>Postgres URL or host path <input name="bsource" autocomplete="off" placeholder="${a?.backup ? 'unchanged' : 'postgres://user:pass@host/db or /srv/data'}"></label>
         <label>Schedule (cron) <input name="bschedule" placeholder="0 3 * * *" value="${esc(a?.backup?.schedule || '')}"></label>
         <label>Keep daily backups <input name="bkeep" type="number" min="1" value="${a?.backup?.keep_daily || 14}"></label>
-      </div><span class="muted">Databases created in flotila have their own backup (Databases → Edit); this is for data outside it.</span></div>
-      <label>Environment (KEY=value per line)
-        <textarea name="env" placeholder="${name && envKeys.length ? 'Leave empty to keep the current values' : 'SECRET_KEY=…'}"></textarea>
-        ${name && envKeys.length ? `<span>Currently set: <span class="mono">${envKeys.map(esc).join(', ')}</span>. Values are never shown. Leave empty to keep them; typing replaces all of them.</span>` : ''}
-        ${name && envKeys.length ? `<span class="row" style="color:var(--fg)"><input type="checkbox" name="clearEnv" style="width:auto"> Remove all environment variables</span>` : ''}
+      </div><span class="muted">Databases created in flotila have their own backup; this is for data outside it.</span></div>
+      <label>Environment variables (KEY=value per line)
+        <textarea name="env" placeholder="${id && envKeys.length ? 'Leave empty to keep the current values' : 'SECRET_KEY=…'}"></textarea>
+        ${id && envKeys.length ? `<span>Currently set: <span class="mono">${envKeys.map(esc).join(', ')}</span>. Values are never shown. Leave empty to keep them; typing replaces all of them.</span>` : ''}
+        ${id && envKeys.length ? `<span class="row" style="color:var(--fg)"><input type="checkbox" name="clearEnv" style="width:auto"> Remove all environment variables</span>` : ''}
       </label>
-      <div class="row"><button>${name ? 'Save and deploy' : 'Create'}</button><a href="${name ? '#/apps/' + esc(name) : '#/'}">Cancel</a></div>
+      <div class="row"><button id="save">${id ? 'Save and deploy' : 'Create'}</button><a href="${back}">Cancel</a></div>
     </form></div>`;
 
   let mode = git ? 'git' : 'image';
@@ -524,20 +641,31 @@ async function formView(name) {
     $('#m-image').classList.toggle('hide', mode !== 'image');
     $('#m-git').classList.toggle('hide', mode !== 'git');
   });
+  $('#addSvc').onclick = () => { $('#svcs').insertAdjacentHTML('beforeend', svcHTML({ name: '', port: 0, count: 1 })); $('#svcs').lastElementChild.querySelector('input').focus(); };
+  $('#svcs').addEventListener('click', ev => {
+    if (!('rm' in ev.target.dataset)) return;
+    if ($('#svcs').children.length === 1) { toast('An app needs at least one service', true); return; }
+    ev.target.closest('.svc').remove();
+  });
 
-  $('#f').onsubmit = async e => {
-    e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
-    const body = { port: +d.port, count: +d.count, health_path: d.health_path, project: (d.project || '').trim(),
-      domains: d.domains.split(',').map(x => x.trim()).filter(Boolean) };
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    const d = Object.fromEntries(new FormData(ev.target));
+    const services = [...view.querySelectorAll('.svc')].map(el => {
+      const g = k => el.querySelector(`[data-k="${k}"]`).value.trim();
+      const port = +g('port') || 0, volumes = parseVols(g('volumes'));
+      return { name: g('name'), command: parseCmd(g('command')), port, count: volumes.length ? Math.min(+g('count'), 1) : +g('count'),
+        domains: g('domains').split(',').map(x => x.trim()).filter(Boolean), health_path: port ? g('health_path') || '/' : '',
+        cpu: +g('cpu') || 200, memory_mb: +g('memory_mb') || 256, volumes };
+    });
+    const body = { services };
+    if (!id) Object.assign(body, { project: p, environment: e, name: d.name });
     if (mode === 'git') {
       body.source = { repo: d.repo.trim(), ref: d.ref.trim(), dockerfile: d.dockerfile.trim(), context: d.context.trim() };
       if (d.token) body.source.token = d.token;
     } else body.image = d.image.trim();
     body.databases = [...view.querySelectorAll('[data-db]')].filter(c => c.checked)
       .map(c => ({ db: c.dataset.db, env: view.querySelector(`[data-env="${c.dataset.db}"]`).value.trim() }));
-    body.volumes = d.volumes.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([^=\s]+)\s*=\s*([^:\s]+)(?::(\d+))?$/); return m ? { name: m[1], path: m[2], uid: +m[3] || 0 } : { name: l, path: '' }; });
-    if (body.volumes.length) body.count = 1;
     body.backup = d.bkind ? { kind: d.bkind, source: d.bsource.trim(), schedule: d.bschedule.trim() || '0 3 * * *', keep_daily: +d.bkeep || 14 } : null;
     // Omit env to keep current values (the API never returns them).
     if (d.clearEnv) body.env = {};
@@ -546,11 +674,12 @@ async function formView(name) {
       for (const line of d.env.split('\n')) { const l = line.trim(); const i = l.indexOf('=');
         if (l && !l.startsWith('#') && i > 0) body.env[l.slice(0, i).trim()] = l.slice(i + 1); }
     }
-    const btn = e.target.querySelector('button:not([type])'); btn.disabled = true;
+    const target = id || `${p}--${e}--${d.name}`;
+    const btn = $('#save'); btn.disabled = true;
     try {
-      const r = await api('/api/apps/' + d.name, { method: 'PUT', body: JSON.stringify(body) });
+      const r = await api('/api/apps/' + target, { method: 'PUT', body: JSON.stringify(body) });
       toast(r.build_id ? 'Building…' : 'Deploying…');
-      location.hash = r.build_id ? `#/apps/${d.name}/builds/${r.build_id}` : `#/apps/${d.name}`;
+      location.hash = r.build_id ? `#/apps/${target}/builds/${r.build_id}` : `#/apps/${target}`;
     } catch (err) { toast(err.message, true); btn.disabled = false; }
   };
 }
@@ -652,25 +781,6 @@ async function notifView() {
 }
 
 // ---------- projects ----------
-const projTag = p => p ? ` <span class="badge" title="project">${esc(p)}</span>` : '';
-let projFilter = sessionStorage.getItem('proj') || '';
-// A filter above a list; hidden while nothing has a project.
-function projBar(items, reload) {
-  const ps = [...new Set(items.map(x => x.project).filter(Boolean))].sort(); const el = $('#projBar'); if (!el) return items;
-  if (projFilter && !ps.includes(projFilter)) projFilter = '';
-  const html = ps.length ? `<select aria-label="Project"><option value="">all projects</option>${ps.map(p => `<option ${p === projFilter ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select>` : '';
-  if (el.dataset.h !== html) { el.dataset.h = html; el.innerHTML = html;
-    const sel = el.querySelector('select'); if (sel) sel.onchange = () => { projFilter = sel.value; sessionStorage.setItem('proj', projFilter); reload(); }; }
-  return projFilter ? items.filter(x => x.project === projFilter) : items;
-}
-async function projectField(cur) {
-  if (me.projects?.length) return `<label>Project <select name="project">${me.projects.map(p => `<option ${p === cur ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label>`;
-  const [a, d] = await Promise.all([api('/api/apps').catch(() => []), api('/api/dbs').catch(() => [])]);
-  const ps = [...new Set([...a, ...d].map(x => x.project).filter(Boolean))].sort();
-  return `<label>Project (optional) <input name="project" list="projList" pattern="[a-z][a-z0-9\\-]{0,30}" title="lowercase letters, digits, dashes" placeholder="e.g. shop" value="${esc(cur || '')}">
-    <datalist id="projList">${ps.map(p => `<option value="${esc(p)}">`).join('')}</datalist></label>`;
-}
-
 // ---------- backups & restore (apps and databases) ----------
 function backupsCard(root, o) {
   const { base, name } = o, peers = o.peers || [name];
@@ -798,41 +908,21 @@ function observe(root, base) {
 }
 
 // ---------- databases ----------
-async function dbListView() {
-  view.innerHTML = `<div class="stack">
-    <div class="row between"><h2>Databases</h2><div class="row"><span id="projBar"></span><button data-need="deployer" onclick="location.hash='#/dbs/new'">New database</button></div></div>
-    <div class="card scroll-x" style="padding:0"><table>
-      <thead><tr><th>Name</th><th>Engine</th><th class="hide-sm">Node (data)</th><th>Backup</th><th>Status</th></tr></thead>
-      <tbody id="dbs"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
-    <p class="muted">Single instance with data on one node. Losing that node means restoring from backup, so turn backups on.</p></div>`;
-  const load = async () => {
-    try {
-      const dbs = projBar(await api('/api/dbs'), load);
-      setHTML($('#dbs'), dbs.length ? dbs.map(d => `<tr class="click" onclick="location.hash='#/dbs/${esc(d.name)}'">
-        <td><strong>${esc(d.name)}</strong>${projTag(d.project)}</td><td>${esc(d.kind)} <span class="muted mono">${esc(d.version)}</span></td>
-        <td class="hide-sm">${esc(d.node || '—')}</td><td>${d.backup ? '<span class="ok">on</span>' : '<span class="bad">off</span>'}</td>
-        <td>${badge(d.running ? d.status : d.status === 'running' ? 'starting' : d.status, d.running ? 'succeeded' : 'pending')}</td></tr>`).join('')
-        : '<tr><td colspan="5" class="muted">No databases yet.</td></tr>');
-    } catch (e) { setHTML($('#dbs'), `<tr><td colspan="5" class="bad">${esc(e.message)}</td></tr>`); }
-  };
-  load(); every(load, 5000);
-}
-
 async function dbView(name) {
   let info;
   try { info = await api('/api/dbs/' + name); }
-  catch (e) { view.innerHTML = `<p class="bad">${esc(e.message)}</p><a href="#/dbs">Back</a>`; return; }
+  catch (e) { view.innerHTML = `<p class="bad">${esc(e.message)}</p><a href="#/">Back</a>`; return; }
   const d = info.db;
   view.innerHTML = `<div class="stack">
     <div class="row between">
-      <div class="row"><a href="#/dbs">Databases</a><span class="muted">/</span><h2>${esc(name)}</h2></div>
+      <div class="row">${crumbs(d.project, d.environment, `<h2>${esc(d.name)}</h2>`)}</div>
       <div class="row"><button class="ghost" data-need="deployer" onclick="location.hash='#/dbs/${esc(name)}/edit'">Edit</button><button class="danger" data-need="admin" id="del">Delete</button></div>
     </div>
     <div class="grid">
       <div class="card"><h3>Engine</h3><div>${esc(d.kind)} <span class="mono muted">${esc(d.version)}</span></div><div class="muted">${d.cpu} MHz · ${d.memory_mb} MB</div></div>
       <div class="card"><h3>Data</h3><div id="node">${esc(info.summary.node || '—')}</div><div class="muted">volume <span class="mono">${esc(name)}-data</span></div></div>
       <div class="card"><h3>Backup</h3>${d.backup ? `<div class="mono">${esc(d.backup.schedule)}</div><div class="muted">keep ${d.backup.keep_daily} daily</div>` : '<span class="bad">off</span>'}</div>
-      <div class="card"><h3>Used by</h3>${info.linked_apps.length ? info.linked_apps.map(a => `<a href="#/apps/${esc(a)}">${esc(a)}</a>`).join(', ') : '<span class="muted">no apps</span>'}</div>
+      <div class="card"><h3>Used by</h3>${info.linked_apps.length ? info.linked_apps.map(a => `<a href="#/apps/${esc(a)}">${esc(shortName(a))}</a>`).join(', ') : '<span class="muted">no apps</span>'}</div>
     </div>
     <div class="card"><h3>Instance</h3><div id="instances" class="scroll-x muted">…</div></div>
     <div id="observe" class="stack"></div>
@@ -850,10 +940,10 @@ async function dbView(name) {
     } catch (err) { toast(err.message, true); }
   };
   $('#del').onclick = async () => {
-    if (info.linked_apps.length) { toast('Unlink it from ' + info.linked_apps.join(', ') + ' first', true); return; }
-    if (!confirm(`Delete database ${name}? The data volume is kept; you can re-create ${name} to get it back.`)) return;
-    const purge = confirm(`Also permanently delete the data of ${name}? This cannot be undone. (Cancel = keep data)`);
-    try { await api(`/api/dbs/${name}` + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/dbs'; }
+    if (info.linked_apps.length) { toast('Unlink it from ' + info.linked_apps.map(shortName).join(', ') + ' first', true); return; }
+    if (!confirm(`Delete database ${d.name}? The data volume is kept; you can re-create ${d.name} to get it back.`)) return;
+    const purge = confirm(`Also permanently delete the data of ${d.name}? This cannot be undone. (Cancel = keep data)`);
+    try { await api(`/api/dbs/${name}` + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + d.name); location.hash = envHref(d.project, d.environment); }
     catch (e) { toast(e.message, true); }
   };
   observe($('#observe'), `/api/dbs/${name}`);
@@ -873,36 +963,38 @@ async function dbView(name) {
   load(); every(load, 5000);
 }
 
-async function dbFormView(name) {
+async function dbFormView(name, p, e) {
   let d = null;
-  if (name) { try { d = (await api('/api/dbs/' + name)).db; } catch (e) { toast(e.message, true); } }
-  const projHTML = await projectField(d?.project);
+  if (name) { try { d = (await api('/api/dbs/' + name)).db; p = d.project; e = d.environment; }
+    catch (err) { view.innerHTML = `<p class="bad">${esc(err.message)}</p><a href="#/">Projects</a>`; return; } }
+  const back = name ? '#/dbs/' + name : envHref(p, e);
   view.innerHTML = `<div class="stack">
-    <div class="row"><a href="${name ? '#/dbs/' + esc(name) : '#/dbs'}">${name ? esc(name) : 'Databases'}</a><span class="muted">/</span><h2>${name ? 'Edit' : 'New database'}</h2></div>
+    <div class="row">${crumbs(p, e, name ? `<a href="#/dbs/${esc(name)}">${esc(d.name)}</a><span class="muted">/</span><h2>Edit</h2>` : '<h2>New database</h2>')}</div>
     <form id="f" class="card stack">
       <div class="grid">
-        <label>Name <input name="name" required pattern="[a-z][a-z0-9\\-]*[a-z0-9]" title="lowercase letters, digits and dashes" value="${esc(name || '')}" ${name ? 'readonly' : ''} placeholder="maindb"></label>
+        <label>Name <input name="name" required pattern="${segRe}" maxlength="30" title="lowercase letters, digits and single dashes" value="${esc(d?.name || '')}" ${name ? 'readonly' : ''} placeholder="maindb"></label>
         <label>Engine <select name="kind" ${name ? 'disabled' : ''}>${['postgres', 'mysql', 'redis'].map(k => `<option ${d?.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
         <label>Version (image tag) <input name="version" placeholder="default" value="${esc(d?.version || '')}"></label>
         <label>Memory (MB) <input name="memory_mb" type="number" min="64" placeholder="default" value="${d?.memory_mb || ''}"></label>
-        ${projHTML}
       </div>
       <div class="grid">
         <label>Backup schedule (cron, empty = off) <input name="schedule" placeholder="0 3 * * *" value="${esc(d?.backup?.schedule || (name ? '' : '0 3 * * *'))}"></label>
         <label>Keep daily backups <input name="keep_daily" type="number" min="1" value="${d?.backup?.keep_daily || 14}"></label>
       </div>
-      <div class="row"><button>${name ? 'Save' : 'Create'}</button><a href="${name ? '#/dbs/' + esc(name) : '#/dbs'}">Cancel</a></div>
+      <div class="row"><button>${name ? 'Save' : 'Create'}</button><a href="${back}">Cancel</a></div>
     </form></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
-    const body = { kind: d?.kind || f.kind, project: (f.project || '').trim() };
+    const body = { kind: d?.kind || f.kind };
+    if (!name) Object.assign(body, { project: p, environment: e, name: f.name });
     if (f.version.trim()) body.version = f.version.trim();
     if (+f.memory_mb) body.memory_mb = +f.memory_mb;
     if (d?.cpu) body.cpu = d.cpu;
     if (f.schedule.trim()) body.backup = { schedule: f.schedule.trim(), keep_daily: +f.keep_daily || 14 };
     const btn = e.target.querySelector('button'); btn.disabled = true;
-    try { await api('/api/dbs/' + f.name, { method: 'PUT', body: JSON.stringify(body) }); toast(name ? 'Saved' : 'Creating…'); location.hash = '#/dbs/' + f.name; }
+    const target = name || `${p}--${e}--${f.name}`;
+    try { await api('/api/dbs/' + target, { method: 'PUT', body: JSON.stringify(body) }); toast(name ? 'Saved' : 'Creating…'); location.hash = '#/dbs/' + target; }
     catch (err) { toast(err.message, true); btn.disabled = false; }
   };
 }

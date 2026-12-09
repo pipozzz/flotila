@@ -24,24 +24,25 @@ const (
 
 func ptr[T any](v T) *T { return &v }
 
-// AppJob renders the HA service job for an app.
+// AppJob renders the app's service job: one task group per service.
 func AppJob(a *app.App) *api.Job {
-	job := api.NewServiceJob(a.Name, a.Name, "", 50)
+	job := api.NewServiceJob(a.ID, a.ID, "", 50)
 	job.Datacenters = []string{"*"}
 	// The env variable's modify index makes an env change a new job version, so
 	// it rolls out as a canary deployment instead of restarting every instance
 	// at once. (An index, not a hash: hashes of secrets can be brute-forced.)
-	job.Meta = map[string]string{"flotila": "app", "flotila.env": strconv.FormatUint(a.EnvVersion, 10)}
-
-	tags := []string{Tag}
-	for _, d := range a.Domains {
-		tags = append(tags, DomainTag+d)
+	job.Meta = map[string]string{
+		"flotila": "app", "flotila.env": strconv.FormatUint(a.EnvVersion, 10),
+		"flotila.project": a.Project, "flotila.environment": a.Environment, "flotila.name": a.Name,
 	}
+	for _, sv := range a.Services {
+		job.TaskGroups = append(job.TaskGroups, serviceGroup(a, sv))
+	}
+	return job
+}
 
-	tg := api.NewTaskGroup(AppGroup, a.Count)
-	tg.Networks = []*api.NetworkResource{{
-		DynamicPorts: []api.Port{{Label: "http", To: a.Port}},
-	}}
+func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
+	tg := api.NewTaskGroup(sv.Name, sv.Count)
 	// Soft anti-affinity: spread instances over nodes. Not distinct_hosts, so a
 	// single-node cluster still runs, but a multi-node one survives a node loss.
 	tg.Spreads = []*api.Spread{{Attribute: "${node.unique.id}", Weight: ptr[int8](100)}}
@@ -55,54 +56,70 @@ func AppJob(a *app.App) *api.Job {
 		HealthyDeadline:  ptr(3 * time.Minute),
 		ProgressDeadline: ptr(10 * time.Minute),
 	}
-	tg.Services = []*api.Service{{
-		Name:      a.Name,
-		PortLabel: "http",
-		// Consul only returns instances whose checks pass, so the edge never
-		// routes to an unhealthy instance (Nomad service discovery would).
-		Provider: "consul",
-		Tags:     tags,
-		Checks: []api.ServiceCheck{{
-			Type:     "http",
-			Path:     a.Health,
-			Interval: 10 * time.Second,
-			Timeout:  3 * time.Second,
-		}},
-	}}
 
-	task := api.NewTask("app", "docker").
-		SetConfig("image", a.Image).
-		SetConfig("ports", []string{"http"})
-	task.Resources = &api.Resources{CPU: ptr(a.CPU), MemoryMB: ptr(a.MemoryMB)}
+	task := api.NewTask("app", "docker").SetConfig("image", a.Image)
+	if len(sv.Command) > 0 {
+		task.SetConfig("command", sv.Command[0])
+		if len(sv.Command) > 1 {
+			task.SetConfig("args", sv.Command[1:])
+		}
+	}
+	task.Resources = &api.Resources{CPU: ptr(sv.CPU), MemoryMB: ptr(sv.MemoryMB)}
+
+	if sv.Port > 0 {
+		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "http", To: sv.Port}}}}
+		task.SetConfig("ports", []string{"http"})
+		tags := []string{Tag}
+		for _, d := range sv.Domains {
+			tags = append(tags, DomainTag+d)
+		}
+		tg.Services = []*api.Service{{
+			Name:      a.ConsulName(sv.Name),
+			PortLabel: "http",
+			// Consul only returns instances whose checks pass, so the edge never
+			// routes to an unhealthy instance (Nomad service discovery would).
+			Provider: "consul",
+			Tags:     tags,
+			Checks: []api.ServiceCheck{{
+				Type:     "http",
+				Path:     sv.Health,
+				Interval: 10 * time.Second,
+				Timeout:  3 * time.Second,
+			}},
+		}}
+	} else {
+		// A worker has no check: healthy once it has run for a while.
+		tg.Update.HealthCheck = ptr("task_states")
+	}
+
 	if len(a.Env) > 0 {
-		// Env lives in nomad/jobs/<name>; workload identity grants the task
-		// access, so secrets never appear in the job spec.
+		// Env lives in nomad/jobs/<id>; workload identity grants every task of
+		// the job access, so secrets never appear in the job spec.
 		task.Templates = []*api.Template{{
 			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
-{{ end }}{{ end }}`, a.Name)),
+{{ end }}{{ end }}`, a.ID)),
 			DestPath:   ptr("secrets/app.env"),
 			Envvars:    ptr(true),
 			ChangeMode: ptr("noop"), // rollout is driven by flotila.env in meta
 		}}
 	}
 	if len(a.Databases) > 0 {
-		task.Templates = append(task.Templates, linkTemplate(a))
+		task.Templates = append(task.Templates, linkTemplate(a, sv.Name))
 	}
-	if len(a.Volumes) > 0 {
+	if len(sv.Volumes) > 0 {
 		// One writer: no canary, the old instance stops before the new starts.
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
 		tg.Volumes = map[string]*api.VolumeRequest{}
-		for _, v := range a.Volumes {
+		for _, v := range sv.Volumes {
 			tg.Volumes[v.Name] = &api.VolumeRequest{
-				Name: v.Name, Type: "host", Source: a.VolumeName(v.Name),
+				Name: v.Name, Type: "host", Source: a.VolumeName(sv.Name, v.Name),
 				AccessMode: "single-node-single-writer", AttachmentMode: "file-system",
 			}
 			task.VolumeMounts = append(task.VolumeMounts, &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)})
 		}
 	}
 	tg.Tasks = []*api.Task{task}
-	job.TaskGroups = []*api.TaskGroup{tg}
-	return job
+	return tg
 }
 
 // BackupJobID is the periodic backup job for an app.
@@ -113,7 +130,7 @@ func BackupJobID(appName string) string { return "flotila-backup-" + appName }
 // The backup source (DSN) is read from nomad/jobs/<job id> as SOURCE.
 func BackupJob(a *app.App) *api.Job {
 	b := a.Backup
-	bj := newBackup(BackupJobID(a.Name), a.Name, b.Schedule)
+	bj := newBackup(BackupJobID(a.ID), a.ID, b.Schedule)
 	backupPath := "/alloc/data"
 	switch b.Kind {
 	case "postgres":
@@ -227,14 +244,14 @@ func (o BuildOpts) ImageFor(appName, buildID string) string {
 // clones <repo>#<ref> and pushes the image. The flotila.image meta tells the
 // reconciler what to deploy once the job completes.
 func BuildJob(a *app.App, buildID, ref string, o BuildOpts) *api.Job {
-	id := BuildJobID(a.Name)
-	image := o.ImageFor(a.Name, buildID)
+	id := BuildJobID(a.ID)
+	image := o.ImageFor(a.ID, buildID)
 	job := api.NewBatchJob(id, id, "", 60)
 	job.Namespace = ptr(SystemNamespace)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{
 		"flotila":       "build",
-		"flotila.app":   a.Name,
+		"flotila.app":   a.ID,
 		"flotila.build": buildID,
 		"flotila.ref":   ref,
 		"flotila.image": image,

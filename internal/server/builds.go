@@ -52,7 +52,7 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, s.build), sysW); err != nil {
 		return "", err
 	}
-	slog.Info("build started", "app", a.Name, "build", id, "ref", ref)
+	slog.Info("build started", "app", a.ID, "build", id, "ref", ref)
 	return id, nil
 }
 
@@ -91,7 +91,7 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	writeJSON(w, map[string]string{"app": a.Name, "build_id": id})
+	writeJSON(w, map[string]string{"app": a.ID, "build_id": id})
 }
 
 type buildView struct {

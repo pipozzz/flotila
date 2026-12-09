@@ -14,33 +14,193 @@ var refRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 var pathRe = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,200}$`)
 var domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$`)
 
-// App is the desired state of one deployed application.
+// App is the desired state of one application: one image (prebuilt or
+// built from git), one set of env variables, deployed together as one Nomad
+// job whose task groups are its Services (web, worker, ...).
 type App struct {
-	Name string `json:"name"`
+	// ID is the Nomad job ID and the storage key: <project>--<environment>--<name>.
+	// Apps created before projects existed keep their old ID (their name).
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
 	// Image is either set by the user, or, for apps with Source, set by the
 	// platform to the last successful build.
 	Image  string     `json:"image"`
 	Source *GitSource `json:"source,omitempty"`
 	// Build is the last build the reconciler acted on. A rollback changes
 	// Image but not Build, so the reconciler does not undo it.
-	Build    string   `json:"build,omitempty"`
-	Port     int      `json:"port"`              // container port serving HTTP
-	Domains  []string `json:"domains,omitempty"` // public hostnames routed by the edge
-	Count    int      `json:"count,omitempty"`   // instances; default 2 (HA)
-	CPU      int      `json:"cpu,omitempty"`     // MHz
-	MemoryMB int      `json:"memory_mb,omitempty"`
-	Health   string   `json:"health_path,omitempty"`
-	// Env is stored in the Nomad variable nomad/jobs/<name>, never in the job spec.
+	Build string `json:"build,omitempty"`
+	// Env is stored in the Nomad variable nomad/jobs/<id>, never in the job
+	// spec; every service of the app gets it.
 	Env        map[string]string `json:"env,omitempty"`
 	EnvVersion uint64            `json:"-"` // modify index of the env variable
 	Backup     *Backup           `json:"backup,omitempty"`
-	// Databases are injected as connection URLs (env) into every instance.
-	Databases []DBLink `json:"databases,omitempty"`
-	// Volumes are persistent directories. They pin the app to one node and
-	// to a single instance (one writer), like a database.
+	// Databases are injected as connection URLs (env) into every service.
+	Databases []DBLink  `json:"databases,omitempty"`
+	Services  []Service `json:"services"`
+
+	// Single-service fields of older records and older API clients. Normalize
+	// folds them into Services[0] ("web") and clears them.
+	Port     int      `json:"port,omitempty"`
+	Domains  []string `json:"domains,omitempty"`
+	Count    int      `json:"count,omitempty"`
+	CPU      int      `json:"cpu,omitempty"`
+	MemoryMB int      `json:"memory_mb,omitempty"`
+	Health   string   `json:"health_path,omitempty"`
+	Volumes  []Volume `json:"volumes,omitempty"`
+}
+
+// Service is one process type of an app: a Nomad task group running the
+// app's image, optionally with its own command.
+type Service struct {
+	Name string `json:"name"`
+	// Command replaces the image's CMD (the entrypoint stays):
+	// ["bundle", "exec", "sidekiq"]. Empty = the image's own.
+	Command []string `json:"command,omitempty"`
+	// Port the service listens on for HTTP; 0 = no traffic (a worker).
+	Port     int      `json:"port,omitempty"`
+	Domains  []string `json:"domains,omitempty"`
+	Health   string   `json:"health_path,omitempty"`
+	Count    int      `json:"count"`
+	CPU      int      `json:"cpu,omitempty"`
+	MemoryMB int      `json:"memory_mb,omitempty"`
+	// Volumes are persistent directories. They pin the service to one node
+	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
-	// Project groups apps and databases; users can be limited to projects.
-	Project string `json:"project,omitempty"`
+}
+
+// Sep joins project, environment and name into IDs. Names cannot contain
+// it, so IDs never collide.
+const Sep = "--"
+
+// MakeID is the Nomad job ID of an app or database.
+func MakeID(project, env, name string) string { return project + Sep + env + Sep + name }
+
+// Legacy reports an ID from before projects (no separator).
+func Legacy(id string) bool { return !strings.Contains(id, Sep) }
+
+// Normalize upgrades older records and request bodies: ID from the name,
+// project "default" / environment "production", single-service fields into
+// a "web" service.
+func (a *App) Normalize() {
+	if a.ID == "" {
+		a.ID = a.Name // a record from before projects
+	}
+	if a.Project == "" {
+		a.Project = "default"
+	}
+	if a.Environment == "" {
+		a.Environment = "production"
+	}
+	if len(a.Services) == 0 && (a.Port != 0 || len(a.Domains) > 0 || a.Count != 0 || len(a.Volumes) > 0) {
+		count := a.Count
+		if count == 0 {
+			count = -1 // filled by Defaults
+		}
+		a.Services = []Service{{Name: "web", Port: a.Port, Domains: a.Domains, Health: a.Health,
+			Count: count, CPU: a.CPU, MemoryMB: a.MemoryMB, Volumes: a.Volumes}}
+	}
+	a.Port, a.Domains, a.Count, a.CPU, a.MemoryMB, a.Health, a.Volumes = 0, nil, 0, 0, 0, "", nil
+}
+
+// Service returns the named service.
+func (a *App) Service(name string) *Service {
+	for i := range a.Services {
+		if a.Services[i].Name == name {
+			return &a.Services[i]
+		}
+	}
+	return nil
+}
+
+// ConsulName is the Consul service of an app service. The "web" service of
+// an app from before projects keeps the app's ID, so routes stay stable.
+func (a *App) ConsulName(svc string) string {
+	if svc == "web" && Legacy(a.ID) {
+		return a.ID
+	}
+	return a.ID + "-" + svc
+}
+
+// AllDomains lists every domain of every service.
+func (a *App) AllDomains() []string {
+	var out []string
+	for _, s := range a.Services {
+		out = append(out, s.Domains...)
+	}
+	return out
+}
+
+// Volume is a persistent directory mounted into a service's container.
+type Volume struct {
+	Name string `json:"name"`          // lowercase, unique per service
+	Path string `json:"path"`          // absolute path in the container
+	UID  int    `json:"uid,omitempty"` // owner of the directory (default root); for images running as non-root
+}
+
+// VolumeName is the dynamic host volume behind a service volume. "." cannot
+// appear in names, so two apps never share a volume name. ("web" keeps the
+// shorter name volumes had before services existed.)
+func (a *App) VolumeName(svc, vol string) string {
+	if svc == "web" {
+		return a.ID + "." + vol + "-data"
+	}
+	return a.ID + "." + svc + "." + vol + "-data"
+}
+
+func (sv *Service) validate() []error {
+	var errs []error
+	pre := "service " + sv.Name + ": "
+	if !segRe.MatchString(sv.Name) {
+		errs = append(errs, fmt.Errorf("service name %q: lowercase letters, digits and single dashes, at most 30 characters", sv.Name))
+	}
+	if sv.Port < 0 || sv.Port > 65535 {
+		errs = append(errs, errors.New(pre+"port must be 1-65535 (or 0 for a worker)"))
+	}
+	if sv.Port == 0 && len(sv.Domains) > 0 {
+		errs = append(errs, errors.New(pre+"domains need a port"))
+	}
+	for _, d := range sv.Domains {
+		if !domainRe.MatchString(d) {
+			errs = append(errs, fmt.Errorf(pre+"invalid domain %q", d))
+		}
+	}
+	if sv.Port > 0 && !strings.HasPrefix(sv.Health, "/") {
+		errs = append(errs, errors.New(pre+"health_path must start with /"))
+	}
+	if sv.Count < 0 || sv.Count > 100 {
+		errs = append(errs, errors.New(pre+"count must be 0-100"))
+	}
+	if sv.MemoryMB < 16 || sv.CPU < 10 {
+		errs = append(errs, errors.New(pre+"memory_mb >= 16 and cpu >= 10"))
+	}
+	if len(sv.Command) > 64 {
+		errs = append(errs, errors.New(pre+"command: at most 64 arguments"))
+	}
+	for _, c := range sv.Command {
+		if strings.ContainsRune(c, 0) || len(c) > 4096 {
+			errs = append(errs, errors.New(pre+"invalid command"))
+		}
+	}
+	seenVol := map[string]bool{}
+	for _, v := range sv.Volumes {
+		switch {
+		case !volNameRe.MatchString(v.Name):
+			errs = append(errs, fmt.Errorf(pre+"volume name %q: lowercase letters, digits and dashes", v.Name))
+		case !HostPathRe.MatchString(v.Path):
+			errs = append(errs, fmt.Errorf(pre+"volume %s: path must be absolute, e.g. /data", v.Name))
+		case seenVol[v.Name] || seenVol[v.Path]:
+			errs = append(errs, fmt.Errorf(pre+"volume %s: duplicate name or path", v.Name))
+		case v.UID < 0 || v.UID > 65535:
+			errs = append(errs, fmt.Errorf(pre+"volume %s: uid must be 0-65535", v.Name))
+		}
+		seenVol[v.Name], seenVol[v.Path] = true, true
+	}
+	if len(sv.Volumes) > 0 && sv.Count > 1 {
+		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
+	}
+	return errs
 }
 
 // GitSource builds the app's image from a git repository with BuildKit.
@@ -68,18 +228,7 @@ func (g *GitSource) BuildContext(ref string) string {
 	return c
 }
 
-// Volume is a persistent directory mounted into the app's container.
-type Volume struct {
-	Name string `json:"name"`          // lowercase, unique per app
-	Path string `json:"path"`          // absolute path in the container
-	UID  int    `json:"uid,omitempty"` // owner of the directory (default root); for images running as non-root
-}
-
 var volNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
-
-// VolumeName is the dynamic host volume behind an app volume. "." cannot
-// appear in app names, so two apps never share a volume name.
-func (a *App) VolumeName(vol string) string { return a.Name + "." + vol + "-data" }
 
 // HostPathRe keeps a volume source a plain path: it ends up in a docker
 // volume spec, where ":" would add mount options.
@@ -95,20 +244,23 @@ type Backup struct {
 
 // Defaults fills unset fields with HA-friendly defaults.
 func (a *App) Defaults() {
-	if a.Count == 0 {
-		a.Count = 2
-		if len(a.Volumes) > 0 {
-			a.Count = 1
+	for i := range a.Services {
+		sv := &a.Services[i]
+		if sv.Count < 0 {
+			sv.Count = 2 // HA, unless volumes pin it to one instance
+			if len(sv.Volumes) > 0 {
+				sv.Count = 1
+			}
 		}
-	}
-	if a.CPU == 0 {
-		a.CPU = 200
-	}
-	if a.MemoryMB == 0 {
-		a.MemoryMB = 256
-	}
-	if a.Health == "" {
-		a.Health = "/"
+		if sv.CPU == 0 {
+			sv.CPU = 200
+		}
+		if sv.MemoryMB == 0 {
+			sv.MemoryMB = 256
+		}
+		if sv.Health == "" && sv.Port > 0 {
+			sv.Health = "/"
+		}
 	}
 	if g := a.Source; g != nil {
 		if g.Ref == "" {
@@ -126,7 +278,7 @@ func (a *App) Defaults() {
 // Validate checks the app is deployable.
 func (a *App) Validate() error {
 	var errs []error
-	if err := ValidName(a.Name); err != nil {
+	if err := validIDs(a.ID, a.Project, a.Environment, a.Name); err != nil {
 		errs = append(errs, err)
 	}
 	seen := map[string]bool{}
@@ -158,33 +310,16 @@ func (a *App) Validate() error {
 			}
 		}
 	}
-	if a.Port < 1 || a.Port > 65535 {
-		errs = append(errs, errors.New("port must be 1-65535"))
+	if len(a.Services) == 0 {
+		errs = append(errs, errors.New("an app needs at least one service"))
 	}
-	for _, d := range a.Domains {
-		if !domainRe.MatchString(d) {
-			errs = append(errs, fmt.Errorf("invalid domain %q", d))
+	seenSvc := map[string]bool{}
+	for _, sv := range a.Services {
+		errs = append(errs, sv.validate()...)
+		if seenSvc[sv.Name] {
+			errs = append(errs, fmt.Errorf("service %q twice", sv.Name))
 		}
-	}
-	if a.Count < 1 {
-		errs = append(errs, errors.New("count must be >= 1"))
-	}
-	seenVol := map[string]bool{}
-	for _, v := range a.Volumes {
-		switch {
-		case !volNameRe.MatchString(v.Name):
-			errs = append(errs, fmt.Errorf("volume name %q: lowercase letters, digits and dashes", v.Name))
-		case !HostPathRe.MatchString(v.Path):
-			errs = append(errs, fmt.Errorf("volume %s: path must be absolute, e.g. /data", v.Name))
-		case seenVol[v.Name] || seenVol[v.Path]:
-			errs = append(errs, fmt.Errorf("volume %s: duplicate name or path", v.Name))
-		case v.UID < 0 || v.UID > 65535:
-			errs = append(errs, fmt.Errorf("volume %s: uid must be 0-65535", v.Name))
-		}
-		seenVol[v.Name], seenVol[v.Path] = true, true
-	}
-	if len(a.Volumes) > 0 && a.Count != 1 {
-		errs = append(errs, errors.New("an app with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
+		seenSvc[sv.Name] = true
 	}
 	if b := a.Backup; b != nil {
 		switch b.Kind {
