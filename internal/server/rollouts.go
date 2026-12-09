@@ -60,22 +60,35 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
+	ro, preview, code, err := s.newRollout(who(r), b)
+	switch {
+	case err != nil && preview != nil:
+		w.WriteHeader(code)
+		writeJSON(w, map[string]any{"error": err.Error(), "targets": preview})
+	case err != nil:
+		httpErr(w, code, err)
+	case ro == nil:
+		writeJSON(w, map[string]any{"targets": preview})
+	default:
+		writeJSON(w, rolloutView(ro))
+	}
+}
+
+// newRollout checks a rollout and, unless b.DryRun, starts it as id. With
+// a dry run it returns only the preview.
+func (s *Server) newRollout(id identity, b rolloutBody) (*store.Rollout, []targetPreview, int, error) {
 	if len(b.Selector.Labels) == 0 {
-		httpErr(w, 422, errors.New("selector.labels: at least one label (a rollout never targets every app)"))
-		return
+		return nil, nil, 422, errors.New("selector.labels: at least one label (a rollout never targets every app)")
 	}
 	if err := app.ValidLabels(b.Selector.Labels); err != nil {
-		httpErr(w, 422, err)
-		return
+		return nil, nil, 422, err
 	}
 	if len(b.Patch) == 0 {
-		httpErr(w, 422, errors.New("patch is empty"))
-		return
+		return nil, nil, 422, errors.New("patch is empty")
 	}
 	for _, k := range []string{"id", "name", "project", "environment", "backup"} {
 		if _, ok := b.Patch[k]; ok {
-			httpErr(w, 422, fmt.Errorf("patch: %s cannot be changed by a rollout", k))
-			return
+			return nil, nil, 422, fmt.Errorf("patch: %s cannot be changed by a rollout", k)
 		}
 	}
 	if b.BatchSize == 0 {
@@ -89,30 +102,28 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 		wait = *b.Wait
 	}
 	if b.BatchSize < 1 || b.BatchSize > 50 || b.FirstBatch < 1 || b.FirstBatch > 50 || wait < 0 || wait > 86400 {
-		httpErr(w, 422, errors.New("batch_size and first_batch: 1-50, wait_seconds: 0-86400"))
-		return
+		return nil, nil, 422, errors.New("batch_size and first_batch: 1-50, wait_seconds: 0-86400")
 	}
 
 	// Targets: apps with every label, in the user's projects; non-production
 	// environments first, so staging breaks before production does.
 	ids, err := s.store.List()
 	if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, nil, 500, err
 	}
 	var apps []*app.App
-	for _, id := range ids {
-		a, err := s.store.Get(id)
-		if err != nil || !a.Matches(b.Selector.Labels) || !who(r).sees(a.Project) ||
+	for _, aid := range ids {
+		a, err := s.store.Get(aid)
+		if err != nil || !a.Matches(b.Selector.Labels) || !id.sees(a.Project) ||
 			(b.Selector.Project != "" && a.Project != b.Selector.Project) ||
-			(b.Selector.Environment != "" && a.Environment != b.Selector.Environment) {
+			(b.Selector.Environment != "" && a.Environment != b.Selector.Environment) ||
+			(len(b.Selector.Apps) > 0 && !slices.Contains(b.Selector.Apps, a.ID)) {
 			continue
 		}
 		apps = append(apps, a)
 	}
 	if len(apps) == 0 {
-		httpErr(w, 422, errors.New("no app matches the selector"))
-		return
+		return nil, nil, 422, errors.New("no app matches the selector")
 	}
 	sort.SliceStable(apps, func(i, j int) bool {
 		pi, pj := apps[i].Environment == "production", apps[j].Environment == "production"
@@ -123,8 +134,7 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 	})
 	busy, err := s.appsInRollouts()
 	if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, nil, 500, err
 	}
 	preview := []targetPreview{}
 	invalid := 0
@@ -145,18 +155,14 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 		preview = append(preview, tp)
 	}
 	if b.DryRun {
-		writeJSON(w, map[string]any{"targets": preview})
-		return
+		return nil, preview, 200, nil
 	}
 	if invalid > 0 {
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		writeJSON(w, map[string]any{"error": fmt.Sprintf("%d of %d apps cannot take the patch", invalid, len(preview)), "targets": preview})
-		return
+		return nil, preview, 422, fmt.Errorf("%d of %d apps cannot take the patch", invalid, len(preview))
 	}
 	patch, _ := json.Marshal(b.Patch)
 	rb := make([]byte, 3)
 	rand.Read(rb)
-	id := who(r)
 	ro := &store.Rollout{
 		ID: time.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(rb), Created: time.Now().UTC(),
 		CreatedBy: id.Name, Projects: id.Projects, Status: "running", Selector: b.Selector, Patch: patch,
@@ -166,12 +172,11 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 		ro.Targets = append(ro.Targets, store.Target{ID: t.ID, Batch: t.Batch, Status: "pending"})
 	}
 	if err := s.store.PutRollout(ro); err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, nil, 500, err
 	}
 	slog.Info("rollout started", "rollout", ro.ID, "by", id.Name, "apps", len(ro.Targets))
 	go s.rolloutsOnce()
-	writeJSON(w, rolloutView(ro))
+	return ro, preview, 200, nil
 }
 
 // checkPatch validates the app the patch would produce.

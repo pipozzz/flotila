@@ -18,9 +18,16 @@
   import { appHealth, splitId, dbKind } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import { takeNote, linkify } from '../lib/templates.svelte.js'
+  import { withTag } from '../lib/watches.js'
 
   let { id, tab } = $props()
   let note = $state(takeNote(id)) // after a template deploy: what to do next
+  // A watch that found a newer image for this app.
+  let updates = $state([]) // [{ watch, newest, image, rollout, status }]
+  api.watches().then((ws) => {
+    updates = ws.flatMap((w) => (w.apps ?? []).filter((a) => a.id === id && ['update', 'rollout'].includes(a.status) && a.newest)
+      .map((a) => ({ watch: w.name, newest: a.newest, image: a.image, rollout: a.rollout, status: a.status })))
+  }).catch(() => {})
   const sum = $derived(fleet.apps.find((a) => a.id === id))
   const ids = $derived(splitId(id))
   let detail = $state(null)
@@ -132,6 +139,16 @@
       </div>
     </div>
   </div>
+
+  {#each updates as u (u.watch)}
+    <div class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-info/30 bg-info/[.06] px-4 py-2.5 text-[13px]">
+      <span class="text-info"><Icon name="eye" class="size-4" /></span>
+      <span class="min-w-0 flex-1">Newer image: <span class="mono font-medium">{withTag(u.image, u.newest)}</span>
+        <span class="text-muted">(watch <a class="text-accent hover:underline" href={href.watch(u.watch)}>{u.watch}</a>)</span></span>
+      {#if u.status === 'rollout' && u.rollout}<a class="inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline" href={href.rollout(u.rollout)}><Icon name="rollout" class="size-3" />rolling out</a>
+      {:else if can.deploy()}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.editApp(id)}>Edit image</a>{/if}
+    </div>
+  {/each}
 
   {#if note}
     <div role="status" class="animate-rise mt-5 flex items-start gap-3 rounded-xl border border-accent/40 bg-accent/[.05] px-4 py-3 text-[13.5px]">

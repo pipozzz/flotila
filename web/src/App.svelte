@@ -16,6 +16,9 @@
   import RolloutForm from './routes/RolloutForm.svelte'
   import Plan from './routes/Plan.svelte'
   import Templates from './routes/Templates.svelte'
+  import Watches from './routes/Watches.svelte'
+  import WatchDetail from './routes/WatchDetail.svelte'
+  import WatchForm from './routes/WatchForm.svelte'
   import TemplateDeploy from './routes/TemplateDeploy.svelte'
   import Project from './routes/Project.svelte'
   import Environment from './routes/Environment.svelte'
@@ -88,6 +91,10 @@
         <a href={href.rollouts()} aria-current={cur.name.startsWith('rollout') ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('rollout') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="rollout" /> Rollouts
+        </a>
+        <a href={href.watches()} aria-current={cur.name.startsWith('watch') ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('watch') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="eye" /> Watches
         </a>
         <a href={href.templates()} aria-current={cur.name === 'templates' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'templates' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -192,6 +199,12 @@
           {#key cur.id}<Rollout id={cur.id} />{/key}
         {:else if cur.name === 'plan'}
           <Plan />
+        {:else if cur.name === 'watches'}
+          <Watches />
+        {:else if cur.name === 'watch'}
+          {#key cur.id}<WatchDetail id={cur.id} />{/key}
+        {:else if cur.name === 'watchForm'}
+          {#key cur.id ?? 'new'}<WatchForm id={cur.id} />{/key}
         {:else if cur.name === 'templates'}
           <Templates />
         {:else if cur.name === 'tplDeploy'}

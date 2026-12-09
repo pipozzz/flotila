@@ -11,6 +11,7 @@
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
+//   #/watches[/new|/<n>[/edit]]  image watches
 //   #/templates              app templates (admins manage custom ones)
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
@@ -31,6 +32,10 @@ function parse(h) {
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
     case 'templates': return { name: 'templates' }
+    case 'watches':
+      if (parts[1] === 'new') return { name: 'watchForm' }
+      if (parts[2] === 'edit') return { name: 'watchForm', id: parts[1] }
+      return parts[1] ? { name: 'watch', id: parts[1] } : { name: 'watches' }
     default: return { name: 'overview' }
   }
 }
@@ -54,6 +59,10 @@ export const href = {
   newRollout: () => '#/rollouts/new',
   plan: () => '#/plan',
   templates: () => '#/templates',
+  watches: () => '#/watches',
+  watch: (n) => `#/watches/${encodeURIComponent(n)}`,
+  newWatch: () => '#/watches/new',
+  editWatch: (n) => `#/watches/${encodeURIComponent(n)}/edit`,
   fromTemplate: (p, e, t) => `#/p/${encodeURIComponent(p)}/${encodeURIComponent(e)}/template${t ? '/' + encodeURIComponent(t) : ''}`,
   project: (p) => `#/p/${encodeURIComponent(p)}/settings`,
   db: (id, tab) => `#/dbs/${encodeURIComponent(id)}${tab && tab !== 'overview' ? '/' + tab : ''}`,

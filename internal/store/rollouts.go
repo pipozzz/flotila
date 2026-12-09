@@ -44,6 +44,8 @@ type Selector struct {
 	Labels      map[string]string `json:"labels"`
 	Project     string            `json:"project,omitempty"`
 	Environment string            `json:"environment,omitempty"`
+	// Apps limits the rollout to these app IDs (set by image watches).
+	Apps []string `json:"apps,omitempty"`
 }
 
 // Target is one app of a rollout.

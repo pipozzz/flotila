@@ -145,6 +145,33 @@ Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
 
+## Image watches
+
+A watch looks for newer tags of the images of labelled apps and either
+notifies or rolls them out:
+
+```
+PUT /api/watches/ghost
+{"selector": {"labels": {"template": "ghost"}, "project": "sites"},
+ "policy": "minor", "action": "rollout", "every_minutes": 360,
+ "rollout": {"first_batch": 1, "batch_size": 3, "wait_seconds": 300, "backup": true}}
+```
+
+- `policy`: `patch` (5.120.0 → 5.120.3), `minor` (→ 5.121.0) or `major`
+  (→ 6.0.1). Only tags of the same shape count: same `v` prefix, number of
+  parts and suffix, so `5.120.0-alpine` never becomes `6.0` or
+  `5.121.0-rc1-alpine`, and the floating `5-alpine` becomes `6-alpine` with
+  `major`. Apps on `latest`, a digest or a git build are skipped.
+- `action`: `notify` sends `update_available` to the notification channels
+  that subscribe to it (once per app and tag); `rollout` starts a rollout
+  (one per target tag) with the given settings, as the watch's creator.
+- A rollout a watch started that failed or was aborted is not retried for
+  that tag; `POST /api/watches/{name}/check?retry=true` tries again.
+  `?dry_run=true` shows what a check would do now.
+- Tags come from the registry's API: Docker Hub, GHCR and other public
+  registries (anonymous token), and flotila's own registry. A floating tag
+  rebuilt in place (new `5-alpine` with the same name) is not detected.
+
 ## Templates
 
 A template deploys an app with its database in one step, already labelled
@@ -290,7 +317,8 @@ Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
 Slack or Discord webhook, Telegram bot (`token` + `chat`), or a generic
 webhook that receives the event as JSON. Each channel picks events
 (`deploy_failed`, `build_failed`, `backup_failed` by default; also
-`deploy_succeeded`, `build_succeeded`, `rollout_failed`, `rollout_succeeded`) and optionally projects. The URL or
+`deploy_succeeded`, `build_succeeded`, `rollout_failed`, `rollout_succeeded`,
+`update_available`) and optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
 sent once per channel (and is not retried after three failed attempts).
@@ -348,6 +376,8 @@ POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Ret
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
 GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
+GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
+POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see "Labels and rollouts"

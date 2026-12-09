@@ -26,7 +26,7 @@
   ]
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-  const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : 'text-ok bg-ok/10')
+  const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
 
   // ---- add / edit ----
   let open = $state(false)

@@ -22,7 +22,7 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded"}
+var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}
 
 var defaultEvents = []string{"deploy_failed", "build_failed", "backup_failed"}
 
@@ -239,6 +239,24 @@ func (s *Server) findEvents(from time.Time) []event {
 		case "successful":
 			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
 				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t})
+		}
+	}
+
+	// Newer images found by watches (notify watches; rollout watches report
+	// through their rollouts).
+	if ws, err := s.store.ListWatches(); err == nil {
+		for _, wt := range ws {
+			if wt.Action != "notify" {
+				continue
+			}
+			for _, a := range wt.Apps {
+				if a.Status != "update" || a.Found.Before(from) {
+					continue
+				}
+				p, _, _ := strings.Cut(a.ID, app.Sep)
+				out = append(out, event{Key: "update/" + a.ID + "/" + a.Newest, Event: "update_available", Name: a.ID, Project: p,
+					Detail: fmt.Sprintf("%s → %s (watch %s)", a.Image, a.Newest, wt.Name), Time: a.Found})
+			}
 		}
 	}
 

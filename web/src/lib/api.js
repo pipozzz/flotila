@@ -99,6 +99,14 @@ export const api = {
   plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
 
+  // Image watches: look for newer tags of labelled apps, notify or roll out.
+  watches: () => req('GET', '/api/watches'),
+  watch: (n) => req('GET', `/api/watches/${enc(n)}`),
+  putWatch: (n, body) => req('PUT', `/api/watches/${enc(n)}`, body),
+  deleteWatch: (n) => req('DELETE', `/api/watches/${enc(n)}`),
+  checkWatch: (n, { dry = false, retry = false } = {}) =>
+    req('POST', `/api/watches/${enc(n)}/check${dry ? '?dry_run=true' : retry ? '?retry=true' : ''}`),
+
   // Templates: an app with its databases in one step. deploy body:
   // {project, environment, name, params, dry_run} → {plan:{changes}, notes};
   // 409 if a name is taken, 422 with per-change done/error if it failed.

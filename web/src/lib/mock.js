@@ -124,7 +124,7 @@ const pub = ({ _wait, _step, ...r }) => r
 const matches = (sel, a) => Object.entries(sel?.labels ?? {}).every(([k, v]) => (a.labels ?? {})[k] === v)
   && (!sel?.project || a.project === sel.project) && (!sel?.environment || a.environment === sel.environment)
 function planTargets(b) {
-  const hit = apps.filter((a) => matches(b.selector, a))
+  const hit = apps.filter((a) => matches(b.selector, a) && (!b.selector?.apps || b.selector.apps.includes(a.id)) && (!b.selector?.project || a.project === b.selector.project) && (!b.selector?.environment || a.environment === b.selector.environment))
     .sort((x, y) => (x.environment === 'production') - (y.environment === 'production') || x.id.localeCompare(y.id))
   const first = Math.max(1, b.first_batch ?? 1), size = Math.max(1, b.batch_size ?? 1)
   return hit.map((a, i) => ({ id: a.id, batch: i < first ? 0 : 1 + Math.floor((i - first) / size) }))
@@ -378,6 +378,71 @@ function deployMock(t, b) {
   return { plan: { project, changes }, notes }
 }
 
+// ---- image watches ----
+const hoursAgo = (n) => new Date(Date.now() - n * 36e5).toISOString()
+const watches = [
+  { name: 'ghost-sites', selector: { labels: { template: 'ghost' }, project: 'sites' }, policy: 'minor', action: 'rollout',
+    rollout: { batch_size: 2, first_batch: 1, wait_seconds: 300, backup: true }, every_minutes: 360, created_by: 'peter', last_check: hoursAgo(2) },
+  { name: 'storefront', selector: { labels: { team: 'storefront' } }, policy: 'patch', action: 'notify',
+    rollout: { backup: false }, every_minutes: 1440, created_by: 'eva', last_check: hoursAgo(9),
+    last_error: 'ghcr.io/acme/shop-api: 401 Unauthorized (private repository; only public registries and flotila\'s own)' },
+]
+function checkMock(w, { act = false, retry = false } = {}) {
+  const now = new Date().toISOString()
+  const sel = w.selector ?? {}
+  const prev = Object.fromEntries((w.apps ?? []).map((a) => [a.id, a]))
+  const out = []
+  for (const a of apps) {
+    if (!matches(sel, a) || (sel.project && a.project !== sel.project) || (sel.environment && a.environment !== sel.environment)) continue
+    const r = { id: a.id, image: a.image, status: 'current' }
+    const tag = a.image.split(':')[1]
+    if (a.project === 'shop' && a.name === 'api') Object.assign(r, { status: 'skipped', detail: 'built from git' })
+    else if (!tag || tag === 'latest') Object.assign(r, { status: 'skipped', detail: 'no tag (latest or digest): pin a version to watch it' })
+    else if (a.image.startsWith('ghost:5.116')) {
+      const p = prev[a.id]
+      Object.assign(r, { newest: w.policy === 'patch' ? '5.116.2' : w.policy === 'minor' ? '5.120' : '6.4', status: 'update', found: p?.found ?? now })
+      if (p?.rollout && p.newest === r.newest && !(retry && p.status === 'failed')) Object.assign(r, { rollout: p.rollout, status: p.status, detail: p.detail })
+      else if (w.action === 'rollout') r.detail = act ? '' : 'would roll out'
+    }
+    out.push(r)
+  }
+  if (act && w.action === 'rollout') {
+    const ids = out.filter((r) => r.status === 'update').map((r) => r.id)
+    if (ids.length) {
+      const ro = startRollout({ selector: { ...sel, apps: ids }, patch: { image: 'ghost:' + out.find((r) => r.id === ids[0]).newest },
+        batch_size: w.rollout?.batch_size || 2, first_batch: w.rollout?.first_batch || 1, wait_seconds: w.rollout?.wait_seconds ?? 60, backup: !!w.rollout?.backup })
+      for (const r of out) if (ids.includes(r.id)) Object.assign(r, { status: 'rollout', rollout: ro.id, detail: `rollout ${ro.id} started` })
+    }
+  }
+  return { ...w, apps: out, last_check: now }
+}
+// First results: one app's rollout failed earlier.
+for (const w of watches) { Object.assign(w, checkMock(w), { last_check: w.last_check }); for (const a of w.apps) if (a.detail === 'would roll out') delete a.detail }
+{ const f = watches[0].apps.find((a) => a.id === 'sites--production--clinic'); if (f) Object.assign(f, { status: 'failed', rollout: 'r-0412', detail: 'rollout r-0412 failed; not retried for 5.120 (check with retry=true to try again)' }) }
+function watchesMock(method, p, body, url) {
+  if (p === '/api/watches') return structuredClone(watches)
+  const m = p.match(/^\/api\/watches\/([^/]+)(\/check)?$/) ?? fail(404, 'not found')
+  const name = decodeURIComponent(m[1])
+  const i = watches.findIndex((w) => w.name === name)
+  if (m[2]) {
+    if (i < 0) fail(404, 'not found')
+    const dry = url.searchParams.get('dry_run') === 'true'
+    const r = checkMock(watches[i], { act: !dry, retry: url.searchParams.get('retry') === 'true' })
+    if (!dry) watches[i] = r
+    return structuredClone(r)
+  }
+  if (method === 'GET') return structuredClone(watches[i] ?? fail(404, 'not found'))
+  if (method === 'DELETE') { if (i < 0) fail(404, 'not found'); watches.splice(i, 1); return null }
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `watch "${name}": lowercase letters, digits and dashes`)
+  if (!Object.keys(body?.selector?.labels ?? {}).length) fail(422, 'selector.labels: at least one label')
+  const e = body.every_minutes || 360
+  if (e < 15 || e > 10080) fail(422, 'every_minutes: 15 to 10080')
+  const w = { ...body, name, policy: body.policy || 'minor', action: body.action || 'notify', every_minutes: e, created_by: me.name,
+    last_check: watches[i]?.last_check, apps: watches[i]?.apps }
+  if (i >= 0) watches[i] = w; else watches.push(w)
+  return structuredClone(w)
+}
+
 let planSeq = 0
 function planMock(p, file, url) {
   if (typeof file !== 'string' || !file.trim()) fail(400, 'parse: empty document')
@@ -502,6 +567,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
+  if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
@@ -574,7 +640,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
   }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)

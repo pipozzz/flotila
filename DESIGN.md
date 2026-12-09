@@ -164,6 +164,14 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+### Image watches
+Every replica looks every minute; a due watch is taken with a lease
+(check-and-set) like a rollout. A check lists tags once per repository,
+picks per app the newest tag its policy allows and groups apps by target
+image, one rollout per group (`selector.apps` restricts a rollout to those
+IDs). The result is kept per app with the rollout it started, which is how
+a failed tag is not retried and how notifications are sent once.
+
 ### Templates
 A template expands to the databases and apps of one environment and goes
 through the projects-as-code plan and apply, so it is validated like a file
