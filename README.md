@@ -74,6 +74,28 @@ Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
 client config (since Nomad 1.10.2 clients do not collect per-allocation usage
 without it); otherwise the numbers stay at 0.
 
+## Volumes
+
+An app can have persistent directories: `"volumes":[{"name":"uploads","path":"/app/uploads"}]`
+(add `"uid":1000` if the image runs as that user). Each is a Nomad dynamic host
+volume created next to the others on one node, so such an app runs as **one
+instance**: a deploy stops the old instance before starting the new one, and
+losing that node takes the app down until the node returns. Keep state in a
+database where you can. A new volume is empty and hides whatever the image had
+at that path. Deleting the app keeps the data (re-creating it finds it again)
+unless you pass `?purge_data=true`.
+
+## Notifications
+
+Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
+Slack or Discord webhook, Telegram bot (`token` + `chat`), or a generic
+webhook that receives the event as JSON. Each channel picks events
+(`deploy_failed`, `build_failed`, `backup_failed` by default; also
+`deploy_succeeded`, `build_succeeded`) and optionally projects. The URL or
+token is write-only. Every replica checks about every 20 s; a check-and-set
+write on `flotila/notify-state` decides which replica sends, so each event is
+sent once per channel (and is not retried after three failed attempts).
+
 ## API
 
 Sign in with a user's password (session cookie, used by the UI) or send
@@ -112,6 +134,11 @@ GET    /api/apps/{name}/status   allocations + health
 POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{name}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
 GET    /api/apps/{name}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
+DELETE /api/apps/{name}?purge_data=true   also delete the app's volumes (else kept)
+GET    /api/notifications        channels (secrets hidden) + event names (admin)
+PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed"],"projects":["shop"]}
+DELETE /api/notifications/{name}
+POST   /api/notifications/{name}/test   send a test message now
 GET    /api/apps/{name}/backups  snapshots of the app's own backup (each with its node)
 POST   /api/apps/{name}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
                                  into the backup source; host path back onto that node (node: volume only)

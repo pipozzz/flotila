@@ -72,6 +72,19 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
 service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
 `spread` on `node.unique.id`.
 
+Volumes: dynamic host volumes `<app>.<volume>-data` (plugin `mkdir`, uid/gid
+as parameters), all created on the node of the first one. The job mounts
+them single-node-single-writer and drops the canary, like a database.
+
+### Notifications
+No queue and no extra component. Each replica, every 20 s, lists finished
+deployments (Nomad deployments of flotila apps and databases), builds (build
+job versions) and backup runs (dead children of `flotila-backup-*` and
+`flotila-snapshot` without a completed task) from the last 24 h. Keys not yet
+in `flotila/notify-state` are added with a check-and-set write; only the
+replica whose write succeeds delivers them. So delivery is at most once: a
+replica dying between the write and the send loses those messages.
+
 ### Builds
 - `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
   version (meta: build id, ref, target image), so build history is Nomad's

@@ -71,6 +71,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/users/{name}/tokens", s.need(A, s.createToken))
 	mux.HandleFunc("DELETE /api/users/{name}/tokens/{id}", s.need(A, s.deleteToken))
 
+	mux.HandleFunc("GET /api/notifications", s.need(A, s.listChannels))
+	mux.HandleFunc("PUT /api/notifications/{name}", s.need(A, s.putChannel))
+	mux.HandleFunc("DELETE /api/notifications/{name}", s.need(A, s.deleteChannel))
+	mux.HandleFunc("POST /api/notifications/{name}/test", s.need(A, s.testChannel))
+
 	mux.HandleFunc("GET /api/apps", s.need(V, s.listApps))
 	mux.HandleFunc("GET /api/apps/{name}", s.need(V, s.getApp))
 	mux.HandleFunc("PUT /api/apps/{name}", s.need(D, s.putApp))
@@ -256,6 +261,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if err := s.ensureAppVolumes(&a); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
 	if a.Image == "" {
 		// First deploy of a git app: build; the reconciler deploys on success.
 		id, err := s.startBuild(&a, a.Source.Ref)
@@ -312,6 +321,13 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.PutVar("default", render.LinkPath(name), nil); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	// Volumes (data) are kept unless asked; re-creating the app finds them.
+	if r.URL.Query().Get("purge_data") == "true" {
+		if err := s.deleteAppVolumes(name); err != nil {
+			httpErr(w, 502, fmt.Errorf("app stopped, but its data is still there: %w", err))
+			return
+		}
 	}
 	if err := s.store.Delete(name); err != nil {
 		httpErr(w, 500, err)

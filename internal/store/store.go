@@ -22,6 +22,8 @@ var ErrNotFound = errors.New("not found")
 
 // Stale lets reads be served by any server, so listing and status keep
 // working while the cluster has no leader (writes still need quorum).
+// Never pass it to Variables().PrefixList: that sets Prefix on the options
+// it is given, which would then filter every later call sharing them.
 var Stale = &api.QueryOptions{AllowStale: true}
 
 type Store struct{ c *api.Client }
@@ -121,7 +123,7 @@ func (s *Store) Delete(name string) error {
 }
 
 func (s *Store) List() ([]string, error) {
-	metas, _, err := s.c.Variables().PrefixList(appPrefix, Stale)
+	metas, _, err := s.c.Variables().PrefixList(appPrefix, &api.QueryOptions{AllowStale: true})
 	if err != nil {
 		return nil, err
 	}

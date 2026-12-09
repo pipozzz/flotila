@@ -1,0 +1,387 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// Events a channel can subscribe to.
+var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "deploy_succeeded", "build_succeeded"}
+
+var defaultEvents = []string{"deploy_failed", "build_failed", "backup_failed"}
+
+var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+
+type event struct {
+	Key     string    `json:"-"`       // dedupe key
+	Event   string    `json:"event"`   // one of notifyEvents, or "test"
+	Name    string    `json:"name"`    // app or database ("" for the cluster snapshot)
+	Project string    `json:"project"` // of the app or database
+	Detail  string    `json:"detail"`
+	Time    time.Time `json:"time"`
+}
+
+func (e event) text() string {
+	icon, what := "❌", strings.ReplaceAll(e.Event, "_", " ")
+	if strings.HasSuffix(e.Event, "_succeeded") {
+		icon = "✅"
+	} else if e.Event == "test" {
+		icon, what = "🔔", "test notification"
+	}
+	s := fmt.Sprintf("%s flotila: %s", icon, what)
+	if e.Name != "" {
+		s += ": " + e.Name
+	}
+	if e.Project != "" {
+		s += " (" + e.Project + ")"
+	}
+	if e.Detail != "" {
+		s += "\n" + e.Detail
+	}
+	return s
+}
+
+var notifyHTTP = &http.Client{Timeout: 10 * time.Second}
+
+// deliver sends one event to one channel.
+func deliver(c *store.Channel, e event) error {
+	var target string
+	var payload any
+	switch c.Kind {
+	case "slack":
+		target, payload = c.URL, map[string]string{"text": e.text()}
+	case "discord":
+		target, payload = c.URL, map[string]string{"content": e.text()}
+	case "telegram":
+		target = "https://api.telegram.org/bot" + c.Token + "/sendMessage"
+		payload = map[string]string{"chat_id": c.Chat, "text": e.text()}
+	default: // webhook: the event as JSON, plus a ready-made text
+		target = c.URL
+		payload = struct {
+			event
+			Text string `json:"text"`
+		}{e, e.text()}
+	}
+	body, _ := json.Marshal(payload)
+	var err error
+	for attempt := range 3 {
+		if attempt > 0 {
+			time.Sleep(time.Duration(attempt) * 2 * time.Second)
+		}
+		var resp *http.Response
+		if resp, err = notifyHTTP.Post(target, "application/json", bytes.NewReader(body)); err != nil {
+			// The URL carries the secret: never put it in an error or the log.
+			var ue *url.Error
+			if errors.As(err, &ue) {
+				err = ue.Err
+			}
+			continue
+		}
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+		resp.Body.Close()
+		if resp.StatusCode < 300 {
+			return nil
+		}
+		err = fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+		if resp.StatusCode < 500 && resp.StatusCode != 429 {
+			break
+		}
+	}
+	return err
+}
+
+func (s *Server) dispatch(chans []*store.Channel, e event) {
+	for _, c := range chans {
+		if !slices.Contains(c.Events, e.Event) || (len(c.Projects) > 0 && !slices.Contains(c.Projects, e.Project)) {
+			continue
+		}
+		if err := deliver(c, e); err != nil {
+			slog.Warn("notify: delivery failed", "channel", c.Name, "event", e.Event, "name", e.Name, "err", err)
+		} else {
+			slog.Info("notified", "channel", c.Name, "event", e.Event, "name", e.Name)
+		}
+	}
+}
+
+// Notify runs on every replica. Each replica finds the same finished
+// deployments, builds and backups; before sending, it records their keys in
+// one Nomad variable with a check-and-set write, so only the replica whose
+// write wins sends (at most once: a crash between claim and send loses it).
+func (s *Server) Notify(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.notifyOnce()
+		}
+	}
+}
+
+const notifyWindow = 24 * time.Hour
+
+func (s *Server) notifyOnce() {
+	st, idx, err := s.store.NotifyState()
+	if err != nil {
+		slog.Warn("notify: state", "err", err)
+		return
+	}
+	now := time.Now().UTC()
+	if st.Since.IsZero() {
+		st.Since = now // first run: nothing that already happened is news
+	}
+	from := st.Since
+	if w := now.Add(-notifyWindow); w.After(from) {
+		from = w
+	}
+	var fresh []event
+	for _, e := range s.findEvents(from) {
+		if _, seen := st.Seen[e.Key]; !seen {
+			fresh = append(fresh, e)
+		}
+	}
+	if len(fresh) == 0 && idx != 0 {
+		return
+	}
+	if st.Seen == nil {
+		st.Seen = map[string]time.Time{}
+	}
+	for k, t := range st.Seen {
+		if now.Sub(t) > notifyWindow+time.Hour {
+			delete(st.Seen, k)
+		}
+	}
+	for _, e := range fresh {
+		st.Seen[e.Key] = now
+	}
+	if err := s.store.ClaimNotifyState(st, idx); err != nil {
+		slog.Info("notify: not claimed (another replica sends)", "err", err)
+		return
+	}
+	if len(fresh) == 0 {
+		return
+	}
+	chans, err := s.store.ListChannels()
+	if err != nil {
+		slog.Warn("notify: channels", "err", err)
+		return
+	}
+	for _, e := range fresh {
+		s.dispatch(chans, e)
+	}
+}
+
+// findEvents lists finished deployments, builds and backups since from.
+func (s *Server) findEvents(from time.Time) []event {
+	var out []event
+	project := map[string]string{}
+	names, _ := s.store.List()
+	for _, n := range names {
+		a, err := s.store.Get(n)
+		if err != nil {
+			continue
+		}
+		project[n] = a.Project
+		if a.Source == nil {
+			continue
+		}
+		bs, _ := s.builds(n)
+		for _, b := range bs {
+			// Build IDs start with their UTC timestamp.
+			t, err := time.Parse("20060102-150405", b.ID[:min(len(b.ID), 15)])
+			if err != nil || t.Before(from.Add(-time.Hour)) || (b.Status != "failed" && b.Status != "succeeded") {
+				continue
+			}
+			out = append(out, event{Key: "build/" + n + "/" + b.ID, Event: "build_" + b.Status, Name: n, Project: a.Project,
+				Detail: "build " + b.ID + " of " + b.Ref, Time: t})
+		}
+	}
+	dbs, _ := s.store.ListDBs()
+	for _, n := range dbs {
+		if d, err := s.store.GetDB(n); err == nil {
+			project[n] = d.Project
+		}
+	}
+
+	// Rollouts of apps and databases (default namespace).
+	deps, _, err := s.nomad.Deployments().List(&api.QueryOptions{AllowStale: true})
+	if err != nil {
+		slog.Warn("notify: deployments", "err", err)
+	}
+	for _, d := range deps {
+		p, ours := project[d.JobID]
+		t := time.Unix(0, max(d.ModifyTime, d.CreateTime)) // ModifyTime is 0 until first change
+		if !ours || t.Before(from) {
+			continue
+		}
+		switch d.Status {
+		case "failed":
+			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_failed", Name: d.JobID, Project: p,
+				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, d.StatusDescription), Time: t})
+		case "successful":
+			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
+				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t})
+		}
+	}
+
+	// Backup runs: children of the periodic jobs in the system namespace.
+	jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: "flotila-", AllowStale: true})
+	if err != nil {
+		slog.Warn("notify: jobs", "err", err)
+	}
+	for _, j := range jobs {
+		if j.ParentID == "" || j.Status != "dead" || j.JobSummary == nil || time.Unix(0, j.SubmitTime).Before(from) {
+			continue
+		}
+		name, isBackup := strings.CutPrefix(j.ParentID, "flotila-backup-")
+		if !isBackup && j.ParentID != "flotila-snapshot" {
+			continue
+		}
+		done := 0
+		for _, tg := range j.JobSummary.Summary {
+			done += tg.Complete
+		}
+		if done > 0 {
+			continue
+		}
+		e := event{Key: "backup/" + j.ID, Event: "backup_failed", Name: name, Project: project[name],
+			Detail: "the scheduled backup did not finish; see job " + j.ID, Time: time.Unix(0, j.SubmitTime)}
+		if !isBackup {
+			e.Detail = "the cluster state snapshot did not finish; see job " + j.ID
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+// ---------- API (admin) ----------
+
+type channelView struct {
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"`
+	Target   string   `json:"target"` // where it goes, without the secret
+	Events   []string `json:"events"`
+	Projects []string `json:"projects"`
+}
+
+func viewChannel(c *store.Channel) channelView {
+	v := channelView{Name: c.Name, Kind: c.Kind, Events: c.Events, Projects: c.Projects}
+	if c.Kind == "telegram" {
+		v.Target = "chat " + c.Chat
+	} else if u, err := url.Parse(c.URL); err == nil {
+		v.Target = u.Host
+	}
+	return v
+}
+
+func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request) {
+	cs, err := s.store.ListChannels()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	out := []channelView{}
+	for _, c := range cs {
+		out = append(out, viewChannel(c))
+	}
+	writeJSON(w, map[string]any{"channels": out, "events": notifyEvents})
+}
+
+// putChannel creates or updates a channel. The URL/token is write-only:
+// omit it to keep the stored one.
+func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var c store.Channel
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&c); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	c.Name = name
+	if !chanNameRe.MatchString(name) {
+		httpErr(w, 422, errors.New("name: lowercase letters, digits and dashes"))
+		return
+	}
+	if old, err := s.store.GetChannel(name); err == nil && old.Kind == c.Kind {
+		if c.URL == "" {
+			c.URL = old.URL
+		}
+		if c.Token == "" {
+			c.Token = old.Token
+		}
+	}
+	if len(c.Events) == 0 {
+		c.Events = defaultEvents
+	}
+	for _, e := range c.Events {
+		if !slices.Contains(notifyEvents, e) {
+			httpErr(w, 422, fmt.Errorf("event %q: one of %s", e, strings.Join(notifyEvents, ", ")))
+			return
+		}
+	}
+	switch c.Kind {
+	case "slack", "discord", "webhook":
+		u, err := url.Parse(c.URL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			httpErr(w, 422, errors.New("url: an http(s) URL is required"))
+			return
+		}
+		c.Token, c.Chat = "", ""
+	case "telegram":
+		if !regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`).MatchString(c.Token) || c.Chat == "" {
+			httpErr(w, 422, errors.New("telegram needs token (from @BotFather) and chat (chat id)"))
+			return
+		}
+		c.URL = ""
+	default:
+		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook"))
+		return
+	}
+	if err := s.store.PutChannel(&c); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	writeJSON(w, viewChannel(&c))
+}
+
+func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.DeleteChannel(r.PathValue("name")); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// testChannel sends a test message now and reports the result.
+func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
+	c, err := s.store.GetChannel(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	e := event{Event: "test", Detail: "sent by " + who(r).Name + "; this channel works", Time: time.Now().UTC()}
+	if err := deliver(c, e); err != nil {
+		httpErr(w, 502, fmt.Errorf("delivery failed: %w", err))
+		return
+	}
+	writeJSON(w, map[string]string{"status": "sent"})
+}

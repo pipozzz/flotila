@@ -36,6 +36,8 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Clone redis backup into another redis | 1 key → the 3 keys of the backup |
 | App backup: external postgres | 3 of 5 rows deleted → restore: 5 rows |
 | App backup: host path | file changed, one deleted, one added → restore on the backup's node: as in the backup |
+| App volumes (2, one with uid 101) | both on one node; owner uid 101; file survives a redeploy (old alloc stopped first) and delete + re-create; `purge_data` removes them; count 2 → 422 |
+| Notifications: webhook, slack (project shop), failing channel | failed deploy → each channel once (2 replicas); slack only for project shop; failed backup → webhook; HTTP 500 retried 3×; secret URL not in API or logs |
 | Clone maindb backup into staging db | `?from=maindb` lists its snapshots; restore into staging: 1000 rows |
 | Second restore while one is queued/running | 409 |
 | Delete db, re-create | data and password kept (row still there); `?purge_data=true` removes volume + password |

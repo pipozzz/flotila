@@ -36,6 +36,9 @@ type App struct {
 	Backup     *Backup           `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every instance.
 	Databases []DBLink `json:"databases,omitempty"`
+	// Volumes are persistent directories. They pin the app to one node and
+	// to a single instance (one writer), like a database.
+	Volumes []Volume `json:"volumes,omitempty"`
 	// Project groups apps and databases; users can be limited to projects.
 	Project string `json:"project,omitempty"`
 }
@@ -65,6 +68,19 @@ func (g *GitSource) BuildContext(ref string) string {
 	return c
 }
 
+// Volume is a persistent directory mounted into the app's container.
+type Volume struct {
+	Name string `json:"name"`          // lowercase, unique per app
+	Path string `json:"path"`          // absolute path in the container
+	UID  int    `json:"uid,omitempty"` // owner of the directory (default root); for images running as non-root
+}
+
+var volNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
+
+// VolumeName is the dynamic host volume behind an app volume. "." cannot
+// appear in app names, so two apps never share a volume name.
+func (a *App) VolumeName(vol string) string { return a.Name + "." + vol + "-data" }
+
 // HostPathRe keeps a volume source a plain path: it ends up in a docker
 // volume spec, where ":" would add mount options.
 var HostPathRe = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
@@ -81,6 +97,9 @@ type Backup struct {
 func (a *App) Defaults() {
 	if a.Count == 0 {
 		a.Count = 2
+		if len(a.Volumes) > 0 {
+			a.Count = 1
+		}
 	}
 	if a.CPU == 0 {
 		a.CPU = 200
@@ -149,6 +168,23 @@ func (a *App) Validate() error {
 	}
 	if a.Count < 1 {
 		errs = append(errs, errors.New("count must be >= 1"))
+	}
+	seenVol := map[string]bool{}
+	for _, v := range a.Volumes {
+		switch {
+		case !volNameRe.MatchString(v.Name):
+			errs = append(errs, fmt.Errorf("volume name %q: lowercase letters, digits and dashes", v.Name))
+		case !HostPathRe.MatchString(v.Path):
+			errs = append(errs, fmt.Errorf("volume %s: path must be absolute, e.g. /data", v.Name))
+		case seenVol[v.Name] || seenVol[v.Path]:
+			errs = append(errs, fmt.Errorf("volume %s: duplicate name or path", v.Name))
+		case v.UID < 0 || v.UID > 65535:
+			errs = append(errs, fmt.Errorf("volume %s: uid must be 0-65535", v.Name))
+		}
+		seenVol[v.Name], seenVol[v.Path] = true, true
+	}
+	if len(a.Volumes) > 0 && a.Count != 1 {
+		errs = append(errs, errors.New("an app with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}
 	if b := a.Backup; b != nil {
 		switch b.Kind {

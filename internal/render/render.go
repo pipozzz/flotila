@@ -88,6 +88,18 @@ func AppJob(a *app.App) *api.Job {
 	if len(a.Databases) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a))
 	}
+	if len(a.Volumes) > 0 {
+		// One writer: no canary, the old instance stops before the new starts.
+		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
+		tg.Volumes = map[string]*api.VolumeRequest{}
+		for _, v := range a.Volumes {
+			tg.Volumes[v.Name] = &api.VolumeRequest{
+				Name: v.Name, Type: "host", Source: a.VolumeName(v.Name),
+				AccessMode: "single-node-single-writer", AttachmentMode: "file-system",
+			}
+			task.VolumeMounts = append(task.VolumeMounts, &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)})
+		}
+	}
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job

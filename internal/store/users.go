@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/auth"
@@ -58,7 +59,7 @@ func (s *Store) DeleteUser(name string) error {
 }
 
 func (s *Store) ListUsers() ([]*auth.User, error) {
-	metas, _, err := s.c.Variables().PrefixList(userPrefix, Stale)
+	metas, _, err := s.c.Variables().PrefixList(userPrefix, &api.QueryOptions{AllowStale: true})
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +75,7 @@ func (s *Store) ListUsers() ([]*auth.User, error) {
 
 // HasUsers reports whether any user exists (auth is then mandatory).
 func (s *Store) HasUsers() (bool, error) {
-	metas, _, err := s.c.Variables().PrefixList(userPrefix, Stale)
+	metas, _, err := s.c.Variables().PrefixList(userPrefix, &api.QueryOptions{AllowStale: true})
 	return len(metas) > 0, err
 }
 
@@ -110,7 +111,7 @@ func (s *Store) DeleteToken(user, id string) error {
 }
 
 func (s *Store) ListTokens(user string) ([]auth.Token, error) {
-	metas, _, err := s.c.Variables().PrefixList(tokenPrefix+user+"/", Stale)
+	metas, _, err := s.c.Variables().PrefixList(tokenPrefix+user+"/", &api.QueryOptions{AllowStale: true})
 	if err != nil {
 		return nil, err
 	}
@@ -143,10 +144,104 @@ func (s *Store) SessionKey() ([]byte, error) {
 			}
 			nv.Items["session_key"] = auth.NewKey()
 		}
-		if _, _, err := s.c.Variables().CheckedCreate(nv, nil); err == nil {
+		if err := s.checkedPut(nv); err == nil {
 			return hex.DecodeString(nv.Items["session_key"])
 		}
 		// lost the race (or transient error): read again
 	}
 	return nil, fmt.Errorf("could not create session key")
+}
+
+// ---------- notifications ----------
+
+const (
+	notifyPrefix    = "flotila/notify/"
+	notifyStatePath = "flotila/notify-state"
+)
+
+// Channel is where notifications go. URL (slack, discord, webhook) and
+// Token (telegram) are secrets.
+type Channel struct {
+	Name     string   `json:"name"`
+	Kind     string   `json:"kind"` // slack | discord | telegram | webhook
+	URL      string   `json:"url,omitempty"`
+	Token    string   `json:"token,omitempty"`
+	Chat     string   `json:"chat,omitempty"`
+	Events   []string `json:"events"`
+	Projects []string `json:"projects,omitempty"` // empty = all
+}
+
+func (s *Store) GetChannel(name string) (*Channel, error) {
+	v, _, err := s.c.Variables().Peek(notifyPrefix+name, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var c Channel
+	return &c, json.Unmarshal([]byte(v.Items["channel"]), &c)
+}
+
+func (s *Store) PutChannel(c *Channel) error {
+	b, _ := json.Marshal(c)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: notifyPrefix + c.Name, Items: api.VariableItems{"channel": string(b)}}, nil)
+	return err
+}
+
+func (s *Store) DeleteChannel(name string) error {
+	_, err := s.c.Variables().Delete(notifyPrefix+name, nil)
+	return err
+}
+
+func (s *Store) ListChannels() ([]*Channel, error) {
+	metas, _, err := s.c.Variables().PrefixList(notifyPrefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []*Channel{}
+	for _, m := range metas {
+		if c, err := s.GetChannel(strings.TrimPrefix(m.Path, notifyPrefix)); err == nil {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// NotifyState is what has been notified already (shared by all replicas).
+type NotifyState struct {
+	Since time.Time            `json:"since"`
+	Seen  map[string]time.Time `json:"seen"`
+}
+
+// NotifyState returns the state and its modify index (0 = not created yet).
+func (s *Store) NotifyState() (*NotifyState, uint64, error) {
+	v, _, err := s.c.Variables().Peek(notifyStatePath, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	st := &NotifyState{}
+	if v == nil {
+		return st, 0, nil
+	}
+	return st, v.ModifyIndex, json.Unmarshal([]byte(v.Items["state"]), st)
+}
+
+// ClaimNotifyState writes the state only if nobody wrote since idx.
+func (s *Store) ClaimNotifyState(st *NotifyState, idx uint64) error {
+	b, _ := json.Marshal(st)
+	v := &api.Variable{Path: notifyStatePath, ModifyIndex: idx, Items: api.VariableItems{"state": string(b)}}
+	return s.checkedPut(v)
+}
+
+// checkedPut writes only if the variable is unchanged since ModifyIndex
+// (0 = must not exist yet).
+func (s *Store) checkedPut(v *api.Variable) error {
+	var err error
+	if v.ModifyIndex == 0 {
+		_, _, err = s.c.Variables().CheckedCreate(v, nil)
+	} else {
+		_, _, err = s.c.Variables().CheckedUpdate(v, nil)
+	}
+	return err
 }

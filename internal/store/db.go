@@ -81,7 +81,7 @@ func (s *Store) DeleteDB(name string, withPassword bool) error {
 }
 
 func (s *Store) ListDBs() ([]string, error) {
-	metas, _, err := s.c.Variables().PrefixList(dbPrefix, Stale)
+	metas, _, err := s.c.Variables().PrefixList(dbPrefix, &api.QueryOptions{AllowStale: true})
 	if err != nil {
 		return nil, err
 	}

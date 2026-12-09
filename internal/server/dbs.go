@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -233,20 +234,81 @@ func (s *Server) findVolume(name string) (*api.HostVolumeStub, error) {
 // ensureVolume creates the data volume once. Nomad picks the node; the job
 // then always runs there (the data does not move).
 func (s *Server) ensureVolume(d *app.Database) error {
-	if v, err := s.findVolume(d.VolumeName()); err != nil || v != nil {
-		return err
+	_, err := s.ensureVol(d.VolumeName(), "", 0)
+	return err
+}
+
+// ensureVol creates the dynamic host volume unless it exists and returns
+// its node. node pins a new volume (an app's volumes must share a node);
+// uid, if set, owns the directory.
+func (s *Server) ensureVol(name, node string, uid int) (string, error) {
+	if v, err := s.findVolume(name); err != nil || v != nil {
+		if v != nil {
+			return v.NodeID, nil
+		}
+		return "", err
 	}
-	_, _, err := s.nomad.HostVolumes().Create(&api.HostVolumeCreateRequest{Volume: &api.HostVolume{
-		Namespace: "default",
-		Name:      d.VolumeName(),
-		PluginID:  "mkdir",
+	var params map[string]string
+	if uid > 0 {
+		params = map[string]string{"uid": strconv.Itoa(uid), "gid": strconv.Itoa(uid)}
+	}
+	resp, _, err := s.nomad.HostVolumes().Create(&api.HostVolumeCreateRequest{Volume: &api.HostVolume{
+		Namespace:  "default",
+		Name:       name,
+		NodeID:     node,
+		Parameters: params,
+		PluginID:   "mkdir",
 		RequestedCapabilities: []*api.HostVolumeCapability{{
 			AttachmentMode: api.HostVolumeAttachmentModeFilesystem,
 			AccessMode:     api.HostVolumeAccessModeSingleNodeSingleWriter,
 		}},
 		Constraints: []*api.Constraint{{LTarget: "${attr.driver.docker}", Operand: "is_set"}},
 	}}, nil)
-	return err
+	if err != nil {
+		return "", err
+	}
+	return resp.Volume.NodeID, nil
+}
+
+// ensureAppVolumes creates the app's volumes, all on the node of the first.
+func (s *Server) ensureAppVolumes(a *app.App) error {
+	node := ""
+	for _, v := range a.Volumes { // an existing volume decides the node
+		if hv, err := s.findVolume(a.VolumeName(v.Name)); err != nil {
+			return err
+		} else if hv != nil {
+			node = hv.NodeID
+			break
+		}
+	}
+	for _, v := range a.Volumes {
+		n, err := s.ensureVol(a.VolumeName(v.Name), node, v.UID)
+		if err != nil {
+			return fmt.Errorf("volume %s: %w", v.Name, err)
+		}
+		if node != "" && n != node {
+			return fmt.Errorf("volume %s lives on another node than the app's other volumes; delete the app with its data and re-create it", v.Name)
+		}
+		node = n
+	}
+	return nil
+}
+
+// deleteAppVolumes removes every volume of the app, also ones no longer in
+// its spec.
+func (s *Server) deleteAppVolumes(name string) error {
+	vols, _, err := s.nomad.HostVolumes().List(&api.HostVolumeListRequest{}, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return err
+	}
+	for _, v := range vols {
+		if v.Namespace == "default" && strings.HasPrefix(v.Name, name+".") {
+			if err := s.deleteVolume(v.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) syncDBBackup(d *app.Database) error {

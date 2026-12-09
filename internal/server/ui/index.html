@@ -76,7 +76,7 @@
 <body>
 <header>
   <h1><a href="#/">flotila</a></h1>
-  <nav class="row hide" id="nav" style="gap:14px"><a href="#/" id="nav-apps">Apps</a><a href="#/dbs" id="nav-dbs">Databases</a><a href="#/users" id="nav-users" class="hide">Users</a></nav>
+  <nav class="row hide" id="nav" style="gap:14px"><a href="#/" id="nav-apps">Apps</a><a href="#/dbs" id="nav-dbs">Databases</a><a href="#/users" id="nav-users" class="hide">Users</a><a href="#/notifications" id="nav-notif" class="hide">Notifications</a></nav>
   <span class="sp"></span>
   <div class="row hide" id="userBox"><a href="#/account" id="userName"></a><span class="badge" id="userRole"></span><button class="ghost small" id="logout">Sign out</button></div>
 </header>
@@ -137,8 +137,10 @@ async function route() {
   const h = location.hash.replace(/^#/, '') || '/';
   let m;
   $('#nav-users').classList.toggle('on', h === '/users');
+  $('#nav-notif').classList.toggle('hide', !can('admin')); $('#nav-notif').classList.toggle('on', h === '/notifications');
   $('#nav-dbs').classList.toggle('on', h.startsWith('/dbs'));
-  $('#nav-apps').classList.toggle('on', !h.startsWith('/dbs') && h !== '/users' && h !== '/account');
+  $('#nav-apps').classList.toggle('on', !h.startsWith('/dbs') && h !== '/users' && h !== '/account' && h !== '/notifications');
+  if (h === '/notifications' && can('admin')) return notifView();
   if (h === '/users' && can('admin')) return usersView();
   if (h === '/account') return accountView();
   if (h === '/dbs') return dbListView();
@@ -345,11 +347,12 @@ async function appView(name, openBuild) {
 
   $('#del').onclick = async () => {
     if (!confirm(`Delete ${name}? This stops all instances and removes its builds and backup job.`)) return;
-    try { await api('/api/apps/' + name, { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/'; }
+    const purge = hasVolumes && confirm(`Also permanently delete the data in the volumes of ${name}? This cannot be undone. (Cancel = keep the data; re-creating ${name} finds it again)`);
+    try { await api('/api/apps/' + name + (purge ? '?purge_data=true' : ''), { method: 'DELETE' }); toast('Deleted ' + name); location.hash = '#/'; }
     catch (e) { toast(e.message, true); }
   };
 
-  let info;
+  let info, hasVolumes = false;
   try { info = await api('/api/apps/' + name); }
   catch (e) { view.innerHTML = `<p class="bad">${esc(e.message)}</p><a href="#/">Back</a>`; return; }
   const a = info.app;
@@ -358,6 +361,8 @@ async function appView(name, openBuild) {
     ? `<div class="mono">${esc(a.source.repo)}</div><div class="muted">ref <span class="mono">${esc(a.source.ref)}</span> · ${esc(a.source.dockerfile)}${a.source.context ? ' in ' + esc(a.source.context) : ''}</div>`
     : `<div class="mono">${esc(a.image)}</div><div class="muted">prebuilt image</div>`;
 
+  hasVolumes = (a.volumes || []).length > 0;
+  if (hasVolumes) $('#source').innerHTML += `<div style="margin-top:6px">${a.volumes.map(v => `<div><span class="muted">volume</span> <span class="mono">${esc(v.name)}</span> <span class="muted">→</span> <span class="mono">${esc(v.path)}</span></div>`).join('')}</div>`;
   $('#links').innerHTML = (a.databases || []).length
     ? a.databases.map(l => `<div><a href="#/dbs/${esc(l.db)}">${esc(l.db)}</a> <span class="muted">→</span> <span class="mono">${esc(l.env)}</span></div>`).join('')
     : '<span class="muted">none linked</span>';
@@ -493,6 +498,9 @@ async function formView(name) {
         </div>`).join('')}<span class="muted">The connection URL (with password) is injected as this env variable; instances restart if the database moves.</span></div>`
         : '<span class="muted">No databases yet. <a href="#/dbs/new">Create one</a>.</span>'}
       </div>
+      <label>Volumes (persistent directories, one per line: name=/path, optional :uid for non-root images)
+        <textarea name="volumes" class="mono" style="min-height:52px" placeholder="uploads=/app/uploads">${esc((a?.volumes || []).map(v => `${v.name}=${v.path}${v.uid ? ':' + v.uid : ''}`).join('\n'))}</textarea>
+        <span>With a volume the app runs as one instance on the node holding the data: a deploy stops the old instance before starting the new one, and if that node is lost the app is down until it returns. Data is kept when the app is deleted unless you choose otherwise.</span></label>
       <div><h3>Backup</h3><div class="grid">
         <label>What to back up <select name="bkind"><option value="">nothing</option><option value="postgres" ${a?.backup?.kind === 'postgres' ? 'selected' : ''}>external Postgres (URL)</option><option value="volume" ${a?.backup?.kind === 'volume' ? 'selected' : ''}>host path</option></select></label>
         <label>Postgres URL or host path <input name="bsource" autocomplete="off" placeholder="${a?.backup ? 'unchanged' : 'postgres://user:pass@host/db or /srv/data'}"></label>
@@ -526,6 +534,8 @@ async function formView(name) {
     } else body.image = d.image.trim();
     body.databases = [...view.querySelectorAll('[data-db]')].filter(c => c.checked)
       .map(c => ({ db: c.dataset.db, env: view.querySelector(`[data-env="${c.dataset.db}"]`).value.trim() }));
+    body.volumes = d.volumes.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/^([^=\s]+)\s*=\s*([^:\s]+)(?::(\d+))?$/); return m ? { name: m[1], path: m[2], uid: +m[3] || 0 } : { name: l, path: '' }; });
+    if (body.volumes.length) body.count = 1;
     body.backup = d.bkind ? { kind: d.bkind, source: d.bsource.trim(), schedule: d.bschedule.trim() || '0 3 * * *', keep_daily: +d.bkeep || 14 } : null;
     // Omit env to keep current values (the API never returns them).
     if (d.clearEnv) body.env = {};
@@ -541,6 +551,54 @@ async function formView(name) {
       location.hash = r.build_id ? `#/apps/${d.name}/builds/${r.build_id}` : `#/apps/${d.name}`;
     } catch (err) { toast(err.message, true); btn.disabled = false; }
   };
+}
+
+// ---------- notifications ----------
+async function notifView() {
+  const evLabel = e => e.replace('_', ' ');
+  view.innerHTML = `<div class="stack">
+    <div class="row between"><h2>Notifications</h2></div>
+    <div class="card scroll-x" style="padding:0"><table>
+      <thead><tr><th>Channel</th><th>Sends to</th><th>Events</th><th>Projects</th><th></th></tr></thead>
+      <tbody id="chans"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
+    <form id="nc" class="card stack"><h3>Add channel</h3>
+      <div class="grid">
+        <label>Name <input name="name" required pattern="[a-z][a-z0-9\\-]{0,30}" title="lowercase letters, digits, dashes" placeholder="ops-slack"></label>
+        <label>Kind <select name="kind"><option value="slack">Slack (incoming webhook)</option><option value="discord">Discord (webhook)</option><option value="telegram">Telegram (bot)</option><option value="webhook">Webhook (JSON POST)</option></select></label>
+        <label id="fUrl">Webhook URL <input name="url" type="password" autocomplete="off" placeholder="https://hooks.slack.com/services/…"></label>
+        <label id="fTok" class="hide">Bot token <input name="token" type="password" autocomplete="off" placeholder="123456:ABC…"></label>
+        <label id="fChat" class="hide">Chat ID <input name="chat" placeholder="-1001234567890"></label>
+        <label>Only projects (comma separated, empty = all) <input name="projects" placeholder="shop"></label>
+      </div>
+      <div class="row" id="evBoxes"></div>
+      <div><button>Add channel</button></div>
+      <span class="muted">Checked about every 20 seconds. The URL or token is stored in Nomad Variables and never shown again. Events from before a channel existed are not sent.</span></form>
+  </div>`;
+  const kind = view.querySelector('[name=kind]');
+  kind.onchange = () => { const tg = kind.value === 'telegram'; $('#fUrl').classList.toggle('hide', tg); $('#fTok').classList.toggle('hide', !tg); $('#fChat').classList.toggle('hide', !tg); };
+  const load = async () => {
+    try { const r = await api('/api/notifications');
+      if (!$('#evBoxes').innerHTML) $('#evBoxes').innerHTML = r.events.map(e => `<label class="row" style="flex-direction:row;color:var(--fg)"><input type="checkbox" name="ev" value="${e}" ${e.endsWith('failed') ? 'checked' : ''} style="width:auto"> ${evLabel(e)}</label>`).join('');
+      $('#chans').innerHTML = r.channels.length ? r.channels.map(c => `<tr><td><strong>${esc(c.name)}</strong> <span class="muted">${esc(c.kind)}</span></td><td class="mono">${esc(c.target)}</td>
+        <td>${c.events.map(evLabel).map(esc).join(', ')}</td><td>${esc((c.projects || []).join(', ')) || '<span class="muted">all</span>'}</td>
+        <td style="text-align:right"><div class="row" style="justify-content:flex-end"><button class="ghost small" data-test="${esc(c.name)}">Send test</button><button class="danger small" data-del="${esc(c.name)}">Delete</button></div></td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No channels yet: nobody is told when a deploy, build or backup fails.</td></tr>';
+    } catch (e) { $('#chans').innerHTML = `<tr><td colspan="5" class="bad">${esc(e.message)}</td></tr>`; }
+  };
+  $('#nc').onsubmit = async e => {
+    e.preventDefault(); const f = new FormData(e.target), d = Object.fromEntries(f);
+    const body = { kind: d.kind, url: d.url.trim(), token: d.token.trim(), chat: d.chat.trim(), events: f.getAll('ev'), projects: d.projects.split(',').map(x => x.trim()).filter(Boolean) };
+    if (!body.events.length) { toast('Pick at least one event', true); return; }
+    try { await api('/api/notifications/' + d.name, { method: 'PUT', body: JSON.stringify(body) }); toast('Added ' + d.name + '; send a test to check it'); e.target.reset(); kind.onchange(); $('#evBoxes').innerHTML = ''; load(); }
+    catch (err) { toast(err.message, true); }
+  };
+  $('#chans').addEventListener('click', async e => {
+    const t = e.target.dataset;
+    if (t.test) { e.target.disabled = true; try { await api(`/api/notifications/${t.test}/test`, { method: 'POST' }); toast('Test sent to ' + t.test); } catch (err) { toast(err.message, true); } e.target.disabled = false; }
+    if (t.del) { if (!confirm(`Delete channel ${t.del}?`)) return;
+      try { await api('/api/notifications/' + t.del, { method: 'DELETE' }); toast('Deleted ' + t.del); load(); } catch (err) { toast(err.message, true); } }
+  });
+  load();
 }
 
 // ---------- projects ----------
