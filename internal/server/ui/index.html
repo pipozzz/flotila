@@ -58,6 +58,8 @@
   #toast { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); padding:8px 14px; border-radius:8px; background:var(--fg); color:var(--bg); font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:calc(100% - 32px); }
   #toast.show { opacity:1; } #toast.err { background:var(--bad); color:#fff; }
   .hide { display:none !important; }
+  /* Controls a role cannot use are hidden (the API enforces it regardless). */
+  body.r-viewer [data-need], body.r-deployer [data-need="admin"] { display:none !important; }
   nav a { color:var(--muted); text-decoration:none; } nav a.on { color:var(--fg); font-weight:600; }
   .scroll-x { overflow-x:auto; }
   @media (max-width:600px) { header input { width:120px; } .hide-sm { display:none; } }
@@ -66,9 +68,9 @@
 <body>
 <header>
   <h1><a href="#/">flotila</a></h1>
-  <nav class="row" style="gap:14px"><a href="#/" id="nav-apps">Apps</a><a href="#/dbs" id="nav-dbs">Databases</a></nav>
+  <nav class="row hide" id="nav" style="gap:14px"><a href="#/" id="nav-apps">Apps</a><a href="#/dbs" id="nav-dbs">Databases</a><a href="#/users" id="nav-users" class="hide">Users</a></nav>
   <span class="sp"></span>
-  <input id="token" type="password" placeholder="API token" aria-label="API token" autocomplete="off">
+  <div class="row hide" id="userBox"><a href="#/account" id="userName"></a><span class="badge" id="userRole"></span><button class="ghost small" id="logout">Sign out</button></div>
 </header>
 <main id="view"></main>
 <div id="toast" role="status"></div>
@@ -77,12 +79,18 @@
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const view = $('#view');
-const tok = $('#token');
-try { tok.value = localStorage.getItem('flotila-token') || ''; } catch {}
-tok.addEventListener('change', () => { try { localStorage.setItem('flotila-token', tok.value); } catch {} route(); });
+// Signed-in identity: {name, role, via}. Password logins use an HttpOnly
+// session cookie; an API token (kept for this tab only) is the alternative.
+let me = null;
+let apiToken = ''; try { apiToken = sessionStorage.getItem('flotila-token') || ''; } catch {}
+const RANK = { viewer: 1, deployer: 2, admin: 3 };
+const can = role => !!me && RANK[me.role] >= RANK[role];
 
 async function api(path, opts = {}) {
-  const r = await fetch(path, { ...opts, headers: { 'Authorization': 'Bearer ' + tok.value, 'Content-Type': 'application/json' } });
+  const headers = { 'Content-Type': 'application/json' };
+  if (apiToken) headers.Authorization = 'Bearer ' + apiToken;
+  const r = await fetch(path, { ...opts, headers, credentials: 'same-origin' });
+  if (r.status === 401 && !opts.noRedirect && me) { me = null; route(); throw new Error('Signed out'); }
   if (r.status === 204) return null;
   const ct = r.headers.get('content-type') || '';
   const body = ct.includes('json') ? await r.json() : await r.text();
@@ -106,12 +114,24 @@ const every = (fn, ms) => timers.push(setInterval(fn, ms));
 function clearTimers() { timers.forEach(clearInterval); timers = []; }
 
 // ---------- routing ----------
-function route() {
+async function route() {
   clearTimers();
+  if (!me) {
+    try { me = await api('/api/me', { noRedirect: true }); } catch { me = null; }
+  }
+  $('#nav').classList.toggle('hide', !me);
+  $('#userBox').classList.toggle('hide', !me);
+  if (!me) { document.body.className = ''; return loginView(); }
+  document.body.className = 'r-' + me.role;
+  $('#userName').textContent = me.name; $('#userRole').textContent = me.role;
+  $('#nav-users').classList.toggle('hide', !can('admin'));
   const h = location.hash.replace(/^#/, '') || '/';
   let m;
+  $('#nav-users').classList.toggle('on', h === '/users');
   $('#nav-dbs').classList.toggle('on', h.startsWith('/dbs'));
-  $('#nav-apps').classList.toggle('on', !h.startsWith('/dbs'));
+  $('#nav-apps').classList.toggle('on', !h.startsWith('/dbs') && h !== '/users' && h !== '/account');
+  if (h === '/users' && can('admin')) return usersView();
+  if (h === '/account') return accountView();
   if (h === '/dbs') return dbListView();
   if (h === '/dbs/new') return dbFormView();
   if ((m = h.match(/^\/dbs\/([a-z0-9-]+)\/edit$/))) return dbFormView(m[1]);
@@ -123,11 +143,147 @@ function route() {
   listView();
 }
 addEventListener('hashchange', route);
+$('#logout').onclick = async () => {
+  try { await api('/api/logout', { method: 'POST', noRedirect: true }); } catch {}
+  apiToken = ''; try { sessionStorage.removeItem('flotila-token'); } catch {}
+  me = null; location.hash = '#/'; route();
+};
+
+// ---------- sign in ----------
+function loginView() {
+  view.innerHTML = `<div style="max-width:360px;margin:8vh auto 0" class="stack">
+    <h2>Sign in</h2>
+    <form id="lf" class="card stack">
+      <label>Username <input name="username" autocomplete="username" required autofocus></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Sign in</button>
+    </form>
+    <details><summary class="muted" style="cursor:pointer">Use an API token instead</summary>
+      <form id="tf" class="card stack" style="margin-top:8px">
+        <label>API token <input name="token" type="password" autocomplete="off" required placeholder="flt_… or the install token"></label>
+        <button class="ghost">Continue</button>
+        <span class="muted">Kept for this browser tab only. First install: use FLOTILA_TOKEN, then create users.</span>
+      </form></details></div>`;
+  $('#lf').onsubmit = async e => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    const btn = e.target.querySelector('button'); btn.disabled = true;
+    try { apiToken = ''; me = await api('/api/login', { method: 'POST', body: JSON.stringify(d), noRedirect: true }); route(); }
+    catch (err) { toast(err.message, true); btn.disabled = false; }
+  };
+  $('#tf').onsubmit = async e => {
+    e.preventDefault(); apiToken = new FormData(e.target).get('token').trim();
+    try { me = await api('/api/me', { noRedirect: true }); try { sessionStorage.setItem('flotila-token', apiToken); } catch {} route(); }
+    catch { apiToken = ''; toast('That token is not valid', true); }
+  };
+}
+
+// ---------- tokens (own, or another user's for admins) ----------
+function tokensCard(el, base, who) {
+  el.innerHTML = `<div class="row between"><h3 style="margin:0">API tokens${who ? ' of ' + esc(who) : ''}</h3>
+      <form class="row" data-f><input name="name" placeholder="What is it for? e.g. github actions" required maxlength="60" style="width:230px" aria-label="Token name"><button class="small">Create token</button></form></div>
+    <div data-new class="hide" style="margin:10px 0"></div><div data-list class="scroll-x muted" style="margin-top:8px">…</div>`;
+  const list = el.querySelector('[data-list]');
+  const load = async () => {
+    try { const t = await api(base);
+      list.innerHTML = t.length ? `<table><thead><tr><th>Name</th><th>ID</th><th>Created</th><th></th></tr></thead><tbody>${t.map(x => `<tr>
+        <td>${esc(x.name)}</td><td class="mono">${esc(x.id)}</td><td>${esc(new Date(x.created).toLocaleDateString())}</td>
+        <td style="text-align:right"><button class="danger small" data-revoke="${esc(x.id)}" data-name="${esc(x.name)}">Revoke</button></td></tr>`).join('')}</tbody></table>`
+        : 'No tokens. Tokens act with the role of their user; use them for CI and scripts.';
+    } catch (e) { list.innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+  };
+  el.querySelector('[data-f]').onsubmit = async e => {
+    e.preventDefault();
+    try { const r = await api(base, { method: 'POST', body: JSON.stringify({ name: new FormData(e.target).get('name') }) });
+      const box = el.querySelector('[data-new]'); box.classList.remove('hide');
+      box.innerHTML = `<label>Copy it now: it is not shown again<div class="secret"><code>${esc(r.token)}</code><button type="button" class="ghost small">Copy</button></div></label>`;
+      box.querySelector('button').onclick = async () => { try { await navigator.clipboard.writeText(r.token); toast('Copied'); } catch { toast('Copy failed', true); } };
+      e.target.reset(); load();
+    } catch (err) { toast(err.message, true); }
+  };
+  list.addEventListener('click', async e => {
+    const id = e.target.dataset.revoke; if (!id) return;
+    if (!confirm(`Revoke token “${e.target.dataset.name}”? Anything using it stops working.`)) return;
+    try { await api(`${base}/${id}`, { method: 'DELETE' }); toast('Revoked'); load(); } catch (err) { toast(err.message, true); }
+  });
+  load();
+}
+
+// ---------- account ----------
+function accountView() {
+  const acct = me.via === 'session' || me.via === 'token';
+  view.innerHTML = `<div class="stack">
+    <h2>Account</h2>
+    <div class="card">Signed in as <strong>${esc(me.name)}</strong> ${badge(me.role, 'succeeded')}
+      <span class="muted">${me.via === 'root' ? '· install token (full access, no account)' : me.via === 'token' ? '· API token' : ''}</span></div>
+    ${me.via === 'session' ? `<form id="pw" class="card stack"><h3>Change password</h3>
+      <div class="grid"><label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+      <label>New password (10+ characters) <input name="new" type="password" autocomplete="new-password" minlength="10" required></label></div>
+      <div><button>Change password</button> <span class="muted">Signs out your other sessions.</span></div></form>` : ''}
+    ${acct ? '<div class="card" id="myTokens"></div>' : '<p class="muted">Create a user (Users) to get personal API tokens.</p>'}
+  </div>`;
+  if ($('#pw')) $('#pw').onsubmit = async e => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    try { await api('/api/me/password', { method: 'PUT', body: JSON.stringify(d) }); toast('Password changed'); e.target.reset(); }
+    catch (err) { toast(err.message, true); }
+  };
+  if (acct) tokensCard($('#myTokens'), '/api/me/tokens');
+}
+
+// ---------- users (admin) ----------
+async function usersView() {
+  view.innerHTML = `<div class="stack">
+    <div class="row between"><h2>Users</h2></div>
+    <div class="card scroll-x" style="padding:0"><table>
+      <thead><tr><th>User</th><th>Role</th><th>Sign-in</th><th>Tokens</th><th></th></tr></thead>
+      <tbody id="users"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
+    <form id="nu" class="card stack"><h3>Add user</h3>
+      <div class="grid">
+        <label>Username <input name="name" required pattern="[a-z][a-z0-9\\-]{1,30}" title="lowercase letters, digits, dashes" placeholder="eva"></label>
+        <label>Role <select name="role"><option value="viewer">viewer: read only, no secrets</option><option value="deployer" selected>deployer: deploy apps, create databases</option><option value="admin">admin: everything, incl. users and restore</option></select></label>
+        <label>Password (empty = API tokens only, for CI) <input name="password" type="password" autocomplete="new-password" minlength="10" placeholder="10+ characters"></label>
+      </div><div><button>Add user</button></div></form>
+    <div class="card hide" id="userTokens"></div>
+  </div>`;
+  const load = async () => {
+    try { const us = await api('/api/users');
+      $('#users').innerHTML = us.length ? us.map(u => `<tr>
+        <td><strong>${esc(u.name)}</strong>${u.name === me.name ? ' <span class="muted">(you)</span>' : ''}</td>
+        <td><select data-role="${esc(u.name)}" ${u.name === me.name ? 'disabled' : ''} aria-label="Role of ${esc(u.name)}">${['viewer', 'deployer', 'admin'].map(r => `<option ${u.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select></td>
+        <td>${u.has_password ? 'password' : '<span class="muted">tokens only</span>'}</td><td>${u.tokens}</td>
+        <td style="text-align:right"><div class="row" style="justify-content:flex-end">
+          <button class="ghost small" data-tok="${esc(u.name)}">Tokens</button>
+          <button class="ghost small" data-pw="${esc(u.name)}">Set password</button>
+          ${u.name === me.name ? '' : `<button class="danger small" data-del="${esc(u.name)}">Delete</button>`}</div></td></tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No users yet. Until you add one, only the install token can sign in.</td></tr>';
+    } catch (e) { $('#users').innerHTML = `<tr><td colspan="5" class="bad">${esc(e.message)}</td></tr>`; }
+  };
+  $('#nu').onsubmit = async e => {
+    e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
+    const body = { role: d.role }; if (d.password) body.password = d.password;
+    try { await api('/api/users/' + d.name, { method: 'PUT', body: JSON.stringify(body) }); toast('Added ' + d.name); e.target.reset(); load(); }
+    catch (err) { toast(err.message, true); }
+  };
+  $('#users').addEventListener('change', async e => {
+    const n = e.target.dataset.role; if (!n) return;
+    try { await api('/api/users/' + n, { method: 'PUT', body: JSON.stringify({ role: e.target.value }) }); toast(`${n} is now ${e.target.value}`); }
+    catch (err) { toast(err.message, true); }
+    load();
+  });
+  $('#users').addEventListener('click', async e => {
+    const t = e.target.dataset;
+    if (t.tok) { $('#userTokens').classList.remove('hide'); tokensCard($('#userTokens'), `/api/users/${t.tok}/tokens`, t.tok); $('#userTokens').scrollIntoView({ block: 'nearest' }); }
+    if (t.pw) { const p = prompt(`New password for ${t.pw} (10+ characters). They are signed out everywhere.`); if (!p) return;
+      try { await api('/api/users/' + t.pw, { method: 'PUT', body: JSON.stringify({ password: p }) }); toast('Password set'); load(); } catch (err) { toast(err.message, true); } }
+    if (t.del) { if (!confirm(`Delete user ${t.del}? Their sessions and API tokens stop working.`)) return;
+      try { await api('/api/users/' + t.del, { method: 'DELETE' }); toast('Deleted ' + t.del); $('#userTokens').classList.add('hide'); load(); } catch (err) { toast(err.message, true); } }
+  });
+  load();
+}
 
 // ---------- app list ----------
 async function listView() {
   view.innerHTML = `<div class="stack">
-    <div class="row between"><h2>Apps</h2><button onclick="location.hash='#/new'">New app</button></div>
+    <div class="row between"><h2>Apps</h2><button data-need="deployer" onclick="location.hash='#/new'">New app</button></div>
     <div class="card scroll-x" style="padding:0"><table>
       <thead><tr><th>Name</th><th class="hide-sm">Image</th><th>Domains</th><th>Instances</th><th>Status</th></tr></thead>
       <tbody id="apps"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div></div>`;
@@ -151,7 +307,7 @@ async function appView(name, openBuild) {
   view.innerHTML = `<div class="stack">
     <div class="row between">
       <div class="row"><a href="#/">Apps</a><span class="muted">/</span><h2>${esc(name)}</h2></div>
-      <div class="row"><button class="ghost" onclick="location.hash='#/apps/${esc(name)}/edit'">Edit</button>
+      <div class="row" data-need="deployer"><button class="ghost" onclick="location.hash='#/apps/${esc(name)}/edit'">Edit</button>
         <button class="danger" id="del">Delete</button></div>
     </div>
     <div class="grid">
@@ -162,14 +318,14 @@ async function appView(name, openBuild) {
     <div class="card"><h3>Instances</h3><div id="instances" class="scroll-x muted">…</div></div>
     <div id="buildsCard" class="card hide">
       <div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Builds</h3>
-        <form id="buildForm" class="row"><input id="buildRef" placeholder="ref (default)" style="width:150px" aria-label="Git ref"><button>Build now</button></form></div>
+        <form id="buildForm" class="row" data-need="deployer"><input id="buildRef" placeholder="ref (default)" style="width:150px" aria-label="Git ref"><button>Build now</button></form></div>
       <div id="builds" class="scroll-x"></div>
       <div id="logsWrap" class="hide" style="margin-top:12px">
         <div class="row between" style="margin-bottom:6px"><span id="logsTitle" class="mono"></span>
           <button class="ghost small" onclick="location.hash='#/apps/${esc(name)}'">Close logs</button></div>
         <pre class="logs" id="logs"></pre></div>
     </div>
-    <div id="hookCard" class="card hide"><h3>Push webhook</h3><div id="hook"></div></div>
+    <div id="hookCard" class="card hide" data-need="deployer"><h3>Push webhook</h3><div id="hook"></div></div>
   </div>`;
 
   $('#del').onclick = async () => {
@@ -234,7 +390,7 @@ async function appView(name, openBuild) {
         <td>${badge(b.status)} ${b.deployed ? '<span class="badge ok">live</span>' : ''}</td>
         <td style="text-align:right"><div class="row" style="justify-content:flex-end">
           ${b.status !== 'queued' ? `<button class="ghost small" onclick="location.hash='#/apps/${esc(name)}/builds/${esc(b.id)}'">Logs</button>` : ''}
-          ${b.status === 'succeeded' && !b.deployed ? `<button class="small" data-deploy="${esc(b.id)}">Deploy</button>` : ''}
+          ${b.status === 'succeeded' && !b.deployed ? `<button class="small" data-need="deployer" data-deploy="${esc(b.id)}">Deploy</button>` : ''}
         </div></td></tr>`).join('')}</tbody></table>`
       : '<span class="muted">No builds yet.</span>');
   };
@@ -359,7 +515,7 @@ async function formView(name) {
 // ---------- databases ----------
 async function dbListView() {
   view.innerHTML = `<div class="stack">
-    <div class="row between"><h2>Databases</h2><button onclick="location.hash='#/dbs/new'">New database</button></div>
+    <div class="row between"><h2>Databases</h2><button data-need="deployer" onclick="location.hash='#/dbs/new'">New database</button></div>
     <div class="card scroll-x" style="padding:0"><table>
       <thead><tr><th>Name</th><th>Engine</th><th class="hide-sm">Node (data)</th><th>Backup</th><th>Status</th></tr></thead>
       <tbody id="dbs"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody></table></div>
@@ -385,7 +541,7 @@ async function dbView(name) {
   view.innerHTML = `<div class="stack">
     <div class="row between">
       <div class="row"><a href="#/dbs">Databases</a><span class="muted">/</span><h2>${esc(name)}</h2></div>
-      <div class="row"><button class="ghost" onclick="location.hash='#/dbs/${esc(name)}/edit'">Edit</button><button class="danger" id="del">Delete</button></div>
+      <div class="row"><button class="ghost" data-need="deployer" onclick="location.hash='#/dbs/${esc(name)}/edit'">Edit</button><button class="danger" data-need="admin" id="del">Delete</button></div>
     </div>
     <div class="grid">
       <div class="card"><h3>Engine</h3><div>${esc(d.kind)} <span class="mono muted">${esc(d.version)}</span></div><div class="muted">${d.cpu} MHz · ${d.memory_mb} MB</div></div>
@@ -396,13 +552,13 @@ async function dbView(name) {
     <div class="card"><h3>Instance</h3><div id="instances" class="scroll-x muted">…</div></div>
     <div class="card"><div class="row between"><h3 style="margin:0">Backups &amp; restore</h3>
         <div class="row">${d.kind === 'redis' ? '' : `<select id="from" aria-label="Snapshots of">${(info.peers || []).map(p => `<option value="${esc(p)}" ${p === name ? 'selected' : ''}>${p === name ? 'this database' : 'from ' + esc(p)}</option>`).join('')}</select>`}
-        <button class="ghost small" id="loadSnaps">List backups</button></div></div>
+        <button class="ghost small" data-need="deployer" id="loadSnaps">List backups</button></div></div>
       <div id="snaps" class="scroll-x muted" style="margin-top:8px">${d.backup ? 'Listing asks the backup repository and takes a few seconds.' : 'Backups are off for this database (Edit → Backup schedule).'}</div>
       <div id="restoreWrap" class="hide" style="margin-top:12px">
         <div class="row between" style="margin-bottom:6px"><span id="restoreTitle"></span></div>
         <pre class="logs" id="restoreLogs"></pre></div>
     </div>
-    <div class="card"><div class="row between"><h3 style="margin:0">Connection</h3><button class="ghost small" id="creds">Show credentials</button></div>
+    <div class="card"><div class="row between"><h3 style="margin:0">Connection</h3><button class="ghost small" data-need="deployer" id="creds">Show credentials</button></div>
       <div id="credsBox" class="muted" style="margin-top:8px">Apps get the URL automatically when linked (Edit app → Databases). Address is cluster-internal.</div></div>
   </div>`;
   $('#creds').onclick = async e => {
@@ -436,7 +592,7 @@ async function dbView(name) {
       const snaps = await api(`/api/dbs/${name}/backups` + (from !== name ? '?from=' + encodeURIComponent(from) : ''));
       setHTML($('#snaps'), snaps.length ? `<table><thead><tr><th>Taken</th><th>Snapshot</th><th></th></tr></thead><tbody>
         ${snaps.map(x => `<tr><td>${esc(new Date(x.time).toLocaleString())}</td><td class="mono">${esc(x.short_id)}</td>
-          <td style="text-align:right">${d.kind === 'redis' ? '<span class="muted">restore: not yet for redis</span>' : `<button class="small" data-restore="${esc(x.id)}" data-when="${esc(new Date(x.time).toLocaleString())}">Restore</button>`}</td></tr>`).join('')}</tbody></table>`
+          <td style="text-align:right">${d.kind === 'redis' ? '<span class="muted">restore: not yet for redis</span>' : `<button class="small" data-need="admin" data-restore="${esc(x.id)}" data-when="${esc(new Date(x.time).toLocaleString())}">Restore</button>`}</td></tr>`).join('')}</tbody></table>`
         : '<span class="muted">No backups yet.</span>');
     } catch (err) { setHTML($('#snaps'), `<span class="bad">${esc(err.message)}</span>`); }
     e.target.disabled = false;

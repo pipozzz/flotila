@@ -1,0 +1,216 @@
+// Package auth holds flotila's users, roles, password hashing, stateless
+// session cookies and API tokens. Nothing here talks to Nomad.
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Role is a fixed permission level; each includes the ones before it.
+type Role string
+
+const (
+	Viewer   Role = "viewer"   // read apps, databases, builds, logs; no secrets
+	Deployer Role = "deployer" // + deploy/delete apps, builds, create databases, credentials
+	Admin    Role = "admin"    // + users, delete databases, restore
+)
+
+var rank = map[Role]int{Viewer: 1, Deployer: 2, Admin: 3}
+
+// Valid reports whether r is a known role.
+func (r Role) Valid() bool { return rank[r] > 0 }
+
+// Allows reports whether a user with role r may do what needs `need`.
+func (r Role) Allows(need Role) bool { return rank[r] >= rank[need] && rank[need] > 0 }
+
+var userRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+
+// User is stored (without tokens) in flotila/users/<name>.
+type User struct {
+	Name string `json:"name"`
+	Role Role   `json:"role"`
+	// Hash is "pbkdf2-sha256$<iter>$<salt>$<key>"; empty = no password login
+	// (token-only account, e.g. for CI).
+	Hash string `json:"hash,omitempty"`
+	// Gen invalidates sessions: bumped on password or role change.
+	Gen     int       `json:"gen"`
+	Created time.Time `json:"created"`
+}
+
+// Token is an API token's record (flotila/tokens/<user>/<id>); the secret
+// itself is shown once and only its hash is kept.
+type Token struct {
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	Hash    string    `json:"hash,omitempty"`
+	Created time.Time `json:"created"`
+}
+
+func ValidUsername(n string) error {
+	if !userRe.MatchString(n) {
+		return fmt.Errorf("username %q: 2-31 lowercase letters, digits, dashes", n)
+	}
+	return nil
+}
+
+const MinPassword = 10
+
+func ValidPassword(p string) error {
+	if len(p) < MinPassword {
+		return fmt.Errorf("password must be at least %d characters", MinPassword)
+	}
+	if len(p) > 256 {
+		return errors.New("password too long")
+	}
+	return nil
+}
+
+const pbkdfIter = 600_000 // OWASP guidance for PBKDF2-HMAC-SHA256
+
+// HashPassword derives a salted hash.
+func HashPassword(pw string) string {
+	salt := make([]byte, 16)
+	rand.Read(salt)
+	key, _ := pbkdf2.Key(sha256.New, pw, salt, pbkdfIter, 32)
+	return fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", pbkdfIter, b64(salt), b64(key))
+}
+
+// dummyHash makes a login for an unknown user cost the same as a real one.
+var dummyHash = HashPassword("flotila-dummy-password")
+
+// CheckPassword verifies pw in constant time. An empty hash never matches.
+func CheckPassword(hash, pw string) bool {
+	ok := true
+	if hash == "" {
+		hash, ok = dummyHash, false
+	}
+	p := strings.Split(hash, "$")
+	if len(p) != 4 || p[0] != "pbkdf2-sha256" {
+		return false
+	}
+	iter, err := strconv.Atoi(p[1])
+	salt, err2 := unb64(p[2])
+	want, err3 := unb64(p[3])
+	if err != nil || err2 != nil || err3 != nil || iter < 1 || iter > 10_000_000 {
+		return false
+	}
+	got, err := pbkdf2.Key(sha256.New, pw, salt, iter, len(want))
+	return err == nil && subtle.ConstantTimeCompare(got, want) == 1 && ok
+}
+
+// ---- sessions: signed, stateless cookies ----
+
+// Session is what a cookie asserts; the server still loads the user on every
+// request, so a role change, password change or deletion applies at once.
+type Session struct {
+	User    string
+	Gen     int
+	Expires time.Time
+}
+
+const SessionTTL = 12 * time.Hour
+
+// SignSession encodes "user|gen|exp" with an HMAC-SHA256 tag.
+func SignSession(key []byte, s Session) string {
+	payload := fmt.Sprintf("%s|%d|%d", s.User, s.Gen, s.Expires.Unix())
+	return b64([]byte(payload)) + "." + b64(mac(key, payload))
+}
+
+// VerifySession checks the tag and expiry.
+func VerifySession(key []byte, cookie string, now time.Time) (Session, error) {
+	bad := errors.New("invalid session")
+	a, b, ok := strings.Cut(cookie, ".")
+	if !ok || len(key) == 0 {
+		return Session{}, bad
+	}
+	payload, err := unb64(a)
+	tag, err2 := unb64(b)
+	if err != nil || err2 != nil || !hmac.Equal(tag, mac(key, string(payload))) {
+		return Session{}, bad
+	}
+	p := strings.Split(string(payload), "|")
+	if len(p) != 3 {
+		return Session{}, bad
+	}
+	gen, err := strconv.Atoi(p[1])
+	exp, err2 := strconv.ParseInt(p[2], 10, 64)
+	if err != nil || err2 != nil {
+		return Session{}, bad
+	}
+	s := Session{User: p[0], Gen: gen, Expires: time.Unix(exp, 0)}
+	if !now.Before(s.Expires) {
+		return Session{}, errors.New("session expired")
+	}
+	return s, nil
+}
+
+func mac(key []byte, payload string) []byte {
+	h := hmac.New(sha256.New, key)
+	h.Write([]byte("flotila-session-v1\n" + payload))
+	return h.Sum(nil)
+}
+
+// ---- API tokens: flt_<user>.<id>.<secret> ----
+
+const tokenPrefix = "flt_"
+
+// NewToken returns the token string (shown once) and its record.
+func NewToken(user, name string) (string, Token) {
+	id, secret := make([]byte, 5), make([]byte, 24)
+	rand.Read(id)
+	rand.Read(secret)
+	t := Token{ID: hex.EncodeToString(id), Name: name, Created: time.Now().UTC()}
+	sec := b64(secret)
+	t.Hash = hashSecret(sec)
+	return tokenPrefix + user + "." + t.ID + "." + sec, t
+}
+
+// ParseToken splits a presented token; ok is false if it is not ours.
+func ParseToken(s string) (user, id, secret string, ok bool) {
+	if !strings.HasPrefix(s, tokenPrefix) {
+		return
+	}
+	p := strings.Split(strings.TrimPrefix(s, tokenPrefix), ".")
+	if len(p) != 3 || !userRe.MatchString(p[0]) || !ValidTokenID(p[1]) || p[2] == "" {
+		return
+	}
+	return p[0], p[1], p[2], true
+}
+
+var tokenIDRe = regexp.MustCompile(`^[0-9a-f]{10}$`)
+
+// ValidTokenID guards the id before it is used in a storage path.
+func ValidTokenID(id string) bool { return tokenIDRe.MatchString(id) }
+
+// Check compares a presented secret with the stored hash. Secrets are
+// 192 random bits, so a plain SHA-256 is enough (no stretching needed).
+func (t Token) Check(secret string) bool {
+	return subtle.ConstantTimeCompare([]byte(hashSecret(secret)), []byte(t.Hash)) == 1
+}
+
+func hashSecret(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+// NewKey returns a random 32-byte key, hex encoded.
+func NewKey() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func b64(b []byte) string            { return base64.RawURLEncoding.EncodeToString(b) }
+func unb64(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }

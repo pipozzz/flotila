@@ -44,3 +44,4 @@ nomad job run -detach -var "caddy_image=${EDGE_IMAGE:?set EDGE_IMAGE (build depl
 nomad job run -detach -var "image=$FLOTILA_IMAGE" -var "domain=${FLOTILA_DOMAIN:-}" \
   -var "registry=${FLOTILA_REGISTRY:-}" jobs/flotila.nomad.hcl
 echo "flotila installed. Mark edge nodes with client meta flotila_edge=true."
+echo "Sign in with the API token (FLOTILA_TOKEN), then add users under Users."

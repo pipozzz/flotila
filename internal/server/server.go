@@ -2,7 +2,6 @@
 package server
 
 import (
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -12,9 +11,11 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -25,8 +26,12 @@ var uiFS embed.FS
 type Server struct {
 	nomad *api.Client
 	store *store.Store
-	token string
+	token string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
 	build render.BuildOpts
+
+	keyMu  sync.Mutex
+	key    []byte // session signing key, cached
+	logins limiter
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -51,38 +56,42 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
 	mux.Handle("GET /", http.FileServerFS(subFS()))
-	mux.HandleFunc("GET /api/apps", s.auth(s.listApps))
-	mux.HandleFunc("GET /api/apps/{name}", s.auth(s.getApp))
-	mux.HandleFunc("PUT /api/apps/{name}", s.auth(s.putApp))
-	mux.HandleFunc("DELETE /api/apps/{name}", s.auth(s.deleteApp))
-	mux.HandleFunc("GET /api/apps/{name}/status", s.auth(s.status))
-	mux.HandleFunc("POST /api/apps/{name}/build", s.auth(s.triggerBuild))
-	mux.HandleFunc("GET /api/apps/{name}/builds", s.auth(s.listBuilds))
-	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.auth(s.buildLogs))
-	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.auth(s.deployBuild))
-	mux.HandleFunc("GET /api/dbs", s.auth(s.listDBs))
-	mux.HandleFunc("GET /api/dbs/{name}", s.auth(s.getDB))
-	mux.HandleFunc("PUT /api/dbs/{name}", s.auth(s.putDB))
-	mux.HandleFunc("DELETE /api/dbs/{name}", s.auth(s.deleteDB))
-	mux.HandleFunc("GET /api/dbs/{name}/status", s.auth(s.status))
-	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.auth(s.dbCredentials))
-	mux.HandleFunc("GET /api/dbs/{name}/backups", s.auth(s.listBackups))
-	mux.HandleFunc("POST /api/dbs/{name}/restore", s.auth(s.restoreDB))
-	mux.HandleFunc("GET /api/dbs/{name}/restore", s.auth(s.getRestore))
+	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("GET /api/me", s.need(V, s.me))
+	mux.HandleFunc("PUT /api/me/password", s.need(V, s.changePassword))
+	mux.HandleFunc("GET /api/me/tokens", s.need(V, s.listTokens))
+	mux.HandleFunc("POST /api/me/tokens", s.need(V, s.createToken))
+	mux.HandleFunc("DELETE /api/me/tokens/{id}", s.need(V, s.deleteToken))
+	mux.HandleFunc("GET /api/users", s.need(A, s.listUsers))
+	mux.HandleFunc("PUT /api/users/{name}", s.need(A, s.putUser))
+	mux.HandleFunc("DELETE /api/users/{name}", s.need(A, s.deleteUser))
+	mux.HandleFunc("GET /api/users/{name}/tokens", s.need(A, s.listTokens))
+	mux.HandleFunc("POST /api/users/{name}/tokens", s.need(A, s.createToken))
+	mux.HandleFunc("DELETE /api/users/{name}/tokens/{id}", s.need(A, s.deleteToken))
+
+	mux.HandleFunc("GET /api/apps", s.need(V, s.listApps))
+	mux.HandleFunc("GET /api/apps/{name}", s.need(V, s.getApp))
+	mux.HandleFunc("PUT /api/apps/{name}", s.need(D, s.putApp))
+	mux.HandleFunc("DELETE /api/apps/{name}", s.need(D, s.deleteApp))
+	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
+	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
+	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
+	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
+	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.deployBuild))
+	mux.HandleFunc("GET /api/dbs", s.need(V, s.listDBs))
+	mux.HandleFunc("GET /api/dbs/{name}", s.need(V, s.getDB))
+	mux.HandleFunc("PUT /api/dbs/{name}", s.need(D, s.putDB))
+	mux.HandleFunc("DELETE /api/dbs/{name}", s.need(A, s.deleteDB))
+	mux.HandleFunc("GET /api/dbs/{name}/status", s.need(V, s.status))
+	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.need(D, s.dbCredentials))
+	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
+	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
+	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
 	return mux
-}
-
-func (s *Server) auth(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if s.token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
-			httpErr(w, http.StatusUnauthorized, errors.New("unauthorized"))
-			return
-		}
-		h(w, r)
-	}
 }
 
 type appSummary struct {
@@ -145,7 +154,9 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"app": a, "env_keys": keys}
 	if a.Source != nil {
 		out["webhook_url_path"] = "/hooks/" + a.Name
-		out["webhook_secret"], _ = s.store.WebhookSecret(a.Name)
+		if who(r).Role.Allows(auth.Deployer) { // a secret: not for viewers
+			out["webhook_secret"], _ = s.store.WebhookSecret(a.Name)
+		}
 	}
 	writeJSON(w, out)
 }

@@ -18,6 +18,8 @@ Lightweight, HA-by-design PaaS on HashiCorp Nomad. See [DESIGN.md](DESIGN.md).
 - **Databases**: Postgres, MySQL, Redis in one click, on a Nomad host volume,
   with backups and restore (also into another database: clone prod → staging);
   linking injects `DATABASE_URL` into the app.
+- **Users & roles**: admin / deployer / viewer, password sessions and
+  per-user API tokens for CI, audit log; still no database.
 - **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
   Raft snapshots to S3.
 
@@ -64,7 +66,29 @@ reconciler only auto-deploys builds newer than the last one it handled.
 
 ## API
 
-All `/api` calls take `Authorization: Bearer $FLOTILA_TOKEN`.
+Sign in with a user's password (session cookie, used by the UI) or send
+`Authorization: Bearer <token>`: a user's API token (`flt_…`) or
+`FLOTILA_TOKEN`, the install token (full access; use it to create the first
+admin, then keep it as break-glass).
+
+| Role | Can |
+|---|---|
+| viewer | read apps, databases, builds, logs. No secrets. |
+| deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
+| admin | + users, delete databases, restore |
+
+```
+POST   /api/login                {"username","password"} → HttpOnly session cookie (12 h)
+POST   /api/logout
+GET    /api/me                   name, role
+PUT    /api/me/password          {"current","new"}; signs out other sessions
+GET|POST /api/me/tokens          own API tokens ({"name"}); the token is shown once
+DELETE /api/me/tokens/{id}
+GET    /api/users                                         (admin)
+PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
+DELETE /api/users/{name}         also revokes their tokens
+GET|POST|DELETE /api/users/{name}/tokens[/{id}]           (admin)
+```
 
 ```
 GET    /api/apps

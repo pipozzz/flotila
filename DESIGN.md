@@ -90,6 +90,24 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
   task dumps (pg_dump / mysqldump / a host volume path) into the alloc dir,
   restic pushes to S3 with retention. Restore = one-off batch job (v1).
 
+### Users and access
+- Users in `flotila/users/<name>` (role, PBKDF2-SHA256 hash, 600k rounds),
+  API tokens in `flotila/tokens/<user>/<id>` (only a SHA-256 of the 192-bit
+  secret). Nothing in memory: any replica serves any request.
+- Sessions are stateless cookies `user|gen|exp` + HMAC with a cluster key in
+  `flotila/system` (created once, check-and-set). The user is loaded on every
+  request, so a role change, password change (`gen` bump) or deletion applies
+  immediately on all replicas.
+- Cookie: HttpOnly, SameSite=Strict, Secure behind TLS; cross-origin writes
+  refused. API tokens go in `Authorization`, never in a cookie.
+- Failed logins: 5 per account and 20 per address in 5 minutes, per replica.
+  (An attacker can lock an account's password login for 5 minutes; tokens and
+  `FLOTILA_TOKEN` are unaffected.)
+- `FLOTILA_TOKEN` stays a break-glass admin ("root"). With no token and no
+  users the API is open (dev only).
+- Every write is logged: `audit user=… via=session|token|root method path`.
+- Not yet: per-app/project scoping, SSO/OIDC, 2FA.
+
 ### Production Nomad settings
 - `server { failover_heartbeat_ttl = "30s" }`: default 5m delays rescheduling
   of everything on a dead *leader* node by 5 minutes.
@@ -130,5 +148,5 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
 - **v0 (MVP)**: apps from image, domains + auto TLS, env, HA edge, cluster
   snapshots, app DB backups, minimal UI, logs via Nomad API.
 - **v1**: build from git (BuildKit/Railpack batch job → registry with S3 backend),
-  webhooks, one-click DB templates (done), database restore (done), ACL/users.
+  webhooks, one-click DB templates (done), database restore (done), users and roles (done).
 - **v2**: preview deploys, metrics, Patroni template, multi-cluster.
