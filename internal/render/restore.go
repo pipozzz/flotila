@@ -47,21 +47,58 @@ func SnapshotsJob(name, req string) *api.Job {
 	return job
 }
 
+// restoreJob is the common shape: a prestart "fetch" task (restic) and a
+// "restore" task. Attempts are 0: a half-applied restore is never retried.
+func restoreJob(name, restoreID, snapshot, fetchScript string, restore *api.Task) (*api.Job, *api.TaskGroup) {
+	id := RestoreJobID(name)
+	job, tg := oneShot(id, map[string]string{
+		"flotila": "restore", "flotila.app": name,
+		"flotila.restore": restoreID, "flotila.snapshot": snapshot,
+	})
+	fetch := resticTask("fetch", fetchScript, repoCreds)
+	fetch.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
+	tg.Tasks = []*api.Task{fetch, restore}
+	tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)} // room for the dump
+	return job, tg
+}
+
+func fetchDump(snapshot, file string) string {
+	return fmt.Sprintf(`restic dump %s /alloc/data/%s > /alloc/data/%[2]s.tmp && mv /alloc/data/%[2]s.tmp /alloc/data/%[2]s && ls -l /alloc/data/%[2]s`, snapshot, file)
+}
+
+func shTask(image, what, script string) *api.Task {
+	t := api.NewTask("restore", "docker").
+		SetConfig("image", image).
+		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
+		SetConfig("args", []string{"set -e; echo \"flotila: restoring " + what + "\"; " + script + "; echo 'flotila: restore finished'"})
+	t.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
+	return t
+}
+
+// redisRestore loads the RDB into a throwaway redis inside the restore job
+// and makes the live database replicate from it once: a full sync swaps the
+// dataset only after the whole RDB has arrived, so a failed restore leaves
+// the data as it was, and redis never has to be stopped. Afterwards the
+// database is a master again (and rewrites its AOF from the new data).
+const redisRestore = `cd /alloc/data
+redis-server --port 6379 --dir /alloc/data --dbfilename dump.rdb --appendonly no --save "" --requirepass "$PASSWORD" --daemonize yes --logfile /alloc/data/src.log
+S="redis-cli -a $PASSWORD --no-auth-warning"
+T="redis-cli -h $DBHOST -p $DBPORT -a $PASSWORD --no-auth-warning"
+i=0; until [ "$($S ping 2>/dev/null)" = PONG ]; do i=$((i+1)); [ $i -gt 300 ] && { echo "backup did not load:"; tail -5 src.log; exit 1; }; sleep 1; done
+echo "backup holds $($S dbsize) keys; database holds $($T dbsize) keys"
+finish() { $T replicaof no one >/dev/null; $T config set masterauth "" >/dev/null; }
+trap finish EXIT
+$T config set masterauth "$PASSWORD" >/dev/null
+$T replicaof "$NOMAD_HOST_IP_src" "$NOMAD_HOST_PORT_src" >/dev/null
+i=0; until $T info replication | grep -q "master_link_status:up"; do i=$((i+1)); [ $i -gt 600 ] && { echo "sync did not finish; database left as it was"; exit 1; }; sleep 1; done
+finish; trap - EXIT
+echo "database now holds $($T dbsize) keys"`
+
 // RestoreJob fetches the dump from a snapshot (prestart, restic) and loads
 // it into the running database over the network. The snapshot may come from
 // another database of the same kind (clone production into staging).
 func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
-	id := RestoreJobID(d.Name)
-	job, tg := oneShot(id, map[string]string{
-		"flotila": "restore", "flotila.app": d.Name,
-		"flotila.restore": restoreID, "flotila.snapshot": snapshot,
-	})
 	file := DumpFile[d.Kind]
-	fetch := resticTask("fetch",
-		fmt.Sprintf(`restic dump %s /alloc/data/%s > /alloc/data/%[2]s.tmp && mv /alloc/data/%[2]s.tmp /alloc/data/%[2]s && ls -l /alloc/data/%[2]s`, snapshot, file),
-		repoCreds)
-	fetch.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
-
 	var script string
 	switch d.Kind {
 	case "postgres":
@@ -71,21 +108,49 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	case "mysql":
 		// mysqldump output drops and re-creates each table.
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "redis":
+		script = redisRestore
 	}
-	restore := api.NewTask("restore", "docker").
-		SetConfig("image", d.Image()).
-		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{"set -e; echo \"flotila: restoring " + snapshot + " into " + d.Name + "\"; " + script + "; echo 'flotila: restore finished'"})
+	restore := shTask(d.Image(), snapshot+" into "+d.Name, script)
 	restore.Templates = []*api.Template{{
-		EmbeddedTmpl: ptr(ownVar(id) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
+		EmbeddedTmpl: ptr(ownVar(RestoreJobID(d.Name)) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
 {{ end }}`, d.Name)),
 		DestPath: ptr("secrets/db.env"),
 		Envvars:  ptr(true),
 	}}
-	restore.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
-	tg.Tasks = []*api.Task{fetch, restore}
-	// Room for the dump file (attempts are 0: a half-applied restore is never retried).
-	tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
+	job, tg := restoreJob(d.Name, restoreID, snapshot, fetchDump(snapshot, file), restore)
+	if d.Kind == "redis" {
+		// The database connects back to the throwaway redis on this port.
+		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "src", To: 6379}}}}
+		restore.SetConfig("ports", []string{"src"})
+	}
 	return job
+}
+
+// AppRestoreJob restores an app's own backup: a postgres dump back into the
+// DSN it was taken from, or a host path on the node it was taken on.
+func AppRestoreJob(a *app.App, restoreID, snapshot, node string) *api.Job {
+	id := RestoreJobID(a.Name)
+	switch a.Backup.Kind {
+	case "volume":
+		// restic writes straight into the host path; --delete removes files
+		// that are not in the backup, so the path matches the snapshot.
+		fetch := fmt.Sprintf(`restic restore %s:/data --target /data --delete`, snapshot)
+		done := shTask(resticImage, snapshot+" into "+a.Backup.Source, "ls -la /data | head -20")
+		done.Resources = &api.Resources{CPU: ptr(100), MemoryMB: ptr(64)}
+		job, tg := restoreJob(a.Name, restoreID, snapshot, fetch, done)
+		for _, t := range tg.Tasks {
+			t.SetConfig("volumes", []string{a.Backup.Source + ":/data"})
+		}
+		tg.Tasks[0].Resources.MemoryMB = ptr(512)
+		job.Constraints = []*api.Constraint{{LTarget: "${node.unique.name}", Operand: "=", RTarget: node}}
+		return job
+	default: // postgres
+		restore := shTask("postgres:17-alpine", snapshot+" into the backup source database",
+			`pg_restore -d "$SOURCE" --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/dump.pgc`)
+		restore.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
+		job, _ := restoreJob(a.Name, restoreID, snapshot, fetchDump(snapshot, "dump.pgc"), restore)
+		return job
+	}
 }

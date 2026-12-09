@@ -110,6 +110,10 @@ GET    /api/apps/{name}/status   allocations + health
 POST   /api/apps/{name}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{name}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
 GET    /api/apps/{name}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
+GET    /api/apps/{name}/backups  snapshots of the app's own backup (each with its node)
+POST   /api/apps/{name}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
+                                 into the backup source; host path back onto that node (node: volume only)
+GET    /api/apps/{name}/restore  last restore: status + logs
 GET    /api/apps/{name}/builds   newest first: id, ref, image, status, deployed
 GET    /api/apps/{name}/builds/{id}/logs
 POST   /api/apps/{name}/builds/{id}/deploy   rollback / roll forward to a successful build
@@ -123,7 +127,8 @@ GET    /api/dbs/{name}/logs      as for apps
 GET    /api/dbs/{name}/credentials   user, password, cluster-internal address and URL
 GET    /api/dbs/{name}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here)
-POST   /api/dbs/{name}/restore   {"snapshot": "<id>"}: load the dump into the running db
+POST   /api/dbs/{name}/restore   {"snapshot": "<id>"}: load the backup into the running db
+                                 (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{name}/restore   last restore: status + logs
 POST   /hooks/{name}             push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{name}

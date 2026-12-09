@@ -32,7 +32,10 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Database backups (pg_dump, mysqldump) | dump → restic snapshot OK |
 | Restore postgres (990 of 1000 rows deleted) | backup → list → restore: 1000 rows back; job logs in UI |
 | Restore mysql (table dropped) | mysqldump backup → restore: table and 3 rows back |
-| Restore redis | 422, not supported yet |
+| Restore redis (key deleted, changed, added) | restore: the 3 keys of the backup, still master, survives a restart; bad snapshot id: failed, data untouched |
+| Clone redis backup into another redis | 1 key → the 3 keys of the backup |
+| App backup: external postgres | 3 of 5 rows deleted → restore: 5 rows |
+| App backup: host path | file changed, one deleted, one added → restore on the backup's node: as in the backup |
 | Clone maindb backup into staging db | `?from=maindb` lists its snapshots; restore into staging: 1000 rows |
 | Second restore while one is queued/running | 409 |
 | Delete db, re-create | data and password kept (row still there); `?purge_data=true` removes volume + password |

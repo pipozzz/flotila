@@ -88,7 +88,13 @@ service with HTTP health check + flotila tags, `update { canary, auto_revert }`,
   in a prestart task, then restic pushes it to S3.
 - **Apps**: an app with `backup` set gets `flotila-backup-<app>`: a prestart
   task dumps (pg_dump / mysqldump / a host volume path) into the alloc dir,
-  restic pushes to S3 with retention. Restore = one-off batch job (v1).
+  restic pushes to S3 with retention. Restore is a one-off job: a postgres
+  dump goes back into the DSN it was taken from (`pg_restore --clean`, one
+  transaction); a host path is written back with `restic restore --delete`
+  on the node the backup ran on (recorded as snapshot tag `flotila-node=`),
+  while the app keeps running. The backup job of a host path is not pinned
+  to a node: use it for paths that are the same on every node (shared
+  mount) or pin the data yourself.
 
 ### Users and access
 - Users in `flotila/users/<name>` (role, PBKDF2-SHA256 hash, 600k rounds),
@@ -149,7 +155,10 @@ gone. Clients must set `telemetry { publish_allocation_metrics = true }`.
   Any snapshot of the same kind can be restored, so prod → staging clones
   are the same operation. One restore per database at a time; never retried.
   Listing snapshots runs a one-shot `restic snapshots --json` job.
-  Redis restore is not supported yet (needs the RDB in place while stopped).
+  Redis: the restore job loads the RDB into a throwaway redis and the live
+  database replicates from it once (`REPLICAOF`, then back to master). A full
+  sync swaps the dataset only after the whole RDB arrived, so nothing is
+  stopped and a failed restore leaves the data untouched.
 - **Not HA**: losing the node with the volume means the database is down until
   the node returns or you restore. v2: Patroni template (Nomad Variables or
   Consul as DCS), or CSI volumes that can move.

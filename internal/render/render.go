@@ -127,6 +127,10 @@ func ownVar(id string) string {
 
 const resticImage = "restic/restic:0.17.3"
 
+// NodeTag prefixes the snapshot tag naming the node a backup ran on; a host
+// path can only be restored there.
+const NodeTag = "flotila-node="
+
 // backup assembles a periodic dump + restic job in the system namespace.
 type backup struct {
 	job    *api.Job
@@ -183,9 +187,10 @@ func (b *backup) dump(image, script, extra string) {
 func (b *backup) finish(path string, keep int) *api.Job {
 	b.restic.SetConfig("args", []string{fmt.Sprintf(
 		`set -e; restic cat config >/dev/null 2>&1 || restic init; `+
-			`restic backup --host flotila --tag %[1]s %[2]s; `+
+			`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `+
 			`restic forget --host flotila --tag %[1]s --keep-daily %[3]d --prune`,
 		b.tag, path, keep)})
+	b.restic.Env = map[string]string{"NODE": "${node.unique.name}"}
 	b.tg.Tasks = append(b.tg.Tasks, b.restic)
 	b.job.TaskGroups = []*api.TaskGroup{b.tg}
 	return b.job

@@ -63,6 +63,10 @@ func (g *GitSource) BuildContext(ref string) string {
 	return c
 }
 
+// HostPathRe keeps a volume source a plain path: it ends up in a docker
+// volume spec, where ":" would add mount options.
+var HostPathRe = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
+
 // Backup configures a periodic backup job for the app.
 type Backup struct {
 	Kind      string `json:"kind"`                 // "postgres" | "volume" (mysql: v1)
@@ -152,6 +156,9 @@ func (a *App) Validate() error {
 		}
 		if b.Schedule == "" || b.Source == "" {
 			errs = append(errs, errors.New("backup needs schedule and source"))
+		}
+		if b.Kind == "volume" && !HostPathRe.MatchString(b.Source) {
+			errs = append(errs, errors.New("backup source must be an absolute host path (letters, digits, . _ - /)"))
 		}
 	}
 	return errors.Join(errs...)

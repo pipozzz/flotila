@@ -26,10 +26,11 @@ type snapshot struct {
 	ShortID string    `json:"short_id"`
 	Time    time.Time `json:"time"`
 	Tags    []string  `json:"tags"`
+	Node    string    `json:"node,omitempty"` // where the backup ran
 }
 
-// listBackups runs a one-shot restic job and returns the snapshots tagged
-// with the database name (or ?from=<other db>, for cloning).
+// listBackups returns the snapshots of a database (or of ?from=<other db
+// of the same kind>, for cloning).
 func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	d, ok := s.loadDB(w, name)
@@ -43,6 +44,17 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("from: no %s database %q", d.Kind, from))
 		return
 	}
+	s.snapshots(w, from)
+}
+
+func (s *Server) listAppBackups(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.loadApp(w, r.PathValue("name")); ok {
+		s.snapshots(w, r.PathValue("name"))
+	}
+}
+
+// snapshots runs a one-shot restic job and writes the snapshots tagged name.
+func (s *Server) snapshots(w http.ResponseWriter, from string) {
 	req := newBuildID()
 	if _, _, err := s.nomad.Jobs().Register(render.SnapshotsJob(from, req), sysW); err != nil {
 		httpErr(w, 502, err)
@@ -68,8 +80,49 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, fmt.Errorf("restic output: %w", err))
 		return
 	}
+	for i := range snaps {
+		for _, t := range snaps[i].Tags {
+			if n, ok := strings.CutPrefix(t, render.NodeTag); ok {
+				snaps[i].Node = n
+			}
+		}
+	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Time.After(snaps[j].Time) })
 	writeJSON(w, snaps)
+}
+
+type restoreReq struct {
+	Snapshot string `json:"snapshot"`
+	Node     string `json:"node"` // volume backups: the snapshot's node
+}
+
+// restoreBody parses the request and refuses a second restore in flight.
+func (s *Server) restoreBody(w http.ResponseWriter, r *http.Request, name string) (restoreReq, bool) {
+	var body restoreReq
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || !snapRe.MatchString(body.Snapshot) {
+		httpErr(w, 400, errors.New(`body must be {"snapshot": "<restic snapshot id>"}`))
+		return body, false
+	}
+	if cur, _ := s.restoreState(name); cur != nil && (cur.Status == "running" || cur.Status == "queued" && time.Since(cur.submitted) < 5*time.Minute) {
+		httpErr(w, 409, fmt.Errorf("restore %s is still running", cur.ID))
+		return body, false
+	}
+	return body, true
+}
+
+// startRestore stores the job's secrets and registers it.
+func (s *Server) startRestore(w http.ResponseWriter, name, snapshot string, secrets map[string]string, job func(id string) *api.Job) {
+	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), secrets); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	id := newBuildID()
+	if _, _, err := s.nomad.Jobs().Register(job(id), sysW); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	slog.Info("restore started", "name", name, "snapshot", snapshot, "restore", id)
+	writeJSON(w, map[string]string{"name": name, "restore_id": id})
 }
 
 // restoreDB starts a restore of a snapshot into the running database.
@@ -79,19 +132,8 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var body struct {
-		Snapshot string `json:"snapshot"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || !snapRe.MatchString(body.Snapshot) {
-		httpErr(w, 400, errors.New(`body must be {"snapshot": "<restic snapshot id>"}`))
-		return
-	}
-	if d.Kind == "redis" {
-		httpErr(w, 422, errors.New("redis restore is not supported yet (the RDB has to replace the data dir while redis is stopped)"))
-		return
-	}
-	if cur, _ := s.restoreState(name); cur != nil && (cur.Status == "running" || cur.Status == "queued" && time.Since(cur.submitted) < 5*time.Minute) {
-		httpErr(w, 409, fmt.Errorf("restore %s is still running", cur.ID))
+	body, ok := s.restoreBody(w, r, name)
+	if !ok {
 		return
 	}
 	pw, err := s.store.DBPassword(name)
@@ -99,18 +141,49 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	jobID := render.RestoreJobID(name)
-	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(jobID), map[string]string{"PASSWORD": pw}); err != nil {
+	s.startRestore(w, name, body.Snapshot, map[string]string{"PASSWORD": pw},
+		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot) })
+}
+
+var nodeRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// restoreApp restores the app's own backup (external postgres or host path).
+func (s *Server) restoreApp(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	a, ok := s.loadApp(w, name)
+	if !ok {
+		return
+	}
+	if a.Backup == nil {
+		httpErr(w, 422, errors.New("the app has no backup configured, so there is nowhere to restore to"))
+		return
+	}
+	body, ok := s.restoreBody(w, r, name)
+	if !ok {
+		return
+	}
+	secrets := map[string]string{"SOURCE": a.Backup.Source}
+	if a.Backup.Kind == "volume" {
+		if !nodeRe.MatchString(body.Node) {
+			httpErr(w, 422, errors.New("node: a host path is restored on the node the backup ran on; this backup does not record one (made by an older flotila), so pass \"node\""))
+			return
+		}
+		secrets = map[string]string{"SOURCE": "-"}
+	}
+	s.startRestore(w, name, body.Snapshot, secrets,
+		func(id string) *api.Job { return render.AppRestoreJob(a, id, body.Snapshot, body.Node) })
+}
+
+func (s *Server) loadApp(w http.ResponseWriter, name string) (*app.App, bool) {
+	a, err := s.store.Get(name)
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return nil, false
+	} else if err != nil {
 		httpErr(w, 500, err)
-		return
+		return nil, false
 	}
-	id := newBuildID()
-	if _, _, err := s.nomad.Jobs().Register(render.RestoreJob(d, id, body.Snapshot), sysW); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	slog.Info("restore started", "db", name, "snapshot", body.Snapshot, "restore", id)
-	writeJSON(w, map[string]string{"db": name, "restore_id": id})
+	return a, true
 }
 
 type restoreView struct {
@@ -217,6 +290,11 @@ func (s *Server) allocLogs(stub *api.AllocationListStub, task, typ string) (stri
 	}
 	defer rc.Close()
 	b, err := io.ReadAll(io.LimitReader(rc, 1<<20))
+	// A task that never started has no log file; Nomad answers with the
+	// stat error as the body.
+	if bytes.HasPrefix(b, []byte("stat ")) && bytes.Contains(b, []byte("no such file or directory")) {
+		return "", err
+	}
 	return string(b), err
 }
 

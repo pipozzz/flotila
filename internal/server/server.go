@@ -90,6 +90,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/dbs/{name}", s.need(A, s.deleteDB))
 	mux.HandleFunc("GET /api/dbs/{name}/status", s.need(V, s.status))
 	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.need(D, s.dbCredentials))
+	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
+	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.restoreApp))
+	mux.HandleFunc("GET /api/apps/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
 	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
@@ -187,6 +190,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, ok := present["backup"]; !ok {
 			a.Backup = old.Backup
+		} else if a.Backup != nil && a.Backup.Source == "" && old.Backup != nil && old.Backup.Kind == a.Backup.Kind {
+			a.Backup.Source = old.Backup.Source // unchanged: GET never shows it
 		}
 		if _, ok := present["databases"]; !ok {
 			a.Databases = old.Databases
@@ -288,6 +293,10 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	// A restore leaves its job and a copy of the backup source behind.
+	s.nomad.Jobs().Deregister(render.RestoreJobID(name), true, sysW)
+	s.nomad.Jobs().Deregister(render.SnapshotsJobID(name), true, sysW)
+	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)
 		return
