@@ -271,6 +271,41 @@ environments:
   deleting databases need the admin role.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
+### From docker-compose
+
+```
+flotila import compose -f docker-compose.yml -project shop -env production -o flotila.yaml
+flotila plan            # then apply
+```
+
+Offline, best effort; every dropped or changed thing is a warning (stderr;
+`POST /api/import/compose?project=P&environment=E` and *Import from
+docker-compose* in the UI return them too).
+
+- `postgres`/`postgis`, `mysql`/`mariadb`, `redis`/`valkey` services become
+  databases (the official image's tag is kept, other images take flotila's
+  default; MariaDB runs as MySQL). Their data is not migrated.
+- App env values that point at a database become links: a URL with
+  `@db:` or `//db` → `env`; `db` (in a `*HOST*` variable) and `db:5432` →
+  `env_parts` host / hostport (a host alone also gets the port next to it,
+  `DB_HOST` → `DB_PORT`: database ports are dynamic); values equal to the
+  database's `POSTGRES_*` / `MYSQL_*` user, password or database (also
+  `MYSQL_ROOT_PASSWORD`, `*_FILE`) → user / password / database. Those
+  values leave `env`: no credentials are copied.
+- Other services become apps: image, command (a string is split into words;
+  one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
+  port, `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
+  memory_mb (MiB), volumes (bind mounts become empty volumes), the healthcheck's
+  `http://localhost…/path`, Traefik `Host()` / caddy / `VIRTUAL_HOST` →
+  domains. `build:` with a git URL becomes `source`; a local one leaves
+  `image: ""` and plan fails until you set it. Services with the same image
+  and env become one app (web + worker); `restart: "no"` gets count 0.
+- Apps have no private network between them: `http://api:3000` becomes
+  `https://<api's domain>` when api has one, otherwise a warning.
+- `${VAR:-default}` takes the default; `${VAR}` stays and `flotila plan`
+  fills it from its environment (the UI does not: replace it there).
+  `env_file`, `.env` and local build contexts are not read.
+
 ## Labels and rollouts
 
 Apps carry labels: `"labels":{"template":"ghost","tier":"customer"}`. A
@@ -429,6 +464,7 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
+POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)

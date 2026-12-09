@@ -69,6 +69,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/export", s.need(V, s.exportProject))
 	mux.HandleFunc("POST /api/plan", s.need(V, s.planProject))
 	mux.HandleFunc("POST /api/apply", s.need(D, s.applyProject))
+	mux.HandleFunc("POST /api/import/compose", s.need(V, s.importCompose))
 	mux.HandleFunc("GET /api/templates", s.need(V, s.listTemplates))
 	mux.HandleFunc("GET /api/templates/{name}", s.need(V, s.getTemplate))
 	mux.HandleFunc("PUT /api/templates/{name}", s.need(A, s.putTemplate))

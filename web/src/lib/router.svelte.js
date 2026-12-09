@@ -11,6 +11,7 @@
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
+//   #/import[/<p>/<e>]       docker-compose → flotila.yaml (then plan)
 //   #/watches[/new|/<n>[/edit]]  image watches
 //   #/system                 release, data schema, upgrade backups (admin)
 //   #/templates              app templates (admins manage custom ones)
@@ -32,6 +33,7 @@ function parse(h) {
     case 'notifications': return { name: 'notifications' }
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
+    case 'import': return { name: 'importCompose', project: parts[1], env: parts[2] }
     case 'templates': return { name: 'templates' }
     case 'system': return { name: 'system' }
     case 'watches':
@@ -60,6 +62,7 @@ export const href = {
   rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
   newRollout: () => '#/rollouts/new',
   plan: () => '#/plan',
+  importCompose: (p, e) => `#/import${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}`,
   templates: () => '#/templates',
   system: () => '#/system',
   watches: () => '#/watches',

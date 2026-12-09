@@ -119,6 +119,8 @@ export const api = {
   exportProject: (p, format) => req('GET', `/api/projects/${enc(p)}/export${format === 'json' ? '?format=json' : ''}`, undefined, { raw: true }).then((r) => r.text()),
   plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
+  // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
+  importCompose: (src, project, env) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`, src, { text: true }),
 
   // Image watches: look for newer tags of labelled apps, notify or roll out.
   watches: () => req('GET', '/api/watches'),

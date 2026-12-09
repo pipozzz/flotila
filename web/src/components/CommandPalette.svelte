@@ -19,6 +19,7 @@
       { group: 'Navigation', icon: 'rollout', title: 'Rollouts', run: () => go(href.rollouts()) },
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New rollout', run: () => go(href.newRollout()) }] : []),
       { group: 'Navigation', icon: 'code', title: 'Plan from file (flotila.yaml)', run: () => go(href.plan()) },
+      { group: 'Navigation', icon: 'upload', title: 'Import from docker-compose', run: () => go(href.importCompose()) },
       { group: 'Navigation', icon: 'eye', title: 'Image watches', run: () => go(href.watches()) },
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),
       { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
@@ -37,6 +38,7 @@
       for (const e of p.environments) {
         out.push({ group: 'Create', icon: 'plus', title: `New app in ${p.name} / ${e}`, run: () => go(href.newApp(p.name, e)) })
         out.push({ group: 'Create', icon: 'db', title: `New database in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
+        out.push({ group: 'Create', icon: 'upload', title: `Import docker-compose into ${p.name} / ${e}`, run: () => go(href.importCompose(p.name, e)) })
       }
     for (const a of fleet.apps)
       out.push({ group: 'Logs', icon: 'logs', title: `Logs: ${a.name}`, sub: `${a.project} / ${a.environment}`, run: () => go(href.app(a.id, 'logs')) })

@@ -1,0 +1,65 @@
+# A Node app: web + worker from one image, a one-off migration, an API,
+# PostgreSQL and Valkey.
+name: Shop_App
+x-app: &app
+  image: ghcr.io/acme/shop:${TAG:-1.4.2}
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: postgres://shop:${PG_PASSWORD}@postgres:5432/shop?sslmode=disable
+    REDIS_URL: redis://cache:6379
+    SESSION_SECRET: ${SESSION_SECRET:?set it}
+    API_URL: http://api:4000/v1
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+  depends_on:
+    postgres: {condition: service_healthy}
+    cache: {condition: service_started}
+services:
+  web:
+    <<: *app
+    command: node server.js
+    ports: ["3000:3000", "9229:9229"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/healthz"]
+      interval: 10s
+    deploy:
+      replicas: 3
+      resources:
+        limits: {cpus: "0.5", memory: 512M}
+    labels:
+      traefik.http.routers.shop.rule: Host(`shop.example.com`) || Host(`www.shop.example.com`)
+  worker:
+    <<: *app
+    command: ["node", "worker.js", "--queue", "default"]
+    deploy:
+      resources:
+        limits: {cpus: "0.25", memory: 256m}
+  migrate:
+    <<: *app
+    command: npm run migrate && echo done
+    restart: "no"
+  api:
+    image: ghcr.io/acme/api:2.0
+    ports: ["4000"]
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: shop
+      PGPASSWORD: ${PG_PASSWORD}
+      PGDATABASE: shop
+    labels:
+      traefik.http.routers.api.rule: Host(`api.shop.example.com`)
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: shop
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop"]
+  cache:
+    image: valkey/valkey:8
+volumes:
+  pgdata:

@@ -15,6 +15,7 @@
   import Rollout from './routes/Rollout.svelte'
   import RolloutForm from './routes/RolloutForm.svelte'
   import Plan from './routes/Plan.svelte'
+  import ImportCompose from './routes/ImportCompose.svelte'
   import Templates from './routes/Templates.svelte'
   import System from './routes/System.svelte'
   import Watches from './routes/Watches.svelte'
@@ -229,6 +230,8 @@
           {#key cur.id}<Rollout id={cur.id} />{/key}
         {:else if cur.name === 'plan'}
           <Plan />
+        {:else if cur.name === 'importCompose'}
+          {#key (cur.project ?? '') + '/' + (cur.env ?? '')}<ImportCompose project={cur.project} env={cur.env} />{/key}
         {:else if cur.name === 'watches'}
           <Watches />
         {:else if cur.name === 'watch'}

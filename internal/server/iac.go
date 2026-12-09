@@ -41,23 +41,18 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/compose"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/yamlx"
 	"sigs.k8s.io/yaml"
 )
 
-type iacDoc struct {
-	Project      string            `json:"project"`
-	Description  string            `json:"description,omitempty"`
-	Previews     *app.Previews     `json:"previews,omitempty"`
-	Environments map[string]iacEnv `json:"environments"`
-}
-
-type iacEnv struct {
-	Databases map[string]map[string]any `json:"databases,omitempty"`
-	Apps      map[string]map[string]any `json:"apps,omitempty"`
-}
+// The file's types live in app: the compose importer writes them too.
+type (
+	iacDoc = app.ProjectFile
+	iacEnv = app.EnvironmentFile
+)
 
 // change is one step of a plan.
 type change struct {
@@ -754,4 +749,30 @@ func (s *Server) internalProject(r *http.Request, name string, body any) string 
 	}
 	json.Unmarshal(rec.Body.Bytes(), &e)
 	return e.Error
+}
+
+// importCompose: POST /api/import/compose?project=P&environment=E with a
+// docker-compose file as the body → {"yaml": flotila.yaml, "warnings": [...]}.
+// A pure conversion: nothing changes until the file is planned and applied.
+func (s *Server) importCompose(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	q := r.URL.Query()
+	doc, warnings, err := compose.Convert(raw, q.Get("project"), q.Get("environment"))
+	if err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	out, err := compose.YAML(doc)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if warnings == nil {
+		warnings = []string{}
+	}
+	writeJSON(w, map[string]any{"project": doc.Project, "yaml": string(out), "warnings": warnings})
 }

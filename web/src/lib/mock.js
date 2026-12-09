@@ -482,6 +482,42 @@ function readOnlyGate(method, p, url, body) {
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState
+// docker-compose import: a rough line-based reading (services, image, first
+// port, Traefik Host rule); the server's converter does much more.
+function importMock(src, url) {
+  if (typeof src !== 'string' || !/^services:/m.test(src)) fail(400, 'no services: not a compose file?')
+  const project = url.searchParams.get('project'), env = url.searchParams.get('environment') || 'production'
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(project ?? '')) fail(400, `project name "${project ?? ''}": lowercase letters, digits and single dashes, at most 30 characters`)
+  const svcs = {}
+  let cur = null, inServices = false
+  for (const line of src.split('\n')) {
+    if (/^\S/.test(line)) { inServices = /^services:/.test(line); cur = null; continue }
+    if (!inServices) continue
+    const s = line.match(/^ {2}([\w.-]+):\s*$/)
+    if (s) { cur = svcs[s[1]] = { ports: [] }; continue }
+    if (!cur) continue
+    const img = line.match(/^\s+image:\s*["']?([^"'\s]+)/)
+    if (img) cur.image = img[1]
+    const port = line.match(/^\s+(?:ports:\s*\[\s*|-\s*)["']?(?:[\d.]+:)?(?:\d+:)?(\d+)["']?/)
+    if (port && /ports|^\s+-/.test(line) && !cur.image?.startsWith('${')) cur.ports.push(+port[1])
+    const host = line.match(/Host\(`([^`]+)`\)/)
+    if (host) cur.domain = host[1]
+  }
+  const warnings = ['demo: this is a simplified conversion; the real one also links env variables to databases, keeps commands, volumes and resources']
+  const apps = {}, databases = {}
+  for (const [n, s] of Object.entries(svcs)) {
+    const base = (s.image ?? '').split('/').pop().split(':')[0]
+    const kind = { postgres: 'postgres', postgis: 'postgres', mysql: 'mysql', mariadb: 'mysql', redis: 'redis', valkey: 'redis' }[base]
+    if (kind) { databases[n] = { kind }; warnings.push(`${n}: data in its volumes is not migrated: the flotila database starts empty`); continue }
+    if (!s.image) warnings.push(`${n}: build cannot be converted: set image or source`)
+    const port = s.ports.find((p) => ![22, 443, 5432, 3306, 6379].includes(p))
+    if (port && !s.domain) warnings.push(`${n}: no domain: add domains to the service to reach it`)
+    apps[n] = { image: s.image ?? '', ...(Object.keys(databases).length ? { databases: Object.keys(databases).map((db) => ({ db })) } : {}),
+      services: [{ name: port ? 'web' : n, ...(port ? { port } : {}), ...(port && s.domain ? { domains: [s.domain] } : {}) }] }
+  }
+  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
+}
 
 let planSeq = 0
 function planMock(p, file, url) {
@@ -656,6 +692,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
+  if (p === '/api/import/compose') return importMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
