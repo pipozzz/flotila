@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
@@ -116,26 +117,18 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.Name = r.PathValue("project")
-	if err := app.ValidProject(p.Name); err != nil {
-		httpErr(w, 422, err)
-		return
-	}
-	if len(p.Description) > 200 {
-		httpErr(w, 422, errors.New("description: at most 200 characters"))
-		return
-	}
 	if len(p.Environments) == 0 {
 		p.Environments = []string{"production"}
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			p.Environments = old.Environments // omitted: keep
+		}
 	}
-	for i, e := range p.Environments {
-		if err := app.ValidSegment("environment", e); err != nil {
-			httpErr(w, 422, err)
-			return
-		}
-		if slices.Contains(p.Environments[:i], e) {
-			httpErr(w, 422, fmt.Errorf("environment %q twice", e))
-			return
-		}
+	if p.Previews != nil && p.Previews.Max == 0 {
+		p.Previews.Max = 5
+	}
+	if err := p.Validate(); err != nil {
+		httpErr(w, 422, err)
+		return
 	}
 	if old, err := s.store.GetProject(p.Name); err == nil {
 		apps, dbs, err := s.contents(p.Name)
@@ -196,10 +189,7 @@ type cloneResult struct {
 	Error string `json:"error,omitempty"`
 }
 
-// cloneEnvironment creates an environment as a copy of another: the same
-// databases (empty, new passwords), and the same apps with their env, image
-// and services, linked to the new databases. Domains are left out (they
-// belong to the source), as are backups.
+// cloneEnvironment creates an environment as a copy of another.
 func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
@@ -209,66 +199,92 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
-	pname := r.PathValue("project")
-	p, err := s.store.GetProject(pname)
+	p, ok := s.loadProject(w, r.PathValue("project"))
+	if !ok {
+		return
+	}
+	out, status, err := s.copyEnvironment(r, p, body.From, body.Name, copyOpts{})
+	if err != nil {
+		httpErr(w, status, err)
+		return
+	}
+	writeJSON(w, map[string]any{"environment": body.Name, "created": out})
+}
+
+func (s *Server) loadProject(w http.ResponseWriter, name string) (*app.Project, bool) {
+	p, err := s.store.GetProject(name)
 	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, err)
-		return
+		return nil, false
 	} else if err != nil {
 		httpErr(w, 500, err)
-		return
+		return nil, false
 	}
-	if err := app.ValidSegment("environment", body.Name); err != nil {
-		httpErr(w, 422, err)
-		return
+	return p, true
+}
+
+// copyOpts adjusts a copy: previews build the request's branch and get
+// their own domains.
+type copyOpts struct {
+	Refs    map[string]string              // git repo → ref to build instead of source.ref
+	Domains func(app, svc string) []string // domains of a service with a port
+}
+
+// copyEnvironment adds environment to and fills it with copies of from:
+// the same databases (empty, new passwords), and the same apps with their
+// env, image and services, linked to the new databases. Domains are left
+// out unless opts gives them, as are backups. Creation goes through the
+// normal handlers as the calling user, so validation and scoping apply.
+func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to string, opts copyOpts) ([]cloneResult, int, error) {
+	if err := app.ValidSegment("environment", to); err != nil {
+		return nil, 422, err
 	}
-	if slices.Contains(p.Environments, body.Name) {
-		httpErr(w, 409, fmt.Errorf("environment %s exists", body.Name))
-		return
+	if slices.Contains(p.Environments, to) {
+		return nil, 409, fmt.Errorf("environment %s exists", to)
 	}
-	if !slices.Contains(p.Environments, body.From) {
-		httpErr(w, 422, fmt.Errorf("no environment %q to copy", body.From))
-		return
+	if !slices.Contains(p.Environments, from) {
+		return nil, 422, fmt.Errorf("no environment %q to copy", from)
 	}
-	apps, dbs, err := s.contents(pname)
+	apps, dbs, err := s.contents(p.Name)
 	if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, 500, err
 	}
-	p.Environments = append(p.Environments, body.Name)
+	p.Environments = append(p.Environments, to)
 	if err := s.store.PutProject(p); err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, 500, err
 	}
-	slog.Info("environment cloned", "project", pname, "from", body.From, "to", body.Name)
+	slog.Info("environment copied", "project", p.Name, "from", from, "to", to)
 
 	out := []cloneResult{}
-	newID := func(name string) string { return app.MakeID(pname, body.Name, name) }
-	for _, id := range dbs[body.From] {
+	newID := func(name string) string { return app.MakeID(p.Name, to, name) }
+	for _, id := range dbs[from] {
 		d, err := s.store.GetDB(id)
 		if err != nil {
 			out = append(out, cloneResult{"db", id, err.Error()})
 			continue
 		}
 		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB}
-		out = append(out, cloneResult{"db", newID(d.Name), s.internal(r, s.putDB, "/api/dbs/", newID(d.Name), c)})
+		out = append(out, cloneResult{"db", newID(d.Name), s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
 	}
-	for _, id := range apps[body.From] {
+	for _, id := range apps[from] {
 		a, err := s.store.Get(id)
 		if err != nil {
 			out = append(out, cloneResult{"app", id, err.Error()})
 			continue
 		}
 		c := *a
-		c.ID, c.Environment, c.Backup, c.Build = "", body.Name, nil, ""
+		c.ID, c.Environment, c.Backup, c.Build = "", to, nil, ""
 		c.Services = slices.Clone(a.Services)
 		for i := range c.Services {
 			c.Services[i].Domains = nil
+			if opts.Domains != nil && c.Services[i].Port > 0 {
+				c.Services[i].Domains = opts.Domains(a.Name, c.Services[i].Name)
+			}
 		}
 		c.Databases = nil
 		for _, l := range a.Databases {
 			src, err := s.store.GetDB(l.DB)
-			if err != nil || src.Project != pname || src.Environment != body.From {
+			if err != nil || src.Project != p.Name || src.Environment != from {
 				continue // a link out of the environment is not copied
 			}
 			c.Databases = append(c.Databases, app.DBLink{DB: newID(src.Name), Env: l.Env})
@@ -276,21 +292,106 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 		if a.Source != nil {
 			src := *a.Source
 			src.Token, _ = s.store.GitToken(render.SystemNamespace, render.BuildJobID(a.ID))
+			if ref, ok := opts.Refs[src.Repo]; ok {
+				src.Ref = ref
+			}
 			c.Source = &src
 		}
-		out = append(out, cloneResult{"app", newID(a.Name), s.internal(r, s.putApp, "/api/apps/", newID(a.Name), c)})
+		out = append(out, cloneResult{"app", newID(a.Name), s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(a.Name), "", c)})
 	}
-	writeJSON(w, map[string]any{"environment": body.Name, "created": out})
+	return out, 200, nil
 }
 
-// internal runs a PUT handler for a body as the calling user, returning its
-// error message ("" on success).
-func (s *Server) internal(r *http.Request, h http.HandlerFunc, prefix, id string, body any) string {
-	b, err := json.Marshal(body)
-	if err != nil {
-		return err.Error()
+// deleteEnvironment removes an environment with all its apps and databases.
+// ?purge_data=true also deletes their volumes (else kept, as for single
+// deletes).
+func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.loadProject(w, r.PathValue("project"))
+	if !ok {
+		return
 	}
-	req := httptest.NewRequestWithContext(context.WithoutCancel(r.Context()), http.MethodPut, prefix+id, bytes.NewReader(b))
+	env := r.PathValue("env")
+	if !slices.Contains(p.Environments, env) {
+		httpErr(w, 404, fmt.Errorf("project %s has no environment %q", p.Name, env))
+		return
+	}
+	if len(p.Environments) == 1 {
+		httpErr(w, 409, errors.New("the last environment cannot be removed; delete the project"))
+		return
+	}
+	if p.Previews != nil && p.Previews.From == env {
+		httpErr(w, 409, fmt.Errorf("previews are copied from %s; change that first", env))
+		return
+	}
+	out, err := s.removeEnvironment(r, p, env, r.URL.Query().Get("purge_data") == "true")
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	for _, x := range out {
+		if x.Error != "" {
+			w.WriteHeader(http.StatusBadGateway)
+			break
+		}
+	}
+	writeJSON(w, map[string]any{"environment": env, "deleted": out})
+}
+
+// removeEnvironment deletes the apps, then the databases, then the
+// environment itself (only if everything went).
+func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, purge bool) ([]cloneResult, error) {
+	apps, dbs, err := s.contents(p.Name)
+	if err != nil {
+		return nil, err
+	}
+	q := ""
+	if purge {
+		q = "purge_data=true"
+	}
+	out := []cloneResult{}
+	failed := false
+	for _, id := range apps[env] {
+		e := s.internal(r, http.MethodDelete, s.deleteApp, "/api/apps/", id, q, nil)
+		failed = failed || e != ""
+		out = append(out, cloneResult{"app", id, e})
+	}
+	for _, id := range dbs[env] {
+		e := s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", id, q, nil)
+		// The apps just deleted can still show up as links in a stale read.
+		for i := 0; i < 10 && strings.Contains(e, "is linked to"); i++ {
+			time.Sleep(time.Second)
+			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", id, q, nil)
+		}
+		failed = failed || e != ""
+		out = append(out, cloneResult{"db", id, e})
+	}
+	if failed {
+		return out, nil
+	}
+	if p, err = s.store.GetProject(p.Name); err != nil {
+		return out, err
+	}
+	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
+	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)
+	return out, s.store.PutProject(p)
+}
+
+// internal runs a handler for a body as the calling user, returning its
+// error message ("" on success).
+func (s *Server) internal(r *http.Request, method string, h http.HandlerFunc, prefix, id, query string, body any) string {
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err.Error()
+		}
+		rd = bytes.NewReader(b)
+	}
+	target := prefix + id
+	if query != "" {
+		target += "?" + query
+	}
+	req := httptest.NewRequestWithContext(context.WithoutCancel(r.Context()), method, target, rd)
 	req.SetPathValue("name", id)
 	rec := httptest.NewRecorder()
 	h(rec, req)

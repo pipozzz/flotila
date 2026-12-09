@@ -296,6 +296,14 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, errors.New("app not found or has no git source"))
 		return
 	}
+	if pr, ok, err := parsePullRequest(r, body); ok {
+		if err != nil {
+			httpErr(w, 400, err)
+			return
+		}
+		s.preview(w, r, a, pr)
+		return
+	}
 	var push struct {
 		Ref   string `json:"ref"`
 		After string `json:"after"`

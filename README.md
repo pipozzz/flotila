@@ -113,6 +113,33 @@ An app's address is `<project>--<environment>--<name>`, e.g.
 keep their old address and appear in `default/production` (or in the project
 their label named); their jobs, routes and volumes stay as they were.
 
+## Pull request previews
+
+A project can turn pull requests (GitHub) and merge requests (GitLab) into
+temporary environments:
+
+```
+PUT /api/projects/shop {"environments":["production","staging"],
+                        "previews":{"from":"staging","domain":"preview.example.com","max":5}}
+```
+
+Point the push webhook of a git app in `staging` (its URL and secret are on
+the app page) at pull request events too. Then:
+
+- **opened**: `pr-<n>` is created as a copy of `staging`: its databases (new
+  and empty) and apps (image, env variables, services). Apps from the
+  request's repository build its branch; the others deploy their staging
+  version. Services with a port get `pr-<n>-<app>.<domain>` (`-<service>`
+  for services other than `web`). Point a wildcard DNS record
+  `*.preview.example.com` at the edge; with a wildcard certificate (DNS-01)
+  every preview gets TLS immediately.
+- **new commits**: those apps rebuild at the pushed commit and redeploy.
+- **closed or merged**: the environment is deleted with its data.
+
+Requests from forks are ignored: a preview gets staging's env variables, so
+only branches of the repository itself are deployed. At most `max` previews
+(default 5) run at once; further requests are ignored until one closes.
+
 ## Volumes
 
 A service can have persistent directories: `"volumes":[{"name":"uploads","path":"/app/uploads"}]`
@@ -169,6 +196,8 @@ PUT    /api/projects/{project}   {"description","environments":[…]} (admin); o
                                  environments can be removed
 DELETE /api/projects/{project}   only when empty (admin)
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
+DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
+                                 (admin); ?purge_data=true also their volumes
 ```
 
 `{id}` below is `<project>--<environment>--<name>` (older apps: their name).
@@ -181,6 +210,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
+PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge patch); "services"
+                                 merges per name (null removes, new name adds), "env" per key:
+                                 {"services":{"worker":{"count":4}}}
+                                 {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
 DELETE /api/apps/{id}
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
@@ -262,8 +295,9 @@ NOMAD_ADDR=http://127.0.0.1:4646 FLOTILA_TOKEN=dev ./bin/flotila
 nomad job run -var http_port=8081 -var https_port=8443 deploy/jobs/edge.nomad.hcl
 ```
 
-Builds: set `FLOTILA_REGISTRY` (and `FLOTILA_REGISTRY_INSECURE=true`,
-`FLOTILA_BUILD_HOST_NETWORK=true` for a plain-HTTP registry on localhost).
+Builds: set `FLOTILA_REGISTRY` (and `FLOTILA_REGISTRY_INSECURE=true` for a
+plain-HTTP registry on a private network, plus `FLOTILA_BUILD_HOST_NETWORK=true`
+when it is on localhost). `deploy/install.sh` passes both registry settings on.
 
 Edge nodes need client meta `flotila_edge = "true"`. Volume backups need the
 docker plugin option `volumes { enabled = true }`.

@@ -164,6 +164,21 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+### Previews and PATCH
+Pull request events arrive on the app's existing webhook (same HMAC
+secret); `previews.from` must be the app's environment. Opening copies the
+environment with two overrides: git refs of the request's repository and
+preview domains (one label under `previews.domain`, so one wildcard
+certificate covers all). Closing runs the same teardown as
+`DELETE …/environments/{env}?purge_data=true`; a stale read can still show
+the just-deleted apps as links, so database deletes are retried briefly.
+Creation and teardown run the normal handlers as a deployer identity named
+`webhook:<app>`, so they are validated and audit-logged like a user's.
+
+`PATCH /api/apps/{id}` turns the stored app (with its env and backup source)
+into JSON, applies the merge patch, and runs the PUT handler: one code path
+for validation and deploy.
+
 ### Logs and metrics
 
 No extra component: the control plane proxies Nomad's client APIs. Logs are

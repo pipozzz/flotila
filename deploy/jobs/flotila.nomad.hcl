@@ -10,6 +10,12 @@ variable "image" {
 }
 
 # Registry git builds push to, e.g. registry.example.com. Empty disables builds.
+variable "registry_insecure" {
+  type        = bool
+  default     = false
+  description = "Push builds over plain HTTP (a registry on a private network)."
+}
+
 variable "registry" {
   type    = string
   default = ""
@@ -68,7 +74,8 @@ job "flotila" {
 
       env {
         NOMAD_ADDR       = "unix://${NOMAD_SECRETS_DIR}/api.sock"
-        FLOTILA_REGISTRY = var.registry
+        FLOTILA_REGISTRY          = var.registry
+        FLOTILA_REGISTRY_INSECURE = var.registry_insecure
       }
 
       template {

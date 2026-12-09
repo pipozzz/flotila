@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -192,7 +193,60 @@ func ValidProject(p string) error {
 // Project groups apps and databases into environments (production,
 // staging, ...). Users can be limited to projects.
 type Project struct {
-	Name         string   `json:"name"`
-	Description  string   `json:"description,omitempty"`
-	Environments []string `json:"environments"`
+	Name         string    `json:"name"`
+	Description  string    `json:"description,omitempty"`
+	Environments []string  `json:"environments"`
+	Previews     *Previews `json:"previews,omitempty"`
+}
+
+// Previews turns pull/merge requests into environments pr-<number>: a copy
+// of From, with the apps of the request's repository built from its branch.
+type Previews struct {
+	From   string `json:"from"`   // environment to copy, e.g. "staging"
+	Domain string `json:"domain"` // services get pr-<n>-<app>[-<service>].<domain>
+	Max    int    `json:"max,omitempty"`
+}
+
+// PreviewEnv is the environment of pull request n.
+func PreviewEnv(n int) string { return fmt.Sprintf("pr-%d", n) }
+
+// PreviewDomain is a service's domain in a preview: one label below Domain,
+// so one wildcard certificate covers every preview.
+func (pv *Previews) PreviewDomain(n int, app, svc string) string {
+	l := fmt.Sprintf("pr-%d-%s", n, app)
+	if svc != "web" {
+		l += "-" + svc
+	}
+	return l + "." + pv.Domain
+}
+
+// Validate checks names and preview settings.
+func (p *Project) Validate() error {
+	var errs []error
+	if err := ValidProject(p.Name); err != nil {
+		errs = append(errs, err)
+	}
+	if len(p.Description) > 200 {
+		errs = append(errs, errors.New("description: at most 200 characters"))
+	}
+	for i, e := range p.Environments {
+		if err := ValidSegment("environment", e); err != nil {
+			errs = append(errs, err)
+		}
+		if slices.Contains(p.Environments[:i], e) {
+			errs = append(errs, fmt.Errorf("environment %q twice", e))
+		}
+	}
+	if pv := p.Previews; pv != nil {
+		if !slices.Contains(p.Environments, pv.From) {
+			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
+		}
+		if !domainRe.MatchString(pv.Domain) {
+			errs = append(errs, fmt.Errorf("previews.domain: invalid domain %q", pv.Domain))
+		}
+		if pv.Max < 0 || pv.Max > 50 {
+			errs = append(errs, errors.New("previews.max: 0-50"))
+		}
+	}
+	return errors.Join(errs...)
 }

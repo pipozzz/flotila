@@ -27,6 +27,9 @@ docker network inspect $NET >/dev/null 2>&1 || docker network create --subnet 10
 # Shared restic repository for backup/restore tests (stands in for S3):
 # install with RESTIC_REPOSITORY=rest:http://10.77.0.50:8000/flotila
 docker rm -f flotila-restic >/dev/null 2>&1
+# Registry for git builds (install with FLOTILA_REGISTRY=10.77.0.52:5000/flotila FLOTILA_REGISTRY_INSECURE=true):
+docker rm -f flotila-registry >/dev/null 2>&1
+docker run -d --name flotila-registry --network $NET --ip 10.77.0.52 registry:2 >/dev/null
 docker run -d --name flotila-restic --network $NET --ip 10.77.0.50 -e DISABLE_AUTHENTICATION=1 restic/rest-server:0.13.0 >/dev/null
 
 start() { # name ip ports... ; extra nomad args in $EXTRA

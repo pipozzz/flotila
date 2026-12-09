@@ -44,6 +44,12 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Validation | old-style new name 422 with the format; unknown project/environment 422; body project ≠ address 422; link to a database of another environment 422; removing a non-empty environment / deleting a non-empty project 409 |
 | Copy environment production → staging | new empty postgres, app with env and services, link remapped to the staging database, no domains; 3/3 running |
 | Project-limited deployer | sees one project; other project 403; create there 422; project settings 403 |
+| Git build in the cluster (registry at 10.77.0.52) | github.com/traefik/whoami built with rootless BuildKit, pushed, deployed |
+| PATCH | worker count 3, env key added and one removed (others kept), service added and removed by name; address fields 422; negative count 422 |
+| PR preview (GitHub `pull_request`, signed) | opened → `pr-42` with new postgres and the app built from the branch, `pr-42-site.preview.localhost` served by the edge; synchronize → rebuild; closed → environment, jobs and volumes gone. Fork 202 ignored, bad signature 401, over `max` 202 ignored |
+| MR preview (GitLab `Merge Request Hook`) | open → `pr-7` running; merge → removed with data |
+| Close right after deleting the app | the database delete first saw the app in a stale read ("linked"); now retried, clean on first close |
+| Environment delete | the previews source 409; without `purge_data` the data volume is kept |
 | Notifications: webhook, slack (project shop), failing channel | failed deploy → each channel once (2 replicas); slack only for project shop; failed backup → webhook; HTTP 500 retried 3×; secret URL not in API or logs |
 | Clone maindb backup into staging db | `?from=maindb` lists its snapshots; restore into staging: 1000 rows |
 | Second restore while one is queued/running | 409 |

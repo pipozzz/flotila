@@ -64,6 +64,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
 	mux.HandleFunc("DELETE /api/projects/{project}", s.need(A, s.deleteProject))
 	mux.HandleFunc("POST /api/projects/{project}/environments", s.need(A, s.cloneEnvironment))
+	mux.HandleFunc("DELETE /api/projects/{project}/environments/{env}", s.need(A, s.deleteEnvironment))
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.need(V, s.me))
 	mux.HandleFunc("PUT /api/me/password", s.need(V, s.changePassword))
@@ -85,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps", s.need(V, s.listApps))
 	mux.HandleFunc("GET /api/apps/{name}", s.need(V, s.getApp))
 	mux.HandleFunc("PUT /api/apps/{name}", s.need(D, s.putApp))
+	mux.HandleFunc("PATCH /api/apps/{name}", s.need(D, s.patchApp))
 	mux.HandleFunc("DELETE /api/apps/{name}", s.need(D, s.deleteApp))
 	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
@@ -215,8 +217,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	var rawSvcs []map[string]json.RawMessage
 	json.Unmarshal(present["services"], &rawSvcs)
 	for i := range a.Services {
+		if a.Services[i].Count < 0 {
+			httpErr(w, 422, fmt.Errorf("service %s: count must be 0-100", a.Services[i].Name))
+			return
+		}
 		if i < len(rawSvcs) && rawSvcs[i]["count"] == nil {
-			a.Services[i].Count = -1
+			a.Services[i].Count = -1 // default, see App.Defaults
 		}
 	}
 	a.ID = r.PathValue("name")

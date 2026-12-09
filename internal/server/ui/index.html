@@ -346,8 +346,14 @@ async function envView(p, e) {
     <form id="pf" class="card stack hide" data-need="admin"><h3>Project ${esc(p)}</h3><div class="grid">
       <label>Environments (comma separated; only empty ones can be removed) <input name="envs"></label>
       <label>Description <input name="description" maxlength="200"></label></div>
+      <div><h3>Pull request previews</h3><div class="grid">
+        <label>Copy environment (empty = off) <input name="pvFrom" placeholder="staging"></label>
+        <label>Preview domain (wildcard DNS) <input name="pvDomain" placeholder="preview.example.com"></label>
+        <label>At most <input name="pvMax" type="number" min="1" max="50" placeholder="5"></label></div>
+        <span class="muted">Point the push webhook of a git app in that environment at pull/merge request events too: a request opens <span class="mono">pr-&lt;n&gt;</span>
+          (a copy with the request's branch built, domains <span class="mono">pr-&lt;n&gt;-&lt;app&gt;.&lt;domain&gt;</span>), new commits rebuild it, closing deletes it with its data. Requests from forks are ignored.</span></div>
       <div class="row between"><div class="row"><button>Save</button><button type="button" class="ghost" id="pfc">Cancel</button></div>
-        <button type="button" class="danger" id="delp">Delete project</button></div></form>
+        <div class="row"><button type="button" class="danger" id="dele">Delete environment ${esc(e)}</button><button type="button" class="danger" id="delp">Delete project</button></div></div></form>
     <div class="card scroll-x" style="padding:0"><table>
       <thead><tr><th>App</th><th>Services</th><th>Domains</th><th>Status</th></tr></thead>
       <tbody id="apps"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody></table></div>
@@ -361,14 +367,24 @@ async function envView(p, e) {
   try { proj = (await api('/api/projects')).find(x => x.name === p); } catch (err) { toast(err.message, true); }
   if (!proj) { view.innerHTML = `<p class="bad">No project ${esc(p)}.</p><a href="#/">Projects</a>`; return; }
   if (!proj.environments.includes(e)) { location.hash = envHref(p, proj.environments[0]); return; }
-  $('#envs').innerHTML = proj.environments.map(x => `<button type="button" class="${x === e ? 'on' : ''}" onclick="location.hash='${envHref(p, x)}'">${esc(x)}</button>`).join('');
+  $('#envs').innerHTML = proj.environments.map(x => `<button type="button" class="${x === e ? 'on' : ''}" onclick="location.hash='${envHref(p, x)}'" ${/^pr-\d+$/.test(x) ? 'title="pull request preview"' : ''}>${esc(x)}</button>`).join('');
   const pf = $('#pf');
-  $('#editp').onclick = () => { pf.envs.value = proj.environments.join(', '); pf.description.value = proj.description || ''; pf.classList.remove('hide'); };
+  $('#editp').onclick = () => { pf.envs.value = proj.environments.join(', '); pf.description.value = proj.description || '';
+    pf.pvFrom.value = proj.previews?.from || ''; pf.pvDomain.value = proj.previews?.domain || ''; pf.pvMax.value = proj.previews?.max || ''; pf.classList.remove('hide'); };
+  $('#dele').onclick = async () => {
+    if (!confirm(`Delete environment ${e} of ${p} with all its apps and databases?`)) return;
+    const purge = confirm(`Also permanently delete the data (database and app volumes) of ${e}? This cannot be undone. (Cancel = keep the data)`);
+    try { const r = await api(`/api/projects/${p}/environments/${e}` + (purge ? '?purge_data=true' : ''), { method: 'DELETE' });
+      toast(`Deleted ${e}`); location.hash = envHref(p, proj.environments.find(x => x !== e)); }
+    catch (err) { toast(err.message, true); }
+  };
   $('#pfc').onclick = () => pf.classList.add('hide');
   pf.onsubmit = async ev => {
     ev.preventDefault();
     const envs = pf.envs.value.split(',').map(x => x.trim()).filter(Boolean);
-    try { await api('/api/projects/' + p, { method: 'PUT', body: JSON.stringify({ description: pf.description.value.trim(), environments: envs }) });
+    const from = pf.pvFrom.value.trim();
+    const previews = from ? { from, domain: pf.pvDomain.value.trim(), max: +pf.pvMax.value || 0 } : null;
+    try { await api('/api/projects/' + p, { method: 'PUT', body: JSON.stringify({ description: pf.description.value.trim(), environments: envs, previews }) });
       toast('Saved'); route(); } catch (err) { toast(err.message, true); }
   };
   $('#delp').onclick = async () => {
