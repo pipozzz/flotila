@@ -6,8 +6,10 @@
 #           EDGE_IMAGE (default: ghcr.io/pipozzz/flotila-caddy:<caddy/VERSION>,
 #           the published build of deploy/caddy),
 #           EDGE_STORAGE (override cert storage; default: local Consul agent),
-#           ACME_EMAIL
+#           ACME_EMAIL, ACME_CA (e.g. Let's Encrypt staging; set and empty: the default CA)
 # Optional (backups): RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+#           SNAPSHOT_NOMAD_ADDR: how the snapshot job reaches Nomad (default NOMAD_ADDR;
+#           unix:///secrets/api.sock = its task API socket, e.g. with a TLS-only API)
 set -eu
 cd "$(dirname "$0")"
 
@@ -25,18 +27,24 @@ if [ -n "${RESTIC_REPOSITORY:-}" ]; then
     RESTIC_REPOSITORY="$RESTIC_REPOSITORY" RESTIC_PASSWORD="$RESTIC_PASSWORD" \
     AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}" AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}" >/dev/null
   nomad var put -force -namespace flotila-system nomad/jobs/flotila-snapshot \
-    NOMAD_ADDR="${NOMAD_ADDR:-http://127.0.0.1:4646}" NOMAD_TOKEN="${NOMAD_TOKEN:-}" >/dev/null
+    NOMAD_ADDR="${SNAPSHOT_NOMAD_ADDR:-${NOMAD_ADDR:-http://127.0.0.1:4646}}" NOMAD_TOKEN="${NOMAD_TOKEN:-}" >/dev/null
   nomad job run jobs/snapshot.nomad.hcl
 fi
 
 set --
 [ -n "${EDGE_STORAGE:-}" ] && set -- "$@" STORAGE="$EDGE_STORAGE"
 [ -n "${ACME_EMAIL:-}" ] && set -- "$@" ACME_EMAIL="$ACME_EMAIL"
+[ -n "${ACME_CA:-}" ] && set -- "$@" ACME_CA="$ACME_CA"
 # Merge into the edge variable: keep DNS tokens/zones already stored there.
-if [ $# -gt 0 ]; then
+# ACME_CA set but empty: back to the default CA.
+drop=''
+[ -n "${ACME_CA+x}" ] && [ -z "$ACME_CA" ] && drop=1
+if [ $# -gt 0 ] || [ -n "$drop" ]; then
   if cur=$(nomad var get -out json nomad/jobs/flotila-edge 2>/dev/null); then
+    # needs jq only to drop a key
+    [ -z "$drop" ] || cur=$(printf '%s' "$cur" | jq 'del(.Items.ACME_CA)')
     printf '%s' "$cur" | nomad var put -force -in json - "$@" >/dev/null
-  else
+  elif [ $# -gt 0 ]; then
     nomad var put nomad/jobs/flotila-edge "$@" >/dev/null
   fi
 fi

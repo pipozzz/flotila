@@ -2,8 +2,9 @@
 # Bare "VPS" containers for testing deploy/bootstrap.sh: privileged Debian
 # with systemd and nothing else. bootstrap.sh installs Docker, Nomad, Consul
 # and flotila inside them, exactly as on a real server.
-#   test/bootstrap/up.sh            n1 (first node) + n2, n3 (join as servers) + n4 (client)
-#   NODES=1 test/bootstrap/up.sh    only n1
+#   test/bootstrap/up.sh            bs1 (first node) + bs2, bs3 (join as servers) + bs4 (client)
+#   NODES=1 test/bootstrap/up.sh    only bs1
+# (bs*, not n*: test/ha uses n1..n3.)
 #   BASE=ubuntu:24.04 test/bootstrap/up.sh
 # No release needed: the checkout is mounted at /root/flotila (--src), and
 # flotila and flotila-caddy are built from it and pushed to a local registry
@@ -44,23 +45,26 @@ run() { # node args...
   docker exec "$n" sh /root/flotila/deploy/bootstrap.sh --src /root/flotila --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG "$@"
 }
 
-start n1 10.88.0.11
+start bs1 10.88.0.11
 sleep 3
-run n1 --domain admin.bs.localhost --email ops@example.com --cpu-total-compute 4000
-out=$(docker exec n1 sh /root/flotila/deploy/bootstrap.sh --join-command)
-keys=$(printf '%s\n' "$out" | sed -n "s/.*--keys '\([^']*\)'.*/\1/p")
-intro=$(printf '%s\n' "$out" | sed -n "s/.*--intro-token '\([^']*\)'.*/\1/p")
-join=(--join 10.88.0.11 --keys "$keys" --intro-token "$intro")
+run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000
+out=$(docker exec bs1 sh /root/flotila/deploy/bootstrap.sh --join-command)
+jtok=$(printf '%s\n' "$out" | sed -n 's/.*--join-token \([0-9a-f-]*\).*/\1/p')
+pin=$(printf '%s\n' "$out" | sed -n "s/.*--pin '\([^']*\)'.*/\1/p")
+join=(--join 10.88.0.11 --join-token "$jtok" --pin "$pin")
 for i in $(seq 2 "$NODES"); do
-  start "n$i" "10.88.0.1$i"
+  start "bs$i" "10.88.0.1$i"
   sleep 3
   role=--server
   [ "$i" -ge 4 ] && role=--client
-  run "n$i" "${join[@]}" "$role" --image $REG/flotila:$TAG --cpu-total-compute 4000
+  run "bs$i" "${join[@]}" "$role" --image $REG/flotila:$TAG --cpu-total-compute 4000
 done
 
-tok=$(docker exec n1 cat /etc/flotila/nomad-management.token)
 echo
-docker exec -e NOMAD_TOKEN="$tok" n1 nomad server members
-docker exec -e NOMAD_TOKEN="$tok" n1 nomad node status
-echo "shell on a node: docker exec -it n1 bash (NOMAD_TOKEN in /etc/flotila/nomad-management.token)"
+nomad_on() { # node args...: Nomad CLI on a node (HTTPS, management token)
+  local n=$1; shift
+  docker exec "$n" sh -c '. /etc/profile.d/flotila-nomad.sh; NOMAD_TOKEN=$(cat /etc/flotila/nomad-management.token) nomad "$@"' nomad "$@"
+}
+nomad_on bs1 server members
+nomad_on bs1 node status
+echo "shell on a node: docker exec -it bs1 bash -l (NOMAD_TOKEN in /etc/flotila/nomad-management.token)"

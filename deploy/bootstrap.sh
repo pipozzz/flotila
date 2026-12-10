@@ -8,12 +8,24 @@
 # The first run prints the command that adds the next node. Run it again with
 # the same (or no) flags at any time: it only changes what differs. State and
 # secrets: /etc/flotila (root only).
+#
+# Security: Nomad and Consul listen on the private address only, with gossip
+# encryption, Nomad ACLs, and mTLS between all agents (Nomad RPC + HTTPS API,
+# Consul RPC; CAs in /etc/flotila/tls on the first node). A host firewall
+# (iptables) lets in SSH, 80/443 on edge nodes and the private network only.
 set -eu
 
 REPO=${FLOTILA_REPO:-pipozzz/flotila}
+# Versions the cluster runs: a node joining later gets the same ones (the
+# join command fetches the script of the first node's release). Upgrades are
+# deliberate, one server at a time (the packages are held).
+NOMAD_VERSION=${NOMAD_VERSION:-2.1.1}
+CONSUL_VERSION=${CONSUL_VERSION:-2.1.1}
 ETC=/etc/flotila
 STATE=$ETC/node.env
+TLSD=$ETC/tls
 NOMAD_DATA=/opt/nomad/data
+ACME_STAGING_CA=https://acme-staging-v02.api.letsencrypt.org/directory
 
 usage() {
 	cat <<'EOF'
@@ -22,23 +34,33 @@ Usage: bootstrap.sh [flags]
 First node (Nomad + Consul server, flotila, edge):
   --domain HOST          admin UI host, routed by the edge (TLS via Let's Encrypt)
   --email ADDR           ACME contact
+  --acme-staging         Let's Encrypt staging CA (tests: no rate limits,
+                         untrusted certificates); --acme-production undoes it
   --version VER          flotila release (image tag), default: latest release
 Next nodes (the first run prints this command):
   --join IP              private IP of a server
-  --keys NOMAD:CONSUL    gossip keys
-  --intro-token JWT      Nomad client introduction token
+  --join-token TOKEN     Nomad ACL token that reads the join bundle (24 h)
+  --pin sha256//HASH     public key of the servers' HTTPS certificate
   --server | --client    role (default: server while there are fewer than 3)
+  (--keys NOMAD:CONSUL --intro-token JWT: clusters bootstrapped without TLS)
 Any node:
   --private-ip IP        address for Nomad, Consul and task ports (default:
                          the only private / VPN address on this host)
-  --allow-public         allow --private-ip to be a public address (unsafe)
+  --allow-public         allow --private-ip to be a public address (unsafe;
+                         needs --trusted, or --no-firewall and your own)
+  --trusted CIDR,...     with a public --private-ip: the cluster's addresses
+  --no-firewall | --firewall   host firewall (iptables); default: on
   --no-edge | --edge     run the edge (Caddy on public 80/443) here; default: yes
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
 On a server:
   --join-command         print a join command with a fresh token and exit
+Backups (first node; Nomad Raft snapshots to restic every hour): set
+  RESTIC_REPOSITORY RESTIC_PASSWORD [AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY]
+  in the environment (sudo env ... sh -s --) or in /etc/flotila/backup.env.
 Development:
   --image REF --edge-image REF   images instead of ghcr.io/pipozzz/...:<version>
   --src DIR                      repo checkout instead of the release tarball
+  NOMAD_VERSION, CONSUL_VERSION  other package versions (first install only)
 EOF
 }
 
@@ -53,7 +75,7 @@ value() {
 }
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
-O_NOEDGE='' O_PUBLIC='' JOIN_CMD_ONLY=''
+O_NOEDGE='' O_PUBLIC='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -66,6 +88,13 @@ while [ $# -gt 0 ]; do
 	--join) value O_JOIN "$a" "$@"; shift ;;
 	--keys) value O_KEYS "$a" "$@"; shift ;;
 	--intro-token) value O_INTRO "$a" "$@"; shift ;;
+	--join-token) value O_JTOKEN "$a" "$@"; shift ;;
+	--pin) value O_PIN "$a" "$@"; shift ;;
+	--trusted) value O_TRUSTED "$a" "$@"; shift ;;
+	--firewall) O_FIREWALL=true ;;
+	--no-firewall) O_FIREWALL=false ;;
+	--acme-staging) O_STAGING=true ;;
+	--acme-production) O_STAGING=false ;;
 	--image) value O_IMAGE "$a" "$@"; shift ;;
 	--edge-image) value O_EDGE_IMAGE "$a" "$@"; shift ;;
 	--src) value O_SRC "$a" "$@"; shift ;;
@@ -94,6 +123,9 @@ check --private-ip "$O_PRIV" "$IPV4"
 check --join "$O_JOIN" "$IPV4"
 check --keys "$O_KEYS" '[A-Za-z0-9+/_=-]+:[A-Za-z0-9+/_=-]+'
 check --intro-token "$O_INTRO" '[A-Za-z0-9._-]+'
+check --join-token "$O_JTOKEN" '[0-9a-f-]{36}'
+check --pin "$O_PIN" 'sha256//[A-Za-z0-9+/]{43}='
+check --trusted "$O_TRUSTED" "$IPV4/[0-9]{1,2}(,$IPV4/[0-9]{1,2})*"
 check --image "$O_IMAGE" '[A-Za-z0-9._:/@-]+'
 check --edge-image "$O_EDGE_IMAGE" '[A-Za-z0-9._:/@-]+'
 check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
@@ -104,7 +136,10 @@ check --cpu-total-compute "$O_CPU" '[0-9]+'
 # --- state -------------------------------------------------------------------
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
+TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC=''
+FRESH=1
 if [ -f "$STATE" ]; then
+	FRESH=''
 	# shellcheck disable=SC1090
 	. "$STATE"
 fi
@@ -113,7 +148,7 @@ save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
-		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU; do
+		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -180,7 +215,8 @@ $c" ;;
 	fi
 	IFACE=$(addresses | while read -r ifc a; do [ "$a" = "$PRIV" ] && echo "$ifc" && break; done)
 	[ -n "$IFACE" ] || die "$PRIV is not an address of this host"
-	if ! is_private "$PRIV" && ! is_vpn "$IFACE" && [ -z "$O_PUBLIC" ]; then
+	[ -z "$O_PUBLIC" ] || PUBLIC=1
+	if ! is_private "$PRIV" && ! is_vpn "$IFACE" && [ -z "$PUBLIC" ]; then
 		die "$PRIV is public: Nomad and Consul would be reachable from the internet.
 Use a private address, or --allow-public if a firewall protects it."
 	fi
@@ -205,21 +241,84 @@ hcl_list() { # a b c -> "a", "b", "c"
 	printf '%s' "$out"
 }
 
-nomad_up() { curl -sf http://127.0.0.1:4646/v1/status/leader | grep -q ':'; }
+# The local Nomad API: HTTPS with the cluster CA (TLS), plain HTTP on
+# clusters bootstrapped before TLS. NOMAD_ADDR/NOMAD_CACERT for the CLI.
+nomad_env() {
+	if [ "$TLS" = 1 ]; then
+		NOMAD_ADDR=https://127.0.0.1:4646 NOMAD_CACERT=/etc/nomad.d/tls/ca.pem
+	else
+		NOMAD_ADDR=http://127.0.0.1:4646 NOMAD_CACERT=
+	fi
+	NOMAD_CLI_SHOW_HINTS=0
+	export NOMAD_ADDR NOMAD_CACERT NOMAD_CLI_SHOW_HINTS
+	[ -n "$NOMAD_CACERT" ] || unset NOMAD_CACERT
+}
+ncurl() { # path [curl args]: the local Nomad API
+	p=$1
+	shift
+	if [ "$TLS" = 1 ]; then
+		curl -sf --cacert /etc/nomad.d/tls/ca.pem "https://127.0.0.1:4646$p" "$@"
+	else
+		curl -sf "http://127.0.0.1:4646$p" "$@"
+	fi
+}
+nomad_up() { ncurl /v1/status/leader | grep -q ':'; }
 consul_up() { curl -sf http://127.0.0.1:8500/v1/status/leader | grep -q ':'; }
 
 token() { cat "$ETC/nomad-management.token"; }
 
+# sha256 of the public key of a certificate, as curl --pinnedpubkey wants it
+pubkey_pin() {
+	echo "sha256//$(openssl x509 -in "$1" -noout -pubkey | openssl pkey -pubin -outform der |
+		openssl dgst -sha256 -binary | base64)"
+}
+
 # --- join command (on a server) ----------------------------------------------
+# TLS clusters: what a new node needs (gossip keys, agent certificates, a
+# client introduction token) is stored in the Nomad variable bootstrap/join;
+# the command carries a 24 h ACL token that can read only that variable, and
+# the pin of the servers' HTTPS key, so the bundle travels over verified TLS.
+JOIN_POLICY='namespace "default" {
+  variables {
+    path "bootstrap/join" {
+      capabilities = ["read"]
+    }
+  }
+}'
 print_join() {
-	intro=$(NOMAD_TOKEN=$(token) nomad node intro create -ttl 24h -t '{{.JWT}}') ||
+	nomad_env
+	NOMAD_TOKEN=$(token)
+	export NOMAD_TOKEN
+	intro=$(nomad node intro create -ttl 24h -t '{{.JWT}}') ||
 		die "could not create an introduction token"
 	ref=main
 	case $VERSION in "" | custom) ;; *) ref=v$VERSION ;; esac
-	cat <<EOF
+	if [ "$TLS" != 1 ]; then
+		cat <<EOF
 curl -fsSL https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh | sudo sh -s -- \\
   --join $PRIV --keys '$NOMAD_KEY:$CONSUL_KEY' \\
   --intro-token '$intro'
+EOF
+		return
+	fi
+	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" --arg intro_token "$intro" \
+		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
+		--rawfile nomad_server_cert "$TLSD/nomad-server.pem" --rawfile nomad_server_key "$TLSD/nomad-server-key.pem" \
+		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
+		--rawfile consul_ca "$TLSD/consul-ca.pem" \
+		--rawfile consul_server_cert "$TLSD/consul-server.pem" --rawfile consul_server_key "$TLSD/consul-server-key.pem" \
+		'{Items: $ARGS.named}' | ncurl /v1/var/bootstrap/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+		die "could not store the join bundle"
+	f=$(mktemp)
+	printf '%s\n' "$JOIN_POLICY" >"$f"
+	nomad acl policy apply -description "bootstrap.sh: read the join bundle" flotila-join "$f" >/dev/null
+	rm -f "$f"
+	jt=$(nomad acl token create -name "bootstrap join" -policy flotila-join -ttl 24h -json | jq -r .SecretID) ||
+		die "could not create a join token"
+	cat <<EOF
+curl -fsSL https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh | sudo sh -s -- \\
+  --join $PRIV --join-token $jt \\
+  --pin '$(pubkey_pin "$TLSD/nomad-server.pem")'
 EOF
 }
 
@@ -235,12 +334,22 @@ if [ -n "$O_JOIN" ]; then
 	[ "$MODE" != init ] || die "this node is the first node of its cluster, it cannot --join another"
 	MODE="join"
 	JOIN=$O_JOIN
-	[ -n "$O_KEYS" ] || [ -n "$NOMAD_KEY" ] || die "--join needs --keys (printed by the first node)"
-	[ -n "$O_INTRO" ] || [ -n "$NOMAD_KEY" ] || die "--join needs --intro-token (printed by the first node)"
+	if [ -n "$O_JTOKEN" ]; then
+		[ -n "$O_PIN" ] || die "--join-token needs --pin (printed by the first node)"
+		[ -z "$O_KEYS$O_INTRO" ] || die "--join-token replaces --keys and --intro-token"
+		TLS=1
+	elif [ -z "$NOMAD_KEY" ]; then
+		[ -n "$O_KEYS" ] || die "--join needs --join-token and --pin (printed by the first node)"
+		[ -n "$O_INTRO" ] || die "--join needs --intro-token (printed by the first node)"
+	fi
 elif [ -z "$MODE" ]; then
 	MODE=init
 fi
 [ "$MODE" = join ] || [ -z "$O_ROLE" ] || die "--server/--client go with --join"
+[ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
+# A new cluster gets TLS; one bootstrapped by an older bootstrap.sh keeps
+# running without it (turning it on needs every node at once).
+if [ "$MODE" = init ] && [ -n "$FRESH" ]; then TLS=1; fi
 if [ -n "$O_KEYS" ]; then
 	NOMAD_KEY=${O_KEYS%%:*}
 	CONSUL_KEY=${O_KEYS#*:}
@@ -249,8 +358,12 @@ case $O_NOEDGE in 1) EDGE=false ;; 0) EDGE=true ;; *) [ -n "$EDGE" ] || EDGE=tru
 [ -z "$O_DOMAIN" ] || DOMAIN=$O_DOMAIN
 [ -z "$O_EMAIL" ] || EMAIL=$O_EMAIL
 [ -z "$O_CPU" ] || CPU=$O_CPU
-if [ "$MODE" = join ] && { [ -n "$O_DOMAIN" ] || [ -n "$O_EMAIL" ] || [ -n "$O_VERSION" ]; }; then
-	die "--domain, --email and --version are for the first node"
+[ -z "$O_FIREWALL" ] || FIREWALL=$O_FIREWALL
+[ -n "$FIREWALL" ] || FIREWALL=true
+[ -z "$O_TRUSTED" ] || TRUSTED=$(printf '%s' "$O_TRUSTED" | tr ',' ' ')
+[ -z "$O_STAGING" ] || ACME_STAGING=$O_STAGING
+if [ "$MODE" = join ] && { [ -n "$O_DOMAIN" ] || [ -n "$O_EMAIL" ] || [ -n "$O_VERSION" ] || [ -n "$O_STAGING" ]; }; then
+	die "--domain, --email, --acme-* and --version are for the first node"
 fi
 
 # --- OS ----------------------------------------------------------------------
@@ -279,7 +392,7 @@ apt_install() {
 	apt-get install -y -qq --no-install-recommends "$@" >/dev/null
 }
 missing=
-for p in ca-certificates curl jq iproute2; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
+for p in ca-certificates curl jq iproute2 openssl iptables; do dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"; done
 # shellcheck disable=SC2086
 [ -z "$missing" ] || { log "installing$missing"; apt_install $missing; }
 
@@ -304,21 +417,81 @@ if ! dpkg -s nomad >/dev/null 2>&1 || ! dpkg -s consul >/dev/null 2>&1; then
 	log "installing Nomad and Consul"
 	repo hashicorp https://apt.releases.hashicorp.com/gpg \
 		"deb [arch=$ARCH signed-by=/etc/apt/keyrings/hashicorp.asc] https://apt.releases.hashicorp.com $CODENAME main"
-	apt_install nomad consul
+	apt_install "nomad=$NOMAD_VERSION-1" "consul=$CONSUL_VERSION-1" ||
+		die "cannot install Nomad $NOMAD_VERSION / Consul $CONSUL_VERSION from apt.releases.hashicorp.com"
 	# Upgrade on purpose (one server at a time), not with the next apt upgrade.
 	apt-mark hold nomad consul >/dev/null
 fi
+for p in nomad:$NOMAD_VERSION consul:$CONSUL_VERSION; do
+	have=$(dpkg-query -W -f '${Version}' "${p%%:*}")
+	[ "${have%-*}" = "${p#*:}" ] || warn "${p%%:*} $have is installed, this bootstrap.sh expects ${p#*:} (upgrades are manual)"
+done
 systemctl enable -q --now docker
 
 # --- secrets and role --------------------------------------------------------
+# jcurl PATH [curl args]: a server's Nomad API, trusted by the pinned key
+jcurl() {
+	p=$1
+	shift
+	curl -sf --max-time 10 -k --pinnedpubkey "$O_PIN" "https://$JOIN:4646$p" "$@"
+}
 if [ "$MODE" = init ]; then
 	ROLE=server
 	[ -n "$NOMAD_KEY" ] || NOMAD_KEY=$(nomad operator gossip keyring generate)
 	[ -n "$CONSUL_KEY" ] || CONSUL_KEY=$(consul keygen)
-elif [ -z "$ROLE" ]; then
+	if [ "$TLS" = 1 ] && [ ! -s "$TLSD/consul-server-key.pem" ]; then
+		log "creating the cluster CAs and agent certificates (10 years)"
+		umask 077
+		rm -rf "$TLSD.tmp"
+		mkdir -p "$TLSD.tmp"
+		(
+			cd "$TLSD.tmp"
+			nomad tls ca create -days 3650 >/dev/null
+			nomad tls cert create -server -region global -days 3650 >/dev/null
+			nomad tls cert create -client -region global -days 3650 >/dev/null
+			consul tls ca create -days 3650 >/dev/null
+			consul tls cert create -server -dc dc1 -days 3650 >/dev/null
+			mv nomad-agent-ca.pem nomad-ca.pem
+			mv nomad-agent-ca-key.pem nomad-ca-key.pem
+			mv global-server-nomad.pem nomad-server.pem
+			mv global-server-nomad-key.pem nomad-server-key.pem
+			mv global-client-nomad.pem nomad-client.pem
+			mv global-client-nomad-key.pem nomad-client-key.pem
+			mv consul-agent-ca.pem consul-ca.pem
+			mv consul-agent-ca-key.pem consul-ca-key.pem
+			mv dc1-server-consul-0.pem consul-server.pem
+			mv dc1-server-consul-0-key.pem consul-server-key.pem
+		) || die "could not create the TLS certificates"
+		rm -rf "$TLSD"
+		mv "$TLSD.tmp" "$TLSD"
+		umask 022
+	fi
+elif [ -n "$O_JTOKEN" ]; then
+	log "fetching the join bundle from $JOIN"
+	b=$(jcurl /v1/var/bootstrap/join -H "X-Nomad-Token: $O_JTOKEN") ||
+		die "cannot read the join bundle from https://$JOIN:4646: unreachable (private network,
+firewall?), wrong --pin, or an expired --join-token (make a new one: --join-command)"
+	umask 077
+	mkdir -p "$TLSD"
+	for f in nomad-ca nomad-server nomad-server-key nomad-client nomad-client-key consul-ca consul-server consul-server-key; do
+		k=$(printf '%s' "$f" | tr - _)
+		case $k in *_key) ;; *_ca) ;; *) k=${k}_cert ;; esac
+		printf '%s' "$b" | jq -j --arg k "$k" '.Items[$k] // empty' >"$TLSD/$f.pem"
+		[ -s "$TLSD/$f.pem" ] || die "the join bundle has no $k"
+	done
+	umask 022
+	NOMAD_KEY=$(printf '%s' "$b" | jq -r .Items.nomad_key)
+	CONSUL_KEY=$(printf '%s' "$b" | jq -r .Items.consul_key)
+	O_INTRO=$(printf '%s' "$b" | jq -r .Items.intro_token)
+fi
+if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
 	# First join: become a server while the cluster has fewer than 3.
-	peers=$(curl -sf --max-time 10 "http://$JOIN:4646/v1/status/peers") ||
-		die "cannot reach Nomad at $JOIN:4646 (private network, firewall?)"
+	if [ "$TLS" = 1 ]; then
+		peers=$(jcurl /v1/status/peers) || die "cannot reach Nomad at https://$JOIN:4646"
+	else
+		peers=$(curl -sf --max-time 10 "http://$JOIN:4646/v1/status/peers") ||
+			die "cannot reach Nomad at $JOIN:4646 (private network, firewall?)"
+	fi
 	SERVERS=$(printf '%s' "$peers" | jq -r '.[] | sub(":[0-9]+$"; "")' | tr '\n' ' ')
 	if [ -n "$O_ROLE" ]; then
 		ROLE=$O_ROLE
@@ -331,6 +504,32 @@ fi
 [ -z "$SERVERS" ] || case " $SERVERS " in *" $JOIN "*) ;; *) SERVERS="$JOIN $SERVERS" ;; esac
 [ "$MODE" = init ] || [ -n "$SERVERS" ] || SERVERS=$JOIN
 save_state
+
+# Agent certificates: servers (they run a client too) use the server ones.
+tls_nomad_changed='' tls_consul_changed=''
+if [ "$TLS" = 1 ]; then
+	install -d -m 0755 /etc/nomad.d/tls /etc/consul.d/tls
+	r=client
+	[ "$ROLE" != server ] || r=server
+	cp "$TLSD/nomad-ca.pem" /tmp/flotila-tls.$$
+	install_file /tmp/flotila-tls.$$ /etc/nomad.d/tls/ca.pem 0644 && tls_nomad_changed=1
+	cp "$TLSD/nomad-$r.pem" /tmp/flotila-tls.$$
+	install_file /tmp/flotila-tls.$$ /etc/nomad.d/tls/agent.pem 0644 && tls_nomad_changed=1
+	cp "$TLSD/nomad-$r-key.pem" /tmp/flotila-tls.$$
+	install_file /tmp/flotila-tls.$$ /etc/nomad.d/tls/agent-key.pem 0600 && tls_nomad_changed=1
+	cp "$TLSD/consul-ca.pem" /tmp/flotila-tls.$$
+	install_file /tmp/flotila-tls.$$ /etc/consul.d/tls/ca.pem 0644 && tls_consul_changed=1
+	if [ "$ROLE" = server ]; then
+		cp "$TLSD/consul-server.pem" /tmp/flotila-tls.$$
+		install_file /tmp/flotila-tls.$$ /etc/consul.d/tls/server.pem 0644 && tls_consul_changed=1
+		cp "$TLSD/consul-server-key.pem" /tmp/flotila-tls.$$
+		install_file /tmp/flotila-tls.$$ /etc/consul.d/tls/server-key.pem 0640 root:consul && tls_consul_changed=1
+	fi
+	# Shells on this node talk to the local Nomad over HTTPS.
+	printf '%s\n' 'export NOMAD_ADDR=https://127.0.0.1:4646 NOMAD_CACERT=/etc/nomad.d/tls/ca.pem' >/tmp/flotila-tls.$$
+	install_file /tmp/flotila-tls.$$ /etc/profile.d/flotila-nomad.sh 0644 || true
+fi
+nomad_env
 
 # --- Consul ------------------------------------------------------------------
 # shellcheck disable=SC2046
@@ -358,8 +557,46 @@ EOF
 		# (one bootstrapping server: no split brain while growing to 3).
 		[ "$MODE" != init ] || echo 'bootstrap_expect = 1'
 	fi
+	# mTLS for RPC between agents (HTTP stays plain on loopback). Servers
+	# have a certificate; client agents get theirs from the servers.
+	if [ "$TLS" = 1 ] && [ "$ROLE" = server ]; then
+		cat <<'EOF'
+
+tls {
+  defaults {
+    ca_file         = "/etc/consul.d/tls/ca.pem"
+    cert_file       = "/etc/consul.d/tls/server.pem"
+    key_file        = "/etc/consul.d/tls/server-key.pem"
+    verify_incoming = true
+    verify_outgoing = true
+  }
+  internal_rpc {
+    verify_server_hostname = true
+  }
+}
+auto_encrypt {
+  allow_tls = true
+}
+EOF
+	elif [ "$TLS" = 1 ]; then
+		cat <<'EOF'
+
+tls {
+  defaults {
+    ca_file         = "/etc/consul.d/tls/ca.pem"
+    verify_outgoing = true
+  }
+  internal_rpc {
+    verify_server_hostname = true
+  }
+}
+auto_encrypt {
+  tls = true
+}
+EOF
+	fi
 } >"$tmp"
-consul_changed=
+consul_changed=$tls_consul_changed
 install_file "$tmp" /etc/consul.d/consul.hcl 0640 root:consul && consul_changed=1
 rm -f /etc/consul.d/consul.hcl.dpkg-dist
 
@@ -384,6 +621,20 @@ advertise {
 
 acl {
   enabled = true
+}
+EOF
+	# mTLS for RPC and the HTTP API (HTTPS; API clients need no certificate:
+	# ACL tokens authenticate them).
+	[ "$TLS" != 1 ] || cat <<'EOF'
+
+tls {
+  http = true
+  rpc  = true
+  ca_file   = "/etc/nomad.d/tls/ca.pem"
+  cert_file = "/etc/nomad.d/tls/agent.pem"
+  key_file  = "/etc/nomad.d/tls/agent-key.pem"
+  verify_server_hostname = true
+  verify_https_client    = false
 }
 EOF
 	if [ "$ROLE" = server ]; then
@@ -447,7 +698,7 @@ telemetry {
 }
 EOF
 } >"$tmp"
-nomad_changed=
+nomad_changed=$tls_nomad_changed
 install_file "$tmp" /etc/nomad.d/nomad.hcl 0600 root:root && nomad_changed=1
 
 mkdir -p /etc/systemd/system/nomad.service.d
@@ -464,6 +715,105 @@ if [ -n "$O_INTRO" ]; then
 	chmod 0700 "$NOMAD_DATA"
 	(umask 077; printf '%s' "$O_INTRO" >"$NOMAD_DATA/client/intro_token.jwt")
 	nomad_changed=1
+fi
+
+# --- firewall ------------------------------------------------------------------
+# INPUT: loopback, established, ICMP, SSH, 80/443 on edge nodes, local
+# containers, and the cluster: the private interface (or --trusted networks
+# when the cluster address is public). DOCKER-USER: new connections to
+# published container ports only from the same sources (Docker bypasses
+# INPUT for them). IPv4 only: Nomad, Consul and task ports are IPv4.
+FW=/usr/local/sbin/flotila-firewall
+if [ "$FIREWALL" = true ]; then
+	public=''
+	is_private "$PRIV" || is_vpn "$IFACE" || public=1
+	[ -z "$public" ] || [ -n "$TRUSTED" ] ||
+		die "$PRIV is public: pass --trusted with the cluster's networks (e.g. 203.0.113.0/24),
+or --no-firewall and firewall Nomad (4646-4648), Consul (8300-8302) yourself"
+	ssh_ports=$({
+		echo 22
+		[ -z "${SSH_CONNECTION:-}" ] || echo "${SSH_CONNECTION##* }"
+		ss -Hltnp 2>/dev/null | awk '/"sshd"/ { sub(/.*:/, "", $4); print $4 }'
+	} | sort -un | tr '\n' ' ')
+	open=${ssh_ports% }
+	[ "$EDGE" != true ] || open="$open 80 443"
+	tmp=$(mktemp)
+	{
+		echo "# Written by flotila bootstrap.sh; re-run it to change."
+		echo "OPEN_TCP='$open'"
+		if [ -n "$public" ]; then echo "TRUSTED='$TRUSTED'" "IFACE=''"; else echo "TRUSTED=''" "IFACE='$IFACE'"; fi
+	} >"$tmp"
+	install_file "$tmp" $ETC/firewall.env 0644 || true
+	tmp=$(mktemp)
+	cat >"$tmp" <<'EOF'
+#!/bin/sh
+# flotila host firewall, written by bootstrap.sh (settings: /etc/flotila/firewall.env).
+set -e
+. /etc/flotila/firewall.env
+ipt() { iptables -w "$@"; }
+unhook() {
+	while ipt -C INPUT -j FLOTILA-IN 2>/dev/null; do ipt -D INPUT -j FLOTILA-IN; done
+	while ipt -C DOCKER-USER -j FLOTILA-FWD 2>/dev/null; do ipt -D DOCKER-USER -j FLOTILA-FWD; done
+}
+if [ "${1:-start}" = stop ]; then
+	unhook
+	for c in FLOTILA-IN FLOTILA-FWD; do ipt -F $c 2>/dev/null || true; ipt -X $c 2>/dev/null || true; done
+	exit 0
+fi
+ipt -N DOCKER-USER 2>/dev/null || true
+# New rules in fresh chains, then swap: never a moment without rules.
+for c in FLOTILA-IN2 FLOTILA-FWD2; do ipt -N $c 2>/dev/null || ipt -F $c; done
+ipt -A FLOTILA-IN2 -i lo -j ACCEPT
+ipt -A FLOTILA-IN2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+ipt -A FLOTILA-IN2 -p icmp -j ACCEPT
+for p in $OPEN_TCP; do ipt -A FLOTILA-IN2 -p tcp --dport "$p" -j ACCEPT; done
+ipt -A FLOTILA-FWD2 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+for i in docker0 br-+ nomad $IFACE; do
+	ipt -A FLOTILA-IN2 -i "$i" -j ACCEPT
+	ipt -A FLOTILA-FWD2 -i "$i" -j RETURN
+done
+for n in $TRUSTED; do
+	ipt -A FLOTILA-IN2 -s "$n" -j ACCEPT
+	ipt -A FLOTILA-FWD2 -s "$n" -j RETURN
+done
+ipt -A FLOTILA-IN2 -j DROP
+ipt -A FLOTILA-FWD2 -m conntrack --ctstate NEW,INVALID -j DROP
+ipt -I INPUT 1 -j FLOTILA-IN2
+ipt -I DOCKER-USER 1 -j FLOTILA-FWD2
+unhook
+for c in FLOTILA-IN FLOTILA-FWD; do ipt -F $c 2>/dev/null || true; ipt -X $c 2>/dev/null || true; done
+ipt -E FLOTILA-IN2 FLOTILA-IN
+ipt -E FLOTILA-FWD2 FLOTILA-FWD
+EOF
+	install_file "$tmp" $FW 0755 || true
+	tmp=$(mktemp)
+	cat >"$tmp" <<EOF
+[Unit]
+Description=flotila host firewall
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$FW start
+ExecStop=$FW stop
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	install_file "$tmp" /etc/systemd/system/flotila-firewall.service 0644 && systemctl daemon-reload
+	systemctl enable -q flotila-firewall
+	# Every run: cheap, and repairs rules removed by hand.
+	$FW start || die "the firewall failed: $FW start"
+	systemctl start flotila-firewall
+	log "firewall: open tcp $open; cluster from ${IFACE:+$IFACE}${public:+$TRUSTED}"
+elif [ -f /etc/systemd/system/flotila-firewall.service ]; then
+	log "removing the firewall"
+	systemctl disable -q --now flotila-firewall || true
+	$FW stop || true
+	rm -f /etc/systemd/system/flotila-firewall.service $FW $ETC/firewall.env
+	systemctl daemon-reload
 fi
 
 start() { # unit changed
@@ -489,7 +839,7 @@ if [ "$MODE" = join ]; then
 	if [ -n "$nomad_changed" ]; then
 		wait_for 90 "" registered || {
 			systemctl is-active -q nomad || die "nomad is not running: journalctl -u nomad"
-			die "the servers did not accept this node: expired or wrong --intro-token?
+			die "the servers did not accept this node: expired introduction token?
 Get a new join command on the first node (--join-command) and run it here."
 		}
 		log "Nomad client registered"
@@ -501,7 +851,7 @@ Get a new join command on the first node (--join-command) and run it here."
 fi
 
 # --- init: ACL, own client, flotila ------------------------------------------
-export NOMAD_ADDR=http://127.0.0.1:4646 NOMAD_CLI_SHOW_HINTS=0
+nomad_env
 if [ ! -s "$ETC/nomad-management.token" ]; then
 	log "bootstrapping Nomad ACL"
 	out=$(nomad acl bootstrap -json) ||
@@ -570,10 +920,42 @@ if [ ! -s "$ETC/flotila-token" ]; then
 	(umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' >"$ETC/flotila-token")
 fi
 
+# Backups: Raft snapshots of Nomad (all flotila state) to restic, hourly.
+# Settings from the environment are kept in backup.env for later runs.
+if [ -n "${RESTIC_REPOSITORY:-}" ]; then
+	[ -n "${RESTIC_PASSWORD:-}" ] || die "RESTIC_REPOSITORY needs RESTIC_PASSWORD"
+	(
+		umask 077
+		for k in RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+			eval "v=\${$k:-}"
+			# shellcheck disable=SC2154
+			[ -z "$v" ] || printf "%s='%s'\n" "$k" "$(printf '%s' "$v" | sed "s/'/'\\\\''/g")"
+		done >"$ETC/backup.env"
+	)
+elif [ -f "$ETC/backup.env" ]; then
+	# shellcheck disable=SC1091
+	. "$ETC/backup.env"
+fi
+if [ -n "${RESTIC_REPOSITORY:-}" ]; then
+	export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+	backups="Raft snapshots hourly to $RESTIC_REPOSITORY"
+else
+	unset RESTIC_REPOSITORY
+	backups=''
+fi
+
+acme_ca=''
+[ "$ACME_STAGING" != true ] || acme_ca=$ACME_STAGING_CA
 log "installing flotila ($IMAGE)"
-# NOMAD_ADDR reaches the snapshot job (in a container) too: the private address.
-NOMAD_ADDR=http://$PRIV:4646 FLOTILA_IMAGE=$IMAGE EDGE_IMAGE=$EDGE_IMAGE \
-	FLOTILA_TOKEN=$(cat "$ETC/flotila-token") FLOTILA_DOMAIN=$DOMAIN ACME_EMAIL=$EMAIL \
+if [ "$TLS" = 1 ]; then
+	# The snapshot job reaches Nomad through its task API socket.
+	snap=unix:///secrets/api.sock
+else
+	# Clusters without TLS: the snapshot job (a container) uses the private address.
+	snap=http://$PRIV:4646
+fi
+SNAPSHOT_NOMAD_ADDR=$snap FLOTILA_IMAGE=$IMAGE EDGE_IMAGE=$EDGE_IMAGE \
+	FLOTILA_TOKEN=$(cat "$ETC/flotila-token") FLOTILA_DOMAIN=$DOMAIN ACME_EMAIL=$EMAIL ACME_CA=$acme_ca \
 	sh "$SRC/deploy/install.sh" >/dev/null
 
 flotila_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq length)" -gt 0 ]; }
@@ -598,6 +980,14 @@ fi
 echo
 echo "Nomad management token: $ETC/nomad-management.token"
 echo "  export NOMAD_TOKEN=\$(sudo cat $ETC/nomad-management.token)"
+[ "$TLS" != 1 ] || echo "  (Nomad API: https://127.0.0.1:4646 with the CA $TLSD/nomad-ca.pem; login shells here set NOMAD_ADDR/NOMAD_CACERT)"
+[ "$ACME_STAGING" != true ] || echo "Let's Encrypt STAGING: browsers will not trust the certificates (--acme-production to switch)."
+echo
+if [ -n "$backups" ]; then
+	echo "Backups: $backups."
+else
+	echo "No backups: set RESTIC_REPOSITORY and RESTIC_PASSWORD (see --help) and run this again."
+fi
 echo
 echo "Add a node (servers until there are 3, then clients; token valid 24 h,"
 echo "a new one: the same curl | sudo sh -s -- --join-command):"

@@ -41,21 +41,23 @@ curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/main/deploy/bootstr
   | sudo sh -s -- --domain admin.example.com --email ops@example.com
 ```
 
-It installs Docker, Nomad and Consul (HashiCorp apt repo), configures them
-for one node that grows to three servers (gossip encryption, Nomad ACLs,
-strict client introduction), installs flotila from the latest release
+It installs Docker, Nomad and Consul (HashiCorp apt repo, pinned versions),
+configures them for one node that grows to three servers (gossip encryption,
+Nomad ACLs, strict client introduction, mTLS between all agents, a host
+firewall), installs flotila from the latest release
 (`ghcr.io/pipozzz/flotila`, `flotila-caddy`) and makes the node an edge.
 Then it prints how to sign in and the command for the next node:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/v0.1.0/deploy/bootstrap.sh | sudo sh -s -- \
-  --join 10.0.0.2 --keys '<nomad key>:<consul key>' --intro-token '<jwt, 24 h>'
+curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/<version>/deploy/bootstrap.sh | sudo sh -s -- \
+  --join 10.0.0.2 --join-token '<24 h>' --pin 'sha256//<server key hash>'
 ```
 
 Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
 every node is an edge unless `--no-edge`. A new join command:
 `... | sudo sh -s -- --join-command` on the first node. Other flags:
-`--version`, `--private-ip`, `--cpu-total-compute`; `--help`. Re-running is
+`--version`, `--private-ip`, `--cpu-total-compute`, `--acme-staging`,
+`--no-firewall`; `--help`. Re-running is
 safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 (root only).
 
@@ -63,8 +65,13 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   loopback); without one the script stops (`--private-ip`, `--allow-public`).
   Task ports are published on the private interface, so only the edge's 80
   and 443 face the internet. Point the domains at the edge nodes.
-- Not done for you: a firewall, Consul ACLs and Nomad mTLS (keep the private
-  network trusted), backups (`RESTIC_*`, below).
+- The join command carries no keys: a 24 h ACL token that can read only the
+  join bundle (gossip keys, agent certificates, an introduction token) and
+  the pin of the servers' HTTPS key, so the bundle travels over verified TLS.
+- Backups (hourly Raft snapshots to restic):
+  `sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s -- ...`
+  on the first node (kept in `/etc/flotila/backup.env`).
+- Not done for you: Consul ACLs (Consul's API is on loopback only).
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
 
