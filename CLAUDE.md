@@ -108,7 +108,7 @@ private registry credentials for `image:`, autoscaling, edge extras (basic
 auth, IP allowlist, redirects, TCP services), alerts from metrics,
 publishing the Terraform provider (needs its own public repo + GoReleaser),
 a first release (public repo + GHCR packages for the bootstrap one-liner),
-Consul ACLs/mTLS and a firewall in bootstrap, documented disaster recovery drill.
+Consul ACLs in bootstrap, documented disaster recovery drill.
 
 ## Build and test
 

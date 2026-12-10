@@ -215,8 +215,15 @@ Anything without an equivalent is a warning, not an error.
 `deploy/bootstrap.sh` (POSIX sh, idempotent: state in `/etc/flotila`) installs
 Docker, Nomad and Consul from the vendor repositories, keeps Nomad, Consul and
 task ports on the private address, enables Nomad ACLs with client
-introduction tokens and gossip encryption, then runs `deploy/install.sh` on
-the first node. The first three nodes become servers. Release images are
+introduction tokens, gossip encryption and mTLS (Nomad RPC + HTTPS API,
+Consul RPC with auto-encrypt for client agents; CAs made on the first node)
+and an iptables host firewall, then runs `deploy/install.sh` on
+the first node. A node joins with a 24 h ACL token that reads only the
+Nomad variable `bootstrap/join` (gossip keys, agent certificates, an
+introduction token) over HTTPS, trusting the server by a pinned public key:
+no secrets in the join command, and no CA key leaves the first node. The
+agent certificates are shared (one server, one client certificate), so
+every node is trusted alike; per-node certificates would need the CA online. The first three nodes become servers. Release images are
 multi-arch on GHCR (`release.yml` on `v*` tags; the edge image is versioned
 separately in `deploy/caddy/VERSION` and published by `edge.yml`, since
 compiling Caddy with its plugins is the slow part of a release and it
