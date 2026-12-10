@@ -2,19 +2,22 @@
 
 flotila is a lightweight PaaS (think Heroku/Coolify) on HashiCorp Nomad. It
 is one Go binary (API + embedded Svelte UI) with no database of its own: all
-state lives in Nomad Variables. Read `README.md` (user docs, full API) and
+state lives in Nomad Variables. Read `docs/` (user docs,
+full API in `docs/reference/api.md`; the site https://pipozzz.github.io/flotila/) and
 `DESIGN.md` (why things are the way they are) before larger changes; this
 file is the short version plus the rules of the house.
 
 ## Working with the owner
 
 - The owner writes Slovak: answer in Slovak. Code, comments, commit
-  messages, README/DESIGN and the UI text are English.
+  messages, README, docs, DESIGN and the UI text are English.
 - Never commit or push without being asked. When work is done and verified,
   offer it ("commit a push?"). Commit messages end with
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (or your own model line).
 - Every backend feature gets its UI counterpart in `web/` (the owner wants
-  the UI kept in sync), plus README (API list), DESIGN (if design changed),
+  the UI kept in sync), plus docs (`docs/`: the guide page and the API list
+  in `docs/reference/api.md`; README is only the intro and install),
+  DESIGN (if design changed),
   and a row in `test/ha/README.md` results when tested on the HA cluster.
 - Do not touch a Nomad/Consul the owner runs on the default ports (4646,
   8500/8600/8300). Tests use their own ports (below).
@@ -65,6 +68,7 @@ internal/templates    one-click templates (builtin/*.yaml) + Expand
 internal/registry     registry tag listing + "newest tag" policies (image watches)
 internal/yamlx        YAML 1.2 -> JSON (so env keys like Y/no stay strings)
 web/                  Svelte 5 + Vite + Tailwind 4 UI; builds to internal/server/ui/dist
+docs/                 documentation site (VitePress, GitHub Pages via pages.yml)
 terraform-provider-flotila/  separate Go module (terraform-plugin-framework)
 deploy/               install.sh, bootstrap.sh (whole cluster over SSH), jobs/, acl/, caddy/
 test/integration      dev Nomad + Consul for the integration test (run.sh)
@@ -115,6 +119,7 @@ test/integration/run.sh                   # API end to end on real Nomad+Consul+
 KEEP=1 test/integration/run.sh            # leave the agents running
 (cd web && npm ci && npm run build)       # UI -> internal/server/ui/dist (gitignored)
 (cd terraform-provider-flotila && go vet ./... && go build ./...)
+(cd docs && npm ci && npm run build)      # docs site; fails on dead links
 docker build --build-arg VERSION=dev -t flotila:dev .
 ```
 

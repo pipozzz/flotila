@@ -1,0 +1,89 @@
+# Projects as code
+
+A project can live in a file in git: export it, change it, plan, apply.
+The same binary is the client:
+
+```
+export FLOTILA_URL=https://admin.example.com FLOTILA_TOKEN=<api token>
+flotila export sites -o flotila.yaml
+flotila plan            # what would change (-f file, default flotila.yaml)
+flotila apply           # asks for "yes"; -yes in CI; -prune also deletes
+```
+
+```yaml
+project: sites
+description: Customer blogs
+environments:
+  production:
+    databases:
+      blog: {kind: postgres, backup: {schedule: "0 3 * * *"}}
+    apps:
+      blog:
+        image: ghost:5.120
+        labels: {template: ghost}
+        env:
+          url: https://blog.example.com
+          mail__options__auth__pass: ${MAIL_PASSWORD}   # from the CLI's environment
+          database__client: null                        # null: keep the current value
+        databases: [{db: blog}]
+        services:
+          - {name: web, port: 2368, domains: [blog.example.com], volumes: [{name: content, path: /var/lib/ghost/content}]}
+```
+
+- The file is the whole truth for what it names: a field left out is empty.
+  Secrets are the exception: export writes every env value and backup
+  source as `null`, which keeps the value on the server, so an exported file
+  applies unchanged and holds no secrets. `${NAME}` takes a value from the
+  CLI's environment (CI secrets); a missing variable is an error.
+- Apps and databases the file does not name are listed as notes; with
+  `-prune` they are deleted (databases keep their data on disk).
+  Environments are only added, never deleted; preview environments are
+  ignored.
+- Apply runs the plan it showed: if the state changed in between, it stops
+  (409) and asks to plan again. It goes through the normal API (validation,
+  roles, audit log) and stops at the first failure. Project changes and
+  deleting databases need the admin role.
+- The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
+
+## From docker-compose
+
+```
+flotila import compose -f docker-compose.yml -project shop -env production -o flotila.yaml
+flotila plan            # then apply
+```
+
+Offline, best effort; every dropped or changed thing is a warning (stderr;
+`POST /api/import/compose?project=P&environment=E` and *Import from
+docker-compose* in the UI return them too).
+
+- `postgres`/`postgis`, `mysql`/`mariadb`, `redis`/`valkey` services become
+  databases (the official image's tag is kept, other images take flotila's
+  default; MariaDB runs as MySQL). Their data is not migrated.
+- App env values that point at a database become links: a URL with
+  `@db:` or `//db` → `env`; `db` (in a `*HOST*` variable) and `db:5432` →
+  `env_parts` host / hostport (a host alone also gets the port next to it,
+  `DB_HOST` → `DB_PORT`: database ports are dynamic); values equal to the
+  database's `POSTGRES_*` / `MYSQL_*` user, password or database (also
+  `MYSQL_ROOT_PASSWORD`, `*_FILE`) → user / password / database. Those
+  values leave `env`: no credentials are copied.
+- Other services become apps: image, command (a string is split into words;
+  one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
+  port, `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
+  memory_mb (MiB), volumes (bind mounts become empty volumes), the healthcheck's
+  `http://localhost…/path`, Traefik `Host()` / caddy / `VIRTUAL_HOST` →
+  domains. `build:` with a git URL becomes `source`; a local one leaves
+  `image: ""` and plan fails until you set it. Services with the same image
+  and env become one app (web + worker); `restart: "no"` gets count 0.
+- Apps have no private network between them: `http://api:3000` becomes
+  `https://<api's domain>` when api has one, otherwise a warning.
+- `${VAR:-default}` takes the default; `${VAR}` stays and `flotila plan`
+  fills it from its environment (the UI does not: replace it there).
+  `env_file`, `.env` and local build contexts are not read.
+
+## Terraform
+
+[terraform-provider-flotila](https://github.com/pipozzz/flotila/tree/main/terraform-provider-flotila) manages
+projects, databases, apps and image watches (`flotila_project`,
+`flotila_database`, `flotila_app`, `flotila_watch`), with import and
+waiting for healthy deployments. `flotila.yaml` ([projects as code](/guide/as-code)) covers the same
+ground without Terraform; use one of the two per project.

@@ -1,0 +1,138 @@
+# API
+
+Authentication and roles: [Users and sign-in](/guide/sign-in).
+
+```
+POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
+                                 code: 2FA code or recovery code, needed when the user has 2FA
+                                 (401 {"totp_required":true} without it)
+POST   /api/logout
+GET    /api/me                   name, role
+PUT    /api/me/password          {"current","new"}; signs out other sessions
+GET|POST /api/me/tokens          own API tokens ({"name"}); the token is shown once
+DELETE /api/me/tokens/{id}
+GET    /api/me/totp              {"enabled","recovery_left"}
+POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
+POST   /api/me/totp/confirm      {"code"} turns it on → {"recovery_codes"} (shown once)
+POST   /api/me/totp/recovery     {"code"} new recovery codes
+DELETE /api/me/totp              {"code"} turns it off
+DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin)
+GET    /api/sso                  sign-in buttons (no auth)
+GET|PUT|DELETE /api/sso/providers[/{name}]               (admin), see [Sign-in](/guide/sign-in)
+GET    /api/users                                         (admin)
+PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
+DELETE /api/users/{name}         also revokes their tokens
+GET|POST|DELETE /api/users/{name}/tokens[/{id}]           (admin)
+```
+
+```
+GET    /api/system               build version, data schema (known/stored), read-only reason,
+                                 migration history, backups (admin)
+POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
+GET    /api/projects             with environments and app/database counts
+PUT    /api/projects/{project}   {"description","environments":[…]} (admin); only empty
+                                 environments can be removed
+DELETE /api/projects/{project}   only when empty (admin)
+POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
+DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
+                                 (admin); ?purge_data=true also their volumes
+```
+
+`{id}` below is `<project>--<environment>--<name>` (older apps: their name).
+
+```
+GET    /api/apps
+GET    /api/apps/{id}            env values and backup source are never returned
+PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" keep
+                                 their values (GET never returns them), {} / null clear.
+                                 {"image":…,"services":[{"name":"web","port":8080,"count":2,
+                                 "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
+                                 (top-level port/count/domains/volumes = one "web" service)
+GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
+POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
+POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
+POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
+GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
+POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
+GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
+POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
+GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
+GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
+POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
+                                 "backup","dry_run"} (deployer), see [Rollouts](/guide/rollouts)
+POST   /api/rollouts/{id}/pause|resume|abort
+PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge patch); "services"
+                                 merges per name (null removes, new name adds), "env" per key:
+                                 {"services":{"worker":{"count":4}}}
+                                 {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
+DELETE /api/apps/{id}
+GET    /api/apps/{id}/status   allocations + health
+POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
+GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
+GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
+DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
+GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
+                                 Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,
+                                 {"exit":n} / {"error":"…"} down. Cookie (same origin only) or
+                                 subprotocol "bearer.<token>" next to "flotila".
+GET    /api/notifications        channels (secrets hidden) + event names (admin)
+PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed"],"projects":["shop"]}
+DELETE /api/notifications/{name}
+POST   /api/notifications/{name}/test   send a test message now
+GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node)
+POST   /api/apps/{id}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
+                                 into the backup source; host path back onto that node (node: volume only)
+GET    /api/apps/{id}/restore  last restore: status + logs
+GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed
+GET    /api/apps/{id}/builds/{id}/logs
+POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
+GET    /api/dbs
+GET    /api/dbs/{id}           spec, node with the data, linked apps
+PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
+DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
+GET    /api/dbs/{id}/status    allocation + health
+GET    /api/dbs/{id}/metrics   as for apps
+GET    /api/dbs/{id}/logs      as for apps
+GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
+GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
+                                 database of the same kind, to clone it here)
+POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the running db
+                                 (redis: one-off replication from the backup, no downtime)
+GET    /api/dbs/{id}/restore   last restore: status + logs
+POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
+                                 or X-Gitlab-Token, secret from GET /api/apps/{id}
+```
+
+Git app: send `source` instead of `image`. The first PUT starts a build; the
+app is deployed when it succeeds. Later pushes build the pushed commit.
+
+```json
+PUT /api/apps/api
+{
+  "source": {"repo": "https://github.com/acme/api", "ref": "main",
+             "dockerfile": "Dockerfile", "context": ".", "token": "<optional, write-only>"},
+  "port": 8080,
+  "domains": ["api.example.com"]
+}
+```
+
+```json
+PUT /api/apps/web
+{
+  "image": "ghcr.io/acme/web:1.4.2",
+  "port": 3000,
+  "domains": ["web.example.com"],
+  "count": 2,
+  "env": {"DATABASE_URL": "postgres://..."},
+  "backup": {"kind": "postgres", "schedule": "0 3 * * *", "source": "postgres://..."}
+}
+```
+
+Link a database: the app gets the connection URL as env (password never in
+the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
+
+```json
+PUT /api/apps/web
+{"image": "ghcr.io/acme/web:1.4.2", "port": 3000,
+ "databases": [{"db": "maindb"}, {"db": "cache", "env": "REDIS_URL"}]}
+```

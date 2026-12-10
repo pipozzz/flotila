@@ -47,6 +47,19 @@ jobs:
       - working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
 
+  docs:
+    name: docs build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+      - working-directory: docs
+        run: npm ci --no-audit --no-fund && npm run build
+
   integration:
     name: integration (Nomad + Consul + Docker)
     runs-on: ubuntu-latest

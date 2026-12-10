@@ -1,4 +1,4 @@
-// Demo fixtures, shaped exactly like the real responses (see README "API").
+// Demo fixtures, shaped exactly like the real responses (see docs/reference/api.md).
 // Used with ?mock or a VITE_MOCK=1 build; never in a normal build path.
 import { toYAML } from "./yaml.js"
 import builtinTemplates from "./mock-templates.json"
