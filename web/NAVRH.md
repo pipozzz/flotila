@@ -21,6 +21,9 @@ mock dátach (dev server nemá restic úložisko).
 - Zálohy: záložka Backups v detaile databázy aj appky (ak má zálohu): plán,
   snapshoty (pri DB aj z iných databáz rovnakého typu), obnova s potvrdením
   názvom (admin) a živý log poslednej obnovy.
+- Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
+  zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
+  ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
 - Notifikácie (`#/notifications`, admin): kanály slack/discord/telegram/webhook,
   udalosti, projekty, testovacia správa.
 - Nastavenia projektu (`#/p/<p>/settings`, admin): popis, prostredia (kópia

@@ -85,6 +85,12 @@ export const api = {
   logs: (kind, id, alloc, { follow = true, tail = 32768, signal } = {}) =>
     req('GET', `/api/${kind}/${enc(id)}/logs?alloc=${enc(alloc)}&tail=${tail}&follow=${follow}`, undefined, { raw: true, signal }),
 
+  // Cron entries with next and recent runs; a run's log: logs with ?run=.
+  cron: (id) => req('GET', `/api/apps/${enc(id)}/cron`),
+  runCron: (id, name) => req('POST', `/api/apps/${enc(id)}/cron/${enc(name)}/run`),
+  cronLogs: (id, run, alloc, { follow = false, signal } = {}) =>
+    req('GET', `/api/apps/${enc(id)}/logs?run=${enc(run)}&alloc=${enc(alloc)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
+
   builds: (id) => req('GET', `/api/apps/${enc(id)}/builds`),
   build: (id, ref) => req('POST', `/api/apps/${enc(id)}/build`, ref ? { ref } : {}),
   buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),

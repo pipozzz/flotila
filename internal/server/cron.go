@@ -1,0 +1,246 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sort"
+	"time"
+
+	"github.com/hashicorp/cronexpr"
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// Cron entries of an app are periodic batch jobs (render.CronJob). A job can
+// read only its own variables, so each cron job gets a copy of the app's env
+// (nomad/jobs/<cron job>) and of its link passwords (…/<cron job>/cron).
+
+// syncCron writes the cron jobs' variables, registers them with the app's
+// current image and removes the entries old had and a has not. An app
+// without an image yet (the first build of a git app) gets its cron jobs
+// when the build deploys (registerCron).
+func (s *Server) syncCron(a, old *app.App, linkPw map[string]string) error {
+	for _, c := range a.Cron {
+		id := app.CronJobID(a.ID, c.Name)
+		if err := s.store.PutVar("default", store.EnvPath(id), a.Env); err != nil {
+			return err
+		}
+		if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), linkPw); err != nil {
+			return err
+		}
+	}
+	if old != nil {
+		for _, c := range old.Cron {
+			if !a.HasCron(c.Name) {
+				if err := s.removeCron(app.CronJobID(a.ID, c.Name)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return s.registerCron(a)
+}
+
+// registerCron (re-)registers every cron job of a, e.g. after a new image.
+func (s *Server) registerCron(a *app.App) error {
+	if a.Image == "" {
+		return nil
+	}
+	for _, c := range a.Cron {
+		if _, _, err := s.nomad.Jobs().Register(render.CronJob(a, c), nil); err != nil {
+			return fmt.Errorf("cron %s: %w", c.Name, err)
+		}
+	}
+	return nil
+}
+
+// removeCron deregisters a cron job (runs in progress are stopped) and
+// deletes its variables.
+func (s *Server) removeCron(id string) error {
+	if _, _, err := s.nomad.Jobs().Deregister(id, true, nil); err != nil && !isNotFound(err) {
+		return err
+	}
+	if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), nil); err != nil {
+		return err
+	}
+	return s.store.PutVar("default", store.EnvPath(id), nil)
+}
+
+// removeAllCron removes every cron job of an app, also ones its record no
+// longer names (a record lost or edited by hand).
+func (s *Server) removeAllCron(appID string) error {
+	stubs, _, err := s.nomad.Jobs().PrefixList(app.CronJobID(appID, ""))
+	if err != nil {
+		return err
+	}
+	for _, j := range stubs {
+		// The prefix also matches runs (child jobs) and, for an app from
+		// before projects, other apps' jobs: the meta says whose it is.
+		if j.ParentID != "" || j.Meta["flotila"] != "cron" || j.Meta["flotila.app"] != appID {
+			continue
+		}
+		if err := s.removeCron(j.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// cronRun is one run of a cron entry (a child job of the periodic job).
+type cronRun struct {
+	ID       string    `json:"id"` // child job ID; ?run= for logs
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished,omitzero"`
+	// Status: pending | running | succeeded | failed | lost
+	Status string `json:"status"`
+	Alloc  string `json:"alloc,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+type cronView struct {
+	app.Cron
+	Job  string    `json:"job"`
+	Next time.Time `json:"next,omitzero"`
+	Runs []cronRun `json:"runs"` // newest first; Nomad keeps finished runs for a few hours
+}
+
+// listCron: the app's cron entries with their next run and recent runs.
+func (s *Server) listCron(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Get(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	out := []cronView{}
+	for _, c := range a.Cron {
+		id := app.CronJobID(a.ID, c.Name)
+		v := cronView{Cron: c, Job: id, Runs: []cronRun{}}
+		if !c.Suspended {
+			v.Next = nextRun(c, time.Now())
+		}
+		v.Runs, err = s.cronRuns(id, 10)
+		if err != nil {
+			httpErr(w, 502, err)
+			return
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, out)
+}
+
+func nextRun(c app.Cron, now time.Time) time.Time {
+	e, err := cronexpr.Parse(c.Schedule)
+	if err != nil {
+		return time.Time{}
+	}
+	loc := time.UTC
+	if c.TimeZone != "" {
+		if l, err := time.LoadLocation(c.TimeZone); err == nil {
+			loc = l
+		}
+	}
+	return e.Next(now.In(loc)).UTC()
+}
+
+// cronRuns lists the newest runs of a cron job.
+func (s *Server) cronRuns(id string, n int) ([]cronRun, error) {
+	stubs, _, err := s.nomad.Jobs().PrefixList(id + api.JobPeriodicLaunchSuffix)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(stubs, func(i, j int) bool { return stubs[i].SubmitTime > stubs[j].SubmitTime })
+	runs := []cronRun{}
+	for _, j := range stubs {
+		if j.ParentID != id {
+			continue
+		}
+		if len(runs) == n {
+			break
+		}
+		run := cronRun{ID: j.ID, Started: time.Unix(0, j.SubmitTime).UTC(), Status: "pending"}
+		allocs, _, err := s.nomad.Jobs().Allocations(j.ID, true, store.Stale)
+		if err != nil {
+			return nil, err
+		}
+		if len(allocs) > 0 {
+			al := allocs[0]
+			run.Alloc = al.ID
+			switch al.ClientStatus {
+			case "running":
+				run.Status = "running"
+			case "complete":
+				run.Status = "succeeded"
+			case "failed":
+				run.Status = "failed"
+			case "lost":
+				run.Status = "lost"
+			}
+			if ts := al.TaskStates["app"]; ts != nil {
+				if !ts.FinishedAt.IsZero() {
+					run.Finished = ts.FinishedAt.UTC()
+				}
+				if run.Status == "failed" {
+					run.Error = taskError(ts)
+				}
+			}
+		} else if j.Status == "dead" {
+			run.Status = "failed"
+			run.Error = "not placed"
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}
+
+// taskError is the last event of a failed task that says why.
+func taskError(ts *api.TaskState) string {
+	for i := len(ts.Events) - 1; i >= 0; i-- {
+		e := ts.Events[i]
+		switch {
+		case e.Type == api.TaskTerminated:
+			return fmt.Sprintf("exit code %d", e.ExitCode)
+		case e.DisplayMessage != "" && e.FailsTask:
+			return e.DisplayMessage
+		}
+	}
+	return ""
+}
+
+// runCron starts a run now, outside the schedule.
+func (s *Server) runCron(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Get(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	c := a.CronEntry(r.PathValue("cron"))
+	switch {
+	case c == nil:
+		httpErr(w, 404, errors.New("no such cron entry"))
+		return
+	case c.Suspended:
+		httpErr(w, 409, errors.New("this cron entry is suspended"))
+		return
+	case a.Image == "":
+		httpErr(w, 409, errors.New("the app has no image yet (its first build has not finished)"))
+		return
+	}
+	id := app.CronJobID(a.ID, c.Name)
+	eval, _, err := s.nomad.Jobs().PeriodicForce(id, nil)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	slog.Info("cron run", "app", a.ID, "cron", c.Name, "by", who(r).Name)
+	writeJSON(w, map[string]string{"eval_id": eval})
+}

@@ -79,7 +79,7 @@ test/bootstrap        systemd "VPS" containers to test bootstrap.sh
 Key server files: `server.go` (routes, app PUT/GET/DELETE), `auth.go`
 (`need(role, h)` middleware: auth, roles, project scope, read-only guard,
 audit), `patch.go`, `iac.go` (export/plan/apply), `rollouts.go`,
-`watches.go`, `templates.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
+`watches.go`, `templates.go`, `cron.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
 webhooks, reconcile), `dbs.go`, `restore.go`, `notify.go`, `migrate.go`.
 `s.internal(...)` calls the API's own handlers in-process (IaC, templates and
 environment copy reuse the normal create/update paths so validation and
@@ -100,10 +100,11 @@ export/plan/apply; Terraform provider; schema versions + migrations +
 read-only mode + backup restore for safe control-plane upgrades;
 `deploy/bootstrap.sh` builds a whole cluster on bare Linux machines;
 sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub);
+cron jobs per app (periodic jobs with the app's image, env and links);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
 into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags).
 
-Missing / ideas, roughly by priority: cron jobs for apps,
+Missing / ideas, roughly by priority:
 private registry credentials for `image:`, autoscaling, edge extras (basic
 auth, IP allowlist, redirects, TCP services), alerts from metrics,
 publishing the Terraform provider (needs its own public repo + GoReleaser),

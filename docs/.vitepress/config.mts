@@ -37,6 +37,7 @@ export default defineConfig({
       {
         text: 'Deploying',
         items: [
+          { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'Projects as code', link: '/guide/as-code' },
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Pull request previews', link: '/guide/previews' },

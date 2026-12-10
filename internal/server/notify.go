@@ -22,9 +22,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}
+var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}
 
-var defaultEvents = []string{"deploy_failed", "build_failed", "backup_failed"}
+var defaultEvents = []string{"deploy_failed", "build_failed", "backup_failed", "cron_failed"}
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -272,6 +272,30 @@ func (s *Server) findEvents(from time.Time) []event {
 			out = append(out, event{Key: "rollout/" + ro.ID, Event: "rollout_" + ro.Status, Name: "rollout " + ro.ID,
 				Project: ro.Selector.Project, Detail: fmt.Sprintf("%d apps: %s", len(ro.Targets), ro.Message), Time: ro.Updated})
 		}
+	}
+
+	// Cron runs of apps that failed: children of the apps' periodic jobs
+	// (they carry the parent's meta).
+	runs, _, err := s.nomad.Jobs().List(&api.QueryOptions{AllowStale: true})
+	if err != nil {
+		slog.Warn("notify: jobs", "err", err)
+	}
+	for _, j := range runs {
+		if j.ParentID == "" || j.Meta["flotila"] != "cron" || j.Status != "dead" || j.JobSummary == nil ||
+			time.Unix(0, j.SubmitTime).Before(from) {
+			continue
+		}
+		failed := 0
+		for _, tg := range j.JobSummary.Summary {
+			failed += tg.Failed + tg.Lost
+		}
+		if failed == 0 {
+			continue
+		}
+		a := j.Meta["flotila.app"]
+		out = append(out, event{Key: "cron/" + j.ID, Event: "cron_failed", Name: a, Project: project[a],
+			Detail: "cron " + j.Meta["flotila.cron"] + " failed (run " + strings.TrimPrefix(j.ID, j.ParentID+"/") + ")",
+			Time:   time.Unix(0, j.SubmitTime)})
 	}
 
 	// Backup runs: children of the periodic jobs in the system namespace.

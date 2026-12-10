@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/render"
 )
@@ -502,6 +503,60 @@ func TestIntegration(t *testing.T) {
 		}
 		root.must(200, "POST", "/api/apply?plan="+pid, yml)
 		waitHealthy(t, root, "apps", id, 0)
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
+	t.Run("cron", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--jobs"
+		cronJob := app.CronJobID(id, "hello")
+		root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+			"cron":     []any{map[string]any{"name": "hello", "schedule": "0 3 * *", "command": []string{"true"}}}})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"env":       map[string]string{"GREETING": "ahoj"},
+			"databases": []any{map[string]any{"db": cache}},
+			"services":  []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+			"cron": []any{map[string]any{"name": "hello", "schedule": "0 3 * * *", "time_zone": "Europe/Bratislava",
+				"command": []string{"sh", "-c", `echo "cron says $GREETING, redis ${REDIS_URL:+linked}"`}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if j, _, err := nc.Jobs().Info(cronJob, nil); err != nil || j.Periodic == nil || *j.Periodic.TimeZone != "Europe/Bratislava" {
+			t.Fatalf("cron job: %v %v", err, j)
+		}
+		ls := root.must(200, "GET", "/api/apps/"+id+"/cron", nil)
+		if get(ls, 0, "name") != "hello" || get(ls, 0, "next") == nil {
+			t.Fatalf("cron list: %v", ls)
+		}
+		root.must(200, "POST", "/api/apps/"+id+"/cron/hello/run", nil)
+		var run any
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			ls = root.must(200, "GET", "/api/apps/"+id+"/cron", nil)
+			run = get(ls, 0, "runs", 0)
+			if st := fmt.Sprint(get(run, "status")); st == "succeeded" {
+				break
+			} else if st == "failed" || time.Now().After(deadline) {
+				t.Fatalf("run %s: %v", st, run)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		logs := root.must(200, "GET", fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", id, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), nil)
+		if !strings.Contains(fmt.Sprint(logs), "cron says ahoj, redis linked") {
+			t.Fatalf("run output: %q", logs)
+		}
+		root.must(404, "GET", fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", appID, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), nil)
+		// Suspend by PATCH; a suspended entry does not run on demand either.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"cron": map[string]any{"hello": map[string]any{"suspended": true}}})
+		if j, _, _ := nc.Jobs().Info(cronJob, nil); j == nil || *j.Periodic.Enabled {
+			t.Fatal("suspended cron job still enabled")
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/cron/hello/run", nil)
+		// Removing the entry removes the job.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"cron": map[string]any{"hello": nil}})
+		if j, _, err := nc.Jobs().Info(cronJob, nil); err == nil && j.Stop != nil && !*j.Stop {
+			t.Fatal("cron job still registered")
+		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 

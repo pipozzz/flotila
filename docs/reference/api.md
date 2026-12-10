@@ -66,10 +66,13 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
 DELETE /api/apps/{id}
+GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
+POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
-GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr
+GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
+                                 ?run=<cron run id> reads a cron run's instance
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
                                  Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,

@@ -7,6 +7,7 @@
   import Logs from '../components/Logs.svelte'
   import Shell from '../components/Shell.svelte'
   import Backups from '../components/Backups.svelte'
+  import Cron from '../components/Cron.svelte'
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
   import Copy from '../components/Copy.svelte'
@@ -51,6 +52,7 @@
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
     ...(can.deploy() ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
+    ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
     ...(app?.backup ? [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.app(id, 'backups') }] : []),
     { key: 'config', label: 'Settings', icon: 'settings', href: href.app(id, 'config') },
   ])
@@ -164,6 +166,8 @@
   <div class="mt-6">
     {#if tab === 'logs'}
       <Logs kind="apps" {id} {allocs} />
+    {:else if tab === 'cron'}
+      <Cron {id} />
     {:else if tab === 'shell' && can.deploy()}
       <Shell kind="apps" {id} {allocs} />
     {:else if tab === 'backups' && app?.backup}

@@ -227,11 +227,42 @@ function appDetail(id) {
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
       })),
       backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+      cron: s.id === 'shop--production--web' ? [
+        { name: 'cleanup', schedule: '*/15 * * * *', command: ['bin/rails', 'sessions:cleanup'], cpu: 200, memory_mb: 256 },
+        { name: 'invoices', schedule: '0 6 * * 1', time_zone: 'Europe/Bratislava', command: ['bin/rails', 'invoices:send'], cpu: 500, memory_mb: 512 },
+        { name: 'reindex', schedule: '0 2 * * *', command: ['bin/rails', 'search:reindex'], cpu: 1000, memory_mb: 1024, suspended: true },
+      ] : undefined,
     },
     env_keys: envKeys[id] ?? ['APP_ENV', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
     webhook_url_path: `/hooks/${id}`,
     ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
   }
+}
+
+// ---- cron: runs every 15 min / weekly; "Run now" adds a run that ends 6 s later ----
+const cronRuns = {}
+function cronMock(method, id, name) {
+  const a = appDetail(id).app
+  const every = { cleanup: 15 * 60e3, invoices: 7 * 864e5, reindex: 864e5 }
+  if (method === 'POST') {
+    const c = (a.cron ?? []).find((x) => x.name === name) ?? fail(404, 'no such cron entry')
+    if (c.suspended) fail(409, 'this cron entry is suspended')
+    const run = { id: `${id}--cron-${name}/periodic-${Math.floor(Date.now() / 1000)}`, started: new Date().toISOString(), status: 'running', alloc: hash(name + Date.now()) }
+    ;(cronRuns[`${id}/${name}`] ??= []).unshift(run)
+    setTimeout(() => Object.assign(run, { status: 'succeeded', finished: new Date().toISOString() }), 6000)
+    return { eval_id: hash(run.id) }
+  }
+  return (a.cron ?? []).map((c) => {
+    const step = every[c.name] ?? 36e5
+    const base = Math.floor(Date.now() / step) * step
+    const past = c.suspended ? [] : Array.from({ length: 5 }, (_, i) => {
+      const t = base - i * step
+      const failed = c.name === 'cleanup' && i === 2
+      return { id: `${id}--cron-${c.name}/periodic-${t / 1000}`, started: new Date(t).toISOString(), finished: new Date(t + (failed ? 3e3 : 41e3)).toISOString(),
+        status: failed ? 'failed' : 'succeeded', alloc: hash(c.name + t), ...(failed ? { error: 'exit code 1' } : {}) }
+    })
+    return { ...c, job: `${id}--cron-${c.name}`, next: c.suspended ? undefined : new Date(base + step).toISOString(), runs: [...(cronRuns[`${id}/${c.name}`] ?? []), ...past].slice(0, 10) }
+  })
 }
 
 function allocs(id) {
@@ -767,7 +798,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
   }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)
@@ -799,6 +830,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     for (const b of buildsFor(id)) b.deployed = b.id === m[2]
     return null
   }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
     const list = buildsFor(decodeURIComponent(m[1]))

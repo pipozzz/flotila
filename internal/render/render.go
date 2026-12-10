@@ -24,6 +24,19 @@ const (
 
 func ptr[T any](v T) *T { return &v }
 
+// literal escapes Nomad's interpolation in a user's command, so shell syntax
+// like "${VAR:-default}" reaches the container as written. Every variable
+// Nomad would interpolate is in the task's environment anyway.
+func literal(s string) string { return strings.ReplaceAll(s, "${", "$${") }
+
+func literalAll(ss []string) []string {
+	out := make([]string, len(ss))
+	for i, s := range ss {
+		out[i] = literal(s)
+	}
+	return out
+}
+
 // AppJob renders the app's service job: one task group per service.
 func AppJob(a *app.App) *api.Job {
 	job := api.NewServiceJob(a.ID, a.ID, "", 50)
@@ -59,9 +72,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 
 	task := api.NewTask("app", "docker").SetConfig("image", a.Image)
 	if len(sv.Command) > 0 {
-		task.SetConfig("command", sv.Command[0])
+		task.SetConfig("command", literal(sv.Command[0]))
 		if len(sv.Command) > 1 {
-			task.SetConfig("args", sv.Command[1:])
+			task.SetConfig("args", literalAll(sv.Command[1:]))
 		}
 	}
 	task.Resources = &api.Resources{CPU: ptr(sv.CPU), MemoryMB: ptr(sv.MemoryMB)}
@@ -107,7 +120,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}}
 	}
 	if len(a.Databases) > 0 {
-		task.Templates = append(task.Templates, linkTemplate(a, sv.Name))
+		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
 	}
 	if len(sv.Volumes) > 0 {
 		// One writer: no canary, the old instance stops before the new starts.
@@ -123,6 +136,58 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	}
 	tg.Tasks = []*api.Task{task}
 	return tg
+}
+
+// CronGroup is the task group of a cron job; its links live in
+// LinkPath(CronJobID, CronGroup).
+const CronGroup = "cron"
+
+// CronJob renders one cron entry of an app: a periodic batch job in the
+// app's namespace running the app's image. Its env is a copy of the app's
+// in nomad/jobs/<cron job> (a job can only read its own variables); the
+// control plane writes that copy and the link passwords (store.PutCronVars).
+// A run is not retried: a failed run is reported and the next one starts
+// on schedule.
+func CronJob(a *app.App, c app.Cron) *api.Job {
+	id := app.CronJobID(a.ID, c.Name)
+	job := api.NewBatchJob(id, id, "", 50)
+	job.Datacenters = []string{"*"}
+	job.Meta = map[string]string{
+		"flotila": "cron", "flotila.app": a.ID, "flotila.cron": c.Name,
+		"flotila.project": a.Project, "flotila.environment": a.Environment,
+	}
+	pc := &api.PeriodicConfig{
+		Enabled:         ptr(!c.Suspended),
+		Spec:            ptr(c.Schedule),
+		SpecType:        ptr("cron"),
+		ProhibitOverlap: ptr(true),
+	}
+	if c.TimeZone != "" {
+		pc.TimeZone = ptr(c.TimeZone)
+	}
+	job.AddPeriodicConfig(pc)
+	tg := api.NewTaskGroup(CronGroup, 1)
+	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
+	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
+	task := api.NewTask("app", "docker").SetConfig("image", a.Image)
+	task.SetConfig("command", literal(c.Command[0]))
+	if len(c.Command) > 1 {
+		task.SetConfig("args", literalAll(c.Command[1:]))
+	}
+	task.Resources = &api.Resources{CPU: ptr(c.CPU), MemoryMB: ptr(c.MemoryMB)}
+	if len(a.Env) > 0 {
+		task.Templates = []*api.Template{{
+			EmbeddedTmpl: ptr(ownVar(id)),
+			DestPath:     ptr("secrets/app.env"),
+			Envvars:      ptr(true),
+		}}
+	}
+	if len(a.Databases) > 0 {
+		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, CronGroup)))
+	}
+	tg.Tasks = []*api.Task{task}
+	job.TaskGroups = []*api.TaskGroup{tg}
+	return job
 }
 
 // BackupJobID is the periodic backup job for an app.

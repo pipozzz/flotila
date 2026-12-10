@@ -63,3 +63,40 @@ func TestDatabaseIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCronValidate(t *testing.T) {
+	base := func(c Cron) App {
+		a := App{ID: MakeID("shop", "production", "web"), Name: "web", Project: "shop", Environment: "production", Image: "x",
+			Services: []Service{{Name: "web", Port: 80, Count: 1, CPU: 100, MemoryMB: 64, Health: "/"}}, Cron: []Cron{c}}
+		a.Defaults()
+		return a
+	}
+	ok := base(Cron{Name: "cleanup", Schedule: "*/15 * * * *", TimeZone: "Europe/Bratislava", Command: []string{"bin/cleanup"}})
+	if err := ok.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if c := ok.Cron[0]; c.CPU != 200 || c.MemoryMB != 256 {
+		t.Fatalf("defaults: %+v", c)
+	}
+	for name, c := range map[string]Cron{
+		"schedule fields": {Name: "a", Schedule: "0 3 * *", Command: []string{"x"}},
+		"schedule value":  {Name: "a", Schedule: "61 3 * * *", Command: []string{"x"}},
+		"seconds":         {Name: "a", Schedule: "0 0 3 * * *", Command: []string{"x"}},
+		"time zone":       {Name: "a", Schedule: "0 3 * * *", TimeZone: "Mars/Olympus", Command: []string{"x"}},
+		"no command":      {Name: "a", Schedule: "0 3 * * *"},
+		"name":            {Name: "Bad_Name", Schedule: "0 3 * * *", Command: []string{"x"}},
+	} {
+		a := base(c)
+		if err := a.Validate(); err == nil {
+			t.Errorf("%s: no error for %+v", name, c)
+		}
+	}
+	dup := base(Cron{Name: "a", Schedule: "0 3 * * *", Command: []string{"x"}})
+	dup.Cron = append(dup.Cron, dup.Cron[0])
+	if err := dup.Validate(); err == nil || !strings.Contains(err.Error(), "twice") {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if id := CronJobID(ok.ID, "cleanup"); id != "shop--production--web--cron-cleanup" {
+		t.Fatal(id)
+	}
+}

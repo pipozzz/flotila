@@ -43,3 +43,26 @@ func TestPreviousValuesUndo(t *testing.T) {
 		t.Fatalf("undo: %+v", back)
 	}
 }
+
+func TestPatchCronByName(t *testing.T) {
+	a := &app.App{ID: "p--e--x", Name: "x", Project: "p", Environment: "e", Image: "app:1",
+		Services: []app.Service{{Name: "web", Port: 80, Count: 1, CPU: 100, MemoryMB: 128, Health: "/"}},
+		Cron:     []app.Cron{{Name: "a", Schedule: "0 3 * * *", Command: []string{"a"}}, {Name: "b", Schedule: "0 4 * * *", Command: []string{"b"}}}}
+	var patch map[string]any
+	json.Unmarshal([]byte(`{"cron":{"a":{"suspended":true},"b":null,"c":{"schedule":"*/5 * * * *","command":["c"]}}}`), &patch)
+	prev, _ := previousValues(a, patch)
+	body, _ := mergedApp(a, patch)
+	var after app.App
+	json.Unmarshal(body, &after)
+	if len(after.Cron) != 2 || !after.CronEntry("a").Suspended || after.HasCron("b") || after.CronEntry("c").Schedule != "*/5 * * * *" {
+		t.Fatalf("after: %+v", after.Cron)
+	}
+	var undo map[string]any
+	json.Unmarshal(prev, &undo)
+	body, _ = mergedApp(&after, undo)
+	var back app.App
+	json.Unmarshal(body, &back)
+	if !reflect.DeepEqual(back.Cron, a.Cron) {
+		t.Fatalf("undo: %+v", back.Cron)
+	}
+}

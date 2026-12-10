@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -59,6 +60,16 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	job, task, ok := s.workload(w, r)
 	if !ok {
 		return
+	}
+	// ?run=<child job> reads a cron run of this app (GET …/cron lists them).
+	if run := r.URL.Query().Get("run"); run != "" && task == "app" {
+		j, _, err := s.nomad.Jobs().Info(run, store.Stale)
+		if err != nil || !strings.HasPrefix(run, job+app.Sep+"cron-") || !strings.Contains(run, api.JobPeriodicLaunchSuffix) ||
+			j.Meta["flotila.app"] != job {
+			httpErr(w, 404, errors.New("not a cron run of this app"))
+			return
+		}
+		job = run
 	}
 	al, err := s.findAlloc(job, r.URL.Query().Get("alloc"))
 	if err != nil {
