@@ -443,6 +443,46 @@ function watchesMock(method, p, body, url) {
   return structuredClone(w)
 }
 
+// ---- system: version, schema, upgrade backups ----
+// ?readonly in the URL starts the demo in the middle of an upgrade.
+const sysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
+const sysState = {
+  version: 'v0.9.0', schema: 2, stored_schema: 2,
+  read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
+  history: [
+    { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
+    { from: 1, to: 2, at: sysAgo(6), by: 'v0.9.0', backup: '20261204T081210-v1', note: 'store app and database specs in their current form' },
+    { from: 2, to: 2, at: sysAgo(2), by: 'v0.9.0', backup: '20261208T151002-v2', note: 'restored by peter' },
+  ],
+  backups: ['20261029T101500-v0', '20261204T081210-v1', '20261208T151002-v2'],
+}
+// The demo's upgrade finishes after 45 s.
+if (sysState.read_only) setTimeout(() => {
+  sysState.history.push({ from: 2, to: 3, at: new Date().toISOString(), by: 'v1.0.0', backup: '20261210T090000-v2', note: 'keep watch results per tag' })
+  sysState.backups.push('20261210T090000-v2')
+  Object.assign(sysState, { version: 'v1.0.0', schema: 3, stored_schema: 3, read_only: '' })
+}, 45000)
+function systemMock(method, p, body) {
+  if (p === '/api/system') {
+    const { read_only, ...rest } = sysState
+    return structuredClone({ ...rest, ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }) })
+  }
+  const b = body?.backup ?? fail(400, 'body: {"backup": "<name from GET /api/system>"}')
+  if (!sysState.backups.includes(b)) fail(404, 'not found')
+  const v = +b.split('-v')[1]
+  if (v !== sysState.schema) fail(409, `backup ${b} is schema v${v}; restore it with a flotila that knows v${v} (this one knows v${sysState.schema})`)
+  if (sysState.read_only) fail(409, 'a migration to v3 is running')
+  sysState.history.push({ from: sysState.stored_schema, to: v, at: new Date().toISOString(), by: sysState.version, backup: b, note: `restored by ${me.name}` })
+  return { restored: 57, schema: v, kept: ['flotila/apps/sites--production--studio', 'flotila/rollouts/r-0451'] }
+}
+// Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
+function readOnlyGate(method, p, url, body) {
+  if (!sysState.read_only || method === 'GET') return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  fail(503, 'read-only: ' + sysState.read_only)
+}
+export const mockSystem = sysState
+
 let planSeq = 0
 function planMock(p, file, url) {
   if (typeof file !== 'string' || !file.trim()) fail(400, 'parse: empty document')
@@ -508,6 +548,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
   if (p === '/api/login') { signedIn = true; renameMe(body?.username); return structuredClone(me) }
   if (p === '/api/logout') { signedIn = false; return null }
+  readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
   if (p.startsWith('/api/me/password')) {
     if (!body?.current) fail(403, 'current password is wrong')
     if ((body?.new ?? '').length < 10) fail(422, 'password: at least 10 characters')
@@ -566,6 +607,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return raw ? new Response(t) : t
   }
   if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
+  if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),

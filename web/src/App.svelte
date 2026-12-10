@@ -16,6 +16,7 @@
   import RolloutForm from './routes/RolloutForm.svelte'
   import Plan from './routes/Plan.svelte'
   import Templates from './routes/Templates.svelte'
+  import System from './routes/System.svelte'
   import Watches from './routes/Watches.svelte'
   import WatchDetail from './routes/WatchDetail.svelte'
   import WatchForm from './routes/WatchForm.svelte'
@@ -28,6 +29,7 @@
   import DbForm from './routes/DbForm.svelte'
   import { api, isMock } from './lib/api.js'
   import { session, fleet, can, checkSession, startPolling, stopPolling } from './lib/data.svelte.js'
+  import { sys, loadSystem } from './lib/system.svelte.js'
   import { route, href } from './lib/router.svelte.js'
   import { appHealth, dbHealth } from './lib/format.js'
   import { applyTheme } from './lib/theme.svelte.js'
@@ -43,6 +45,7 @@
     return () => clearInterval(t)
   })
   $effect(() => { if (session.me) startPolling(); else stopPolling() })
+  $effect(() => { if (session.me) loadSystem() })
   $effect(() => { route.current; navOpen = false })
 
   async function logout() {
@@ -109,6 +112,10 @@
             class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'notifications' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
             <Icon name="bell" /> Notifications
           </a>
+          <a href={href.system()} aria-current={cur.name === 'system' ? 'page' : undefined}
+            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'system' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+            <Icon name="layers" /> System
+          </a>
         {/if}
         <p class="label mt-6 mb-1.5 px-2.5">Projects</p>
         <ul class="space-y-0.5">
@@ -140,6 +147,12 @@
           {/each}
         </ul>
       </nav>
+      {#if sys.info}
+        {@const label = `flotila ${sys.info.version} · schema v${sys.info.stored_schema}`}
+        <p class="px-5 pb-2 text-[11px] text-faint">
+          {#if can.admin()}<a href={href.system()} class="mono hover:text-ink" title="Release and data schema">{label}</a>{:else}<span class="mono" title="Release and data schema">{label}</span>{/if}
+        </p>
+      {/if}
       <div class="border-t border-line p-3">
         <div class="flex items-center gap-2.5 rounded-lg px-1.5 py-1">
           <a href={href.account()} title="Account and API tokens" aria-current={cur.name === 'account' ? 'page' : undefined}
@@ -166,7 +179,9 @@
         </button>
         <div class="flex-1"></div>
         <span class="hidden items-center gap-2 text-xs text-faint sm:inline-flex" aria-live="off">
-          {#if fleet.error}
+          {#if sys.readOnly}
+            <span class="inline-flex items-center gap-1.5 text-warn"><span class="size-2 animate-pulse rounded-full bg-warn"></span>Read-only</span>
+          {:else if fleet.error}
             <span class="text-bad">Connection lost</span>
           {:else}
             <span class="relative flex size-2"><span class="animate-ping-soft absolute inset-0 rounded-full bg-ok"></span><span class="relative size-2 rounded-full bg-ok"></span></span>
@@ -176,6 +191,21 @@
         <button type="button" onclick={() => (paletteOpen = true)} class="btn-ghost lg:hidden" aria-label="Search"><Icon name="search" /></button>
       </header>
 
+      {#if sys.readOnly}
+        <div role="status" class="border-b border-warn/30 bg-warn/10 px-4 py-2.5 text-[13px] sm:px-6 lg:px-10">
+          <p class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-x-2 gap-y-1">
+            <span class="text-warn"><Icon name="alert" class="size-4" /></span>
+            {#if /knows v\d/.test(sys.readOnly)}
+              <b class="font-semibold">This flotila is older than its data: changes are paused.</b>
+              <span class="text-muted">Everything can be viewed. Upgrade this replica, or restore a backup to go back. <span class="text-faint">({sys.readOnly})</span></span>
+            {:else}
+              <b class="font-semibold">Flotila is being updated: changes are paused.</b>
+              <span class="text-muted">Everything can be viewed; saving works again in a moment. <span class="text-faint">({sys.readOnly})</span></span>
+            {/if}
+            {#if can.admin()}<a href={href.system()} class="ml-auto text-accent hover:underline">System</a>{/if}
+          </p>
+        </div>
+      {/if}
       <main id="main" class="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
         {#if !fleet.loaded}
           <div class="space-y-6" aria-busy="true" aria-label="Loading">
@@ -205,6 +235,8 @@
           {#key cur.id}<WatchDetail id={cur.id} />{/key}
         {:else if cur.name === 'watchForm'}
           {#key cur.id ?? 'new'}<WatchForm id={cur.id} />{/key}
+        {:else if cur.name === 'system' && can.admin()}
+          <System />
         {:else if cur.name === 'templates'}
           <Templates />
         {:else if cur.name === 'tplDeploy'}

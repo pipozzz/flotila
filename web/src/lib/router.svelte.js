@@ -12,6 +12,7 @@
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
 //   #/watches[/new|/<n>[/edit]]  image watches
+//   #/system                 release, data schema, upgrade backups (admin)
 //   #/templates              app templates (admins manage custom ones)
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
@@ -32,6 +33,7 @@ function parse(h) {
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
     case 'templates': return { name: 'templates' }
+    case 'system': return { name: 'system' }
     case 'watches':
       if (parts[1] === 'new') return { name: 'watchForm' }
       if (parts[2] === 'edit') return { name: 'watchForm', id: parts[1] }
@@ -59,6 +61,7 @@ export const href = {
   newRollout: () => '#/rollouts/new',
   plan: () => '#/plan',
   templates: () => '#/templates',
+  system: () => '#/system',
   watches: () => '#/watches',
   watch: (n) => `#/watches/${encodeURIComponent(n)}`,
   newWatch: () => '#/watches/new',

@@ -20,10 +20,23 @@ export function setToken(t) {
 
 let onUnauthorized = () => {}
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn)
+let onReadOnly = () => {}
+export const setReadOnlyHandler = (fn) => (onReadOnly = fn)
+
+// 503 "read-only: …": the platform is being upgraded (or this replica is
+// older than the data). Reads work; writes come back later. Not a mistake
+// in the form, so the message says so, and the banner takes the reason.
+function readOnlyError(msg, after, data) {
+  onReadOnly(msg.replace(/^read-only: /, ''), after)
+  return Object.assign(new HttpError(503, `Flotila is read-only right now (see the banner at the top), so this was not saved. Try again in about ${after} s.`, data), { readOnly: true, retryAfter: after })
+}
 
 // text: body is a string sent as is (YAML), not JSON.
 async function req(method, path, body, { raw = false, signal, text = false } = {}) {
-  if (isMock) return (await import('./mock.js')).handle(method, path, body, { raw, signal, token })
+  if (isMock) {
+    try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token }) }
+    catch (e) { if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body); throw e }
+  }
   const headers = body !== undefined ? { 'Content-Type': text ? 'application/yaml' : 'application/json' } : {}
   if (token) headers.Authorization = `Bearer ${token}`
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text ? body : JSON.stringify(body) })
@@ -31,6 +44,7 @@ async function req(method, path, body, { raw = false, signal, text = false } = {
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
+    if (r.status === 503 && /^read-only: /.test(msg)) throw readOnlyError(msg, +r.headers.get('Retry-After') || 30, data)
     throw new HttpError(r.status, msg, data)
   }
   if (raw) return r
@@ -42,6 +56,9 @@ const enc = encodeURIComponent
 
 export const api = {
   me: () => req('GET', '/api/me'),
+  // Build, data schema, read-only reason, migrations, backups (admin).
+  system: () => req('GET', '/api/system'),
+  restoreSystem: (backup) => req('POST', '/api/system/restore', { backup }),
   login: (username, password) => { setToken(''); return req('POST', '/api/login', { username, password }) },
   // Checks the token against /api/me before keeping it.
   tokenLogin: async (t) => {
