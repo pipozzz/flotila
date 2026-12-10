@@ -49,6 +49,16 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   networking and talks to the local Consul agent. Upstream tlsconsul can't lock
   wildcard names (`*` is not a valid Consul key); our build patches it
   (`*` → `wildcard_`, pinned commit).
+- **Access rules** (redirects, IP allowlist, basic auth) ride on the
+  service's Consul registration like the domains: tag
+  `flotila.redirect=<from> <to>`, meta `flotila_allow` and
+  `flotila_auth_<n>` (`user base64(bcrypt)`). The edge template turns them
+  into a `route` (allowlist → `basic_auth` → `reverse_proxy`, in that
+  order) and redirect sites, so they need neither the control plane nor a
+  secret store at request time. Only bcrypt hashes leave the API: catalog
+  readers (with Consul ACLs: tokens with service read) see hashes, never
+  passwords. Meta values are limited to 512 bytes, hence one key per user
+  and a length cap on `allow_ips`.
 - **DNS-01, any provider** (settings in Nomad variable `nomad/jobs/flotila-edge`):
   - `ACME_DNS` – default provider for all sites, e.g. `cloudflare {env.CF_API_TOKEN}`
   - `DNS_ZONES` – per-zone override, one `zone=provider config` per line;

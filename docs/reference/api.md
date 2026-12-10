@@ -48,6 +48,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
+                                 web services: "redirect_from":[…], "allow_ips":[…],
+                                 "basic_auth":[{"user","password"}] (stored and returned as
+                                 "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth))
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)

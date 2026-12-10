@@ -226,6 +226,8 @@ function appDetail(id) {
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale,
+        ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
+          basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }] } : {}),
       })),
       backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
       cron: s.id === 'shop--production--web' ? [

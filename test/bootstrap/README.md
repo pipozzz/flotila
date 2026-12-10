@@ -104,3 +104,18 @@ cooldown_seconds 30}`; load with curl through the edge (~15 requests/s).
 | Load ~15 requests/s on 1 instance | ~12/s per instance: `1 → 4` ("capped count from 7 to 4") within 30 s, then ~4/s per instance |
 | PATCH env during the load | redeploy kept count 4; `GET /api/apps` shows count 4 |
 | Load stopped | after cooldown: `4 → 1` ("capped count from 0 to 1"); events listed by `GET /api/apps/{id}/scaling` |
+
+## Results (2026-12-10, edge access rules)
+
+`NODES=1 up.sh`, app `traefik/whoami` with domain `web.bs.localhost`,
+`redirect_from: [www.web.bs.localhost]`, `basic_auth: [ops]`; requests with
+curl on bs1 through the edge.
+
+| Scenario | Result |
+|---|---|
+| No credentials / wrong password | 401 / 401 |
+| Right password | 200 |
+| `www.web.bs.localhost/x?y=1` | 308 to `https://web.bs.localhost/x?y=1` |
+| `allow_ips: [203.0.113.0/24]` (curl from 127.0.0.1) | 403, also without credentials (allowlist before the password prompt) |
+| `allow_ips: [127.0.0.1, 203.0.113.0/24]` | 200; stored as `127.0.0.1/32` |
+| `GET /api/apps/…` | `basic_auth: [{user: ops, password_hash: $2a$10$…}]`, no password |

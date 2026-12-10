@@ -2,6 +2,7 @@
 package render
 
 import (
+	"encoding/base64"
 	"fmt"
 	"strconv"
 	"strings"
@@ -20,6 +21,9 @@ const SystemNamespace = "flotila-system"
 const (
 	Tag       = "flotila"
 	DomainTag = "flotila.domain="
+	// RedirectTag: "flotila.redirect=<from> <to>", a site that redirects
+	// (308) to the service's first domain.
+	RedirectTag = "flotila.redirect="
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -86,7 +90,11 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		for _, d := range sv.Domains {
 			tags = append(tags, DomainTag+d)
 		}
+		for _, d := range sv.RedirectFrom {
+			tags = append(tags, RedirectTag+d+" "+sv.Domains[0])
+		}
 		tg.Services = []*api.Service{{
+			Meta:      edgeMeta(&sv),
 			Name:      a.ConsulName(sv.Name),
 			PortLabel: "http",
 			// Consul only returns instances whose checks pass, so the edge never
@@ -390,4 +398,22 @@ exec buildctl-daemonless.sh build --progress=plain \
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
+}
+
+// edgeMeta is the Consul service meta the edge reads for a service's sites
+// (deploy/jobs/edge.nomad.hcl): flotila_allow (CIDRs, space-separated) and
+// one flotila_auth_<n> per basic auth user ("user base64(bcrypt)"). Nil
+// without rules.
+func edgeMeta(sv *app.Service) map[string]string {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 {
+		return nil
+	}
+	m := map[string]string{}
+	if len(sv.AllowIPs) > 0 {
+		m["flotila_allow"] = strings.Join(sv.AllowIPs, " ")
+	}
+	for i, u := range sv.BasicAuth {
+		m[fmt.Sprintf("flotila_auth_%d", i)] = u.User + " " + base64.StdEncoding.EncodeToString([]byte(u.PasswordHash))
+	}
+	return m
 }

@@ -350,6 +350,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			a.Image = ""
 		}
 	}
+	for i := range a.Services {
+		var prev *app.Service
+		if old != nil {
+			prev = old.Service(a.Services[i].Name)
+		}
+		if err := a.Services[i].HashPasswords(prev); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)
 		return
