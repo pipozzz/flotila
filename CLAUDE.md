@@ -22,6 +22,31 @@ file is the short version plus the rules of the house.
 - Do not touch a Nomad/Consul the owner runs on the default ports (4646,
   8500/8600/8300). Tests use their own ports (below).
 
+## Several agents on one repo
+
+More than one coding agent (on different machines and tools) works on this
+repo at the same time. GitHub is the only shared state: an agent cannot see
+another agent's working tree.
+
+- `main` is protected: changes land through a pull request with green CI
+  (the `ci.yml` jobs). Never push to `main`, never force-push it; the admin
+  bypass is for the owner, not for agents.
+- Start every task with `git fetch` and a new branch from `origin/main`
+  (`feat/…`, `fix/…`, `docs/…`). One task, one branch, one PR.
+- Before opening or updating a PR, `git rebase origin/main` and rerun the
+  checks for what you touched. Resolve conflicts in your branch; when the
+  other side's change looks like it does the same thing as yours, stop and
+  ask the owner instead of picking one.
+- Look at open PRs (`gh pr list`) before starting: if another PR already
+  touches the same area, ask before working on it in parallel.
+- Keep PRs small and say in the description what was tested and how.
+  Never merge your own PR unless the owner asks.
+- Uncommitted work is invisible to the other agents. Commit (when the owner
+  agrees) to your branch and push it, even unfinished, as a draft PR.
+- Schema migrations (`internal/server/migrate.go`) are append-only and
+  numbered by position: when two branches each add one, the second to merge
+  must rebase and put its migration after the other's.
+
 ## Architecture in one screen
 
 ```
