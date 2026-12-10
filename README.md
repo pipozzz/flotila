@@ -71,7 +71,9 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 - Backups (hourly Raft snapshots to restic):
   `sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s -- ...`
   on the first node (kept in `/etc/flotila/backup.env`).
-- Not done for you: Consul ACLs (Consul's API is on loopback only).
+- Consul ACLs deny by default: anonymous requests may only read the catalog,
+  the edge has a token for its certificates, job services register through
+  Nomad workload identity.
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
 

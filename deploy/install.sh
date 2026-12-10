@@ -6,6 +6,7 @@
 #           EDGE_IMAGE (default: ghcr.io/pipozzz/flotila-caddy:<caddy/VERSION>,
 #           the published build of deploy/caddy),
 #           EDGE_STORAGE (override cert storage; default: local Consul agent),
+#           EDGE_CONSUL_TOKEN (Consul ACLs: the edge's token for its certificates),
 #           ACME_EMAIL, ACME_CA (e.g. Let's Encrypt staging; set and empty: the default CA)
 # Optional (backups): RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 #           SNAPSHOT_NOMAD_ADDR: how the snapshot job reaches Nomad (default NOMAD_ADDR;
@@ -35,6 +36,7 @@ set --
 [ -n "${EDGE_STORAGE:-}" ] && set -- "$@" STORAGE="$EDGE_STORAGE"
 [ -n "${ACME_EMAIL:-}" ] && set -- "$@" ACME_EMAIL="$ACME_EMAIL"
 [ -n "${ACME_CA:-}" ] && set -- "$@" ACME_CA="$ACME_CA"
+[ -n "${EDGE_CONSUL_TOKEN:-}" ] && set -- "$@" CONSUL_HTTP_TOKEN="$EDGE_CONSUL_TOKEN"
 # Merge into the edge variable: keep DNS tokens/zones already stored there.
 # ACME_CA set but empty: back to the default CA.
 drop=''

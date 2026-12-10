@@ -121,6 +121,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	}
 	if len(a.Databases) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
+		consulReader(task)
 	}
 	if len(sv.Volumes) > 0 {
 		// One writer: no canary, the old instance stops before the new starts.
@@ -184,6 +185,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	}
 	if len(a.Databases) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, CronGroup)))
+		consulReader(task)
 	}
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
@@ -260,6 +262,14 @@ func newBackup(id, tag, schedule string) *backup {
 	return b
 }
 
+// consulReader marks a task whose templates look up Consul services. With
+// Consul ACLs on, Nomad gives such a task a Consul token (workload identity,
+// the servers' consul.task_identity); a template in a task without the
+// consul block gets no token at all. Without Consul ACLs it changes nothing.
+func consulReader(t *api.Task) {
+	t.Consul = &api.Consul{}
+}
+
 func (b *backup) templates(extra string) []*api.Template {
 	return []*api.Template{{
 		EmbeddedTmpl: ptr(b.creds + extra),
@@ -277,6 +287,9 @@ func (b *backup) dump(image, script, extra string) {
 		SetConfig("args", []string{"set -e; " + script}).
 		SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
 	t.Templates = b.templates(extra)
+	if extra != "" {
+		consulReader(t)
+	}
 	t.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
 	b.tg.Tasks = append(b.tg.Tasks, t)
 }
