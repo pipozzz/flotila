@@ -21,6 +21,8 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
 - **Service**: one process of the app (a task group): its own command, port
   (none for a worker), instances, domains, resources and volumes. All services
   roll out together, each with its own canary.
+- **Cron job**: a command of the app on a schedule, with the app's image,
+  env and links ([Cron jobs](/guide/cron)).
 
 An app's address is `<project>--<environment>--<name>`, e.g.
 `/api/apps/shop--production--web`. Apps and databases from before projects

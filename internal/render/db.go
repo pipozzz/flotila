@@ -113,9 +113,9 @@ DBPORT={{ .Port }}
 // linkTemplate renders each linked database's URL from its current Consul
 // address and the password in LinkPath. A moved/restarted database changes
 // the address, so instances restart (spread over a splay window).
-func linkTemplate(a *app.App, service string) *api.Template {
+func linkTemplate(a *app.App, path string) *api.Template {
 	var b strings.Builder
-	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, LinkPath(a.ID, service))
+	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, path)
 	for _, l := range a.Databases {
 		var url string
 		switch l.Kind {

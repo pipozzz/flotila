@@ -268,6 +268,10 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if err := s.registerCron(a); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
 	slog.Info("deployed build (manual)", "app", name, "build", id)
 	writeJSON(w, map[string]string{"app": name, "build_id": id, "eval_id": resp.EvalID})
 }
@@ -409,6 +413,9 @@ func (s *Server) reconcileOnce() {
 		if _, _, err := s.nomad.Jobs().Register(render.AppJob(a), nil); err != nil {
 			slog.Warn("reconcile: deploy", "app", n, "err", err)
 			continue
+		}
+		if err := s.registerCron(a); err != nil {
+			slog.Warn("reconcile: cron", "app", n, "err", err)
 		}
 		slog.Info("deployed build", "app", n, "image", image)
 	}

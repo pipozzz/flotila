@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/hashicorp/cronexpr"
 )
 
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,40}[a-z0-9]$`)
@@ -42,6 +45,8 @@ type App struct {
 	Services  []Service `json:"services"`
 	// Labels select apps for rollouts: {"template":"ghost","tier":"customer"}.
 	Labels map[string]string `json:"labels,omitempty"`
+	// Cron are scheduled commands run with the app's image, env and links.
+	Cron []Cron `json:"cron,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -71,6 +76,55 @@ type Service struct {
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
+}
+
+// Cron is a scheduled command of an app: a Nomad periodic batch job running
+// the app's image with its env and database links (CronJobID).
+type Cron struct {
+	Name     string `json:"name"`
+	Schedule string `json:"schedule"`            // cron, 5 fields: "*/15 * * * *"
+	TimeZone string `json:"time_zone,omitempty"` // IANA name; default UTC
+	// Command runs instead of the image's CMD (the entrypoint stays).
+	Command  []string `json:"command"`
+	CPU      int      `json:"cpu,omitempty"`
+	MemoryMB int      `json:"memory_mb,omitempty"`
+	// Suspended keeps the definition but starts no runs (also not "run now").
+	Suspended bool `json:"suspended,omitempty"`
+}
+
+// CronJobID is the Nomad job of an app's cron entry. IDs of apps have
+// exactly two separators (legacy ones none), so "<id>--cron-<name>" can be
+// neither an app nor another app's cron.
+func CronJobID(appID, name string) string { return appID + Sep + "cron-" + name }
+
+func (c *Cron) validate() []error {
+	var errs []error
+	pre := "cron " + c.Name + ": "
+	if !segRe.MatchString(c.Name) || len(c.Name) > 30 {
+		errs = append(errs, fmt.Errorf("cron name %q: lowercase letters, digits and single dashes, at most 30 characters", c.Name))
+	}
+	if len(strings.Fields(c.Schedule)) != 5 {
+		errs = append(errs, errors.New(pre+`schedule: five fields (minute hour day month weekday), e.g. "0 3 * * *"`))
+	} else if _, err := cronexpr.Parse(c.Schedule); err != nil {
+		errs = append(errs, fmt.Errorf(pre+"schedule: %v", err))
+	}
+	if c.TimeZone != "" {
+		if _, err := time.LoadLocation(c.TimeZone); err != nil || c.TimeZone == "Local" {
+			errs = append(errs, fmt.Errorf(pre+"unknown time_zone %q (IANA name, e.g. Europe/Bratislava)", c.TimeZone))
+		}
+	}
+	if len(c.Command) == 0 || len(c.Command) > 64 {
+		errs = append(errs, errors.New(pre+"command: 1 to 64 arguments, e.g. [\"bin/rails\", \"cleanup\"]"))
+	}
+	for _, a := range c.Command {
+		if strings.ContainsRune(a, 0) || len(a) > 4096 {
+			errs = append(errs, errors.New(pre+"invalid command"))
+		}
+	}
+	if c.MemoryMB < 16 || c.CPU < 10 {
+		errs = append(errs, errors.New(pre+"memory_mb >= 16 and cpu >= 10"))
+	}
+	return errs
 }
 
 var labelKeyRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,62}$`)
@@ -135,6 +189,19 @@ func (a *App) Normalize() {
 	}
 	a.Port, a.Domains, a.Count, a.CPU, a.MemoryMB, a.Health, a.Volumes = 0, nil, 0, 0, 0, "", nil
 }
+
+// CronEntry returns the named cron entry.
+func (a *App) CronEntry(name string) *Cron {
+	for i := range a.Cron {
+		if a.Cron[i].Name == name {
+			return &a.Cron[i]
+		}
+	}
+	return nil
+}
+
+// HasCron reports whether the app has a cron entry of that name.
+func (a *App) HasCron(name string) bool { return a.CronEntry(name) != nil }
 
 // Service returns the named service.
 func (a *App) Service(name string) *Service {
@@ -302,6 +369,15 @@ func (a *App) Defaults() {
 			g.Dockerfile = "Dockerfile"
 		}
 	}
+	for i := range a.Cron {
+		c := &a.Cron[i]
+		if c.CPU == 0 {
+			c.CPU = 200
+		}
+		if c.MemoryMB == 0 {
+			c.MemoryMB = 256
+		}
+	}
 	if a.Backup != nil && a.Backup.KeepDaily == 0 {
 		a.Backup.KeepDaily = 14
 	}
@@ -364,6 +440,17 @@ func (a *App) Validate() error {
 			errs = append(errs, fmt.Errorf("service %q twice", sv.Name))
 		}
 		seenSvc[sv.Name] = true
+	}
+	if len(a.Cron) > 20 {
+		errs = append(errs, errors.New("cron: at most 20 entries"))
+	}
+	seenCron := map[string]bool{}
+	for _, c := range a.Cron {
+		errs = append(errs, c.validate()...)
+		if seenCron[c.Name] {
+			errs = append(errs, fmt.Errorf("cron %q twice", c.Name))
+		}
+		seenCron[c.Name] = true
 	}
 	if b := a.Backup; b != nil {
 		switch b.Kind {

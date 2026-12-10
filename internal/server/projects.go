@@ -233,7 +233,7 @@ type copyOpts struct {
 // copyEnvironment adds environment to and fills it with copies of from:
 // the same databases (empty, new passwords), and the same apps with their
 // env, image and services, linked to the new databases. Domains are left
-// out unless opts gives them, as are backups. Creation goes through the
+// out unless opts gives them, as are backups; cron entries are suspended. Creation goes through the
 // normal handlers as the calling user, so validation and scoping apply.
 func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to string, opts copyOpts) ([]cloneResult, int, error) {
 	if err := app.ValidSegment("environment", to); err != nil {
@@ -274,6 +274,12 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		}
 		c := *a
 		c.ID, c.Environment, c.Backup, c.Build = "", to, nil, ""
+		// Cron entries come along suspended: a copy (or a preview) should
+		// not start sending mails or charging cards on its own schedule.
+		c.Cron = slices.Clone(a.Cron)
+		for i := range c.Cron {
+			c.Cron[i].Suspended = true
+		}
 		c.Services = slices.Clone(a.Services)
 		for i := range c.Services {
 			c.Services[i].Domains = nil

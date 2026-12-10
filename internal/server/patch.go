@@ -13,12 +13,13 @@ import (
 )
 
 // patchApp applies a JSON merge patch (RFC 7396) to an app and deploys it
-// like PUT. Two additions make it practical: "services" may be an object
-// keyed by service name, merged into that service (null removes it, an
+// like PUT. Two additions make it practical: "services" and "cron" may be
+// an object keyed by name, merged into that entry (null removes it, an
 // unknown name adds it), and "env" merges per key (null removes a key).
 //
 //	PATCH /api/apps/shop--production--web {"services":{"worker":{"count":4}}}
 //	PATCH /api/apps/shop--production--web {"image":"acme/web:1.5","env":{"FEATURE_X":"on"}}
+//	PATCH /api/apps/shop--production--web {"cron":{"cleanup":{"suspended":true}}}
 func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 	var patch map[string]any
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&patch); err != nil {
@@ -62,9 +63,13 @@ func mergedApp(old *app.App, patch map[string]any) ([]byte, error) {
 	for k, v := range patch {
 		rest[k] = v
 	}
-	if svcs, ok := rest["services"].(map[string]any); ok {
-		list, _ := doc["services"].([]any)
-		for name, sp := range svcs {
+	for _, key := range []string{"services", "cron"} {
+		byName, ok := rest[key].(map[string]any)
+		if !ok {
+			continue
+		}
+		list, _ := doc[key].([]any)
+		for name, sp := range byName {
 			i := -1
 			for j, x := range list {
 				if m, _ := x.(map[string]any); m["name"] == name {
@@ -79,14 +84,14 @@ func mergedApp(old *app.App, patch map[string]any) ([]byte, error) {
 				list[i] = mergePatch(list[i], sp)
 			default:
 				m := mergePatch(map[string]any{"name": name}, sp).(map[string]any)
-				if _, ok := m["count"]; !ok {
+				if _, ok := m["count"]; !ok && key == "services" {
 					m["count"] = 1
 				}
 				list = append(list, m)
 			}
 		}
-		doc["services"] = list
-		delete(rest, "services")
+		doc[key] = list
+		delete(rest, key)
 	}
 	return json.Marshal(mergePatch(doc, rest))
 }

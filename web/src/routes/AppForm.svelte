@@ -1,6 +1,6 @@
 <script>
   import { untrack } from 'svelte'
-  // Create or edit an app: source, services, databases, env, backup.
+  // Create or edit an app: source, services, cron jobs, databases, env, backup.
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
@@ -44,6 +44,11 @@
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
   })
   let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
+  const cronRow = (c = {}) => ({
+    key: ++seq, name: c.name ?? '', schedule: c.schedule ?? '0 3 * * *', time_zone: c.time_zone ?? '',
+    command: formatCommand(c.command), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
+  })
+  let cron = $state([])
   let links = $state({}) // dbId -> { on, env, parts: {host: 'DB_HOST', …}, adv }
   // Parts of a connection for apps that do not read a URL (env_parts).
   const linkParts = [
@@ -72,6 +77,7 @@
       image = a.source ? '' : a.image
       if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
+      cron = (a.cron ?? []).map(cronRow)
       for (const l of a.databases ?? []) {
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
         links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
@@ -103,6 +109,15 @@
         else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
       })
     })
+    const seenCron = new Set()
+    cron.forEach((c, i) => {
+      const n = nameError(c.name, 'Name')
+      if (n) e[`c${i}.name`] = n
+      else if (seenCron.has(c.name)) e[`c${i}.name`] = 'This name is already used.'
+      seenCron.add(c.name)
+      if (c.schedule.trim().split(/\s+/).length !== 5) e[`c${i}.schedule`] = 'Five fields: minute hour day month weekday.'
+      if (!parseCommand(c.command).length) e[`c${i}.command`] = 'Enter the command to run.'
+    })
     if (envMode === 'replace') envRows.forEach((r, i) => {
       if ((r.k || r.v) && !envKeyRe.test(r.k)) e[`env${i}`] = 'Invalid variable name.'
     })
@@ -115,7 +130,8 @@
   })
   const sectionErr = $derived({
     source: ['name', 'image', 'repo'].some((k) => errors[k]),
-    services: Object.keys(errors).some((k) => k === 'services' || k.startsWith('s')),
+    services: Object.keys(errors).some((k) => k === 'services' || /^s\d/.test(k)),
+    cron: Object.keys(errors).some((k) => /^c\d/.test(k)),
     env: Object.keys(errors).some((k) => k.startsWith('env')),
     dbs: Object.keys(errors).some((k) => k.startsWith('link.')),
     backup: !!errors.bsource,
@@ -139,6 +155,10 @@
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       return o
     })
+    b.cron = cron.map((c) => ({
+      name: c.name, schedule: c.schedule.trim().replace(/\s+/g, ' '), command: parseCommand(c.command),
+      cpu: +c.cpu, memory_mb: +c.memory_mb, ...(c.time_zone.trim() ? { time_zone: c.time_zone.trim() } : {}), ...(c.on ? {} : { suspended: true }),
+    }))
     b.labels = tagsToLabels(labels)
     b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
@@ -190,6 +210,7 @@
   const sections = [
     { id: 'sec-source', label: 'Source', key: 'source', icon: 'box' },
     { id: 'sec-services', label: 'Services', key: 'services', icon: 'layers' },
+    { id: 'sec-cron', label: 'Cron jobs', key: 'cron', icon: 'clock' },
     { id: 'sec-dbs', label: 'Databases', key: 'dbs', icon: 'db' },
     { id: 'sec-env', label: 'Variables', key: 'env', icon: 'key' },
     { id: 'sec-backup', label: 'Backup', key: 'backup', icon: 'shield' },
@@ -359,6 +380,55 @@
                 </div>
               {/if}
             </article>
+          {/each}
+        </div>
+      </section>
+
+      <!-- Cron -->
+      <section id="sec-cron" class="scroll-mt-20" aria-labelledby="h-cron">
+        <div class="flex items-end justify-between gap-3">
+          <div>
+            <h2 id="h-cron" class="text-[16px] font-semibold">Cron jobs</h2>
+            <p class="mt-1 text-[13px] text-muted">Commands on a schedule, with this app's image, variables and databases. A failed run is not retried.</p>
+          </div>
+          <button type="button" class="btn-outline shrink-0" onclick={() => cron.push(cronRow({ name: cron.some((c) => c.name === 'cleanup') ? '' : 'cleanup' }))}><Icon name="plus" class="size-3.5" />Add cron job</button>
+        </div>
+        <div class="mt-4 space-y-4">
+          {#each cron as c, i (c.key)}
+            <article class="card animate-rise p-5">
+              <div class="flex items-center gap-3">
+                <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {c.on ? 'text-accent' : 'text-faint'}"><Icon name="clock" /></span>
+                <span class="min-w-0 flex-1 truncate text-[14.5px] font-semibold">{c.name || 'new cron job'}</span>
+                <Toggle bind:checked={c.on} label="Run on schedule" />
+                <span class="w-16 text-[12.5px] text-muted">{c.on ? 'On' : 'Suspended'}</span>
+                <button type="button" class="btn-ghost size-8 px-0 hover:!text-bad" aria-label="Remove cron job {c.name}" onclick={() => cron.splice(i, 1)}><Icon name="x" /></button>
+              </div>
+              <div class="mt-4 grid gap-5 sm:grid-cols-2">
+                <Field label="Name" id="c{c.key}-name" error={err(`c${i}.name`)}>
+                  <input id="c{c.key}-name" class="input mono" bind:value={c.name} maxlength="30" placeholder="cleanup" aria-invalid={!!err(`c${i}.name`)} />
+                </Field>
+                <Field label="Time zone" id="c{c.key}-tz" optional hint="IANA name, e.g. Europe/Bratislava. Default UTC.">
+                  <input id="c{c.key}-tz" class="input mono" bind:value={c.time_zone} placeholder="UTC" autocomplete="off" />
+                </Field>
+                <div class="sm:col-span-2">
+                  <Field label="Schedule" id="c{c.key}-sch" error={err(`c${i}.schedule`)} hint="Cron: minute hour day month weekday.">
+                    <input id="c{c.key}-sch" class="input mono" bind:value={c.schedule} placeholder="0 3 * * *" aria-invalid={!!err(`c${i}.schedule`)} />
+                    <div class="mt-2 flex flex-wrap gap-1.5">
+                      {#each [{ label: 'Every 15 min', cron: '*/15 * * * *' }, ...schedules] as sc}<button type="button" class="chip hover:text-ink {c.schedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (c.schedule = sc.cron)}>{sc.label}</button>{/each}
+                    </div>
+                  </Field>
+                </div>
+                <div class="sm:col-span-2">
+                  <Field label="Command" id="c{c.key}-cmd" error={err(`c${i}.command`)} hint="Runs instead of the image's CMD (the entrypoint stays).">
+                    <input id="c{c.key}-cmd" class="input mono" bind:value={c.command} placeholder="bin/rails db:cleanup" autocomplete="off" aria-invalid={!!err(`c${i}.command`)} />
+                  </Field>
+                </div>
+                <Field label="CPU" id="c{c.key}-cpu"><Stepper id="c{c.key}-cpu" bind:value={c.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
+                <Field label="Memory" id="c{c.key}-mem"><Stepper id="c{c.key}-mem" bind:value={c.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+              </div>
+            </article>
+          {:else}
+            <p class="rounded-xl border border-dashed border-line px-4 py-3 text-[13px] text-faint">No cron jobs. Add one for cleanups, reports or syncs on a schedule.</p>
           {/each}
         </div>
       </section>

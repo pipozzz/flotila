@@ -88,6 +88,20 @@ Volumes: dynamic host volumes `<id>.<volume>-data` (`web`) or
 service's volumes are all created on the node of its first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
+### Cron jobs
+Each cron entry of an app is its own periodic batch job `<app id>--cron-<name>`
+(app IDs have exactly two separators, legacy ones none, so it collides with
+neither an app nor another app's cron). A task can read only its own job's
+variables, so the control plane writes a copy of the app's env to
+`nomad/jobs/<cron job>` and of the link passwords to `…/<cron job>/cron`
+on every PUT; the job is re-registered whenever the app's image changes
+(deploy, build reconcile, rollback). Periodic children read their parent's
+variables, like backup runs. `prohibit_overlap`, no restarts and no
+reschedules: a run either works or is reported (`cron_failed`, from dead
+children with failed or lost allocations, carrying the parent's meta).
+Copies of an environment get the entries suspended (`periodic.enabled =
+false`), since a cron job acts on the outside world.
+
 ### Terminal
 `GET …/exec` upgrades to a websocket (gorilla/websocket, already a Nomad API
 dependency) and runs `Allocations().Exec` with a TTY, piping frames both

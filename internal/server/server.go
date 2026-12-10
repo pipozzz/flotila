@@ -70,6 +70,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/plan", s.need(V, s.planProject))
 	mux.HandleFunc("POST /api/apply", s.need(D, s.applyProject))
 	mux.HandleFunc("POST /api/import/compose", s.need(V, s.importCompose))
+	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
+	mux.HandleFunc("POST /api/apps/{name}/cron/{cron}/run", s.need(D, s.runCron))
 	mux.HandleFunc("GET /api/templates", s.need(V, s.listTemplates))
 	mux.HandleFunc("GET /api/templates/{name}", s.need(V, s.getTemplate))
 	mux.HandleFunc("PUT /api/templates/{name}", s.need(A, s.putTemplate))
@@ -363,6 +365,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if err := s.syncCron(&a, old, linkPw); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
 	if err := s.ensureAppVolumes(&a); err != nil {
 		httpErr(w, 502, err)
 		return
@@ -416,6 +422,10 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.syncBackup(&app.App{ID: name}); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if err := s.removeAllCron(name); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

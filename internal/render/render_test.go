@@ -1,6 +1,7 @@
 package render
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -57,4 +58,34 @@ func contains(s, sub string) bool {
 		}
 	}
 	return false
+}
+
+func TestCronJob(t *testing.T) {
+	a := &app.App{ID: app.MakeID("shop", "production", "web"), Name: "web", Project: "shop", Environment: "production",
+		Image: "acme/web:2", Env: map[string]string{"A": "1"},
+		Databases: []app.DBLink{{DB: app.MakeID("shop", "production", "pg"), Name: "pg", Env: "DATABASE_URL", Kind: "postgres"}}}
+	c := app.Cron{Name: "report", Schedule: "0 6 * * 1", TimeZone: "Europe/Bratislava", Command: []string{"bin/report", "--weekly"}, CPU: 100, MemoryMB: 128, Suspended: true}
+	job := CronJob(a, c)
+	if *job.ID != "shop--production--web--cron-report" || *job.Type != "batch" || job.Periodic == nil {
+		t.Fatalf("job %s %s", *job.ID, *job.Type)
+	}
+	p := job.Periodic
+	if *p.Spec != c.Schedule || *p.TimeZone != c.TimeZone || *p.Enabled || !*p.ProhibitOverlap {
+		t.Fatalf("periodic %+v", p)
+	}
+	if job.Meta["flotila"] != "cron" || job.Meta["flotila.app"] != a.ID || job.Meta["flotila.cron"] != "report" {
+		t.Fatalf("meta %v", job.Meta)
+	}
+	tg := job.TaskGroups[0]
+	task := tg.Tasks[0]
+	if *tg.Name != CronGroup || *tg.RestartPolicy.Attempts != 0 || *tg.ReschedulePolicy.Attempts != 0 {
+		t.Fatal("a run must not be retried")
+	}
+	if task.Config["image"] != "acme/web:2" || task.Config["command"] != "bin/report" || task.Config["args"].([]string)[0] != "--weekly" {
+		t.Fatalf("task %v", task.Config)
+	}
+	if len(task.Templates) != 2 || !strings.Contains(*task.Templates[0].EmbeddedTmpl, `"nomad/jobs/`+*job.ID+`"`) ||
+		!strings.Contains(*task.Templates[1].EmbeddedTmpl, LinkPath(*job.ID, CronGroup)) {
+		t.Fatal("env and links must come from the cron job's own variables")
+	}
 }
