@@ -6,6 +6,7 @@
   import Choice from '../components/form/Choice.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import TokenList from '../components/TokenList.svelte'
+  import SsoProviders from '../components/SsoProviders.svelte'
   import { api } from '../lib/api.js'
   import { session, fleet } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -18,10 +19,13 @@
   let q = $state('')
   let tokensOf = $state(null) // username whose tokens are expanded
 
+  let providers = $state([]) // single sign-on providers, for the link fields
   async function load() {
     try { users = await api.users(); error = '' } catch (e) { error = e.message; users ??= [] }
   }
   load()
+  async function loadProviders() { try { providers = await api.ssoProviders() } catch {} }
+  loadProviders()
 
   const shown = $derived((users ?? []).filter((u) => !q.trim() || u.name.includes(q.trim().toLowerCase())))
   const roleOf = (r) => roles.find((x) => x.value === r) ?? { title: r, icon: 'users' }
@@ -39,11 +43,12 @@
     ...(ed.password && ed.password.length < 10 ? { password: 'At least 10 characters.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', role: 'deployer', projects: [], password: '', self: false }
+    ed = { isNew: true, name: '', role: 'deployer', projects: [], password: '', self: false, sso: {}, sso0: {} }
     tried = false; edOpen = true
   }
   function openEdit(u) {
-    ed = { isNew: false, name: u.name, role: u.role, projects: [...(u.projects ?? [])], password: '', self: u.name === session.me.name, hadPassword: u.has_password }
+    ed = { isNew: false, name: u.name, role: u.role, projects: [...(u.projects ?? [])], password: '', self: u.name === session.me.name, hadPassword: u.has_password,
+      totp: u.totp, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) } }
     tried = false; edOpen = true
   }
   async function saveUser(e) {
@@ -54,12 +59,32 @@
     const body = { projects: ed.role === 'admin' ? [] : ed.projects }
     if (!ed.self) body.role = ed.role
     if (ed.password) body.password = ed.password
+    // Only changed links; "" unlinks.
+    const sso = {}
+    for (const k of new Set([...Object.keys(ed.sso), ...Object.keys(ed.sso0)])) {
+      const v = (ed.sso[k] ?? '').trim().toLowerCase()
+      if (v !== (ed.sso0[k] ?? '')) sso[k] = v
+    }
+    if (Object.keys(sso).length) body.sso = sso
     try {
       await api.putUser(ed.name, body)
       toast(ed.isNew ? `Added ${ed.name}` : `Saved ${ed.name}`)
       edOpen = false
       await load()
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
+  }
+  const linkNames = $derived(!ed ? [] : [...new Set([...providers.map((p) => p.name), ...Object.keys(ed.sso0)])])
+  const provOf = (n) => providers.find((p) => p.name === n)
+
+  let resetting = $state(false)
+  async function resetTotp() {
+    resetting = true
+    try {
+      await api.resetTotp(ed.name)
+      toast(`Two-factor sign-in of ${ed.name} is off; they were signed out`)
+      ed.totp = false
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { resetting = false }
   }
   const projectNames = $derived(fleet.projects.map((p) => p.name))
   const projectErr = (p) => !segRe.test(p) ? 'Not a valid project name.' : ''
@@ -114,7 +139,9 @@
             <div class="min-w-0 flex-1 basis-48 md:basis-auto">
               <p class="flex items-center gap-2 text-[14px] font-medium">{u.name}{#if self}<span class="chip !text-[10.5px]">you</span>{/if}</p>
               <p class="mt-0.5 text-[12px] text-faint">
-                {[u.has_password ? 'Password' : 'API tokens only', `${u.tokens} ${u.tokens === 1 ? 'token' : 'tokens'}`, u.created && `added ${since(u.created)}`].filter(Boolean).join(' · ')}
+                {[u.has_password ? (u.totp ? 'Password + 2FA' : 'Password') : Object.keys(u.sso ?? {}).length ? 'Single sign-on' : 'API tokens only',
+                  ...Object.entries(u.sso ?? {}).map(([p, v]) => `${provOf(p)?.title || p}: ${v}`),
+                  `${u.tokens} ${u.tokens === 1 ? 'token' : 'tokens'}`, u.created && `added ${since(u.created)}`].filter(Boolean).join(' · ')}
               </p>
             </div>
             <span class="inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-medium {roleTone[u.role] ?? ''}"><Icon name={r.icon} class="size-3" />{r.title}</span>
@@ -156,6 +183,8 @@
       {/each}
     {/if}
   </ul>
+
+  <SsoProviders bind:providers onchange={loadProviders} />
 </div>
 
 <Modal bind:open={edOpen} wide title={ed?.isNew ? 'Add user' : `Edit ${ed?.name ?? ''}`}>
@@ -190,6 +219,29 @@
           hint={ed.isNew ? 'Empty = API tokens only, e.g. for CI.' : ed.hadPassword ? 'Empty = keep the current one. A new one signs them out everywhere.' : 'This user signs in with tokens only. Set one to allow sign-in.'}>
           <input id="u-pw" class="input" type="password" autocomplete="new-password" bind:value={ed.password} placeholder="10+ characters" aria-invalid={tried && !!edErr.password} />
         </Field>
+        {#if linkNames.length}
+          <div>
+            <p class="text-[13px] font-medium">Single sign-on</p>
+            <p class="mt-0.5 text-[12px] text-faint">Who this user is at each provider. Empty = not linked.</p>
+            <div class="mt-2 grid gap-2">
+              {#each linkNames as n (n)}
+                {@const pr = provOf(n)}
+                <label class="flex items-center gap-3">
+                  <span class="w-28 shrink-0 truncate text-[13px] text-muted">{pr?.title || n}</span>
+                  <input class="input mono h-9" bind:value={ed.sso[n]} autocomplete="off" spellcheck="false"
+                    placeholder={pr?.kind === 'github' ? 'GitHub login' : 'email at the provider'} />
+                </label>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        {#if !ed.isNew && ed.totp}
+          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-line px-3 py-2.5">
+            <Icon name="shield" class="size-4 text-ok" />
+            <p class="min-w-0 flex-1 text-[13px]">Two-factor sign-in is on.<span class="block text-[12px] text-faint">Reset it if they lost their phone and recovery codes; they set it up again.</span></p>
+            <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" onclick={resetTotp} disabled={resetting}>{resetting ? 'Resetting…' : 'Reset 2FA'}</button>
+          </div>
+        {/if}
       </form>
     {/if}
   {/snippet}

@@ -59,7 +59,11 @@ export const api = {
   // Build, data schema, read-only reason, migrations, backups (admin).
   system: () => req('GET', '/api/system'),
   restoreSystem: (backup) => req('POST', '/api/system/restore', { backup }),
-  login: (username, password) => { setToken(''); return req('POST', '/api/login', { username, password }) },
+  // code: the 2FA code, after a 401 with totp_required.
+  login: (username, password, code) => { setToken(''); return req('POST', '/api/login', code ? { username, password, code } : { username, password }) },
+  // Sign-in buttons: [{name, title, kind}]. The button itself is a plain link
+  // to /api/sso/<name>/login (the provider redirects back to the server).
+  sso: () => req('GET', '/api/sso'),
   // Checks the token against /api/me before keeping it.
   tokenLogin: async (t) => {
     setToken(t)
@@ -115,6 +119,8 @@ export const api = {
   exportProject: (p, format) => req('GET', `/api/projects/${enc(p)}/export${format === 'json' ? '?format=json' : ''}`, undefined, { raw: true }).then((r) => r.text()),
   plan: (file, prune) => req('POST', `/api/plan${prune ? '?prune=true' : ''}`, file, { text: true }),
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
+  // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
+  importCompose: (src, project, env) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`, src, { text: true }),
 
   // Image watches: look for newer tags of labelled apps, notify or roll out.
   watches: () => req('GET', '/api/watches'),
@@ -150,6 +156,19 @@ export const api = {
   // Omitted fields keep their value; projects [] = every project.
   putUser: (name, body) => req('PUT', `/api/users/${enc(name)}`, body),
   deleteUser: (name) => req('DELETE', `/api/users/${enc(name)}`),
+  resetTotp: (name) => req('DELETE', `/api/users/${enc(name)}/totp`),
+
+  // Two-factor sign-in (own account, password session only).
+  totp: () => req('GET', '/api/me/totp'),                       // {enabled, recovery_left, has_password}
+  totpSetup: () => req('POST', '/api/me/totp'),                 // {secret, url}
+  totpConfirm: (code) => req('POST', '/api/me/totp/confirm', { code }), // {recovery_codes}
+  totpRecovery: (code) => req('POST', '/api/me/totp/recovery', { code }),
+  totpDisable: (code) => req('DELETE', '/api/me/totp', { code }),
+
+  // Single sign-on providers (admin). client_secret is write-only (has_secret).
+  ssoProviders: () => req('GET', '/api/sso/providers'),
+  putSsoProvider: (name, body) => req('PUT', `/api/sso/providers/${enc(name)}`, body),
+  deleteSsoProvider: (name) => req('DELETE', `/api/sso/providers/${enc(name)}`),
 }
 
 // Reads a text/plain streaming response line by line.

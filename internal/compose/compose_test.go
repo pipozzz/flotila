@@ -1,0 +1,293 @@
+package compose
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/pipozzz/flotila/internal/yamlx"
+)
+
+// get walks a converted document: get(t, doc, "apps", "web", "services", 0, "port").
+func get(t *testing.T, v any, path ...any) any {
+	t.Helper()
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			m, ok := v.(map[string]any)
+			if !ok {
+				t.Fatalf("%v: not a map at %q", path, k)
+			}
+			v = m[k]
+		case int:
+			l, ok := v.([]any)
+			if !ok || k >= len(l) {
+				t.Fatalf("%v: no element %d", path, k)
+			}
+			v = l[k]
+		}
+	}
+	return v
+}
+
+func TestConvert(t *testing.T) {
+	tests := []struct {
+		file    string
+		want    map[string]any // path (dot-separated, numbers index lists) → value; nil = absent
+		warn    []string       // substrings each found in some warning
+		project string
+	}{
+		{file: "wordpress.yml", want: map[string]any{
+			"databases.db.kind":                             "mysql",
+			"databases.db.version":                          "8.0",
+			"apps.wordpress.image":                          "wordpress:latest",
+			"apps.wordpress.env":                            nil, // every value came from the link
+			"apps.wordpress.databases.0.db":                 "db",
+			"apps.wordpress.databases.0.env_parts.hostport": "WORDPRESS_DB_HOST", // the port is dynamic
+			"apps.wordpress.databases.0.env_parts.host":     nil,
+			"apps.wordpress.databases.0.env_parts.user":     "WORDPRESS_DB_USER",
+			"apps.wordpress.databases.0.env_parts.password": "WORDPRESS_DB_PASSWORD",
+			"apps.wordpress.databases.0.env_parts.database": "WORDPRESS_DB_NAME",
+			"apps.wordpress.services.0.name":                "web",
+			"apps.wordpress.services.0.port":                80.0,
+			"apps.wordpress.services.0.domains.0":           "blog.example.com",
+			"apps.wordpress.services.0.volumes.0.name":      "wp-data",
+			"apps.wordpress.services.0.volumes.0.path":      "/var/www/html",
+			"apps.wordpress.services.0.count":               nil, // flotila's default
+		}, warn: []string{"db: data in db_data is not migrated", "db: command dropped"}},
+
+		{file: "ghost.yml", want: map[string]any{
+			"apps.ghost.databases.0.env_parts.host":         "database__connection__host",
+			"apps.ghost.databases.0.env_parts.port":         "database__connection__port", // added: the port is dynamic
+			"apps.ghost.databases.0.env_parts.user":         "database__connection__user",
+			"apps.ghost.databases.0.env_parts.password":     "database__connection__password",
+			"apps.ghost.databases.0.env_parts.database":     "database__connection__database",
+			"apps.ghost.env.database__client":               "mysql",
+			"apps.ghost.env.database__connection__password": nil,
+			"apps.ghost.services.0.port":                    2368.0,
+		}, warn: []string{"was the mysql superuser root", "was the root password", `url="http://localhost:8080" points at localhost`, "ghost: no domain"}},
+
+		{file: "node.yml", project: "", want: map[string]any{
+			// web, worker and migrate share image and env: one app.
+			"apps.web.image":                          "ghcr.io/acme/shop:1.4.2",
+			"apps.web.services.0.name":                "web",
+			"apps.web.services.0.command.0":           "node",
+			"apps.web.services.0.port":                3000.0,
+			"apps.web.services.0.count":               3.0,
+			"apps.web.services.0.cpu":                 500.0,
+			"apps.web.services.0.memory_mb":           512.0,
+			"apps.web.services.0.health_path":         "/healthz",
+			"apps.web.services.0.domains.1":           "www.shop.example.com",
+			"apps.web.services.1.name":                "migrate",
+			"apps.web.services.1.command.0":           "sh",
+			"apps.web.services.1.command.2":           "npm run migrate && echo done",
+			"apps.web.services.1.count":               0.0,
+			"apps.web.services.2.name":                "worker",
+			"apps.web.services.2.command.3":           "default",
+			"apps.web.services.2.port":                nil,
+			"apps.web.services.2.memory_mb":           256.0,
+			"apps.web.databases.0.db":                 "cache",
+			"apps.web.databases.0.env":                nil, // REDIS_URL is the default
+			"apps.web.databases.1.db":                 "postgres",
+			"apps.web.env.DATABASE_URL":               nil,
+			"apps.web.env.SESSION_SECRET":             "${SESSION_SECRET}",
+			"apps.web.env.LOG_LEVEL":                  "info",
+			"apps.web.env.API_URL":                    "https://api.shop.example.com/v1",
+			"apps.api.databases.0.env_parts.port":     "PGPORT",
+			"apps.api.databases.0.env_parts.password": "PGPASSWORD",
+			"apps.api.env":                            nil,
+			"databases.postgres.version":              "16-alpine",
+			"databases.cache.kind":                    "redis",
+			"databases.cache.version":                 nil,
+		}, warn: []string{"Valkey", "?sslmode=disable are lost", "init scripts", "3000 is used, 9229 dropped",
+			"one app web with services web, migrate, worker", "count 0", "${PG_PASSWORD}, ${SESSION_SECRET}", "now goes to https://api.shop.example.com"}},
+
+		{file: "build.yml", want: map[string]any{
+			"apps.app.image":                          "",
+			"apps.app.env.DJANGO_SETTINGS_MODULE":     "mysite.settings",
+			"apps.app.databases.0.env_parts.hostport": "DB_HOST",
+			"apps.app.services.0.volumes.0.name":      "media",
+			"apps.app.services.0.volumes.1":           nil, // .:/code and the docker socket are dropped
+			"apps.site.image":                         nil,
+			"apps.site.source.repo":                   "https://github.com/acme/site.git",
+			"apps.site.source.ref":                    "v2",
+			"apps.site.source.context":                "web",
+			"databases.db.kind":                       "postgres",
+			"databases.db.version":                    nil,
+		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "entrypoint dropped", "Docker socket", "PostGIS",
+			"bind mount .:/code dropped", "bind mounts ./media became empty", "POSTGRES_PASSWORD_FILE"}},
+
+		{file: "listenv.yml", want: map[string]any{
+			"apps.kuma.env.TZ": "Europe/Bratislava",
+			"apps.kuma.env.UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN": "true",
+			"apps.kuma.env.PUBLIC_URL":                           "https://${DOMAIN}",
+			"apps.kuma.env.EMPTY":                                "",
+			"apps.kuma.env.PASSTHROUGH":                          "${PASSTHROUGH}",
+			"apps.kuma.env.LITERAL":                              "$${NOT_A_VAR} costs $5",
+			"apps.kuma.env.VIRTUAL_HOST":                         nil,
+			"apps.kuma.services.0.domains.0":                     "status.example.com",
+			"apps.kuma.services.0.port":                          3001.0,
+			"apps.kuma.services.0.volumes.0.name":                "kuma-data",
+			"apps.tool.services.0.name":                          "tool",
+			"apps.tool.services.0.command.0":                     "sh",
+			"apps.tool.services.0.command.2":                     "while true; do date; sleep 60; done",
+			"apps.tool.databases.0.env_parts.hostport":           "MYSQL",
+			"apps.tool.databases.0.env_parts.password":           "DB_PASS",
+			"apps.tool.databases.0.env_parts.database":           "DB_NAME",
+			"databases.maria.kind":                               "mysql",
+		}, warn: []string{"no MariaDB", "DB_PASS was the root password", "${DOMAIN}, ${PASSTHROUGH}"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file, func(t *testing.T) {
+			raw, err := os.ReadFile("testdata/" + tt.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			project := tt.project
+			if project == "" && tt.file != "node.yml" {
+				project = "test"
+			}
+			f, warnings, err := Convert(raw, project, "production")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Through YAML and back, as plan reads it.
+			y, err := YAML(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			js, err := yamlx.ToJSON(y)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc map[string]any
+			json.Unmarshal(js, &doc)
+			env := get(t, doc, "environments", "production")
+			for p, want := range tt.want {
+				var path []any
+				for _, s := range strings.Split(p, ".") {
+					if n, err := json.Number(s).Int64(); err == nil {
+						path = append(path, int(n))
+					} else {
+						path = append(path, s)
+					}
+				}
+				var got any
+				func() {
+					defer func() { recover() }()
+					got = getSoft(env, path)
+				}()
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("%s = %#v, want %#v", p, got, want)
+				}
+			}
+			for _, w := range tt.warn {
+				if !strings.Contains(strings.Join(warnings, "\n"), w) {
+					t.Errorf("no warning with %q in:\n%s", w, strings.Join(warnings, "\n"))
+				}
+			}
+			if t.Failed() {
+				t.Logf("output:\n%s", y)
+			}
+		})
+	}
+}
+
+// getSoft is get without failing: nil for a missing path.
+func getSoft(v any, path []any) any {
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			m, _ := v.(map[string]any)
+			v = m[k]
+		case int:
+			l, _ := v.([]any)
+			if k >= len(l) {
+				return nil
+			}
+			v = l[k]
+		}
+	}
+	return v
+}
+
+func TestProjectName(t *testing.T) {
+	raw, _ := os.ReadFile("testdata/node.yml")
+	f, _, err := Convert(raw, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Project != "shop-app" {
+		t.Fatalf("project %q, want shop-app (from name: Shop_App)", f.Project)
+	}
+	if _, ok := f.Environments["production"]; !ok {
+		t.Fatal("default environment is not production")
+	}
+	if _, _, err := Convert([]byte("services: {a: {image: x}}"), "", "production"); err == nil {
+		t.Fatal("no project and no name: no error")
+	}
+	if _, _, err := Convert([]byte("just: text"), "p", "production"); err == nil {
+		t.Fatal("no services: no error")
+	}
+}
+
+func TestInterp(t *testing.T) {
+	c := &conv{vars: map[string]bool{}}
+	for in, want := range map[string]string{
+		"plain":                  "plain",
+		"${A}":                   "${A}",
+		"$A/x":                   "${A}/x",
+		"${A:-def}":              "def",
+		"${A-def}":               "def",
+		"${A:-${B:-nested}}":     "nested",
+		"${A:?must be set}":      "${A}",
+		"$$5 and $${LIT}":        "$5 and $${LIT}",
+		"${A:+alt}":              "",
+		"cost: 5$":               "cost: 5$",
+		"postgres://u:${P}@db/x": "postgres://u:${P}@db/x",
+	} {
+		if got := c.interp(in); got != want {
+			t.Errorf("interp(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHelpers(t *testing.T) {
+	for in, want := range map[string]string{"web": "web", "My_App.v2": "my-app-v2", "2fa": "s-2fa", "--x--": "x",
+		"a-very-long-service-name-that-goes-on": "a-very-long-service-name-that"} {
+		if got := Name(in); got != want {
+			t.Errorf("Name(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for in, want := range map[string][2]string{
+		"postgres":                            {"postgres", ""},
+		"docker.io/library/postgres:16":       {"postgres", "16"},
+		"registry:5000/team/app:1.2@sha256:x": {"team/app", "1.2"},
+		"ghcr.io/acme/shop":                   {"acme/shop", ""},
+	} {
+		if r, tag := imageRef(in); r != want[0] || tag != want[1] {
+			t.Errorf("imageRef(%q) = %q %q, want %v", in, r, tag, want)
+		}
+	}
+	for in, want := range map[string]int{"8080:80": 80, "127.0.0.1:8080:80/tcp": 80, "3000": 3000} {
+		if got, _ := containerPort(in); got != want {
+			t.Errorf("containerPort(%q) = %d, want %d", in, got, want)
+		}
+	}
+	if p, why := containerPort("53:53/udp"); p != 0 || why != "udp" {
+		t.Errorf("udp port: %d %q", p, why)
+	}
+	for in, want := range map[string]int64{"512M": 512 << 20, "1g": 1 << 30, "1.5GB": 3 << 29, "268435456": 256 << 20, "64mib": 64 << 20} {
+		if got, ok := parseBytes(in); !ok || got != want {
+			t.Errorf("parseBytes(%q) = %d, want %d", in, got, want)
+		}
+	}
+	if w, sh := splitWords(`bundle exec "rails s" -b 0.0.0.0`); sh || !reflect.DeepEqual(w, []string{"bundle", "exec", "rails s", "-b", "0.0.0.0"}) {
+		t.Errorf("splitWords: %q %v", w, sh)
+	}
+	if _, sh := splitWords("a && b"); !sh {
+		t.Error("&& is shell")
+	}
+}

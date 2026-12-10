@@ -1,0 +1,31 @@
+# List-form env, interpolation, nginx-proxy's VIRTUAL_HOST, MariaDB.
+services:
+  kuma:
+    image: louislam/uptime-kuma:1
+    ports: ["127.0.0.1:3001:3001/tcp"]
+    environment:
+      - TZ=Europe/Bratislava
+      - "UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN=true"
+      - PUBLIC_URL=https://${DOMAIN}
+      - EMPTY=
+      - PASSTHROUGH
+      - LITERAL=$${NOT_A_VAR} costs $$5
+      - VIRTUAL_HOST=status.example.com
+    volumes:
+      - type: volume
+        source: kuma-data
+        target: /app/data
+  maria:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: r00t
+      MARIADB_DATABASE: app
+  tool:
+    image: busybox
+    command: sh -c "while true; do date; sleep 60; done"
+    environment:
+      MYSQL: "maria:3306"
+      DB_PASS: r00t
+      DB_NAME: app
+volumes:
+  kuma-data:

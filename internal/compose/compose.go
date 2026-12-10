@@ -1,0 +1,1429 @@
+// Package compose converts a docker-compose file into a flotila.yaml for
+// one project environment, best effort: whatever has no flotila equivalent
+// is dropped with a warning.
+//
+//   - postgres/postgis, mysql/mariadb and redis/valkey services become
+//     databases; env values of the apps that point at them (URLs, host,
+//     host:port, the user/password/database the database service set)
+//     become database links, so no credentials are copied.
+//   - Every other service becomes an app; services with the same image and
+//     the same env become services of one app (web + worker).
+//   - ${VAR:-default} takes the default; ${VAR} stays a placeholder that
+//     flotila plan/apply fill from the CLI's environment.
+package compose
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"math"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/yamlx"
+	"sigs.k8s.io/yaml"
+)
+
+// Convert reads a compose file and returns the flotila.yaml document for
+// project/environment and the warnings about what was dropped or changed.
+// An empty project takes the compose file's name.
+func Convert(data []byte, project, environment string) (*app.ProjectFile, []string, error) {
+	js, err := yamlx.ToJSON(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse: %w", err)
+	}
+	var doc map[string]any
+	dec := json.NewDecoder(bytes.NewReader(js))
+	dec.UseNumber()
+	if err := dec.Decode(&doc); err != nil || doc == nil {
+		return nil, nil, errors.New("parse: not a compose file (a map with services)")
+	}
+	c := &conv{vars: map[string]bool{}}
+	doc = c.interpAll(doc).(map[string]any)
+	if project == "" {
+		project = Name(str(doc["name"]))
+	}
+	if err := app.ValidProject(project); err != nil {
+		return nil, nil, err
+	}
+	if environment == "" {
+		environment = "production"
+	}
+	if err := app.ValidSegment("environment", environment); err != nil {
+		return nil, nil, err
+	}
+	services, _ := doc["services"].(map[string]any)
+	if len(services) == 0 {
+		return nil, nil, errors.New("no services: not a compose file?")
+	}
+	for _, k := range []string{"secrets", "configs"} {
+		if doc[k] != nil {
+			c.warn("", "top-level %s are not converted: flotila has env variables (and file mounts only through volumes)", k)
+		}
+	}
+	c.topVolumes, _ = doc["volumes"].(map[string]any)
+	env := c.convert(services)
+	if len(c.vars) > 0 {
+		names := slices.Sorted(maps.Keys(c.vars))
+		c.warnings = append(c.warnings, fmt.Sprintf("placeholders ${%s}: flotila plan/apply fill them from the CLI's environment (an unset one is an error); the UI sends the file as is, so replace them there first", strings.Join(names, "}, ${")))
+	}
+	return &app.ProjectFile{Project: project, Environments: map[string]app.EnvironmentFile{environment: env}}, c.warnings, nil
+}
+
+// YAML renders the document as flotila.yaml.
+func YAML(f *app.ProjectFile) ([]byte, error) {
+	js, err := json.Marshal(f)
+	if err != nil {
+		return nil, err
+	}
+	out, err := yaml.JSONToYAML(js)
+	if err != nil {
+		return nil, err
+	}
+	head := fmt.Sprintf("# flotila project %s, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n", f.Project)
+	return append([]byte(head), out...), nil
+}
+
+type conv struct {
+	warnings   []string
+	vars       map[string]bool // ${VAR} placeholders left in the file
+	topVolumes map[string]any
+	names      map[string]string // compose service → flotila name
+	used       map[string]bool
+}
+
+func (c *conv) warn(svc, f string, a ...any) {
+	msg := fmt.Sprintf(f, a...)
+	if svc != "" {
+		msg = svc + ": " + msg
+	}
+	if !slices.Contains(c.warnings, msg) {
+		c.warnings = append(c.warnings, msg)
+	}
+}
+
+// ---- interpolation ----
+
+// interpAll interpolates every string value (not keys) as compose does.
+func (c *conv) interpAll(v any) any {
+	switch x := v.(type) {
+	case string:
+		return c.interp(x)
+	case map[string]any:
+		for k, e := range x {
+			if strings.HasPrefix(k, "x-") { // extension fields: anchors only
+				delete(x, k)
+				continue
+			}
+			x[k] = c.interpAll(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = c.interpAll(e)
+		}
+	}
+	return v
+}
+
+// interp resolves compose's $VAR, ${VAR}, ${VAR:-default}, ${VAR-default},
+// ${VAR:?err} and $$ into flotila.yaml's syntax: defaults are applied, the
+// others become ${VAR} placeholders, a literal "${" becomes "$${".
+func (c *conv) interp(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] != '$' {
+			b.WriteByte(s[i])
+			i++
+			continue
+		}
+		switch {
+		case i+1 < len(s) && s[i+1] == '$':
+			if i+2 < len(s) && s[i+2] == '{' {
+				b.WriteString("$$") // stays literal in flotila.yaml too
+			} else {
+				b.WriteByte('$')
+			}
+			i += 2
+		case i+1 < len(s) && s[i+1] == '{':
+			end := closing(s, i+1)
+			if end < 0 {
+				b.WriteString(s[i:])
+				return b.String()
+			}
+			b.WriteString(c.expand(s[i+2 : end]))
+			i = end + 1
+		default:
+			j := i + 1
+			for j < len(s) && (s[j] == '_' || isAlpha(s[j]) || (j > i+1 && isDigit(s[j]))) {
+				j++
+			}
+			if j == i+1 {
+				b.WriteByte('$')
+				i++
+				continue
+			}
+			c.vars[s[i+1:j]] = true
+			b.WriteString("${" + s[i+1:j] + "}")
+			i = j
+		}
+	}
+	return b.String()
+}
+
+func closing(s string, open int) int {
+	depth := 0
+	for i := open; i < len(s); i++ {
+		switch s[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+var nameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*`)
+
+func (c *conv) expand(inner string) string {
+	name := nameRe.FindString(inner)
+	rest := inner[len(name):]
+	if name == "" {
+		c.warn("", "cannot interpolate ${%s}: kept as text", inner)
+		return "$${" + inner + "}"
+	}
+	switch {
+	case rest == "":
+	case strings.HasPrefix(rest, ":-"):
+		return c.interp(rest[2:])
+	case strings.HasPrefix(rest, "-"):
+		return c.interp(rest[1:])
+	case strings.HasPrefix(rest, ":?"), strings.HasPrefix(rest, "?"):
+	case strings.HasPrefix(rest, ":+"), strings.HasPrefix(rest, "+"):
+		c.warn("", "${%s} (a value only when %s is set) became empty", inner, name)
+		return ""
+	default:
+		c.warn("", "${%s}: unsupported modifier, kept as ${%s}", inner, name)
+	}
+	c.vars[name] = true
+	return "${" + name + "}"
+}
+
+func isAlpha(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+func isDigit(b byte) bool { return b >= '0' && b <= '9' }
+
+var placeholderRe = regexp.MustCompile(`(^|[^$])\$\{[A-Za-z_]`)
+
+func hasPlaceholder(s string) bool { return placeholderRe.MatchString(s) }
+
+// ---- names ----
+
+var dashRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Name turns a compose name into a flotila name (lowercase letters,
+// digits, single dashes, at most 30 characters, starting with a letter).
+func Name(s string) string {
+	n := strings.Trim(dashRe.ReplaceAllString(strings.ToLower(s), "-"), "-")
+	if n != "" && !isAlpha(n[0]) {
+		n = "s-" + n
+	}
+	if len(n) > 30 {
+		n = strings.TrimRight(n[:30], "-")
+	}
+	return n
+}
+
+// unique gives each compose service a free flotila name (apps and databases
+// share one namespace per environment).
+func (c *conv) unique(svc string) string {
+	n := Name(svc)
+	if n == "" {
+		n = "app"
+	}
+	base := n
+	for i := 2; c.used[n]; i++ {
+		suf := "-" + strconv.Itoa(i)
+		n = strings.TrimRight(base[:min(len(base), 30-len(suf))], "-") + suf
+	}
+	c.used[n] = true
+	if n != svc {
+		c.warn(svc, "named %s in flotila", n)
+	}
+	c.names[svc] = n
+	return n
+}
+
+// ---- value helpers ----
+
+func str(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	case bool:
+		return strconv.FormatBool(x)
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// strList reads a string or a list of strings.
+func strList(v any) []string {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			out = append(out, str(e))
+		}
+		return out
+	}
+	return []string{str(v)}
+}
+
+// kvMap reads compose's map or ["K=V"] list form. A key without a value
+// (list "K" or map "K:") passes the host's variable through: ${K}.
+func (c *conv) kvMap(v any) map[string]string {
+	out := map[string]string{}
+	switch x := v.(type) {
+	case map[string]any:
+		for k, e := range x {
+			if e == nil {
+				c.vars[k] = true
+				out[k] = "${" + k + "}"
+			} else {
+				out[k] = str(e)
+			}
+		}
+	case []any:
+		for _, e := range x {
+			k, val, ok := strings.Cut(str(e), "=")
+			if !ok {
+				c.vars[k] = true
+				val = "${" + k + "}"
+			}
+			out[strings.TrimSpace(k)] = val
+		}
+	}
+	return out
+}
+
+// ---- images ----
+
+// imageRef splits an image into its repository path (without registry and
+// "library/") and tag; digests are dropped.
+func imageRef(img string) (repo, tag string) {
+	img, _, _ = strings.Cut(img, "@")
+	if i := strings.LastIndex(img, ":"); i > strings.LastIndex(img, "/") {
+		img, tag = img[:i], img[i+1:]
+	}
+	parts := strings.Split(img, "/")
+	if len(parts) > 1 && (strings.ContainsAny(parts[0], ".:") || parts[0] == "localhost") {
+		parts = parts[1:]
+	}
+	if len(parts) == 2 && parts[0] == "library" {
+		parts = parts[1:]
+	}
+	return strings.ToLower(strings.Join(parts, "/")), tag
+}
+
+type dbInfo struct {
+	kind     string
+	official bool // the image flotila runs, so its tag can be kept
+	note     string
+}
+
+// dbKind tells whether an image is a database flotila runs itself.
+func dbKind(repo string) (dbInfo, bool) {
+	base := repo[strings.LastIndex(repo, "/")+1:]
+	switch base {
+	case "postgres", "postgresql":
+		return dbInfo{"postgres", repo == "postgres", ""}, true
+	case "postgis":
+		return dbInfo{"postgres", false, "flotila runs the plain postgres image: PostGIS is not available"}, true
+	case "mysql":
+		return dbInfo{"mysql", repo == "mysql", ""}, true
+	case "mariadb":
+		return dbInfo{"mysql", false, "flotila has no MariaDB: it runs MySQL instead (the app must work with MySQL)"}, true
+	case "redis":
+		return dbInfo{"redis", repo == "redis", ""}, true
+	case "valkey":
+		return dbInfo{"redis", false, "flotila runs Redis instead of Valkey (same protocol)"}, true
+	}
+	return dbInfo{}, false
+}
+
+var tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+// ---- conversion ----
+
+type dbSvc struct {
+	compose, name, kind string
+	env                 map[string]string // the compose service's environment
+	port                string
+}
+
+// creds returns the database-side values an app might repeat: part →
+// values, with the env name that set it (for warnings).
+func (d *dbSvc) creds() map[string][]string {
+	e := d.env
+	get := func(keys ...string) []string {
+		var out []string
+		for _, k := range keys {
+			if v := e[k]; v != "" {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	switch d.kind {
+	case "postgres":
+		user := get("POSTGRES_USER", "POSTGRESQL_USERNAME")
+		if len(user) == 0 {
+			user = []string{"postgres"}
+		}
+		db := get("POSTGRES_DB", "POSTGRESQL_DATABASE")
+		if len(db) == 0 {
+			db = user
+		}
+		return map[string][]string{"user": user, "database": db,
+			"password": get("POSTGRES_PASSWORD", "POSTGRESQL_PASSWORD", "POSTGRES_PASSWORD_FILE")}
+	case "mysql":
+		user := get("MYSQL_USER", "MARIADB_USER")
+		if len(get("MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD", "MYSQL_ROOT_PASSWORD_FILE", "MARIADB_ROOT_PASSWORD_FILE")) > 0 {
+			user = append(user, "root")
+		}
+		return map[string][]string{"user": user, "database": get("MYSQL_DATABASE", "MARIADB_DATABASE"),
+			"password": get("MYSQL_PASSWORD", "MARIADB_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD",
+				"MYSQL_PASSWORD_FILE", "MARIADB_PASSWORD_FILE", "MYSQL_ROOT_PASSWORD_FILE", "MARIADB_ROOT_PASSWORD_FILE")}
+	case "redis":
+		return map[string][]string{"password": get("REDIS_PASSWORD", "requirepass")}
+	}
+	return nil
+}
+
+// appSvc is one compose service converted to an app service, before
+// services sharing an image are grouped into one app.
+type appSvc struct {
+	compose  string
+	image    string
+	source   *app.GitSource
+	build    string // build context when no image/source can be used
+	env      map[string]string
+	links    []app.DBLink // DB = flotila database name
+	svc      app.Service
+	countSet bool
+	restart  string
+	deps     []string // depends_on
+	app      string   // flotila app name, after grouping
+}
+
+func (c *conv) convert(services map[string]any) app.EnvironmentFile {
+	c.names, c.used = map[string]string{}, map[string]bool{}
+	order := slices.Sorted(maps.Keys(services))
+	out := app.EnvironmentFile{Databases: map[string]map[string]any{}, Apps: map[string]map[string]any{}}
+
+	// Databases first: apps refer to them.
+	dbs := map[string]*dbSvc{}
+	for _, n := range order {
+		s, _ := services[n].(map[string]any)
+		repo, tag := imageRef(str(s["image"]))
+		info, ok := dbKind(repo)
+		if !ok || s["image"] == nil {
+			continue
+		}
+		d := &dbSvc{compose: n, name: c.unique(n), kind: info.kind, env: c.kvMap(s["environment"]),
+			port: strconv.Itoa(app.Kinds[info.kind].Port)}
+		dbs[n] = d
+		entry := map[string]any{"kind": info.kind}
+		if info.note != "" {
+			c.warn(n, "%s", info.note)
+		}
+		switch {
+		case tag == "" || tag == "latest":
+		case info.official && tagRe.MatchString(tag) && !hasPlaceholder(tag):
+			entry["version"] = tag
+		default:
+			c.warn(n, "image %s: version %q does not apply to flotila's %s image; it uses its default (%s)", str(s["image"]), tag, app.Kinds[info.kind].Image, app.Kinds[info.kind].Version)
+		}
+		if cmd := c.command(n, s["command"]); info.kind == "redis" {
+			if i := slices.Index(cmd, "--requirepass"); i >= 0 && i+1 < len(cmd) {
+				d.env["requirepass"] = cmd[i+1] // apps repeating it get the link's password
+			}
+		}
+		if s["command"] != nil {
+			c.warn(n, "command dropped: flotila configures the database itself")
+		}
+		var dropped []string
+		for k := range d.env {
+			if !knownDBEnv[k] {
+				dropped = append(dropped, k)
+			}
+		}
+		if len(dropped) > 0 {
+			slices.Sort(dropped)
+			c.warn(n, "environment %s dropped: flotila sets up the database (user %q, database %q, its own password)", strings.Join(dropped, ", "), app.DBUser, d.name)
+		}
+		for _, k := range slices.Sorted(maps.Keys(d.env)) {
+			if strings.HasSuffix(k, "_FILE") {
+				c.warn(n, "%s: file secrets are not used; flotila generates the password", k)
+			}
+		}
+		cpu, mem := c.resources(n, s)
+		if cpu > 0 {
+			entry["cpu"] = cpu
+		}
+		if mem > 0 {
+			entry["memory_mb"] = max(mem, 64)
+		}
+		var vols []string
+		for _, v := range strList(s["volumes"]) {
+			if src, dst, ok := strings.Cut(volString(v), ":"); ok {
+				if strings.Contains(dst, "docker-entrypoint-initdb.d") {
+					c.warn(n, "init scripts in %s do not run: create the schema from the app or restore a dump", dst)
+					continue
+				}
+				vols = append(vols, src)
+			}
+		}
+		if len(vols) > 0 {
+			c.warn(n, "data in %s is not migrated: the flotila database starts empty (dump the old one and restore it, e.g. psql/mysql through the database's shell)", strings.Join(vols, ", "))
+		}
+		if len(strList(s["ports"])) > 0 {
+			c.warn(n, "ports not published: flotila databases are reachable only from linked apps")
+		}
+		out.Databases[d.name] = entry
+	}
+
+	// Apps.
+	var apps []*appSvc
+	for _, n := range order {
+		if dbs[n] != nil {
+			continue
+		}
+		s, _ := services[n].(map[string]any)
+		if s == nil {
+			c.warn(n, "not a service definition: skipped")
+			continue
+		}
+		apps = append(apps, c.appService(n, s, dbs))
+	}
+	groups := c.group(apps)
+
+	// References between apps: flotila has no private network, only domains.
+	byCompose := map[string]*appSvc{}
+	for _, a := range apps {
+		byCompose[a.compose] = a
+	}
+	for _, a := range apps {
+		for _, k := range slices.Sorted(maps.Keys(a.env)) {
+			a.env[k] = c.appRefs(a, k, a.env[k], byCompose)
+		}
+	}
+
+	for _, g := range groups {
+		out.Apps[g[0].app] = c.appEntry(g)
+	}
+	if len(out.Databases) == 0 {
+		out.Databases = nil
+	}
+	return out
+}
+
+var knownDBEnv = map[string]bool{
+	"POSTGRES_USER": true, "POSTGRES_PASSWORD": true, "POSTGRES_DB": true, "POSTGRES_PASSWORD_FILE": true, "PGDATA": true,
+	"POSTGRESQL_USERNAME": true, "POSTGRESQL_PASSWORD": true, "POSTGRESQL_DATABASE": true,
+	"MYSQL_USER": true, "MYSQL_PASSWORD": true, "MYSQL_DATABASE": true, "MYSQL_ROOT_PASSWORD": true,
+	"MYSQL_PASSWORD_FILE": true, "MYSQL_ROOT_PASSWORD_FILE": true, "MYSQL_RANDOM_ROOT_PASSWORD": true, "MYSQL_ALLOW_EMPTY_PASSWORD": true,
+	"MARIADB_USER": true, "MARIADB_PASSWORD": true, "MARIADB_DATABASE": true, "MARIADB_ROOT_PASSWORD": true,
+	"MARIADB_PASSWORD_FILE": true, "MARIADB_ROOT_PASSWORD_FILE": true, "MARIADB_RANDOM_ROOT_PASSWORD": true, "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD": true,
+	"MARIADB_AUTO_UPGRADE": true, "REDIS_PASSWORD": true, "requirepass": true, "ALLOW_EMPTY_PASSWORD": true, "TZ": true,
+}
+
+// command reads compose's command: a list, or a string split like a shell
+// splits words (what compose does). A string with shell operators runs in
+// sh -c, which is what such a string means.
+func (c *conv) command(svc string, v any) []string {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case []any:
+		return strList(x)
+	}
+	s := str(v)
+	words, shell := splitWords(s)
+	if shell {
+		return []string{"sh", "-c", s}
+	}
+	return words
+}
+
+// splitWords splits like a POSIX shell (quotes, backslashes); shell reports
+// operators outside quotes (&& || | ; > < ` $( ).
+func splitWords(s string) (words []string, shell bool) {
+	var cur strings.Builder
+	in := false // a word started
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case quote != 0:
+			if ch == quote {
+				quote = 0
+			} else if ch == '\\' && quote == '"' && i+1 < len(s) {
+				i++
+				cur.WriteByte(s[i])
+			} else {
+				cur.WriteByte(ch)
+			}
+		case ch == '\'' || ch == '"':
+			quote, in = ch, true
+		case ch == '\\' && i+1 < len(s):
+			i++
+			cur.WriteByte(s[i])
+			in = true
+		case ch == ' ' || ch == '\t' || ch == '\n':
+			if in {
+				words = append(words, cur.String())
+				cur.Reset()
+				in = false
+			}
+		default:
+			if strings.IndexByte("&|;<>`", ch) >= 0 || (ch == '$' && i+1 < len(s) && s[i+1] == '(') {
+				shell = true
+			}
+			cur.WriteByte(ch)
+			in = true
+		}
+	}
+	if in {
+		words = append(words, cur.String())
+	}
+	return words, shell
+}
+
+// resources reads deploy.resources (limits, else reservations) and the
+// older cpus / mem_limit: 1 CPU = 1000 MHz, memory in MiB.
+func (c *conv) resources(svc string, s map[string]any) (cpu, mem int) {
+	var cpus, memory string
+	if d, ok := s["deploy"].(map[string]any); ok {
+		if r, ok := d["resources"].(map[string]any); ok {
+			for _, k := range []string{"reservations", "limits"} {
+				if l, ok := r[k].(map[string]any); ok {
+					if v := str(l["cpus"]); v != "" {
+						cpus = v
+					}
+					if v := str(l["memory"]); v != "" {
+						memory = v
+					}
+				}
+			}
+		}
+	}
+	if v := str(s["cpus"]); v != "" && cpus == "" {
+		cpus = v
+	}
+	if v := str(s["mem_limit"]); v != "" && memory == "" {
+		memory = v
+	}
+	if cpus != "" {
+		if f, err := strconv.ParseFloat(cpus, 64); err == nil && f > 0 {
+			cpu = max(10, int(math.Round(f*1000)))
+		} else {
+			c.warn(svc, "cpus %q not understood: default CPU", cpus)
+		}
+	}
+	if memory != "" {
+		if b, ok := parseBytes(memory); ok {
+			mem = max(16, int(b/(1<<20)))
+		} else {
+			c.warn(svc, "memory %q not understood: default memory", memory)
+		}
+	}
+	return cpu, mem
+}
+
+var bytesRe = regexp.MustCompile(`^([0-9.]+)\s*([kmgt]?)i?b?$`)
+
+func parseBytes(s string) (int64, bool) {
+	m := bytesRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(s)))
+	if m == nil {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0, false
+	}
+	mult := map[string]float64{"": 1, "k": 1 << 10, "m": 1 << 20, "g": 1 << 30, "t": 1 << 40}[m[2]]
+	return int64(f * mult), true
+}
+
+// volString turns the long volume syntax into the short one.
+func volString(v string) string {
+	if !strings.HasPrefix(v, "{") {
+		return v
+	}
+	var m map[string]any
+	json.Unmarshal([]byte(v), &m)
+	src, dst := str(m["source"]), str(m["target"])
+	if str(m["type"]) == "tmpfs" || src == "" {
+		return dst
+	}
+	return src + ":" + dst
+}
+
+var nonHTTP = map[int]bool{22: true, 25: true, 53: true, 443: true, 465: true, 587: true, 993: true, 995: true,
+	1883: true, 3306: true, 5432: true, 6379: true, 9229: true, 11211: true, 27017: true, 5672: true}
+
+// containerPort reads a port entry: "8080:80", "127.0.0.1:8080:80/tcp",
+// "80", {target: 80}. 0 when it is not one TCP port.
+func containerPort(v any) (int, string) {
+	if m, ok := v.(map[string]any); ok {
+		if p := str(m["protocol"]); p != "" && p != "tcp" {
+			return 0, p
+		}
+		n, _ := strconv.Atoi(str(m["target"]))
+		return n, ""
+	}
+	s := str(v)
+	s, proto, _ := strings.Cut(s, "/")
+	if proto != "" && proto != "tcp" {
+		return 0, proto
+	}
+	parts := strings.Split(s, ":")
+	n, err := strconv.Atoi(parts[len(parts)-1])
+	if err != nil {
+		return 0, "range"
+	}
+	return n, ""
+}
+
+var (
+	hostRuleRe = regexp.MustCompile("Host\\(([^)]*)\\)")
+	quotedRe   = regexp.MustCompile("[`\"']([^`\"']+)[`\"']")
+	lbPortRe   = regexp.MustCompile(`^traefik\.http\.services\.[^.]+\.loadbalancer\.server\.port$`)
+	upstreamRe = regexp.MustCompile(`upstreams\s+(?:https?\s+)?(\d+)`)
+	healthURL  = regexp.MustCompile(`https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::(\d+))?(/[^\s"'|;&]*)?`)
+)
+
+func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *appSvc {
+	a := &appSvc{compose: n, image: str(s["image"]), env: c.kvMap(s["environment"]), svc: app.Service{}}
+	a.app = c.unique(n)
+
+	// Image or build.
+	if b, ok := s["build"]; ok {
+		ctx := str(b)
+		if m, ok := b.(map[string]any); ok {
+			ctx = str(m["context"])
+		}
+		if src := gitSource(ctx); src != nil {
+			a.source = src
+			c.warn(n, "built by flotila from %s (ref %s); a private repository needs a token in source.token", src.Repo, src.Ref)
+			a.image = ""
+		} else if a.image != "" {
+			c.warn(n, "build: %s dropped: flotila deploys the image %s, so push it to a registry the cluster can pull from (or set source: {repo: https://…} to build from git)", ctx, a.image)
+		} else {
+			a.build = ctx
+			c.warn(n, "build: %s cannot be converted: set image to a pushed image, or replace image with source: {repo: https://git.example.com/you/repo, ref: main} for flotila to build it; plan fails until then", ctx)
+		}
+	} else if a.image == "" {
+		c.warn(n, "no image: set one before planning")
+	}
+	if hasPlaceholder(a.image) {
+		c.warn(n, "the image name has a placeholder (%s)", a.image)
+	}
+
+	// Command.
+	if v, ok := s["command"]; ok {
+		a.svc.Command = c.command(n, v)
+		if _, isList := v.([]any); !isList {
+			if _, shell := splitWords(str(v)); shell {
+				c.warn(n, "command runs in sh -c (it uses shell operators)")
+			}
+		}
+	}
+	if s["entrypoint"] != nil {
+		c.warn(n, "entrypoint dropped: flotila keeps the image's entrypoint (only command replaces CMD); build an image with the entrypoint you need")
+	}
+
+	// env_file, and other fields flotila has no equivalent for.
+	if v := s["env_file"]; v != nil {
+		c.warn(n, "env_file %s not read: add its variables to env (the UI's app form can paste a .env)", strings.Join(envFiles(v), ", "))
+	}
+	for _, k := range []string{"user", "working_dir", "cap_add", "cap_drop", "privileged", "devices", "extra_hosts", "dns", "sysctls",
+		"ulimits", "secrets", "configs", "tmpfs", "shm_size", "security_opt", "network_mode", "pid", "ipc", "extends", "platform", "init", "hostname"} {
+		if s[k] != nil {
+			c.warn(n, "%s dropped: no flotila equivalent", k)
+		}
+	}
+	if p := s["profiles"]; p != nil {
+		c.warn(n, "profiles %v ignored: the service is converted", strList(p))
+	}
+	a.restart = str(s["restart"])
+
+	// Ports and domains.
+	labels := c.kvMap(s["labels"])
+	var domains []string
+	labelPort := 0
+	var skipped []string
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		v := labels[k]
+		switch {
+		case strings.HasPrefix(k, "traefik.http.routers.") && strings.HasSuffix(k, ".rule"):
+			for _, m := range hostRuleRe.FindAllStringSubmatch(v, -1) {
+				for _, q := range quotedRe.FindAllStringSubmatch(m[1], -1) {
+					domains = append(domains, q[1])
+				}
+			}
+			if strings.Contains(v, "HostRegexp") || strings.Contains(v, "Path") {
+				c.warn(n, "traefik rule %q: only Host() is converted (flotila routes whole domains)", v)
+			}
+		case lbPortRe.MatchString(k):
+			labelPort, _ = strconv.Atoi(v)
+		case k == "caddy" || regexp.MustCompile(`^caddy_\d+$`).MatchString(k):
+			for _, d := range strings.FieldsFunc(v, func(r rune) bool { return r == ' ' || r == ',' }) {
+				d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
+				if d != "" && !strings.HasPrefix(d, ":") {
+					domains = append(domains, d)
+				}
+			}
+		case strings.HasPrefix(k, "caddy") && strings.HasSuffix(k, "reverse_proxy"):
+			if m := upstreamRe.FindStringSubmatch(v); m != nil {
+				labelPort, _ = strconv.Atoi(m[1])
+			}
+		case strings.HasPrefix(k, "traefik.") || strings.HasPrefix(k, "caddy"):
+		default:
+			skipped = append(skipped, k)
+		}
+	}
+	if len(skipped) > 0 {
+		c.warn(n, "labels %s dropped (flotila labels select apps for rollouts; add some if you want)", strings.Join(skipped, ", "))
+	}
+	if v, ok := a.env["VIRTUAL_HOST"]; ok { // nginx-proxy / acme-companion
+		domains = append(domains, strings.Split(v, ",")...)
+		delete(a.env, "VIRTUAL_HOST")
+		delete(a.env, "LETSENCRYPT_HOST")
+		delete(a.env, "LETSENCRYPT_EMAIL")
+	}
+	if v, ok := a.env["VIRTUAL_PORT"]; ok {
+		labelPort, _ = strconv.Atoi(v)
+		delete(a.env, "VIRTUAL_PORT")
+	}
+	for _, d := range domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		switch {
+		case d == "" || slices.Contains(a.svc.Domains, d):
+		case app.ValidDomain(d) || hasPlaceholder(d):
+			a.svc.Domains = append(a.svc.Domains, d)
+		default:
+			c.warn(n, "domain %q is not a valid domain: dropped", d)
+		}
+	}
+
+	var ports []int
+	for _, p := range append(asList(s["ports"]), asList(s["expose"])...) {
+		port, why := containerPort(p)
+		switch {
+		case port > 0 && !slices.Contains(ports, port):
+			ports = append(ports, port)
+		case why == "range":
+			c.warn(n, "port %s: ranges and placeholders are not converted", str(p))
+		case why != "":
+			c.warn(n, "port %s: flotila routes HTTP only (%s dropped)", str(p), why)
+		}
+	}
+	switch {
+	case labelPort > 0:
+		a.svc.Port = labelPort
+	default:
+		for _, p := range ports {
+			if !nonHTTP[p] {
+				a.svc.Port = p
+				break
+			}
+		}
+	}
+	var dropped []string
+	for _, p := range ports {
+		if p != a.svc.Port {
+			dropped = append(dropped, strconv.Itoa(p))
+		}
+	}
+	switch {
+	case a.svc.Port == 0 && len(ports) > 0:
+		c.warn(n, "ports %s are not HTTP: flotila only routes HTTP to domains, so this service runs without a port (a worker)", strings.Join(dropped, ", "))
+	case len(dropped) > 0:
+		c.warn(n, "flotila routes one HTTP port per service: %d is used, %s dropped", a.svc.Port, strings.Join(dropped, ", "))
+	}
+	if a.svc.Port == 0 && len(a.svc.Domains) > 0 {
+		c.warn(n, "domains %s dropped: no HTTP port found (set port)", strings.Join(a.svc.Domains, ", "))
+		a.svc.Domains = nil
+	}
+	if a.svc.Port > 0 && len(a.svc.Domains) == 0 {
+		c.warn(n, "no domain: add domains to the service to reach it (flotila routes by domain; published host ports do not exist)")
+	}
+
+	// Health check.
+	if hc, ok := s["healthcheck"].(map[string]any); ok && a.svc.Port > 0 && hc["disable"] != true {
+		test := strings.Join(strList(hc["test"]), " ")
+		if m := healthURL.FindStringSubmatch(test); m != nil && (m[1] == "" || m[1] == strconv.Itoa(a.svc.Port)) {
+			a.svc.Health = m[2]
+			if a.svc.Health == "" {
+				a.svc.Health = "/"
+			}
+		} else if test != "" && test != "NONE" {
+			c.warn(n, "healthcheck %q: no HTTP path found; flotila checks GET / on the port (set health_path)", test)
+		}
+	}
+
+	// Replicas and resources.
+	if d, ok := s["deploy"].(map[string]any); ok {
+		if r := str(d["replicas"]); r != "" {
+			if v, err := strconv.Atoi(r); err == nil && v >= 0 && v <= 100 {
+				a.svc.Count, a.countSet = v, true
+			} else {
+				c.warn(n, "deploy.replicas %q not converted", r)
+			}
+		}
+		if m := str(d["mode"]); m == "global" {
+			c.warn(n, "deploy.mode global: flotila runs a count of instances, not one per node")
+		}
+	}
+	if r := str(s["scale"]); r != "" && !a.countSet {
+		if v, err := strconv.Atoi(r); err == nil {
+			a.svc.Count, a.countSet = v, true
+		}
+	}
+	a.svc.CPU, a.svc.MemoryMB = c.resources(n, s)
+
+	// Volumes.
+	c.volumes(n, s, a)
+	if len(a.svc.Volumes) > 0 && a.countSet && a.svc.Count > 1 {
+		c.warn(n, "%d replicas with volumes: flotila runs a service with volumes as one instance", a.svc.Count)
+		a.svc.Count = 1
+	}
+
+	// depends_on: links to databases; otherwise only one-shot dependencies matter.
+	a.deps = strList(s["depends_on"])
+	if dep, ok := s["depends_on"].(map[string]any); ok {
+		a.deps = slices.Sorted(maps.Keys(dep))
+		for _, k := range slices.Sorted(maps.Keys(dep)) {
+			if m, ok := dep[k].(map[string]any); ok && str(m["condition"]) == "service_completed_successfully" {
+				c.warn(n, "waits for %s to finish: flotila has no one-shot tasks; run that step in this service's command", k)
+			}
+		}
+	}
+	switch {
+	case a.restart == "no":
+		a.svc.Count, a.countSet = 0, true
+		c.warn(n, "restart: no (a one-off task?): flotila restarts services that exit, so it gets count 0 (not running); run that step from the app's start command instead")
+	case strings.HasPrefix(a.restart, "on-failure"):
+		c.warn(n, "restart: %s: flotila restarts a service whenever it exits", a.restart)
+	}
+
+	c.dbLinks(a, dbs)
+	return a
+}
+
+func asList(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+func envFiles(v any) []string {
+	var out []string
+	for _, e := range asList(v) {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, str(m["path"]))
+		} else {
+			out = append(out, str(e))
+		}
+	}
+	if len(out) == 0 {
+		out = []string{str(v)}
+	}
+	return out
+}
+
+// gitSource reads a build context that is a git URL:
+// https://host/repo.git#ref:subdir.
+func gitSource(ctx string) *app.GitSource {
+	if !strings.HasPrefix(ctx, "https://") {
+		return nil
+	}
+	repo, frag, _ := strings.Cut(ctx, "#")
+	ref, sub, _ := strings.Cut(frag, ":")
+	if ref == "" {
+		ref = "main"
+	}
+	if _, err := url.Parse(repo); err != nil {
+		return nil
+	}
+	return &app.GitSource{Repo: repo, Ref: ref, Context: sub}
+}
+
+var volNameRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+func (c *conv) volumes(n string, s map[string]any, a *appSvc) {
+	var binds, anon []string
+	for _, raw := range asList(s["volumes"]) {
+		v := str(raw)
+		if m, ok := raw.(map[string]any); ok {
+			b, _ := json.Marshal(m)
+			v = volString(string(b))
+		}
+		src, rest, hasSrc := strings.Cut(v, ":")
+		dst, _, _ := strings.Cut(rest, ":")
+		if !hasSrc {
+			anon = append(anon, src)
+			continue
+		}
+		if dst == "" || !app.HostPathRe.MatchString(dst) {
+			c.warn(n, "volume %s: target %q is not a plain absolute path: dropped", v, dst)
+			continue
+		}
+		bind := strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "~")
+		name := src
+		if bind {
+			if src == "/var/run/docker.sock" || src == "/run/docker.sock" {
+				c.warn(n, "the Docker socket is not available in flotila: dropped")
+				continue
+			}
+			base := src[strings.LastIndex(strings.TrimRight(src, "/"), "/")+1:]
+			if src == "." || src == "./" || strings.Contains(strings.Trim(base, "."), ".") {
+				c.warn(n, "bind mount %s dropped: files from the host do not exist in flotila (bake them into the image)", v)
+				continue
+			}
+			binds = append(binds, src)
+			name = base
+		}
+		name = strings.Trim(volNameRe.ReplaceAllString(strings.ToLower(name), "-"), "-")
+		if name == "" || !isAlpha(name[0]) {
+			name = "v-" + name
+		}
+		name = strings.TrimRight(name[:min(len(name), 31)], "-")
+		for i := 2; slices.ContainsFunc(a.svc.Volumes, func(x app.Volume) bool { return x.Name == name }); i++ {
+			name = fmt.Sprintf("%s-%d", strings.TrimRight(name[:min(len(name), 28)], "-"), i)
+		}
+		if slices.ContainsFunc(a.svc.Volumes, func(x app.Volume) bool { return x.Path == dst }) {
+			continue
+		}
+		a.svc.Volumes = append(a.svc.Volumes, app.Volume{Name: name, Path: dst})
+	}
+	if len(binds) > 0 {
+		c.warn(n, "bind mounts %s became empty flotila volumes: copy the data in yourself", strings.Join(binds, ", "))
+	}
+	if len(anon) > 0 {
+		c.warn(n, "anonymous volumes %s dropped", strings.Join(anon, ", "))
+	}
+	if len(a.svc.Volumes) > 0 {
+		c.warn(n, "volumes start empty (data is not migrated) and pin the service to one node and one instance")
+	}
+}
+
+// ---- database links ----
+
+// partHint reads which connection part an env name holds, and whether it
+// is about a database at all (DB_USER yes, ADMIN_USER no).
+func partHint(key, db string) (part string, dbish bool) {
+	k := strings.ToUpper(key)
+	has := func(ws ...string) bool {
+		return slices.ContainsFunc(ws, func(w string) bool { return strings.Contains(k, w) })
+	}
+	dbish = has("DB", "DATABASE", "SCHEMA", "PG", "POSTGRES", "MYSQL", "MARIA", "SQL", "REDIS", "CACHE") ||
+		(db != "" && has(strings.ToUpper(strings.ReplaceAll(db, "-", "_"))))
+	switch {
+	case has("CLIENT", "TYPE", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "SSL", "POOL", "TIMEOUT", "PREFIX"):
+	case has("PASS", "PWD"):
+		part = "password"
+	case has("USER", "LOGIN"):
+		part = "user"
+	case has("PORT"):
+		part = "port"
+	case has("HOST", "SERVER", "ADDR"):
+		part = "host"
+	case dbish:
+		part = "database"
+	}
+	return part, dbish
+}
+
+// dbLinks turns env values pointing at database services into links and
+// removes them from env.
+func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
+	n := a.compose
+	links := map[string]*app.DBLink{} // flotila db name → link
+	var extra []app.DBLink            // second URL of the same database
+	link := func(d *dbSvc) *app.DBLink {
+		if links[d.name] == nil {
+			links[d.name] = &app.DBLink{DB: d.name}
+		}
+		return links[d.name]
+	}
+	setPart := func(d *dbSvc, part, key string) {
+		l := link(d)
+		if l.EnvParts == nil {
+			l.EnvParts = map[string]string{}
+		}
+		if prev, ok := l.EnvParts[part]; ok && prev != key {
+			c.warn(n, "%s and %s both hold the %s of %s: only %s is linked, %s is removed", prev, key, part, d.compose, prev, key)
+			return
+		}
+		l.EnvParts[part] = key
+	}
+	order := slices.Sorted(maps.Keys(dbs))
+	keys := slices.Sorted(maps.Keys(a.env))
+
+	// URLs and hosts first: they tell which database a port or name belongs to.
+	hasURL := map[string]bool{}
+	for _, k := range keys {
+		v := a.env[k]
+		for _, dn := range order {
+			d := dbs[dn]
+			if urlRe(dn).MatchString(v) && !strings.HasPrefix(v, "http") {
+				l := link(d)
+				if l.Env == "" {
+					l.Env = k
+				} else {
+					extra = append(extra, app.DBLink{DB: d.name, Env: k})
+				}
+				hasURL[d.name] = true
+				c.checkURL(n, k, v, d)
+				delete(a.env, k)
+				break
+			}
+			part, _ := partHint(k, dn)
+			if v == dn && part == "host" {
+				setPart(d, "host", k)
+				delete(a.env, k)
+				break
+			}
+			if v == dn+":"+d.port || (strings.HasPrefix(v, dn+":") && part == "host") {
+				setPart(d, "hostport", k)
+				delete(a.env, k)
+				break
+			}
+		}
+	}
+	// Ports, names, users, passwords: by the env name's meaning and the value
+	// the database service set.
+	for _, k := range keys {
+		v, ok := a.env[k]
+		if !ok || v == "" {
+			continue
+		}
+		key, isFile := strings.CutSuffix(k, "_FILE")
+		var hits []*dbSvc
+		var part string
+		for _, dn := range order {
+			d := dbs[dn]
+			hint, dbish := partHint(key, dn)
+			if hint == "port" && v == d.port && links[d.name] != nil {
+				hits, part = append(hits, d), "port"
+				continue
+			}
+			for p, vals := range d.creds() {
+				if slices.Contains(vals, v) && hint == p && dbish {
+					hits, part = append(hits, d), p
+				}
+			}
+		}
+		if len(hits) == 0 && !isFile {
+			// A database name the database service did not create (the app
+			// creates it as root): the one SQL database the app links.
+			var sql []*dbSvc
+			for _, dn := range order {
+				if d := dbs[dn]; links[d.name] != nil && d.kind != "redis" {
+					sql = append(sql, d)
+				}
+			}
+			if hint, dbish := partHint(key, ""); hint == "database" && dbish && len(sql) == 1 && links[sql[0].name].EnvParts["database"] == "" {
+				c.warn(n, "%s=%q became the name of the database %s (%q)", k, v, sql[0].name, sql[0].name)
+				setPart(sql[0], "database", key)
+				delete(a.env, k)
+				continue
+			}
+		}
+		if len(hits) == 0 {
+			for _, dn := range order {
+				for _, p := range []string{"password", "user"} {
+					if slices.Contains(dbs[dn].creds()[p], v) {
+						c.warn(n, "%s has the value of %s's %s, but its name does not say so: kept as is (if it is, link it with env_parts.%s)", k, dn, p, p)
+					}
+				}
+			}
+			continue
+		}
+		if len(hits) > 1 {
+			c.warn(n, "%s matches several databases (%s, %s): linked to %s", k, hits[0].compose, hits[1].compose, hits[0].compose)
+		}
+		d := hits[0]
+		if isFile {
+			c.warn(n, "%s (a file secret) became %s, set by the link to %s", k, key, d.name)
+		}
+		if part == "user" && (v == "root" || v == "postgres") {
+			c.warn(n, "%s was the %s superuser %s; flotila gives the app the user %q", k, d.kind, v, app.DBUser)
+		}
+		if part == "password" && (v == d.env["MYSQL_ROOT_PASSWORD"] || v == d.env["MARIADB_ROOT_PASSWORD"]) {
+			c.warn(n, "%s was the root password; it is now the password of the app user %q", k, app.DBUser)
+		}
+		setPart(d, part, key)
+		delete(a.env, k)
+	}
+	// A flotila database listens on a dynamic port: a host without a port
+	// is not enough. Images known to read host:port get it in the same
+	// variable; others get the port next to it (DB_HOST → DB_PORT).
+	for _, dn := range order {
+		d := dbs[dn]
+		l := links[d.name]
+		if l == nil || l.EnvParts["host"] == "" || l.EnvParts["port"] != "" || l.EnvParts["hostport"] != "" {
+			continue
+		}
+		hk := l.EnvParts["host"]
+		if hostportKeys[hk] {
+			delete(l.EnvParts, "host")
+			l.EnvParts["hostport"] = hk
+			continue
+		}
+		pk := strings.NewReplacer("HOST", "PORT", "host", "port", "Host", "Port").Replace(hk)
+		if pk == hk || a.env[pk] != "" || slices.Contains(slices.Collect(maps.Values(l.EnvParts)), pk) {
+			c.warn(n, "%s: the database's port is not fixed in flotila (not %s): use env_parts.hostport if the app reads host:port there, or env_parts.port", hk, d.port)
+			continue
+		}
+		l.EnvParts["port"] = pk
+		c.warn(n, "%s: the database's port is not fixed in flotila (not %s), so the link also sets %s; if the app reads the port elsewhere, change env_parts.port (or use env_parts.hostport for host:port)", hk, d.port, pk)
+	}
+	// Leftovers that still mention a database.
+	for _, k := range slices.Sorted(maps.Keys(a.env)) {
+		for _, dn := range order {
+			if regexp.MustCompile(`(^|[@/,= ])` + regexp.QuoteMeta(dn) + `(:\d+)?($|[/,; ])`).MatchString(a.env[k]) {
+				c.warn(n, "%s=%q mentions the database %s but was not converted: flotila databases have their own address; use a link (env or env_parts)", k, a.env[k], dn)
+			}
+		}
+	}
+	// depends_on a database that no env mentions: link it with the default URL.
+	for _, dep := range a.deps {
+		if d := dbs[dep]; d != nil && links[d.name] == nil {
+			link(d)
+			c.warn(n, "depends on %s, but no env variable points at it: linked as %s (check the app reads that)", dep, app.Kinds[d.kind].EnvVar)
+		}
+	}
+	for _, dn := range order {
+		d := dbs[dn]
+		if l := links[d.name]; l != nil && d.kind == "redis" && !hasURL[d.name] && l.EnvParts != nil && l.EnvParts["password"] == "" {
+			c.warn(n, "flotila's Redis needs a password: the app gets it from %s or from env_parts.password, not from the host/port it used", app.Kinds["redis"].EnvVar)
+		}
+	}
+
+	// Defaults: a link without a URL env gets the kind's (DATABASE_URL /
+	// REDIS_URL) unless taken, then <NAME>_URL.
+	taken := map[string]bool{}
+	for k := range a.env {
+		taken[k] = true
+	}
+	for _, l := range links {
+		taken[l.Env] = true
+		for _, e := range l.EnvParts {
+			taken[e] = true
+		}
+	}
+	for _, l := range extra {
+		taken[l.Env] = true
+	}
+	for _, dn := range order {
+		d := dbs[dn]
+		l := links[d.name]
+		if l == nil {
+			continue
+		}
+		def := app.Kinds[d.kind].EnvVar
+		switch {
+		case l.Env == def:
+			l.Env = ""
+		case l.Env == "" && taken[def]:
+			l.Env = strings.ToUpper(strings.ReplaceAll(d.name, "-", "_")) + "_URL"
+			taken[l.Env] = true
+		case l.Env == "":
+			taken[def] = true
+		}
+		a.links = append(a.links, *l)
+	}
+	a.links = append(a.links, extra...)
+}
+
+// hostportKeys are env variables of well-known images that take host:port.
+var hostportKeys = map[string]bool{"WORDPRESS_DB_HOST": true}
+
+var localRe = regexp.MustCompile(`^https?://(localhost|127\.0\.0\.1)([:/]|$)`)
+
+// urlRe matches a connection URL to host h: @h: //h: //h/ //h at the end.
+func urlRe(h string) *regexp.Regexp {
+	q := regexp.QuoteMeta(h)
+	return regexp.MustCompile(`(@|//)` + q + `(:\d+)?(/|\?|$)`)
+}
+
+func (c *conv) checkURL(svc, key, v string, d *dbSvc) {
+	scheme, rest, _ := strings.Cut(v, "://")
+	want := app.Kinds[d.kind].Scheme
+	if scheme != want && !(d.kind == "postgres" && scheme == "postgresql") {
+		c.warn(svc, "%s: flotila links %s as %s://…, the compose value used %s://", key, d.name, want, scheme)
+	}
+	if _, q, ok := strings.Cut(rest, "?"); ok {
+		c.warn(svc, "%s: URL options ?%s are lost (flotila sets the whole URL); add them in the app if needed", key, q)
+	}
+	if d.kind == "redis" {
+		if _, path, ok := strings.Cut(rest, "/"); ok && path != "" && path != "0" {
+			c.warn(svc, "%s: Redis database %s became 0", key, path)
+		}
+	}
+}
+
+// appRefs rewrites a reference to another app's service (http://api:3000)
+// to its public domain, the only way flotila apps reach each other.
+func (c *conv) appRefs(a *appSvc, key, v string, byCompose map[string]*appSvc) string {
+	if localRe.MatchString(v) {
+		c.warn(a.compose, "%s=%q points at localhost: set it to the app's public URL (https://<domain>)", key, v)
+	}
+	for _, other := range slices.Sorted(maps.Keys(byCompose)) {
+		t := byCompose[other]
+		re := regexp.MustCompile(`(https?|wss?)://` + regexp.QuoteMeta(other) + `(:\d+)?`)
+		hint, _ := partHint(key, "")
+		bare := (v == other && (hint == "host" || strings.Contains(strings.ToUpper(key), "URL"))) ||
+			regexp.MustCompile(`^`+regexp.QuoteMeta(other)+`:\d+$`).MatchString(v)
+		if !re.MatchString(v) && !bare && !regexp.MustCompile(`//`+regexp.QuoteMeta(other)+`(:\d+)?(/|$)`).MatchString(v) {
+			continue
+		}
+		if len(t.svc.Domains) > 0 && !bare {
+			d := t.svc.Domains[0]
+			nv := re.ReplaceAllStringFunc(v, func(m string) string {
+				if strings.HasPrefix(m, "ws") {
+					return "wss://" + d
+				}
+				return "https://" + d
+			})
+			c.warn(a.compose, "%s pointed at %s inside the compose network; it now goes to https://%s (flotila has no private network between apps: traffic goes through the edge)", key, other, d)
+			return nv
+		}
+		c.warn(a.compose, "%s=%q points at the service %s, which flotila cannot reach by name (no private network between apps): give %s a domain and use https://<domain>", key, v, other, other)
+		return v
+	}
+	return v
+}
+
+// ---- grouping ----
+
+// group joins services with the same image (or source) and the same env
+// and links into one app: web + worker. The first service with a port
+// names the app and becomes "web".
+func (c *conv) group(apps []*appSvc) [][]*appSvc {
+	key := func(a *appSvc) string {
+		if a.image == "" && a.source == nil && a.build == "" {
+			return "\x00" + a.compose // never grouped
+		}
+		b, _ := json.Marshal([]any{a.image, a.source, a.build, a.env, a.links})
+		return string(b)
+	}
+	var groups [][]*appSvc
+	idx := map[string]int{}
+	for _, a := range apps {
+		k := key(a)
+		if i, ok := idx[k]; ok {
+			groups[i] = append(groups[i], a)
+			continue
+		}
+		idx[k] = len(groups)
+		groups = append(groups, []*appSvc{a})
+	}
+	for _, g := range groups {
+		slices.SortStableFunc(g, func(x, y *appSvc) int {
+			if (x.svc.Port > 0) != (y.svc.Port > 0) {
+				if x.svc.Port > 0 {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+		name := g[0].app
+		for i, a := range g {
+			a.svc.Name = Name(a.compose)
+			if i == 0 && a.svc.Port > 0 {
+				a.svc.Name = "web"
+			}
+			if i > 0 {
+				delete(c.used, a.app)
+				a.app = name
+			}
+			c.names[a.compose] = name
+		}
+		if len(g) > 1 {
+			var ns []string
+			for _, a := range g {
+				ns = append(ns, a.compose)
+			}
+			c.warn("", "%s share the image and env: one app %s with services %s", strings.Join(ns, ", "), name, strings.Join(svcNames(g), ", "))
+		}
+		// Unique service names within the app.
+		seen := map[string]bool{}
+		for _, a := range g {
+			base := a.svc.Name
+			if base == "" {
+				base = "svc"
+			}
+			n := base
+			for i := 2; seen[n]; i++ {
+				n = fmt.Sprintf("%s-%d", base, i)
+			}
+			seen[n], a.svc.Name = true, n
+		}
+	}
+	return groups
+}
+
+func svcNames(g []*appSvc) []string {
+	var out []string
+	for _, a := range g {
+		out = append(out, a.svc.Name)
+	}
+	return out
+}
+
+// appEntry is the flotila.yaml entry of one app: the fields of its PUT body.
+func (c *conv) appEntry(g []*appSvc) map[string]any {
+	a := g[0]
+	x := app.App{Image: a.image, Source: a.source, Env: a.env, Databases: a.links}
+	for _, s := range g {
+		x.Services = append(x.Services, s.svc)
+	}
+	var m map[string]any
+	b, _ := json.Marshal(x)
+	json.Unmarshal(b, &m)
+	for _, k := range []string{"id", "name", "project", "environment"} {
+		delete(m, k)
+	}
+	if len(a.env) == 0 {
+		delete(m, "env")
+	}
+	if a.source != nil {
+		delete(m, "image")
+	}
+	for i, s := range asList(m["services"]) {
+		if !g[i].countSet {
+			delete(s.(map[string]any), "count")
+		}
+	}
+	return m
+}

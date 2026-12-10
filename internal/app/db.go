@@ -256,3 +256,23 @@ func (p *Project) Validate() error {
 	}
 	return errors.Join(errs...)
 }
+
+// ProjectFile is a project as code (flotila.yaml): what export writes and
+// plan/apply read. Apps and databases stay loose maps (the fields of their
+// PUT bodies, without id/name/project/environment: the structure gives them).
+type ProjectFile struct {
+	Project      string                     `json:"project"`
+	Description  string                     `json:"description,omitempty"`
+	Previews     *Previews                  `json:"previews,omitempty"`
+	Environments map[string]EnvironmentFile `json:"environments"`
+}
+
+// EnvironmentFile is one environment of a ProjectFile (a template is a
+// fragment of one).
+type EnvironmentFile struct {
+	Databases map[string]map[string]any `json:"databases,omitempty"`
+	Apps      map[string]map[string]any `json:"apps,omitempty"`
+}
+
+// ValidDomain checks a service domain.
+func ValidDomain(d string) bool { return domainRe.MatchString(d) }

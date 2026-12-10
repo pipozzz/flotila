@@ -1,0 +1,7 @@
+[Unit]
+After=network.target
+[Service]
+ExecStart=/usr/bin/socat TCP-LISTEN:5000,bind=127.0.0.1,fork,reuseaddr TCP:10.88.0.50:5000
+Restart=always
+[Install]
+WantedBy=multi-user.target

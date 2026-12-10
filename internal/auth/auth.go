@@ -50,6 +50,21 @@ type User struct {
 	// Projects limits a viewer or deployer to apps and databases of these
 	// projects. Empty = everything. Admins are always global.
 	Projects []string `json:"projects,omitempty"`
+
+	// TOTP is the confirmed two-factor secret (empty = 2FA off); TOTPPending
+	// one being set up, until the user enters a code from it. TOTPLast is the
+	// last accepted time step, so a code cannot be replayed.
+	TOTP        string   `json:"totp,omitempty"`
+	TOTPPending string   `json:"totp_pending,omitempty"`
+	TOTPLast    int64    `json:"totp_last,omitempty"`
+	Recovery    []string `json:"recovery,omitempty"` // hashes of unused recovery codes
+
+	// SSO links the user to single sign-on identities: provider name → the
+	// email (OIDC) or login (GitHub) an admin entered. SSOSubject pins the
+	// provider's stable subject id at the first sign-in, so a later account
+	// with the same email or a renamed GitHub login cannot take it over.
+	SSO        map[string]string `json:"sso,omitempty"`
+	SSOSubject map[string]string `json:"sso_subject,omitempty"`
 }
 
 // Token is an API token's record (flotila/tokens/<user>/<id>); the secret

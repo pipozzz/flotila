@@ -198,3 +198,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-09: šablóny (gallery, deploy, admin správa) a env_parts v link editore — hotové, necommitnuté.
 - 2026-12-09: image watches (zoznam, detail, formulár, hint na appke) — hotové, necommitnuté.
 - 2026-12-10: verzia/schéma, read-only banner, stránka System s obnovou zálohy — hotové, necommitnuté.
+- 2026-12-10: 2FA (Account), SSO tlačidlá na logine a správa providerov (Users), import z docker-compose (#/import).

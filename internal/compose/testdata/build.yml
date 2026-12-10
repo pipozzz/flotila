@@ -1,0 +1,22 @@
+# Django built from the working directory, a site built from git, PostGIS.
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    volumes:
+      - .:/code
+      - ./media:/code/media
+      - /var/run/docker.sock:/var/run/docker.sock
+    env_file: .env
+    environment:
+      DJANGO_SETTINGS_MODULE: mysite.settings
+      DB_HOST: db:5432
+    entrypoint: /entrypoint.sh
+  site:
+    build:
+      context: https://github.com/acme/site.git#v2:web
+    ports: ["8080"]
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg

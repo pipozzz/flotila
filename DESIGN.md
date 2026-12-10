@@ -145,7 +145,22 @@ replica dying between the write and the send loses those messages.
 - `FLOTILA_TOKEN` stays a break-glass admin ("root"). With no token and no
   users the API is open (dev only).
 - Every write is logged: `audit user=… via=session|token|root method path`.
-- Not yet: SSO/OIDC, 2FA.
+- **2FA (TOTP)** for password sign-ins: RFC 6238 (SHA-1, 6 digits, 30 s,
+  ±1 step), the last used step is stored so a code works once; 10 recovery
+  codes stored as SHA-256. Confirming 2FA bumps `gen` (other sessions end).
+  API tokens are a second factor of their own and are not asked; only a
+  password session can change its own 2FA. While read-only (an upgrade is
+  migrating) a TOTP code signs in without being recorded and recovery codes
+  are refused, since nothing can be written.
+- **SSO** providers in `flotila/sso/<name>`: any OpenID Connect issuer
+  (authorization code + PKCE S256, nonce; the ID token comes straight from
+  the token endpoint over TLS, so its signature is not checked, OIDC Core
+  3.1.3.7) or GitHub OAuth (verified emails, orgs). The state travels in a
+  signed cookie (`Path=/api/sso/`, SameSite=Lax, 10 min), so any replica can
+  finish a sign-in another one started. A user is linked by email/login
+  (`sso` on the user) and the provider's subject is pinned on first use;
+  `auto_create` makes accounts only when the provider is limited by domain,
+  org or group. SSO leaves 2FA to the provider and ends in a normal session.
 
 ### Projects
 
@@ -187,6 +202,23 @@ is one validation path. The plan ID is a hash of the changes and the bodies
 apply would send; apply recomputes the plan and refuses if it differs.
 Secrets never leave the server: export writes nulls, and null in the file
 resolves to the stored value on the server.
+
+### docker-compose import
+`internal/compose` converts a compose file into a `flotila.yaml`, never into
+API calls: the result goes through plan/apply like any file, so there is no
+second validation path. Database images (postgres, mysql/mariadb, redis)
+become databases and env vars that point at them become links; services
+with the same image and build merge into one app with several services.
+Anything without an equivalent is a warning, not an error.
+
+### Install from bare servers
+`deploy/bootstrap.sh` (POSIX sh, idempotent: state in `/etc/flotila`) installs
+Docker, Nomad and Consul from the vendor repositories, keeps Nomad, Consul and
+task ports on the private address, enables Nomad ACLs with client
+introduction tokens and gossip encryption, then runs `deploy/install.sh` on
+the first node. The first three nodes become servers. Release images are
+multi-arch on GHCR (`release.yml` on `v*` tags); tested in systemd
+containers (`test/bootstrap`).
 
 ### Rollouts
 A rollout record (`flotila/rollouts/<id>`) holds the selector, the patch and

@@ -81,7 +81,7 @@
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Plan from file</span>
   </nav>
   <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Plan from file</h1>
-  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Paste or upload a <span class="mono">flotila.yaml</span> to see what it would change, then apply exactly that. Export a project (the <span class="text-ink">Code</span> button on its page) to start from what runs now.</p>
+  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Paste or upload a <span class="mono">flotila.yaml</span> to see what it would change, then apply exactly that. Export a project (the <span class="text-ink">Code</span> button on its page) to start from what runs now, or <a href={href.importCompose()} class="text-accent hover:underline">import a docker-compose file</a>.</p>
 
   <form class="card mt-6 overflow-hidden" onsubmit={doPlan}>
     <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">

@@ -23,6 +23,57 @@ Lightweight, HA-by-design PaaS on HashiCorp Nomad. See [DESIGN.md](DESIGN.md).
 - **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
   Raft snapshots to S3.
 
+## Install
+
+A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
+RAM or more) with a private address (private network, WireGuard or
+Tailscale). First node:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/main/deploy/bootstrap.sh \
+  | sudo sh -s -- --domain admin.example.com --email ops@example.com
+```
+
+It installs Docker, Nomad and Consul (HashiCorp apt repo), configures them
+for one node that grows to three servers (gossip encryption, Nomad ACLs,
+strict client introduction), installs flotila from the latest release
+(`ghcr.io/pipozzz/flotila`, `flotila-caddy`) and makes the node an edge.
+Then it prints how to sign in and the command for the next node:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/v0.1.0/deploy/bootstrap.sh | sudo sh -s -- \
+  --join 10.0.0.2 --keys '<nomad key>:<consul key>' --intro-token '<jwt, 24 h>'
+```
+
+Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
+every node is an edge unless `--no-edge`. A new join command:
+`... | sudo sh -s -- --join-command` on the first node. Other flags:
+`--version`, `--private-ip`, `--cpu-total-compute`; `--help`. Re-running is
+safe and changes only what differs. Secrets and tokens: `/etc/flotila`
+(root only).
+
+- Nomad and Consul listen on the private address only (Consul's HTTP API on
+  loopback); without one the script stops (`--private-ip`, `--allow-public`).
+  Task ports are published on the private interface, so only the edge's 80
+  and 443 face the internet. Point the domains at the edge nodes.
+- Not done for you: a firewall, Consul ACLs and Nomad mTLS (keep the private
+  network trusted), backups (`RESTIC_*`, below).
+- Two servers have no fault tolerance (losing either stops changes): add the
+  third soon.
+
+On an existing Nomad + Consul cluster (ACL management token in
+`NOMAD_TOKEN`; clients with the settings at the end of this file):
+
+```sh
+FLOTILA_IMAGE=ghcr.io/pipozzz/flotila:<version> EDGE_IMAGE=ghcr.io/pipozzz/flotila-caddy:<version> \
+FLOTILA_TOKEN=$(openssl rand -hex 24) FLOTILA_DOMAIN=admin.example.com ACME_EMAIL=ops@example.com \
+  deploy/install.sh
+```
+
+Or build the images yourself (`docker build .`, `docker build deploy/caddy`).
+Releases (tag `v*`, `.github/workflows/release.yml`) publish both images for
+amd64 and arm64 and the `flotila` CLI for Linux and macOS.
+
 ## Layout
 
 ```
@@ -34,7 +85,8 @@ internal/server       HTTP API + embedded UI
 deploy/jobs           edge (Caddy), control plane, registry, snapshot jobs
 deploy/acl            workload-identity policy for the control plane
 deploy/caddy          Caddy image with shared cert storage (multi-edge TLS)
-deploy/install.sh     one-time install
+deploy/install.sh     one-time install on an existing cluster
+deploy/bootstrap.sh   bare server -> Docker, Nomad, Consul, flotila
 test/ha               3-node HA test cluster (docker-in-docker) + results
 ```
 
@@ -271,6 +323,41 @@ environments:
   deleting databases need the admin role.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
+### From docker-compose
+
+```
+flotila import compose -f docker-compose.yml -project shop -env production -o flotila.yaml
+flotila plan            # then apply
+```
+
+Offline, best effort; every dropped or changed thing is a warning (stderr;
+`POST /api/import/compose?project=P&environment=E` and *Import from
+docker-compose* in the UI return them too).
+
+- `postgres`/`postgis`, `mysql`/`mariadb`, `redis`/`valkey` services become
+  databases (the official image's tag is kept, other images take flotila's
+  default; MariaDB runs as MySQL). Their data is not migrated.
+- App env values that point at a database become links: a URL with
+  `@db:` or `//db` → `env`; `db` (in a `*HOST*` variable) and `db:5432` →
+  `env_parts` host / hostport (a host alone also gets the port next to it,
+  `DB_HOST` → `DB_PORT`: database ports are dynamic); values equal to the
+  database's `POSTGRES_*` / `MYSQL_*` user, password or database (also
+  `MYSQL_ROOT_PASSWORD`, `*_FILE`) → user / password / database. Those
+  values leave `env`: no credentials are copied.
+- Other services become apps: image, command (a string is split into words;
+  one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
+  port, `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
+  memory_mb (MiB), volumes (bind mounts become empty volumes), the healthcheck's
+  `http://localhost…/path`, Traefik `Host()` / caddy / `VIRTUAL_HOST` →
+  domains. `build:` with a git URL becomes `source`; a local one leaves
+  `image: ""` and plan fails until you set it. Services with the same image
+  and env become one app (web + worker); `restart: "no"` gets count 0.
+- Apps have no private network between them: `http://api:3000` becomes
+  `https://<api's domain>` when api has one, otherwise a warning.
+- `${VAR:-default}` takes the default; `${VAR}` stays and `flotila plan`
+  fills it from its environment (the UI does not: replace it there).
+  `env_file`, `.env` and local build contexts are not read.
+
 ## Labels and rollouts
 
 Apps carry labels: `"labels":{"template":"ghost","tier":"customer"}`. A
@@ -344,15 +431,59 @@ admin, then keep it as break-glass).
 | deployer | + create/update/delete apps, builds, rollback, create databases, see credentials, list backups |
 | admin | + users, delete databases, restore |
 
+### Sign-in: two-factor and single sign-on
+
+**Two-factor (TOTP).** Any user with a password turns it on under Account:
+scan the QR code with an authenticator app, confirm a code, keep the ten
+recovery codes (each works once). Then a password sign-in also needs a
+code; a code works once. Turning it on signs out the user's other sessions.
+An admin can turn it off for a user who lost their phone. API tokens and
+single sign-on do not ask for it.
+
+**Single sign-on.** Admins add providers under Users (or
+`PUT /api/sso/providers/{name}`): any OpenID Connect issuer (Google,
+Microsoft, GitLab, Keycloak, Authentik, …) or GitHub. Register
+`https://<admin host>/api/sso/<name>/callback` at the provider
+(`FLOTILA_PUBLIC_URL` overrides the host the request came in on).
+
+```
+PUT /api/sso/providers/google
+{"kind":"oidc","title":"Google","issuer":"https://accounts.google.com",
+ "client_id":"…","client_secret":"…","domains":["firma.sk"],"auto_create":"viewer"}
+
+PUT /api/sso/providers/github
+{"kind":"github","client_id":"…","client_secret":"…","orgs":["acme"]}
+```
+
+- Who gets in: `domains` (verified email), `orgs` (GitHub) and `groups`
+  (the OIDC `groups` claim) limit it; then a user must be linked, or
+  `auto_create` (a role) creates an account on first sign-in (it needs a
+  limit, else anyone with a Google account would get in).
+- Linking: `PUT /api/users/eva {"sso":{"google":"eva@firma.sk","github":"eva"}}`.
+  The first sign-in pins the provider's stable id, so a recycled email or
+  a renamed GitHub login cannot take the account over.
+- SSO users need no password; roles, projects and tokens work as for anyone.
+  `client_secret` is write-only. Sign-ins are in the audit log as `sso:<name>`.
+
 **Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. A limited user sees and changes only apps and databases of those projects and cannot link or clone databases of others. Admins are always global; only they create projects and environments.
 
 ```
-POST   /api/login                {"username","password"} → HttpOnly session cookie (12 h)
+POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
+                                 code: 2FA code or recovery code, needed when the user has 2FA
+                                 (401 {"totp_required":true} without it)
 POST   /api/logout
 GET    /api/me                   name, role
 PUT    /api/me/password          {"current","new"}; signs out other sessions
 GET|POST /api/me/tokens          own API tokens ({"name"}); the token is shown once
 DELETE /api/me/tokens/{id}
+GET    /api/me/totp              {"enabled","recovery_left"}
+POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
+POST   /api/me/totp/confirm      {"code"} turns it on → {"recovery_codes"} (shown once)
+POST   /api/me/totp/recovery     {"code"} new recovery codes
+DELETE /api/me/totp              {"code"} turns it off
+DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin)
+GET    /api/sso                  sign-in buttons (no auth)
+GET|PUT|DELETE /api/sso/providers[/{name}]               (admin), see "Sign-in"
 GET    /api/users                                         (admin)
 PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
 DELETE /api/users/{name}         also revokes their tokens
@@ -385,6 +516,7 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
+POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)

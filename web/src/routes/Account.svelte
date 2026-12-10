@@ -3,6 +3,7 @@
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
+  import TwoFactor from '../components/TwoFactor.svelte'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -77,6 +78,7 @@
       </div>
       <div class="mt-5 flex justify-end"><button class="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Change password'}</button></div>
     </form>
+    <TwoFactor />
   {/if}
 
   <section class="card mt-6 p-6" aria-labelledby="h-tok">

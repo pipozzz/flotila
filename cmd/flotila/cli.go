@@ -1,6 +1,7 @@
 package main
 
-// Client commands: flotila export | plan | apply, against FLOTILA_URL.
+// Client commands: flotila export | plan | apply, against FLOTILA_URL, and
+// flotila import compose (offline).
 
 import (
 	"bufio"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pipozzz/flotila/internal/compose"
 	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
@@ -25,6 +27,9 @@ const cliUsage = `usage:
   flotila export <project> [-o flotila.yaml]   write the project as a file
   flotila plan  [-f flotila.yaml] [-prune]      show what apply would change
   flotila apply [-f flotila.yaml] [-prune] [-yes]
+  flotila import compose [-f docker-compose.yml] -project P [-env production] [-o flotila.yaml]
+                                               convert a compose file (offline;
+                                               warnings on stderr)
 
 FLOTILA_URL (https://admin.example.com) and FLOTILA_TOKEN (an API token)
 select the server; FLOTILA_INSECURE=true skips TLS verification (tests).
@@ -33,7 +38,7 @@ ones are an error); write $${ for a literal ${.
 `
 
 func isCLI(args []string) bool {
-	return len(args) > 1 && (args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "help")
+	return len(args) > 1 && (args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "import" || args[1] == "help")
 }
 
 func runCLI(args []string) int {
@@ -46,6 +51,9 @@ func runCLI(args []string) int {
 
 func cli(args []string) error {
 	cmd := args[1]
+	if cmd == "import" {
+		return importCompose(args[2:])
+	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	file := fs.String("f", "flotila.yaml", "project file")
 	out := fs.String("o", "", "output file (export; default stdout)")
@@ -136,6 +144,58 @@ func cli(args []string) error {
 		return errors.New("apply stopped at the first failure")
 	}
 	fmt.Println("\nApplied. Deployments roll out in Nomad now; follow them in the UI.")
+	return nil
+}
+
+// importCompose: flotila import compose. Needs no server.
+func importCompose(args []string) error {
+	if len(args) == 0 || args[0] != "compose" {
+		fmt.Fprint(os.Stderr, cliUsage)
+		return errors.New("import: only \"compose\" is supported")
+	}
+	fs := flag.NewFlagSet("import compose", flag.ContinueOnError)
+	file := fs.String("f", "", "compose file (default compose.yaml, compose.yml, docker-compose.yml or docker-compose.yaml)")
+	project := fs.String("project", "", "flotila project (default: the compose file's name)")
+	env := fs.String("env", "production", "environment")
+	out := fs.String("o", "", "output file (default stdout)")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *file == "" {
+		for _, f := range []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"} {
+			if _, err := os.Stat(f); err == nil {
+				*file = f
+				break
+			}
+		}
+		if *file == "" {
+			return errors.New("no compose.yaml or docker-compose.yml here; give one with -f")
+		}
+	}
+	raw, err := os.ReadFile(*file)
+	if err != nil {
+		return err
+	}
+	doc, warnings, err := compose.Convert(raw, *project, *env)
+	if err != nil {
+		return fmt.Errorf("%s: %w", *file, err)
+	}
+	b, err := compose.YAML(doc)
+	if err != nil {
+		return err
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
+	if *out == "" {
+		_, err = os.Stdout.Write(b)
+		return err
+	}
+	if err := os.WriteFile(*out, b, 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "wrote %s (%d warnings); next: flotila plan -f %s\n", *out, len(warnings), *out)
 	return nil
 }
 
