@@ -445,6 +445,9 @@ func (s *Server) ssoUser(p *store.SSOProvider, id *ssoIdentity) (*auth.User, err
 				match.SSO = map[string]string{}
 			}
 			match.SSOSubject[p.Name], match.SSO[p.Name] = id.Subject, id.Key
+			if err := s.writable(); err != nil {
+				return nil, err
+			}
 			if err := s.store.PutUser(match); err != nil {
 				return nil, err
 			}
@@ -466,6 +469,9 @@ func (s *Server) ssoUser(p *store.SSOProvider, id *ssoIdentity) (*auth.User, err
 	u := &auth.User{
 		Name: name, Role: auth.Role(p.AutoCreate), Created: time.Now().UTC(),
 		SSO: map[string]string{p.Name: id.Key}, SSOSubject: map[string]string{p.Name: id.Subject},
+	}
+	if err := s.writable(); err != nil {
+		return nil, err
 	}
 	if err := s.store.PutUser(u); err != nil {
 		return nil, err

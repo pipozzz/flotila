@@ -55,6 +55,8 @@ file is the short version plus the rules of the house.
 ```
 cmd/flotila/          main.go (server), cli.go (flotila export|plan|apply)
 internal/app          App, Service, Database, DBLink models, Normalize/Defaults/Validate
+internal/auth         users, roles, passwords, sessions, tokens, TOTP
+internal/compose      docker-compose -> flotila.yaml converter
 internal/store        Nomad Variables persistence (apps, dbs, projects, users, tokens,
                       notify, rollouts, watches, templates, schema + backups)
 internal/render       App/Database -> Nomad job specs (service, db, backup, build, restore)
@@ -73,7 +75,7 @@ test/bootstrap        systemd "VPS" containers to test bootstrap.sh
 Key server files: `server.go` (routes, app PUT/GET/DELETE), `auth.go`
 (`need(role, h)` middleware: auth, roles, project scope, read-only guard,
 audit), `patch.go`, `iac.go` (export/plan/apply), `rollouts.go`,
-`watches.go`, `templates.go`, `previews.go`, `builds.go` (git builds,
+`watches.go`, `templates.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
 webhooks, reconcile), `dbs.go`, `restore.go`, `notify.go`, `migrate.go`.
 `s.internal(...)` calls the API's own handlers in-process (IaC, templates and
 environment copy reuse the normal create/update paths so validation and
@@ -92,13 +94,17 @@ image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Umami, Uptime Kuma, custom); `flotila.yaml`
 export/plan/apply; Terraform provider; schema versions + migrations +
 read-only mode + backup restore for safe control-plane upgrades;
-`deploy/bootstrap.sh` builds a whole cluster on bare Linux machines.
+`deploy/bootstrap.sh` builds a whole cluster on bare Linux machines;
+sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub);
+docker-compose import (`flotila import compose`, `POST /api/import/compose`)
+into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags).
 
-Missing / ideas, roughly by priority: SSO/OIDC and 2FA, cron jobs for apps,
+Missing / ideas, roughly by priority: cron jobs for apps,
 private registry credentials for `image:`, autoscaling, edge extras (basic
 auth, IP allowlist, redirects, TCP services), alerts from metrics,
 publishing the Terraform provider (needs its own public repo + GoReleaser),
-release pipeline for images/binaries, documented disaster recovery drill.
+a first release (public repo + GHCR packages for the bootstrap one-liner),
+Consul ACLs/mTLS and a firewall in bootstrap, documented disaster recovery drill.
 
 ## Build and test
 
@@ -119,7 +125,11 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   New features should add a subtest there.
 - CI (`.github/workflows/ci.yml`): gofmt, vet, unit tests, provider build,
   UI build, integration test (Nomad/Consul from releases.hashicorp.com,
-  checksum-verified), Docker image. Keep it green.
+  checksum-verified), Docker image, shellcheck of `deploy/*.sh`. Keep it
+  green. `release.yml` publishes images and binaries on `v*` tags.
+- `test/bootstrap/up.sh`: bare systemd "VPS" containers on `10.88.0.0/24`
+  that `deploy/bootstrap.sh` turns into a cluster (images from a local
+  registry, no release needed). Use it after changing bootstrap.sh.
 - HA cluster for failure scenarios: `test/ha/up.sh` (Nomad API on host port
   24646, edge https on 28443/29443, `admin.localhost`, install token
   `hatoken`, ACL bootstrap token in `test/ha/.bootstrap.json`). To try a new

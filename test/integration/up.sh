@@ -11,7 +11,7 @@ mkdir -p "$RUN"
 if ! curl -sf http://127.0.0.1:18500/v1/status/leader >/dev/null 2>&1; then
   consul agent -dev -bind 127.0.0.1 -client 127.0.0.1 -node it \
     -http-port 18500 -dns-port 18600 -grpc-port 18502 -server-port 18300 \
-    -serf-lan-port 18301 -serf-wan-port 18302 >"$RUN/consul.log" 2>&1 &
+    -serf-lan-port 18301 -serf-wan-port 18302 -hcl 'ports { grpc_tls = 18503 }' >"$RUN/consul.log" 2>&1 &
   echo $! >"$RUN/consul.pid"
 fi
 for i in $(seq 30); do

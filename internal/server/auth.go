@@ -268,6 +268,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]any{"error": "enter the code from your authenticator app", "totp_required": true})
 			return
 		}
+		if auth.IsRecoveryCode(body.Code) {
+			if err := s.writable(); err != nil {
+				w.Header().Set("Retry-After", "30")
+				httpErr(w, http.StatusServiceUnavailable, fmt.Errorf("recovery codes work again after the upgrade (%w); use your authenticator app", err))
+				return
+			}
+		}
 		if !s.checkSecondFactor(u, body.Code) {
 			s.logins.failed("u:" + name)
 			s.logins.failed("ip:" + ip)

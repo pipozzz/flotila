@@ -12,26 +12,33 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/render"
 )
 
 const itToken = "it-root-token"
 
 type itClient struct {
-	t     *testing.T
-	base  string
-	token string
+	t      *testing.T
+	base   string
+	token  string
+	client *http.Client // nil: http.DefaultClient
 }
 
 // call sends a JSON request and decodes a JSON answer into a generic value.
@@ -51,7 +58,11 @@ func (c *itClient) call(method, path string, body any) (int, any) {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	hc := c.client
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	res, err := hc.Do(req)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, path, err)
 	}
@@ -386,6 +397,114 @@ func TestIntegration(t *testing.T) {
 		v.must(403, "GET", "/api/dbs/"+cache+"/credentials", nil)
 	})
 
+	t.Run("two-factor", func(t *testing.T) {
+		root.t = t
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/it2fa", map[string]any{"role": "viewer", "password": pw})
+		defer root.call("DELETE", "/api/users/it2fa", nil)
+		u := sessionClient(t, hs.URL)
+		u.must(200, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw})
+		// API tokens may not change 2FA; the password session may.
+		root.must(403, "POST", "/api/me/totp", nil)
+		setup := u.must(200, "POST", "/api/me/totp", nil)
+		secret := fmt.Sprint(get(setup, "secret"))
+		u.must(422, "POST", "/api/me/totp/confirm", map[string]any{"code": "000000"})
+		code := func(step int64) string {
+			c, err := auth.TOTPCode(secret, step)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		now := auth.TOTPStep(time.Now())
+		conf := u.must(200, "POST", "/api/me/totp/confirm", map[string]any{"code": code(now)})
+		rec := get(conf, "recovery_codes").([]any)
+		if len(rec) == 0 {
+			t.Fatalf("no recovery codes: %v", conf)
+		}
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/users", nil)), "totp:true") {
+			t.Fatal("users list does not show 2FA")
+		}
+		// The password alone is not enough any more.
+		in := sessionClient(t, hs.URL)
+		if out := in.must(401, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw}); get(out, "totp_required") != true {
+			t.Fatalf("login without code: %v", out)
+		}
+		in.must(401, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw, "code": code(now)}) // used at confirm
+		in.must(200, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw, "code": code(now + 1)})
+		in.must(200, "GET", "/api/me", nil)
+		rc := fmt.Sprint(rec[0])
+		sessionClient(t, hs.URL).must(200, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw, "code": rc})
+		sessionClient(t, hs.URL).must(401, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw, "code": rc}) // once only
+		// An admin resets it; the password works alone again.
+		root.must(204, "DELETE", "/api/users/it2fa/totp", nil)
+		sessionClient(t, hs.URL).must(200, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw})
+	})
+
+	t.Run("sso", func(t *testing.T) {
+		root.t = t
+		idp := fakeIdP(t)
+		root.must(422, "PUT", "/api/sso/providers/itkc", map[string]any{"kind": "oidc", "issuer": idp.URL, "client_id": "cid", "client_secret": "csecret", "auto_create": "viewer"}) // auto_create needs a limit
+		root.must(200, "PUT", "/api/sso/providers/itkc", map[string]any{"kind": "oidc", "title": "IT", "issuer": idp.URL, "client_id": "cid", "client_secret": "csecret",
+			"domains": []string{"it.example"}, "auto_create": "viewer"})
+		defer root.call("DELETE", "/api/sso/providers/itkc", nil)
+		ps := anon.must(200, "GET", "/api/sso", nil)
+		if !strings.Contains(fmt.Sprint(ps), "itkc") || strings.Contains(fmt.Sprint(ps), "csecret") {
+			t.Fatalf("public providers: %v", ps)
+		}
+		if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/sso/providers", nil)), "csecret") {
+			t.Fatal("the client secret is returned")
+		}
+		// The browser round trip: flotila → IdP → callback → session cookie.
+		b := sessionClient(t, hs.URL)
+		res, err := b.http.Get(hs.URL + "/api/sso/itkc/login")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if strings.Contains(res.Request.URL.RawQuery, "sso_error") {
+			t.Fatalf("sso: %s", res.Request.URL)
+		}
+		me := b.must(200, "GET", "/api/me", nil)
+		if get(me, "role") != "viewer" || get(me, "via") != "session" {
+			t.Fatalf("me after sso: %v", me)
+		}
+		name := fmt.Sprint(get(me, "name"))
+		defer root.call("DELETE", "/api/users/"+name, nil)
+		u := root.must(200, "GET", "/api/users", nil)
+		if !strings.Contains(fmt.Sprint(u), "itkc:ann@it.example") {
+			t.Fatalf("user not linked: %v", u)
+		}
+		// A second sign-in finds the same account.
+		b2 := sessionClient(t, hs.URL)
+		res, _ = b2.http.Get(hs.URL + "/api/sso/itkc/login")
+		res.Body.Close()
+		if n := get(b2.must(200, "GET", "/api/me", nil), "name"); n != name {
+			t.Fatalf("second sign-in: %v, want %s", n, name)
+		}
+	})
+
+	t.Run("import compose", func(t *testing.T) {
+		root.t = t
+		const id = proj + "--production--whoami"
+		root.call("DELETE", "/api/apps/"+id, nil)
+		compose := "services:\n  whoami:\n    image: traefik/whoami:v1.10\n    ports: [\"8000:80\"]\n    environment:\n      WHOAMI_NAME: it\n"
+		root.must(400, "POST", "/api/import/compose?project="+proj, "version: '3'\n")
+		out := root.must(200, "POST", "/api/import/compose?project="+proj+"&environment=production", compose)
+		yml := fmt.Sprint(get(out, "yaml"))
+		pl := root.must(200, "POST", "/api/plan", yml)
+		pid := fmt.Sprint(get(pl, "id"))
+		if pid == "" || pid == "<nil>" {
+			pid = fmt.Sprint(get(pl, "plan_id"))
+		}
+		if !strings.Contains(fmt.Sprint(pl), id) {
+			t.Fatalf("plan: %v", pl)
+		}
+		root.must(200, "POST", "/api/apply?plan="+pid, yml)
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	t.Run("templates", func(t *testing.T) {
 		root.t = t
 		ts := root.must(200, "GET", "/api/templates", nil)
@@ -545,4 +664,63 @@ func waitHealthy(t *testing.T, c *itClient, kind, id string, version uint64) {
 		}
 		time.Sleep(2 * time.Second)
 	}
+}
+
+// browser is a session client: a cookie jar instead of a token.
+type browser struct {
+	*itClient
+	http *http.Client
+}
+
+func sessionClient(t *testing.T, base string) *browser {
+	jar, _ := cookiejar.New(nil)
+	hc := &http.Client{Jar: jar}
+	b := &browser{itClient: &itClient{t: t, base: base}, http: hc}
+	b.itClient.client = hc
+	return b
+}
+
+// fakeIdP is an OpenID Connect provider that signs in ann@it.example on
+// every authorization request, and checks PKCE and the nonce.
+func fakeIdP(t *testing.T) *httptest.Server {
+	var srv *httptest.Server
+	var mu sync.Mutex
+	codes := map[string][2]string{} // code -> challenge, nonce
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			json.NewEncoder(w).Encode(map[string]string{"issuer": srv.URL, "authorization_endpoint": srv.URL + "/auth", "token_endpoint": srv.URL + "/token"})
+		case "/auth":
+			q := r.URL.Query()
+			if q.Get("client_id") != "cid" || q.Get("code_challenge_method") != "S256" {
+				http.Error(w, "bad request", 400)
+				return
+			}
+			code := fmt.Sprint(time.Now().UnixNano())
+			mu.Lock()
+			codes[code] = [2]string{q.Get("code_challenge"), q.Get("nonce")}
+			mu.Unlock()
+			http.Redirect(w, r, q.Get("redirect_uri")+"?code="+code+"&state="+url.QueryEscape(q.Get("state")), http.StatusFound)
+		case "/token":
+			r.ParseForm()
+			id, secret, _ := r.BasicAuth()
+			mu.Lock()
+			c, ok := codes[r.Form.Get("code")]
+			delete(codes, r.Form.Get("code"))
+			mu.Unlock()
+			sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
+			if !ok || id != "cid" || secret != "csecret" || base64.RawURLEncoding.EncodeToString(sum[:]) != c[0] {
+				w.WriteHeader(400)
+				json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant"})
+				return
+			}
+			b, _ := json.Marshal(map[string]any{"iss": srv.URL, "sub": "ann-1", "aud": "cid", "exp": time.Now().Add(time.Hour).Unix(), "nonce": c[1],
+				"email": "ann@it.example", "email_verified": true, "preferred_username": "ann"})
+			json.NewEncoder(w).Encode(map[string]string{"id_token": "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString(b) + ".sig", "access_token": "x"})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
 }

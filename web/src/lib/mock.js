@@ -478,7 +478,7 @@ function systemMock(method, p, body) {
 // Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
 function readOnlyGate(method, p, url, body) {
   if (!sysState.read_only || method === 'GET') return
-  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState

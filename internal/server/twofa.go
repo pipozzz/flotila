@@ -18,8 +18,16 @@ import (
 
 // checkSecondFactor accepts a TOTP code or an unused recovery code and
 // records it as used.
+//
+// While flotila is read-only (an upgrade is migrating the data) a TOTP code
+// still signs in but is not recorded, so it could be replayed within its
+// 90 s window; a recovery code is refused, as it could not be crossed off.
 func (s *Server) checkSecondFactor(u *auth.User, code string) bool {
+	ro := s.writable() != nil
 	if auth.IsRecoveryCode(code) {
+		if ro {
+			return false
+		}
 		rest, ok := auth.UseRecoveryCode(u.Recovery, code)
 		if !ok {
 			return false
@@ -30,6 +38,9 @@ func (s *Server) checkSecondFactor(u *auth.User, code string) bool {
 	step, ok := auth.CheckTOTP(u.TOTP, code, time.Now(), u.TOTPLast)
 	if !ok {
 		return false
+	}
+	if ro {
+		return true
 	}
 	u.TOTPLast = step
 	return s.store.PutUser(u) == nil
