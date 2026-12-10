@@ -160,6 +160,9 @@ docker build --build-arg VERSION=dev -t flotila:dev .
 - **YAML is parsed as 1.2** (`internal/yamlx`), never via sigs.k8s.io/yaml
   for input.
 - **Env names**: `^[A-Za-z_][A-Za-z0-9_]{0,63}$` (lowercase allowed: Ghost).
+- **Edge image version**: any change under `deploy/caddy/` needs a new
+  `deploy/caddy/VERSION` (CI fails otherwise); `edge.yml` publishes it on
+  main, releases of flotila do not build Caddy.
 - **Host volumes** are created with the `mkdir` plugin on the node with the
   most free CPU/memory (`roomiestNode`), and the job follows its volume.
 - **Health checks** send `X-Forwarded-Proto: https` (apps that redirect to

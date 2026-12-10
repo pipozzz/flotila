@@ -39,17 +39,24 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 ## On an existing cluster
 
 On an existing Nomad + Consul cluster (ACL management token in
-`NOMAD_TOKEN`; clients with the settings in [Install](#on-an-existing-cluster)):
+`NOMAD_TOKEN`; clients with the [settings below](#nomad-client-settings)):
 
 ```sh
-FLOTILA_IMAGE=ghcr.io/pipozzz/flotila:<version> EDGE_IMAGE=ghcr.io/pipozzz/flotila-caddy:<version> \
+FLOTILA_IMAGE=ghcr.io/pipozzz/flotila:<version> \
 FLOTILA_TOKEN=$(openssl rand -hex 24) FLOTILA_DOMAIN=admin.example.com ACME_EMAIL=ops@example.com \
   deploy/install.sh
 ```
 
-Or build the images yourself (`docker build .`, `docker build deploy/caddy`).
-Releases (tag `v*`, `.github/workflows/release.yml`) publish both images for
-amd64 and arm64 and the `flotila` CLI for Linux and macOS.
+Run it from the release's checkout (`git checkout v<version>`): the edge
+image defaults to `ghcr.io/pipozzz/flotila-caddy:<deploy/caddy/VERSION>`;
+`EDGE_IMAGE` overrides it. Or build the images yourself (`docker build .`,
+`docker build deploy/caddy`).
+
+Releases (tag `v*`, `release.yml`) publish the flotila image for amd64 and
+arm64 and the `flotila` CLI for Linux and macOS. The edge image (Caddy with
+Consul certificate storage and DNS providers) changes rarely and has its own
+version in `deploy/caddy/VERSION`; `edge.yml` publishes a new one when it
+changes, so releases do not rebuild Caddy.
 
 ## Nomad client settings
 

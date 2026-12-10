@@ -217,7 +217,10 @@ Docker, Nomad and Consul from the vendor repositories, keeps Nomad, Consul and
 task ports on the private address, enables Nomad ACLs with client
 introduction tokens and gossip encryption, then runs `deploy/install.sh` on
 the first node. The first three nodes become servers. Release images are
-multi-arch on GHCR (`release.yml` on `v*` tags); tested in systemd
+multi-arch on GHCR (`release.yml` on `v*` tags; the edge image is versioned
+separately in `deploy/caddy/VERSION` and published by `edge.yml`, since
+compiling Caddy with its plugins is the slow part of a release and it
+rarely changes); tested in systemd
 containers (`test/bootstrap`).
 
 ### Rollouts
