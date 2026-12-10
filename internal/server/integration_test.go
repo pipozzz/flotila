@@ -1,0 +1,465 @@
+//go:build integration
+
+// Integration tests: the real HTTP API against a real Nomad + Consul.
+// Run with test/integration/run.sh (starts throwaway dev agents on ports
+// 34646 / 18500); FLOTILA_IT_NOMAD points at the Nomad API.
+//
+// The steps run in order and build on each other, like a user would: a
+// project, a Redis database, an app linked to it, changes, IaC, roles,
+// templates, watches, rollouts, and finally deleting everything.
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/render"
+)
+
+const itToken = "it-root-token"
+
+type itClient struct {
+	t     *testing.T
+	base  string
+	token string
+}
+
+// call sends a JSON request and decodes a JSON answer into a generic value.
+func (c *itClient) call(method, path string, body any) (int, any) {
+	c.t.Helper()
+	var rd io.Reader
+	switch b := body.(type) {
+	case nil:
+	case string:
+		rd = strings.NewReader(b)
+	default:
+		buf, _ := json.Marshal(b)
+		rd = bytes.NewReader(buf)
+	}
+	req, _ := http.NewRequest(method, c.base+path, rd)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		c.t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	var out any
+	if json.Unmarshal(raw, &out) != nil {
+		out = string(raw)
+	}
+	return res.StatusCode, out
+}
+
+// must expects one status code and returns the body.
+func (c *itClient) must(want int, method, path string, body any) any {
+	c.t.Helper()
+	code, out := c.call(method, path, body)
+	if code != want {
+		c.t.Fatalf("%s %s: status %d, want %d: %v", method, path, code, want, out)
+	}
+	return out
+}
+
+// get walks a decoded JSON value: get(v, "app", "services", 0, "count").
+func get(v any, path ...any) any {
+	for _, p := range path {
+		switch k := p.(type) {
+		case string:
+			m, _ := v.(map[string]any)
+			v = m[k]
+		case int:
+			a, _ := v.([]any)
+			if k >= len(a) {
+				return nil
+			}
+			v = a[k]
+		}
+	}
+	return v
+}
+
+func names(v any, key string) []string {
+	var out []string
+	for _, e := range v.([]any) {
+		out = append(out, fmt.Sprint(get(e, key)))
+	}
+	return out
+}
+
+// fakeRegistry serves a tag list for any repository.
+func fakeRegistry(tags ...string) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/tags/list") {
+			json.NewEncoder(w).Encode(map[string]any{"name": "x", "tags": tags})
+			return
+		}
+		w.WriteHeader(200)
+	}))
+}
+
+func TestIntegration(t *testing.T) {
+	addr := os.Getenv("FLOTILA_IT_NOMAD")
+	if addr == "" {
+		t.Skip("FLOTILA_IT_NOMAD not set; run test/integration/run.sh")
+	}
+	cfg := api.DefaultConfig()
+	cfg.Address = addr
+	nc, err := api.NewClient(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg := fakeRegistry("v1.0", "v1.1", "v1.2", "v2.0", "latest")
+	defer reg.Close()
+	regHost := strings.TrimPrefix(reg.URL, "http://")
+
+	s := New(nc, itToken, render.BuildOpts{Registry: regHost, Insecure: true})
+	if err := s.Bootstrap(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Rollouts(ctx, time.Second)
+
+	hs := httptest.NewServer(s.Handler())
+	defer hs.Close()
+	root := &itClient{t: t, base: hs.URL, token: itToken}
+	anon := &itClient{t: t, base: hs.URL}
+
+	const (
+		proj  = "itshop"
+		cache = proj + "--staging--cache"
+		appID = proj + "--staging--api"
+	)
+	// Leftovers of an aborted earlier run.
+	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api"} {
+		root.call("DELETE", "/api/apps/"+id, nil)
+	}
+	root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+
+	t.Run("auth", func(t *testing.T) {
+		anon.t, root.t = t, t
+		anon.must(401, "GET", "/api/apps", nil)
+		anon.must(200, "GET", "/healthz", nil)
+		root.must(200, "GET", "/api/me", nil)
+		(&itClient{t: t, base: hs.URL, token: "wrong"}).must(401, "GET", "/api/apps", nil)
+	})
+
+	t.Run("project", func(t *testing.T) {
+		root.t = t
+		root.must(200, "PUT", "/api/projects/"+proj, map[string]any{
+			"description": "integration", "environments": []string{"production", "staging"}})
+		ps := root.must(200, "GET", "/api/projects", nil)
+		if !strings.Contains(strings.Join(names(ps, "name"), ","), proj) {
+			t.Fatalf("project not listed: %v", ps)
+		}
+		root.must(422, "PUT", "/api/projects/Bad_Name", map[string]any{"environments": []string{"x"}})
+		root.must(422, "PUT", "/api/dbs/"+proj+"--nope--db", map[string]any{"kind": "redis"})
+	})
+
+	t.Run("database", func(t *testing.T) {
+		root.t = t
+		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		d := root.must(200, "GET", "/api/dbs/"+cache, nil)
+		if fmt.Sprint(get(d, "db", "kind")) != "redis" && fmt.Sprint(get(d, "kind")) != "redis" {
+			t.Fatalf("db: %v", d)
+		}
+		waitHealthy(t, root, "dbs", cache, 0)
+		// The address is known once the database runs.
+		cr := root.must(200, "GET", "/api/dbs/"+cache+"/credentials", nil)
+		if !strings.HasPrefix(fmt.Sprint(get(cr, "url")), "redis://") || get(cr, "password") == nil {
+			t.Fatalf("credentials: %v", cr)
+		}
+	})
+
+	t.Run("app", func(t *testing.T) {
+		root.t = t
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{
+			"image":     "traefik/whoami:v1.10",
+			"labels":    map[string]string{"tier": "api"},
+			"env":       map[string]string{"API_KEY": "s3cr:et\"#", "MODE": "staging"},
+			"databases": []any{map[string]any{"db": cache}},
+			"services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 1, "domains": []string{"api.it.localhost"}, "health_path": "/health"},
+				map[string]any{"name": "worker", "command": []string{"/whoami", "--port", "8081"}, "count": 1},
+			},
+		})
+		a := root.must(200, "GET", "/api/apps/"+appID, nil)
+		if keys := fmt.Sprint(get(a, "env_keys")); keys != "[API_KEY MODE]" {
+			t.Fatalf("env keys %s (values must never be returned): %v", keys, a)
+		}
+		if strings.Contains(fmt.Sprint(a), "s3cr") {
+			t.Fatalf("secret returned: %v", a)
+		}
+		job, _, err := nc.Jobs().Info(appID, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(job.TaskGroups) != 2 {
+			t.Fatalf("task groups %d, want 2", len(job.TaskGroups))
+		}
+		if strings.Contains(fmt.Sprintf("%+v", job.TaskGroups[0].Tasks[0].Env), "s3cr") {
+			t.Fatal("secret in the job spec")
+		}
+		v, _, err := nc.Variables().Read("nomad/jobs/"+appID, nil)
+		if err != nil || v.Items["API_KEY"] != "s3cr:et\"#" {
+			t.Fatalf("env variable: %v %v", v, err)
+		}
+		waitHealthy(t, root, "apps", appID, 0)
+		// The link put the Redis URL into the running task.
+		status := root.must(200, "GET", "/api/apps/"+appID+"/status", nil)
+		if !strings.Contains(fmt.Sprint(status), "running") {
+			t.Fatalf("status: %v", status)
+		}
+	})
+
+	t.Run("validation", func(t *testing.T) {
+		root.t = t
+		root.must(422, "PUT", "/api/apps/"+proj+"--nowhere--x", map[string]any{"image": "nginx", "port": 80})
+		root.must(422, "PATCH", "/api/apps/"+appID, map[string]any{"services": map[string]any{"web": map[string]any{"count": -1}}})
+		root.must(409, "DELETE", "/api/projects/"+proj, nil)
+		root.must(409, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"production"}})
+		root.must(422, "PUT", "/api/apps/"+proj+"--production--api", map[string]any{
+			"image": "nginx", "port": 80, "databases": []any{map[string]any{"db": cache}}})
+	})
+
+	t.Run("patch", func(t *testing.T) {
+		root.t = t
+		before := jobVersion(t, nc, appID)
+		root.must(200, "PATCH", "/api/apps/"+appID, map[string]any{
+			"env":      map[string]any{"MODE": nil, "NEW": "1"},
+			"services": map[string]any{"worker": map[string]any{"count": 2}},
+		})
+		a := root.must(200, "GET", "/api/apps/"+appID, nil)
+		if keys := fmt.Sprint(get(a, "env_keys")); keys != "[API_KEY NEW]" {
+			t.Fatalf("env keys after patch: %s", keys)
+		}
+		if jobVersion(t, nc, appID) <= before {
+			t.Fatal("patch did not deploy a new version")
+		}
+		waitHealthy(t, root, "apps", appID, before+1)
+	})
+
+	t.Run("iac", func(t *testing.T) {
+		root.t = t
+		doc := root.must(200, "GET", "/api/projects/"+proj+"/export?format=json", nil)
+		pl := root.must(200, "POST", "/api/plan", doc)
+		if n := len(get(pl, "changes").([]any)); n != 0 {
+			t.Fatalf("export → plan: %d changes: %v", n, pl)
+		}
+		// Change the worker count in the file.
+		svcs := get(doc, "environments", "staging", "apps", "api", "services").([]any)
+		for _, sv := range svcs {
+			if get(sv, "name") == "worker" {
+				sv.(map[string]any)["count"] = 1
+			}
+		}
+		pl = root.must(200, "POST", "/api/plan", doc)
+		if n := len(get(pl, "changes").([]any)); n != 1 {
+			t.Fatalf("plan: %d changes, want 1: %v", n, pl)
+		}
+		id := fmt.Sprint(get(pl, "id"))
+		if id == "" || id == "<nil>" {
+			id = fmt.Sprint(get(pl, "plan_id"))
+		}
+		root.must(200, "POST", "/api/apply?plan="+id, doc)
+		root.must(409, "POST", "/api/apply?plan="+id, doc) // state changed since
+		a := root.must(200, "GET", "/api/apps/"+appID, nil)
+		for _, sv := range get(a, "app", "services").([]any) {
+			if get(sv, "name") == "worker" && fmt.Sprint(get(sv, "count")) != "1" {
+				t.Fatalf("worker count after apply: %v", sv)
+			}
+		}
+		// YAML 1.2: an env key named Y stays a string.
+		yml := "project: " + proj + "\nenvironments:\n  staging:\n    apps:\n      api:\n        image: traefik/whoami:v1.10\n        services: [{name: web, port: 80}]\n        env:\n          Y: \"1\"\n"
+		root.must(200, "POST", "/api/plan", yml)
+	})
+
+	t.Run("roles", func(t *testing.T) {
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itother", map[string]any{"environments": []string{"production"}})
+		defer root.call("DELETE", "/api/projects/itother", nil)
+		root.must(200, "PUT", "/api/users/itdeployer", map[string]any{"role": "deployer", "projects": []string{proj}})
+		defer root.call("DELETE", "/api/users/itdeployer", nil)
+		tok := root.must(200, "POST", "/api/users/itdeployer/tokens", map[string]any{"name": "ci"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		apps := dep.must(200, "GET", "/api/apps", nil)
+		for _, n := range names(apps, "id") {
+			if !strings.HasPrefix(n, proj+"--") {
+				t.Fatalf("deployer sees %s", n)
+			}
+		}
+		dep.must(200, "GET", "/api/apps/"+appID, nil)
+		dep.must(403, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"production", "staging"}})
+		dep.must(422, "PUT", "/api/apps/itother--production--x", map[string]any{"image": "nginx", "port": 80})
+		dep.must(403, "DELETE", "/api/dbs/"+cache, nil) // admin only
+		viewer := root.must(200, "PUT", "/api/users/itviewer", map[string]any{"role": "viewer"})
+		_ = viewer
+		defer root.call("DELETE", "/api/users/itviewer", nil)
+		vt := root.must(200, "POST", "/api/users/itviewer/tokens", map[string]any{"name": "ro"})
+		v := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(vt, "token"))}
+		v.must(200, "GET", "/api/apps/"+appID, nil)
+		v.must(403, "PATCH", "/api/apps/"+appID, map[string]any{"image": "nginx"})
+		v.must(403, "GET", "/api/dbs/"+cache+"/credentials", nil)
+	})
+
+	t.Run("templates", func(t *testing.T) {
+		root.t = t
+		ts := root.must(200, "GET", "/api/templates", nil)
+		if !strings.Contains(fmt.Sprint(names(ts, "name")), "ghost") {
+			t.Fatalf("templates: %v", ts)
+		}
+		dry := root.must(200, "POST", "/api/templates/ghost/deploy", map[string]any{
+			"project": proj, "environment": "production", "name": "blog",
+			"params": map[string]any{"domain": "blog.it.localhost"}, "dry_run": true})
+		if !strings.Contains(fmt.Sprint(dry), "blog") {
+			t.Fatalf("dry run: %v", dry)
+		}
+		root.must(422, "POST", "/api/templates/ghost/deploy", map[string]any{
+			"project": proj, "environment": "production", "name": "blog", "dry_run": true}) // domain missing
+		custom := "name: itsimple\ndescription: one app\nparams:\n  - name: image\n    default: traefik/whoami:v1.10\napps:\n  web:\n    image: \"{{ .image }}\"\n    port: 80\n"
+		root.must(200, "PUT", "/api/templates/itsimple", custom)
+		root.must(200, "GET", "/api/templates/itsimple", nil)
+		root.must(204, "DELETE", "/api/templates/itsimple", nil)
+	})
+
+	t.Run("watch", func(t *testing.T) {
+		root.t = t
+		// An app on the fake registry (never deployed healthy; only the tags matter).
+		img := regHost + "/team/web:v1.0"
+		root.must(200, "PUT", "/api/apps/"+proj+"--staging--web2", map[string]any{
+			"image": img, "labels": map[string]string{"tier": "web"}, "port": 80, "count": 1})
+		root.must(200, "PUT", "/api/watches/itweb", map[string]any{
+			"selector": map[string]any{"labels": map[string]string{"tier": "web"}, "project": proj},
+			"policy":   "minor", "action": "notify"})
+		w := root.must(200, "POST", "/api/watches/itweb/check?dry_run=true", nil)
+		if !strings.Contains(fmt.Sprint(w), "v1.2") || strings.Contains(fmt.Sprint(w), "v2.0") {
+			t.Fatalf("minor policy should find v1.2, not v2.0: %v", w)
+		}
+		root.must(422, "PUT", "/api/watches/itbad", map[string]any{
+			"selector": map[string]any{"labels": map[string]string{"tier": "web"}}, "policy": "sometimes"})
+		root.must(204, "DELETE", "/api/watches/itweb", nil)
+		root.must(204, "DELETE", "/api/apps/"+proj+"--staging--web2", nil)
+	})
+
+	t.Run("rollout", func(t *testing.T) {
+		root.t = t
+		body := map[string]any{
+			"selector": map[string]any{"labels": map[string]string{"tier": "api"}, "project": proj},
+			"patch":    map[string]any{"image": "traefik/whoami:v1.11"},
+			"dry_run":  true,
+		}
+		dry := root.must(200, "POST", "/api/rollouts", body)
+		if ids := names(get(dry, "targets"), "id"); fmt.Sprint(ids) != "["+appID+"]" {
+			t.Fatalf("dry run targets: %v", dry)
+		}
+		bad := map[string]any{"selector": body["selector"], "patch": map[string]any{"services": map[string]any{"nope": map[string]any{"count": 1}}}, "dry_run": true}
+		// A patch that does not fit an app is reported per target.
+		if e := fmt.Sprint(get(root.must(200, "POST", "/api/rollouts", bad), "targets", 0, "error")); !strings.Contains(e, "nope") {
+			t.Fatalf("dry run with unknown service: %s", e)
+		}
+		body["dry_run"] = false
+		body["wait_seconds"] = 0
+		ro := root.must(200, "POST", "/api/rollouts", body)
+		id := fmt.Sprint(get(ro, "id"))
+		deadline := time.Now().Add(5 * time.Minute)
+		for {
+			ro = root.must(200, "GET", "/api/rollouts/"+id, nil)
+			st := fmt.Sprint(get(ro, "status"))
+			if st == "succeeded" {
+				break
+			}
+			if st == "failed" || st == "aborted" || time.Now().After(deadline) {
+				t.Fatalf("rollout %s: %v", st, ro)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		a := root.must(200, "GET", "/api/apps/"+appID, nil)
+		if get(a, "app", "image") != "traefik/whoami:v1.11" {
+			t.Fatalf("image after rollout: %v", get(a, "app", "image"))
+		}
+	})
+
+	t.Run("clone environment", func(t *testing.T) {
+		root.t = t
+		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})
+		a := root.must(200, "GET", "/api/apps/"+proj+"--qa--api", nil)
+		if l := fmt.Sprint(get(a, "app", "databases", 0, "db")); l != proj+"--qa--cache" {
+			t.Fatalf("link not remapped: %s", l)
+		}
+		if strings.Contains(fmt.Sprint(get(a, "app", "services")), "api.it.localhost") {
+			t.Fatal("domains copied into the new environment")
+		}
+		root.must(200, "DELETE", "/api/projects/"+proj+"/environments/qa?purge_data=true", nil)
+		root.must(404, "GET", "/api/apps/"+proj+"--qa--api", nil)
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		root.t = t
+		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
+		root.must(204, "DELETE", "/api/apps/"+appID, nil)
+		var err error
+		for i := 0; i < 10; i++ { // reads may lag the delete for a moment
+			code, out := root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+			if code == 204 {
+				err = nil
+				break
+			}
+			err = fmt.Errorf("%d %v", code, out)
+			time.Sleep(time.Second)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		root.must(204, "DELETE", "/api/projects/"+proj, nil)
+		if _, _, err := nc.Jobs().Info(appID, nil); err == nil {
+			t.Fatal("app job still there")
+		}
+	})
+}
+
+func jobVersion(t *testing.T, nc *api.Client, id string) uint64 {
+	t.Helper()
+	job, _, err := nc.Jobs().Info(id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return *job.Version
+}
+
+// waitHealthy waits for a successful deployment of at least the given job
+// version, through the API the Terraform provider uses.
+func waitHealthy(t *testing.T, c *itClient, kind, id string, version uint64) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Minute)
+	for {
+		d := c.must(200, "GET", "/api/"+kind+"/"+id+"/deployment", nil)
+		st := fmt.Sprint(get(d, "deployment", "status"))
+		v, _ := get(d, "deployment", "version").(float64)
+		if uint64(v) >= version {
+			switch st {
+			case "successful":
+				return
+			case "failed", "cancelled":
+				t.Fatalf("%s deployment %s: %v", id, st, d)
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s not healthy in 5 minutes: %v", id, d)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}

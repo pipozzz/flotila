@@ -482,3 +482,21 @@ when it is on localhost). `deploy/install.sh` passes both registry settings on.
 
 Edge nodes need client meta `flotila_edge = "true"`. Volume backups need the
 docker plugin option `volumes { enabled = true }`.
+
+## Tests
+
+```sh
+go test ./...                  # unit tests
+test/integration/run.sh        # the API against a real Nomad + Consul + Docker
+test/ha/up.sh                  # three-node HA cluster for failure scenarios (manual)
+```
+
+`test/integration/run.sh` starts throwaway dev agents (Nomad on port 34646,
+Consul on 18500, so a local cluster on the default ports is untouched), runs
+`TestIntegration` and stops them (`KEEP=1` leaves them running). The test goes
+through the API like a user: project, Redis, an app with two services linked to
+it (healthy deployments), PATCH, export → plan → apply, roles and project
+limits, templates, an image watch against a fake registry, a rollout, copying an
+environment, and deleting everything. CI (`.github/workflows/ci.yml`) runs gofmt,
+vet, the unit tests with `-race`, the integration test, the UI build and the
+Docker image build on every push and pull request.

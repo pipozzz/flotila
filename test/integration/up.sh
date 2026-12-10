@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Start a throwaway single-node Consul + Nomad (dev mode, docker driver) on
+# ports that do not clash with a real cluster: Nomad 34646, Consul 18500.
+# State lives in test/integration/.run; down.sh removes it.
+# SUDO=sudo runs Nomad as root (Linux CI: host volumes with a uid need chown).
+set -euo pipefail
+cd "$(dirname "$0")"
+RUN=$PWD/.run
+mkdir -p "$RUN"
+
+if ! curl -sf http://127.0.0.1:18500/v1/status/leader >/dev/null 2>&1; then
+  consul agent -dev -bind 127.0.0.1 -client 127.0.0.1 -node it \
+    -http-port 18500 -dns-port 18600 -grpc-port 18502 -server-port 18300 \
+    -serf-lan-port 18301 -serf-wan-port 18302 >"$RUN/consul.log" 2>&1 &
+  echo $! >"$RUN/consul.pid"
+fi
+for i in $(seq 30); do
+  curl -sf http://127.0.0.1:18500/v1/status/leader 2>/dev/null | grep -q : && break
+  sleep 1
+done
+
+cat >"$RUN/nomad.hcl" <<HCL
+data_dir  = "$RUN/nomad"
+bind_addr = "127.0.0.1"
+ports {
+  http = 34646
+  rpc  = 34647
+  serf = 34648
+}
+consul {
+  address = "127.0.0.1:18500"
+}
+client {
+  host_volumes_dir = "$RUN/volumes"
+  # macOS reports almost no CPU to Nomad; pin it so jobs fit anywhere.
+  cpu_total_compute = 8000
+}
+plugin "docker" {
+  config {
+    volumes { enabled = true }
+  }
+}
+telemetry {
+  publish_allocation_metrics = true
+}
+HCL
+# Docker Desktop (macOS) sees new folders under a fresh bind-mount parent only
+# after a delay, and the first database container then fails ("bind source
+# path does not exist"). Mounting the parent once up front avoids that.
+mkdir -p "$RUN/volumes"
+if [ "$(uname)" = Darwin ]; then
+  docker run --rm -v "$RUN/volumes:/v" alpine:3 true >/dev/null 2>&1 || true
+fi
+if ! curl -sf http://127.0.0.1:34646/v1/status/leader >/dev/null 2>&1; then
+  ${SUDO:-} nomad agent -dev -config "$RUN/nomad.hcl" >"$RUN/nomad.log" 2>&1 &
+fi
+
+for i in $(seq 60); do
+  # Ready = the node is up and has fingerprinted Consul (services need it).
+  node=$(curl -sf http://127.0.0.1:34646/v1/nodes 2>/dev/null | python3 -c 'import json,sys; n=json.load(sys.stdin); print(n[0]["ID"] if n and n[0]["Status"]=="ready" else "")' 2>/dev/null || true)
+  if [ -n "$node" ] && curl -sf "http://127.0.0.1:34646/v1/node/$node" | grep -q '"consul.version"'; then
+    echo "nomad ready: http://127.0.0.1:34646"
+    exit 0
+  fi
+  sleep 1
+done
+echo "nomad did not become ready; see $RUN/nomad.log" >&2
+exit 1

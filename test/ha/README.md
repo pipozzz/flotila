@@ -1,5 +1,8 @@
 # HA test cluster
 
+For everyday checks use `test/integration/run.sh` (single node, automated, in CI).
+This cluster is for failure scenarios: killed nodes, lost quorum, edges.
+
 Three real nodes on one machine: each is a privileged container running a
 Nomad server + client, a Consul server and its own dockerd (docker-in-docker),
 on network `10.77.0.0/24`. ACLs are on; flotila is installed with

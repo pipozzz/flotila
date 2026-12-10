@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Stop the agents from up.sh and remove their state (jobs, volumes).
+cd "$(dirname "$0")"
+RUN=$PWD/.run
+export NOMAD_ADDR=http://127.0.0.1:34646
+# Stop jobs first so their containers do not outlive the agent.
+if curl -sf $NOMAD_ADDR/v1/status/leader >/dev/null 2>&1; then
+  for ns in default flotila-system; do
+    for j in $(curl -sf "$NOMAD_ADDR/v1/jobs?namespace=$ns" | python3 -c 'import json,sys; print(" ".join(j["ID"] for j in json.load(sys.stdin)))' 2>/dev/null); do
+      curl -sf -X DELETE "$NOMAD_ADDR/v1/job/$j?namespace=$ns&purge=true" >/dev/null
+    done
+  done
+  sleep 3
+fi
+# Only the agents started with this state dir.
+${SUDO:-} pkill -f "nomad agent -dev -config $RUN/nomad.hcl" 2>/dev/null
+[ -f "$RUN/consul.pid" ] && kill "$(cat "$RUN/consul.pid")" 2>/dev/null
+# Wait for both to exit before removing their state.
+for i in $(seq 30); do
+  pgrep -f "nomad agent -dev -config $RUN/nomad.hcl" >/dev/null ||
+    { [ -f "$RUN/consul.pid" ] && kill -0 "$(cat "$RUN/consul.pid")" 2>/dev/null; } || break
+  sleep 1
+done
+${SUDO:-} rm -rf "$RUN"

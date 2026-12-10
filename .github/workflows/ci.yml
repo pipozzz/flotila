@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NOMAD_VERSION: 1.11.2
+  CONSUL_VERSION: 1.22.4
+
+jobs:
+  go:
+    name: go vet + unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l cmd internal terraform-provider-flotila | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go vet -tags integration ./...
+      - run: go test -race -count=1 ./...
+      - name: terraform provider
+        working-directory: terraform-provider-flotila
+        run: go vet ./... && go build ./...
+
+  ui:
+    name: UI build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+
+  integration:
+    name: integration (Nomad + Consul + Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: install nomad and consul
+        run: |
+          cd /tmp
+          for p in "nomad $NOMAD_VERSION" "consul $CONSUL_VERSION"; do
+            set -- $p
+            curl -fsSLO "https://releases.hashicorp.com/$1/$2/$1_$2_linux_amd64.zip"
+            curl -fsSL "https://releases.hashicorp.com/$1/$2/$1_$2_SHA256SUMS" | grep linux_amd64.zip | sha256sum -c
+            unzip -o -q "$1_$2_linux_amd64.zip" "$1" && sudo install "$1" /usr/local/bin/
+          done
+          nomad version && consul version
+      - name: integration tests
+        env:
+          SUDO: sudo
+        run: test/integration/run.sh
+      - name: agent logs
+        if: failure()
+        run: tail -n 200 test/integration/.run/*.log || true
+
+  image:
+    name: docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
