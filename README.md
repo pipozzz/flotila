@@ -66,3 +66,7 @@ More: [install on an existing cluster](https://pipozzz.github.io/flotila/guide/i
 [API](https://pipozzz.github.io/flotila/reference/api),
 [design](DESIGN.md), [development and tests](https://pipozzz.github.io/flotila/reference/development).
 The documentation lives in [`docs/`](docs/) (VitePress: `cd docs && npm ci && npm run dev`).
+
+## License
+
+[Apache License 2.0](LICENSE).
