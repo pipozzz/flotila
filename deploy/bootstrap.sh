@@ -136,7 +136,7 @@ check --cpu-total-compute "$O_CPU" '[0-9]+'
 # --- state -------------------------------------------------------------------
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
-TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC=''
+TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -148,7 +148,7 @@ save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
-		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC; do
+		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -302,6 +302,7 @@ EOF
 		return
 	fi
 	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" --arg intro_token "$intro" \
+		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" \
 		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
 		--rawfile nomad_server_cert "$TLSD/nomad-server.pem" --rawfile nomad_server_key "$TLSD/nomad-server-key.pem" \
 		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
@@ -349,7 +350,7 @@ fi
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
 # A new cluster gets TLS; one bootstrapped by an older bootstrap.sh keeps
 # running without it (turning it on needs every node at once).
-if [ "$MODE" = init ] && [ -n "$FRESH" ]; then TLS=1; fi
+if [ "$MODE" = init ] && [ -n "$FRESH" ]; then TLS=1 CACL=1; fi
 if [ -n "$O_KEYS" ]; then
 	NOMAD_KEY=${O_KEYS%%:*}
 	CONSUL_KEY=${O_KEYS#*:}
@@ -439,6 +440,15 @@ if [ "$MODE" = init ]; then
 	ROLE=server
 	[ -n "$NOMAD_KEY" ] || NOMAD_KEY=$(nomad operator gossip keyring generate)
 	[ -n "$CONSUL_KEY" ] || CONSUL_KEY=$(consul keygen)
+	# Consul ACL tokens are made up here and created in Consul once it runs
+	# (initial_management bootstraps its ACL system).
+	if [ "$CACL" = 1 ]; then
+		install -d -m 0700 "$ETC"
+		for t in consul-management consul-edge; do
+			[ -s "$ETC/$t.token" ] || (umask 077; cat /proc/sys/kernel/random/uuid >"$ETC/$t.token")
+		done
+		[ -n "$CONSUL_AGENT_TOKEN" ] || CONSUL_AGENT_TOKEN=$(cat /proc/sys/kernel/random/uuid)
+	fi
 	if [ "$TLS" = 1 ] && [ ! -s "$TLSD/consul-server-key.pem" ]; then
 		log "creating the cluster CAs and agent certificates (10 years)"
 		umask 077
@@ -483,6 +493,8 @@ firewall?), wrong --pin, or an expired --join-token (make a new one: --join-comm
 	NOMAD_KEY=$(printf '%s' "$b" | jq -r .Items.nomad_key)
 	CONSUL_KEY=$(printf '%s' "$b" | jq -r .Items.consul_key)
 	O_INTRO=$(printf '%s' "$b" | jq -r .Items.intro_token)
+	CONSUL_AGENT_TOKEN=$(printf '%s' "$b" | jq -r '.Items.consul_agent_token // empty')
+	[ -z "$CONSUL_AGENT_TOKEN" ] || CACL=1
 fi
 if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
 	# First join: become a server while the cluster has fewer than 3.
@@ -556,6 +568,23 @@ EOF
 		# Only the first server bootstraps; the others join its Raft cluster
 		# (one bootstrapping server: no split brain while growing to 3).
 		[ "$MODE" != init ] || echo 'bootstrap_expect = 1'
+	fi
+	# ACLs: deny by default. Anonymous requests may read the catalog (Nomad
+	# templates, DNS); KV (edge certificates), registrations and ACLs need
+	# tokens. Consul's HTTP API is on loopback only.
+	if [ "$CACL" = 1 ]; then
+		cat <<EOF
+
+acl {
+  enabled                  = true
+  default_policy           = "deny"
+  enable_token_persistence = true
+  tokens {
+    agent = "$CONSUL_AGENT_TOKEN"
+EOF
+		[ "$MODE" != init ] || echo "    initial_management = \"$(cat "$ETC/consul-management.token")\""
+		echo '  }'
+		echo '}'
 	fi
 	# mTLS for RPC between agents (HTTP stays plain on loopback). Servers
 	# have a certificate; client agents get theirs from the servers.
@@ -697,6 +726,28 @@ telemetry {
   publish_allocation_metrics = true
 }
 EOF
+	# Consul ACLs: the agent's token registers Nomad's own services; job
+	# services and tasks with a consul block (templates that look up
+	# services) get tokens through workload identity (servers sign them,
+	# Consul's auth method "nomad-workloads" checks them).
+	if [ "$CACL" = 1 ]; then
+		cat <<EOF
+
+consul {
+  token = "$CONSUL_AGENT_TOKEN"
+EOF
+		[ "$ROLE" != server ] || cat <<'EOF'
+  task_identity {
+    aud = ["consul.io"]
+    ttl = "1h"
+  }
+  service_identity {
+    aud = ["consul.io"]
+    ttl = "1h"
+  }
+EOF
+		echo '}'
+	fi
 } >"$tmp"
 nomad_changed=$tls_nomad_changed
 install_file "$tmp" /etc/nomad.d/nomad.hcl 0600 root:root && nomad_changed=1
@@ -852,6 +903,58 @@ fi
 
 # --- init: ACL, own client, flotila ------------------------------------------
 nomad_env
+
+# Consul ACL policies and tokens (idempotent: tokens have fixed secrets).
+acl_policy() { # name description rules
+	if CONSUL_HTTP_TOKEN=$CMGMT consul acl policy read -name "$1" >/dev/null 2>&1; then
+		CONSUL_HTTP_TOKEN=$CMGMT consul acl policy update -name "$1" -description "$2" -rules "$3" >/dev/null
+	else
+		CONSUL_HTTP_TOKEN=$CMGMT consul acl policy create -name "$1" -description "$2" -rules "$3" >/dev/null
+	fi
+}
+acl_token() { # secret description policy
+	CONSUL_HTTP_TOKEN=$1 consul acl token read -self >/dev/null 2>&1 ||
+		CONSUL_HTTP_TOKEN=$CMGMT consul acl token create -secret "$1" -description "$2" -policy-name "$3" >/dev/null
+}
+if [ "$CACL" = 1 ]; then
+	CMGMT=$(cat "$ETC/consul-management.token")
+	wait_for 60 "Consul ACLs" env CONSUL_HTTP_TOKEN="$CMGMT" consul acl token read -self ||
+		die "Consul ACLs are not ready: journalctl -u consul"
+	acl_policy flotila-agents "Consul and Nomad agents: own node, Nomad's services" '
+agent_prefix "" { policy = "read" }
+node_prefix "" { policy = "write" }
+service_prefix "" { policy = "write" }'
+	acl_policy flotila-anonymous "anonymous: read the catalog (templates, DNS)" '
+node_prefix "" { policy = "read" }
+service_prefix "" { policy = "read" }'
+	acl_policy flotila-edge "edge (Caddy): certificates in flotila/caddytls/ with locks" '
+agent_prefix "" { policy = "read" }
+node_prefix "" { policy = "read" }
+service_prefix "" { policy = "read" }
+session_prefix "" { policy = "write" }
+key_prefix "flotila/caddytls/" { policy = "write" }'
+	acl_token "$CONSUL_AGENT_TOKEN" "flotila agents" flotila-agents
+	acl_token "$(cat "$ETC/consul-edge.token")" "flotila edge" flotila-edge
+	CONSUL_HTTP_TOKEN=$CMGMT consul acl token update -id 00000000-0000-0000-0000-000000000002 \
+		-description "Anonymous Token" -policy-name flotila-anonymous >/dev/null
+	# Workload identity for job services (Nomad 1.10+ has no other way).
+	if ! CONSUL_HTTP_TOKEN=$CMGMT consul acl auth-method read -name nomad-workloads >/dev/null 2>&1; then
+		log "Consul auth method for Nomad workloads"
+		CONSUL_HTTP_TOKEN=$CMGMT nomad setup consul -y \
+			-jwks-url https://127.0.0.1:4646/.well-known/jwks.json -jwks-ca-file /etc/nomad.d/tls/ca.pem >/dev/null ||
+			die "nomad setup consul failed"
+	fi
+	# Tasks may read the catalog, not KV (setup's default allows all KV,
+	# where the edge keeps its certificates), in both Nomad namespaces.
+	acl_policy policy-nomad-tasks "Nomad tasks: read the catalog" '
+node_prefix "" { policy = "read" }
+service_prefix "" { policy = "read" }'
+	for ns in default flotila-system; do
+		CONSUL_HTTP_TOKEN=$CMGMT consul acl role read -name "nomad-$ns-tasks" >/dev/null 2>&1 ||
+			CONSUL_HTTP_TOKEN=$CMGMT consul acl role create -name "nomad-$ns-tasks" \
+				-description "Nomad tasks in namespace $ns" -policy-name policy-nomad-tasks >/dev/null
+	done
+fi
 if [ ! -s "$ETC/nomad-management.token" ]; then
 	log "bootstrapping Nomad ACL"
 	out=$(nomad acl bootstrap -json) ||
@@ -954,7 +1057,8 @@ else
 	# Clusters without TLS: the snapshot job (a container) uses the private address.
 	snap=http://$PRIV:4646
 fi
-SNAPSHOT_NOMAD_ADDR=$snap FLOTILA_IMAGE=$IMAGE EDGE_IMAGE=$EDGE_IMAGE \
+[ "$CACL" != 1 ] || EDGE_CONSUL_TOKEN=$(cat "$ETC/consul-edge.token")
+EDGE_CONSUL_TOKEN=${EDGE_CONSUL_TOKEN:-} SNAPSHOT_NOMAD_ADDR=$snap FLOTILA_IMAGE=$IMAGE EDGE_IMAGE=$EDGE_IMAGE \
 	FLOTILA_TOKEN=$(cat "$ETC/flotila-token") FLOTILA_DOMAIN=$DOMAIN ACME_EMAIL=$EMAIL ACME_CA=$acme_ca \
 	sh "$SRC/deploy/install.sh" >/dev/null
 
@@ -980,6 +1084,7 @@ fi
 echo
 echo "Nomad management token: $ETC/nomad-management.token"
 echo "  export NOMAD_TOKEN=\$(sudo cat $ETC/nomad-management.token)"
+[ "$CACL" != 1 ] || echo "Consul management token: $ETC/consul-management.token (CONSUL_HTTP_TOKEN)"
 [ "$TLS" != 1 ] || echo "  (Nomad API: https://127.0.0.1:4646 with the CA $TLSD/nomad-ca.pem; login shells here set NOMAD_ADDR/NOMAD_CACERT)"
 [ "$ACME_STAGING" != true ] || echo "Let's Encrypt STAGING: browsers will not trust the certificates (--acme-production to switch)."
 echo

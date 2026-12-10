@@ -58,7 +58,16 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 - Clusters bootstrapped before TLS keep running without it (turning it on
   needs every node at once); their join command still has `--keys` and
   `--intro-token`.
-- Not done for you: Consul ACLs (Consul's API is on loopback only).
+- Consul ACLs (new clusters): `default_policy = "deny"`. Anonymous requests
+  may read the catalog (Nomad templates, DNS); the agents share one token
+  (own node, Nomad's services); job services, and tasks whose templates
+  look up services (a `consul {}` block: the edge, apps with database links,
+  database backups and restores), get tokens through Nomad workload identity
+  (`nomad setup consul`, auth method `nomad-workloads`; tasks may read nodes
+  and services, not KV);
+  the edge's token (in `nomad/jobs/flotila-edge` as `CONSUL_HTTP_TOKEN`)
+  can write only `flotila/caddytls/`. Management token:
+  `/etc/flotila/consul-management.token` on the first node.
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
 

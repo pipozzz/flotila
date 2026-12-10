@@ -89,3 +89,42 @@ func TestCronJob(t *testing.T) {
 		t.Fatal("env and links must come from the cron job's own variables")
 	}
 }
+
+// Tasks whose templates look up Consul services need a consul block, or
+// Nomad gives their templates no Consul token when Consul ACLs are on.
+func TestConsulReaders(t *testing.T) {
+	linked := &app.App{ID: app.MakeID("shop", "prod", "api"), Name: "api", Image: "acme/api:1",
+		Databases: []app.DBLink{{DB: app.MakeID("shop", "prod", "pg"), Name: "pg", Env: "DATABASE_URL", Kind: "postgres"}},
+		Services:  []app.Service{{Name: "web", Port: 80, Count: 1, CPU: 100, MemoryMB: 64}}}
+	if AppJob(linked).TaskGroups[0].Tasks[0].Consul == nil {
+		t.Error("app with a database link: no consul block")
+	}
+	cron := CronJob(linked, app.Cron{Name: "nightly", Schedule: "0 3 * * *", Command: []string{"true"}, CPU: 100, MemoryMB: 64})
+	if cron.TaskGroups[0].Tasks[0].Consul == nil {
+		t.Error("cron job with a database link: no consul block")
+	}
+	plain := &app.App{ID: "site", Name: "site", Image: "nginx", Services: []app.Service{{Name: "web", Port: 80, Count: 1, CPU: 100, MemoryMB: 64}}}
+	if AppJob(plain).TaskGroups[0].Tasks[0].Consul != nil {
+		t.Error("app without links: consul block")
+	}
+	d := &app.Database{ID: app.MakeID("shop", "prod", "pg"), Name: "pg", Kind: "postgres", Backup: &app.DBBackup{Schedule: "@daily", KeepDaily: 7}}
+	for _, tk := range DBBackupJob(d).TaskGroups[0].Tasks {
+		if (tk.Name == "dump") != (tk.Consul != nil) {
+			t.Errorf("backup task %s consul %v", tk.Name, tk.Consul)
+		}
+	}
+	found := false
+	for _, tk := range RestoreJob(d, "r1", "abc123").TaskGroups[0].Tasks {
+		for _, tp := range tk.Templates {
+			if strings.Contains(*tp.EmbeddedTmpl, "range service") {
+				found = true
+				if tk.Consul == nil {
+					t.Errorf("restore task %s reads Consul without a consul block", tk.Name)
+				}
+			}
+		}
+	}
+	if !found {
+		t.Error("restore job: no Consul lookup found")
+	}
+}

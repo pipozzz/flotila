@@ -59,9 +59,9 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   - `CF_API_TOKEN` alone (no `ACME_DNS`) = Cloudflare shortcut
   - New provider = add `github.com/caddy-dns/<name>` to the `DNS_MODULES`
     build arg and rebuild; built in: cloudflare, route53, digitalocean, hetzner.
-- Production: with Consul ACLs on, give the edge a token with
-  `service:read`, `node:read` and `key:write` on `flotila/caddytls/`, and the
-  Nomad clients a token that can register services.
+- Consul ACLs: the edge reads `CONSUL_HTTP_TOKEN` from `nomad/jobs/flotila-edge`
+  (bootstrap.sh creates it: `key:write` on `flotila/caddytls/`, `session:write`
+  for locks, reads of agent, nodes and services).
 - Dead upstreams: `dial_timeout 1s` + `lb_try_duration` retries, so a crashed
   node costs at most one slow request per 30 s instead of every Nth request.
 - Frontend failover: keepalived VIP (on-prem, Hetzner floating IP via hook) or
@@ -237,7 +237,17 @@ Nomad variable `bootstrap/join` (gossip keys, agent certificates, an
 introduction token) over HTTPS, trusting the server by a pinned public key:
 no secrets in the join command, and no CA key leaves the first node. The
 agent certificates are shared (one server, one client certificate), so
-every node is trusted alike; per-node certificates would need the CA online. The first three nodes become servers. Release images are
+every node is trusted alike; per-node certificates would need the CA online.
+Consul ACLs deny by default; anonymous may read nodes and services (DNS,
+humans on a node). Nomad gives a template no token at all unless its task
+has a `consul {}` block, so tasks that look up services carry one (the edge;
+in `render`: apps with database links, DB backups and restores) and get a
+token through workload identity (auth method `nomad-workloads`, JWKS from
+the local Nomad server; role `nomad-<namespace>-tasks`: read nodes and
+services). Job services register with per-service identities. Agents share
+one token. The edge's own token (KV `flotila/caddytls/`, sessions for its
+locks) is `CONSUL_HTTP_TOKEN` in its variable. Nothing but the edge can read
+KV: certificates and keys live there. The first three nodes become servers. Release images are
 multi-arch on GHCR (`release.yml` on `v*` tags; the edge image is versioned
 separately in `deploy/caddy/VERSION` and published by `edge.yml`, since
 compiling Caddy with its plugins is the slow part of a release and it

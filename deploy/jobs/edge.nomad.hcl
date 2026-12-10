@@ -75,6 +75,10 @@ job "flotila-edge" {
     task "caddy" {
       driver = "docker"
 
+      # A Consul token for the templates below (catalog reads) when Consul
+      # ACLs are on; Caddy's own token (certificates) is CONSUL_HTTP_TOKEN.
+      consul {}
+
       config {
         image        = var.caddy_image
         network_mode = "host"

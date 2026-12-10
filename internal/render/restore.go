@@ -119,6 +119,7 @@ DBPORT={{ .Port }}
 		DestPath: ptr("secrets/db.env"),
 		Envvars:  ptr(true),
 	}}
+	consulReader(restore)
 	job, tg := restoreJob(d.ID, restoreID, snapshot, fetchDump(snapshot, file), restore)
 	if d.Kind == "redis" {
 		// The database connects back to the throwaway redis on this port.
