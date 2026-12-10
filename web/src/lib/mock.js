@@ -409,6 +409,51 @@ function deployMock(t, b) {
   return { plan: { project, changes }, notes }
 }
 
+// ---- cluster autoscaling ----
+const minsAgo = (n) => new Date(Date.now() - n * 6e4).toISOString()
+const groups = [{
+  name: 'workers', enabled: true, node_pool: 'default', provider: 'hetzner', token_set: true,
+  hetzner: { server_types: ['cpx32', 'cpx42'], location: 'nbg1', image: 'ubuntu-24.04', network: '4711', ssh_keys: ['ops'] },
+  min: 3, max: 6, desired: 4, scale_up_cpu: 80, scale_up_memory: 75, scale_down_cpu: 25, scale_down_memory: 25,
+  cooldown_seconds: 300, drain_deadline_seconds: 600, last_scale: minsAgo(42),
+  status: { checked: minsAgo(0.3), ready: 4, joining: 0, cpu_percent: 63.4, memory_percent: 58.1, blocked_evals: 0,
+    decision: 'none: at desired 4 (CPU 63%, memory 58%)',
+    nodes: [
+      { name: 'fl-1', node_id: 'a1', status: 'ready', allocs: 9 },
+      { name: 'fl-2', node_id: 'a2', status: 'ready', allocs: 8 },
+      { name: 'fl-3', node_id: 'a3', status: 'ready', allocs: 7 },
+      { name: 'workers-3f2a1c', node_id: 'b1', server_id: '58212345', server_type: 'cpx32', status: 'ready', allocs: 6 },
+    ] },
+  events: [
+    { time: minsAgo(42), type: 'scale_up', message: 'server workers-3f2a1c created (3 node(s), desired 4 (CPU 84%, memory 61%, 0 blocked))' },
+    { time: minsAgo(190), type: 'removed', message: 'server workers-91bd07 deleted' },
+    { time: minsAgo(201), type: 'scale_down', message: 'draining workers-91bd07 (4 node(s), desired 3 (CPU 21%, memory 18%))' },
+    { time: minsAgo(2900), type: 'config', message: 'enabled by peter: 3–6 nodes, desired 3' },
+  ],
+}]
+function groupsMock(method, p, body, url) {
+  if (p === '/api/autoscaling') return structuredClone(groups)
+  const m = p.match(/^\/api\/autoscaling\/([^/]+)(\/check)?$/) ?? fail(404, 'not found')
+  const name = decodeURIComponent(m[1])
+  const i = groups.findIndex((g) => g.name === name)
+  if (m[2]) { if (i < 0) fail(404, 'not found'); groups[i].status.checked = new Date().toISOString(); return structuredClone(groups[i]) }
+  if (method === 'GET') return structuredClone(groups[i] ?? fail(404, 'not found'))
+  if (method === 'DELETE') {
+    if (i < 0) fail(404, 'not found')
+    if (groups[i].status.nodes.some((n) => n.server_id)) fail(409, 'the group still has servers: set min and max to 0 and wait until they are removed')
+    groups.splice(i, 1); return null
+  }
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `autoscaling group name "${name}": lowercase letters, digits and single dashes`)
+  const old = groups[i]
+  const { token, ...rest } = body
+  if (!token && !old?.token_set) fail(422, 'token: a Hetzner Cloud API token (read & write)')
+  const g = { ...rest, name, token_set: true, desired: body.desired ?? old?.desired ?? body.min,
+    status: old?.status ?? { ready: 0, joining: 0, cpu_percent: 0, memory_percent: 0, nodes: [], decision: '' },
+    events: [{ time: new Date().toISOString(), type: 'config', message: `${body.enabled ? 'enabled' : 'disabled'} by peter: ${body.min}–${body.max} nodes, desired ${body.desired ?? body.min}` }, ...(old?.events ?? [])] }
+  if (i >= 0) groups[i] = g; else groups.push(g)
+  return structuredClone(g)
+}
+
 // ---- image watches ----
 const hoursAgo = (n) => new Date(Date.now() - n * 36e5).toISOString()
 const watches = [
@@ -726,6 +771,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/import/compose') return importMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
+  if (p.startsWith('/api/autoscaling')) return groupsMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))

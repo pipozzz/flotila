@@ -25,7 +25,10 @@ Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
 every node is an edge unless `--no-edge`. A new join command:
 `... | sudo sh -s -- --join-command` on the first node. Other flags:
 `--version`, `--private-ip`, `--cpu-total-compute`, `--acme-staging`,
-`--no-firewall`; `--help`. Re-running is
+`--no-firewall`; `--help`. A client for another Nomad node pool needs a
+join command made for it (introduction tokens are bound to a pool):
+`--join-command --node-pool batch` prints one with `--client --node-pool batch`. New nodes can also come
+from [cluster autoscaling](/guide/autoscaling). Re-running is
 safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 (root only).
 
@@ -38,15 +41,17 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   certificates valid 10 years). The join command carries no keys: a 24 h ACL
   token that can read only the join bundle (gossip keys, agent certificates,
   an introduction token) and the pin of the servers' HTTPS key, so the
-  bundle travels over verified TLS. Every node holds the agent certificates,
-  so every node is trusted alike. Nomad CLI on a node:
+  bundle travels over verified TLS. Nodes joined with `--client` get a
+  bundle without the server certificates. Every node holds the agent
+  certificates of its role. Nomad CLI on a node:
   `export NOMAD_ADDR=https://127.0.0.1:4646 NOMAD_CACERT=/etc/nomad.d/tls/ca.pem`
   (login shells there set it).
 - Firewall (iptables, `flotila-firewall.service`): SSH, 80/443 on edge nodes,
   the private interface and local containers; everything else is dropped,
   published container ports included. With a public `--private-ip`
   (`--allow-public`) pass the cluster's networks with `--trusted CIDR,...`.
-  `--no-firewall` removes it. IPv4 only.
+  `--no-firewall` removes it. IPv4 only. Containers cannot reach the cloud
+  metadata service (`169.254.169.254`).
 - Nomad and Consul versions are pinned in bootstrap.sh and the packages are
   held: upgrade deliberately, one server at a time.
 - Backups (hourly Raft snapshots of all flotila state to restic): on the

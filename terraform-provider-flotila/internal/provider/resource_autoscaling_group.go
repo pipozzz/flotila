@@ -1,0 +1,215 @@
+package provider
+
+import (
+	"context"
+	"errors"
+	"net/url"
+
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+// Cluster autoscaling group. The desired node count is the autoscaler's:
+// Terraform sets min and max and leaves desired alone.
+type groupResource struct{ c *client }
+
+func newGroupResource() resource.Resource { return &groupResource{} }
+
+type groupModel struct {
+	ID              types.String `tfsdk:"id"`
+	Name            types.String `tfsdk:"name"`
+	Enabled         types.Bool   `tfsdk:"enabled"`
+	NodePool        types.String `tfsdk:"node_pool"`
+	Token           types.String `tfsdk:"hetzner_token"`
+	ServerTypes     types.List   `tfsdk:"server_types"`
+	Location        types.String `tfsdk:"location"`
+	Image           types.String `tfsdk:"image"`
+	Network         types.String `tfsdk:"network"`
+	Firewalls       types.List   `tfsdk:"firewalls"`
+	SSHKeys         types.List   `tfsdk:"ssh_keys"`
+	Min             types.Int64  `tfsdk:"min"`
+	Max             types.Int64  `tfsdk:"max"`
+	ScaleUpCPU      types.Int64  `tfsdk:"scale_up_cpu"`
+	ScaleUpMemory   types.Int64  `tfsdk:"scale_up_memory"`
+	ScaleDownCPU    types.Int64  `tfsdk:"scale_down_cpu"`
+	ScaleDownMemory types.Int64  `tfsdk:"scale_down_memory"`
+	Cooldown        types.Int64  `tfsdk:"cooldown_seconds"`
+	DrainDeadline   types.Int64  `tfsdk:"drain_deadline_seconds"`
+	BootstrapArgs   types.String `tfsdk:"bootstrap_args"`
+}
+
+type apiGroup struct {
+	Name     string `json:"name"`
+	Enabled  bool   `json:"enabled"`
+	NodePool string `json:"node_pool"`
+	Hetzner  struct {
+		ServerTypes []string `json:"server_types"`
+		Location    string   `json:"location"`
+		Image       string   `json:"image"`
+		Network     string   `json:"network"`
+		Firewalls   []string `json:"firewalls"`
+		SSHKeys     []string `json:"ssh_keys"`
+	} `json:"hetzner"`
+	Min             int64  `json:"min"`
+	Max             int64  `json:"max"`
+	Desired         int64  `json:"desired"`
+	ScaleUpCPU      int64  `json:"scale_up_cpu"`
+	ScaleUpMemory   int64  `json:"scale_up_memory"`
+	ScaleDownCPU    int64  `json:"scale_down_cpu"`
+	ScaleDownMemory int64  `json:"scale_down_memory"`
+	Cooldown        int64  `json:"cooldown_seconds"`
+	DrainDeadline   int64  `json:"drain_deadline_seconds"`
+	BootstrapArgs   string `json:"bootstrap_args"`
+}
+
+func (r *groupResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_autoscaling_group"
+}
+
+func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	pct := func(d int64, desc string) schema.Int64Attribute {
+		return schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(d), Description: desc}
+	}
+	resp.Schema = schema.Schema{
+		Description: "Keeps a Nomad node pool between min and max nodes with Hetzner Cloud servers (cluster autoscaling).",
+		Attributes: map[string]schema.Attribute{
+			"id":        schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
+			"name":      schema.StringAttribute{Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"enabled":   schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
+			"node_pool": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("default")},
+			"hetzner_token": schema.StringAttribute{Required: true, Sensitive: true,
+				Description: "Hetzner Cloud API token (read & write). Write-only: flotila never returns it."},
+			"server_types":           schema.ListAttribute{Required: true, ElementType: types.StringType, Description: "Tried in order, e.g. [\"cpx32\", \"cpx42\"]."},
+			"location":               schema.StringAttribute{Required: true, Description: "e.g. nbg1, fsn1, hel1."},
+			"image":                  schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("ubuntu-24.04")},
+			"network":                schema.StringAttribute{Required: true, Description: "ID of the cluster's private network."},
+			"firewalls":              schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner firewall IDs."},
+			"ssh_keys":               schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Hetzner SSH key names or IDs."},
+			"min":                    schema.Int64Attribute{Required: true},
+			"max":                    schema.Int64Attribute{Required: true},
+			"scale_up_cpu":           pct(80, "Reserved CPU % at which a node is added."),
+			"scale_up_memory":        pct(75, "Reserved memory % at which a node is added."),
+			"scale_down_cpu":         pct(25, "Reserved CPU % at or below which (with memory) a node is removed."),
+			"scale_down_memory":      pct(25, "Reserved memory % at or below which (with CPU) a node is removed."),
+			"cooldown_seconds":       pct(300, "Seconds between changes."),
+			"drain_deadline_seconds": pct(600, "Drain deadline of a node being removed."),
+			"bootstrap_args":         schema.StringAttribute{Optional: true, Description: "More bootstrap.sh flags for new nodes."},
+		},
+	}
+}
+
+func (r *groupResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	r.c = clientFrom(req.ProviderData, &resp.Diagnostics)
+}
+
+func (r *groupResource) write(ctx context.Context, m *groupModel) error {
+	b := map[string]any{
+		"enabled": m.Enabled.ValueBool(), "node_pool": m.NodePool.ValueString(), "provider": "hetzner",
+		"token": m.Token.ValueString(),
+		"hetzner": map[string]any{
+			"server_types": strList(ctx, m.ServerTypes), "location": m.Location.ValueString(), "image": m.Image.ValueString(),
+			"network": m.Network.ValueString(), "firewalls": strList(ctx, m.Firewalls), "ssh_keys": strList(ctx, m.SSHKeys),
+		},
+		"min": m.Min.ValueInt64(), "max": m.Max.ValueInt64(),
+		"scale_up_cpu": m.ScaleUpCPU.ValueInt64(), "scale_up_memory": m.ScaleUpMemory.ValueInt64(),
+		"scale_down_cpu": m.ScaleDownCPU.ValueInt64(), "scale_down_memory": m.ScaleDownMemory.ValueInt64(),
+		"cooldown_seconds": m.Cooldown.ValueInt64(), "drain_deadline_seconds": m.DrainDeadline.ValueInt64(),
+		"bootstrap_args": m.BootstrapArgs.ValueString(),
+	}
+	// Keep the autoscaler's desired count, moved into the new range.
+	var cur apiGroup
+	if err := r.c.do(ctx, "GET", "/api/autoscaling/"+url.PathEscape(m.Name.ValueString()), nil, &cur); err == nil {
+		b["desired"] = max(m.Min.ValueInt64(), min(cur.Desired, m.Max.ValueInt64()))
+	} else if !errors.Is(err, errNotFound) {
+		return err
+	}
+	if err := r.c.do(ctx, "PUT", "/api/autoscaling/"+url.PathEscape(m.Name.ValueString()), b, nil); err != nil {
+		return err
+	}
+	return r.read(ctx, m.Name.ValueString(), m)
+}
+
+func (r *groupResource) read(ctx context.Context, name string, m *groupModel) error {
+	var g apiGroup
+	if err := r.c.do(ctx, "GET", "/api/autoscaling/"+url.PathEscape(name), nil, &g); err != nil {
+		return err
+	}
+	m.ID, m.Name = types.StringValue(g.Name), types.StringValue(g.Name)
+	m.Enabled, m.NodePool = types.BoolValue(g.Enabled), types.StringValue(g.NodePool)
+	m.ServerTypes = listOf(g.Hetzner.ServerTypes, m.ServerTypes)
+	m.Location, m.Image, m.Network = types.StringValue(g.Hetzner.Location), types.StringValue(g.Hetzner.Image), types.StringValue(g.Hetzner.Network)
+	m.Firewalls, m.SSHKeys = listOf(g.Hetzner.Firewalls, m.Firewalls), listOf(g.Hetzner.SSHKeys, m.SSHKeys)
+	m.Min, m.Max = types.Int64Value(g.Min), types.Int64Value(g.Max)
+	m.ScaleUpCPU, m.ScaleUpMemory = types.Int64Value(g.ScaleUpCPU), types.Int64Value(g.ScaleUpMemory)
+	m.ScaleDownCPU, m.ScaleDownMemory = types.Int64Value(g.ScaleDownCPU), types.Int64Value(g.ScaleDownMemory)
+	m.Cooldown, m.DrainDeadline = types.Int64Value(g.Cooldown), types.Int64Value(g.DrainDeadline)
+	m.BootstrapArgs = optString(g.BootstrapArgs, m.BootstrapArgs)
+	return nil // hetzner_token: kept from the plan / state
+}
+
+func (r *groupResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m groupModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("create autoscaling group", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *groupResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m groupModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	err := r.read(ctx, m.ID.ValueString(), &m)
+	if errors.Is(err, errNotFound) {
+		resp.State.RemoveResource(ctx)
+		return
+	} else if err != nil {
+		resp.Diagnostics.AddError("read autoscaling group", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *groupResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var m groupModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("update autoscaling group", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+// Delete fails while the group still has servers (set min and max to 0
+// first and apply, then remove the resource once they are gone).
+func (r *groupResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m groupModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.c.do(ctx, "DELETE", "/api/autoscaling/"+url.PathEscape(m.ID.ValueString()), nil, nil); err != nil && !errors.Is(err, errNotFound) {
+		resp.Diagnostics.AddError("delete autoscaling group", err.Error())
+	}
+}
+
+func (r *groupResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}

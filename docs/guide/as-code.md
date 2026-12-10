@@ -84,6 +84,7 @@ docker-compose* in the UI return them too).
 
 [terraform-provider-flotila](https://github.com/pipozzz/flotila/tree/main/terraform-provider-flotila) manages
 projects, databases, apps and image watches (`flotila_project`,
-`flotila_database`, `flotila_app`, `flotila_watch`), with import and
+`flotila_database`, `flotila_app`, `flotila_watch`), and
+[cluster autoscaling groups](/guide/autoscaling) (`flotila_autoscaling_group`), with import and
 waiting for healthy deployments. `flotila.yaml` ([projects as code](/guide/as-code)) covers the same
 ground without Terraform; use one of the two per project.

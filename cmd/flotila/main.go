@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/autoscale"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/server"
 )
@@ -26,6 +27,9 @@ func main() {
 	flag.Parse()
 
 	token := os.Getenv("FLOTILA_TOKEN")
+	if v := os.Getenv("FLOTILA_HETZNER_ENDPOINT"); v != "" { // tests: a fake Hetzner API
+		autoscale.HetznerEndpoint = v
+	}
 	if token == "" {
 		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
 	}
@@ -63,6 +67,7 @@ func main() {
 	go srv.Notify(ctx, 20*time.Second)
 	go srv.Rollouts(ctx, 5*time.Second)
 	go srv.Watches(ctx, time.Minute)
+	go srv.Autoscaling(ctx, 30*time.Second)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
