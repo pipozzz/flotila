@@ -6,9 +6,19 @@ export default defineConfig({
   description: 'A lightweight PaaS on HashiCorp Nomad',
   base: '/flotila/',
   cleanUrls: true,
+  srcExclude: ['brand/**'],
   lastUpdated: true,
-  head: [['meta', { name: 'theme-color', content: '#0f766e' }]],
+  head: [
+    ['link', { rel: 'icon', type: 'image/svg+xml', href: '/flotila/favicon.svg' }],
+    ['meta', { name: 'theme-color', content: '#0d9488' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:title', content: 'flotila: a small PaaS on Nomad' }],
+    ['meta', { property: 'og:description', content: 'Git push or an image, a domain, a database. One Go binary, no database of its own.' }],
+    ['meta', { property: 'og:image', content: 'https://pipozzz.github.io/flotila/og.png' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+  ],
   themeConfig: {
+    logo: '/logo.svg',
     nav: [
       { text: 'Guide', link: '/guide/install' },
       { text: 'API', link: '/reference/api' },

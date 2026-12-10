@@ -1,12 +1,19 @@
 <script>
-  // A fleet in formation: three hulls on a waterline.
+  // flotila: a hull carrying three containers (your apps) on the water.
+  // Same mark as docs/public/logo.svg.
   let { class: cls = 'size-7' } = $props()
+  const id = 'lg-f' + Math.random().toString(36).slice(2, 8)
 </script>
-<svg class={cls} viewBox="0 0 32 32" aria-hidden="true">
+<svg class={cls} viewBox="0 0 64 64" aria-hidden="true">
   <defs>
-    <linearGradient id="lg-f" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4" /><stop offset="1" stop-color="#0d9488" /></linearGradient>
+    <linearGradient {id} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4" /><stop offset="1" stop-color="#0d9488" /></linearGradient>
   </defs>
-  <rect width="32" height="32" rx="8" fill="url(#lg-f)" />
-  <path d="M7 19h7l-1.5 3H8.5zM12.5 14h7L18 17h-4zM18 19h7l-1.5 3h-4z" fill="#04201d" />
-  <path d="M6 25c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 4-1" stroke="#04201d" stroke-width="1.5" fill="none" stroke-linecap="round" opacity=".55" />
+  <rect width="64" height="64" rx="15" fill="url(#{id})" />
+  <g fill="#04201d">
+    <rect x="15" y="22" width="10" height="13" rx="2.5" opacity=".75" />
+    <rect x="27" y="16" width="10" height="19" rx="2.5" />
+    <rect x="39" y="22" width="10" height="13" rx="2.5" opacity=".75" />
+    <path d="M9 38h46l-6 10H15z" />
+  </g>
+  <path d="M10 54c3.5 0 3.5-2 7-2s3.5 2 7 2 3.5-2 7-2 3.5 2 7 2 3.5-2 7-2 3.5 2 7 2" stroke="#04201d" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".45" />
 </svg>
