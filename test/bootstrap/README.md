@@ -62,3 +62,5 @@ test/bootstrap/down.sh
 | Template without a `consul {}` block (before the fix) | Nomad sends `X-Consul-Token: invalid-token`: edge stuck on `Missing: catalog.services`; hence `consul {}` in the edge and in rendered tasks that look up services |
 | Redis + app with a database link through the API | both deployments successful; the app task has a Consul token and `REDIS_URL` with the database's Consul address |
 | Re-run on bs1 | ACL objects unchanged, agents not restarted, edge 200 |
+| First node with `--version 0.1.0` (release without Consul ACL support) | warning, cluster built with TLS but without Consul ACLs; flotila and edge up |
+| `NODES=1 up.sh` with the checkout (`--src`) | Consul ACLs on (anonymous KV write 403), edge https 200 |

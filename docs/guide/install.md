@@ -67,7 +67,10 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   and services, not KV);
   the edge's token (in `nomad/jobs/flotila-edge` as `CONSUL_HTTP_TOKEN`)
   can write only `flotila/caddytls/`. Management token:
-  `/etc/flotila/consul-management.token` on the first node.
+  `/etc/flotila/consul-management.token` on the first node. They need
+  flotila v0.2.0 or newer: with an older `--version` the cluster is built
+  without them (a warning says so), and backups on a TLS cluster refuse to
+  start.
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
 

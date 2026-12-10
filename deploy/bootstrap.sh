@@ -429,6 +429,62 @@ for p in nomad:$NOMAD_VERSION consul:$CONSUL_VERSION; do
 done
 systemctl enable -q --now docker
 
+# --- release ------------------------------------------------------------------
+# First node: which flotila (images, job files) this cluster runs. Resolved
+# before the agents are configured: older releases cannot run every feature.
+if [ "$MODE" = init ]; then
+	# Images and job files of the release. A new --version replaces both.
+	if [ -n "$O_VERSION" ]; then
+		VERSION=${O_VERSION#v} IMAGE='' EDGE_IMAGE='' SRC=''
+		[ "$VERSION" != latest ] || VERSION=
+	fi
+	[ -z "$O_IMAGE" ] || IMAGE=$O_IMAGE
+	[ -z "$O_EDGE_IMAGE" ] || EDGE_IMAGE=$O_EDGE_IMAGE
+	[ -z "$O_SRC" ] || SRC=$O_SRC
+	if [ -z "$VERSION" ] && { [ -z "$IMAGE" ] || [ -z "$SRC" ]; }; then
+		tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | jq -r .tag_name)
+		case $tag in "" | null) die "cannot find the latest release of $REPO; pass --version" ;; esac
+		VERSION=${tag#v}
+	fi
+	[ -n "$VERSION" ] || VERSION=custom
+	[ -n "$IMAGE" ] || IMAGE=ghcr.io/$REPO:$VERSION
+	if [ -z "$SRC" ]; then
+		SRC=/opt/flotila/v$VERSION
+		if [ ! -f "$SRC/deploy/install.sh" ]; then
+			log "downloading flotila v$VERSION"
+			rm -rf "$SRC.tmp"
+			mkdir -p "$SRC.tmp"
+			if ! curl -fsSL "https://github.com/$REPO/archive/refs/tags/v$VERSION.tar.gz" -o "$SRC.tgz" ||
+				! tar xzf "$SRC.tgz" -C "$SRC.tmp" --strip-components=1; then
+				rm -rf "$SRC.tmp" "$SRC.tgz"
+				die "cannot download v$VERSION of $REPO"
+			fi
+			rm -f "$SRC.tgz"
+			rm -rf "$SRC"
+			mv "$SRC.tmp" "$SRC"
+		fi
+	fi
+	[ -f "$SRC/deploy/install.sh" ] || die "$SRC/deploy/install.sh not found"
+	# The edge image is versioned on its own (deploy/caddy/VERSION); releases
+	# before that published it with the release's version.
+	if [ -z "$EDGE_IMAGE" ]; then
+		if [ -f "$SRC/deploy/caddy/VERSION" ]; then
+			EDGE_IMAGE=ghcr.io/$REPO-caddy:$(cat "$SRC/deploy/caddy/VERSION")
+		else
+			EDGE_IMAGE=ghcr.io/$REPO-caddy:$VERSION
+		fi
+	fi
+	# Consul ACLs need a release whose jobs carry consul blocks and whose
+	# install.sh hands the edge its token (v0.2.0); with TLS, backups need
+	# the snapshot job on the task socket (same release).
+	if [ "$CACL" = 1 ] && ! grep -q EDGE_CONSUL_TOKEN "$SRC/deploy/install.sh"; then
+		[ -n "$FRESH" ] ||
+			die "flotila $VERSION cannot run with the Consul ACLs this cluster has: pick a newer --version"
+		warn "flotila $VERSION predates Consul ACLs: this cluster runs without them (a newer --version has them)"
+		CACL=''
+	fi
+fi
+
 # --- secrets and role --------------------------------------------------------
 # jcurl PATH [curl args]: a server's Nomad API, trusted by the pinned key
 jcurl() {
@@ -976,48 +1032,6 @@ if ! self_ready; then
 	fi
 fi
 
-# Images and job files of the release. A new --version replaces both.
-if [ -n "$O_VERSION" ]; then
-	VERSION=${O_VERSION#v} IMAGE='' EDGE_IMAGE='' SRC=''
-	[ "$VERSION" != latest ] || VERSION=
-fi
-[ -z "$O_IMAGE" ] || IMAGE=$O_IMAGE
-[ -z "$O_EDGE_IMAGE" ] || EDGE_IMAGE=$O_EDGE_IMAGE
-[ -z "$O_SRC" ] || SRC=$O_SRC
-if [ -z "$VERSION" ] && { [ -z "$IMAGE" ] || [ -z "$SRC" ]; }; then
-	tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | jq -r .tag_name)
-	case $tag in "" | null) die "cannot find the latest release of $REPO; pass --version" ;; esac
-	VERSION=${tag#v}
-fi
-[ -n "$VERSION" ] || VERSION=custom
-[ -n "$IMAGE" ] || IMAGE=ghcr.io/$REPO:$VERSION
-if [ -z "$SRC" ]; then
-	SRC=/opt/flotila/v$VERSION
-	if [ ! -f "$SRC/deploy/install.sh" ]; then
-		log "downloading flotila v$VERSION"
-		rm -rf "$SRC.tmp"
-		mkdir -p "$SRC.tmp"
-		if ! curl -fsSL "https://github.com/$REPO/archive/refs/tags/v$VERSION.tar.gz" -o "$SRC.tgz" ||
-			! tar xzf "$SRC.tgz" -C "$SRC.tmp" --strip-components=1; then
-			rm -rf "$SRC.tmp" "$SRC.tgz"
-			die "cannot download v$VERSION of $REPO"
-		fi
-		rm -f "$SRC.tgz"
-		rm -rf "$SRC"
-		mv "$SRC.tmp" "$SRC"
-	fi
-fi
-[ -f "$SRC/deploy/install.sh" ] || die "$SRC/deploy/install.sh not found"
-# The edge image is versioned on its own (deploy/caddy/VERSION); releases
-# before that published it with the release's version.
-if [ -z "$EDGE_IMAGE" ]; then
-	if [ -f "$SRC/deploy/caddy/VERSION" ]; then
-		EDGE_IMAGE=ghcr.io/$REPO-caddy:$(cat "$SRC/deploy/caddy/VERSION")
-	else
-		EDGE_IMAGE=ghcr.io/$REPO-caddy:$VERSION
-	fi
-fi
-save_state
 
 if [ ! -s "$ETC/flotila-token" ]; then
 	(umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' >"$ETC/flotila-token")
@@ -1038,6 +1052,9 @@ if [ -n "${RESTIC_REPOSITORY:-}" ]; then
 elif [ -f "$ETC/backup.env" ]; then
 	# shellcheck disable=SC1091
 	. "$ETC/backup.env"
+fi
+if [ -n "${RESTIC_REPOSITORY:-}" ] && [ "$TLS" = 1 ] && ! grep -q SNAPSHOT_NOMAD_ADDR "$SRC/deploy/install.sh"; then
+	die "backups on a TLS cluster need flotila v0.2.0 or newer (--version)"
 fi
 if [ -n "${RESTIC_REPOSITORY:-}" ]; then
 	export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY

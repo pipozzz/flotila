@@ -52,7 +52,7 @@ out=$(docker exec bs1 sh /root/flotila/deploy/bootstrap.sh --join-command)
 jtok=$(printf '%s\n' "$out" | sed -n 's/.*--join-token \([0-9a-f-]*\).*/\1/p')
 pin=$(printf '%s\n' "$out" | sed -n "s/.*--pin '\([^']*\)'.*/\1/p")
 join=(--join 10.88.0.11 --join-token "$jtok" --pin "$pin")
-for i in $(seq 2 "$NODES"); do
+for ((i = 2; i <= NODES; i++)); do # not seq: BSD seq 2 1 counts down
   start "bs$i" "10.88.0.1$i"
   sleep 3
   role=--server
