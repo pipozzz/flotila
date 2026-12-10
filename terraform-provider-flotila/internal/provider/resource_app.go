@@ -40,15 +40,26 @@ type volumeModel struct {
 }
 
 type serviceModel struct {
-	Name       types.String  `tfsdk:"name"`
-	Command    types.List    `tfsdk:"command"`
-	Port       types.Int64   `tfsdk:"port"`
-	Domains    types.List    `tfsdk:"domains"`
-	HealthPath types.String  `tfsdk:"health_path"`
-	Count      types.Int64   `tfsdk:"count"`
-	CPU        types.Int64   `tfsdk:"cpu"`
-	MemoryMB   types.Int64   `tfsdk:"memory_mb"`
-	Volumes    []volumeModel `tfsdk:"volumes"`
+	Name       types.String    `tfsdk:"name"`
+	Command    types.List      `tfsdk:"command"`
+	Port       types.Int64     `tfsdk:"port"`
+	Domains    types.List      `tfsdk:"domains"`
+	HealthPath types.String    `tfsdk:"health_path"`
+	Count      types.Int64     `tfsdk:"count"`
+	CPU        types.Int64     `tfsdk:"cpu"`
+	MemoryMB   types.Int64     `tfsdk:"memory_mb"`
+	Volumes    []volumeModel   `tfsdk:"volumes"`
+	Autoscale  *autoscaleModel `tfsdk:"autoscale"`
+}
+
+// autoscaleModel: the Nomad Autoscaler sets the count between min and max.
+type autoscaleModel struct {
+	Min      types.Int64   `tfsdk:"min"`
+	Max      types.Int64   `tfsdk:"max"`
+	CPU      types.Int64   `tfsdk:"cpu_percent"`
+	Memory   types.Int64   `tfsdk:"memory_percent"`
+	RPS      types.Float64 `tfsdk:"requests_per_second"`
+	Cooldown types.Int64   `tfsdk:"cooldown_seconds"`
 }
 
 type appModel struct {
@@ -97,6 +108,14 @@ type apiApp struct {
 			Path string `json:"path"`
 			UID  int64  `json:"uid,omitempty"`
 		} `json:"volumes,omitempty"`
+		Autoscale *struct {
+			Min      int64   `json:"min"`
+			Max      int64   `json:"max"`
+			CPU      int64   `json:"cpu_percent,omitempty"`
+			Memory   int64   `json:"memory_percent,omitempty"`
+			RPS      float64 `json:"requests_per_second,omitempty"`
+			Cooldown int64   `json:"cooldown_seconds,omitempty"`
+		} `json:"autoscale,omitempty"`
 	} `json:"services"`
 }
 
@@ -134,9 +153,19 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"port":        schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
 			"domains":     schema.ListAttribute{Optional: true, ElementType: types.StringType},
 			"health_path": schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /)."},
-			"count":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes)."},
-			"cpu":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MHz per instance."},
-			"memory_mb":   schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
+			"count":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
+			"autoscale": schema.SingleNestedAttribute{Optional: true,
+				Description: "The Nomad Autoscaler keeps the instances between min and max; targets are per instance, the busiest wins.",
+				Attributes: map[string]schema.Attribute{
+					"min":                 schema.Int64Attribute{Required: true},
+					"max":                 schema.Int64Attribute{Required: true},
+					"cpu_percent":         schema.Int64Attribute{Optional: true, Description: "Average CPU use, % of the reserved."},
+					"memory_percent":      schema.Int64Attribute{Optional: true, Description: "Average memory use, % of the reserved."},
+					"requests_per_second": schema.Float64Attribute{Optional: true, Description: "Requests per second per instance at the edge (needs domains)."},
+					"cooldown_seconds":    schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Between changes (default 120)."},
+				}},
+			"cpu":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MHz per instance."},
+			"memory_mb": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
 			"volumes": schema.ListNestedAttribute{Optional: true, NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 				"name": schema.StringAttribute{Required: true},
 				"path": schema.StringAttribute{Required: true},
@@ -211,6 +240,18 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if vols != nil {
 			sm["volumes"] = vols
+		}
+		if as := s.Autoscale; as != nil {
+			am := map[string]any{"min": as.Min.ValueInt64(), "max": as.Max.ValueInt64()}
+			for k, v := range map[string]types.Int64{"cpu_percent": as.CPU, "memory_percent": as.Memory, "cooldown_seconds": as.Cooldown} {
+				if p := intPtr(v); p != nil {
+					am[k] = *p
+				}
+			}
+			if !as.RPS.IsNull() && !as.RPS.IsUnknown() {
+				am["requests_per_second"] = as.RPS.ValueFloat64()
+			}
+			sm["autoscale"] = am
 		}
 		svcs = append(svcs, sm)
 	}
@@ -321,6 +362,19 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		if len(sm.Volumes) == 0 && p.Volumes != nil {
 			sm.Volumes = []volumeModel{}
+		}
+		if as := s.Autoscale; as != nil {
+			am := &autoscaleModel{Min: types.Int64Value(as.Min), Max: types.Int64Value(as.Max), Cooldown: types.Int64Value(as.Cooldown),
+				CPU: types.Int64Null(), Memory: types.Int64Null(), RPS: types.Float64Null()}
+			if pa := p.Autoscale; pa != nil {
+				am.CPU, am.Memory = optInt(as.CPU, pa.CPU), optInt(as.Memory, pa.Memory)
+			} else {
+				am.CPU, am.Memory = optInt(as.CPU, types.Int64Null()), optInt(as.Memory, types.Int64Null())
+			}
+			if as.RPS != 0 {
+				am.RPS = types.Float64Value(as.RPS)
+			}
+			sm.Autoscale = am
 		}
 		svcs = append(svcs, sm)
 	}

@@ -19,7 +19,7 @@ const svc = (name, port, count, running, extra = {}) => ({ name, port, count, ru
 const apps = [
   { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
     domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
-    services: [svc('web', 8080, 3, 3), svc('worker', 0, 2, 2)] },
+    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2)] },
   { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
     domains: ['api.shop.example.com'], status: 'running', services: [svc('api', 3000, 2, 1)] },
   { id: 'shop--production--cron', name: 'cron', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
@@ -225,6 +225,7 @@ function appDetail(id) {
         cpu: 500, memory_mb: 512, health_path: v.port ? '/healthz' : undefined,
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
+        autoscale: v.autoscale,
       })),
       backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
       cron: s.id === 'shop--production--web' ? [
@@ -910,6 +911,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/scaling$/))) {
+    const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
+    const now = Date.now() * 1e6, min = 60e9 * 1e3 / 1e3
+    return (a?.services ?? []).filter((v) => v.autoscale).map((v) => ({ service: v.name, desired: v.count, running: v.running, events: [
+      { time: now - 7 * min, message: 'scaling target from 2 to 3 (requests above 50/s per instance)', previous_count: 2, count: 3 },
+      { time: now - 95 * min, message: 'scaling target from 4 to 2', previous_count: 4, count: 2 },
+    ] }))
+  }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/logs$/)))
     return new Response(['#1 [internal] load build definition from Dockerfile', '#2 [internal] load metadata for docker.io/library/node:24-alpine',

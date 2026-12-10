@@ -82,6 +82,8 @@ export const api = {
   // kind: "apps" | "dbs"
   status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),
   metrics: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/metrics`),
+  // Live count and recent events of autoscaled services (Nomad Autoscaler).
+  appScaling: (id) => req('GET', `/api/apps/${enc(id)}/scaling`),
   logs: (kind, id, alloc, { follow = true, tail = 32768, signal } = {}) =>
     req('GET', `/api/${kind}/${enc(id)}/logs?alloc=${enc(alloc)}&tail=${tail}&follow=${follow}`, undefined, { raw: true, signal }),
 

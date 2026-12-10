@@ -16,7 +16,7 @@
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
-  import { appHealth, splitId, dbKind } from '../lib/format.js'
+  import { appHealth, splitId, dbKind, ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import { takeNote, linkify } from '../lib/templates.svelte.js'
   import { withTag } from '../lib/watches.js'
@@ -34,6 +34,7 @@
   let detail = $state(null)
   let error = $state('')
   let allocs = $state([])
+  let scaling = $state([]) // autoscaled services: [{service, desired, running, events}]
 
   const reload = () => api.app(id).then((d) => (detail = d)).catch((e) => (error = e.message))
   $effect(() => {
@@ -46,6 +47,15 @@
   })
 
   const app = $derived(detail?.app)
+  const scaled = $derived(!!app?.services?.some((s) => s.autoscale))
+  $effect(() => {
+    if (!scaled) return
+    let alive = true
+    const poll = () => api.appScaling(id).then((s) => alive && (scaling = s)).catch(() => {})
+    poll()
+    const t = setInterval(() => !document.hidden && poll(), 15000)
+    return () => { alive = false; clearInterval(t) }
+  })
   const hasSource = $derived(!!app?.source)
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
@@ -270,7 +280,11 @@
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
                   <span class="ml-auto flex items-center gap-3">
                     {#if live}<Pips running={live.running} count={live.count} />{/if}
-                    {#if can.deploy()}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
+                    {#if s.autoscale}
+                      <span class="chip" title="Set by the Nomad Autoscaler">
+                        <Icon name="chart" class="size-3" />autoscaled {s.autoscale.min}–{s.autoscale.max}
+                      </span>
+                    {:else if can.deploy()}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
                 {#if s.domains?.length || s.command || s.volumes?.length || s.health_path}
@@ -279,6 +293,21 @@
                     {#if s.health_path}<span class="chip"><Icon name="check" class="size-3" />{s.health_path}</span>{/if}
                     {#if s.command}<span class="chip mono">{s.command.join(' ')}</span>{/if}
                     {#each s.volumes ?? [] as v}<span class="chip"><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span></span>{/each}
+                  </div>
+                {/if}
+                {#if s.autoscale}
+                  {@const sc = scaling.find((x) => x.service === s.name)}
+                  {@const ev = sc?.events?.[0]}
+                  <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-5 py-2.5 text-[12px] text-muted">
+                    <span>Targets per instance:
+                      {[s.autoscale.cpu_percent && `CPU ${s.autoscale.cpu_percent}%`, s.autoscale.memory_percent && `memory ${s.autoscale.memory_percent}%`, s.autoscale.requests_per_second && `${s.autoscale.requests_per_second} requests/s`].filter(Boolean).join(' · ')}</span>
+                    {#if ev}
+                      <span class="min-w-0 truncate {ev.error ? 'text-bad' : ''}" title={ev.message}>
+                        {ev.count != null ? `${ev.previous_count} → ${ev.count}` : 'checked'} {ago(new Date(ev.time / 1e6).toISOString())}: {ev.message}
+                      </span>
+                    {:else}
+                      <span class="text-faint">No scaling yet.</span>
+                    {/if}
                   </div>
                 {/if}
                 {#if mine.length}

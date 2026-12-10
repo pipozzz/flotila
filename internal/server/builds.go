@@ -263,7 +263,7 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	resp, _, err := s.nomad.Jobs().Register(render.AppJob(a), nil)
+	resp, err := s.deployApp(a)
 	if err != nil {
 		httpErr(w, 502, err)
 		return
@@ -410,7 +410,7 @@ func (s *Server) reconcileOnce() {
 			slog.Warn("reconcile: store", "app", n, "err", err)
 			continue
 		}
-		if _, _, err := s.nomad.Jobs().Register(render.AppJob(a), nil); err != nil {
+		if _, err := s.deployApp(a); err != nil {
 			slog.Warn("reconcile: deploy", "app", n, "err", err)
 			continue
 		}

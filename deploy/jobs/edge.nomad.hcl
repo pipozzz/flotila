@@ -70,6 +70,15 @@ job "flotila-edge" {
       port "https" {
         static = var.https_port
       }
+      # Prometheus metrics (requests per host) on the private address, for
+      # app autoscaling (jobs/autoscaler.nomad.hcl).
+      port "metrics" {}
+    }
+
+    service {
+      name     = "flotila-edge-metrics"
+      provider = "consul"
+      port     = "metrics"
     }
 
     task "caddy" {
@@ -114,6 +123,9 @@ job "flotila-edge" {
         {
           http_port {{ env "NOMAD_PORT_http" }}
           https_port {{ env "NOMAD_PORT_https" }}
+          metrics {
+            per_host
+          }
         {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
@@ -141,6 +153,11 @@ job "flotila-edge" {
 
         :{{ env "NOMAD_PORT_http" }} {
           respond /healthz "ok" 200
+        }
+
+        http://{{ env "NOMAD_IP_metrics" }}:{{ env "NOMAD_PORT_metrics" }} {
+          bind {{ env "NOMAD_IP_metrics" }}
+          metrics /metrics
         }
         {{- if $wild }}{{ range $wild | split "," }}{{ with . | trimSpace }}
 

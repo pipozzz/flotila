@@ -859,6 +859,8 @@ plugin "docker" {
 # Per-allocation CPU/memory for flotila's metrics.
 telemetry {
   publish_allocation_metrics = true
+  # /v1/metrics?format=prometheus, scraped for app autoscaling
+  prometheus_metrics         = true
 }
 EOF
 	# Consul ACLs: the agent's token registers Nomad's own services; job
