@@ -4,6 +4,9 @@ hero:
   name: flotila
   text: A small PaaS on Nomad
   tagline: Git push or an image, a domain, a database. One Go binary, no database of its own, and apps keep serving when the control plane is down.
+  image:
+    src: /logo.svg
+    alt: flotila
   actions:
     - theme: brand
       text: Install

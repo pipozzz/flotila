@@ -1,6 +1,13 @@
-# flotila
+<p align="center">
+  <a href="https://pipozzz.github.io/flotila/"><img src="docs/public/logo.svg" width="96" height="96" alt=""></a>
+</p>
+<h1 align="center">flotila</h1>
+<p align="center">A small PaaS on HashiCorp Nomad: git push or an image, a domain, a database.<br>
+<a href="https://pipozzz.github.io/flotila/"><b>Documentation</b></a> ·
+<a href="https://pipozzz.github.io/flotila/guide/install">Install</a> ·
+<a href="https://github.com/pipozzz/flotila/releases">Releases</a></p>
 
-Lightweight, HA-by-design PaaS on HashiCorp Nomad. Documentation: **https://pipozzz.github.io/flotila/**
+Lightweight and HA by design:
 
 - **No database.** State lives in Nomad Variables (Raft-replicated).
 - **Stateless control plane** (one Go binary, API + UI), run 2+ replicas.
