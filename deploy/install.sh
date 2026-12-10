@@ -1,9 +1,10 @@
 #!/usr/bin/env sh
 # One-time platform install. Run with a Nomad management token in NOMAD_TOKEN.
-# Required env: FLOTILA_IMAGE, FLOTILA_TOKEN, EDGE_IMAGE
+# Required env: FLOTILA_IMAGE, FLOTILA_TOKEN
 # DNS-01 / wildcards: nomad var put nomad/jobs/flotila-edge ... (see jobs/edge.nomad.hcl)
 # Optional: FLOTILA_DOMAIN (admin UI host), FLOTILA_REGISTRY (git builds),
-#           EDGE_IMAGE (required: image built from deploy/caddy),
+#           EDGE_IMAGE (default: ghcr.io/pipozzz/flotila-caddy:<caddy/VERSION>,
+#           the published build of deploy/caddy),
 #           EDGE_STORAGE (override cert storage; default: local Consul agent),
 #           ACME_EMAIL
 # Optional (backups): RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
@@ -40,7 +41,9 @@ if [ $# -gt 0 ]; then
   fi
 fi
 
-nomad job run -detach -var "caddy_image=${EDGE_IMAGE:?set EDGE_IMAGE (build deploy/caddy)}" jobs/edge.nomad.hcl
+# The edge image has its own version (caddy/VERSION), released when it changes.
+EDGE_IMAGE=${EDGE_IMAGE:-ghcr.io/pipozzz/flotila-caddy:$(cat caddy/VERSION)}
+nomad job run -detach -var "caddy_image=$EDGE_IMAGE" jobs/edge.nomad.hcl
 nomad job run -detach -var "image=$FLOTILA_IMAGE" -var "domain=${FLOTILA_DOMAIN:-}" \
   -var "registry=${FLOTILA_REGISTRY:-}" -var "registry_insecure=${FLOTILA_REGISTRY_INSECURE:-false}" jobs/flotila.nomad.hcl
 echo "flotila installed. Mark edge nodes with client meta flotila_edge=true."

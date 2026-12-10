@@ -531,14 +531,13 @@ fi
 [ -z "$O_IMAGE" ] || IMAGE=$O_IMAGE
 [ -z "$O_EDGE_IMAGE" ] || EDGE_IMAGE=$O_EDGE_IMAGE
 [ -z "$O_SRC" ] || SRC=$O_SRC
-if [ -z "$VERSION" ] && { [ -z "$IMAGE" ] || [ -z "$EDGE_IMAGE" ] || [ -z "$SRC" ]; }; then
+if [ -z "$VERSION" ] && { [ -z "$IMAGE" ] || [ -z "$SRC" ]; }; then
 	tag=$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" | jq -r .tag_name)
 	case $tag in "" | null) die "cannot find the latest release of $REPO; pass --version" ;; esac
 	VERSION=${tag#v}
 fi
 [ -n "$VERSION" ] || VERSION=custom
 [ -n "$IMAGE" ] || IMAGE=ghcr.io/$REPO:$VERSION
-[ -n "$EDGE_IMAGE" ] || EDGE_IMAGE=ghcr.io/$REPO-caddy:$VERSION
 if [ -z "$SRC" ]; then
 	SRC=/opt/flotila/v$VERSION
 	if [ ! -f "$SRC/deploy/install.sh" ]; then
@@ -556,6 +555,15 @@ if [ -z "$SRC" ]; then
 	fi
 fi
 [ -f "$SRC/deploy/install.sh" ] || die "$SRC/deploy/install.sh not found"
+# The edge image is versioned on its own (deploy/caddy/VERSION); releases
+# before that published it with the release's version.
+if [ -z "$EDGE_IMAGE" ]; then
+	if [ -f "$SRC/deploy/caddy/VERSION" ]; then
+		EDGE_IMAGE=ghcr.io/$REPO-caddy:$(cat "$SRC/deploy/caddy/VERSION")
+	else
+		EDGE_IMAGE=ghcr.io/$REPO-caddy:$VERSION
+	fi
+fi
 save_state
 
 if [ ! -s "$ETC/flotila-token" ]; then
