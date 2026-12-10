@@ -263,6 +263,10 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	if err := s.syncPullAuth(a, nil); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	resp, err := s.deployApp(a)
 	if err != nil {
 		httpErr(w, 502, err)
@@ -409,6 +413,9 @@ func (s *Server) reconcileOnce() {
 		if err := s.store.Put(a); err != nil {
 			slog.Warn("reconcile: store", "app", n, "err", err)
 			continue
+		}
+		if err := s.syncPullAuth(a, nil); err != nil {
+			slog.Warn("reconcile: pull auth", "app", n, "err", err)
 		}
 		if _, err := s.deployApp(a); err != nil {
 			slog.Warn("reconcile: deploy", "app", n, "err", err)

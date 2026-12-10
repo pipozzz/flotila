@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -113,6 +114,14 @@ func names(v any, key string) []string {
 		out = append(out, fmt.Sprint(get(e, key)))
 	}
 	return out
+}
+
+// docker runs the docker CLI (the test agents use the local daemon).
+func docker(t *testing.T, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil && args[0] != "rm" {
+		t.Fatalf("docker %s: %v %s", strings.Join(args, " "), err, out)
+	}
 }
 
 // fakeRegistry serves a tag list for any repository.
@@ -740,6 +749,80 @@ func TestIntegration(t *testing.T) {
 		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"cron": map[string]any{"hello": nil}})
 		if j, _, err := nc.Jobs().Info(cronJob, nil); err == nil && j.Stop != nil && !*j.Stop {
 			t.Fatal("cron job still registered")
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
+	t.Run("private registry", func(t *testing.T) {
+		root.t = t
+		// A registry with basic auth on the loopback interface (plain HTTP
+		// for Docker and the tag client), holding a copy of busybox.
+		dir := t.TempDir()
+		// bcrypt of "s3cret" (registry:2 accepts only bcrypt htpasswd).
+		os.WriteFile(dir+"/htpasswd", []byte("puller:$2y$05$B0BRezO1XsWOmTg/iflnG.fIk7sr5nbH51bzg1Hb6EVzMbYmxpPgm\n"), 0o644)
+		const host = "localhost:35100"
+		image := host + "/it/bb:1"
+		docker(t, "rm", "-f", "flotila-it-registry")
+		docker(t, "run", "-d", "--name", "flotila-it-registry", "-p", "127.0.0.1:35100:5000", "-v", dir+":/auth:ro",
+			"-e", "REGISTRY_AUTH=htpasswd", "-e", "REGISTRY_AUTH_HTPASSWD_REALM=it", "-e", "REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd", "registry:2")
+		defer docker(t, "rm", "-f", "flotila-it-registry")
+		cfg := t.TempDir() // a docker config of our own: the login never touches the user's
+		docker(t, "pull", "-q", "busybox:1.37")
+		docker(t, "tag", "busybox:1.37", image)
+		for i := 0; ; i++ { // the registry needs a moment to listen
+			login := exec.Command("docker", "--config", cfg, "login", "-u", "puller", "--password-stdin", host)
+			login.Stdin = strings.NewReader("s3cret")
+			if out, err := login.CombinedOutput(); err == nil {
+				break
+			} else if i == 20 {
+				t.Fatalf("docker login: %v %s", err, out)
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		docker(t, "--config", cfg, "push", "-q", image)
+		docker(t, "rmi", image) // the node must pull it, with credentials
+
+		root.must(422, "PUT", "/api/registries/"+host, map[string]any{"username": "puller"})
+		root.must(422, "PUT", "/api/registries/Bad_Host", map[string]any{"username": "puller", "password": "x"})
+		root.must(200, "PUT", "/api/registries/"+host, map[string]any{"username": "puller", "password": "s3cret"})
+		defer root.call("DELETE", "/api/registries/"+host, nil)
+		ls := root.must(200, "GET", "/api/registries", nil)
+		if get(ls, 0, "host") != host || get(ls, 0, "has_password") != true || strings.Contains(fmt.Sprint(ls), "s3cret") {
+			t.Fatalf("registries: %v", ls)
+		}
+		// Password omitted: kept.
+		root.must(200, "PUT", "/api/registries/"+host, map[string]any{"username": "puller"})
+
+		tags, err := s.registryClient().Tags(context.Background(), image)
+		if err != nil || len(tags) != 1 || tags[0] != "1" {
+			t.Fatalf("tags with credentials: %v %v", tags, err)
+		}
+
+		id := proj + "--staging--private"
+		root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": image,
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+			"cron":     []any{map[string]any{"name": "pull", "schedule": "0 3 * * *", "command": []string{"echo", "pulled privately"}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if v, _, err := nc.Variables().Peek(render.PullAuthPath(id, "worker"), nil); err != nil || v == nil || v.Items["password"] != "s3cret" {
+			t.Fatalf("service copy: %v %v", v, err)
+		}
+		root.must(200, "POST", "/api/apps/"+id+"/cron/pull/run", nil)
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			ls := root.must(200, "GET", "/api/apps/"+id+"/cron", nil)
+			run := get(ls, 0, "runs", 0)
+			if st := fmt.Sprint(get(run, "status")); st == "succeeded" {
+				break
+			} else if st == "failed" || time.Now().After(deadline) {
+				t.Fatalf("run %s: %v", st, run)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		// Removing the registry removes the copies (the next pull is anonymous).
+		root.must(204, "DELETE", "/api/registries/"+host, nil)
+		if v, _, _ := nc.Variables().Peek(render.PullAuthPath(app.CronJobID(id, "pull"), render.CronGroup), nil); v != nil {
+			t.Fatal("cron copy kept after the registry was removed")
 		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})

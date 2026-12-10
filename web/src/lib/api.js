@@ -189,6 +189,9 @@ export const api = {
   ssoProviders: () => req('GET', '/api/sso/providers'),
   putSsoProvider: (name, body) => req('PUT', `/api/sso/providers/${enc(name)}`, body),
   deleteSsoProvider: (name) => req('DELETE', `/api/sso/providers/${enc(name)}`),
+  registries: () => req('GET', '/api/registries'),
+  putRegistry: (host, body) => req('PUT', `/api/registries/${enc(host)}`, body),
+  deleteRegistry: (host) => req('DELETE', `/api/registries/${enc(host)}`),
 }
 
 // Reads a text/plain streaming response line by line.

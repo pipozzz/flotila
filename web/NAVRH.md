@@ -24,6 +24,8 @@ mock dátach (dev server nemá restic úložisko).
 - Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
   zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
+- Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
+  (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
 - Notifikácie (`#/notifications`, admin): kanály slack/discord/telegram/webhook,
   udalosti, projekty, testovacia správa.
 - Nastavenia projektu (`#/p/<p>/settings`, admin): popis, prostredia (kópia

@@ -1,9 +1,10 @@
 <script>
   // System (admin): build version, data schema, migration history and the
   // backups taken before each migration, with restore (to go back to an
-  // older release after an upgrade).
+  // older release after an upgrade); registry credentials.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
+  import Registries from '../components/Registries.svelte'
   import { api } from '../lib/api.js'
   import { refresh } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -127,6 +128,8 @@
       {/if}
     </section>
   {/if}
+
+  <Registries />
 </div>
 
 <Modal bind:open title="Restore {pick?.name}?">

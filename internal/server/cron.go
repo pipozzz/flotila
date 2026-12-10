@@ -67,6 +67,9 @@ func (s *Server) removeCron(id string) error {
 	if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), nil); err != nil {
 		return err
 	}
+	if err := s.store.PutVar("default", render.PullAuthPath(id, render.CronGroup), nil); err != nil {
+		return err
+	}
 	return s.store.PutVar("default", store.EnvPath(id), nil)
 }
 

@@ -94,6 +94,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sso", s.publicSSO)
 	mux.HandleFunc("GET /api/sso/{name}/login", s.ssoLogin)
 	mux.HandleFunc("GET /api/sso/{name}/callback", s.ssoCallback)
+	mux.HandleFunc("GET /api/registries", s.need(A, s.listRegistries))
+	mux.HandleFunc("PUT /api/registries/{host}", s.need(A, s.putRegistry))
+	mux.HandleFunc("DELETE /api/registries/{host}", s.need(A, s.deleteRegistry))
 	mux.HandleFunc("GET /api/sso/providers", s.need(A, s.listSSOProviders))
 	mux.HandleFunc("PUT /api/sso/providers/{name}", s.need(A, s.putSSOProvider))
 	mux.HandleFunc("DELETE /api/sso/providers/{name}", s.need(A, s.deleteSSOProvider))
@@ -389,6 +392,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if err := s.syncPullAuth(&a, old); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	if a.Source != nil {
 		if err := s.store.PutGitToken(render.SystemNamespace, render.BuildJobID(a.ID), a.Source.Token); err != nil {
 			httpErr(w, 500, err)
@@ -445,9 +452,10 @@ func (s *Server) syncBackup(a *app.App) error {
 func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	services := []string{"web"}
-	if a, err := s.store.Get(name); err == nil {
+	rec, err := s.store.Get(name)
+	if err == nil {
 		services = services[:0]
-		for _, sv := range a.Services {
+		for _, sv := range rec.Services {
 			services = append(services, sv.Name)
 		}
 	}
@@ -473,6 +481,12 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, sv := range services {
 		if err := s.store.PutVar("default", render.LinkPath(name, sv), nil); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+	}
+	if rec != nil {
+		if err := s.syncPullAuth(&app.App{ID: name}, rec); err != nil {
 			httpErr(w, 500, err)
 			return
 		}

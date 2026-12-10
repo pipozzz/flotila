@@ -1,5 +1,6 @@
-// Package registry lists image tags (OCI distribution API, anonymous or
-// with a bearer token the registry hands out) and picks upgrades.
+// Package registry lists image tags (OCI distribution API: anonymous, with
+// a bearer token the registry hands out, or with stored credentials) and
+// picks upgrades.
 package registry
 
 import (
@@ -53,6 +54,8 @@ type Client struct {
 	HTTP     *http.Client
 	Insecure []string
 	MaxPages int // default 30 (30 000 tags)
+	// Auth returns the credentials stored for a host ("" if none).
+	Auth func(host string) (username, password string)
 }
 
 var linkRe = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
@@ -65,25 +68,30 @@ func (c *Client) Tags(ctx context.Context, image string) ([]string, error) {
 		hc = &http.Client{Timeout: 30 * time.Second}
 	}
 	scheme := "https"
-	if slices.Contains(c.Insecure, r.Host) {
+	// Like Docker: registries on the loopback interface speak plain HTTP.
+	if h, _, _ := strings.Cut(r.Host, ":"); h == "localhost" || h == "127.0.0.1" || slices.Contains(c.Insecure, r.Host) {
 		scheme = "http"
 	}
 	next := fmt.Sprintf("%s://%s/v2/%s/tags/list?n=1000", scheme, r.Host, r.Repo)
-	var token string
+	var user, pass string
+	if c.Auth != nil {
+		user, pass = c.Auth(r.Host)
+	}
+	var authz string // Authorization header once the registry asked for one
 	var tags []string
 	pages := c.MaxPages
 	if pages == 0 {
 		pages = 30
 	}
 	for page := 0; next != "" && page < pages; page++ {
-		resp, err := get(ctx, hc, next, token)
+		resp, err := get(ctx, hc, next, authz)
 		if err != nil {
 			return nil, err
 		}
-		if resp.StatusCode == http.StatusUnauthorized && token == "" {
+		if resp.StatusCode == http.StatusUnauthorized && authz == "" {
 			ch := resp.Header.Get("WWW-Authenticate")
 			resp.Body.Close()
-			if token, err = fetchToken(ctx, hc, ch); err != nil {
+			if authz, err = authorize(ctx, hc, ch, user, pass); err != nil {
 				return nil, fmt.Errorf("%s: %w", r.Name, err)
 			}
 			page--
@@ -115,23 +123,42 @@ func (c *Client) Tags(ctx context.Context, image string) ([]string, error) {
 	return tags, nil
 }
 
-func get(ctx context.Context, hc *http.Client, u, token string) (*http.Response, error) {
+func get(ctx context.Context, hc *http.Client, u, authz string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if authz != "" {
+		req.Header.Set("Authorization", authz)
 	}
 	return hc.Do(req)
 }
 
+// authorize answers a WWW-Authenticate challenge: Basic with the stored
+// credentials, or Bearer with a token from the realm (anonymous, or
+// authenticated with the stored credentials).
+func authorize(ctx context.Context, hc *http.Client, challenge, user, pass string) (string, error) {
+	if strings.HasPrefix(strings.ToLower(challenge), "basic") {
+		if user == "" {
+			return "", errors.New("registry needs credentials (add them under Registries)")
+		}
+		req, _ := http.NewRequest(http.MethodGet, "http://x/", nil)
+		req.SetBasicAuth(user, pass)
+		return req.Header.Get("Authorization"), nil
+	}
+	token, err := fetchToken(ctx, hc, challenge, user, pass)
+	if err != nil {
+		return "", err
+	}
+	return "Bearer " + token, nil
+}
+
 var paramRe = regexp.MustCompile(`(\w+)="([^"]*)"`)
 
-// fetchToken gets an anonymous pull token from the realm a registry names.
-func fetchToken(ctx context.Context, hc *http.Client, challenge string) (string, error) {
+// fetchToken gets a pull token from the realm a registry names.
+func fetchToken(ctx context.Context, hc *http.Client, challenge, user, pass string) (string, error) {
 	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
-		return "", errors.New("registry needs credentials (only public images are watched)")
+		return "", fmt.Errorf("registry auth: unsupported challenge %q", challenge)
 	}
 	p := map[string]string{}
 	for _, m := range paramRe.FindAllStringSubmatch(challenge, -1) {
@@ -147,13 +174,23 @@ func fetchToken(ctx context.Context, hc *http.Client, challenge string) (string,
 	if p["scope"] != "" {
 		q.Set("scope", p["scope"])
 	}
-	resp, err := get(ctx, hc, p["realm"]+"?"+q.Encode(), "")
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p["realm"]+"?"+q.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	if user != "" {
+		req.SetBasicAuth(user, pass)
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("registry auth: HTTP %d (private image?)", resp.StatusCode)
+		if user == "" {
+			return "", fmt.Errorf("registry auth: HTTP %d (private image? add credentials under Registries)", resp.StatusCode)
+		}
+		return "", fmt.Errorf("registry auth: HTTP %d (credentials rejected?)", resp.StatusCode)
 	}
 	var t struct {
 		Token       string `json:"token"`
