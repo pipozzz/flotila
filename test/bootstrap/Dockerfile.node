@@ -1,0 +1,11 @@
+# Bare-ish Debian/Ubuntu server with systemd, for testing deploy/bootstrap.sh.
+ARG BASE=debian:bookworm
+FROM $BASE
+RUN apt-get update && apt-get install -y --no-install-recommends systemd systemd-sysv dbus socat ca-certificates curl iproute2 procps \
+ && rm -rf /var/lib/apt/lists/* \
+ && systemctl mask systemd-logind.service getty.target console-getty.service
+# test registry, reachable as 127.0.0.1:5000 (docker allows plain HTTP there)
+COPY regfwd.service /etc/systemd/system/regfwd.service
+RUN systemctl enable regfwd.service
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
