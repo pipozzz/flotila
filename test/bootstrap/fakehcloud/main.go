@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 )
 
 type server struct {
@@ -65,6 +67,10 @@ func boot(s *server, userData string) {
 }
 
 func main() {
+	// Locations, server types, images, network 1, firewall 10, SSH key "ops".
+	for _, list := range []string{"locations", "server_types", "images", "networks", "firewalls", "ssh_keys"} {
+		http.HandleFunc("GET /v1/"+list, func(w http.ResponseWriter, r *http.Request) { hcloudtest.Serve(w, r, list) })
+	}
 	http.HandleFunc("/v1/servers", func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()

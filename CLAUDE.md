@@ -129,8 +129,10 @@ cron jobs per app (periodic jobs with the app's image, env and links);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
 into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);
 cluster autoscaling groups (Hetzner Cloud servers joining via bootstrap.sh,
-`internal/autoscale`, `server/autoscaling.go`; tested with a fake Hetzner
-API in `test/bootstrap/autoscale.sh`).
+`internal/autoscale`, `server/autoscaling.go`) in cloud accounts (project
+tokens whose options the group form lists, `server/clouds.go`); tested
+with a fake Hetzner API (`internal/autoscale/hcloudtest`,
+`test/bootstrap/autoscale.sh`).
 
 Missing / ideas, roughly by priority:
 private registry credentials for `image:`, app autoscaling (Nomad

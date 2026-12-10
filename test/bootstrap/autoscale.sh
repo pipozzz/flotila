@@ -4,7 +4,8 @@
 # container (10.88.0.101...) that runs its user data, so the whole path is
 # real: introduction token, bootstrap.sh --join as a client, drain, delete.
 #   test/bootstrap/autoscale.sh     start the fake, point flotila on bs1 at it
-#   then create a group (docs/guide/autoscaling.md) with
+#   then add a cloud account (any token but "bad") and a group in it
+#   (docs/guide/autoscaling.md): location nbg1, network "1", with
 #   "bootstrap_args": "--src /root/flotila --image 127.0.0.1:5000/pipozzz/flotila:0.0.0-test --cpu-total-compute 4000"
 set -euo pipefail
 cd "$(dirname "$0")"

@@ -31,6 +31,7 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/autoscale"
+	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/render"
 )
 
@@ -609,6 +610,9 @@ func TestIntegration(t *testing.T) {
 		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			mu.Lock()
 			defer mu.Unlock()
+			if hcloudtest.Serve(w, r, r.URL.Path) {
+				return
+			}
 			switch {
 			case r.Method == "POST":
 				var b map[string]any
@@ -634,14 +638,34 @@ func TestIntegration(t *testing.T) {
 		autoscale.HetznerEndpoint = fake.URL
 		defer func() { autoscale.HetznerEndpoint = old }()
 
-		group := map[string]any{"enabled": true, "min": 2, "max": 3, "token": "tok",
-			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "7"}}
-		root.must(422, "PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "token": "tok",
+		// A cloud account: Hetzner must accept the token; it is never shown.
+		root.must(422, "PUT", "/api/clouds/hz", map[string]any{"token": "bad"})
+		root.must(422, "PUT", "/api/clouds/hz", map[string]any{})
+		if c := root.must(200, "PUT", "/api/clouds/hz", map[string]any{"token": "tok"}); get(c, "token") != nil || get(c, "token_set") != true || get(c, "provider") != "hetzner" {
+			t.Fatalf("cloud view %v", c)
+		}
+		if o := root.must(200, "GET", "/api/clouds/hz/options", nil); get(o, "networks", 0, "id") != "1" || get(o, "server_types", 0, "monthly_prices", "nbg1") == nil {
+			t.Fatalf("options %v", o)
+		}
+
+		group := map[string]any{"enabled": true, "min": 2, "max": 3, "cloud": "hz",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "1", "ssh_keys": []string{"ops"}}}
+		root.must(422, "PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "cloud": "hz",
 			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "cluster-net"}})
+		root.must(422, "PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "cloud": "nope",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "1"}})
+		// Checked against the project: cpx42 is not sold in Ashburn, and
+		// network 1 has no subnet there.
+		code, bad := root.call("PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "cloud": "hz",
+			"hetzner": map[string]any{"server_types": []string{"cpx42"}, "location": "ash", "network": "1"}})
+		if msg := fmt.Sprint(bad); code != 422 || !strings.Contains(msg, "not sold in ash") || !strings.Contains(msg, "no subnet in us-east") {
+			t.Fatalf("checked against the project: %d %s", code, msg)
+		}
 		g := root.must(200, "PUT", "/api/autoscaling/itpool", group)
-		if get(g, "token") != nil || get(g, "token_set") != true || get(g, "desired") != 2.0 || get(g, "node_pool") != "default" {
+		if get(g, "cloud") != "hz" || get(g, "desired") != 2.0 || get(g, "node_pool") != "default" {
 			t.Fatalf("group view %v", g)
 		}
+		root.must(409, "DELETE", "/api/clouds/hz", nil)
 		// No join settings yet (bootstrap.sh writes them): the check says so.
 		g = root.must(200, "POST", "/api/autoscaling/itpool/check", nil)
 		if !strings.Contains(fmt.Sprint(get(g, "status", "error")), "join settings") || get(g, "status", "ready") != 1.0 {
@@ -672,8 +696,8 @@ func TestIntegration(t *testing.T) {
 		}
 		root.must(409, "DELETE", "/api/autoscaling/itpool", nil)
 		// A new range without "desired" moves the kept one into it.
-		group["min"], group["max"], group["token"] = 0, 0, ""
-		if g := root.must(200, "PUT", "/api/autoscaling/itpool", group); get(g, "desired") != 0.0 || get(g, "token_set") != true {
+		group["min"], group["max"] = 0, 0
+		if g := root.must(200, "PUT", "/api/autoscaling/itpool", group); get(g, "desired") != 0.0 {
 			t.Fatalf("desired after min=max=0: %v", get(g, "desired"))
 		}
 		mu.Lock()
@@ -684,6 +708,7 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("list %v", lst)
 		}
 		root.must(204, "DELETE", "/api/autoscaling/itpool", nil)
+		root.must(204, "DELETE", "/api/clouds/hz", nil)
 		nc.Variables().Delete("flotila/cluster/join", nil)
 	})
 

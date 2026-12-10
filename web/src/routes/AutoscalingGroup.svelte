@@ -41,7 +41,7 @@
   }
   async function toggle() {
     busy = 'toggle'
-    try { g = await api.putGroup(name, { ...$state.snapshot(g), enabled: !g.enabled, token: '' }); toast(g.enabled ? 'Autoscaling on' : 'Autoscaling off') }
+    try { g = await api.putGroup(name, { ...$state.snapshot(g), enabled: !g.enabled }); toast(g.enabled ? 'Autoscaling on' : 'Autoscaling off') }
     catch (e) { toast(e.message, 'bad') } finally { busy = '' }
   }
   async function del() {
@@ -66,7 +66,7 @@
       <div class="min-w-0 flex-1">
         <h1 class="flex items-center gap-2.5 text-[26px] font-semibold tracking-tight">{g.name}
           <span class="rounded-full px-2 py-0.5 text-[12px] font-medium {g.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{g.enabled ? 'On' : 'Off'}</span></h1>
-        <p class="mono mt-1.5 text-[12.5px] text-faint">pool {g.node_pool} · Hetzner {g.hetzner?.server_types?.join(' → ')} · {g.hetzner?.location} · {g.hetzner?.image} · network {g.hetzner?.network}</p>
+        <p class="mono mt-1.5 text-[12.5px] text-faint">pool {g.node_pool} · {g.cloud}: {g.hetzner?.server_types?.join(' → ')} · {g.hetzner?.location} · {g.hetzner?.image} · network {g.hetzner?.network}</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn-outline" disabled={!!busy} onclick={() => check('dry')} title="What a check would do now; changes nothing">

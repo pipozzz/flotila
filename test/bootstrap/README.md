@@ -84,4 +84,7 @@ group `workers` (pool `default`, min 2, max 3, cooldown 60 s, drain 60 s).
 | Autoscaling join token | reads `bootstrap/join-client` (200), not `bootstrap/join` or `bootstrap/join-intro` (403) |
 | Manual `--client` join with `--join-command` | client bundle + 24 h introduction token from `bootstrap/join-intro`; joined |
 | Manual client in pool `batch` | with a default join command: rejected (introduction tokens are pool-bound); with `--join-command --node-pool batch`: joined in pool `batch` |
-
+| Cloud account with the fake's "bad" token | 422 "Hetzner Cloud did not accept it"; with another token: stored, `token_set`, token never returned |
+| `GET /api/clouds/hz/options` | locations, server types (with prices), images, network 1 with zone `eu-central` |
+| Group cpx42 in `ash` on network 1 | 422: "cpx42 is not sold in ash", "cluster has no subnet in us-east" |
+| Group in account `hz` (min 2), then min = max = 0 | server created and joined (2 ready); account delete refused while used (409); server drained and deleted; group and account deleted |

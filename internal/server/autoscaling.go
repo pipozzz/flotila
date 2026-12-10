@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -49,13 +50,9 @@ type cloud interface {
 	Delete(ctx context.Context, id string) error
 }
 
-func cloudFor(g *store.ScalingGroup) cloud {
-	return &autoscale.Hetzner{Token: g.Token}
-}
-
 func groupView(g *store.ScalingGroup) *store.ScalingGroup {
 	v := *g
-	v.Token, v.Owner, v.LeaseUntil = "", "", time.Time{}
+	v.Owner, v.LeaseUntil = "", time.Time{}
 	return &v
 }
 
@@ -91,7 +88,7 @@ func (s *Server) getGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 // groupBody is a PUT: a missing desired keeps the current one (min for a
-// new group), an empty token keeps the stored one.
+// new group).
 type groupBody struct {
 	store.ScalingGroup
 	Desired *int `json:"desired"`
@@ -116,11 +113,11 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	for range 5 {
 		old, err := s.store.GetGroup(name)
+		if err != nil {
+			old = nil
+		}
 		switch {
 		case err == nil:
-			if g.Token == "" {
-				g.Token = old.Token
-			}
 			if b.Desired == nil {
 				g.Desired = old.Desired
 			}
@@ -144,11 +141,14 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		g.Desired = max(g.Min, min(g.Desired, g.Max)) // a new range moves the kept one
-		if g.Token == "" {
-			httpErr(w, 422, errors.New("token: a Hetzner Cloud API token (read & write)"))
-			return
+		// Check the servers' settings against the project when they change
+		// (not on every PUT: turning a group off must work while Hetzner
+		// is down).
+		if old == nil || old.Cloud != g.Cloud || !reflect.DeepEqual(old.Hetzner, g.Hetzner) {
+			if !s.groupCloudOK(w, r, &g) {
+				return
+			}
 		}
-		g.TokenSet = true
 		state := "disabled"
 		if g.Enabled {
 			state = "enabled"
@@ -163,10 +163,33 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 	httpErr(w, 409, errors.New("autoscaling group keeps changing; try again"))
 }
 
-func groupDefaults(g *store.ScalingGroup) error {
-	if g.Provider == "" {
-		g.Provider = "hetzner"
+// groupCloudOK checks that the group's cloud account exists and its
+// project has the location, server types, image, network, firewalls and
+// SSH keys the group names; otherwise it answers.
+func (s *Server) groupCloudOK(w http.ResponseWriter, r *http.Request, g *store.ScalingGroup) bool {
+	c, err := s.store.GetCloud(g.Cloud)
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 422, fmt.Errorf("cloud: no cloud account %q (add one first)", g.Cloud))
+		return false
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return false
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	o, err := (&autoscale.Hetzner{Token: c.Token}).Options(ctx)
+	if err != nil {
+		hetznerErr(w, fmt.Errorf("checking against Hetzner Cloud: %w", err))
+		return false
+	}
+	if p := o.Problems(g.Hetzner); len(p) > 0 {
+		httpErr(w, 422, errors.New(strings.Join(p, "; ")))
+		return false
+	}
+	return true
+}
+
+func groupDefaults(g *store.ScalingGroup) error {
 	if g.NodePool == "" {
 		g.NodePool = "default"
 	}
@@ -191,7 +214,7 @@ func groupDefaults(g *store.ScalingGroup) error {
 			errs = append(errs, fmt.Errorf(format, args...))
 		}
 	}
-	bad(g.Provider != "hetzner", "provider: hetzner")
+	bad(app.ValidSegment("cloud", g.Cloud) != nil, "cloud: the name of a cloud account")
 	bad(!poolRe.MatchString(g.NodePool), "node_pool: letters, digits, - and _")
 	bad(g.Min < 0 || g.Max < g.Min || g.Max > 100, "min, max: 0 <= min <= max <= 100")
 	bad(len(t.ServerTypes) == 0, "hetzner.server_types: at least one (e.g. cpx32)")
@@ -226,16 +249,14 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request) {
 	if g == nil {
 		return
 	}
-	if g.Token != "" {
-		servers, err := cloudFor(g).List(r.Context(), g.Name)
-		if err != nil {
-			httpErr(w, 502, err)
-			return
-		}
-		if len(servers) > 0 {
-			httpErr(w, 409, fmt.Errorf("the group still has %d server(s): set min and max to 0 and wait until they are removed", len(servers)))
-			return
-		}
+	servers, err := s.cloudFor(g).List(r.Context(), g.Name)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if len(servers) > 0 {
+		httpErr(w, 409, fmt.Errorf("the group still has %d server(s): set min and max to 0 and wait until they are removed", len(servers)))
+		return
 	}
 	if err := s.store.DeleteGroup(g.Name); err != nil {
 		httpErr(w, 500, err)
@@ -264,7 +285,7 @@ func (s *Server) checkGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.runGroup(r.Context(), g, cloudFor(g), !dry)
+	s.runGroup(r.Context(), g, s.cloudFor(g), !dry)
 	if !dry {
 		g.Owner, g.LeaseUntil = "", time.Time{}
 		if err := s.store.PutGroup(g); err != nil {
@@ -307,7 +328,7 @@ func (s *Server) autoscalingOnce(ctx context.Context) {
 		if err := s.store.PutGroup(g); err != nil {
 			continue // another replica took it, or it was just changed
 		}
-		s.runGroup(ctx, g, cloudFor(g), true)
+		s.runGroup(ctx, g, s.cloudFor(g), true)
 		g.LeaseUntil = time.Time{}
 		if err := s.store.PutGroup(g); err != nil {
 			slog.Info("autoscaling: result not stored (changed meanwhile)", "group", g.Name, "err", err)
@@ -547,9 +568,6 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 		if p == g.NodePool {
 			ps.obs.Blocked++
 		}
-	}
-	if g.Token == "" {
-		return nil, errors.New("no Hetzner token")
 	}
 	if ps.servers, err = c.List(ctx, g.Name); err != nil {
 		return nil, err

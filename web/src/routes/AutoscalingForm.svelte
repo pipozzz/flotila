@@ -3,9 +3,9 @@
   // (Hetzner Cloud), how many, and when to add or remove one.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
-  import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
   import Toggle from '../components/form/Toggle.svelte'
+  import CloudAccountModal from '../components/CloudAccountModal.svelte'
   import { api } from '../lib/api.js'
   import { href, go } from '../lib/router.svelte.js'
   import { nameError } from '../lib/forms.js'
@@ -17,8 +17,7 @@
   let name = $state('')
   let enabled = $state(true)
   let pool = $state('default')
-  let token = $state('')
-  let tokenSet = $state(false)
+  let cloud = $state('')
   let serverTypes = $state(['cpx32'])
   let location = $state('nbg1')
   let image = $state('ubuntu-24.04')
@@ -35,12 +34,52 @@
   let cooldown = $state(300)
   let drain = $state(600)
   let extraArgs = $state('')
-  let loading = $state(editing)
+  let loading = $state(true)
   let loadError = $state('')
 
+  // Cloud accounts, and what the chosen one's project offers.
+  let clouds = $state([])
+  let cloudOpen = $state(false)
+  let opts = $state(null)
+  let optsError = $state('')
+  let optsFor = ''
+  async function loadClouds(pick) {
+    clouds = await api.clouds()
+    if (pick) cloud = pick
+    else if (!cloud && clouds.length) cloud = clouds[0].name
+  }
+  async function loadOptions() {
+    const c = cloud
+    optsFor = c; opts = null; optsError = ''
+    if (!c) return
+    try { const o = await api.cloudOptions(c); if (optsFor === c) opts = o }
+    catch (e) { if (optsFor === c) optsError = e.message }
+  }
+  $effect(() => { if (cloud !== optsFor) loadOptions() })
+
+  const loc = $derived(opts?.locations.find((l) => l.name === location))
+  const typeOf = (n) => opts?.server_types.find((t) => t.name === n)
+  // Types sold in the location (and deprecated ones only if already chosen).
+  const typesHere = $derived((opts?.server_types ?? []).filter((t) => (t.monthly_prices?.[location] && !t.deprecated) || serverTypes.includes(t.name)))
+  const archs = $derived([...new Set(serverTypes.map((n) => typeOf(n)?.architecture).filter(Boolean))])
+  const imagesOK = $derived((opts?.images ?? []).filter((i) => archs.every((a) => i.architectures.includes(a))))
+  const netOK = (n) => !loc || n.network_zones.includes(loc.network_zone)
+  function toggleType(n) { serverTypes = serverTypes.includes(n) ? serverTypes.filter((x) => x !== n) : [...serverTypes, n] }
+  function toggleIn(list, v) { return list.includes(v) ? list.filter((x) => x !== v) : [...list, v] }
+  const eur = (v) => (v ? `€${v.toFixed(2)}` : '—')
+  // A new location keeps only the types sold there, and a network there.
+  $effect(() => {
+    if (!opts) return
+    const sold = serverTypes.filter((n) => typeOf(n)?.monthly_prices?.[location])
+    if (sold.length !== serverTypes.length) serverTypes = sold
+    if (network && !opts.networks.some((n) => n.id === network && netOK(n))) network = ''
+    if (!network) { const n = opts.networks.filter(netOK); if (n.length === 1) network = n[0].id }
+  })
+
+  const ready = loadClouds().catch((e) => { loadError = e.message })
   if (editing) {
-    api.group(id).then((g) => {
-      name = g.name; enabled = g.enabled; pool = g.node_pool; tokenSet = g.token_set
+    Promise.all([api.group(id), ready]).then(([g]) => {
+      name = g.name; enabled = g.enabled; pool = g.node_pool; cloud = g.cloud ?? ''
       serverTypes = g.hetzner?.server_types ?? []; location = g.hetzner?.location ?? ''; image = g.hetzner?.image ?? ''
       network = g.hetzner?.network ?? ''; firewalls = g.hetzner?.firewalls ?? []; sshKeys = g.hetzner?.ssh_keys ?? []
       min = g.min; max = g.max; desired = g.desired
@@ -48,17 +87,18 @@
       cooldown = g.cooldown_seconds; drain = g.drain_deadline_seconds; extraArgs = g.bootstrap_args ?? ''
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
-  }
+  } else ready.then(() => (loading = false))
 
   $effect(() => { if (+max < +min) max = +min })
   $effect(() => { desired = Math.max(+min, Math.min(+desired, +max)) })
 
   const errors = $derived({
     ...(!editing && nameError(name, 'Name') ? { name: nameError(name, 'Name') } : {}),
-    ...(!editing || !tokenSet ? (!token.trim() ? { token: 'A Hetzner Cloud API token with read & write access.' } : {}) : {}),
-    ...(!serverTypes.length ? { types: 'At least one server type, e.g. cpx32.' } : {}),
-    ...(!/^[0-9]+$/.test(network) ? { network: 'The numeric ID of the private network the cluster uses (Hetzner console → Networks).' } : {}),
-    ...(!location.trim() ? { location: 'e.g. nbg1, fsn1, hel1, ash.' } : {}),
+    ...(!cloud ? { cloud: 'Add the Hetzner Cloud account the servers are made in.' } : {}),
+    ...(!serverTypes.length ? { types: 'Pick at least one server type.' } : {}),
+    ...(!/^[0-9]+$/.test(network) ? { network: 'Pick the private network the cluster is on.' } : {}),
+    ...(!location.trim() ? { location: 'Pick a location.' } : {}),
+    ...(opts && !/^[0-9]+$/.test(image) && !imagesOK.some((i) => i.name === image) ? { image: 'Pick an image for these server types.' } : {}),
     ...(+downCPU >= +upCPU || +downMem >= +upMem ? { thresholds: 'Remove thresholds must be below the add thresholds.' } : {}),
   })
   let tried = $state(false)
@@ -72,7 +112,7 @@
     if (Object.keys(errors).length) return
     saving = true; serverError = ''
     const body = {
-      enabled, node_pool: pool, provider: 'hetzner', token: token.trim(),
+      enabled, node_pool: pool, cloud,
       hetzner: { server_types: $state.snapshot(serverTypes), location: location.trim(), image: image.trim(), network: network.trim(),
         firewalls: $state.snapshot(firewalls), ssh_keys: $state.snapshot(sshKeys) },
       min: +min, max: +max, desired: +desired,
@@ -135,27 +175,100 @@
       <section class="card p-5 sm:p-6" aria-labelledby="h-servers">
         <h2 id="h-servers" class="flex items-center gap-2.5 text-[16px] font-semibold"><span class="flex size-6 items-center justify-center rounded-full bg-accent/10 text-[12px] text-accent">2</span>Hetzner Cloud servers</h2>
         <div class="mt-5 grid gap-5 sm:grid-cols-2">
-          <Field label="API token" id="g-token" error={err('token')} hint={tokenSet ? 'Stored; leave empty to keep it.' : 'Project → Security → API tokens, read & write. Never shown again.'}>
-            <input id="g-token" class="input mono" type="password" bind:value={token} autocomplete="off" placeholder={tokenSet ? '••••••••' : ''} aria-invalid={!!err('token')} />
-          </Field>
-          <Field label="Private network ID" id="g-net" error={err('network')} hint="The network the cluster's private addresses are on.">
-            <input id="g-net" class="input mono" bind:value={network} inputmode="numeric" placeholder="4711" aria-invalid={!!err('network')} />
-          </Field>
-          <Field label="Server types" id="g-types" error={err('types')} hint="Tried in order when one is sold out.">
-            <TagInput id="g-types" bind:values={serverTypes} mono placeholder="cpx32" />
+          <Field label="Cloud account" id="g-cloud" error={err('cloud')} hint="A Hetzner Cloud project's API token, stored once.">
+            <div class="flex gap-2">
+              <select id="g-cloud" class="input min-w-0 flex-1" bind:value={cloud} aria-invalid={!!err('cloud')}>
+                {#if !clouds.length}<option value="">No accounts yet</option>{/if}
+                {#each clouds as c (c.name)}<option value={c.name}>{c.name}</option>{/each}
+              </select>
+              <button type="button" class="btn-ghost shrink-0" onclick={() => (cloudOpen = true)}><Icon name="plus" class="size-3.5" />Add</button>
+            </div>
           </Field>
           <Field label="Location" id="g-loc" error={err('location')}>
-            <input id="g-loc" class="input mono" bind:value={location} placeholder="nbg1" aria-invalid={!!err('location')} />
+            <select id="g-loc" class="input" bind:value={location} disabled={!opts} aria-invalid={!!err('location')}>
+              {#if !opts}<option value={location}>{location || '…'}</option>{/if}
+              {#each opts?.locations ?? [] as l (l.name)}<option value={l.name}>{l.name} · {l.city}, {l.country}</option>{/each}
+            </select>
           </Field>
-          <Field label="Image" id="g-image" hint="Debian 12/13 or Ubuntu 22.04/24.04.">
-            <input id="g-image" class="input mono" bind:value={image} />
-          </Field>
-          <Field label="SSH keys" id="g-ssh" optional hint="Names in the Hetzner project, for logging in to debug.">
-            <TagInput id="g-ssh" bind:values={sshKeys} lower={false} mono placeholder="ops" />
-          </Field>
-          <Field label="Firewall IDs" id="g-fw" optional hint="Hetzner firewalls to attach (the host firewall is on anyway).">
-            <TagInput id="g-fw" bind:values={firewalls} mono placeholder="1234" />
-          </Field>
+        </div>
+
+        {#if cloud && !opts && !optsError}
+          <div class="mt-5 h-48 animate-pulse rounded-xl bg-surface-2" aria-busy="true" aria-label="Loading the project's options"></div>
+        {:else if optsError}
+          <div role="alert" class="mt-5 flex items-start gap-3 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px] text-bad">
+            <Icon name="alert" class="mt-0.5 size-4 shrink-0" /><span class="flex-1">Could not read the project: {optsError}</span>
+            <button type="button" class="btn-ghost h-7 px-2.5 text-[12px]" onclick={loadOptions}>Retry</button>
+          </div>
+        {/if}
+
+        {#if opts}
+          <fieldset class="mt-6">
+            <legend class="text-[13.5px] font-medium">Server types</legend>
+            <p class="mt-0.5 text-[12.5px] text-muted">Tried in the order you pick them, when one is sold out. Prices per month in {location}.</p>
+            {#if err('types')}<p role="alert" class="mt-1.5 text-[12.5px] text-bad">{err('types')}</p>{/if}
+            <div class="mt-3 max-h-80 overflow-auto rounded-lg border border-line">
+              <table class="w-full text-[13px]">
+                <thead class="sticky top-0 bg-surface text-left text-[11px] uppercase tracking-wide text-faint">
+                  <tr class="border-b border-line"><th class="w-12 px-3 py-2"><span class="sr-only">Order</span></th><th class="px-3 py-2">Type</th><th class="px-3 py-2 text-right">vCPU</th><th class="px-3 py-2 text-right">Memory</th><th class="px-3 py-2 text-right">Disk</th><th class="px-3 py-2">CPU</th><th class="px-3 py-2 text-right">Month</th></tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                  {#each typesHere as t (t.name)}
+                    {@const i = serverTypes.indexOf(t.name)}
+                    <tr class={i >= 0 ? 'bg-accent/[.05]' : 'hover:bg-surface-2/60'}>
+                      <td class="px-3 py-2">
+                        <input type="checkbox" class="peer sr-only" id="st-{t.name}" checked={i >= 0} onchange={() => toggleType(t.name)} />
+                        <label for="st-{t.name}" class="flex size-5 cursor-pointer items-center justify-center rounded-full border text-[11px] font-semibold peer-focus-visible:ring-2 peer-focus-visible:ring-accent {i >= 0 ? 'border-accent bg-accent text-accent-ink' : 'border-line-strong'}"><span class="sr-only">{t.name}</span>{i >= 0 ? i + 1 : ''}</label>
+                      </td>
+                      <td class="mono px-3 py-2 font-medium"><label for="st-{t.name}" class="cursor-pointer">{t.name}</label>{#if t.deprecated}<span class="ml-1.5 text-[11px] font-normal text-warn">deprecated</span>{/if}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">{t.cores}</td>
+                      <td class="px-3 py-2 text-right tabular-nums">{t.memory} GB</td>
+                      <td class="px-3 py-2 text-right tabular-nums">{t.disk} GB</td>
+                      <td class="px-3 py-2 text-muted">{t.cpu_type}{t.architecture === 'arm' ? ' · Arm' : ''}</td>
+                      <td class="px-3 py-2 text-right tabular-nums text-muted">{eur(t.monthly_prices?.[location])}</td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
+            </div>
+          </fieldset>
+
+          <div class="mt-6 grid gap-5 sm:grid-cols-2">
+            <Field label="Image" id="g-image" error={err('image')} hint={archs.length ? `Built for ${archs.join(' and ')}.` : ''}>
+              <select id="g-image" class="input" bind:value={image} aria-invalid={!!err('image')}>
+                {#if /^[0-9]+$/.test(image)}<option value={image}>snapshot {image}</option>{/if}
+                {#each imagesOK as im (im.name)}<option value={im.name}>{im.description || im.name}</option>{/each}
+              </select>
+            </Field>
+            <Field label="Private network" id="g-net" error={err('network')} hint="The network the cluster's private addresses are on; it needs a subnet in {loc?.network_zone ?? 'the location\'s zone'}.">
+              <select id="g-net" class="input" bind:value={network} aria-invalid={!!err('network')}>
+                <option value="" disabled>{opts.networks.length ? 'Pick a network' : 'No networks in this project'}</option>
+                {#each opts.networks as n (n.id)}<option value={n.id} disabled={!netOK(n)}>{n.name} · {n.ip_range}{netOK(n) ? '' : ` (no subnet in ${loc?.network_zone})`}</option>{/each}
+              </select>
+            </Field>
+          </div>
+
+          <div class="mt-6 grid gap-5 sm:grid-cols-2">
+            {#each [['Firewalls', 'Hetzner firewalls to attach (the host firewall is on anyway).', opts.firewalls, 'id', firewalls, (v) => (firewalls = toggleIn(firewalls, v))], ['SSH keys', 'For logging in to debug; without one Hetzner mails a root password.', opts.ssh_keys, 'name', sshKeys, (v) => (sshKeys = toggleIn(sshKeys, v))]] as [label, hint, items, key, sel, flip] (label)}
+              <fieldset>
+                <legend class="text-[13.5px] font-medium">{label} <span class="font-normal text-faint">optional</span></legend>
+                <p class="mt-0.5 text-[12.5px] text-muted">{hint}</p>
+                <div class="mt-2.5 flex flex-wrap gap-2">
+                  {#each items as it (it.id)}
+                    {@const on = sel.includes(it[key])}
+                    <label class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[12.5px] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent {on ? 'border-accent bg-accent/10 text-ink' : 'border-line text-muted hover:border-line-strong'}">
+                      <input type="checkbox" class="sr-only" checked={on} onchange={() => flip(it[key])} />
+                      {#if on}<Icon name="check" class="size-3 text-accent" />{/if}{it.name}
+                    </label>
+                  {:else}
+                    <span class="text-[12.5px] text-faint">None in this project.</span>
+                  {/each}
+                </div>
+              </fieldset>
+            {/each}
+          </div>
+        {/if}
+
+        <div class="mt-6 grid gap-5 sm:grid-cols-2">
           <Field label="More bootstrap.sh flags" id="g-args" optional hint="e.g. --cpu-total-compute 4000">
             <input id="g-args" class="input mono" bind:value={extraArgs} spellcheck="false" />
           </Field>
@@ -189,10 +302,12 @@
 
     <div class="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/80 backdrop-blur-xl lg:left-[260px]">
       <div class="mx-auto flex max-w-4xl items-center gap-3 px-6 py-3">
-        <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} nodes · {serverTypes[0] ?? '?'} in {location || '?'} · {enabled ? 'on' : 'off'}</p>
+        <p class="hidden min-w-0 flex-1 truncate text-[13px] text-muted sm:block">pool {pool} · {min}–{max} nodes · {serverTypes[0] ?? '?'}{typeOf(serverTypes[0])?.monthly_prices?.[location] ? ` (${eur(typeOf(serverTypes[0]).monthly_prices[location])}/month each)` : ''} in {location || '?'} · {enabled ? 'on' : 'off'}</p>
         <a href={editing ? href.group(id) : href.groups()} class="btn-ghost ml-auto">Cancel</a>
         <button type="submit" class="btn-primary" disabled={saving}><Icon name="check" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : 'Create group'}</button>
       </div>
     </div>
   {/if}
 </form>
+
+<CloudAccountModal bind:open={cloudOpen} onsaved={(c) => loadClouds(c.name)} />

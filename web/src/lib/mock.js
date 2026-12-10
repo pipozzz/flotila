@@ -412,8 +412,8 @@ function deployMock(t, b) {
 // ---- cluster autoscaling ----
 const minsAgo = (n) => new Date(Date.now() - n * 6e4).toISOString()
 const groups = [{
-  name: 'workers', enabled: true, node_pool: 'default', provider: 'hetzner', token_set: true,
-  hetzner: { server_types: ['cpx32', 'cpx42'], location: 'nbg1', image: 'ubuntu-24.04', network: '4711', ssh_keys: ['ops'] },
+  name: 'workers', enabled: true, node_pool: 'default', cloud: 'production',
+  hetzner: { server_types: ['cpx32', 'cpx42'], location: 'nbg1', image: 'ubuntu-24.04', network: '4711', firewalls: ['91'], ssh_keys: ['ops'] },
   min: 3, max: 6, desired: 4, scale_up_cpu: 80, scale_up_memory: 75, scale_down_cpu: 25, scale_down_memory: 25,
   cooldown_seconds: 300, drain_deadline_seconds: 600, last_scale: minsAgo(42),
   status: { checked: minsAgo(0.3), ready: 4, joining: 0, cpu_percent: 63.4, memory_percent: 58.1, blocked_evals: 0,
@@ -431,7 +431,52 @@ const groups = [{
     { time: minsAgo(2900), type: 'config', message: 'enabled by peter: 3–6 nodes, desired 3' },
   ],
 }]
+const clouds = [{ name: 'production', provider: 'hetzner', token_set: true, created: minsAgo(4000), created_by: 'peter' }]
+const prices = (v, locs = ['fsn1', 'nbg1', 'hel1']) => Object.fromEntries(locs.map((l) => [l, v]))
+const cloudOptions = {
+  locations: [
+    { name: 'ash', city: 'Ashburn, VA', country: 'US', network_zone: 'us-east' },
+    { name: 'fsn1', city: 'Falkenstein', country: 'DE', network_zone: 'eu-central' },
+    { name: 'hel1', city: 'Helsinki', country: 'FI', network_zone: 'eu-central' },
+    { name: 'nbg1', city: 'Nuremberg', country: 'DE', network_zone: 'eu-central' },
+  ],
+  server_types: [
+    { name: 'cpx22', cores: 2, memory: 4, disk: 80, cpu_type: 'shared', architecture: 'x86', monthly_prices: prices(8.49, ['fsn1', 'nbg1', 'hel1', 'ash']) },
+    { name: 'cpx32', cores: 4, memory: 8, disk: 160, cpu_type: 'shared', architecture: 'x86', monthly_prices: prices(15.49, ['fsn1', 'nbg1', 'hel1', 'ash']) },
+    { name: 'cax21', cores: 4, memory: 8, disk: 80, cpu_type: 'shared', architecture: 'arm', monthly_prices: prices(7.79) },
+    { name: 'ccx23', cores: 4, memory: 16, disk: 160, cpu_type: 'dedicated', architecture: 'x86', monthly_prices: prices(31.49) },
+    { name: 'cpx42', cores: 8, memory: 16, disk: 320, cpu_type: 'shared', architecture: 'x86', monthly_prices: prices(28.49) },
+    { name: 'cpx52', cores: 12, memory: 24, disk: 480, cpu_type: 'shared', architecture: 'x86', monthly_prices: prices(41.99) },
+  ],
+  images: [
+    { name: 'debian-12', description: 'Debian 12', architectures: ['arm', 'x86'] },
+    { name: 'debian-13', description: 'Debian 13', architectures: ['arm', 'x86'] },
+    { name: 'ubuntu-22.04', description: 'Ubuntu 22.04', architectures: ['arm', 'x86'] },
+    { name: 'ubuntu-24.04', description: 'Ubuntu 24.04', architectures: ['arm', 'x86'] },
+  ],
+  networks: [{ id: '4711', name: 'cluster', ip_range: '10.0.0.0/16', network_zones: ['eu-central'] }],
+  firewalls: [{ id: '91', name: 'flotila-nodes' }, { id: '92', name: 'ssh-office' }],
+  ssh_keys: [{ id: '7', name: 'ops' }, { id: '8', name: 'peter' }],
+}
+function cloudsMock(method, p, body) {
+  if (p === '/api/clouds') return structuredClone(clouds)
+  const m = p.match(/^\/api\/clouds\/([^/]+)(\/options)?$/) ?? fail(404, 'not found')
+  const name = decodeURIComponent(m[1])
+  const i = clouds.findIndex((c) => c.name === name)
+  if (m[2]) return i < 0 ? fail(404, 'not found') : structuredClone(cloudOptions)
+  if (method === 'GET') return structuredClone(clouds[i] ?? fail(404, 'not found'))
+  if (method === 'DELETE') {
+    if (groups.some((g) => g.cloud === name)) fail(409, `autoscaling group ${groups.find((g) => g.cloud === name).name} uses this account`)
+    clouds.splice(i, 1); return null
+  }
+  if (!body.token && i < 0) fail(422, 'token: a Hetzner Cloud API token (read & write)')
+  if (body.token === 'bad') fail(422, 'token: Hetzner Cloud did not accept it (unable to authenticate)')
+  const c = i >= 0 ? { ...clouds[i], updated: new Date().toISOString() } : { name, provider: 'hetzner', token_set: true, created: new Date().toISOString(), created_by: 'peter' }
+  if (i >= 0) clouds[i] = c; else clouds.push(c)
+  return structuredClone(c)
+}
 function groupsMock(method, p, body, url) {
+  if (p.startsWith('/api/clouds')) return cloudsMock(method, p, body)
   if (p === '/api/autoscaling') return structuredClone(groups)
   const m = p.match(/^\/api\/autoscaling\/([^/]+)(\/check)?$/) ?? fail(404, 'not found')
   const name = decodeURIComponent(m[1])
@@ -445,9 +490,8 @@ function groupsMock(method, p, body, url) {
   }
   if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `autoscaling group name "${name}": lowercase letters, digits and single dashes`)
   const old = groups[i]
-  const { token, ...rest } = body
-  if (!token && !old?.token_set) fail(422, 'token: a Hetzner Cloud API token (read & write)')
-  const g = { ...rest, name, token_set: true, desired: body.desired ?? old?.desired ?? body.min,
+  if (!clouds.some((c) => c.name === body.cloud)) fail(422, `cloud: no cloud account "${body.cloud}" (add one first)`)
+  const g = { ...body, name, desired: body.desired ?? old?.desired ?? body.min,
     status: old?.status ?? { ready: 0, joining: 0, cpu_percent: 0, memory_percent: 0, nodes: [], decision: '' },
     events: [{ time: new Date().toISOString(), type: 'config', message: `${body.enabled ? 'enabled' : 'disabled'} by peter: ${body.min}–${body.max} nodes, desired ${body.desired ?? body.min}` }, ...(old?.events ?? [])] }
   if (i >= 0) groups[i] = g; else groups.push(g)
@@ -771,7 +815,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/import/compose') return importMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
-  if (p.startsWith('/api/autoscaling')) return groupsMock(method, p, body, url)
+  if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))

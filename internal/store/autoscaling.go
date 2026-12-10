@@ -24,10 +24,8 @@ type ScalingGroup struct {
 	Name     string             `json:"name"`
 	Enabled  bool               `json:"enabled"`
 	NodePool string             `json:"node_pool"`
-	Provider string             `json:"provider"` // hetzner
+	Cloud    string             `json:"cloud"` // the CloudAccount its servers are made in
 	Hetzner  autoscale.Template `json:"hetzner"`
-	Token    string             `json:"token,omitempty"` // write-only
-	TokenSet bool               `json:"token_set"`
 
 	Min     int `json:"min"`
 	Max     int `json:"max"`
@@ -113,22 +111,17 @@ func (s *Store) GetGroup(name string) (*ScalingGroup, error) {
 	if err := json.Unmarshal([]byte(v.Items["group"]), &g); err != nil {
 		return nil, fmt.Errorf("decode autoscaling group %s: %w", name, err)
 	}
-	g.Token = v.Items["token"]
-	g.TokenSet = g.Token != ""
 	g.Index = v.ModifyIndex
 	return &g, nil
 }
 
-// PutGroup writes with check-and-set on Index (0: create). The token is
-// kept in its own item.
+// PutGroup writes with check-and-set on Index (0: create).
 func (s *Store) PutGroup(g *ScalingGroup) error {
-	rec := *g
-	rec.Token = ""
-	b, err := json.Marshal(rec)
+	b, err := json.Marshal(g)
 	if err != nil {
 		return err
 	}
-	v := &api.Variable{Path: groupPrefix + g.Name, Items: api.VariableItems{"group": string(b), "token": g.Token}, ModifyIndex: g.Index}
+	v := &api.Variable{Path: groupPrefix + g.Name, Items: api.VariableItems{"group": string(b)}, ModifyIndex: g.Index}
 	var out *api.Variable
 	if g.Index == 0 {
 		out, _, err = s.c.Variables().CheckedCreate(v, nil)

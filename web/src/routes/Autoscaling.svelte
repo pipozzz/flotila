@@ -2,16 +2,30 @@
   // Cluster autoscaling groups: node pools whose node count flotila keeps
   // between min and max with Hetzner Cloud servers.
   import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import CloudAccountModal from '../components/CloudAccountModal.svelte'
+  import { toast } from '../lib/toast.svelte.js'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
   import { decision, pct, loadTone, madeByGroup } from '../lib/autoscaling.js'
 
   let list = $state(null)
+  let clouds = $state(null)
   let error = $state('')
   async function load() {
-    try { list = await api.groups(); error = '' } catch (e) { error = e.message; list ??= [] }
+    try { [list, clouds] = await Promise.all([api.groups(), api.clouds()]); error = '' } catch (e) { error = e.message; list ??= []; clouds ??= [] }
   }
+  let cloudOpen = $state(false)
+  let cloudAccount = $state(null) // replacing its token
+  let delCloud = $state(null)
+  let deleting = $state(false)
+  async function removeCloud() {
+    deleting = true
+    try { await api.deleteCloud(delCloud); toast(`Cloud account ${delCloud} deleted`); delCloud = null; load() }
+    catch (e) { toast(e.message, 'bad') } finally { deleting = false }
+  }
+  const usedBy = (c) => (list ?? []).filter((g) => g.cloud === c).map((g) => g.name)
   load()
   $effect(() => {
     const t = setInterval(() => { if (!document.hidden) load() }, 15000)
@@ -77,4 +91,43 @@
       {/each}
     </ul>
   {/if}
+
+  <section class="mt-10" aria-labelledby="h-clouds">
+    <div class="flex flex-wrap items-end gap-3">
+      <div class="min-w-0 flex-1">
+        <h2 id="h-clouds" class="text-[17px] font-semibold">Cloud accounts</h2>
+        <p class="mt-0.5 text-[13px] text-muted">API tokens of Hetzner Cloud projects. Groups make their servers in one, and their form lists the project's locations, server types, networks, firewalls and SSH keys.</p>
+      </div>
+      <button type="button" class="btn-ghost" onclick={() => { cloudAccount = null; cloudOpen = true }}><Icon name="plus" class="size-3.5" />Add account</button>
+    </div>
+    {#if clouds === null}
+      <div class="card mt-4 h-14 animate-pulse bg-surface-2" aria-busy="true"></div>
+    {:else if !clouds.length}
+      <p class="card mt-4 px-5 py-4 text-[13.5px] text-muted">No cloud accounts yet. A group needs one: add the API token of the Hetzner Cloud project your cluster runs in.</p>
+    {:else}
+      <ul class="card mt-4 divide-y divide-line">
+        {#each clouds as c (c.name)}
+          {@const used = usedBy(c.name)}
+          <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
+            <span class="flex size-8 items-center justify-center rounded-lg bg-[#d50c2d]/10 text-[11px] font-bold text-[#d50c2d]" aria-hidden="true">H</span>
+            <div class="min-w-0 flex-1">
+              <p class="text-[14px] font-medium">{c.name} <span class="ml-1 text-[12px] font-normal text-faint">Hetzner Cloud</span></p>
+              <p class="text-[12px] text-faint">added {ago(c.created)}{c.created_by ? ` by ${c.created_by}` : ''}{c.updated ? ` · token replaced ${ago(c.updated)}` : ''} · {used.length ? `used by ${used.join(', ')}` : 'not used'}</p>
+            </div>
+            <button type="button" class="btn-ghost h-8 px-3 text-[12.5px]" onclick={() => { cloudAccount = c.name; cloudOpen = true }}>Replace token</button>
+            <button type="button" class="btn-ghost h-8 px-3 text-[12.5px] text-bad" disabled={used.length > 0} title={used.length ? 'Used by a group' : ''} onclick={() => (delCloud = c.name)}>Delete</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
 </div>
+
+<CloudAccountModal bind:open={cloudOpen} account={cloudAccount} onsaved={load} />
+<Modal open={!!delCloud} title="Delete cloud account {delCloud}?">
+  <p>flotila forgets the token. The Hetzner project and its servers are not touched.</p>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delCloud = null)}>Cancel</button>
+    <button type="button" class="btn-danger" disabled={deleting} onclick={removeCloud}>{deleting ? 'Deleting…' : 'Delete'}</button>
+  {/snippet}
+</Modal>

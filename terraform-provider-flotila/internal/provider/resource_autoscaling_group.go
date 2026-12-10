@@ -27,7 +27,7 @@ type groupModel struct {
 	Name            types.String `tfsdk:"name"`
 	Enabled         types.Bool   `tfsdk:"enabled"`
 	NodePool        types.String `tfsdk:"node_pool"`
-	Token           types.String `tfsdk:"hetzner_token"`
+	Cloud           types.String `tfsdk:"cloud"`
 	ServerTypes     types.List   `tfsdk:"server_types"`
 	Location        types.String `tfsdk:"location"`
 	Image           types.String `tfsdk:"image"`
@@ -49,6 +49,7 @@ type apiGroup struct {
 	Name     string `json:"name"`
 	Enabled  bool   `json:"enabled"`
 	NodePool string `json:"node_pool"`
+	Cloud    string `json:"cloud"`
 	Hetzner  struct {
 		ServerTypes []string `json:"server_types"`
 		Location    string   `json:"location"`
@@ -84,8 +85,8 @@ func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp
 			"name":      schema.StringAttribute{Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 			"enabled":   schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true)},
 			"node_pool": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("default")},
-			"hetzner_token": schema.StringAttribute{Required: true, Sensitive: true,
-				Description: "Hetzner Cloud API token (read & write). Write-only: flotila never returns it."},
+			"cloud": schema.StringAttribute{Required: true,
+				Description: "Name of the flotila_cloud_account (Hetzner Cloud project) the servers are made in."},
 			"server_types":           schema.ListAttribute{Required: true, ElementType: types.StringType, Description: "Tried in order, e.g. [\"cpx32\", \"cpx42\"]."},
 			"location":               schema.StringAttribute{Required: true, Description: "e.g. nbg1, fsn1, hel1."},
 			"image":                  schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("ubuntu-24.04")},
@@ -111,8 +112,7 @@ func (r *groupResource) Configure(_ context.Context, req resource.ConfigureReque
 
 func (r *groupResource) write(ctx context.Context, m *groupModel) error {
 	b := map[string]any{
-		"enabled": m.Enabled.ValueBool(), "node_pool": m.NodePool.ValueString(), "provider": "hetzner",
-		"token": m.Token.ValueString(),
+		"enabled": m.Enabled.ValueBool(), "node_pool": m.NodePool.ValueString(), "cloud": m.Cloud.ValueString(),
 		"hetzner": map[string]any{
 			"server_types": strList(ctx, m.ServerTypes), "location": m.Location.ValueString(), "image": m.Image.ValueString(),
 			"network": m.Network.ValueString(), "firewalls": strList(ctx, m.Firewalls), "ssh_keys": strList(ctx, m.SSHKeys),
@@ -142,7 +142,7 @@ func (r *groupResource) read(ctx context.Context, name string, m *groupModel) er
 		return err
 	}
 	m.ID, m.Name = types.StringValue(g.Name), types.StringValue(g.Name)
-	m.Enabled, m.NodePool = types.BoolValue(g.Enabled), types.StringValue(g.NodePool)
+	m.Enabled, m.NodePool, m.Cloud = types.BoolValue(g.Enabled), types.StringValue(g.NodePool), types.StringValue(g.Cloud)
 	m.ServerTypes = listOf(g.Hetzner.ServerTypes, m.ServerTypes)
 	m.Location, m.Image, m.Network = types.StringValue(g.Hetzner.Location), types.StringValue(g.Hetzner.Image), types.StringValue(g.Hetzner.Network)
 	m.Firewalls, m.SSHKeys = listOf(g.Hetzner.Firewalls, m.Firewalls), listOf(g.Hetzner.SSHKeys, m.SSHKeys)
@@ -151,7 +151,7 @@ func (r *groupResource) read(ctx context.Context, name string, m *groupModel) er
 	m.ScaleDownCPU, m.ScaleDownMemory = types.Int64Value(g.ScaleDownCPU), types.Int64Value(g.ScaleDownMemory)
 	m.Cooldown, m.DrainDeadline = types.Int64Value(g.Cooldown), types.Int64Value(g.DrainDeadline)
 	m.BootstrapArgs = optString(g.BootstrapArgs, m.BootstrapArgs)
-	return nil // hetzner_token: kept from the plan / state
+	return nil
 }
 
 func (r *groupResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {

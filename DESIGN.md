@@ -278,7 +278,10 @@ bundle (bootstrap.sh keeps it with the pin and script URL in
 for that node name (so its policy has `node` write). The user data is
 readable from the server's metadata service; containers are firewalled off
 it. No SSH from the control plane: nothing to keep in it but the Hetzner
-token. A server that has not joined in 20 minutes is deleted, so a broken
+token, which is a cloud account of its own (`flotila/clouds/<name>`) that
+groups name: one token per project, replaced in one place, and the group
+form lists the project's real options through it (and a changed group is
+checked against them) instead of asking for IDs from the Hetzner console. A server that has not joined in 20 minutes is deleted, so a broken
 image or script costs one server per attempt, not a pile of them.
 
 ### Rollouts

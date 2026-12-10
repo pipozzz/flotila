@@ -66,7 +66,7 @@ func (p *flotilaProvider) Configure(ctx context.Context, req provider.ConfigureR
 }
 
 func (p *flotilaProvider) Resources(context.Context) []func() resource.Resource {
-	return []func() resource.Resource{newProjectResource, newDatabaseResource, newAppResource, newWatchResource, newGroupResource}
+	return []func() resource.Resource{newProjectResource, newDatabaseResource, newAppResource, newWatchResource, newCloudResource, newGroupResource}
 }
 
 func (p *flotilaProvider) DataSources(context.Context) []func() datasource.DataSource {

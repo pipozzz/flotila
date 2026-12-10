@@ -128,6 +128,12 @@ export const api = {
   // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
   importCompose: (src, project, env) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`, src, { text: true }),
 
+  // Cloud accounts (admin): provider API tokens autoscaling groups use.
+  clouds: () => req('GET', '/api/clouds'),
+  cloud: (n) => req('GET', `/api/clouds/${enc(n)}`),
+  putCloud: (n, body) => req('PUT', `/api/clouds/${enc(n)}`, body),
+  deleteCloud: (n) => req('DELETE', `/api/clouds/${enc(n)}`),
+  cloudOptions: (n) => req('GET', `/api/clouds/${enc(n)}/options`),
   // Cluster autoscaling groups (admin): node pools kept between min and max.
   groups: () => req('GET', '/api/autoscaling'),
   group: (n) => req('GET', `/api/autoscaling/${enc(n)}`),

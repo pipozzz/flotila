@@ -20,15 +20,30 @@ thresholds, what the last check decided, and the group's activity.
   the bootstrap.sh URL of the cluster's release.
 - The cluster's private network is a Hetzner network: new servers are
   attached to it and join over it.
-- A Hetzner Cloud API token (project → Security → API tokens, read &
-  write). flotila stores it in the group's variable and never returns it.
+- A **cloud account**: the API token of the Hetzner Cloud project
+  (project → Security → API tokens, read & write). Add it once under
+  Autoscaling → Cloud accounts; flotila checks it with Hetzner, stores it
+  in `flotila/clouds/<name>` and never returns it. Several groups can use
+  one account, and replacing its token changes them all.
+
+## Cloud accounts
+
+```
+PUT /api/clouds/production
+{"provider": "hetzner", "token": "<hetzner token>"}
+```
+
+`GET /api/clouds/production/options` lists what the project offers: its
+locations, server types (cores, memory, disk, architecture, monthly price
+per location), system images, private networks (with the network zones of
+their subnets), firewalls and SSH keys. The group form picks from these.
+An account used by a group cannot be deleted.
 
 ## A group
 
 ```
 PUT /api/autoscaling/workers
-{"enabled": true, "node_pool": "default",
- "token": "<hetzner token>",
+{"enabled": true, "node_pool": "default", "cloud": "production",
  "hetzner": {"server_types": ["cpx32", "cpx42"], "location": "nbg1",
              "image": "ubuntu-24.04", "network": "4711", "ssh_keys": ["ops"]},
  "min": 3, "max": 6,
@@ -45,13 +60,20 @@ PUT /api/autoscaling/workers
 - `desired` (optional in a PUT, kept otherwise) is where the group is now;
   load moves it by one, and you can set it by hand within min–max.
 - `hetzner.server_types` are tried in order when one is sold out.
-  `firewalls` (IDs) and `ssh_keys` (names or IDs) are optional.
+  `network` and `firewalls` are IDs, `ssh_keys` names or IDs; `image` a
+  system image name or a snapshot ID.
+- When `cloud` or `hetzner` change, flotila checks them against the
+  project and answers 422 with what does not fit: an unknown location,
+  type, image, network, firewall or SSH key, a server type not sold in
+  the location, an image without a build for the types' architecture, or
+  a network without a subnet in the location's network zone. Other
+  changes (turning a group off, min and max) do not ask Hetzner.
 - `bootstrap_args`: more [bootstrap.sh](/guide/install) flags for new
   nodes, e.g. `--cpu-total-compute 4000`.
 - `enabled: false`: the group only reports what it sees and would do.
 
-Terraform: `flotila_autoscaling_group` (it sets min and max and leaves
-`desired` to the autoscaler).
+Terraform: `flotila_cloud_account` and `flotila_autoscaling_group` (it
+sets min and max and leaves `desired` to the autoscaler).
 
 ## How it decides
 
