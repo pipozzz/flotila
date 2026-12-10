@@ -64,7 +64,7 @@ another agent's working tree.
 - **Stateless, off the data path.** If every control-plane replica dies,
   apps, routing, TLS and backups keep working; only changes stop.
 - **Any replica serves any request.** Background loops (rollouts 5 s,
-  watches 1 min, notify 20 s, build reconcile 10 s) take check-and-set
+  watches 1 min, notify 20 s, build reconcile 10 s, autoscaling 30 s) take check-and-set
   leases in Nomad Variables, so exactly one replica works on each item.
 - **Reads may be stale** (`store.Stale`, any server) so the UI works without
   quorum; read from the leader (`nil` QueryOptions or `peekFresh`) when a
@@ -127,13 +127,18 @@ read-only mode + backup restore for safe control-plane upgrades;
 sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub);
 cron jobs per app (periodic jobs with the app's image, env and links);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
-into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags).
+into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);
+cluster autoscaling groups (Hetzner Cloud servers joining via bootstrap.sh,
+`internal/autoscale`, `server/autoscaling.go`) in cloud accounts (project
+tokens whose options the group form lists, `server/clouds.go`); tested
+with a fake Hetzner API (`internal/autoscale/hcloudtest`,
+`test/bootstrap/autoscale.sh`).
 
 Missing / ideas, roughly by priority:
-private registry credentials for `image:`, autoscaling, edge extras (basic
+private registry credentials for `image:`, app autoscaling (Nomad
+Autoscaler + requests/s from the edge), edge extras (basic
 auth, IP allowlist, redirects, TCP services), alerts from metrics,
 publishing the Terraform provider (needs its own public repo + GoReleaser),
-a first release (public repo + GHCR packages for the bootstrap one-liner),
 documented disaster recovery drill.
 
 ## Build and test

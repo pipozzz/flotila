@@ -19,8 +19,9 @@ namespace "flotila-system" {
   }
 }
 
+# cluster autoscaling: introduction tokens for new nodes, drain and purge
 node {
-  policy = "read"
+  policy = "write"
 }
 
 # databases mount their data volume (<db>-data)

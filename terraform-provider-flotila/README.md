@@ -27,6 +27,8 @@ secret from a variable, and a watch.
 | `flotila_database` | `<project>--<env>--<name>` | `kind` postgres / mysql / redis. Destroy keeps the data on disk unless `purge_data_on_destroy = true`. |
 | `flotila_app` | `<project>--<env>--<name>` | `image` or `source` (git build); `services` (web with `port`, workers without); `databases` links by database ID, with optional `env_parts`. |
 | `flotila_watch` | name | `labels`, `policy` patch / minor / major, `action` notify / rollout. |
+| `flotila_cloud_account` | name | API token of a Hetzner Cloud project: `token` (write-only, checked with Hetzner), `provider_name` (hetzner). |
+| `flotila_autoscaling_group` | name | Cluster autoscaling on Hetzner Cloud: `cloud`, `min`, `max`, `server_types`, `location`, `network` (checked against the project). Leaves `desired` to the autoscaler; destroy needs the group without servers (min = max = 0 first). |
 
 All support `terraform import <address> <id>`.
 

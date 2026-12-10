@@ -13,6 +13,7 @@
 //   #/plan                   plan/apply a flotila.yaml
 //   #/import[/<p>/<e>]       docker-compose → flotila.yaml (then plan)
 //   #/watches[/new|/<n>[/edit]]  image watches
+//   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
 //   #/templates              app templates (admins manage custom ones)
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
@@ -36,6 +37,10 @@ function parse(h) {
     case 'import': return { name: 'importCompose', project: parts[1], env: parts[2] }
     case 'templates': return { name: 'templates' }
     case 'system': return { name: 'system' }
+    case 'autoscaling':
+      if (parts[1] === 'new') return { name: 'groupForm' }
+      if (parts[2] === 'edit') return { name: 'groupForm', id: parts[1] }
+      return parts[1] ? { name: 'group', id: parts[1] } : { name: 'groups' }
     case 'watches':
       if (parts[1] === 'new') return { name: 'watchForm' }
       if (parts[2] === 'edit') return { name: 'watchForm', id: parts[1] }
@@ -65,6 +70,10 @@ export const href = {
   importCompose: (p, e) => `#/import${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}`,
   templates: () => '#/templates',
   system: () => '#/system',
+  groups: () => '#/autoscaling',
+  group: (n) => `#/autoscaling/${encodeURIComponent(n)}`,
+  newGroup: () => '#/autoscaling/new',
+  editGroup: (n) => `#/autoscaling/${encodeURIComponent(n)}/edit`,
   watches: () => '#/watches',
   watch: (n) => `#/watches/${encodeURIComponent(n)}`,
   newWatch: () => '#/watches/new',

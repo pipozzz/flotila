@@ -30,6 +30,8 @@ import (
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/autoscale"
+	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/render"
 )
 
@@ -597,6 +599,117 @@ func TestIntegration(t *testing.T) {
 			"selector": map[string]any{"labels": map[string]string{"tier": "web"}}, "policy": "sometimes"})
 		root.must(204, "DELETE", "/api/watches/itweb", nil)
 		root.must(204, "DELETE", "/api/apps/"+proj+"--staging--web2", nil)
+	})
+
+	t.Run("autoscaling", func(t *testing.T) {
+		root.t = t
+		// A fake Hetzner API that keeps the servers it is asked for.
+		var mu sync.Mutex
+		servers := map[string]map[string]any{}
+		var userData string
+		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if hcloudtest.Serve(w, r, r.URL.Path) {
+				return
+			}
+			switch {
+			case r.Method == "POST":
+				var b map[string]any
+				json.NewDecoder(r.Body).Decode(&b)
+				userData = fmt.Sprint(b["user_data"])
+				sv := map[string]any{"id": len(servers) + 1, "name": b["name"], "status": "initializing",
+					"created": time.Now().UTC().Format(time.RFC3339), "server_type": map[string]any{"name": b["server_type"]}}
+				servers[fmt.Sprint(sv["id"])] = sv
+				json.NewEncoder(w).Encode(map[string]any{"server": sv})
+			case r.Method == "GET":
+				list := []any{}
+				for _, sv := range servers {
+					list = append(list, sv)
+				}
+				json.NewEncoder(w).Encode(map[string]any{"servers": list, "meta": map[string]any{"pagination": map[string]any{"next_page": nil}}})
+			case r.Method == "DELETE":
+				delete(servers, strings.TrimPrefix(r.URL.Path, "/servers/"))
+				w.WriteHeader(204)
+			}
+		}))
+		defer fake.Close()
+		old := autoscale.HetznerEndpoint
+		autoscale.HetznerEndpoint = fake.URL
+		defer func() { autoscale.HetznerEndpoint = old }()
+
+		// A cloud account: Hetzner must accept the token; it is never shown.
+		root.must(422, "PUT", "/api/clouds/hz", map[string]any{"token": "bad"})
+		root.must(422, "PUT", "/api/clouds/hz", map[string]any{})
+		if c := root.must(200, "PUT", "/api/clouds/hz", map[string]any{"token": "tok"}); get(c, "token") != nil || get(c, "token_set") != true || get(c, "provider") != "hetzner" {
+			t.Fatalf("cloud view %v", c)
+		}
+		if o := root.must(200, "GET", "/api/clouds/hz/options", nil); get(o, "networks", 0, "id") != "1" || get(o, "server_types", 0, "monthly_prices", "nbg1") == nil {
+			t.Fatalf("options %v", o)
+		}
+
+		group := map[string]any{"enabled": true, "min": 2, "max": 3, "cloud": "hz",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "1", "ssh_keys": []string{"ops"}}}
+		root.must(422, "PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "cloud": "hz",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "cluster-net"}})
+		root.must(422, "PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "cloud": "nope",
+			"hetzner": map[string]any{"server_types": []string{"cpx32"}, "location": "nbg1", "network": "1"}})
+		// Checked against the project: cpx42 is not sold in Ashburn, and
+		// network 1 has no subnet there.
+		code, bad := root.call("PUT", "/api/autoscaling/itpool", map[string]any{"min": 1, "max": 3, "cloud": "hz",
+			"hetzner": map[string]any{"server_types": []string{"cpx42"}, "location": "ash", "network": "1"}})
+		if msg := fmt.Sprint(bad); code != 422 || !strings.Contains(msg, "not sold in ash") || !strings.Contains(msg, "no subnet in us-east") {
+			t.Fatalf("checked against the project: %d %s", code, msg)
+		}
+		g := root.must(200, "PUT", "/api/autoscaling/itpool", group)
+		if get(g, "cloud") != "hz" || get(g, "desired") != 2.0 || get(g, "node_pool") != "default" {
+			t.Fatalf("group view %v", g)
+		}
+		root.must(409, "DELETE", "/api/clouds/hz", nil)
+		// No join settings yet (bootstrap.sh writes them): the check says so.
+		g = root.must(200, "POST", "/api/autoscaling/itpool/check", nil)
+		if !strings.Contains(fmt.Sprint(get(g, "status", "error")), "join settings") || get(g, "status", "ready") != 1.0 {
+			t.Fatalf("without join settings %v", get(g, "status"))
+		}
+		if _, _, err := nc.Variables().Create(&api.Variable{Path: "flotila/cluster/join", Items: api.VariableItems{
+			"join_token": "00000000-1111-2222-3333-444444444444", "pin": "sha256//x", "script": "https://example.com/bootstrap.sh"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		// The check made the group wait a moment after the error; clear it.
+		rec, _ := s.store.GetGroup("itpool")
+		rec.Events, rec.LastScale = nil, time.Time{}
+		if err := s.store.PutGroup(rec); err != nil {
+			t.Fatal(err)
+		}
+		g = root.must(200, "POST", "/api/autoscaling/itpool/check", nil)
+		if get(g, "events", 0, "type") != "scale_up" || len(servers) != 1 {
+			t.Fatalf("one node below min: %v %v", get(g, "events"), get(g, "status"))
+		}
+		for _, want := range []string{"--join-token '00000000-1111-2222-3333-444444444444'", "--intro-token 'ey", "--client --node-pool 'default' --no-edge", "https://example.com/bootstrap.sh"} {
+			if !strings.Contains(userData, want) {
+				t.Fatalf("user data lacks %q:\n%s", want, userData)
+			}
+		}
+		g = root.must(200, "POST", "/api/autoscaling/itpool/check", nil)
+		if get(g, "status", "joining") != 1.0 || len(servers) != 1 || !strings.Contains(fmt.Sprint(get(g, "status", "decision")), "waiting") {
+			t.Fatalf("waits for the joining node: %v", get(g, "status"))
+		}
+		root.must(409, "DELETE", "/api/autoscaling/itpool", nil)
+		// A new range without "desired" moves the kept one into it.
+		group["min"], group["max"] = 0, 0
+		if g := root.must(200, "PUT", "/api/autoscaling/itpool", group); get(g, "desired") != 0.0 {
+			t.Fatalf("desired after min=max=0: %v", get(g, "desired"))
+		}
+		mu.Lock()
+		clear(servers)
+		mu.Unlock()
+		lst := root.must(200, "GET", "/api/autoscaling", nil)
+		if names(lst, "name")[0] != "itpool" {
+			t.Fatalf("list %v", lst)
+		}
+		root.must(204, "DELETE", "/api/autoscaling/itpool", nil)
+		root.must(204, "DELETE", "/api/clouds/hz", nil)
+		nc.Variables().Delete("flotila/cluster/join", nil)
 	})
 
 	t.Run("rollout", func(t *testing.T) {

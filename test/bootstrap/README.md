@@ -10,6 +10,7 @@ test/bootstrap/up.sh                 # bs1 first node, bs2 + bs3 join as servers
 NODES=1 test/bootstrap/up.sh         # only the first node
 BASE=ubuntu:24.04 test/bootstrap/up.sh
 test/bootstrap/down.sh
+test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster autoscaling
 ```
 
 - Network `10.88.0.0/24` (bs1 = 10.88.0.11 …; not n1…: test/ha uses those names). The checkout is mounted
@@ -64,3 +65,26 @@ test/bootstrap/down.sh
 | Re-run on bs1 | ACL objects unchanged, agents not restarted, edge 200 |
 | First node with `--version 0.1.0` (release without Consul ACL support) | warning, cluster built with TLS but without Consul ACLs; flotila and edge up |
 | `NODES=1 up.sh` with the checkout (`--src`) | Consul ACLs on (anonymous KV write 403), edge https 200 |
+
+
+## Results (2026-12-10, cluster autoscaling)
+
+`NODES=1 up.sh`, then `autoscale.sh` (fake Hetzner API on 10.88.0.5 that
+turns a created "server" into a bs container running its user data), and a
+group `workers` (pool `default`, min 2, max 3, cooldown 60 s, drain 60 s).
+
+| Scenario | Result |
+|---|---|
+| First node writes `flotila/cluster/join` | token, pin, script URL; re-run on bs1 keeps the same token |
+| Group with min 2, one node (bs1) | `up: 1 node(s), min 2`: server created; user data joins it as a client of `default` in ~30 s (`--intro-token` made by the control plane with its workload identity) |
+| Autoscaled node | client bundle only (`nomad-ca`, `nomad-client(-key)`, `consul-ca`: no server keys), `EDGE=false`, firewall drops `169.254.169.254` from containers |
+| App with 3 × 2500 MHz (one instance blocked) | `desired 3 (CPU 71%, 1 blocked)`: third server created, joined, the instance placed |
+| App deleted | after the cooldown: `desired 2 (CPU 6%)`, the autoscaled node with the fewest allocations drained, its server deleted and the node purged; stays at min 2 |
+| min = max = 0 (PUT without `desired`) | desired moved to 0; last autoscaled node drained and deleted; bs1 (manual) kept; then DELETE of the group 204 (409 while it had a server) |
+| Autoscaling join token | reads `bootstrap/join-client` (200), not `bootstrap/join` or `bootstrap/join-intro` (403) |
+| Manual `--client` join with `--join-command` | client bundle + 24 h introduction token from `bootstrap/join-intro`; joined |
+| Manual client in pool `batch` | with a default join command: rejected (introduction tokens are pool-bound); with `--join-command --node-pool batch`: joined in pool `batch` |
+| Cloud account with the fake's "bad" token | 422 "Hetzner Cloud did not accept it"; with another token: stored, `token_set`, token never returned |
+| `GET /api/clouds/hz/options` | locations, server types (with prices), images, network 1 with zone `eu-central` |
+| Group cpx42 in `ash` on network 1 | 422: "cpx42 is not sold in ash", "cluster has no subnet in us-east" |
+| Group in account `hz` (min 2), then min = max = 0 | server created and joined (2 ready); account delete refused while used (409); server drained and deleted; group and account deleted |

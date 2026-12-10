@@ -42,6 +42,10 @@ Next nodes (the first run prints this command):
   --join-token TOKEN     Nomad ACL token that reads the join bundle (24 h)
   --pin sha256//HASH     public key of the servers' HTTPS certificate
   --server | --client    role (default: server while there are fewer than 3)
+  --node-pool NAME       Nomad node pool of this client (default: default;
+                         the join command must be made for it, see below)
+  --intro-token JWT      with --join-token: this introduction token instead of
+                         the bundle's (cluster autoscaling mints one per node)
   (--keys NOMAD:CONSUL --intro-token JWT: clusters bootstrapped without TLS)
 Any node:
   --private-ip IP        address for Nomad, Consul and task ports (default:
@@ -54,6 +58,7 @@ Any node:
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
 On a server:
   --join-command         print a join command with a fresh token and exit
+                         (with --node-pool NAME: for a client of that pool)
 Backups (first node; Nomad Raft snapshots to restic every hour): set
   RESTIC_REPOSITORY RESTIC_PASSWORD [AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY]
   in the environment (sudo env ... sh -s --) or in /etc/flotila/backup.env.
@@ -75,7 +80,7 @@ value() {
 }
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
-O_NOEDGE='' O_PUBLIC='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING=''
+O_NOEDGE='' O_PUBLIC='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -90,6 +95,7 @@ while [ $# -gt 0 ]; do
 	--intro-token) value O_INTRO "$a" "$@"; shift ;;
 	--join-token) value O_JTOKEN "$a" "$@"; shift ;;
 	--pin) value O_PIN "$a" "$@"; shift ;;
+	--node-pool) value O_POOL "$a" "$@"; shift ;;
 	--trusted) value O_TRUSTED "$a" "$@"; shift ;;
 	--firewall) O_FIREWALL=true ;;
 	--no-firewall) O_FIREWALL=false ;;
@@ -130,13 +136,14 @@ check --image "$O_IMAGE" '[A-Za-z0-9._:/@-]+'
 check --edge-image "$O_EDGE_IMAGE" '[A-Za-z0-9._:/@-]+'
 check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
 check --cpu-total-compute "$O_CPU" '[0-9]+'
+check --node-pool "$O_POOL" '[A-Za-z0-9_-]{1,128}'
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo sh -s -- ...)"
 
 # --- state -------------------------------------------------------------------
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
-TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN=''
+TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -148,7 +155,7 @@ save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
-		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN; do
+		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -283,6 +290,24 @@ JOIN_POLICY='namespace "default" {
     path "bootstrap/join" {
       capabilities = ["read"]
     }
+    path "bootstrap/join-client" {
+      capabilities = ["read"]
+    }
+    path "bootstrap/join-intro" {
+      capabilities = ["read"]
+    }
+  }
+}'
+# Clients (--client) read bootstrap/join-client: no server certificates. Cluster
+# autoscaling (flotila) joins nodes with a token that never expires and can read
+# only that bundle (no introduction token: flotila makes one per node); it is
+# kept in flotila/cluster/join with the pin. Join commands also read the 24 h
+# introduction token in bootstrap/join-intro.
+CLIENT_JOIN_POLICY='namespace "default" {
+  variables {
+    path "bootstrap/join-client" {
+      capabilities = ["read"]
+    }
   }
 }'
 print_join() {
@@ -291,6 +316,13 @@ print_join() {
 	export NOMAD_TOKEN
 	intro=$(nomad node intro create -ttl 24h -t '{{.JWT}}') ||
 		die "could not create an introduction token"
+	# Introduction tokens are bound to a node pool.
+	pintro=$intro poolflags=''
+	if [ -n "$O_POOL" ]; then
+		pintro=$(nomad node intro create -ttl 24h -node-pool "$O_POOL" -t '{{.JWT}}') ||
+			die "could not create an introduction token"
+		poolflags=" --client --node-pool $O_POOL"
+	fi
 	ref=main
 	case $VERSION in "" | custom) ;; *) ref=v$VERSION ;; esac
 	if [ "$TLS" != 1 ]; then
@@ -310,6 +342,10 @@ EOF
 		--rawfile consul_server_cert "$TLSD/consul-server.pem" --rawfile consul_server_key "$TLSD/consul-server-key.pem" \
 		'{Items: $ARGS.named}' | ncurl /v1/var/bootstrap/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
 		die "could not store the join bundle"
+	put_client_bundle
+	jq -n --arg intro_token "$pintro" '{Items: $ARGS.named}' |
+		ncurl /v1/var/bootstrap/join-intro -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+		die "could not store the introduction token"
 	f=$(mktemp)
 	printf '%s\n' "$JOIN_POLICY" >"$f"
 	nomad acl policy apply -description "bootstrap.sh: read the join bundle" flotila-join "$f" >/dev/null
@@ -319,8 +355,42 @@ EOF
 	cat <<EOF
 curl -fsSL https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh | sudo sh -s -- \\
   --join $PRIV --join-token $jt \\
-  --pin '$(pubkey_pin "$TLSD/nomad-server.pem")'
+  --pin '$(pubkey_pin "$TLSD/nomad-server.pem")'$poolflags
 EOF
+}
+
+put_client_bundle() {
+	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" \
+		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" \
+		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
+		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
+		--rawfile consul_ca "$TLSD/consul-ca.pem" \
+		'{Items: $ARGS.named}' | ncurl /v1/var/bootstrap/join-client -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+		die "could not store the client join bundle"
+}
+
+# What flotila's cluster autoscaling needs to join a node: a token that reads
+# the client bundle (kept while it still works), the pin, and the script ref.
+autoscale_join() {
+	nomad_env
+	NOMAD_TOKEN=$(token)
+	export NOMAD_TOKEN
+	put_client_bundle
+	f=$(mktemp)
+	printf '%s\n' "$CLIENT_JOIN_POLICY" >"$f"
+	nomad acl policy apply -description "bootstrap.sh: read the client join bundle" flotila-join-client "$f" >/dev/null
+	rm -f "$f"
+	jt=$(ncurl /v1/var/flotila/cluster/join -H "X-Nomad-Token: $NOMAD_TOKEN" | jq -r '.Items.join_token // empty') || jt=''
+	if [ -z "$jt" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $jt" >/dev/null; then
+		jt=$(nomad acl token create -name "flotila cluster autoscaling" -policy flotila-join-client -json | jq -r .SecretID) ||
+			die "could not create the autoscaling join token"
+	fi
+	ref=main
+	case $VERSION in "" | custom) ;; *) ref=v$VERSION ;; esac
+	jq -n --arg join_token "$jt" --arg pin "$(pubkey_pin "$TLSD/nomad-server.pem")" \
+		--arg script "https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh" \
+		'{Items: $ARGS.named}' | ncurl /v1/var/flotila/cluster/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
+		die "could not store the autoscaling join settings"
 }
 
 if [ -n "$JOIN_CMD_ONLY" ]; then
@@ -337,7 +407,7 @@ if [ -n "$O_JOIN" ]; then
 	JOIN=$O_JOIN
 	if [ -n "$O_JTOKEN" ]; then
 		[ -n "$O_PIN" ] || die "--join-token needs --pin (printed by the first node)"
-		[ -z "$O_KEYS$O_INTRO" ] || die "--join-token replaces --keys and --intro-token"
+		[ -z "$O_KEYS" ] || die "--join-token replaces --keys"
 		TLS=1
 	elif [ -z "$NOMAD_KEY" ]; then
 		[ -n "$O_KEYS" ] || die "--join needs --join-token and --pin (printed by the first node)"
@@ -346,7 +416,9 @@ if [ -n "$O_JOIN" ]; then
 elif [ -z "$MODE" ]; then
 	MODE=init
 fi
-[ "$MODE" = join ] || [ -z "$O_ROLE" ] || die "--server/--client go with --join"
+[ "$MODE" = join ] || [ -z "$O_ROLE$O_POOL" ] || die "--server/--client/--node-pool go with --join"
+[ -z "$O_POOL" ] || [ "$O_ROLE" = client ] || [ "$ROLE" = client ] || die "--node-pool needs --client"
+[ -z "$O_POOL" ] || NODE_POOL=$O_POOL
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
 # A new cluster gets TLS; one bootstrapped by an older bootstrap.sh keeps
 # running without it (turning it on needs every node at once).
@@ -533,13 +605,17 @@ if [ "$MODE" = init ]; then
 		umask 022
 	fi
 elif [ -n "$O_JTOKEN" ]; then
+	bundle=bootstrap/join files="nomad-ca nomad-server nomad-server-key nomad-client nomad-client-key consul-ca consul-server consul-server-key"
+	if [ "$O_ROLE" = client ]; then
+		bundle=bootstrap/join-client files="nomad-ca nomad-client nomad-client-key consul-ca"
+	fi
 	log "fetching the join bundle from $JOIN"
-	b=$(jcurl /v1/var/bootstrap/join -H "X-Nomad-Token: $O_JTOKEN") ||
+	b=$(jcurl "/v1/var/$bundle" -H "X-Nomad-Token: $O_JTOKEN") ||
 		die "cannot read the join bundle from https://$JOIN:4646: unreachable (private network,
 firewall?), wrong --pin, or an expired --join-token (make a new one: --join-command)"
 	umask 077
 	mkdir -p "$TLSD"
-	for f in nomad-ca nomad-server nomad-server-key nomad-client nomad-client-key consul-ca consul-server consul-server-key; do
+	for f in $files; do
 		k=$(printf '%s' "$f" | tr - _)
 		case $k in *_key) ;; *_ca) ;; *) k=${k}_cert ;; esac
 		printf '%s' "$b" | jq -j --arg k "$k" '.Items[$k] // empty' >"$TLSD/$f.pem"
@@ -548,7 +624,9 @@ firewall?), wrong --pin, or an expired --join-token (make a new one: --join-comm
 	umask 022
 	NOMAD_KEY=$(printf '%s' "$b" | jq -r .Items.nomad_key)
 	CONSUL_KEY=$(printf '%s' "$b" | jq -r .Items.consul_key)
-	O_INTRO=$(printf '%s' "$b" | jq -r .Items.intro_token)
+	[ -n "$O_INTRO" ] || O_INTRO=$(printf '%s' "$b" | jq -r '.Items.intro_token // empty')
+	[ -n "$O_INTRO" ] || O_INTRO=$(jcurl /v1/var/bootstrap/join-intro -H "X-Nomad-Token: $O_JTOKEN" | jq -r '.Items.intro_token // empty') || O_INTRO=''
+	[ -n "$O_INTRO" ] || die "no introduction token: pass --intro-token, or make a new join command (--join-command)"
 	CONSUL_AGENT_TOKEN=$(printf '%s' "$b" | jq -r '.Items.consul_agent_token // empty')
 	[ -z "$CONSUL_AGENT_TOKEN" ] || CACL=1
 fi
@@ -760,6 +838,7 @@ EOF
   }
 EOF
 	[ -z "$CPU" ] || echo "  cpu_total_compute = $CPU"
+	[ -z "$NODE_POOL" ] || echo "  node_pool = \"$NODE_POOL\""
 	[ "$EDGE" != true ] || cat <<'EOF'
   meta {
     flotila_edge = "true"
@@ -874,6 +953,9 @@ ipt -A FLOTILA-IN2 -i lo -j ACCEPT
 ipt -A FLOTILA-IN2 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 ipt -A FLOTILA-IN2 -p icmp -j ACCEPT
 for p in $OPEN_TCP; do ipt -A FLOTILA-IN2 -p tcp --dport "$p" -j ACCEPT; done
+# Containers never reach the cloud metadata service (user data can hold a
+# join token: cluster autoscaling).
+ipt -A FLOTILA-FWD2 -d 169.254.169.254 -j DROP
 ipt -A FLOTILA-FWD2 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
 for i in docker0 br-+ nomad $IFACE; do
 	ipt -A FLOTILA-IN2 -i "$i" -j ACCEPT
@@ -1111,6 +1193,7 @@ else
 	echo "No backups: set RESTIC_REPOSITORY and RESTIC_PASSWORD (see --help) and run this again."
 fi
 echo
+[ "$TLS" != 1 ] || autoscale_join
 echo "Add a node (servers until there are 3, then clients; token valid 24 h,"
 echo "a new one: the same curl | sudo sh -s -- --join-command):"
 echo

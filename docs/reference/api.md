@@ -56,6 +56,12 @@ GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templa
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
+GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens
+GET/PUT/DELETE /api/clouds/{name}  PUT {"provider":"hetzner","token"}: token checked with Hetzner, write-only (empty keeps it); DELETE: 409 while a group uses it
+GET    /api/clouds/{name}/options  locations, server types (prices), images, networks, firewalls, SSH keys of the project
+GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluster autoscaling](/guide/autoscaling)
+GET/PUT/DELETE /api/autoscaling/{name}  PUT: checked against the cloud project when "cloud"/"hetzner" change (422); DELETE: 409 while it has servers
+POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",

@@ -235,9 +235,10 @@ and an iptables host firewall, then runs `deploy/install.sh` on
 the first node. A node joins with a 24 h ACL token that reads only the
 Nomad variable `bootstrap/join` (gossip keys, agent certificates, an
 introduction token) over HTTPS, trusting the server by a pinned public key:
-no secrets in the join command, and no CA key leaves the first node. The
-agent certificates are shared (one server, one client certificate), so
-every node is trusted alike; per-node certificates would need the CA online.
+no secrets in the join command, and no CA key leaves the first node.
+`--client` nodes read `bootstrap/join-client` instead (no server
+certificates). The agent certificates are shared per role (one server, one
+client certificate); per-node certificates would need the CA online.
 Consul ACLs deny by default; anonymous may read nodes and services (DNS,
 humans on a node). Nomad gives a template no token at all unless its task
 has a `consul {}` block, so tasks that look up services carry one (the edge;
@@ -253,6 +254,35 @@ separately in `deploy/caddy/VERSION` and published by `edge.yml`, since
 compiling Caddy with its plugins is the slow part of a release and it
 rarely changes); tested in systemd
 containers (`test/bootstrap`).
+
+### Cluster autoscaling
+An autoscaling group is a Nomad node pool kept between min and max nodes
+with Hetzner Cloud servers (`internal/autoscale`: the decision as a pure
+function, and the Hetzner API client; `server/autoscaling.go`: the loop).
+Like nomploy's autoscaling groups, and not the Nomad Autoscaler: its
+Hetzner plugin is a stale community project, and flotila already has what
+the decision needs (Nomad's view of the pool) and a lease per item for
+running exactly once. The model is a desired count: converge first (add a
+server, or drain and delete one the group made), and only at desired let
+load move it by one per cooldown: CPU or memory *reserved* by allocations
+over a threshold, or an evaluation blocked for room in the pool, raises
+it; reserved load under both down thresholds that would still fit on one
+node less lowers it. Reserved rather than used resources, because the
+scheduler places by reservations: a pool can be full while idle. Servers
+the group made carry the label `flotila-group=<name>`, and only those are
+ever deleted; nodes are matched to servers by name (= hostname = Nomad node
+name). A new server's user data runs `bootstrap.sh --join --client
+--node-pool`, with a non-expiring ACL token that reads only the client join
+bundle (bootstrap.sh keeps it with the pin and script URL in
+`flotila/cluster/join`) and an introduction token the control plane makes
+for that node name (so its policy has `node` write). The user data is
+readable from the server's metadata service; containers are firewalled off
+it. No SSH from the control plane: nothing to keep in it but the Hetzner
+token, which is a cloud account of its own (`flotila/clouds/<name>`) that
+groups name: one token per project, replaced in one place, and the group
+form lists the project's real options through it (and a changed group is
+checked against them) instead of asking for IDs from the Hetzner console. A server that has not joined in 20 minutes is deleted, so a broken
+image or script costs one server per attempt, not a pile of them.
 
 ### Rollouts
 A rollout record (`flotila/rollouts/<id>`) holds the selector, the patch and
