@@ -21,4 +21,9 @@ for i in $(seq 30); do
     { [ -f "$RUN/consul.pid" ] && kill -0 "$(cat "$RUN/consul.pid")" 2>/dev/null; } || break
   sleep 1
 done
+# On Linux Nomad leaves tmpfs mounts (secrets, private) in alloc dirs.
+if [ -r /proc/mounts ]; then
+  awk -v run="$RUN/" 'index($2, run) == 1 {print $2}' /proc/mounts | sort -r |
+    while read -r m; do ${SUDO:-} umount "$m" 2>/dev/null || ${SUDO:-} umount -l "$m"; done
+fi
 ${SUDO:-} rm -rf "$RUN"
