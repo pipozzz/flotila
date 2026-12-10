@@ -1,0 +1,154 @@
+# flotila: notes for coding agents
+
+flotila is a lightweight PaaS (think Heroku/Coolify) on HashiCorp Nomad. It
+is one Go binary (API + embedded Svelte UI) with no database of its own: all
+state lives in Nomad Variables. Read `README.md` (user docs, full API) and
+`DESIGN.md` (why things are the way they are) before larger changes; this
+file is the short version plus the rules of the house.
+
+## Working with the owner
+
+- The owner writes Slovak: answer in Slovak. Code, comments, commit
+  messages, README/DESIGN and the UI text are English.
+- Never commit or push without being asked. When work is done and verified,
+  offer it ("commit a push?"). Commit messages end with
+  `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (or your own model line).
+- Every backend feature gets its UI counterpart in `web/` (the owner wants
+  the UI kept in sync), plus README (API list), DESIGN (if design changed),
+  and a row in `test/ha/README.md` results when tested on the HA cluster.
+- Do not touch a Nomad/Consul the owner runs on the default ports (4646,
+  8500/8600/8300). Tests use their own ports (below).
+
+## Architecture in one screen
+
+```
+ DNS / floating IP
+        │
+ edge: Caddy system job on nodes with meta flotila_edge=true; TLS via ACME,
+        │ certs in Consul; routes = Nomad template over the Consul catalog
+        ▼
+ apps = Nomad service jobs (one job per app, one task group per service)
+
+ flotila control plane (job "flotila", >= 2 replicas) ─► Nomad API ─► Variables (Raft)
+ periodic jobs in namespace flotila-system: DB/app backups (restic), builds, snapshots
+```
+
+- **Stateless, off the data path.** If every control-plane replica dies,
+  apps, routing, TLS and backups keep working; only changes stop.
+- **Any replica serves any request.** Background loops (rollouts 5 s,
+  watches 1 min, notify 20 s, build reconcile 10 s) take check-and-set
+  leases in Nomad Variables, so exactly one replica works on each item.
+- **Reads may be stale** (`store.Stale`, any server) so the UI works without
+  quorum; read from the leader (`nil` QueryOptions or `peekFresh`) when a
+  record written a moment ago must be seen (users, tokens, templates, schema).
+- **Secrets**: app env and DB passwords live in `nomad/jobs/<job id>`, which
+  only that job's tasks read (workload identity). The API never returns env
+  values (only `env_keys`); omitted `env` in a PUT keeps the stored values.
+- **IDs**: apps and databases are `<project>--<environment>--<name>`
+  (old records: just the name). Projects list their environments.
+- **The control plane talks to Nomad** via the task API socket with a
+  narrow ACL policy (`deploy/acl/flotila-cp.hcl`: variables `flotila/*` and
+  `nomad/jobs/*`, write in `default` and `flotila-system`).
+
+## Layout
+
+```
+cmd/flotila/          main.go (server), cli.go (flotila export|plan|apply)
+internal/app          App, Service, Database, DBLink models, Normalize/Defaults/Validate
+internal/store        Nomad Variables persistence (apps, dbs, projects, users, tokens,
+                      notify, rollouts, watches, templates, schema + backups)
+internal/render       App/Database -> Nomad job specs (service, db, backup, build, restore)
+internal/server       HTTP API, auth, background loops, migrations, embedded UI (ui/)
+internal/templates    one-click templates (builtin/*.yaml) + Expand
+internal/registry     registry tag listing + "newest tag" policies (image watches)
+internal/yamlx        YAML 1.2 -> JSON (so env keys like Y/no stay strings)
+web/                  Svelte 5 + Vite + Tailwind 4 UI; builds to internal/server/ui/dist
+terraform-provider-flotila/  separate Go module (terraform-plugin-framework)
+deploy/               install.sh, bootstrap.sh (whole cluster over SSH), jobs/, acl/, caddy/
+test/integration      dev Nomad + Consul for the integration test (run.sh)
+test/ha               3-node docker-in-docker HA cluster + results table
+test/bootstrap        systemd "VPS" containers to test bootstrap.sh
+```
+
+Key server files: `server.go` (routes, app PUT/GET/DELETE), `auth.go`
+(`need(role, h)` middleware: auth, roles, project scope, read-only guard,
+audit), `patch.go`, `iac.go` (export/plan/apply), `rollouts.go`,
+`watches.go`, `templates.go`, `previews.go`, `builds.go` (git builds,
+webhooks, reconcile), `dbs.go`, `restore.go`, `notify.go`, `migrate.go`.
+`s.internal(...)` calls the API's own handlers in-process (IaC, templates and
+environment copy reuse the normal create/update paths so validation and
+scoping are identical).
+
+## Features (all on main)
+
+Projects → environments → apps (image or git build via BuildKit) and
+databases (postgres, mysql, redis on dynamic host volumes, restic backups,
+restore and clone); multi-service apps (web with domains, workers); PATCH;
+PR previews (GitHub/GitLab); environment copy; users with roles
+viewer/deployer/admin, project limits, API tokens, audit log; terminal
+(websocket exec); logs and metrics; notifications (slack, discord, telegram,
+webhook); labels + batched rollouts with rollback and pre-change backups;
+image watches (notify or rollout on new tags, policy patch/minor/major);
+templates (Ghost, WordPress, n8n, Umami, Uptime Kuma, custom); `flotila.yaml`
+export/plan/apply; Terraform provider; schema versions + migrations +
+read-only mode + backup restore for safe control-plane upgrades;
+`deploy/bootstrap.sh` builds a whole cluster on bare Linux machines.
+
+Missing / ideas, roughly by priority: SSO/OIDC and 2FA, cron jobs for apps,
+private registry credentials for `image:`, autoscaling, edge extras (basic
+auth, IP allowlist, redirects, TCP services), alerts from metrics,
+publishing the Terraform provider (needs its own public repo + GoReleaser),
+release pipeline for images/binaries, documented disaster recovery drill.
+
+## Build and test
+
+```sh
+go build ./... && go vet ./... && go vet -tags integration ./...
+go test -race ./...                       # unit tests
+test/integration/run.sh                   # API end to end on real Nomad+Consul+Docker (~1.5 min)
+KEEP=1 test/integration/run.sh            # leave the agents running
+(cd web && npm ci && npm run build)       # UI -> internal/server/ui/dist (gitignored)
+(cd terraform-provider-flotila && go vet ./... && go build ./...)
+docker build --build-arg VERSION=dev -t flotila:dev .
+```
+
+- `test/integration/up.sh` starts dev agents on **Nomad 34646, Consul 18500**
+  (state in `test/integration/.run`, removed by `down.sh`). The test is
+  `internal/server/integration_test.go` (build tag `integration`): one
+  ordered `TestIntegration` with subtests that build on each other.
+  New features should add a subtest there.
+- CI (`.github/workflows/ci.yml`): gofmt, vet, unit tests, provider build,
+  UI build, integration test (Nomad/Consul from releases.hashicorp.com,
+  checksum-verified), Docker image. Keep it green.
+- HA cluster for failure scenarios: `test/ha/up.sh` (Nomad API on host port
+  24646, edge https on 28443/29443, `admin.localhost`, install token
+  `hatoken`, ACL bootstrap token in `test/ha/.bootstrap.json`). To try a new
+  control-plane build there: build the image, `docker save | docker exec -i
+  nX docker load` on n1..n3, then `nomad job run -var image=… deploy/jobs/flotila.nomad.hcl`.
+- On macOS: Nomad -dev reports
+  almost no CPU (set `client.cpu_total_compute`), and Docker Desktop sees new
+  bind-mount folders with a delay (up.sh pre-mounts the volumes dir).
+
+## Rules that are easy to break
+
+- **Migrations are append-only** (`internal/server/migrate.go`). Changing
+  the stored format means a new migration (idempotent, may run again after a
+  crash) and bumping nothing else: `SchemaVersion = len(migrations)`.
+  Readers should still tolerate old records (`Normalize`).
+- **Writes go through `need(...)`** so the read-only guard, roles, project
+  scope and audit apply. New background loops must start with
+  `if s.writable() != nil { return }`.
+- **Nomad variable paths**: `[a-zA-Z0-9-_~/]`, max 128 chars. No dots.
+- **Never pass `store.Stale` to `PrefixList`** (it mutates the options).
+- **Rollout success = the deployment of exactly the job version the change
+  produced**: Nomad's auto-revert creates a newer version that can succeed.
+- **YAML is parsed as 1.2** (`internal/yamlx`), never via sigs.k8s.io/yaml
+  for input.
+- **Env names**: `^[A-Za-z_][A-Za-z0-9_]{0,63}$` (lowercase allowed: Ghost).
+- **Host volumes** are created with the `mkdir` plugin on the node with the
+  most free CPU/memory (`roomiestNode`), and the job follows its volume.
+- **Health checks** send `X-Forwarded-Proto: https` (apps that redirect to
+  https would otherwise fail them).
+- The UI build (`dist`) is gitignored; the Dockerfile builds it. A binary
+  built without it serves the legacy single-file UI.
+- UI work: `web/NAVRH.md` describes the UI design and its state.
