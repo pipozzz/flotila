@@ -138,11 +138,13 @@ with a fake Hetzner API (`internal/autoscale/hcloudtest`,
 `render/scaling.go`, `server/appscaling.go`; deploys keep its counts);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
-`app/edge.go`).
+`app/edge.go`); alerts (node_down, service_down, crash_loop,
+memory_high, disk_high: conditions with pending/firing state in the
+notify variable, `server/alerts.go`).
 
 Missing / ideas, roughly by priority:
 private registry credentials for `image:`, edge extras (TCP
-services, client IP behind a CDN), alerts from metrics,
+services, client IP behind a CDN),
 publishing the Terraform provider (needs its own public repo + GoReleaser),
 documented disaster recovery drill.
 

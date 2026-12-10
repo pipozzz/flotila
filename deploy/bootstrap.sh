@@ -859,7 +859,9 @@ plugin "docker" {
 # Per-allocation CPU/memory for flotila's metrics.
 telemetry {
   publish_allocation_metrics = true
-  # /v1/metrics?format=prometheus, scraped for app autoscaling
+  # host disk use (disk_high alerts)
+  publish_node_metrics       = true
+  # /v1/metrics?format=prometheus, scraped for app autoscaling and alerts
   prometheus_metrics         = true
 }
 EOF

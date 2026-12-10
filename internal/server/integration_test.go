@@ -160,7 +160,7 @@ func TestIntegration(t *testing.T) {
 		appID = proj + "--staging--api"
 	)
 	// Leftovers of an aborted earlier run.
-	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api", proj + "--staging--scaled", proj + "--staging--guarded"} {
+	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api", proj + "--staging--scaled", proj + "--staging--guarded", proj + "--staging--crashy"} {
 		root.call("DELETE", "/api/apps/"+id, nil)
 	}
 	root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
@@ -416,6 +416,64 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("hash changed: %q → %q", s1.Meta["flotila_auth_0"], s2.Meta["flotila_auth_0"])
 		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
+	t.Run("alerts", func(t *testing.T) {
+		root.t = t
+		var mu sync.Mutex
+		var got []event
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var e event
+			json.NewDecoder(r.Body).Decode(&e)
+			mu.Lock()
+			got = append(got, e)
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		root.must(200, "PUT", "/api/notifications/it-alerts", map[string]any{"kind": "webhook", "url": hook.URL,
+			"events": []string{"crash_loop", "service_down"}, "projects": []string{proj}})
+		defer root.must(204, "DELETE", "/api/notifications/it-alerts", nil)
+		defer func(d time.Duration) { serviceDownFor = d }(serviceDownFor)
+		serviceDownFor = 0
+
+		id := proj + "--staging--crashy"
+		worker := func(cmd ...string) map[string]any {
+			sv := map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32}
+			if len(cmd) > 0 {
+				sv["command"] = cmd
+			}
+			return map[string]any{"image": "busybox:1.37", "services": []any{sv}}
+		}
+		// Exits after 2 s: restarts, then failed instances.
+		root.must(200, "PUT", "/api/apps/"+id, worker("sh", "-c", "sleep 2; exit 1"))
+		wait := func(what string, ok func(e event) bool) event {
+			for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+				s.notifyOnce()
+				mu.Lock()
+				for _, e := range got {
+					if e.Name == id && ok(e) {
+						mu.Unlock()
+						return e
+					}
+				}
+				mu.Unlock()
+			}
+			t.Fatalf("no %s alert; got %+v", what, got)
+			return event{}
+		}
+		e := wait("service_down", func(e event) bool { return e.Event == "service_down" && !e.Resolved })
+		if e.Project != proj || !strings.Contains(e.Detail, "0 of 1 instances running") {
+			t.Fatalf("service_down %+v", e)
+		}
+		e = wait("crash_loop", func(e event) bool { return e.Event == "crash_loop" && !e.Resolved })
+		if !strings.Contains(e.Detail, "service worker crashed") {
+			t.Fatalf("crash_loop %+v", e)
+		}
+		// Fixed: the service runs again; deleted: nothing is left to crash.
+		root.must(200, "PUT", "/api/apps/"+id, worker("sleep", "86400"))
+		wait("service_down resolved", func(e event) bool { return e.Event == "service_down" && e.Resolved })
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		wait("crash_loop resolved", func(e event) bool { return e.Event == "crash_loop" && e.Resolved })
 	})
 
 	t.Run("iac", func(t *testing.T) {

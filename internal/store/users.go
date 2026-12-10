@@ -212,6 +212,19 @@ func (s *Store) ListChannels() ([]*Channel, error) {
 type NotifyState struct {
 	Since time.Time            `json:"since"`
 	Seen  map[string]time.Time `json:"seen"`
+	// Alerts: conditions by key with the time they were first seen, and
+	// those that lasted long enough to be sent (until they clear).
+	Pending map[string]time.Time `json:"pending,omitempty"`
+	Firing  map[string]Alert     `json:"firing,omitempty"`
+}
+
+// Alert is a condition that was sent, kept to send its resolution.
+type Alert struct {
+	Event   string    `json:"event"`
+	Name    string    `json:"name"`
+	Project string    `json:"project,omitempty"`
+	Detail  string    `json:"detail"`
+	Since   time.Time `json:"since"`
 }
 
 // NotifyState returns the state and its modify index (0 = not created yet).

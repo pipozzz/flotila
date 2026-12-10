@@ -89,7 +89,9 @@ GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; 
                                  {"exit":n} / {"error":"…"} down. Cookie (same origin only) or
                                  subprotocol "bearer.<token>" next to "flotila".
 GET    /api/notifications        channels (secrets hidden) + event names (admin)
-PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed"],"projects":["shop"]}
+PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed","service_down"],"projects":["shop"]}
+                                 events: see GET; alerts (node_down, service_down, crash_loop, memory_high,
+                                 disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}
 POST   /api/notifications/{name}/test   send a test message now
 GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node)
