@@ -159,7 +159,7 @@ func TestIntegration(t *testing.T) {
 		appID = proj + "--staging--api"
 	)
 	// Leftovers of an aborted earlier run.
-	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api"} {
+	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api", proj + "--staging--scaled"} {
 		root.call("DELETE", "/api/apps/"+id, nil)
 	}
 	root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
@@ -335,6 +335,46 @@ func TestIntegration(t *testing.T) {
 			t.Fatal("patch did not deploy a new version")
 		}
 		waitHealthy(t, root, "apps", appID, before+1)
+	})
+
+	t.Run("app autoscaling", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--scaled"
+		web := map[string]any{"name": "web", "port": 80, "count": 2, "domains": []string{"scaled.it.localhost"},
+			"autoscale": map[string]any{"min": 1, "max": 4, "cpu_percent": 70, "requests_per_second": 10}}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "autoscale": map[string]any{"min": 1, "max": 4, "requests_per_second": 10}}}})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tg := job.TaskGroups[0]
+		pol := fmt.Sprint(tg.Scaling.Policy)
+		if *tg.Count != 2 || *tg.Scaling.Min != 1 || *tg.Scaling.Max != 4 || !strings.Contains(pol, "avg_cpu-allocated") || !strings.Contains(pol, `scaled\\.it\\.localhost`) {
+			t.Fatalf("scaling %d %+v %s", *tg.Count, tg.Scaling, pol)
+		}
+		// The autoscaler scales; a deploy (or a count in a patch) keeps
+		// what it set.
+		three := 3
+		if _, _, err := nc.Jobs().Scale(id, "web", &three, "requests 31/s per instance", false, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"NEW": "1"}, "services": map[string]any{"web": map[string]any{"count": 1}}})
+		if job, _, _ = nc.Jobs().Info(id, nil); *job.TaskGroups[0].Count != 3 {
+			t.Fatalf("count after a deploy %d, want the autoscaler's 3", *job.TaskGroups[0].Count)
+		}
+		// A narrower range moves it in.
+		web["autoscale"] = map[string]any{"min": 1, "max": 2, "cpu_percent": 70}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		if job, _, _ = nc.Jobs().Info(id, nil); *job.TaskGroups[0].Count != 2 {
+			t.Fatalf("count after max 2: %d", *job.TaskGroups[0].Count)
+		}
+		sc := root.must(200, "GET", "/api/apps/"+id+"/scaling", nil)
+		if get(sc, 0, "service") != "web" || get(sc, 0, "desired") != 2.0 || !strings.Contains(fmt.Sprint(get(sc, 0, "events")), "requests 31/s") {
+			t.Fatalf("scaling status %v", sc)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
 	t.Run("iac", func(t *testing.T) {

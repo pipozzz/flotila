@@ -11,12 +11,17 @@
 # Optional (backups): RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 #           SNAPSHOT_NOMAD_ADDR: how the snapshot job reaches Nomad (default NOMAD_ADDR;
 #           unix:///secrets/api.sock = its task API socket, e.g. with a TLS-only API)
+# App autoscaling (Nomad Autoscaler + Prometheus, jobs/autoscaler.nomad.hcl):
+#           on by default; APP_AUTOSCALING=false leaves it out. With NOMAD_CACERT
+#           set, Prometheus scrapes the Nomad clients over HTTPS with that CA.
 set -eu
 cd "$(dirname "$0")"
 
 nomad namespace apply -description "flotila platform jobs" flotila-system
 
+acl=''
 if nomad acl policy list >/dev/null 2>&1; then
+  acl=1
   nomad acl policy apply -namespace default -job flotila \
     -description "flotila control plane" flotila-cp acl/flotila-cp.hcl
 fi
@@ -51,11 +56,21 @@ if [ $# -gt 0 ] || [ -n "$drop" ]; then
   fi
 fi
 
+if [ "${APP_AUTOSCALING:-true}" != false ]; then
+  [ -z "$acl" ] || nomad acl policy apply -namespace flotila-system -job flotila-autoscaler \
+    -description "flotila app autoscaling" flotila-autoscaler acl/flotila-autoscaler.hcl
+  if [ -n "${NOMAD_CACERT:-}" ]; then
+    nomad var put -force -namespace flotila-system nomad/jobs/flotila-autoscaler \
+      NOMAD_CA="$(cat "$NOMAD_CACERT")" >/dev/null
+  fi
+  nomad job run -detach jobs/autoscaler.nomad.hcl >/dev/null
+fi
+
 # The edge image has its own version (caddy/VERSION), released when it changes.
 EDGE_IMAGE=${EDGE_IMAGE:-ghcr.io/pipozzz/flotila-caddy:$(cat caddy/VERSION)}
 nomad job run -detach -var "caddy_image=$EDGE_IMAGE" jobs/edge.nomad.hcl
 nomad job run -detach -var "image=$FLOTILA_IMAGE" -var "domain=${FLOTILA_DOMAIN:-}" \
   -var "registry=${FLOTILA_REGISTRY:-}" -var "registry_insecure=${FLOTILA_REGISTRY_INSECURE:-false}" jobs/flotila.nomad.hcl
 echo "flotila installed. Mark edge nodes with client meta flotila_edge=true."
-echo "Metrics in the UI need \`telemetry { publish_allocation_metrics = true }\` on Nomad clients."
+echo "Metrics in the UI and app autoscaling need \`telemetry { publish_allocation_metrics = true, prometheus_metrics = true }\` on Nomad agents."
 echo "Sign in with the API token (FLOTILA_TOKEN), then add users under Users."

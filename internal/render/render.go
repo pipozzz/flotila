@@ -135,6 +135,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			task.VolumeMounts = append(task.VolumeMounts, &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)})
 		}
 	}
+	if sv.Autoscale != nil && len(sv.Volumes) == 0 {
+		tg.Scaling = scaling(a, &sv)
+	}
 	tg.Tasks = []*api.Task{task}
 	return tg
 }

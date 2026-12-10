@@ -284,6 +284,22 @@ form lists the project's real options through it (and a changed group is
 checked against them) instead of asking for IDs from the Hetzner console. A server that has not joined in 20 minutes is deleted, so a broken
 image or script costs one server per attempt, not a pile of them.
 
+### App autoscaling
+Services scale with the Nomad Autoscaler rather than a loop of flotila's
+own: it is the standard way on Nomad, keeps scaling going while the
+control plane is down, and its scaling events land in Nomad (the app page
+reads them). flotila renders the `scaling` block (target-value checks:
+CPU/memory from nomad-apm, requests per second from Prometheus) and runs
+the autoscaler plus a small Prometheus in `flotila-system`. Requests come
+from Caddy's per-host counters at the edge; per instance needs the
+instance count, which Prometheus gets from Nomad's per-allocation memory
+gauge (one series per running allocation), so it needs nothing but the
+edge and the Nomad agents, found through Consul templates. A deploy keeps
+the autoscaler's count: flotila copies the live count of each scaled group
+into the job and registers it against the job's modify index (Nomad's
+PreserveCounts is all-or-nothing per job, and other services' counts must
+still change).
+
 ### Rollouts
 A rollout record (`flotila/rollouts/<id>`) holds the selector, the patch and
 each target's state (pending → backing_up → deploying → healthy | unchanged

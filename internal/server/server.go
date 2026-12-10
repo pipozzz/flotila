@@ -141,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.deployBuild))
 	mux.HandleFunc("GET /api/apps/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
+	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
 	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/logs", s.need(V, s.logs))
@@ -201,12 +202,21 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		if a.Image == "" && a.Source != nil {
 			sum.Status = "awaiting build"
 		}
+		live := map[string]int{} // autoscaled services: the job's count
 		if job, _, err := s.nomad.Jobs().Info(n, store.Stale); err == nil && job.Status != nil {
 			sum.Status = *job.Status
+			for _, tg := range job.TaskGroups {
+				if tg.Scaling != nil && tg.Name != nil && tg.Count != nil {
+					live[*tg.Name] = *tg.Count
+				}
+			}
 		}
 		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
 		for _, sv := range a.Services {
 			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count}
+			if c, ok := live[sv.Name]; ok && sv.Autoscale != nil {
+				ss.Count = c
+			}
 			if js != nil {
 				ss.Running = js.Summary[sv.Name].Running
 			}
@@ -393,7 +403,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"app": a.ID, "build_id": id})
 		return
 	}
-	resp, _, err := s.nomad.Jobs().Register(render.AppJob(&a), nil)
+	resp, err := s.deployApp(&a)
 	if err != nil {
 		httpErr(w, 502, err)
 		return

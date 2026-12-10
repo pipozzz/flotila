@@ -42,6 +42,9 @@
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
+    auto: !!s.autoscale,
+    as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
+      mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120 },
   })
   let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
   const cronRow = (c = {}) => ({
@@ -104,6 +107,11 @@
       seen.add(s.name)
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (s.auto && !s.volumes.length) {
+        const rps = s.web && s.domains.length ? +s.as.rps : 0
+        if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
+        else if (!+s.as.cpu && !+s.as.mem && !rps) e[`s${i}.auto`] = 'Set at least one target: CPU, memory or requests per second.'
+      }
       s.volumes.forEach((v, j) => {
         if (!volNameRe.test(v.name)) e[`s${i}.v${j}`] = 'Volume name: lowercase letters, digits, dashes.'
         else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
@@ -153,6 +161,11 @@
       if (cmd.length) o.command = cmd
       if (s.web) { o.port = +s.port; o.health_path = s.health_path || '/'; if (s.domains.length) o.domains = s.domains }
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
+      else if (s.auto) {
+        const a = s.as, rps = s.web && s.domains.length ? +a.rps : 0
+        o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
+          ...(+a.cpu ? { cpu_percent: +a.cpu } : {}), ...(+a.mem ? { memory_percent: +a.mem } : {}), ...(rps ? { requests_per_second: rps } : {}) }
+      }
       return o
     })
     b.cron = cron.map((c) => ({
@@ -341,9 +354,35 @@
                       </Field>
                     </div>
                   {/if}
-                  <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : '2+ for high availability, 0 = paused.'}>
+                  <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
                     <Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />
                   </Field>
+                  {#if !s.volumes.length}
+                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                      <div class="flex items-start gap-3">
+                        <Toggle id="s{s.key}-auto" bind:checked={s.auto} label="Autoscale" />
+                        <div>
+                          <label for="s{s.key}-auto" class="text-[13.5px] font-medium">Autoscale</label>
+                          <p class="mt-0.5 text-[12.5px] text-muted">The Nomad Autoscaler keeps the instances between a minimum and a maximum, adding them when the average per instance goes above a target and removing them when it falls below. With several targets the busiest one wins.</p>
+                        </div>
+                      </div>
+                      {#if s.auto}
+                        {#if err(`s${i}.auto`)}<p class="mt-3 text-[12px] text-bad" role="alert">{err(`s${i}.auto`)}</p>{/if}
+                        <div class="mt-4 grid gap-4 sm:grid-cols-3">
+                          <Field label="Minimum" id="s{s.key}-amin"><Stepper id="s{s.key}-amin" bind:value={s.as.min} min={1} max={100} /></Field>
+                          <Field label="Maximum" id="s{s.key}-amax"><Stepper id="s{s.key}-amax" bind:value={s.as.max} min={+s.as.min || 1} max={100} /></Field>
+                          <Field label="Cooldown" id="s{s.key}-acool" hint="Between changes."><Stepper id="s{s.key}-acool" bind:value={s.as.cooldown} min={30} max={86400} step={30} suffix="s" /></Field>
+                          <Field label="CPU target" id="s{s.key}-acpu" hint="Of the reserved CPU; 0 = off."><Stepper id="s{s.key}-acpu" bind:value={s.as.cpu} min={0} max={100} step={5} suffix="%" /></Field>
+                          <Field label="Memory target" id="s{s.key}-amem" hint="Of the reserved memory; 0 = off."><Stepper id="s{s.key}-amem" bind:value={s.as.mem} min={0} max={100} step={5} suffix="%" /></Field>
+                          {#if s.web}
+                            <Field label="Requests per second" id="s{s.key}-arps" hint={s.domains.length ? 'Per instance, through the edge; 0 = off.' : 'Needs a domain: counted at the edge.'}>
+                              <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
+                            </Field>
+                          {/if}
+                        </div>
+                      {/if}
+                    </div>
+                  {/if}
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Size</p>
                     <div class="flex gap-1.5" role="radiogroup" aria-label="Service size">

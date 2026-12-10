@@ -132,11 +132,13 @@ cluster autoscaling groups (Hetzner Cloud servers joining via bootstrap.sh,
 `internal/autoscale`, `server/autoscaling.go`) in cloud accounts (project
 tokens whose options the group form lists, `server/clouds.go`); tested
 with a fake Hetzner API (`internal/autoscale/hcloudtest`,
-`test/bootstrap/autoscale.sh`).
+`test/bootstrap/autoscale.sh`); app autoscaling (a service's
+`autoscale`: Nomad Autoscaler + a small Prometheus in job
+`flotila-autoscaler`, CPU/memory/requests per second from the edge,
+`render/scaling.go`, `server/appscaling.go`; deploys keep its counts).
 
 Missing / ideas, roughly by priority:
-private registry credentials for `image:`, app autoscaling (Nomad
-Autoscaler + requests/s from the edge), edge extras (basic
+private registry credentials for `image:`, edge extras (basic
 auth, IP allowlist, redirects, TCP services), alerts from metrics,
 publishing the Terraform provider (needs its own public repo + GoReleaser),
 documented disaster recovery drill.

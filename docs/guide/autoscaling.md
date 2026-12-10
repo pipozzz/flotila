@@ -6,6 +6,8 @@ Hetzner Cloud server that joins the cluster on its own; when the pool sits
 idle, it drains one of the servers it made and deletes it. Nodes you added
 yourself are never removed.
 
+To scale an app's *instances* by load, see [App autoscaling](/guide/app-autoscaling).
+
 In the UI: **Autoscaling** (admins). The group page shows the pool's nodes
 (which ones the group made), reserved CPU and memory against the
 thresholds, what the last check decided, and the group's activity.

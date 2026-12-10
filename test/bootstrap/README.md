@@ -88,3 +88,19 @@ group `workers` (pool `default`, min 2, max 3, cooldown 60 s, drain 60 s).
 | `GET /api/clouds/hz/options` | locations, server types (with prices), images, network 1 with zone `eu-central` |
 | Group cpx42 in `ash` on network 1 | 422: "cpx42 is not sold in ash", "cluster has no subnet in us-east" |
 | Group in account `hz` (min 2), then min = max = 0 | server created and joined (2 ready); account delete refused while used (409); server drained and deleted; group and account deleted |
+
+## Results (2026-12-10, app autoscaling)
+
+`NODES=1 up.sh` (install.sh runs `flotila-autoscaler`: Nomad Autoscaler 0.6.0
+and Prometheus v3.16.0), then an app `traefik/whoami` with domain
+`web.bs.localhost` and `autoscale {min 1, max 4, requests_per_second 2,
+cooldown_seconds 30}`; load with curl through the edge (~15 requests/s).
+
+| Scenario | Result |
+|---|---|
+| Prometheus targets | edge (Caddy metrics on the private IP) up; Nomad over HTTPS with the CA from the job's variable: 415 until `telemetry { prometheus_metrics = true }`, which bootstrap.sh now sets; then up |
+| Caddy labels | per-host counter is under `handler="subroute"`, not `reverse_proxy`: the query filters by host only |
+| Autoscaler | starts with workload identity over the task API socket, reads the policy from Nomad |
+| Load ~15 requests/s on 1 instance | ~12/s per instance: `1 → 4` ("capped count from 7 to 4") within 30 s, then ~4/s per instance |
+| PATCH env during the load | redeploy kept count 4; `GET /api/apps` shows count 4 |
+| Load stopped | after cooldown: `4 → 1` ("capped count from 0 to 1"); events listed by `GET /api/apps/{id}/scaling` |

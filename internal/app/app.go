@@ -76,6 +76,50 @@ type Service struct {
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
+	// Autoscale lets the Nomad Autoscaler set the instance count between
+	// Min and Max (Count is then only the first deploy's count).
+	Autoscale *Autoscale `json:"autoscale,omitempty"`
+}
+
+// Autoscale targets: the autoscaler keeps each one near its value per
+// instance and picks the largest count any of them asks for.
+type Autoscale struct {
+	Min int `json:"min"`
+	Max int `json:"max"`
+	// Average CPU / memory use as % of what an instance reserves.
+	CPU    int `json:"cpu_percent,omitempty"`
+	Memory int `json:"memory_percent,omitempty"`
+	// Requests per second per instance through the edge (needs domains).
+	RPS float64 `json:"requests_per_second,omitempty"`
+	// Seconds between changes (default 120).
+	Cooldown int `json:"cooldown_seconds,omitempty"`
+}
+
+func (as *Autoscale) validate(pre string, sv *Service) []error {
+	var errs []error
+	pre += "autoscale: "
+	if as.Min < 1 || as.Max < as.Min || as.Max > 100 {
+		errs = append(errs, errors.New(pre+"1 <= min <= max <= 100"))
+	}
+	if as.CPU == 0 && as.Memory == 0 && as.RPS == 0 {
+		errs = append(errs, errors.New(pre+"set at least one target: cpu_percent, memory_percent or requests_per_second"))
+	}
+	if as.CPU < 0 || as.CPU > 100 || as.Memory < 0 || as.Memory > 100 {
+		errs = append(errs, errors.New(pre+"cpu_percent and memory_percent: 1-100"))
+	}
+	if as.RPS < 0 || as.RPS > 1e6 {
+		errs = append(errs, errors.New(pre+"requests_per_second: above 0"))
+	}
+	if as.RPS > 0 && len(sv.Domains) == 0 {
+		errs = append(errs, errors.New(pre+"requests_per_second counts requests to the service's domains: add a domain"))
+	}
+	if as.Cooldown != 0 && (as.Cooldown < 30 || as.Cooldown > 86400) {
+		errs = append(errs, errors.New(pre+"cooldown_seconds: 30-86400"))
+	}
+	if len(sv.Volumes) > 0 {
+		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance and cannot autoscale"))
+	}
+	return errs
 }
 
 // Cron is a scheduled command of an app: a Nomad periodic batch job running
@@ -296,6 +340,9 @@ func (sv *Service) validate() []error {
 		}
 		seenVol[v.Name], seenVol[v.Path] = true, true
 	}
+	if sv.Autoscale != nil {
+		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
+	}
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}
@@ -359,6 +406,13 @@ func (a *App) Defaults() {
 		}
 		if sv.Health == "" && sv.Port > 0 {
 			sv.Health = "/"
+		}
+		if as := sv.Autoscale; as != nil {
+			if as.Cooldown == 0 {
+				as.Cooldown = 120
+			}
+			// The first deploy's count; later ones keep the live count.
+			sv.Count = max(as.Min, min(sv.Count, as.Max))
 		}
 	}
 	if g := a.Source; g != nil {

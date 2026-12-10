@@ -77,6 +77,7 @@ POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
+GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
