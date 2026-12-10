@@ -2,7 +2,9 @@
 #
 # Routing: rendered from the Consul catalog. Every service tagged "flotila"
 # with "flotila.domain=<host>" becomes a site, proxied to the instances whose
-# health checks pass (Consul filters out failing ones). Nomad re-renders on any
+# health checks pass (Consul filters out failing ones). Service meta adds
+# rules: flotila_allow (IP allowlist), flotila_auth_<n> (basic auth users);
+# a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>. Nomad re-renders on any
 # change and Caddy reloads gracefully; the flotila control plane is not involved.
 #
 # TLS: certificates live in Consul KV (shared by all edge nodes, so only one
@@ -189,24 +191,52 @@ job "flotila-edge" {
           }
         {{- end }}
           encode zstd gzip
-        {{- with service $svc }}
-          reverse_proxy {{ range . }}{{ .Address }}:{{ .Port }} {{ end }}{
-            lb_policy round_robin
-            # A dead node black-holes TCP; fail the dial fast, retry on another
-            # upstream within the same request and sideline the dead one for 30s.
-            # (Retries happen only for GETs or when the dial itself failed.)
-            fail_duration 30s
-            lb_try_duration 5s
-            lb_try_interval 100ms
-            # Stream responses as they come (live logs, SSE) instead of buffering.
-            flush_interval -1
-            transport http {
-              dial_timeout 1s
+        {{- with service $svc }}{{ $m := (index . 0).ServiceMeta }}
+          # In this order: IP allowlist, basic auth, then the proxy.
+          route {
+        {{- with $m.flotila_allow }}
+            @flotila_denied not remote_ip {{ . }}
+            respond @flotila_denied "forbidden" 403
+        {{- end }}
+        {{- if $m.flotila_auth_0 }}
+            basic_auth {
+        {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_auth_[0-9]+$" }}
+              {{ $v }}
+        {{- end }}{{ end }}
+            }
+        {{- end }}
+            reverse_proxy {{ range . }}{{ .Address }}:{{ .Port }} {{ end }}{
+              lb_policy round_robin
+              # A dead node black-holes TCP; fail the dial fast, retry on another
+              # upstream within the same request and sideline the dead one for 30s.
+              # (Retries happen only for GETs or when the dial itself failed.)
+              fail_duration 30s
+              lb_try_duration 5s
+              lb_try_interval 100ms
+              # Stream responses as they come (live logs, SSE) instead of buffering.
+              flush_interval -1
+              transport http {
+                dial_timeout 1s
+              }
             }
           }
         {{- else }}
           respond "no healthy instance" 503
         {{- end }}
+        }
+        {{ end }}
+        {{- if . | regexMatch "^flotila\\.redirect=[^ ]+ [^ ]+$" }}
+        {{ $r := . | regexReplaceAll "^flotila\\.redirect=" "" | split " " }}{{ $d := index $r 0 }}{{ $d }} {
+        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
+        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
+        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
+        {{- end }}{{ end }}
+        {{- with $p }}
+          tls {
+            dns {{ . }}
+          }
+        {{- end }}
+          redir https://{{ index $r 1 }}{uri} 308
         }
         {{ end }}{{ end }}{{ end }}{{ end }}
         EOT

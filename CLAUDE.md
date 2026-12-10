@@ -135,11 +135,14 @@ with a fake Hetzner API (`internal/autoscale/hcloudtest`,
 `test/bootstrap/autoscale.sh`); app autoscaling (a service's
 `autoscale`: Nomad Autoscaler + a small Prometheus in job
 `flotila-autoscaler`, CPU/memory/requests per second from the edge,
-`render/scaling.go`, `server/appscaling.go`; deploys keep its counts).
+`render/scaling.go`, `server/appscaling.go`; deploys keep its counts);
+edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
+with bcrypt hashes; Consul meta/tags read by the edge template,
+`app/edge.go`).
 
 Missing / ideas, roughly by priority:
-private registry credentials for `image:`, edge extras (basic
-auth, IP allowlist, redirects, TCP services), alerts from metrics,
+private registry credentials for `image:`, edge extras (TCP
+services, client IP behind a CDN), alerts from metrics,
 publishing the Terraform provider (needs its own public repo + GoReleaser),
 documented disaster recovery drill.
 

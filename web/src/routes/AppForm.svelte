@@ -13,7 +13,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, splitId } from '../lib/format.js'
-  import { labelsToTags, tagsToLabels, labelError, maxLabels, nameError, domainError, volNameRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
+  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, volNameRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
@@ -42,6 +42,8 @@
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
+    redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
+    auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
       mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120 },
@@ -107,6 +109,13 @@
       seen.add(s.name)
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (s.web) s.auth.forEach((u, j) => {
+        if (!authUserRe.test(u.user)) e[`s${i}.a${j}`] = 'User: letters, digits and . _ @ + -'
+        else if (s.auth.some((x, k) => k < j && x.user === u.user)) e[`s${i}.a${j}`] = 'This user is already listed.'
+        else if (!u.password && !u.hash) e[`s${i}.a${j}`] = 'Set a password.'
+        else if (u.password && (u.password.length < 8 || u.password.length > 72)) e[`s${i}.a${j}`] = 'The password needs 8 to 72 characters.'
+      })
+      if (s.web && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
       if (s.auto && !s.volumes.length) {
         const rps = s.web && s.domains.length ? +s.as.rps : 0
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
@@ -159,7 +168,14 @@
       const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
-      if (s.web) { o.port = +s.port; o.health_path = s.health_path || '/'; if (s.domains.length) o.domains = s.domains }
+      if (s.web) {
+        o.port = +s.port; o.health_path = s.health_path || '/'
+        if (s.domains.length) o.domains = s.domains
+        if (s.redirect_from.length) o.redirect_from = s.redirect_from
+        if (s.allow_ips.length) o.allow_ips = s.allow_ips
+        // A new password, or the stored hash (the API never returns passwords).
+        if (s.auth.length) o.basic_auth = s.auth.map((u) => (u.password ? { user: u.user, password: u.password } : { user: u.user, password_hash: u.hash }))
+      }
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && s.domains.length ? +a.rps : 0
@@ -353,6 +369,34 @@
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length)}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, basic auth</span></summary>
+                      {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
+                      <div class="mt-3 grid gap-4">
+                        <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
+                          <TagInput id="s{s.key}-redir" bind:values={s.redirect_from} placeholder="www.example.com" validate={domainError} mono max={10} />
+                        </Field>
+                        <Field label="Allow only from" id="s{s.key}-ips" optional hint="IP addresses or CIDR ranges; everyone else gets 403 at the edge. Empty = everyone.">
+                          <TagInput id="s{s.key}-ips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
+                        </Field>
+                        <div>
+                          <div class="mb-1.5 flex items-center justify-between">
+                            <p class="text-[13px] font-medium">Basic auth <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.auth.push({ key: ++seq, user: '', password: '', hash: '' })}><Icon name="plus" class="size-3" />User</button>
+                          </div>
+                          {#each s.auth as u, j (u.key)}
+                            <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
+                              <input class="input mono" bind:value={u.user} placeholder="user" aria-label="User" autocomplete="off" aria-invalid={!!err(`s${i}.a${j}`)} />
+                              <input class="input" type="password" bind:value={u.password} placeholder={u.hash ? 'unchanged' : 'password'} aria-label="Password for {u.user || 'the user'}" autocomplete="new-password" />
+                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove user {u.user}" onclick={() => s.auth.splice(j, 1)}><Icon name="x" /></button>
+                              {#if err(`s${i}.a${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.a${j}`)}</p>{/if}
+                            </div>
+                          {:else}
+                            <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No password: anyone who can reach the domain can open it.</p>
+                          {/each}
+                        </div>
+                      </div>
+                    </details>
                   {/if}
                   <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
                     <Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />

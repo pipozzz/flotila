@@ -79,6 +79,11 @@ type Service struct {
 	// Autoscale lets the Nomad Autoscaler set the instance count between
 	// Min and Max (Count is then only the first deploy's count).
 	Autoscale *Autoscale `json:"autoscale,omitempty"`
+	// Edge rules for the service's domains (edge.go): HTTP basic auth, an
+	// IP allowlist, and domains that redirect to the first domain.
+	BasicAuth    []BasicAuth `json:"basic_auth,omitempty"`
+	AllowIPs     []string    `json:"allow_ips,omitempty"`
+	RedirectFrom []string    `json:"redirect_from,omitempty"`
 }
 
 // Autoscale targets: the autoscaler keeps each one near its value per
@@ -343,6 +348,7 @@ func (sv *Service) validate() []error {
 	if sv.Autoscale != nil {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
+	errs = append(errs, sv.validateEdge(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}
@@ -392,6 +398,7 @@ type Backup struct {
 func (a *App) Defaults() {
 	for i := range a.Services {
 		sv := &a.Services[i]
+		sv.normalizeEdge()
 		if sv.Count < 0 {
 			sv.Count = 2 // HA, unless volumes pin it to one instance
 			if len(sv.Volumes) > 0 {

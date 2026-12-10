@@ -40,16 +40,27 @@ type volumeModel struct {
 }
 
 type serviceModel struct {
-	Name       types.String    `tfsdk:"name"`
-	Command    types.List      `tfsdk:"command"`
-	Port       types.Int64     `tfsdk:"port"`
-	Domains    types.List      `tfsdk:"domains"`
-	HealthPath types.String    `tfsdk:"health_path"`
-	Count      types.Int64     `tfsdk:"count"`
-	CPU        types.Int64     `tfsdk:"cpu"`
-	MemoryMB   types.Int64     `tfsdk:"memory_mb"`
-	Volumes    []volumeModel   `tfsdk:"volumes"`
-	Autoscale  *autoscaleModel `tfsdk:"autoscale"`
+	Name         types.String     `tfsdk:"name"`
+	Command      types.List       `tfsdk:"command"`
+	Port         types.Int64      `tfsdk:"port"`
+	Domains      types.List       `tfsdk:"domains"`
+	HealthPath   types.String     `tfsdk:"health_path"`
+	Count        types.Int64      `tfsdk:"count"`
+	CPU          types.Int64      `tfsdk:"cpu"`
+	MemoryMB     types.Int64      `tfsdk:"memory_mb"`
+	Volumes      []volumeModel    `tfsdk:"volumes"`
+	Autoscale    *autoscaleModel  `tfsdk:"autoscale"`
+	BasicAuth    []basicAuthModel `tfsdk:"basic_auth"`
+	AllowIPs     types.List       `tfsdk:"allow_ips"`
+	RedirectFrom types.List       `tfsdk:"redirect_from"`
+}
+
+// basicAuthModel: the password stays in the state as configured; the API
+// keeps only its bcrypt hash (the same password keeps the same hash).
+type basicAuthModel struct {
+	User         types.String `tfsdk:"user"`
+	Password     types.String `tfsdk:"password"`
+	PasswordHash types.String `tfsdk:"password_hash"`
 }
 
 // autoscaleModel: the Nomad Autoscaler sets the count between min and max.
@@ -108,7 +119,13 @@ type apiApp struct {
 			Path string `json:"path"`
 			UID  int64  `json:"uid,omitempty"`
 		} `json:"volumes,omitempty"`
-		Autoscale *struct {
+		BasicAuth []struct {
+			User string `json:"user"`
+			Hash string `json:"password_hash"`
+		} `json:"basic_auth,omitempty"`
+		AllowIPs     []string `json:"allow_ips,omitempty"`
+		RedirectFrom []string `json:"redirect_from,omitempty"`
+		Autoscale    *struct {
 			Min      int64   `json:"min"`
 			Max      int64   `json:"max"`
 			CPU      int64   `json:"cpu_percent,omitempty"`
@@ -148,12 +165,20 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		}}}
 	attrs["services"] = schema.ListNestedAttribute{Required: true, Description: "One Nomad task group each: web with a port, or workers without.",
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-			"name":        schema.StringAttribute{Required: true},
-			"command":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
-			"port":        schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
-			"domains":     schema.ListAttribute{Optional: true, ElementType: types.StringType},
-			"health_path": schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /)."},
-			"count":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
+			"name":          schema.StringAttribute{Required: true},
+			"command":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
+			"port":          schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
+			"domains":       schema.ListAttribute{Optional: true, ElementType: types.StringType},
+			"health_path":   schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /)."},
+			"count":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
+			"redirect_from": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains that redirect (308) to the first domain."},
+			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403."},
+			"basic_auth": schema.ListNestedAttribute{Optional: true, Description: "HTTP basic auth at the edge.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"user":          schema.StringAttribute{Required: true},
+					"password":      schema.StringAttribute{Optional: true, Sensitive: true, Description: "8 to 72 characters; or set password_hash."},
+					"password_hash": schema.StringAttribute{Optional: true, Computed: true, Description: "bcrypt hash of the password."},
+				}}},
 			"autoscale": schema.SingleNestedAttribute{Optional: true,
 				Description: "The Nomad Autoscaler keeps the instances between min and max; targets are per instance, the busiest wins.",
 				Attributes: map[string]schema.Attribute{
@@ -240,6 +265,24 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if vols != nil {
 			sm["volumes"] = vols
+		}
+		for k, l := range map[string]types.List{"redirect_from": s.RedirectFrom, "allow_ips": s.AllowIPs} {
+			if v := strList(ctx, l); len(v) > 0 {
+				sm[k] = v
+			}
+		}
+		var users []any
+		for _, u := range s.BasicAuth {
+			um := map[string]any{"user": u.User.ValueString()}
+			if p := strPtr(u.Password); p != nil && *p != "" {
+				um["password"] = *p
+			} else if h := strPtr(u.PasswordHash); h != nil {
+				um["password_hash"] = *h
+			}
+			users = append(users, um)
+		}
+		if users != nil {
+			sm["basic_auth"] = users
 		}
 		if as := s.Autoscale; as != nil {
 			am := map[string]any{"min": as.Min.ValueInt64(), "max": as.Max.ValueInt64()}
@@ -362,6 +405,22 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		if len(sm.Volumes) == 0 && p.Volumes != nil {
 			sm.Volumes = []volumeModel{}
+		}
+		sm.RedirectFrom, sm.AllowIPs = listOf(s.RedirectFrom, p.RedirectFrom), listOf(s.AllowIPs, p.AllowIPs)
+		// The API canonicalizes addresses (10.0.0.1 → 10.0.0.1/32): keep
+		// the configured spelling while the entries are the same in number.
+		if !p.AllowIPs.IsNull() && !p.AllowIPs.IsUnknown() && len(p.AllowIPs.Elements()) == len(s.AllowIPs) {
+			sm.AllowIPs = p.AllowIPs
+		}
+		if len(s.BasicAuth) == 0 && p.BasicAuth != nil {
+			sm.BasicAuth = []basicAuthModel{}
+		}
+		for j, u := range s.BasicAuth {
+			bm := basicAuthModel{User: types.StringValue(u.User), Password: types.StringNull(), PasswordHash: types.StringValue(u.Hash)}
+			if j < len(p.BasicAuth) && p.BasicAuth[j].User.ValueString() == u.User {
+				bm.Password = p.BasicAuth[j].Password
+			}
+			sm.BasicAuth = append(sm.BasicAuth, bm)
 		}
 		if as := s.Autoscale; as != nil {
 			am := &autoscaleModel{Min: types.Int64Value(as.Min), Max: types.Int64Value(as.Max), Cooldown: types.Int64Value(as.Cooldown),

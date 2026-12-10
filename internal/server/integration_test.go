@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -159,7 +160,7 @@ func TestIntegration(t *testing.T) {
 		appID = proj + "--staging--api"
 	)
 	// Leftovers of an aborted earlier run.
-	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api", proj + "--staging--scaled"} {
+	for _, id := range []string{appID, proj + "--staging--web2", proj + "--production--api", proj + "--staging--scaled", proj + "--staging--guarded"} {
 		root.call("DELETE", "/api/apps/"+id, nil)
 	}
 	root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
@@ -373,6 +374,46 @@ func TestIntegration(t *testing.T) {
 		sc := root.must(200, "GET", "/api/apps/"+id+"/scaling", nil)
 		if get(sc, 0, "service") != "web" || get(sc, 0, "desired") != 2.0 || !strings.Contains(fmt.Sprint(get(sc, 0, "events")), "requests 31/s") {
 			t.Fatalf("scaling status %v", sc)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
+	t.Run("edge rules", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--guarded"
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "domains": []string{"guarded.it.localhost"},
+			"basic_auth":    []any{map[string]any{"user": "ops", "password": "correct horse"}},
+			"allow_ips":     []string{"10.0.0.0/8", "192.168.1.7"},
+			"redirect_from": []string{"www.guarded.it.localhost"}}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "basic_auth": []any{map[string]any{"user": "ops"}}, "domains": []string{"guarded.it.localhost"}}}})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		svc := func() *api.Service {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return job.TaskGroups[0].Services[0]
+		}
+		s1 := svc()
+		if s1.Meta["flotila_allow"] != "10.0.0.0/8 192.168.1.7/32" || !strings.HasPrefix(s1.Meta["flotila_auth_0"], "ops ") ||
+			!slices.Contains(s1.Tags, "flotila.redirect=www.guarded.it.localhost guarded.it.localhost") {
+			t.Fatalf("service %v %v", s1.Meta, s1.Tags)
+		}
+		// GET has the hash, never the password; sending it back (as the UI
+		// does), the same password (Terraform) or a PATCH keeps the hash.
+		got := root.must(200, "GET", "/api/apps/"+id, nil)
+		u := get(got, "app", "services", 0, "basic_auth", 0)
+		if get(u, "password") != nil || !strings.HasPrefix(fmt.Sprint(get(u, "password_hash")), "$2a$") {
+			t.Fatalf("basic_auth in GET %v", u)
+		}
+		web["basic_auth"] = []any{u}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		web["basic_auth"] = []any{map[string]any{"user": "ops", "password": "correct horse"}}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"X": "1"}})
+		if s2 := svc(); s2.Meta["flotila_auth_0"] != s1.Meta["flotila_auth_0"] {
+			t.Fatalf("hash changed: %q → %q", s1.Meta["flotila_auth_0"], s2.Meta["flotila_auth_0"])
 		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})

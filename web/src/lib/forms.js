@@ -10,6 +10,10 @@ export const nameError = (n, what = 'Name') =>
     : !segRe.test(n) ? 'Lowercase letters, digits and dashes; starts with a letter.' : ''
 
 export const domainError = (d) => (domainRe.test(d) ? '' : `“${d}” is not a valid domain.`)
+// An IPv4/IPv6 address or CIDR range (the server checks it exactly).
+const ipRe = /^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:]*:[0-9a-f:.]*)(\/\d{1,3})?$/i
+export const ipError = (v) => (ipRe.test(v) ? '' : `“${v}” is not an IP address or CIDR range.`)
+export const authUserRe = /^[A-Za-z0-9._@+-]{1,64}$/
 
 // "bundle exec 'my arg'" ⇄ ["bundle","exec","my arg"]
 export function parseCommand(s) {
