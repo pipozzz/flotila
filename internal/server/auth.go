@@ -81,6 +81,13 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 			httpErr(w, http.StatusForbidden, errors.New("not in your projects"))
 			return
 		}
+		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
+			if err := s.writable(); err != nil {
+				w.Header().Set("Retry-After", "30")
+				httpErr(w, http.StatusServiceUnavailable, err)
+				return
+			}
+		}
 		if r.Method != http.MethodGet {
 			slog.Info("audit", "user", id.Name, "via", id.Via, "method", r.Method, "path", r.URL.Path)
 		}

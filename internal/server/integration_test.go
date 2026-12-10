@@ -149,6 +149,76 @@ func TestIntegration(t *testing.T) {
 		root.call("DELETE", "/api/apps/"+id, nil)
 	}
 	root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+	if sc, _ := s.store.GetSchema(); sc != nil && sc.Version != SchemaVersion {
+		setSchema(t, s, SchemaVersion)
+	}
+
+	t.Run("schema", func(t *testing.T) {
+		root.t = t
+		sys := root.must(200, "GET", "/api/system", nil)
+		if get(sys, "stored_schema") != float64(SchemaVersion) || get(sys, "read_only") != nil {
+			t.Fatalf("after start: %v", sys)
+		}
+
+		// An app record from before projects and services, data at v1.
+		legacy := `{"name":"itlegacy","image":"nginx:1","port":8080,"count":2,"cpu":100,"memory_mb":128,"domains":["old.it.localhost"]}`
+		if _, _, err := nc.Variables().Create(&api.Variable{Path: "flotila/apps/itlegacy", Items: api.VariableItems{"spec": legacy}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer nc.Variables().Delete("flotila/apps/itlegacy", nil)
+		setSchema(t, s, 1)
+		root.must(503, "PATCH", "/api/apps/itlegacy", map[string]any{"image": "nginx:2"}) // not migrated yet
+		if err := s.Migrate(ctx, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+		v, _, _ := nc.Variables().Peek("flotila/apps/itlegacy", nil)
+		var spec map[string]any
+		json.Unmarshal([]byte(v.Items["spec"]), &spec)
+		if spec["project"] != "default" || spec["port"] != nil || fmt.Sprint(get(spec, "services", 0, "port")) != "8080" ||
+			fmt.Sprint(get(spec, "services", 0, "count")) != "2" || fmt.Sprint(get(spec, "services", 0, "domains")) != "[old.it.localhost]" {
+			t.Fatalf("legacy record after migration: %s", v.Items["spec"])
+		}
+		sys = root.must(200, "GET", "/api/system", nil)
+		backups := get(sys, "backups").([]any)
+		last := fmt.Sprint(backups[len(backups)-1])
+		if !strings.HasSuffix(last, "-v1") || get(sys, "stored_schema") != float64(SchemaVersion) {
+			t.Fatalf("after migration: %v", sys)
+		}
+		// The backup holds the record as it was.
+		bv, _, _ := nc.Variables().Peek("flotila/backup/"+last+"/flotila/apps/itlegacy", nil)
+		if bv == nil || bv.Items["spec"] != legacy {
+			t.Fatalf("backup of the legacy record: %v", bv)
+		}
+
+		// Data from a newer flotila: this replica only reads.
+		setSchema(t, s, SchemaVersion+1)
+		root.must(200, "GET", "/api/apps", nil)
+		root.must(503, "PUT", "/api/projects/itro", map[string]any{"environments": []string{"production"}})
+		if code, out := root.call("POST", "/api/plan", map[string]any{"project": "itro"}); code == 503 { // planning changes nothing
+			t.Fatalf("plan refused while read-only: %v", out)
+		}
+		if ro := get(root.must(200, "GET", "/api/system", nil), "read_only"); !strings.Contains(fmt.Sprint(ro), "newer") && !strings.Contains(fmt.Sprint(ro), fmt.Sprintf("v%d", SchemaVersion+1)) {
+			t.Fatalf("read_only: %v", ro)
+		}
+		if err := s.Migrate(ctx, time.Minute); err != nil { // starting on newer data is not an error
+			t.Fatal(err)
+		}
+		// Going back: a backup of this schema version restores it.
+		name := time.Now().UTC().Format("20060102T150405") + fmt.Sprintf("-v%d", SchemaVersion)
+		setSchema(t, s, SchemaVersion)
+		if _, err := s.store.Backup(name); err != nil {
+			t.Fatal(err)
+		}
+		setSchema(t, s, SchemaVersion+1)
+		root.must(409, "POST", "/api/system/restore", map[string]any{"backup": last}) // v1: not this build's
+		out := root.must(200, "POST", "/api/system/restore", map[string]any{"backup": name})
+		if get(out, "schema") != float64(SchemaVersion) {
+			t.Fatalf("restore: %v", out)
+		}
+		root.must(200, "PUT", "/api/projects/itro", map[string]any{"environments": []string{"production"}})
+		root.must(204, "DELETE", "/api/projects/itro", nil)
+		s.store.DeleteBackup(name)
+	})
 
 	t.Run("auth", func(t *testing.T) {
 		anon.t, root.t = t, t
@@ -429,6 +499,19 @@ func TestIntegration(t *testing.T) {
 			t.Fatal("app job still there")
 		}
 	})
+}
+
+// setSchema overwrites the stored schema version (as another build would).
+func setSchema(t *testing.T, s *Server, v int) {
+	t.Helper()
+	sc, err := s.store.GetSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc.Version, sc.Target, sc.Owner = v, 0, ""
+	if err := s.store.PutSchema(sc); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func jobVersion(t *testing.T, nc *api.Client, id string) uint64 {

@@ -343,6 +343,9 @@ func (s *Server) Rollouts(ctx context.Context, every time.Duration) {
 }
 
 func (s *Server) rolloutsOnce() {
+	if s.writable() != nil {
+		return
+	}
 	ros, err := s.store.ListRollouts()
 	if err != nil {
 		slog.Warn("rollouts: list", "err", err)

@@ -38,9 +38,16 @@ job "flotila" {
       attribute = "${node.unique.id}"
     }
 
+    # One replica at a time. The first new replica migrates the data (with
+    # a backup first); until it is healthy the old ones keep serving, and
+    # once the data is migrated they only read (writes: 503, Retry-After).
     update {
-      max_parallel = 1
-      auto_revert  = true
+      max_parallel      = 1
+      health_check      = "checks"
+      min_healthy_time  = "10s"
+      healthy_deadline  = "15m"
+      progress_deadline = "20m"
+      auto_revert       = true
     }
 
     network {

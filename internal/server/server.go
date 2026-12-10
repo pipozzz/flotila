@@ -2,6 +2,7 @@
 package server
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -51,7 +52,7 @@ func (s *Server) Bootstrap() error {
 			return err
 		}
 	}
-	return s.migrateProjects()
+	return s.Migrate(context.Background(), startupWait)
 }
 
 func (s *Server) Handler() http.Handler {
@@ -60,6 +61,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /", uiHandler())
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
 	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("GET /api/system", s.need(V, s.system))
+	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
 	mux.HandleFunc("DELETE /api/projects/{project}", s.need(A, s.deleteProject))

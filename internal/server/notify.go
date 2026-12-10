@@ -139,6 +139,9 @@ func (s *Server) Notify(ctx context.Context, every time.Duration) {
 const notifyWindow = 24 * time.Hour
 
 func (s *Server) notifyOnce() {
+	if s.writable() != nil {
+		return
+	}
 	st, idx, err := s.store.NotifyState()
 	if err != nil {
 		slog.Warn("notify: state", "err", err)

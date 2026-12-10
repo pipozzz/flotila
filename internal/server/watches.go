@@ -196,6 +196,9 @@ func (s *Server) Watches(ctx context.Context, every time.Duration) {
 }
 
 func (s *Server) watchesOnce(ctx context.Context) {
+	if s.writable() != nil {
+		return
+	}
 	ws, err := s.store.ListWatches()
 	if err != nil {
 		slog.Warn("watches: list", "err", err)

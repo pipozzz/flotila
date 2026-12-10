@@ -57,6 +57,8 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Terraform: image, count, drop an env key; then change env and count outside Terraform | in-place update, plan clean; drift shown as env (sensitive) and count; apply restores; ADDED key removed |
 | Terraform: import `sites--production--db1` with matching config; destroy | no changes after import; destroy in dependency order (app, database, project) |
 | Terraform: new app whose health check never passes (port 81) | apply fails after Nomad's progress deadline (10 min) with "deployment of version 0 failed"; resource tainted, next plan replaces it; destroy cleans up |
+| Control-plane upgrade with a data migration (image without schema versions → v2; probe reading and writing through the edge every 0.5 s) | done in 40 s; migration v0→v2 ran once with a backup first; probe 94/94 reads and 94/94 writes OK; app jobs untouched |
+| Data at schema v3 (a newer release) under a v2 control plane | both edges: reads 200, writes 503 + Retry-After with the reason; back to v2: writes 200 |
 | Watch `minor`, action rollout, on 5 apps labelled `template=ghost` (`traefik/whoami:v1.10`/`v1.11`) against Docker Hub | dry run: newest `v1.12` for each, `ghost:5-alpine` current (minor); check: one rollout to `v1.12` created by `watch:whoami (root)`, staging first |
 | Same, rollout aborted after the canary, check again | apps "failed … not retried for v1.12"; periodic check keeps it; `retry=true` starts a new rollout → succeeded; next check: all current |
 | Watch `major`, action notify | `ghost:5-alpine` → `6-alpine` reported as update |

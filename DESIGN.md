@@ -227,6 +227,30 @@ name an allocation of the app or database in its path. Nothing is stored, so
 there is no history after the page closes and no logs from a node that is
 gone. Clients must set `telemetry { publish_allocation_metrics = true }`.
 
+### Upgrades and data versions
+
+The stored data has a schema version (`flotila/schema`); each build knows
+the version it reads and writes, and the ordered, idempotent migrations up
+to it. On start a replica migrates when the data is older: one replica takes
+a lease on the schema record (check-and-set), copies every `flotila/*`
+variable to `flotila/backup/<time>-v<from>/` (the last 5 are kept), runs the
+migrations, recording each step, and releases the lease. Other replicas wait
+(the control-plane job has a 15 minute healthy deadline); a migration cut
+short is taken over when the lease runs out.
+
+A replica writes only when the data is at its own version and nobody is
+migrating. Otherwise it serves reads and answers writes with 503 +
+`Retry-After`, and its background loops (rollouts, watches, notifications,
+build deploys) pause. So during a rolling update the old replicas stop
+changing data as soon as the new one migrated it, and an older build
+started by mistake (or by `auto_revert`) cannot write records it does not
+understand. Going back to an older build: run it, then restore the backup
+of its version (`POST /api/system/restore`); records created after the
+backup stay. Replicas from before schema versions (before 2026-12-10) know
+none of this: they keep writing during the update, which is safe for
+migrations 1–2 (they only add fields old code ignores and compatibility code
+still reads old records).
+
 ### Production Nomad settings
 - `server { failover_heartbeat_ttl = "30s" }`: default 5m delays rescheduling
   of everything on a dead *leader* node by 5 minutes.

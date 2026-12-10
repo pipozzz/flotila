@@ -13,7 +13,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=ui /src/internal/server/ui/dist ./internal/server/ui/dist
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /flotila ./cmd/flotila
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/pipozzz/flotila/internal/server.Version=${VERSION}" -o /flotila ./cmd/flotila
 
 FROM gcr.io/distroless/static:nonroot
 COPY --from=build /flotila /flotila

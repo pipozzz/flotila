@@ -276,6 +276,11 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 // (X-Gitlab-Token) push hooks and builds the pushed commit when it matches
 // the app's ref.
 func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
+	if err := s.writable(); err != nil {
+		w.Header().Set("Retry-After", "30")
+		httpErr(w, http.StatusServiceUnavailable, err)
+		return
+	}
 	name := r.PathValue("name")
 	body, err := io.ReadAll(io.LimitReader(r.Body, 5<<20))
 	if err != nil {
@@ -362,6 +367,9 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 }
 
 func (s *Server) reconcileOnce() {
+	if s.writable() != nil {
+		return
+	}
 	names, err := s.store.List()
 	if err != nil {
 		slog.Warn("reconcile: list", "err", err)
