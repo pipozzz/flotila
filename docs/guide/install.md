@@ -57,7 +57,8 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 - Backups (hourly Raft snapshots of all flotila state to restic): on the
   first node,
   `sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s -- ...`
-  (kept in `/etc/flotila/backup.env` for later runs).
+  (kept in `/etc/flotila/backup.env` for later runs). To rebuild a lost
+  cluster from them, see [Disaster recovery](/guide/disaster-recovery).
 - `--acme-staging` uses Let's Encrypt's staging CA (tests, no rate limits;
   browsers do not trust it); `--acme-production` switches back.
 - Clusters bootstrapped before TLS keep running without it (turning it on

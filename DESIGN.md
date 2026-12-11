@@ -166,6 +166,15 @@ restarts at most twice before it fails and is replaced.
   while the app keeps running. The backup job of a host path is not pinned
   to a node: use it for paths that are the same on every node (shared
   mount) or pin the data yourself.
+- **Disaster recovery**: `bootstrap.sh --restore` loads a snapshot into a
+  new first node. The snapshot replaces the whole Raft state, so the new
+  node's ACL bootstrap is reset (the old tokens come back), its client
+  re-introduces itself with a fresh identity (the old node IDs and keyring
+  are restored), the old nodes are purged and their volumes dropped from
+  the state; databases are then saved again (new volume) and restored from
+  their backups. install.sh, run after it, writes the new cluster's
+  secrets (control-plane token, edge Consul token, join bundles) over the
+  restored ones.
 
 ### Users and access
 - Users in `flotila/users/<name>` (role, PBKDF2-SHA256 hash, 600k rounds),

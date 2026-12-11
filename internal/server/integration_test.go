@@ -258,6 +258,8 @@ func TestIntegration(t *testing.T) {
 	t.Run("database", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		// Not healthy yet: the restore would not find it.
+		root.must(409, "POST", "/api/dbs/"+cache+"/restore", map[string]any{"snapshot": "0123abcd"})
 		d := root.must(200, "GET", "/api/dbs/"+cache, nil)
 		if fmt.Sprint(get(d, "db", "kind")) != "redis" && fmt.Sprint(get(d, "kind")) != "redis" {
 			t.Fatalf("db: %v", d)

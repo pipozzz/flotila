@@ -59,6 +59,7 @@ export default defineConfig({
           { text: 'Notifications', link: '/guide/notifications' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },
           { text: 'Upgrading', link: '/guide/upgrading' },
+          { text: 'Disaster recovery', link: '/guide/disaster-recovery' },
         ],
       },
       {

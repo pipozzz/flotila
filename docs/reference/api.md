@@ -112,6 +112,7 @@ GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and 
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here)
 POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the running db
+                                 (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{id}/restore   last restore: status + logs
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)

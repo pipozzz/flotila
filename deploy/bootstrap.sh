@@ -56,6 +56,10 @@ Any node:
   --no-firewall | --firewall   host firewall (iptables); default: on
   --no-edge | --edge     run the edge (Caddy on public 80/443) here; default: yes
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
+Disaster recovery (a new first node, same flags as the lost cluster's):
+  --restore FILE|latest  load a Nomad snapshot (the hourly backup) into the
+                         new cluster: every app, database record, secret and
+                         setting; "latest" fetches it from RESTIC_REPOSITORY
 On a server:
   --join-command         print a join command with a fresh token and exit
                          (with --node-pool NAME: for a client of that pool)
@@ -80,7 +84,7 @@ value() {
 }
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
-O_NOEDGE='' O_PUBLIC='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
+O_NOEDGE='' O_PUBLIC='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -111,6 +115,7 @@ while [ $# -gt 0 ]; do
 	--edge) O_NOEDGE=0 ;;
 	--allow-public) O_PUBLIC=1 ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
+	--restore) value O_RESTORE "$a" "$@"; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; die "unknown flag: $a" ;;
 	esac
@@ -137,6 +142,7 @@ check --edge-image "$O_EDGE_IMAGE" '[A-Za-z0-9._:/@-]+'
 check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
 check --cpu-total-compute "$O_CPU" '[0-9]+'
 check --node-pool "$O_POOL" '[A-Za-z0-9_-]{1,128}'
+check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo sh -s -- ...)"
 
@@ -420,6 +426,8 @@ fi
 [ -z "$O_POOL" ] || [ "$O_ROLE" = client ] || [ "$ROLE" = client ] || die "--node-pool needs --client"
 [ -z "$O_POOL" ] || NODE_POOL=$O_POOL
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
+[ "$MODE" = init ] || [ -z "$O_RESTORE" ] || die "--restore runs on the first node of a new cluster"
+[ -z "$O_RESTORE" ] || [ "$O_RESTORE" = latest ] || [ -s "$O_RESTORE" ] || die "--restore: no such file: $O_RESTORE"
 # A new cluster gets TLS; one bootstrapped by an older bootstrap.sh keeps
 # running without it (turning it on needs every node at once).
 if [ "$MODE" = init ] && [ -n "$FRESH" ]; then TLS=1 CACL=1; fi
@@ -1118,6 +1126,66 @@ if ! self_ready; then
 	fi
 fi
 
+# --- disaster recovery -------------------------------------------------------
+# The snapshot replaces the new cluster's Nomad state with the old one's: its
+# ACL tokens (so this node's management token stops working: reset the ACL
+# bootstrap), its keyring and its nodes (so this client must introduce itself
+# again with a fresh identity). Volumes of the old nodes are gone with them:
+# dropped here, flotila re-creates them when a database or app is saved.
+# install.sh below then writes this cluster's tokens over the restored ones.
+if [ -n "$O_RESTORE" ]; then
+	snap=$O_RESTORE
+	if [ "$snap" = latest ]; then
+		# shellcheck disable=SC1091
+		[ -n "${RESTIC_REPOSITORY:-}" ] || [ ! -f "$ETC/backup.env" ] || . "$ETC/backup.env"
+		[ -n "${RESTIC_REPOSITORY:-}" ] && [ -n "${RESTIC_PASSWORD:-}" ] ||
+			die "--restore latest needs RESTIC_REPOSITORY and RESTIC_PASSWORD"
+		log "fetching the latest snapshot from $RESTIC_REPOSITORY"
+		snap=$ETC/restore.snap
+		docker pull -q restic/restic:0.17.3 >/dev/null || die "could not pull restic/restic:0.17.3"
+		(umask 077; docker run --rm --network host -e RESTIC_REPOSITORY -e RESTIC_PASSWORD -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
+			restic/restic:0.17.3 dump --host flotila --tag nomad-snapshot latest /alloc/data/nomad.snap >"$snap") ||
+			die "could not fetch the snapshot"
+	fi
+	nomad operator snapshot inspect "$snap" >/dev/null || die "--restore: not a Nomad snapshot: $snap"
+	log "restoring the Nomad snapshot"
+	nomad operator snapshot restore "$snap" >/dev/null || die "snapshot restore failed"
+	[ "$snap" = "$O_RESTORE" ] || rm -f "$snap"
+	reset=$(NOMAD_TOKEN='' nomad acl bootstrap 2>&1 | sed -n 's/.*reset index: \([0-9]*\).*/\1/p')
+	[ -n "$reset" ] || die "no ACL reset index after the restore"
+	printf '%s\n' "$reset" >"$NOMAD_DATA/server/acl-bootstrap-reset"
+	out=$(NOMAD_TOKEN='' nomad acl bootstrap -json) || die "ACL bootstrap after the restore failed"
+	rm -f "$NOMAD_DATA/server/acl-bootstrap-reset"
+	(umask 077; printf '%s\n' "$out" | jq -r .SecretID >"$ETC/nomad-management.token")
+	NOMAD_TOKEN=$(token)
+	export NOMAD_TOKEN
+	log "introducing this node's client to the restored cluster"
+	intro=$(nomad node intro create -ttl 10m -t '{{.JWT}}') || die "could not create an introduction token"
+	systemctl stop nomad
+	docker ps -aq --filter label=com.hashicorp.nomad.alloc_id | xargs -r docker rm -f >/dev/null
+	rm -f "$NOMAD_DATA/client/client-id" "$NOMAD_DATA/client/secret-id" "$NOMAD_DATA/client/state.db"
+	(umask 077; printf '%s' "$intro" >"$NOMAD_DATA/client/intro_token.jwt")
+	systemctl start nomad
+	wait_for 120 "local client" self_ready || die "Nomad client not ready: journalctl -u nomad"
+	# Every other node in the snapshot is one of the lost cluster's: purge
+	# them (their allocations become lost), then drop their volumes.
+	self=$(nomad node status -self -t '{{.ID}}')
+	for n in $(nomad node status -json | jq -r --arg self "$self" '.[] | select(.ID != $self) | .ID'); do
+		ncurl "/v1/node/$n/purge" -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" >/dev/null || warn "could not purge node $n"
+	done
+	old_volumes() {
+		nomad volume status -type host -namespace '*' -json 2>/dev/null |
+			jq -r --arg self "$self" '.[]? | select(.NodeID != $self) | "\(.ID) \(.Namespace)"'
+	}
+	drop_old_volumes() {
+		old_volumes | while read -r id ns; do
+			nomad volume delete -type host -force -namespace "$ns" "$id" >/dev/null 2>&1 || true
+		done
+		[ -z "$(old_volumes)" ]
+	}
+	wait_for 120 "" drop_old_volumes || warn "volumes of the old nodes are left: nomad volume delete -type host -force ID"
+	restored=1
+fi
 
 if [ ! -s "$ETC/flotila-token" ]; then
 	(umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' >"$ETC/flotila-token")
@@ -1195,6 +1263,12 @@ if [ -n "$backups" ]; then
 	echo "Backups: $backups."
 else
 	echo "No backups: set RESTIC_REPOSITORY and RESTIC_PASSWORD (see --help) and run this again."
+fi
+if [ -n "${restored:-}" ]; then
+	echo
+	echo "Restored from the snapshot. Database (and app volume) data lived on the old"
+	echo "nodes: save each database again and restore its latest backup (docs: Disaster"
+	echo "recovery). Certificates are issued anew."
 fi
 echo
 [ "$TLS" != 1 ] || autoscale_join
