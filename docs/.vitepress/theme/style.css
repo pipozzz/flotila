@@ -72,5 +72,5 @@
 .shots figcaption { margin-top: 10px; font-size: 14px; color: var(--vp-c-text-2); }
 .shots figcaption b { color: var(--vp-c-text-1); font-weight: 600; }
 .shots .grid { display: grid; gap: 28px; margin-top: 36px; }
-@media (min-width: 768px) { .shots .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 768px) { .shots .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 html:not(.dark) .shots .shot-dark, .dark .shots .shot-light { display: none; }
