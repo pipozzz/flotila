@@ -366,6 +366,17 @@ form lists the project's real options through it (and a changed group is
 checked against them) instead of asking for IDs from the Hetzner console. A server that has not joined in 20 minutes is deleted, so a broken
 image or script costs one server per attempt, not a pile of them.
 
+### Cluster page
+`server/cluster.go`. Nodes, Raft servers (autopilot health, so the
+control plane's policy has `operator` read), drain, eligibility. Adding a
+node prints the same client join command the autoscaler puts in user data,
+with a 24 h introduction token for the pool: the admin runs it on the new
+machine, so flotila needs no SSH access and keeps no keys. Removing a node
+purges it from Nomad only when it is down (a live one would register
+again); Raft servers are left to their own agents. Upgrades of the
+agents on the nodes are not done from here yet: they need root on each
+machine, which the control plane deliberately does not have.
+
 ### App autoscaling
 Services scale with the Nomad Autoscaler rather than a loop of flotila's
 own: it is the standard way on Nomad, keeps scaling going while the

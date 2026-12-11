@@ -73,6 +73,7 @@ export default defineConfig({
         items: [
           { text: 'Users and sign-in', link: '/guide/sign-in' },
           { text: 'Notifications', link: '/guide/notifications' },
+          { text: 'Cluster', link: '/guide/cluster' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },
           { text: 'Upgrading', link: '/guide/upgrading' },
           { text: 'Disaster recovery', link: '/guide/disaster-recovery' },

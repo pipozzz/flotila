@@ -195,6 +195,13 @@ export const api = {
   putEdgeDNS: (body) => req('PUT', '/api/edge/dns', body),
   deleteEdgeDNS: () => req('DELETE', '/api/edge/dns'),
   syncEdgeDNS: () => req('POST', '/api/edge/dns/sync'),
+  // Cluster (admin): nodes, servers, drain, join commands.
+  cluster: () => req('GET', '/api/cluster'),
+  joinCommand: (body) => req('POST', '/api/cluster/join', body),
+  drainNode: (id, deadline) => req('POST', `/api/cluster/nodes/${enc(id)}/drain`, { deadline_seconds: deadline }),
+  undrainNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}/drain`),
+  nodeEligibility: (id, eligible) => req('PUT', `/api/cluster/nodes/${enc(id)}/eligibility`, { eligible }),
+  removeNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}`),
   // GitHub App connections.
   githubApps: () => req('GET', '/api/github/apps'),
   createGitHubApp: (body) => req('POST', '/api/github/apps', body),

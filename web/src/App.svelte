@@ -22,6 +22,7 @@
   import WatchDetail from './routes/WatchDetail.svelte'
   import WatchForm from './routes/WatchForm.svelte'
   import Autoscaling from './routes/Autoscaling.svelte'
+  import Cluster from './routes/Cluster.svelte'
   import AutoscalingGroup from './routes/AutoscalingGroup.svelte'
   import AutoscalingForm from './routes/AutoscalingForm.svelte'
   import TemplateDeploy from './routes/TemplateDeploy.svelte'
@@ -115,6 +116,10 @@
           <a href={href.notifications()} aria-current={cur.name === 'notifications' ? 'page' : undefined}
             class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'notifications' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
             <Icon name="bell" /> Notifications
+          </a>
+          <a href={href.cluster()} aria-current={cur.name === 'cluster' ? 'page' : undefined}
+            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'cluster' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+            <Icon name="monitor" /> Cluster
           </a>
           <a href={href.groups()} aria-current={cur.name.startsWith('group') ? 'page' : undefined}
             class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('group') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -239,6 +244,8 @@
           <Plan />
         {:else if cur.name === 'importCompose'}
           {#key (cur.project ?? '') + '/' + (cur.env ?? '')}<ImportCompose project={cur.project} env={cur.env} />{/key}
+        {:else if cur.name === 'cluster' && can.admin()}
+          <Cluster />
         {:else if cur.name === 'groups' && can.admin()}
           <Autoscaling />
         {:else if cur.name === 'group' && can.admin()}

@@ -12,6 +12,7 @@ BASE=ubuntu:24.04 test/bootstrap/up.sh
 test/bootstrap/down.sh
 test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster autoscaling
 test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against a fake Cloudflare API
+test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 ```
 
 - Network `10.88.0.0/24` (bs1 = 10.88.0.11 …; not n1…: test/ha uses those names). The checkout is mounted
@@ -251,3 +252,16 @@ installs the latest release), an app with a secret and a domain.
 | `docker unpause bs3` | back in DNS after 15 s |
 | DELETE /api/edge/dns | records left as they were |
 | 2 nodes, pause one (a server) | no quorum: nothing changes (the script now needs 3 nodes) |
+
+## Results (2026-12-11, cluster page; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+`NODES=3 up.sh`, then `cluster.sh`.
+
+| Scenario | Result |
+|---|---|
+| GET /api/cluster with the control plane's ACL token | 3 nodes ready, all servers; Raft healthy, quorum 2, survives 1 failure (autopilot via `operator` read) |
+| bs5 joins with the command flotila prints (`--client --no-edge`) | bootstrap.sh 65 s, ready right after |
+| bs1-3 paused, app deployed | runs on bs5 after 6 s |
+| Drain bs5 (300 s deadline), bs1-3 eligible again | app running on bs1 after 15 s; bs5 ineligible, drain done |
+| Remove bs5 while running | 409 |
+| `docker stop bs5` | down after 24 s; DELETE 204, 3 nodes left |

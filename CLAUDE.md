@@ -154,11 +154,13 @@ with the fake `cftest`, `server/edgedns.go`, System page in the UI); GitHub App 
 repository and branch pickers, short-lived per-repository build tokens,
 one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
-`server/github.go`, docs/guide/github.md).
+`server/github.go`, docs/guide/github.md); cluster page (nodes, Raft servers, drain,
+eligibility, join command for client nodes, removing down nodes;
+`server/cluster.go`, `test/bootstrap/cluster.sh`).
 
 Missing / ideas, roughly by priority:
-cluster management from the UI (add/remove nodes over SSH, drain, rolling
-upgrades of Nomad/Consul, the edge and flotila itself); more databases
+rolling upgrades from the UI (Nomad/Consul, the edge and flotila itself,
+node by node: needs a small agent on the nodes); more databases
 (MongoDB, MariaDB, libSQL, pgvector); observability (metrics, logs and
 alerts in one place), load balancer management, CrowdSec at the edge;
 the first provider release (the owner's one-time setup in
