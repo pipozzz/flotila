@@ -90,8 +90,15 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   for locks, reads of agent, nodes and services).
 - Dead upstreams: `dial_timeout 1s` + `lb_try_duration` retries, so a crashed
   node costs at most one slow request per 30 s instead of every Nth request.
-- Frontend failover: keepalived VIP (on-prem, Hetzner floating IP via hook) or
-  provider LB / DNS round robin. Documented, not managed, in v0.
+- Frontend failover: edge DNS (`server/edgedns.go`, `internal/edgedns`):
+  the control plane keeps Cloudflare A records with the public addresses
+  (node meta `flotila_public_ip`) of the healthy edge nodes: ready, a
+  running edge alloc, a TCP answer on the https port. Lease-based loop every
+  30 s; a node leaves after 2 failed checks; adds before removes; with no
+  healthy node the records stay (an empty answer is worse than a stale
+  one). DNS round robin, so clients retry another address and TTL bounds
+  the failover time. Alternatives left to the user: keepalived VIP,
+  floating IP, provider LB.
 
 ### Apps
 `App` → one Nomad service job (ID `<project>--<environment>--<name>`), one

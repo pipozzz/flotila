@@ -20,6 +20,12 @@ DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin
 GET    /api/sso                  sign-in buttons (no auth)
 GET|PUT|DELETE /api/sso/providers[/{name}]               (admin), see [Sign-in](/guide/sign-in)
 GET|PUT|DELETE /api/registries[/{host}]                  (admin), see [Private registries](/guide/registries)
+GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"ttl","enabled"} (admin);
+                                 the token is checked against Cloudflare (422) and never
+                                 returned (token_set); GET adds status (nodes, records,
+                                 checked, changed, error, kept); DELETE leaves the records,
+                                 see [Edge DNS](/guide/edge#edge-dns)
+POST   /api/edge/dns/sync        check the edge nodes and update the records now (admin)
 GET    /api/users                                         (admin)
 PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
 DELETE /api/users/{name}         also revokes their tokens

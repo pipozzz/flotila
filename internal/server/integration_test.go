@@ -34,6 +34,8 @@ import (
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/autoscale"
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
+	"github.com/pipozzz/flotila/internal/edgedns"
+	"github.com/pipozzz/flotila/internal/edgedns/cftest"
 	"github.com/pipozzz/flotila/internal/render"
 )
 
@@ -977,6 +979,109 @@ func TestIntegration(t *testing.T) {
 		nc.Variables().Delete("flotila/cluster/join", nil)
 	})
 
+	t.Run("edge dns", func(t *testing.T) {
+		root.t = t
+		cf := cftest.New("cf-token", "example.test")
+		fake := httptest.NewServer(cf)
+		defer fake.Close()
+		old := edgedns.CloudflareEndpoint
+		edgedns.CloudflareEndpoint = fake.URL + "/client/v4"
+		defer func() { edgedns.CloudflareEndpoint = old }()
+
+		cfg := map[string]any{"token": "cf-token", "names": []string{"edge.example.test", "example.test"}, "enabled": false}
+		root.must(404, "GET", "/api/edge/dns", nil)
+		root.must(422, "PUT", "/api/edge/dns", map[string]any{"names": []string{"edge.example.test"}}) // no token
+		root.must(422, "PUT", "/api/edge/dns", map[string]any{"token": "wrong", "names": []string{"edge.example.test"}})
+		root.must(422, "PUT", "/api/edge/dns", map[string]any{"token": "cf-token", "names": []string{"edge.other.test"}})
+		root.must(422, "PUT", "/api/edge/dns", map[string]any{"token": "cf-token", "names": []string{"bad_name"}})
+		d := root.must(200, "PUT", "/api/edge/dns", cfg)
+		if get(d, "token_set") != true || get(d, "token") != nil || get(d, "ttl") != 60.0 {
+			t.Fatalf("put: %v", d)
+		}
+
+		// The dev node as an edge node with a public address.
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		node := nodes[0].ID
+		setMeta := func(edge, ip *string) {
+			if _, err := nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node,
+				Meta: map[string]*string{"flotila_edge": edge, "flotila_public_ip": ip}}, nil); err != nil {
+				t.Fatalf("node meta: %v", err)
+			}
+		}
+		yes, ip := "true", "203.0.113.10"
+		setMeta(&yes, &ip)
+		defer setMeta(nil, nil)
+		for i := 0; ; i++ { // dynamic meta reaches the servers in a few seconds
+			if n, _, err := nc.Nodes().Info(node, nil); err == nil && n.Meta["flotila_public_ip"] == ip {
+				break
+			} else if i > 60 {
+				t.Fatalf("node meta not applied: %v", err)
+			}
+			time.Sleep(time.Second)
+		}
+		cf.Add("edge.example.test", "203.0.113.99") // made by hand earlier
+
+		// No edge running: no healthy node, the records stay as they are.
+		d = root.must(200, "POST", "/api/edge/dns/sync", nil)
+		if get(d, "status", "kept") != true || get(d, "status", "nodes", 0, "reason") != "edge not running" {
+			t.Fatalf("without an edge: %v", get(d, "status"))
+		}
+		if a := cf.A("edge.example.test"); !slices.Equal(a, []string{"203.0.113.99"}) {
+			t.Fatalf("records without an edge: %v", a)
+		}
+
+		// A stand-in edge job: something answering on its "https" port.
+		job := &api.Job{ID: ptrTo("flotila-edge"), Name: ptrTo("flotila-edge"), Type: ptrTo("service"), Datacenters: []string{"*"},
+			TaskGroups: []*api.TaskGroup{{Name: ptrTo("caddy"), Count: ptrTo(1),
+				Networks: []*api.NetworkResource{{ReservedPorts: []api.Port{{Label: "https", Value: 18443, To: 80}}}},
+				Tasks: []*api.Task{{Name: "caddy", Driver: "docker",
+					Config:    map[string]any{"image": "traefik/whoami:v1.10", "ports": []string{"https"}},
+					Resources: &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}}}}}}
+		if _, _, err := nc.Jobs().Register(job, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer s.purgeJob("flotila-edge", nil)
+		deadline := time.Now().Add(2 * time.Minute)
+		for {
+			d = root.must(200, "POST", "/api/edge/dns/sync", nil)
+			if get(d, "status", "nodes", 0, "healthy") == true {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("edge never healthy: %v", get(d, "status"))
+			}
+			time.Sleep(2 * time.Second)
+		}
+		for _, n := range []string{"edge.example.test", "example.test"} {
+			if a := cf.A(n); !slices.Equal(a, []string{"203.0.113.10"}) {
+				t.Fatalf("%s: %v (status %v)", n, a, get(d, "status"))
+			}
+		}
+		if get(d, "status", "nodes", 0, "in_dns") != true || get(d, "status", "kept") != nil {
+			t.Fatalf("status: %v", get(d, "status"))
+		}
+
+		// The edge stops: the only node, so its address stays (never empty).
+		if err := s.purgeJob("flotila-edge", nil); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "POST", "/api/edge/dns/sync", nil)
+		d = root.must(200, "POST", "/api/edge/dns/sync", nil)
+		if get(d, "status", "nodes", 0, "failures") != 2.0 || get(d, "status", "kept") != true ||
+			!slices.Equal(cf.A("edge.example.test"), []string{"203.0.113.10"}) {
+			t.Fatalf("edge stopped: %v %v", get(d, "status"), cf.A("edge.example.test"))
+		}
+
+		root.must(204, "DELETE", "/api/edge/dns", nil)
+		root.must(404, "GET", "/api/edge/dns", nil)
+		if a := cf.A("example.test"); len(a) != 1 {
+			t.Fatalf("records after delete: %v", a)
+		}
+	})
+
 	t.Run("rollout", func(t *testing.T) {
 		root.t = t
 		body := map[string]any{
@@ -1157,3 +1262,5 @@ func fakeIdP(t *testing.T) *httptest.Server {
 	t.Cleanup(srv.Close)
 	return srv
 }
+
+func ptrTo[T any](v T) *T { return &v }

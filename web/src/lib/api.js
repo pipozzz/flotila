@@ -190,6 +190,11 @@ export const api = {
   putSsoProvider: (name, body) => req('PUT', `/api/sso/providers/${enc(name)}`, body),
   deleteSsoProvider: (name) => req('DELETE', `/api/sso/providers/${enc(name)}`),
   registries: () => req('GET', '/api/registries'),
+  // Edge DNS (admin): A records of the healthy edge nodes.
+  edgeDNS: () => req('GET', '/api/edge/dns'),
+  putEdgeDNS: (body) => req('PUT', '/api/edge/dns', body),
+  deleteEdgeDNS: () => req('DELETE', '/api/edge/dns'),
+  syncEdgeDNS: () => req('POST', '/api/edge/dns/sync'),
   putRegistry: (host, body) => req('PUT', `/api/registries/${enc(host)}`, body),
   deleteRegistry: (host) => req('DELETE', `/api/registries/${enc(host)}`),
 }
