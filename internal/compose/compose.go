@@ -357,7 +357,7 @@ func dbKind(repo string) (dbInfo, bool) {
 	case "mysql":
 		return dbInfo{"mysql", repo == "mysql", ""}, true
 	case "mariadb":
-		return dbInfo{"mysql", false, "flotila has no MariaDB: it runs MySQL instead (the app must work with MySQL)"}, true
+		return dbInfo{"mariadb", repo == "mariadb", ""}, true
 	case "redis":
 		return dbInfo{"redis", repo == "redis", ""}, true
 	case "valkey":
@@ -401,7 +401,7 @@ func (d *dbSvc) creds() map[string][]string {
 		}
 		return map[string][]string{"user": user, "database": db,
 			"password": get("POSTGRES_PASSWORD", "POSTGRESQL_PASSWORD", "POSTGRES_PASSWORD_FILE")}
-	case "mysql":
+	case "mysql", "mariadb":
 		user := get("MYSQL_USER", "MARIADB_USER")
 		if len(get("MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD", "MYSQL_ROOT_PASSWORD_FILE", "MARIADB_ROOT_PASSWORD_FILE")) > 0 {
 			user = append(user, "root")

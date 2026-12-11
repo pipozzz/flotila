@@ -1,7 +1,7 @@
 # Databases
 
-A database is one instance of postgres, mysql or redis on a persistent
-volume, in one environment. flotila generates its password, and apps that
+A database is one instance of postgres, mysql, mariadb or redis on a
+persistent volume, in one environment. flotila generates its password, and apps that
 link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
@@ -17,6 +17,23 @@ PUT /api/apps/shop--production--web
 Backups, restore and cloning another database's backup live on the database
 page (API: `/api/dbs/{id}/backups`, `/restore`). A major version change
 (`16` → `17`) needs a dump and restore; minor ones are a new image tag.
+
+| `kind` | default `version` | image | link env |
+| --- | --- | --- | --- |
+| `postgres` | `17-alpine` | `postgres` ([pgvector](#pgvector) optional) | `DATABASE_URL` (`postgres://`) |
+| `mysql` | `8.4` | `mysql` | `DATABASE_URL` (`mysql://`) |
+| `mariadb` | `11.4` (LTS) | `mariadb` | `DATABASE_URL` (`mysql://`) |
+| `redis` | `7.4-alpine` | `redis` | `REDIS_URL` |
+
+## MariaDB or MySQL
+
+Both speak the MySQL protocol and get a `mysql://` URL, so apps and drivers
+do not tell them apart. They have diverged since MySQL 5.7, though: MySQL 8
+dumps use collations (`utf8mb4_0900_ai_ci`) and features MariaDB lacks, and
+MariaDB has its own (sequences, system-versioned tables). Pick what the app
+documents; a database's kind cannot change later, and a backup restores (or
+clones) only into a database of the same kind. Moving between them is a
+dump and an import by hand. Backups use `mariadb-dump --single-transaction`.
 
 ## pgvector
 

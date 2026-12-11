@@ -56,9 +56,9 @@ Offline, best effort; every dropped or changed thing is a warning (stderr;
 `POST /api/import/compose?project=P&environment=E` and *Import from
 docker-compose* in the UI return them too).
 
-- `postgres`/`postgis`, `mysql`/`mariadb`, `redis`/`valkey` services become
+- `postgres`/`postgis`, `mysql`, `mariadb`, `redis`/`valkey` services become
   databases (the official image's tag is kept, other images take flotila's
-  default; MariaDB runs as MySQL). Their data is not migrated.
+  default). Their data is not migrated.
 - App env values that point at a database become links: a URL with
   `@db:` or `//db` → `env`; `db` (in a `*HOST*` variable) and `db:5432` →
   `env_parts` host / hostport (a host alone also gets the port next to it,

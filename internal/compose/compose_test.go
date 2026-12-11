@@ -136,8 +136,9 @@ func TestConvert(t *testing.T) {
 			"apps.tool.databases.0.env_parts.hostport":           "MYSQL",
 			"apps.tool.databases.0.env_parts.password":           "DB_PASS",
 			"apps.tool.databases.0.env_parts.database":           "DB_NAME",
-			"databases.maria.kind":                               "mysql",
-		}, warn: []string{"no MariaDB", "DB_PASS was the root password", "${DOMAIN}, ${PASSTHROUGH}"}},
+			"databases.maria.kind":                               "mariadb",
+			"databases.maria.version":                            "11",
+		}, warn: []string{"DB_PASS was the root password", "${DOMAIN}, ${PASSTHROUGH}"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.file, func(t *testing.T) {

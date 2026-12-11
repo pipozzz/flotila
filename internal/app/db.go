@@ -25,6 +25,7 @@ type Kind struct {
 var Kinds = map[string]Kind{
 	"postgres": {Image: "postgres", Version: "17-alpine", Port: 5432, DataDir: "/var/lib/postgresql/data", Scheme: "postgres", EnvVar: "DATABASE_URL", MemoryMB: 512},
 	"mysql":    {Image: "mysql", Version: "8.4", Port: 3306, DataDir: "/var/lib/mysql", Scheme: "mysql", EnvVar: "DATABASE_URL", MemoryMB: 768},
+	"mariadb":  {Image: "mariadb", Version: "11.4", Port: 3306, DataDir: "/var/lib/mysql", Scheme: "mysql", EnvVar: "DATABASE_URL", MemoryMB: 512},
 	"redis":    {Image: "redis", Version: "7.4-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
 }
 
@@ -40,7 +41,7 @@ type Database struct {
 	ID          string    `json:"id"`
 	Environment string    `json:"environment"`
 	Name        string    `json:"name"`
-	Kind        string    `json:"kind"`              // postgres | mysql | redis
+	Kind        string    `json:"kind"`              // postgres | mysql | mariadb | redis
 	Version     string    `json:"version,omitempty"` // image tag
 	CPU         int       `json:"cpu,omitempty"`
 	MemoryMB    int       `json:"memory_mb,omitempty"`
@@ -140,7 +141,7 @@ func (d *Database) Validate() error {
 		errs = append(errs, err)
 	}
 	if _, ok := Kinds[d.Kind]; !ok {
-		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, redis", d.Kind))
+		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, mariadb, redis", d.Kind))
 	}
 	if !tagRe.MatchString(d.Version) {
 		errs = append(errs, fmt.Errorf("invalid version %q", d.Version))

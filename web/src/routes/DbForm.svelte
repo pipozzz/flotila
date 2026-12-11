@@ -22,7 +22,7 @@
   }))
   const editing = !!id
   // Mirrors app.Kinds (internal/app/db.go).
-  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, redis: { version: '7.4-alpine', mem: 256 } }
+  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, redis: { version: '7.4-alpine', mem: 256 } }
 
   let loading = $state(editing)
   let loadError = $state('')

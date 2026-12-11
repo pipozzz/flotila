@@ -166,3 +166,31 @@ func TestDBJobExtensions(t *testing.T) {
 		t.Fatalf("setup %v %s", setup.Lifecycle, script)
 	}
 }
+
+func TestMariaDB(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--maria", Name: "maria", Kind: "mariadb", Version: "11.4", CPU: 500, MemoryMB: 512,
+		Backup: &app.DBBackup{Schedule: "0 3 * * *", KeepDaily: 7}}
+	task := DBJob(d).TaskGroups[0].Tasks[0]
+	if task.Config["image"] != "mariadb:11.4" || task.Env["MARIADB_USER"] != "app" || task.Env["MARIADB_DATABASE"] != "maria" ||
+		!strings.Contains(*task.Templates[0].EmbeddedTmpl, "MARIADB_ROOT_PASSWORD") {
+		t.Fatalf("task %v %v", task.Config, task.Env)
+	}
+	var dump, load string
+	for _, tg := range DBBackupJob(d).TaskGroups {
+		for _, tk := range tg.Tasks {
+			if a, ok := tk.Config["args"].([]string); ok {
+				dump += strings.Join(a, " ")
+			}
+		}
+	}
+	for _, tg := range RestoreJob(d, "r1", "abcd1234").TaskGroups {
+		for _, tk := range tg.Tasks {
+			if a, ok := tk.Config["args"].([]string); ok {
+				load += strings.Join(a, " ")
+			}
+		}
+	}
+	if !strings.Contains(dump, "mariadb-dump") || !strings.Contains(dump, "--single-transaction") || !strings.Contains(load, `mariadb -h "$DBHOST"`) || !strings.Contains(load, "dump.sql") {
+		t.Fatalf("dump %q\nload %q", dump, load)
+	}
+}
