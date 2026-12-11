@@ -20,5 +20,5 @@
   <text x="300" y="268" font-family="Geist" font-weight="600" font-size="112" letter-spacing="-4" fill="#e9eef5">flotila</text>
   <text x="96" y="420" font-family="Geist" font-weight="500" font-size="44" letter-spacing="-1" fill="#e9eef5">A small PaaS on HashiCorp Nomad</text>
   <text x="96" y="478" font-family="Geist" font-weight="400" font-size="30" fill="#8b97a8">Git push or an image, a domain, a database. One Go binary, no database of its own.</text>
-  <text x="96" y="566" font-family="Geist Mono" font-weight="400" font-size="24" fill="#2dd4bf">pipozzz.github.io/flotila</text>
+  <text x="96" y="566" font-family="Geist Mono" font-weight="400" font-size="24" fill="#2dd4bf">flotila.dev</text>
 </svg>

@@ -1,5 +1,6 @@
 # The documentation site (docs/, VitePress) on GitHub Pages:
-# https://pipozzz.github.io/flotila/ (Settings → Pages → Source: GitHub Actions).
+# https://flotila.dev (Settings → Pages → Source: GitHub Actions, custom domain
+# flotila.dev; docs/public/CNAME keeps it).
 name: pages
 
 on:
