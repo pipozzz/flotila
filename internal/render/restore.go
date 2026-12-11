@@ -8,7 +8,7 @@ import (
 )
 
 // DumpFile is the file a database backup stores (under /alloc/data).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "redis": "dump.rdb"}
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "redis": "dump.rdb"}
 
 // SnapshotsJobID lists the restic snapshots of one database/app.
 func SnapshotsJobID(name string) string { return "flotila-snapshots-" + name }
@@ -108,6 +108,8 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	case "mysql":
 		// mysqldump output drops and re-creates each table.
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "mariadb":
+		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
 	case "redis":
 		script = redisRestore
 	}

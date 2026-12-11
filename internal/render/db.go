@@ -74,6 +74,9 @@ func DBJob(d *app.Database) *api.Job {
 	case "mysql":
 		task.Env = map[string]string{"MYSQL_USER": app.DBUser, "MYSQL_DATABASE": d.Name}
 		env = "MYSQL_PASSWORD={{ $p }}\nMYSQL_ROOT_PASSWORD"
+	case "mariadb":
+		task.Env = map[string]string{"MARIADB_USER": app.DBUser, "MARIADB_DATABASE": d.Name}
+		env = "MARIADB_PASSWORD={{ $p }}\nMARIADB_ROOT_PASSWORD"
 	case "redis":
 		env = "REDIS_PASSWORD"
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
@@ -151,6 +154,8 @@ DBPORT={{ .Port }}
 		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc`, app.DBUser, d.Name)
 	case "mysql":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
+	case "mariadb":
+		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb-dump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
 	case "redis":
 		script = `redis-cli -h "$DBHOST" -p "$DBPORT" -a "$PASSWORD" --no-auth-warning --rdb /alloc/data/dump.rdb`
 	}

@@ -845,37 +845,7 @@ func TestIntegration(t *testing.T) {
 		// psql inside the database's container (local socket).
 		psql := func(sql string) string {
 			t.Helper()
-			deadline := time.Now().Add(2 * time.Minute)
-			for {
-				stubs, _, err := nc.Jobs().Allocations(db, false, nil)
-				var out, errb bytes.Buffer
-				code := -1
-				for _, st := range stubs {
-					if st.ClientStatus != "running" || st.DesiredStatus != "run" {
-						continue
-					}
-					al, _, err := nc.Allocations().Info(st.ID, nil)
-					if err != nil {
-						continue
-					}
-					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-					code, err = nc.Allocations().Exec(ctx, al, "postgres", false,
-						[]string{"psql", "-U", "app", "-d", "vec", "-v", "ON_ERROR_STOP=1", "-tAc", sql},
-						strings.NewReader(""), &out, &errb, make(chan api.TerminalSize), nil)
-					cancel()
-					if err != nil {
-						code = -1
-					}
-					break
-				}
-				if code == 0 {
-					return strings.TrimSpace(out.String())
-				}
-				if time.Now().After(deadline) {
-					t.Fatalf("psql %q: %v exit %d: %s", sql, err, code, errb.String())
-				}
-				time.Sleep(2 * time.Second)
-			}
+			return allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", "vec", "-v", "ON_ERROR_STOP=1", "-tAc", sql)
 		}
 		psql("CREATE TABLE t (name text PRIMARY KEY); INSERT INTO t VALUES ('zeta'), ('Alpha'), ('beta')")
 
@@ -911,6 +881,37 @@ func TestIntegration(t *testing.T) {
 			t.Fatalf("extensions dropped: %v", d)
 		}
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
+	})
+
+	t.Run("mariadb", func(t *testing.T) {
+		root.t = t
+		db := proj + "--staging--maria"
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "version") != "11.4" {
+			t.Fatalf("db: %v", d)
+		}
+		waitHealthy(t, root, "dbs", db, 0)
+		if j, _, err := nc.Jobs().Info(db, nil); err != nil || j.TaskGroups[0].Tasks[0].Config["image"] != "mariadb:11.4" {
+			t.Fatalf("job: %v", err)
+		}
+		cr := root.must(200, "GET", "/api/dbs/"+db+"/credentials", nil)
+		if !strings.HasPrefix(fmt.Sprint(get(cr, "url")), "mysql://app:") || get(cr, "database") != "maria" {
+			t.Fatalf("credentials: %v", cr)
+		}
+		// As the app user over TCP; then the backup's dump and the restore's
+		// load (the commands of render.DBBackupJob / RestoreJob) round-trip.
+		sh := func(script string) string {
+			t.Helper()
+			return allocExec(t, nc, db, "mariadb", "sh", "-c", `export MYSQL_PWD="$MARIADB_PASSWORD"; `+script)
+		}
+		sh(`mariadb -h 127.0.0.1 -u app maria -e "CREATE TABLE t (id int PRIMARY KEY, name varchar(20)); INSERT INTO t VALUES (1, 'ahoj'), (2, 'svet')"`)
+		sh(`mariadb-dump -h 127.0.0.1 -u app --single-transaction --no-tablespaces maria > /tmp/dump.sql`)
+		sh(`mariadb -h 127.0.0.1 -u app maria -e "DELETE FROM t WHERE id = 2; INSERT INTO t VALUES (3, 'navyse')"`)
+		sh(`mariadb -h 127.0.0.1 -u app maria < /tmp/dump.sql`)
+		if rows := sh(`mariadb -h 127.0.0.1 -u app maria -N -e "SELECT group_concat(name ORDER BY id) FROM t"`); rows != "ahoj,svet" {
+			t.Fatalf("after the restore: %q", rows)
+		}
 	})
 
 	t.Run("templates", func(t *testing.T) {
@@ -1569,6 +1570,44 @@ func jobVersion(t *testing.T, nc *api.Client, id string) uint64 {
 		t.Fatal(err)
 	}
 	return *job.Version
+}
+
+// allocExec runs a command in the task of the job's running allocation and
+// returns its output, retrying (the allocation may be starting) for two
+// minutes before failing the test.
+func allocExec(t *testing.T, nc *api.Client, job, task string, cmd ...string) string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		stubs, _, err := nc.Jobs().Allocations(job, false, nil)
+		var out, errb bytes.Buffer
+		code := -1
+		for _, st := range stubs {
+			if st.ClientStatus != "running" || st.DesiredStatus != "run" {
+				continue
+			}
+			al, _, err2 := nc.Allocations().Info(st.ID, nil)
+			if err2 != nil {
+				err = err2
+				continue
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			code, err = nc.Allocations().Exec(ctx, al, task, false, cmd,
+				strings.NewReader(""), &out, &errb, make(chan api.TerminalSize), nil)
+			cancel()
+			if err != nil {
+				code = -1
+			}
+			break
+		}
+		if code == 0 {
+			return strings.TrimSpace(out.String())
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s/%s %q: %v exit %d: %s", job, task, cmd, err, code, errb.String())
+		}
+		time.Sleep(2 * time.Second)
+	}
 }
 
 // waitHealthy waits for a successful deployment of at least the given job

@@ -491,7 +491,10 @@ still reads old records).
 - Verified by `test/ha` (see its README for numbers).
 
 ### Databases (one-click templates)
-- `PUT /api/dbs/{name}` with `kind` postgres | mysql | redis. Record in
+- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | redis
+  (mariadb: like mysql with its own image, `MARIADB_*` env and the
+  `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
+  move freely between the two). Record in
   `flotila/dbs/<name>`; a generated password in `nomad/jobs/<name>`, readable
   only by the database job (workload identity).
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
@@ -502,7 +505,7 @@ still reads old records).
   The passwords go to `nomad/jobs/<app>/web`, which only the app's task group
   can read; a template builds the URL from the database's current Consul
   address, so instances restart (30 s splay) if the database moves.
-- Backups: `flotila-backup-<db>` dumps over the network (pg_dump / mysqldump /
+- Backups: `flotila-backup-<db>` dumps over the network (pg_dump / mysqldump / mariadb-dump /
   `redis-cli --rdb`) with the matching image, restic to S3.
 - Delete keeps the volume unless `?purge_data=true`; a linked database cannot
   be deleted.

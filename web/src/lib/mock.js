@@ -53,6 +53,7 @@ const dbs = [
   { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
   { id: 'sites--staging--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'staging' },
+  { id: 'sites--production--forum', name: 'forum', kind: 'mariadb', version: '11.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'production' },
   { id: 'analytics--production--clickhouse', name: 'cache', kind: 'redis', version: '7', status: 'pending', running: 0, node: '', backup: false, project: 'analytics', environment: 'production' },
 ]
 
@@ -209,7 +210,7 @@ function putDB(id, b) {
   const gone = ext0.find((e) => !ext.includes(e))
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
-    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', redis: '7.4-alpine' }[b.kind], backup: !!b.backup,
+    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', redis: '7.4-alpine' }[b.kind], backup: !!b.backup,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1; d.node ||= 'node-2' }, 3000)

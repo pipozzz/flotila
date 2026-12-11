@@ -121,8 +121,8 @@ scoping are identical).
 ## Features (all on main)
 
 Projects → environments → apps (image or git build via BuildKit) and
-databases (postgres with optional pgvector, mysql, redis on dynamic host
-volumes, restic backups, restore and clone); multi-service apps (web with domains, workers); PATCH;
+databases (postgres with optional pgvector, mysql, mariadb, redis on dynamic
+host volumes, restic backups, restore and clone); multi-service apps (web with domains, workers); PATCH;
 PR previews (GitHub/GitLab); environment copy; users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
