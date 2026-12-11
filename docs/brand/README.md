@@ -9,9 +9,13 @@
   and Geist Mono.
 - **Colors**: the UI's tokens in `web/src/app.css` (accent `#0d9488` light,
   `#2dd4bf` dark); the docs theme maps them in `../.vitepress/theme/style.css`.
-- **Social preview** (`../public/og.png`, 1280×640, also the repository's
-  social preview image): rendered from `og.svg` with the Geist TTFs installed:
+- **Social preview** (`../public/og.png`, 1280×640): rendered from `og.svg`
+  with headless Chrome and the Geist fonts from `docs/node_modules`:
 
   ```sh
-  rsvg-convert -w 1280 -h 640 docs/brand/og.svg -o docs/public/og.png
+  (cd docs && npm ci) && docs/brand/render-og.sh
   ```
+
+  The same image is the repository's social preview on GitHub (Settings →
+  Social preview). GitHub has no API for it: upload a changed `og.png` there
+  by hand.
