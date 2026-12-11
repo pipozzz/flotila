@@ -222,3 +222,17 @@ Nomad 2.1.1, Consul 2.1.1).
 | bs2 runs it (`--server`) | 59 s; 2 Nomad servers (Raft), both nodes `ready` |
 | Edge | https `/healthz` 200 on bs1 and bs2 (bs2 after its Caddy image pull, ~30 s) |
 | `GET /api/system` with the token from `/etc/flotila/flotila-token` | `version: v0.3.0`, schema 2, not read-only; without a token 401 |
+
+## Results (2026-12-11, upgrade v0.2.0 → v0.3.0 as in docs/guide/upgrading.md)
+
+Released artifacts only (flotila.dev, GHCR). bs1 (first node, backups to a
+restic REST server) and bs2 (client) installed with
+`flotila.dev/v0.2.0/bootstrap.sh --version 0.2.0` (without `--version` it
+installs the latest release), an app with a secret and a domain.
+
+| Step | Result |
+|---|---|
+| bs1: `bootstrap.sh --version 0.3.0` | 10 s; API v0.3.0, schema 2; domain and backups kept; edge image 2.11-1 → 2.11-2; `flotila-autoscaler` added |
+| bs2: `bootstrap.sh` without options | 17 s; firewall opens 10000-10999 (bs1 too) |
+| App during the upgrade | still 200, job not changed (1 version) |
+| App redeployed with a `tcp_port` | new job version, env kept, TCP 10080 through bs2's edge answers |
