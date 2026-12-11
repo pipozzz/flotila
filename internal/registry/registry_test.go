@@ -74,3 +74,51 @@ func TestTagsTokenAndPages(t *testing.T) {
 		t.Fatalf("tags %v", tags)
 	}
 }
+
+func TestTagsWithCredentials(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		u, p, ok := r.BasicAuth()
+		switch {
+		case r.URL.Path == "/token":
+			if !ok || u != "bot" || p != "pw" {
+				w.WriteHeader(401)
+				return
+			}
+			w.Write([]byte(`{"access_token":"T"}`))
+		case r.URL.Path == "/v2/basic/x/tags/list":
+			if !ok || u != "bot" || p != "pw" {
+				w.Header().Set("WWW-Authenticate", `Basic realm="r"`)
+				w.WriteHeader(401)
+				return
+			}
+			w.Write([]byte(`{"tags":["b1"]}`))
+		case r.Header.Get("Authorization") != "Bearer T":
+			w.Header().Set("WWW-Authenticate", `Bearer realm="`+srv.URL+`/token",service="reg",scope="repository:a/b:pull"`)
+			w.WriteHeader(401)
+		default:
+			w.Write([]byte(`{"tags":["t1"]}`))
+		}
+	}))
+	defer srv.Close()
+	host := strings.TrimPrefix(srv.URL, "http://")
+	anon := &Client{Insecure: []string{host}}
+	if _, err := anon.Tags(context.Background(), host+"/a/b:1"); err == nil {
+		t.Fatal("anonymous token for a private repository")
+	}
+	if _, err := anon.Tags(context.Background(), host+"/basic/x:1"); err == nil {
+		t.Fatal("basic auth without credentials")
+	}
+	c := &Client{Insecure: []string{host}, Auth: func(h string) (string, string) {
+		if h != host {
+			t.Errorf("auth for host %q", h)
+		}
+		return "bot", "pw"
+	}}
+	for img, want := range map[string]string{host + "/a/b:1": "t1", host + "/basic/x:1": "b1"} {
+		tags, err := c.Tags(context.Background(), img)
+		if err != nil || len(tags) != 1 || tags[0] != want {
+			t.Fatalf("%s: %v %v", img, tags, err)
+		}
+	}
+}

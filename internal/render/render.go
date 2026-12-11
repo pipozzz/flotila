@@ -35,6 +35,34 @@ func ptr[T any](v T) *T { return &v }
 // Nomad would interpolate is in the task's environment anyway.
 func literal(s string) string { return strings.ReplaceAll(s, "${", "$${") }
 
+// PullAuthPath is where a task reads the pull credentials of its image: the
+// task's own workload-identity path (nomad/jobs/<job>/<group>/<task>). The
+// control plane copies the registry's credentials there (or removes them).
+func PullAuthPath(jobID, group string) string { return LinkPath(jobID, group) + "/app" }
+
+// pullAuth gives an app task registry credentials: an env template renders
+// them from PullAuthPath (empty when there are none, which Docker treats as
+// an anonymous pull), and the driver's auth block interpolates them. Always
+// present, so adding or changing a registry needs no redeploy. The values
+// are in the task's environment, so use read-only pull tokens.
+func pullAuth(task *api.Task, jobID, group string) {
+	p := PullAuthPath(jobID, group)
+	task.Templates = append(task.Templates, &api.Template{
+		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ if nomadVarExists %[1]q }}{{ with nomadVar %[1]q }}FLOTILA_REGISTRY_USERNAME={{ .username | toJSON }}
+FLOTILA_REGISTRY_PASSWORD={{ .password | toJSON }}
+{{ end }}{{ else }}FLOTILA_REGISTRY_USERNAME=""
+FLOTILA_REGISTRY_PASSWORD=""
+{{ end }}`, p)),
+		DestPath:   ptr("secrets/registry.env"),
+		Envvars:    ptr(true),
+		ChangeMode: ptr("noop"), // used only when the image is pulled
+	})
+	task.SetConfig("auth", []map[string]any{{
+		"username": "${FLOTILA_REGISTRY_USERNAME}",
+		"password": "${FLOTILA_REGISTRY_PASSWORD}",
+	}})
+}
+
 func literalAll(ss []string) []string {
 	out := make([]string, len(ss))
 	for i, s := range ss {
@@ -138,6 +166,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
 		consulReader(task)
 	}
+	pullAuth(task, a.ID, sv.Name)
 	if len(sv.Volumes) > 0 {
 		// One writer: no canary, the old instance stops before the new starts.
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
@@ -205,6 +234,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, CronGroup)))
 		consulReader(task)
 	}
+	pullAuth(task, id, CronGroup)
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job

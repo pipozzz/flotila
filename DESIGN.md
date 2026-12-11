@@ -114,6 +114,19 @@ Volumes: dynamic host volumes `<id>.<volume>-data` (`web`) or
 service's volumes are all created on the node of its first one. The job mounts
 them single-node-single-writer and drops the canary, like a database.
 
+### Registry credentials
+Pull credentials are stored per registry host (`flotila/registries/<host>`,
+dots and colons mapped to `_` and `~`). Docker's driver takes them only from
+the job spec or from node configuration; neither suits secrets that an admin
+changes in the UI. So every app task has an env template that renders
+`FLOTILA_REGISTRY_USERNAME/PASSWORD` from its own workload-identity path
+`nomad/jobs/<job>/<group>/app` (empty when the path is missing, which the
+driver treats as an anonymous pull), and the driver's `auth` block
+interpolates them. The control plane copies the host's credentials to those
+paths on every app PUT and build deploy, and to all apps of the host when the
+credentials change, so a change needs no redeploy. The price: the values are
+in the task's environment, hence read-only pull tokens.
+
 ### Cron jobs
 Each cron entry of an app is its own periodic batch job `<app id>--cron-<name>`
 (app IDs have exactly two separators, legacy ones none, so it collides with

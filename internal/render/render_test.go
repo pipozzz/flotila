@@ -84,9 +84,29 @@ func TestCronJob(t *testing.T) {
 	if task.Config["image"] != "acme/web:2" || task.Config["command"] != "bin/report" || task.Config["args"].([]string)[0] != "--weekly" {
 		t.Fatalf("task %v", task.Config)
 	}
-	if len(task.Templates) != 2 || !strings.Contains(*task.Templates[0].EmbeddedTmpl, `"nomad/jobs/`+*job.ID+`"`) ||
+	if len(task.Templates) != 3 || !strings.Contains(*task.Templates[0].EmbeddedTmpl, `"nomad/jobs/`+*job.ID+`"`) ||
 		!strings.Contains(*task.Templates[1].EmbeddedTmpl, LinkPath(*job.ID, CronGroup)) {
 		t.Fatal("env and links must come from the cron job's own variables")
+	}
+	if !strings.Contains(*task.Templates[2].EmbeddedTmpl, `"`+PullAuthPath(*job.ID, CronGroup)+`"`) || task.Config["auth"] == nil {
+		t.Fatal("pull credentials must come from the cron task's own path")
+	}
+}
+
+func TestPullAuth(t *testing.T) {
+	a := &app.App{ID: "shop--prod--web", Image: "ghcr.io/acme/web:1"}
+	a.Services = []app.Service{{Name: "web", Port: 80, Count: 1, CPU: 100, MemoryMB: 128}}
+	task := AppJob(a).TaskGroups[0].Tasks[0]
+	if len(task.Templates) != 1 || *task.Templates[0].DestPath != "secrets/registry.env" || !*task.Templates[0].Envvars {
+		t.Fatalf("templates %v", task.Templates)
+	}
+	tmpl := *task.Templates[0].EmbeddedTmpl
+	if !strings.Contains(tmpl, `nomadVarExists "nomad/jobs/shop--prod--web/web/app"`) || !strings.Contains(tmpl, `FLOTILA_REGISTRY_PASSWORD=""`) {
+		t.Fatalf("template %s", tmpl)
+	}
+	auth := task.Config["auth"].([]map[string]any)[0]
+	if auth["username"] != "${FLOTILA_REGISTRY_USERNAME}" || auth["password"] != "${FLOTILA_REGISTRY_PASSWORD}" {
+		t.Fatalf("auth %v", auth)
 	}
 }
 

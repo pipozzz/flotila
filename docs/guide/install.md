@@ -122,4 +122,5 @@ telemetry {
 
 Builds need a registry: `FLOTILA_REGISTRY` (and
 `FLOTILA_REGISTRY_INSECURE=true` for a plain-HTTP registry on a private
-network); `deploy/install.sh` passes both on.
+network); `deploy/install.sh` passes both on. If that registry needs a login
+to pull, add it under [Private registries](/guide/registries).

@@ -23,7 +23,7 @@ import (
 // it. A rollout a watch started that failed is not retried for that tag.
 
 func (s *Server) registryClient() *registry.Client {
-	c := &registry.Client{}
+	c := &registry.Client{Auth: s.registryAuth}
 	if s.build.Insecure && s.build.Registry != "" {
 		host, _, _ := strings.Cut(s.build.Registry, "/")
 		c.Insecure = []string{host}

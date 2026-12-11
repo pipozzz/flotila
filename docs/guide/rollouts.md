@@ -51,7 +51,8 @@ PUT /api/watches/ghost
   (→ 6.0.1). Only tags of the same shape count: same `v` prefix, number of
   parts and suffix, so `5.120.0-alpine` never becomes `6.0` or
   `5.121.0-rc1-alpine`, and the floating `5-alpine` becomes `6-alpine` with
-  `major`. Apps on `latest`, a digest or a git build are skipped.
+  `major`. Apps on `latest`, a digest or a git build are skipped. Private
+  registries need [credentials](/guide/registries).
 - `action`: `notify` sends `update_available` to the notification channels
   that subscribe to it (once per app and tag); `rollout` starts a rollout
   (one per target tag) with the given settings, as the watch's creator.

@@ -694,6 +694,9 @@ function renameMe(name) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+const registries = [
+  { host: 'ghcr.io', username: 'acme-bot', has_password: true },
+]
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
 ]
@@ -718,6 +721,21 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/logout') { signedIn = false; return null }
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
+  if (p === '/api/registries') {
+    const hosts = Object.values(apps).map((x) => { const f = (x.image ?? '').split('/')[0]; return /[.:]|^localhost$/.test(f) && x.image.includes('/') ? f : 'registry-1.docker.io' })
+    return registries.map((r) => ({ ...r, apps: hosts.filter((h) => h === r.host).length }))
+  }
+  if ((m = p.match(/^\/api\/registries\/([^/]+)$/))) {
+    let host = decodeURIComponent(m[1])
+    if (host === 'docker.io' || host === 'index.docker.io') host = 'registry-1.docker.io'
+    const i = registries.findIndex((x) => x.host === host)
+    if (method === 'DELETE') { if (i < 0) fail(404, 'not found'); registries.splice(i, 1); return null }
+    if (!/^[a-z0-9.-]+(:\d+)?$/.test(host)) fail(422, `host "${host}": a registry host like ghcr.io or registry.example.com:5000`)
+    if (!body.username || (i < 0 && !body.password)) fail(422, 'username and password (or token) are required')
+    const rec = { host, username: body.username, has_password: true }
+    if (i < 0) registries.push(rec); else registries[i] = rec
+    return { ...rec, apps: 0 }
+  }
   if (p === '/api/sso') return ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind }))
   if (p === '/api/sso/providers') return ssoProviders.map((x) => ({ ...structuredClone(x), callback: `${location.origin}/api/sso/${x.name}/callback` }))
   if ((m = p.match(/^\/api\/sso\/providers\/([^/]+)$/))) {
