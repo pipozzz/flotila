@@ -19,12 +19,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -326,6 +328,101 @@ func TestIntegration(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(status), "running") {
 			t.Fatalf("status: %v", status)
 		}
+	})
+
+	t.Run("metrics history", func(t *testing.T) {
+		root.t = t
+		// No Prometheus yet (the autoscaler job does not run here).
+		root.must(503, "GET", "/api/cluster/metrics", nil)
+		// A real Prometheus scraping the dev agent the way the autoscaler
+		// job's one does (same metrics kept), every 2 s.
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		promAddr := l.Addr().String()
+		l.Close()
+		dir := t.TempDir()
+		os.Chmod(dir, 0o755)
+		nomadHost := strings.TrimPrefix(addr, "http://")
+		cfg := `global: {scrape_interval: 2s}
+scrape_configs:
+  - job_name: nomad-client
+    metrics_path: /v1/metrics
+    params: {format: [prometheus]}
+    honor_labels: true
+    static_configs: [{targets: ["` + nomadHost + `"]}]
+    metric_relabel_configs:
+      - {source_labels: [__name__], regex: "nomad_client_allocs_(memory_(usage|allocated)|cpu_(total_ticks|allocated)|restart)|nomad_client_host_(disk_used_percent|cpu_total_percent|memory_(used|total))", action: keep}
+`
+		if err := os.WriteFile(filepath.Join(dir, "prometheus.yml"), []byte(cfg), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		docker(t, "rm", "-f", "flotila-it-prometheus")
+		docker(t, "run", "-d", "--name", "flotila-it-prometheus", "--network", "host", "-v", dir+":/etc/prom:ro",
+			"prom/prometheus:v3.16.0", "--config.file=/etc/prom/prometheus.yml", "--web.listen-address="+promAddr)
+		defer docker(t, "rm", "-f", "flotila-it-prometheus")
+		PrometheusAddr = promAddr
+		defer func() { PrometheusAddr = "" }()
+
+		root.must(422, "GET", "/api/cluster/metrics?range=2y", nil)
+		chart := func(h any, key string) any {
+			for _, c := range get(h, "charts").([]any) {
+				if get(c, "key") == key {
+					if e := get(c, "error"); e != nil {
+						t.Fatalf("chart %s: %v", key, e)
+					}
+					return c
+				}
+			}
+			t.Fatalf("no chart %s in %v", key, h)
+			return nil
+		}
+		var h any
+		for deadline := time.Now().Add(90 * time.Second); ; time.Sleep(3 * time.Second) {
+			code, body := root.call("GET", "/api/apps/"+appID+"/metrics/history?range=1h", nil)
+			if code == 200 { // Prometheus may still be starting (chart errors)
+				h = body
+				if pts, _ := get(h, "charts", 1, "series", 1, "points").([]any); len(pts) >= 2 {
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no app memory history: %d %v", code, body)
+			}
+		}
+		// One series per service, named after it.
+		for _, key := range []string{"cpu", "memory", "instances"} {
+			if n := names(get(chart(h, key), "series"), "name"); !slices.Equal(n, []string{"web", "worker"}) {
+				t.Fatalf("%s series %v", key, n)
+			}
+		}
+		if v := get(chart(h, "instances"), "series", 0, "points", 0, 1); v != 1.0 {
+			t.Fatalf("instances %v", v)
+		}
+		if v, _ := get(chart(h, "memory"), "series", 0, "points", 0, 1).(float64); v <= 0 {
+			t.Fatalf("memory %v", v)
+		}
+		chart(h, "restarts")
+		// Edge charts for the web service (no edge here: valid queries, no data).
+		for _, key := range []string{"requests", "errors", "latency", "traffic_out", "traffic_in"} {
+			chart(h, key)
+		}
+		if get(h, "step") != 15.0 || get(h, "range") != "1h" {
+			t.Fatalf("window %v %v", get(h, "step"), get(h, "range"))
+		}
+
+		d := root.must(200, "GET", "/api/dbs/"+cache+"/metrics/history?range=6h", nil)
+		if n := names(get(chart(d, "memory"), "series"), "name"); !slices.Equal(n, []string{"db"}) {
+			t.Fatalf("db memory series %v", n)
+		}
+		c := root.must(200, "GET", "/api/cluster/metrics?range=24h", nil)
+		for _, key := range []string{"node_cpu", "node_memory", "node_disk"} {
+			if s := get(chart(c, key), "series"); len(s.([]any)) != 1 {
+				t.Fatalf("%s series %v", key, s)
+			}
+		}
+		chart(c, "edge_requests")
 	})
 
 	t.Run("validation", func(t *testing.T) {

@@ -313,6 +313,49 @@ function metrics(id) {
   }))
 }
 
+// Metrics history: smooth made-up curves with a daily rhythm.
+const histRanges = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '15d': 1296000 }
+function history(kind, id, range) {
+  const rng = histRanges[range] ?? 3600, step = Math.max(15, Math.round(rng / 240)), end = Math.floor(Date.now() / 1000), start = end - rng
+  const wave = (seed, base, amp, noise) => {
+    const pts = []
+    for (let t = start + step; t <= end; t += step) {
+      const day = Math.sin(((t / 86400) % 1) * 2 * Math.PI - 2), n = Math.sin(t / 900 + seed * 7) * 0.5 + Math.sin(t / 211 + seed) * 0.3
+      pts.push([t, Math.max(0, base + amp * day + noise * n)])
+    }
+    return pts
+  }
+  const ch = (key, title, unit, series) => ({ key, title, unit, series: series.map(([name, pts]) => ({ name, points: pts })) })
+  let charts
+  if (kind === 'cluster') {
+    const hosts = cluster.nodes.filter((n) => n.status === 'ready').map((n) => n.name)
+    charts = [
+      ch('node_cpu', 'CPU', 'percent', hosts.map((h, i) => [h, wave(i, 30 + 8 * i, 15, 8)])),
+      ch('node_memory', 'Memory', 'percent', hosts.map((h, i) => [h, wave(i + 3, 55 + 5 * i, 4, 2)])),
+      ch('node_disk', 'Disk', 'percent', hosts.map((h, i) => [h, wave(i + 5, 40 + 9 * i, 0.5, 0.3)])),
+      ch('edge_requests', 'Edge requests', 'per_second', [['5xx', wave(9, 0.3, 0.2, 0.3)], ['all', wave(8, 120, 80, 30)]]),
+      ch('edge_traffic', 'Edge traffic', 'bytes_per_second', [['in', wave(4, 2e5, 1e5, 5e4)], ['out', wave(6, 4e6, 3e6, 1e6)]]),
+    ]
+  } else {
+    const svcs = kind === 'dbs' ? [{ name: 'db' }] : (apps.find((a) => a.id === id)?.services ?? [{ name: 'web', domains: ['x'] }])
+    const web = svcs.filter((v) => v.domains?.length)
+    charts = [
+      ch('cpu', 'CPU (of reserved)', 'percent', svcs.map((v, i) => [v.name, wave(i, 25 + 10 * i, 12, 10)])),
+      ch('memory', 'Memory', 'bytes', svcs.map((v, i) => [v.name, wave(i + 2, 180e6 + 60e6 * i, 20e6, 10e6)])),
+      ...(kind === 'apps' ? [ch('instances', 'Running instances', 'count', svcs.map((v) => [v.name, wave(0, v.count ?? 1, 0, 0)]))] : []),
+      ch('restarts', 'Restarts', 'count', svcs.map((v) => [v.name, wave(0, 0, 0, 0)])),
+    ]
+    if (kind === 'apps' && web.length) charts.push(
+      ch('requests', 'Requests', 'per_second', web.map((v, i) => [v.name, wave(i + 7, 40, 30, 10)])),
+      ch('errors', 'Server errors (5xx)', 'per_second', web.map((v, i) => [v.name, wave(i + 1, 0.05, 0.04, 0.08)])),
+      ch('latency', 'Latency (p95)', 'seconds', web.map((v, i) => [v.name, wave(i + 4, 0.08, 0.03, 0.04)])),
+      ch('traffic_out', 'Traffic out', 'bytes_per_second', web.map((v, i) => [v.name, wave(i + 6, 9e5, 6e5, 2e5)])),
+      ch('traffic_in', 'Traffic in', 'bytes_per_second', web.map((v, i) => [v.name, wave(i + 3, 4e4, 3e4, 1e4)])),
+    )
+  }
+  return { range, start, end, step, charts }
+}
+
 const logLines = [
   'GET /healthz 200 0.4ms', 'GET / 200 18.2ms', 'GET /products/42 200 31.7ms', 'POST /cart 201 44.0ms',
   'GET /api/session 200 6.1ms', 'job ProcessOrder#9142 done in 212ms', 'WARN slow query 412ms: SELECT * FROM orders WHERE …',
@@ -1077,6 +1120,9 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
+  if (p === '/api/cluster/metrics') return history('cluster', '', url.searchParams.get('range'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scaling$/))) {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
     const now = Date.now() * 1e6, min = 60e9 * 1e3 / 1e3

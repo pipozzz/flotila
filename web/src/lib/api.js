@@ -82,6 +82,8 @@ export const api = {
   // kind: "apps" | "dbs"
   status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),
   metrics: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/metrics`),
+  // Charts over a range (1h 6h 24h 7d 15d); kind "cluster" for the nodes.
+  metricsHistory: (kind, id, range) => req('GET', kind === 'cluster' ? `/api/cluster/metrics?range=${range}` : `/api/${kind}/${enc(id)}/metrics/history?range=${range}`),
   // Live count and recent events of autoscaled services (Nomad Autoscaler).
   appScaling: (id) => req('GET', `/api/apps/${enc(id)}/scaling`),
   logs: (kind, id, alloc, { follow = true, tail = 32768, signal } = {}) =>

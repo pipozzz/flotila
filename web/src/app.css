@@ -20,6 +20,8 @@
   --shadow: 0 1px 2px rgb(16 24 40 / .05), 0 1px 3px rgb(16 24 40 / .06);
   --shadow-lg: 0 12px 32px -8px rgb(16 24 40 / .18), 0 4px 8px -4px rgb(16 24 40 / .08);
   --dot: #d4d9e1;
+  /* chart series, fixed order (validated for colour vision deficiency) */
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
 }
 .dark {
   --bg: #06080c; --surface: #0c1016; --surface-2: #121821; --surface-3: #19212c;
@@ -31,6 +33,7 @@
   --shadow: 0 1px 0 rgb(255 255 255 / .03) inset, 0 1px 2px rgb(0 0 0 / .4);
   --shadow-lg: 0 1px 0 rgb(255 255 255 / .04) inset, 0 24px 48px -12px rgb(0 0 0 / .7);
   --dot: #1a222d;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
 }
 
 @theme inline {

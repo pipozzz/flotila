@@ -10,6 +10,7 @@
   import Cron from '../components/Cron.svelte'
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
+  import History from '../components/History.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
   import DangerZone from '../components/DangerZone.svelte'
@@ -264,6 +265,11 @@
       <section aria-labelledby="h-m">
         <h2 id="h-m" class="mb-3 text-[15px] font-semibold">Performance</h2>
         <Metrics kind="apps" {id} />
+      </section>
+
+      <section class="mt-8" aria-labelledby="h-hist">
+        <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
+        <History kind="apps" {id} />
       </section>
 
       <div class="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">

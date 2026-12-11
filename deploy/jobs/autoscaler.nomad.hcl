@@ -11,9 +11,17 @@
 #    with the allocated memory and the hosts' disk use, for the control
 #    plane's alerts (memory_high, disk_high; internal/server/alerts.go),
 #    which finds this Prometheus as Nomad service flotila-prometheus.
+# It also keeps the metrics history the UI charts (internal/server/
+# history.go): per node CPU, memory and disk; per allocation CPU, memory and
+# restarts; per host at the edge requests, latency, status codes and bytes.
 # Targets come from the Consul catalog through templates: no Consul access
-# from Prometheus itself. History is kept for 2 days and lost on restart;
-# scaling only looks at the last minutes.
+# from Prometheus itself. History is kept for var.retention (at most
+# var.retention_size on disk) on a sticky ephemeral disk: it survives job
+# updates and restarts, not the loss of its node.
+#
+# Cost: the edge histograms are the bulk, about 100 series per domain and
+# status code; a cluster with 50 domains stays under 10k series, around
+# 150 MB of memory and 500 MB of disk for 15 days.
 #
 # Optional variable nomad/jobs/flotila-autoscaler (namespace flotila-system):
 #   NOMAD_CA   PEM of the Nomad CA: scrape the clients over HTTPS (install.sh
@@ -24,6 +32,16 @@
 variable "autoscaler_image" {
   type    = string
   default = "hashicorp/nomad-autoscaler:0.6.0"
+}
+
+variable "retention" {
+  type    = string
+  default = "15d"
+}
+
+variable "retention_size" {
+  type    = string
+  default = "1GB"
 }
 
 variable "prometheus_image" {
@@ -38,6 +56,14 @@ job "flotila-autoscaler" {
 
   group "autoscaler" {
     count = 1
+
+    # The metrics history: kept across updates (sticky), moved along when
+    # the allocation moves to another node (migrate).
+    ephemeral_disk {
+      sticky  = true
+      migrate = true
+      size    = 1500
+    }
 
     network {
       port "prom" { to = 9090 }
@@ -63,7 +89,8 @@ job "flotila-autoscaler" {
         args = [
           "--config.file=/local/prometheus.yml",
           "--storage.tsdb.path=/alloc/data/prometheus",
-          "--storage.tsdb.retention.time=2d",
+          "--storage.tsdb.retention.time=${var.retention}",
+          "--storage.tsdb.retention.size=${var.retention_size}",
           "--web.listen-address=:9090",
         ]
       }
@@ -87,10 +114,12 @@ job "flotila-autoscaler" {
           - job_name: edge
             file_sd_configs: [{files: [/local/edge.yml]}]
             metric_relabel_configs:
-              - {source_labels: [__name__], regex: caddy_http_requests_total, action: keep}
+              # requests (scaling, charts), latency and status codes, bytes
+              - {source_labels: [__name__], regex: "caddy_http_(requests_total|request_duration_seconds_(bucket|count)|re(quest|sponse)_size_bytes_sum)", action: keep}
         {{- range $kind, $name := (parseJSON `{"nomad-server": "server.global.nomad", "nomad-client": "client.global.nomad"}`) }}
           # Nomad agents ({{ $kind }}): per-allocation memory (instances,
-          # memory_high) and host disk use (disk_high).
+          # memory_high), CPU and restarts; host CPU, memory and disk use
+          # (disk_high).
           - job_name: {{ $kind }}
             metrics_path: /v1/metrics
             params: {format: [prometheus]}
@@ -101,7 +130,7 @@ job "flotila-autoscaler" {
             tls_config: {ca_file: /secrets/nomad-ca.pem, server_name: {{ $name }}}
         {{- end }}
             metric_relabel_configs:
-              - {source_labels: [__name__], regex: "nomad_client_allocs_memory_(usage|allocated)|nomad_client_host_disk_used_percent", action: keep}
+              - {source_labels: [__name__], regex: "nomad_client_allocs_(memory_(usage|allocated)|cpu_(total_ticks|allocated)|restart)|nomad_client_host_(disk_used_percent|cpu_total_percent|memory_(used|total))", action: keep}
         {{- end }}
         EOT
       }
@@ -137,7 +166,7 @@ job "flotila-autoscaler" {
 
       resources {
         cpu    = 200
-        memory = 256
+        memory = 384
       }
     }
 

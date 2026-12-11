@@ -29,6 +29,9 @@ POST   /api/edge/dns/sync        check the edge nodes and update the records now
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)
+GET    /api/cluster/metrics?range=1h  as the app history: node_cpu, node_memory,
+                                 node_disk (percent, a series per node), edge_requests,
+                                 edge_traffic (admin)
 POST   /api/cluster/join         {"pool","edge"} → {"command","expires"}: join a client node (admin)
 POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
@@ -112,6 +115,14 @@ POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
+GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 15d:
+                                 {"range","start","end","step","charts":[{"key","title",
+                                 "unit","series":[{"name","points":[[unix s, value]]}],
+                                 "error"?}]}; one series per service; keys cpu, memory,
+                                 instances, restarts, and requests, errors, latency,
+                                 traffic_out, traffic_in for services with domains;
+                                 503 without the autoscaler's Prometheus. See
+                                 [Metrics history](/guide/ui#metrics-history)
 GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance
@@ -142,6 +153,7 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
 GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
+GET    /api/dbs/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts
 GET    /api/dbs/{id}/logs      as for apps
 GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
                                  (libsql: token instead of user and password)

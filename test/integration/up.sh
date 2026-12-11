@@ -42,6 +42,8 @@ plugin "docker" {
 }
 telemetry {
   publish_allocation_metrics = true
+  publish_node_metrics       = true
+  prometheus_metrics         = true
 }
 HCL
 # Docker Desktop (macOS) sees new folders under a fresh bind-mount parent only

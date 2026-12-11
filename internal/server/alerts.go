@@ -235,8 +235,16 @@ func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now 
 	return changed, out
 }
 
+// PrometheusAddr (host:port, FLOTILA_PROMETHEUS) is a Prometheus to use
+// instead of the autoscaler's, found as a Nomad service otherwise. It must
+// scrape what deploy/jobs/autoscaler.nomad.hcl scrapes.
+var PrometheusAddr string
+
 // prometheus returns the address of the autoscaler's Prometheus.
 func (s *Server) prometheus() (string, error) {
+	if PrometheusAddr != "" {
+		return PrometheusAddr, nil
+	}
 	regs, _, err := s.nomad.Services().Get(PrometheusService, &api.QueryOptions{Namespace: render.SystemNamespace, AllowStale: true})
 	if err != nil {
 		return "", err
