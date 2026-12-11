@@ -98,6 +98,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/edge/dns", s.need(A, s.putEdgeDNS))
 	mux.HandleFunc("DELETE /api/edge/dns", s.need(A, s.deleteEdgeDNS))
 	mux.HandleFunc("POST /api/edge/dns/sync", s.need(A, s.syncEdgeDNSNow))
+	mux.HandleFunc("GET /api/github/apps", s.need(D, s.listGitHubApps))
+	mux.HandleFunc("POST /api/github/apps", s.need(A, s.createGitHubApp))
+	mux.HandleFunc("GET /api/github/apps/{name}", s.need(D, s.getGitHubApp))
+	mux.HandleFunc("DELETE /api/github/apps/{name}", s.need(A, s.deleteGitHubApp))
+	// GitHub redirects here cross-site (no SameSite=Strict session): the
+	// one-time state an admin started the flow with authenticates it.
+	mux.HandleFunc("GET /api/github/apps/{name}/created", s.githubAppCreated)
+	mux.HandleFunc("GET /api/github/apps/{name}/repos", s.need(D, s.githubRepos))
+	mux.HandleFunc("GET /api/github/apps/{name}/branches", s.need(D, s.githubBranches))
 	mux.HandleFunc("GET /api/registries", s.need(A, s.listRegistries))
 	mux.HandleFunc("PUT /api/registries/{host}", s.need(A, s.putRegistry))
 	mux.HandleFunc("DELETE /api/registries/{host}", s.need(A, s.deleteRegistry))
@@ -168,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
+	mux.HandleFunc("POST /hooks/github/{name}", s.githubWebhook) // HMAC with the GitHub App's secret
 	return mux
 }
 
@@ -349,6 +359,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		if s.build.Registry == "" {
 			httpErr(w, 422, errors.New("builds disabled: FLOTILA_REGISTRY not configured"))
 			return
+		}
+		if a.Source.GitHub != "" {
+			if err := s.checkGitHubSource(r.Context(), a.Source); err != nil {
+				httpErr(w, 422, err)
+				return
+			}
 		}
 		// For git apps the image is owned by the platform: keep the last build.
 		if old != nil && old.Source != nil {

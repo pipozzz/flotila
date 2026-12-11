@@ -195,6 +195,12 @@ export const api = {
   putEdgeDNS: (body) => req('PUT', '/api/edge/dns', body),
   deleteEdgeDNS: () => req('DELETE', '/api/edge/dns'),
   syncEdgeDNS: () => req('POST', '/api/edge/dns/sync'),
+  // GitHub App connections.
+  githubApps: () => req('GET', '/api/github/apps'),
+  createGitHubApp: (body) => req('POST', '/api/github/apps', body),
+  deleteGitHubApp: (name) => req('DELETE', `/api/github/apps/${enc(name)}`),
+  githubRepos: (name) => req('GET', `/api/github/apps/${enc(name)}/repos`),
+  githubBranches: (name, repo) => req('GET', `/api/github/apps/${enc(name)}/branches?repo=${encodeURIComponent(repo)}`),
   putRegistry: (host, body) => req('PUT', `/api/registries/${enc(host)}`, body),
   deleteRegistry: (host) => req('DELETE', `/api/registries/${enc(host)}`),
 }

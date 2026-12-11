@@ -8,8 +8,10 @@ PUT /api/projects/shop {"environments":["production","staging"],
                         "previews":{"from":"staging","domain":"preview.example.com","max":5}}
 ```
 
-Point the push webhook of a git app in `staging` (its URL and secret are on
-the app page) at pull request events too. Then:
+Apps from a [GitHub connection](/guide/github) get pull request events
+without any setup, and the pull request gets a comment with the preview's
+URLs. Otherwise point the push webhook of a git app in `staging` (its URL
+and secret are on the app page) at pull request events too. Then:
 
 - **opened**: `pr-<n>` is created as a copy of `staging`: its databases (new
   and empty) and apps (image, env variables, services). Apps from the

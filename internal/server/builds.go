@@ -48,6 +48,13 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 	if !refRe.MatchString(ref) || strings.Contains(ref, "..") {
 		return "", fmt.Errorf("invalid ref %q", ref)
 	}
+	if a.Source.GitHub != "" {
+		sha, err := s.githubBuild(a, ref)
+		if err != nil {
+			return "", err
+		}
+		ref = sha
+	}
 	id := newBuildID()
 	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, s.build), sysW); err != nil {
 		return "", err
@@ -61,6 +68,7 @@ func (s *Server) removeBuilds(name string) error {
 	if err := s.purgeJob(id, sysW); err != nil {
 		return err
 	}
+	s.store.DeleteGitHubReported(name)
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
 	return err
 }
@@ -388,6 +396,7 @@ func (s *Server) reconcileOnce() {
 		if err != nil || a.Source == nil {
 			continue
 		}
+		s.reportGitHub(a)
 		job, _, err := s.nomad.Jobs().Info(render.BuildJobID(n), sysQ)
 		if err != nil || job.Version == nil {
 			continue

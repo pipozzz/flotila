@@ -12,8 +12,10 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -36,6 +38,8 @@ import (
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/edgedns/cftest"
+	"github.com/pipozzz/flotila/internal/github"
+	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/render"
 )
 
@@ -1080,6 +1084,155 @@ func TestIntegration(t *testing.T) {
 		if a := cf.A("example.test"); len(a) != 1 {
 			t.Fatalf("records after delete: %v", a)
 		}
+	})
+
+	t.Run("github app", func(t *testing.T) {
+		root.t = t
+		fake := ghtest.New()
+		fs := httptest.NewServer(fake)
+		defer fs.Close()
+		oldAPI := github.API
+		github.API = fs.URL
+		defer func() { github.API = oldAPI }()
+		fake.Repo("acme/shop", "main", "feature")
+		fake.Repo("acme/other", "main")
+		const ghProj, shop = "itgh", "itgh--staging--shop"
+		root.call("DELETE", "/api/apps/"+shop, nil)
+		root.call("DELETE", "/api/projects/"+ghProj+"/environments/pr-7?purge_data=true", nil)
+		root.call("DELETE", "/api/projects/"+ghProj, nil)
+		root.call("DELETE", "/api/github/apps/gh", nil)
+
+		// The manifest flow: flotila → GitHub → back with a code.
+		root.must(422, "POST", "/api/github/apps", map[string]any{"name": "Bad Name"})
+		st := root.must(200, "POST", "/api/github/apps", map[string]any{"name": "gh", "org": "acme"})
+		post := fmt.Sprint(get(st, "post_url"))
+		_, state, ok := strings.Cut(post, "/organizations/acme/settings/apps/new?state=")
+		var man map[string]any
+		json.Unmarshal([]byte(fmt.Sprint(get(st, "manifest"))), &man)
+		if !ok || !strings.HasSuffix(fmt.Sprint(get(man, "hook_attributes", "url")), "/hooks/github/gh") ||
+			!strings.HasSuffix(fmt.Sprint(get(man, "redirect_url")), "/api/github/apps/gh/created") {
+			t.Fatalf("start: %v %v", st, man)
+		}
+		if g := root.must(200, "GET", "/api/github/apps/gh", nil); get(g, "pending") != true {
+			t.Fatalf("pending: %v", g)
+		}
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		back := func(q string) *http.Response {
+			resp, err := noFollow.Get(hs.URL + "/api/github/apps/gh/created?" + q) // no session: GitHub's redirect
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp
+		}
+		if resp := back("code=good1&state=wrong"); resp.StatusCode != 400 {
+			t.Fatalf("wrong state: %d", resp.StatusCode)
+		}
+		if resp := back("code=good1&state=" + state); resp.StatusCode != 302 || !strings.HasSuffix(resp.Header.Get("Location"), "/installations/new") {
+			t.Fatalf("created: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+		}
+		g := root.must(200, "GET", "/api/github/apps/gh", nil)
+		if get(g, "pending") != false || get(g, "private_key") != nil || len(get(g, "installations").([]any)) != 0 {
+			t.Fatalf("connected: %v", g)
+		}
+		fake.Install(int64(get(g, "app_id").(float64)), "acme", "acme/shop")
+		if g = root.must(200, "GET", "/api/github/apps", nil); names(get(g, 0, "installations"), "account")[0] != "acme" {
+			t.Fatalf("installations: %v", g)
+		}
+		if r := root.must(200, "GET", "/api/github/apps/gh/repos", nil); !slices.Equal(names(r, "full_name"), []string{"acme/shop"}) {
+			t.Fatalf("repos: %v", r)
+		}
+		if b := root.must(200, "GET", "/api/github/apps/gh/branches?repo=acme/shop", nil); fmt.Sprint(b) != "[main feature]" {
+			t.Fatalf("branches: %v", b)
+		}
+		root.must(422, "GET", "/api/github/apps/gh/branches?repo=acme/other", nil)
+
+		// An app from the repository: a build of the branch's head commit,
+		// with a token for just that repository.
+		root.must(200, "PUT", "/api/projects/"+ghProj, map[string]any{"environments": []string{"staging"},
+			"previews": map[string]any{"from": "staging", "domain": "pv.it.localhost", "max": 2}})
+		body := func(repo, token string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": "https://github.com/" + repo, "github": "gh", "token": token},
+				"services": []any{map[string]any{"name": "web", "port": 80, "domains": []string{"shop.it.localhost"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+shop, body("acme/other", ""))
+		root.must(422, "PUT", "/api/apps/"+shop, body("acme/shop", "ghp_x"))
+		root.must(200, "PUT", "/api/apps/"+shop, body("acme/shop", ""))
+		mainSHA := ghtest.SHA("acme/shop@main")
+		if b := root.must(200, "GET", "/api/apps/"+shop+"/builds", nil); get(b, 0, "ref") != mainSHA {
+			t.Fatalf("first build: %v", b)
+		}
+		if tok, _ := s.store.GitToken(render.SystemNamespace, render.BuildJobID(shop)); !strings.HasPrefix(tok, "ghs_fake") {
+			t.Fatalf("build token %q", tok)
+		}
+		root.must(409, "DELETE", "/api/github/apps/gh", nil) // in use
+
+		// Commit statuses: once per state, from whichever replica.
+		a, _ := s.store.Get(shop)
+		s.reportGitHub(a)
+		s.reportGitHub(a)
+		if sts, _ := fake.Snapshot(); len(sts) != 1 || sts[0].SHA != mainSHA || sts[0].State != "pending" || sts[0].Context != "flotila/staging/shop" {
+			t.Fatalf("statuses: %+v", sts)
+		}
+
+		// The connection's webhook.
+		hook := func(event string, payload any) (int, map[string]any) {
+			b, _ := json.Marshal(payload)
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/github/gh", bytes.NewReader(b))
+			req.Header.Set("X-GitHub-Event", event)
+			m := hmac.New(sha256.New, []byte("whsec-good1"))
+			m.Write(b)
+			req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(m.Sum(nil)))
+			if event == "bad" {
+				req.Header.Set("X-GitHub-Event", "push")
+				req.Header.Set("X-Hub-Signature-256", "sha256=00")
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var out map[string]any
+			json.NewDecoder(resp.Body).Decode(&out)
+			return resp.StatusCode, out
+		}
+		repo := map[string]any{"full_name": "acme/shop"}
+		if code, _ := hook("bad", map[string]any{}); code != 401 {
+			t.Fatalf("bad signature: %d", code)
+		}
+		if code, out := hook("push", map[string]any{"ref": "refs/heads/feature", "after": ghtest.SHA("x"), "repository": repo}); code != 200 || len(get(out, "builds").(map[string]any)) != 0 {
+			t.Fatalf("push to another branch: %d %v", code, out)
+		}
+		pushed := ghtest.SHA("pushed")
+		if code, out := hook("push", map[string]any{"ref": "refs/heads/main", "after": pushed, "repository": repo}); code != 200 || get(out, "builds", shop) == nil {
+			t.Fatalf("push: %d %v", code, out)
+		}
+		if b := root.must(200, "GET", "/api/apps/"+shop+"/builds", nil); get(b, 0, "ref") != pushed {
+			t.Fatalf("pushed build: %v", b)
+		}
+
+		// A pull request: preview environment and a comment with its URL.
+		pr := func(action string) map[string]any {
+			side := map[string]any{"ref": "feature", "sha": ghtest.SHA("acme/shop@feature"), "repo": repo}
+			return map[string]any{"action": action, "number": 7, "repository": repo,
+				"pull_request": map[string]any{"head": side, "base": map[string]any{"repo": repo}}}
+		}
+		if code, out := hook("pull_request", pr("opened")); code != 200 || get(out, "previews", ghProj, "status") != "created" {
+			t.Fatalf("pull request opened: %d %v", code, out)
+		}
+		if _, cs := fake.Snapshot(); len(cs) != 1 || cs[0].Number != 7 || !strings.Contains(cs[0].Body, "https://pr-7-shop.pv.it.localhost") {
+			t.Fatalf("comments: %+v", cs)
+		}
+		if b := root.must(200, "GET", "/api/apps/itgh--pr-7--shop/builds", nil); get(b, 0, "ref") != ghtest.SHA("acme/shop@feature") {
+			t.Fatalf("preview build: %v", b)
+		}
+		if code, out := hook("pull_request", pr("closed")); code != 200 || get(out, "previews", ghProj, "status") != "deleted" {
+			t.Fatalf("pull request closed: %d %v", code, out)
+		}
+
+		root.must(204, "DELETE", "/api/apps/"+shop, nil)
+		root.must(204, "DELETE", "/api/projects/"+ghProj, nil)
+		root.must(204, "DELETE", "/api/github/apps/gh", nil)
 	})
 
 	t.Run("rollout", func(t *testing.T) {

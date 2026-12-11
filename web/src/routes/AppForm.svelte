@@ -34,8 +34,39 @@
   let name = $state('')
   let mode = $state('image')
   let image = $state('')
-  let src = $state({ repo: '', ref: '', dockerfile: '', context: '', token: '' })
+  let src = $state({ repo: '', ref: '', dockerfile: '', context: '', token: '', github: '' })
   let hadSource = $state(false)
+
+  // GitHub App connections: pick a repository and branch from a list.
+  let ghApps = $state([])
+  let repos = $state(null) // null: not loaded
+  let branches = $state(null)
+  let repoError = $state('')
+  const ghConnected = $derived(ghApps.filter((g) => !g.pending))
+  const stripGit = (u) => u.replace(/\.git$/, '')
+  api.githubApps().then((gs) => {
+    ghApps = gs
+    const ok = gs.filter((g) => !g.pending && g.installations.length)
+    if (!editing && !src.github && ok.length) src.github = ok[0].name
+  }).catch(() => {})
+  $effect(() => {
+    const name = src.github
+    if (!name) return
+    repos = null; repoError = ''
+    api.githubRepos(name).then((rs) => { if (src.github === name) repos = rs }).catch((e) => { repoError = e.message; repos = [] })
+  })
+  const selRepo = $derived(repos?.find((r) => stripGit(r.clone_url) === src.repo.trim()))
+  $effect(() => {
+    const name = src.github, full = selRepo?.full_name
+    branches = null
+    if (!name || !full) return
+    api.githubBranches(name, full).then((bs) => { if (src.github === name && selRepo?.full_name === full) branches = bs }).catch(() => { branches = [] })
+  })
+  function pickRepo(url) {
+    src.repo = url
+    const r = repos?.find((x) => stripGit(x.clone_url) === url)
+    if (r) src.ref = r.default_branch
+  }
   let seq = 0
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
@@ -81,7 +112,7 @@
       mode = a.source ? 'git' : 'image'
       hadSource = !!a.source
       image = a.source ? '' : a.image
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '' }
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', github: a.source.github ?? '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       for (const l of a.databases ?? []) {
@@ -100,7 +131,8 @@
     const e = {}
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
-    if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
+    if (mode === 'git' && src.github && !src.repo.trim()) e.repo = 'Pick a repository.'
+    else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
     if (!services.length) e.services = 'An app needs at least one service.'
     const seen = new Set()
     services.forEach((s, i) => {
@@ -165,7 +197,8 @@
     if (mode === 'image') b.image = image.trim()
     else {
       b.source = { repo: src.repo.trim(), ref: src.ref.trim(), dockerfile: src.dockerfile.trim(), context: src.context.trim() }
-      if (src.token) b.source.token = src.token
+      if (src.github) b.source.github = src.github
+      else if (src.token) b.source.token = src.token
     }
     b.services = services.map((s) => {
       const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
@@ -299,7 +332,7 @@
           </Field>
           <Choice label="Deploy from" bind:value={mode} options={[
             { value: 'image', title: 'Docker image', sub: 'From any registry', icon: 'box' },
-            { value: 'git', title: 'Git repository', sub: 'BuildKit build, webhook', icon: 'branch' },
+            { value: 'git', title: 'Git repository', sub: ghConnected.length ? 'Builds on every push' : 'BuildKit build, webhook', icon: 'branch' },
           ]} />
           {#if mode === 'image'}
             <Field label="Image" id="f-image" error={err('image')} hint="Prefer a specific tag over :latest, so rollbacks know where to go.">
@@ -307,17 +340,48 @@
             </Field>
           {:else}
             <div class="grid gap-5 sm:grid-cols-2">
-              <div class="sm:col-span-2">
-                <Field label="Repository" id="f-repo" error={err('repo')}>
-                  <input id="f-repo" class="input mono" bind:value={src.repo} placeholder="https://github.com/acme/web" autocomplete="off" aria-invalid={!!err('repo')} />
+              {#if ghConnected.length}
+                <div class="sm:col-span-2">
+                  <Field label="Connection" id="f-gh" hint={src.github ? 'Pushes build automatically and GitHub shows the build as a commit status; pull requests get previews when the project has them on.' : 'Any https Git host; set up its webhook yourself (shown on the app after saving).'}>
+                    <select id="f-gh" class="input" bind:value={src.github} onchange={() => { src.repo = ''; src.token = '' }}>
+                      {#each ghConnected as g (g.name)}<option value={g.name}>GitHub · {g.name}{g.installations.length ? ` (${g.installations.map((i) => i.account).join(', ')})` : ''}</option>{/each}
+                      <option value="">Another Git URL</option>
+                    </select>
+                  </Field>
+                </div>
+              {/if}
+              {#if src.github}
+                <div class="sm:col-span-2">
+                  <Field label="Repository" id="f-repo" error={err('repo') || repoError} hint={repos && !repos.length && !repoError ? 'The app sees no repositories: install it on an account under System → GitHub.' : ''}>
+                    <select id="f-repo" class="input mono" value={src.repo} onchange={(e) => pickRepo(e.currentTarget.value)} disabled={repos === null} aria-invalid={!!err('repo')}>
+                      <option value="" disabled>{repos === null ? 'Loading repositories…' : 'Pick a repository'}</option>
+                      {#if src.repo && repos && !selRepo}<option value={src.repo}>{src.repo} (not visible to the app)</option>{/if}
+                      {#each repos ?? [] as r (r.full_name)}<option value={stripGit(r.clone_url)}>{r.full_name}{r.private ? ' · private' : ''}</option>{/each}
+                    </select>
+                  </Field>
+                </div>
+                <Field label="Branch" id="f-ref" hint={selRepo ? `Default branch: ${selRepo.default_branch}.` : ''}>
+                  <select id="f-ref" class="input mono" bind:value={src.ref} disabled={!branches}>
+                    {#if !branches}<option value={src.ref}>{src.ref || '…'}</option>{/if}
+                    {#each branches ?? [] as b (b)}<option value={b}>{b}</option>{/each}
+                    {#if branches && src.ref && !branches.includes(src.ref)}<option value={src.ref}>{src.ref}</option>{/if}
+                  </select>
                 </Field>
-              </div>
-              <Field label="Branch or tag" id="f-ref" optional hint="Defaults to main."><input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" /></Field>
+              {:else}
+                <div class="sm:col-span-2">
+                  <Field label="Repository" id="f-repo" error={err('repo')}>
+                    <input id="f-repo" class="input mono" bind:value={src.repo} placeholder="https://github.com/acme/web" autocomplete="off" aria-invalid={!!err('repo')} />
+                  </Field>
+                </div>
+                <Field label="Branch or tag" id="f-ref" optional hint="Defaults to main."><input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" /></Field>
+              {/if}
               <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
               <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
-              <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
-                <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
-              </Field>
+              {#if !src.github}
+                <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
+                  <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
+                </Field>
+              {/if}
             </div>
           {/if}
           <Field label="Labels" id="f-labels" optional hint="key=value, e.g. template=ghost or team=web. Rollouts pick apps by label. Up to {maxLabels}.">

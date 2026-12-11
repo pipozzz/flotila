@@ -26,6 +26,14 @@ GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"tt
                                  checked, changed, error, kept); DELETE leaves the records,
                                  see [Edge DNS](/guide/edge#edge-dns)
 POST   /api/edge/dns/sync        check the edge nodes and update the records now (admin)
+GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
+                                 using them (deployer); see [GitHub](/guide/github)
+POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the
+                                 manifest there as a form; GitHub returns to
+                                 GET /api/github/apps/{name}/created (one-time state)
+DELETE /api/github/apps/{name}   (admin); 409 while apps use it
+GET    /api/github/apps/{name}/repos     repositories of every installation (deployer)
+GET    /api/github/apps/{name}/branches?repo=owner/name                  (deployer)
 GET    /api/users                                         (admin)
 PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
 DELETE /api/users/{name}         also revokes their tokens
@@ -126,6 +134,7 @@ POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the ru
 GET    /api/dbs/{id}/restore   last restore: status + logs
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{id}
+POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)
 ```
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the

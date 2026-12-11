@@ -146,8 +146,9 @@ Optional:
 
 - `context` (String) Subdirectory.
 - `dockerfile` (String)
+- `github` (String) Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app.
 - `ref` (String) Branch, tag or commit (default main).
-- `token` (String, Sensitive) For private repositories; write-only.
+- `token` (String, Sensitive) For private repositories; write-only. Not with github.
 
 ## Import
 
