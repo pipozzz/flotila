@@ -19,7 +19,7 @@ const svc = (name, port, count, running, extra = {}) => ({ name, port, count, ru
 const apps = [
   { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
     domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
-    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2)] },
+    services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] })] },
   { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
     domains: ['api.shop.example.com'], status: 'running', services: [svc('api', 3000, 2, 1)] },
   { id: 'shop--production--cron', name: 'cron', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
@@ -221,8 +221,9 @@ function appDetail(id) {
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main' } : undefined,
       databases: (links[id] ?? []).map(([db, env]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind } }),
       services: s.services.map((v) => ({
-        name: v.name, port: v.port || undefined, count: v.count, domains: v.port ? s.domains : undefined,
-        cpu: 500, memory_mb: 512, health_path: v.port ? '/healthz' : undefined,
+        name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
+        cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port ? '/healthz' : undefined,
+        tcp_port: v.tcp_port, allow_ips: v.allow_ips,
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale,

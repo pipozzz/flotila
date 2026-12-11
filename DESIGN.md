@@ -62,6 +62,19 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   `client_ip`: the connecting address, or with `TRUSTED_PROXIES` (edge
   variable) the address forwarded by those proxies, read right to left
   (`trusted_proxies_strict`) so clients cannot spoof it.
+- **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
+  tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
+  the template renders a global `layer4` block with a listener per port,
+  `proxy` to the passing instances, `remote_ip` for `allow_ips` (no
+  forwarded address in TCP). The block appears only when such a service
+  exists, so an edge on an older image breaks only when one is created.
+  Ports are a fixed range (10000-10999) that bootstrap.sh opens on edge
+  nodes: below Nomad's dynamic ports, so the edge (host network) never
+  competes with allocations for them, and the firewall stays static. The
+  API keeps ports unique (409); the template still takes the first service
+  of a port twice, because a duplicate listener would stop the whole edge.
+  Environment copies and previews get the lowest free port, as they get
+  their own domains.
 - **DNS-01, any provider** (settings in Nomad variable `nomad/jobs/flotila-edge`):
   - `ACME_DNS` – default provider for all sites, e.g. `cloudflare {env.CF_API_TOKEN}`
   - `DNS_ZONES` – per-zone override, one `zone=provider config` per line;

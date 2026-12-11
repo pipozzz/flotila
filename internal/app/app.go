@@ -84,7 +84,18 @@ type Service struct {
 	BasicAuth    []BasicAuth `json:"basic_auth,omitempty"`
 	AllowIPs     []string    `json:"allow_ips,omitempty"`
 	RedirectFrom []string    `json:"redirect_from,omitempty"`
+	// TCPPort publishes Port as plain TCP on every edge node instead of
+	// HTTP (SSH, MQTT, a database): TCPPortMin-TCPPortMax, unique in the
+	// cluster. allow_ips applies; domains and basic auth do not.
+	TCPPort int `json:"tcp_port,omitempty"`
 }
+
+// The range bootstrap.sh opens on edge nodes for TCP services: below
+// Nomad's dynamic ports (20000-32000) and clear of the system's own.
+const (
+	TCPPortMin = 10000
+	TCPPortMax = 10999
+)
 
 // Autoscale targets: the autoscaler keeps each one near its value per
 // instance and picks the largest count any of them asks for.
@@ -314,7 +325,19 @@ func (sv *Service) validate() []error {
 			errs = append(errs, fmt.Errorf(pre+"invalid domain %q", d))
 		}
 	}
-	if sv.Port > 0 && !strings.HasPrefix(sv.Health, "/") {
+	if sv.TCPPort != 0 {
+		switch {
+		case sv.TCPPort < TCPPortMin || sv.TCPPort > TCPPortMax:
+			errs = append(errs, fmt.Errorf(pre+"tcp_port must be %d-%d", TCPPortMin, TCPPortMax))
+		case sv.Port == 0:
+			errs = append(errs, errors.New(pre+"tcp_port needs a port"))
+		case len(sv.Domains) > 0 || len(sv.BasicAuth) > 0 || len(sv.RedirectFrom) > 0:
+			errs = append(errs, errors.New(pre+"a TCP service has no domains, basic_auth or redirect_from"))
+		case sv.Autoscale != nil && sv.Autoscale.RPS > 0:
+			errs = append(errs, errors.New(pre+"requests_per_second needs domains"))
+		}
+	}
+	if sv.Port > 0 && sv.TCPPort == 0 && !strings.HasPrefix(sv.Health, "/") {
 		errs = append(errs, errors.New(pre+"health_path must start with /"))
 	}
 	if sv.Count < 0 || sv.Count > 100 {
@@ -411,7 +434,9 @@ func (a *App) Defaults() {
 		if sv.MemoryMB == 0 {
 			sv.MemoryMB = 256
 		}
-		if sv.Health == "" && sv.Port > 0 {
+		if sv.TCPPort > 0 {
+			sv.Health = "" // a TCP check
+		} else if sv.Health == "" && sv.Port > 0 {
 			sv.Health = "/"
 		}
 		if as := sv.Autoscale; as != nil {
@@ -495,12 +520,17 @@ func (a *App) Validate() error {
 		errs = append(errs, err)
 	}
 	seenSvc := map[string]bool{}
+	seenTCP := map[int]bool{}
 	for _, sv := range a.Services {
 		errs = append(errs, sv.validate()...)
 		if seenSvc[sv.Name] {
 			errs = append(errs, fmt.Errorf("service %q twice", sv.Name))
 		}
 		seenSvc[sv.Name] = true
+		if sv.TCPPort > 0 && seenTCP[sv.TCPPort] {
+			errs = append(errs, fmt.Errorf("tcp_port %d twice", sv.TCPPort))
+		}
+		seenTCP[sv.TCPPort] = true
 	}
 	if len(a.Cron) > 20 {
 		errs = append(errs, errors.New("cron: at most 20 entries"))

@@ -24,6 +24,8 @@ const (
 	// RedirectTag: "flotila.redirect=<from> <to>", a site that redirects
 	// (308) to the service's first domain.
 	RedirectTag = "flotila.redirect="
+	// TCPTag: "flotila.tcp=<port>", a TCP service the edge listens for.
+	TCPTag = "flotila.tcp="
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -93,6 +95,19 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		for _, d := range sv.RedirectFrom {
 			tags = append(tags, RedirectTag+d+" "+sv.Domains[0])
 		}
+		check := api.ServiceCheck{
+			Type: "http",
+			Path: sv.Health,
+			// As the edge forwards it: apps with an https URL (Ghost,
+			// WordPress) would otherwise redirect the check to https.
+			Header:   map[string][]string{"X-Forwarded-Proto": {"https"}},
+			Interval: 10 * time.Second,
+			Timeout:  3 * time.Second,
+		}
+		if sv.TCPPort > 0 {
+			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort))
+			check = api.ServiceCheck{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second}
+		}
 		tg.Services = []*api.Service{{
 			Meta:      edgeMeta(&sv),
 			Name:      a.ConsulName(sv.Name),
@@ -101,15 +116,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			// routes to an unhealthy instance (Nomad service discovery would).
 			Provider: "consul",
 			Tags:     tags,
-			Checks: []api.ServiceCheck{{
-				Type: "http",
-				Path: sv.Health,
-				// As the edge forwards it: apps with an https URL (Ghost,
-				// WordPress) would otherwise redirect the check to https.
-				Header:   map[string][]string{"X-Forwarded-Proto": {"https"}},
-				Interval: 10 * time.Second,
-				Timeout:  3 * time.Second,
-			}},
+			Checks:   []api.ServiceCheck{check},
 		}}
 	} else {
 		// A worker has no check: healthy once it has run for a while.

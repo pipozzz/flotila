@@ -100,8 +100,8 @@ func (sv *Service) validateEdge(pre string) []error {
 		return nil
 	}
 	var errs []error
-	if sv.Port == 0 || len(sv.Domains) == 0 {
-		errs = append(errs, errors.New(pre+"basic_auth, allow_ips and redirect_from need a domain"))
+	if sv.Port == 0 || len(sv.Domains) == 0 && (sv.TCPPort == 0 || len(sv.BasicAuth)+len(sv.RedirectFrom) > 0) {
+		errs = append(errs, errors.New(pre+"basic_auth, allow_ips and redirect_from need a domain (allow_ips: or a tcp_port)"))
 	}
 	if len(sv.BasicAuth) > MaxAuthUsers {
 		errs = append(errs, fmt.Errorf(pre+"basic_auth: at most %d users", MaxAuthUsers))

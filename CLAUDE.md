@@ -141,12 +141,13 @@ with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`); alerts (node_down, service_down, crash_loop,
 memory_high, disk_high: conditions with pending/firing state in the
 notify variable, `server/alerts.go`); edge client IP behind a CDN
-(`TRUSTED_PROXIES`); disaster recovery (`bootstrap.sh --restore`, drill
+(`TRUSTED_PROXIES`); TCP services at the edge (a service's
+`tcp_port`, caddy-l4 `layer4` block, ports 10000-10999, `server/tcp.go`);
+disaster recovery (`bootstrap.sh --restore`, drill
 in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md).
 
 Missing / ideas, roughly by priority:
-private registry credentials for `image:`, TCP services at the
-edge,
+private registry credentials for `image:`,
 publishing the Terraform provider (needs its own public repo + GoReleaser).
 
 ## Build and test

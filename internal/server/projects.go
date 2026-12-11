@@ -266,6 +266,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB}
 		out = append(out, cloneResult{"db", newID(d.Name), s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
 	}
+	var tcpUsed map[int]string // loaded when a TCP service is copied
 	for _, id := range apps[from] {
 		a, err := s.store.Get(id)
 		if err != nil {
@@ -283,8 +284,19 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		c.Services = slices.Clone(a.Services)
 		for i := range c.Services {
 			c.Services[i].Domains = nil
-			if opts.Domains != nil && c.Services[i].Port > 0 {
+			if opts.Domains != nil && c.Services[i].Port > 0 && c.Services[i].TCPPort == 0 {
 				c.Services[i].Domains = opts.Domains(a.Name, c.Services[i].Name)
+			}
+			// A TCP service gets its own port, as web services get their own domains.
+			if c.Services[i].TCPPort > 0 {
+				if tcpUsed == nil {
+					if tcpUsed, err = s.tcpPorts(""); err != nil {
+						return nil, 502, err
+					}
+				}
+				if c.Services[i].TCPPort, err = freeTCPPort(tcpUsed, newID(a.Name)); err != nil {
+					return nil, 409, err
+				}
 			}
 		}
 		c.Databases = nil

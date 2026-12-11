@@ -364,6 +364,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.checkTCPPorts(&a); err != nil {
+		httpErr(w, 409, err)
+		return
+	}
 	// Persist first: if registration fails, the desired state is still recorded
 	// and a re-PUT (from any replica) converges.
 	if err := s.store.Put(&a); err != nil {

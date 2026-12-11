@@ -934,7 +934,8 @@ or --no-firewall and firewall Nomad (4646-4648), Consul (8300-8302) yourself"
 		ss -Hltnp 2>/dev/null | awk '/"sshd"/ { sub(/.*:/, "", $4); print $4 }'
 	} | sort -un | tr '\n' ' ')
 	open=${ssh_ports% }
-	[ "$EDGE" != true ] || open="$open 80 443"
+	# Edge: HTTP(S) and the range of TCP services (a service's tcp_port).
+	[ "$EDGE" != true ] || open="$open 80 443 10000:10999"
 	tmp=$(mktemp)
 	{
 		echo "# Written by flotila bootstrap.sh; re-run it to change."
