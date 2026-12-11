@@ -357,9 +357,17 @@ func TestIntegration(t *testing.T) {
 		}
 		// The autoscaler scales; a deploy (or a count in a patch) keeps
 		// what it set.
+		// Nomad refuses to scale during a deployment (as for the autoscaler,
+		// which retries on its next check).
 		three := 3
-		if _, _, err := nc.Jobs().Scale(id, "web", &three, "requests 31/s per instance", false, nil, nil); err != nil {
-			t.Fatal(err)
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			_, _, err := nc.Jobs().Scale(id, "web", &three, "requests 31/s per instance", false, nil, nil)
+			if err == nil {
+				break
+			}
+			if !strings.Contains(err.Error(), "active deployment") || time.Now().After(deadline) {
+				t.Fatal(err)
+			}
 		}
 		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"NEW": "1"}, "services": map[string]any{"web": map[string]any{"count": 1}}})
 		if job, _, _ = nc.Jobs().Info(id, nil); *job.TaskGroups[0].Count != 3 {
