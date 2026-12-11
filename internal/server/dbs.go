@@ -179,6 +179,16 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("kind cannot change"))
 			return
 		}
+		// Omitted keeps them; removing one would break tables that use it.
+		if d.Extensions == nil {
+			d.Extensions = old.Extensions
+		}
+		for _, e := range old.Extensions {
+			if !d.HasExtension(e) {
+				httpErr(w, 422, fmt.Errorf("extension %q cannot be removed (tables may use it)", e))
+				return
+			}
+		}
 	case errors.Is(err, store.ErrNotFound):
 		if d.Project, d.Environment, d.Name, err = s.newID(d.ID, d.Project, d.Environment, d.Name); err != nil {
 			httpErr(w, 422, err)

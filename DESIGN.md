@@ -518,6 +518,17 @@ still reads old records).
   database replicates from it once (`REPLICAOF`, then back to master). A full
   sync swaps the dataset only after the whole RDB arrived, so nothing is
   stopped and a failed restore leaves the data untouched.
+- **Extensions** (postgres `extensions: ["vector"]`): the image becomes
+  `pgvector/pgvector:pg<major>` (Debian; the major comes from `version`), and
+  a poststart task (same image, `psql` to localhost in Postgres's network
+  namespace, `network_mode = container:…`) runs
+  `CREATE EXTENSION IF NOT EXISTS` on every start, idempotent and without an
+  init script that would only run on an empty volume. Switching from the
+  Alpine image changes libc and with it text collation, so the same task
+  compares `datcollversion` with the actual version (Postgres 15+) and, when
+  they differ, runs `REINDEX DATABASE` once and records the new version
+  (written to `pg_database` directly: `REFRESH COLLATION VERSION` refuses
+  musl's empty version). Extensions cannot be removed: tables may use them.
 - **Not HA**: losing the node with the volume means the database is down until
   the node returns or you restore. v2: Patroni template (Nomad Variables or
   Consul as DCS), or CSI volumes that can move.

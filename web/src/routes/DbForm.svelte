@@ -38,12 +38,15 @@
   let backupOn = $state(true)
   let schedule = $state('0 3 * * *')
   let keep = $state(14)
+  let vector = $state(false)
+  let vector0 = $state(false) // stored: cannot be switched off
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
 
   if (editing) {
     api.db(id).then(({ db }) => {
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
+      vector0 = vector = (db.extensions ?? []).includes('vector')
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
@@ -53,6 +56,7 @@
     const e = {}
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
+    if (kind === 'postgres' && vector && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'pgvector needs a tag starting with the Postgres major, 13 or newer.'
     return e
   })
   const err = (k) => (tried ? errors[k] ?? '' : '')
@@ -66,6 +70,7 @@
     if (version.trim()) b.version = version.trim()
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
+    if (kind === 'postgres' && vector) b.extensions = ['vector']
     if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14 }
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
@@ -112,11 +117,22 @@
       <Field label="Name" id="d-name" error={err('name')} hint={editing ? 'Cannot be changed.' : 'Also the database name inside the engine.'}>
         <input id="d-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="main" autocomplete="off" aria-invalid={!!err('name')} />
       </Field>
-      <Field label="Version (image tag)" id="d-ver" optional hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
+      <Field label="Version (image tag)" id="d-ver" optional error={err('version')} hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
       <Field label="Memory" id="d-mem"><Stepper id="d-mem" bind:value={memory} min={64} max={65536} step={128} suffix="MB" /></Field>
     </div>
+    {#if kind === 'postgres'}
+      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+        <div>
+          <p id="d-vec-l" class="text-[14px] font-medium">pgvector</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Vector similarity search (<span class="mono">vector</span> type, <span class="mono">&lt;-&gt;</span> distance). Runs the <span class="mono">pgvector/pgvector</span> image of the same Postgres major and creates the extension; existing data stays.</p>
+          {#if vector0}<p class="mt-1 text-[12px] text-faint">Cannot be switched off: tables may use it.</p>
+          {:else if editing && vector}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
+        </div>
+        <Toggle bind:checked={vector} label="pgvector" disabled={vector0} />
+      </div>
+    {/if}
   </section>
 
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">

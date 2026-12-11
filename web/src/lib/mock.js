@@ -50,7 +50,7 @@ const dbs = [
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-3', backup: true, project: 'blog', environment: 'production' },
-  { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
+  { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
   { id: 'sites--staging--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'staging' },
   { id: 'analytics--production--clickhouse', name: 'cache', kind: 'redis', version: '7', status: 'pending', running: 0, node: '', backup: false, project: 'analytics', environment: 'production' },
@@ -203,9 +203,14 @@ function putDB(id, b) {
   const [project, environment, name] = id.split('--')
   const i = dbs.findIndex((d) => d.id === id)
   const prev = dbs[i]
+  const ext0 = prev?._def?.extensions ?? prev?.extensions ?? []
+  const ext = b.extensions ?? ext0
+  if (b.extensions && b.kind !== 'postgres') fail(422, `extension "${b.extensions[0]}": not available for ${b.kind}`)
+  const gone = ext0.find((e) => !ext.includes(e))
+  if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', redis: '7.4-alpine' }[b.kind], backup: !!b.backup,
-    _def: { memory_mb: b.memory_mb, backup: b.backup } }
+    _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1; d.node ||= 'node-2' }, 3000)
   return null
@@ -1110,7 +1115,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const d = dbs.find((x) => x.id === id)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7 } : undefined },
+    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7 } : undefined, extensions: _def?.extensions ?? d.extensions },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {

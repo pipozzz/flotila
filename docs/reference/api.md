@@ -136,6 +136,8 @@ POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successf
 GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
+                                 postgres: "extensions":["vector"] (pgvector; cannot be removed,
+                                 omitted keeps), see [Databases](/guide/databases)
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
 GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
