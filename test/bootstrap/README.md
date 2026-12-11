@@ -196,3 +196,15 @@ services, raw TCP from bs1 (an HTTP/1.0 request over `/dev/tcp`).
 `nomad:2.1` (the CLI of the Nomad that bootstrap.sh installs) and app/DB
 removal through `purgeJob` (stop, wait for the evaluation, purge): all
 checks pass, recovered in 251 s.
+
+## Results (2026-12-11, private registry credentials)
+
+One bs node; a `registry:2` with htpasswd on bs1 (127.0.0.1:5001, anonymous
+requests get 401) holding `priv/whoami:1`, removed from the node's Docker.
+
+| Step | Result |
+|---|---|
+| App on the private image, no credentials | alloc fails: `no basic auth credentials` |
+| `PUT /api/registries/127.0.0.1:5001` (no redeploy) | next pull succeeds, edge returns 200 |
+| `GET /api/registries` | host, username, `has_password: true`, `apps: 1`; no password |
+| `DELETE /api/registries/127.0.0.1:5001` | the task's copy `nomad/jobs/<app>/web/app` is removed |
