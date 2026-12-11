@@ -119,6 +119,15 @@ func TestConvert(t *testing.T) {
 		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "entrypoint dropped", "Docker socket", "PostGIS",
 			"bind mount .:/code dropped", "bind mounts ./media became empty", "POSTGRES_PASSWORD_FILE"}},
 
+		{file: "mongo.yml", want: map[string]any{
+			"databases.mongo.kind":      "mongodb",
+			"databases.mongo.version":   "8.0",
+			"apps.chat.databases.0.db":  "mongo",
+			"apps.chat.databases.0.env": "MONGO_URL",
+			"apps.chat.env":             nil,
+			"apps.chat.services.0.port": 8080.0,
+		}, warn: []string{`database "mongo"`, "mongo-data is not migrated"}},
+
 		{file: "listenv.yml", want: map[string]any{
 			"apps.kuma.env.TZ": "Europe/Bratislava",
 			"apps.kuma.env.UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN": "true",

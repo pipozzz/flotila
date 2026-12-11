@@ -39,6 +39,7 @@ export const dbKind = {
   postgres: { label: 'PostgreSQL', short: 'PG', color: '#336791' },
   mysql: { label: 'MySQL', short: 'My', color: '#00758f' },
   mariadb: { label: 'MariaDB', short: 'Ma', color: '#a46b42' },
+  mongodb: { label: 'MongoDB', short: 'Mg', color: '#13aa52' },
   redis: { label: 'Redis', short: 'Rd', color: '#d82c20' },
 }
 

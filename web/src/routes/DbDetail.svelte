@@ -79,6 +79,7 @@
         <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
           target: `${detail.db.name} (${ids.project} / ${ids.environment})`,
           warn: detail.db.kind === 'redis' ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
+            : detail.db.kind === 'mongodb' ? 'Collections in the backup are dropped and re-created; current data in them is replaced. Apps stay running.'
             : 'Tables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.' }} />
       {:else}
         <div class="card h-40 animate-pulse"></div>

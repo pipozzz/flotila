@@ -20,12 +20,14 @@ type Kind struct {
 	Scheme   string // URL scheme for DATABASE_URL-style links
 	EnvVar   string // default env name for a link
 	MemoryMB int
+	URLQuery string // appended to a link's URL, e.g. ?authSource=admin
 }
 
 var Kinds = map[string]Kind{
 	"postgres": {Image: "postgres", Version: "17-alpine", Port: 5432, DataDir: "/var/lib/postgresql/data", Scheme: "postgres", EnvVar: "DATABASE_URL", MemoryMB: 512},
 	"mysql":    {Image: "mysql", Version: "8.4", Port: 3306, DataDir: "/var/lib/mysql", Scheme: "mysql", EnvVar: "DATABASE_URL", MemoryMB: 768},
 	"mariadb":  {Image: "mariadb", Version: "11.4", Port: 3306, DataDir: "/var/lib/mysql", Scheme: "mysql", EnvVar: "DATABASE_URL", MemoryMB: 512},
+	"mongodb":  {Image: "mongo", Version: "8.2", Port: 27017, DataDir: "/data/db", Scheme: "mongodb", EnvVar: "MONGODB_URL", MemoryMB: 1024, URLQuery: "?authSource=admin"},
 	"redis":    {Image: "redis", Version: "7.4-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
 }
 
@@ -41,7 +43,7 @@ type Database struct {
 	ID          string    `json:"id"`
 	Environment string    `json:"environment"`
 	Name        string    `json:"name"`
-	Kind        string    `json:"kind"`              // postgres | mysql | mariadb | redis
+	Kind        string    `json:"kind"`              // postgres | mysql | mariadb | mongodb | redis
 	Version     string    `json:"version,omitempty"` // image tag
 	CPU         int       `json:"cpu,omitempty"`
 	MemoryMB    int       `json:"memory_mb,omitempty"`
@@ -141,7 +143,7 @@ func (d *Database) Validate() error {
 		errs = append(errs, err)
 	}
 	if _, ok := Kinds[d.Kind]; !ok {
-		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, mariadb, redis", d.Kind))
+		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, mariadb, mongodb, redis", d.Kind))
 	}
 	if !tagRe.MatchString(d.Version) {
 		errs = append(errs, fmt.Errorf("invalid version %q", d.Version))

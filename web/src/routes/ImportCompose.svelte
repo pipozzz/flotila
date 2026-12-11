@@ -100,7 +100,7 @@ volumes: {wp: {}, db: {}}
     <span class="text-ink">Import from compose</span>
   </nav>
   <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Import from docker-compose</h1>
-  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a <span class="mono">docker-compose.yml</span> into a <span class="mono">flotila.yaml</span> for one environment: PostgreSQL, MySQL, MariaDB and Redis services become databases linked to the apps, the rest become apps. Nothing changes until you plan and apply the result.</p>
+  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a <span class="mono">docker-compose.yml</span> into a <span class="mono">flotila.yaml</span> for one environment: PostgreSQL, MySQL, MariaDB, MongoDB and Redis services become databases linked to the apps, the rest become apps. Nothing changes until you plan and apply the result.</p>
 
   <form class="card mt-6 overflow-hidden" onsubmit={convert} novalidate>
     <div class="grid gap-4 border-b border-line px-4 py-4 sm:grid-cols-2">

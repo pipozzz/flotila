@@ -8,7 +8,7 @@ import (
 )
 
 // DumpFile is the file a database backup stores (under /alloc/data).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "redis": "dump.rdb"}
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "redis": "dump.rdb"}
 
 // SnapshotsJobID lists the restic snapshots of one database/app.
 func SnapshotsJobID(name string) string { return "flotila-snapshots-" + name }
@@ -108,6 +108,10 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	case "mysql":
 		// mysqldump output drops and re-creates each table.
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "mongodb":
+		// --drop replaces each collection in the dump; the namespaces are
+		// mapped to this database, so a clone from another one lands here.
+		script = mongoAuth + fmt.Sprintf(`mongorestore "$@" --host "$DBHOST" --port "$DBPORT" --drop --nsInclude='*' --nsFrom='$db$.$coll$' --nsTo='%s.$coll$' --archive=/alloc/data/%s`, d.Name, file)
 	case "mariadb":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
 	case "redis":

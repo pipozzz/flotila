@@ -914,6 +914,54 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("mongodb", func(t *testing.T) {
+		root.t = t
+		db := proj + "--staging--docs"
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mongodb", "memory_mb": 512})
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		waitHealthy(t, root, "dbs", db, 0)
+		cr := root.must(200, "GET", "/api/dbs/"+db+"/credentials", nil)
+		if u := fmt.Sprint(get(cr, "url")); !strings.HasPrefix(u, "mongodb://app:") || !strings.HasSuffix(u, "/docs?authSource=admin") {
+			t.Fatalf("credentials: %v", cr)
+		}
+		// Inside the database's container: the URL apps get, then the backup
+		// job's dump script and the restore job's load script as rendered.
+		sh := func(script string) string {
+			t.Helper()
+			return allocExec(t, nc, db, "mongodb", "sh", "-c",
+				`export DBHOST=127.0.0.1 DBPORT=27017 PASSWORD="$MONGO_INITDB_ROOT_PASSWORD"; `+script)
+		}
+		mongosh := func(js string) string {
+			t.Helper()
+			return sh(`mongosh --quiet "mongodb://app:$PASSWORD@127.0.0.1:27017/docs?authSource=admin" --eval '` + js + `'`)
+		}
+		script := func(j *api.Job, task string) string {
+			for _, tk := range j.TaskGroups[0].Tasks {
+				if tk.Name == task {
+					return tk.Config["args"].([]string)[0]
+				}
+			}
+			t.Fatalf("no task %s", task)
+			return ""
+		}
+		mongosh(`db.t.insertMany([{n: 1}, {n: 2}]); db.getSiblingDB("other").x.insertOne({k: "clone"})`)
+		bk := &app.Database{ID: db, Name: "docs", Kind: "mongodb", Version: "8.2", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
+		sh(script(render.DBBackupJob(bk), "dump"))
+		mongosh(`db.t.deleteOne({n: 2}); db.t.insertOne({n: 3})`)
+		sh(script(render.RestoreJob(bk, "r1", "abcd1234"), "restore"))
+		if got := mongosh(`db.t.find().sort({n: 1}).toArray().map(d => d.n).join(",")`); got != "1,2" {
+			t.Fatalf("after the restore: %q", got)
+		}
+		// A clone: the dump of another database lands in this one.
+		other := *bk
+		other.Name = "other"
+		sh(script(render.DBBackupJob(&other), "dump"))
+		sh(script(render.RestoreJob(bk, "r2", "abcd1234"), "restore"))
+		if got := mongosh(`db.x.findOne().k + " " + db.t.countDocuments()`); got != "clone 2" {
+			t.Fatalf("after the clone: %q", got)
+		}
+	})
+
 	t.Run("templates", func(t *testing.T) {
 		root.t = t
 		ts := root.must(200, "GET", "/api/templates", nil)

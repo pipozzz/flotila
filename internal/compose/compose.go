@@ -358,6 +358,8 @@ func dbKind(repo string) (dbInfo, bool) {
 		return dbInfo{"mysql", repo == "mysql", ""}, true
 	case "mariadb":
 		return dbInfo{"mariadb", repo == "mariadb", ""}, true
+	case "mongo", "mongodb":
+		return dbInfo{"mongodb", repo == "mongo", ""}, true
 	case "redis":
 		return dbInfo{"redis", repo == "redis", ""}, true
 	case "valkey":
@@ -409,6 +411,9 @@ func (d *dbSvc) creds() map[string][]string {
 		return map[string][]string{"user": user, "database": get("MYSQL_DATABASE", "MARIADB_DATABASE"),
 			"password": get("MYSQL_PASSWORD", "MARIADB_PASSWORD", "MYSQL_ROOT_PASSWORD", "MARIADB_ROOT_PASSWORD",
 				"MYSQL_PASSWORD_FILE", "MARIADB_PASSWORD_FILE", "MYSQL_ROOT_PASSWORD_FILE", "MARIADB_ROOT_PASSWORD_FILE")}
+	case "mongodb":
+		return map[string][]string{"user": get("MONGO_INITDB_ROOT_USERNAME"), "database": get("MONGO_INITDB_DATABASE"),
+			"password": get("MONGO_INITDB_ROOT_PASSWORD", "MONGO_INITDB_ROOT_PASSWORD_FILE")}
 	case "redis":
 		return map[string][]string{"password": get("REDIS_PASSWORD", "requirepass")}
 	}
@@ -500,7 +505,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 			}
 		}
 		if len(vols) > 0 {
-			c.warn(n, "data in %s is not migrated: the flotila database starts empty (dump the old one and restore it, e.g. psql/mysql through the database's shell)", strings.Join(vols, ", "))
+			c.warn(n, "data in %s is not migrated: the flotila database starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)", strings.Join(vols, ", "))
 		}
 		if len(strList(s["ports"])) > 0 {
 			c.warn(n, "ports not published: flotila databases are reachable only from linked apps")
@@ -1281,7 +1286,7 @@ func (c *conv) checkURL(svc, key, v string, d *dbSvc) {
 	if scheme != want && !(d.kind == "postgres" && scheme == "postgresql") {
 		c.warn(svc, "%s: flotila links %s as %s://…, the compose value used %s://", key, d.name, want, scheme)
 	}
-	if _, q, ok := strings.Cut(rest, "?"); ok {
+	if _, q, ok := strings.Cut(rest, "?"); ok && "?"+q != app.Kinds[d.kind].URLQuery {
 		c.warn(svc, "%s: URL options ?%s are lost (flotila sets the whole URL); add them in the app if needed", key, q)
 	}
 	if d.kind == "redis" {

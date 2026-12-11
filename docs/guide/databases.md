@@ -1,7 +1,7 @@
 # Databases
 
-A database is one instance of postgres, mysql, mariadb or redis on a
-persistent volume, in one environment. flotila generates its password, and apps that
+A database is one instance of postgres, mysql, mariadb, mongodb or redis on
+a persistent volume, in one environment. flotila generates its password, and apps that
 link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
@@ -23,6 +23,7 @@ page (API: `/api/dbs/{id}/backups`, `/restore`). A major version change
 | `postgres` | `17-alpine` | `postgres` ([pgvector](#pgvector) optional) | `DATABASE_URL` (`postgres://`) |
 | `mysql` | `8.4` | `mysql` | `DATABASE_URL` (`mysql://`) |
 | `mariadb` | `11.4` (LTS) | `mariadb` | `DATABASE_URL` (`mysql://`) |
+| `mongodb` | `8.2` | `mongo` | `MONGODB_URL` (`mongodb://…?authSource=admin`) |
 | `redis` | `7.4-alpine` | `redis` | `REDIS_URL` |
 
 ## MariaDB or MySQL
@@ -34,6 +35,24 @@ MariaDB has its own (sequences, system-versioned tables). Pick what the app
 documents; a database's kind cannot change later, and a backup restores (or
 clones) only into a database of the same kind. Moving between them is a
 dump and an import by hand. Backups use `mariadb-dump --single-transaction`.
+
+## MongoDB
+
+The app user `app` is created in the `admin` database (hence
+`?authSource=admin` in the URL) and may use any database; the URL names the
+database with the flotila database's name, which MongoDB creates on the
+first write.
+
+- Backups are `mongodump --archive` of that database. Restore and clone use
+  `mongorestore --drop`: each collection in the backup replaces the one of
+  the same name (others are left alone), and a clone maps the source
+  database's collections into this one. A restore is not one transaction: a
+  failure part way leaves the collections restored so far.
+- The default is `8.2`: `mongo:8.0` refuses to start on Linux kernels 6.19
+  to 7.0.13 ([SERVER-121912](https://jira.mongodb.org/browse/SERVER-121912)),
+  which newer distributions ship.
+- One instance, no replica set: transactions and change streams, which need
+  a replica set, are not available.
 
 ## pgvector
 
