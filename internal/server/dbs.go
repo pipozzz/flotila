@@ -333,7 +333,7 @@ func (s *Server) deleteAppVolumes(name string) error {
 func (s *Server) syncDBBackup(d *app.Database) error {
 	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
-		if _, _, err := s.nomad.Jobs().Deregister(id, true, sysW); err != nil && !isNotFound(err) {
+		if err := s.purgeJob(id, sysW); err != nil {
 			return err
 		}
 		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)
@@ -385,7 +385,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("database is linked to: %s", strings.Join(linked, ", ")))
 		return
 	}
-	if _, _, err := s.nomad.Jobs().Deregister(name, true, nil); err != nil && !isNotFound(err) {
+	if err := s.purgeJob(name, nil); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

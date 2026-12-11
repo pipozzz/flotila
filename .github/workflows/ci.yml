@@ -12,10 +12,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  NOMAD_VERSION: 1.11.2
-  CONSUL_VERSION: 1.22.7
-
 jobs:
   go:
     name: go vet + unit tests
@@ -101,6 +97,10 @@ jobs:
       - name: install nomad and consul
         run: |
           cd /tmp
+          # The versions clusters get: the pins in deploy/bootstrap.sh.
+          pin() { sed -n "s/^$1=\${$1:-\([0-9.]*\)}$/\1/p" "$GITHUB_WORKSPACE/deploy/bootstrap.sh"; }
+          NOMAD_VERSION=$(pin NOMAD_VERSION) CONSUL_VERSION=$(pin CONSUL_VERSION)
+          [ -n "$NOMAD_VERSION" ] && [ -n "$CONSUL_VERSION" ] || { echo "::error::no version pins in deploy/bootstrap.sh"; exit 1; }
           for p in "nomad $NOMAD_VERSION" "consul $CONSUL_VERSION"; do
             set -- $p
             curl -fsSLO "https://releases.hashicorp.com/$1/$2/$1_$2_linux_amd64.zip"

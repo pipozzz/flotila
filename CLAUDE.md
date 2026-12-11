@@ -170,7 +170,7 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   New features should add a subtest there.
 - CI (`.github/workflows/ci.yml`): gofmt, vet, unit tests, provider build,
   UI build, integration test (Nomad/Consul from releases.hashicorp.com,
-  checksum-verified), Docker image, shellcheck of `deploy/*.sh`. Keep it
+  checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`. Keep it
   green. `release.yml` publishes images and binaries on `v*` tags.
 - `test/bootstrap/up.sh`: bare systemd "VPS" containers on `10.88.0.0/24`
   that `deploy/bootstrap.sh` turns into a cluster (images from a local
@@ -195,6 +195,8 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   `if s.writable() != nil { return }`.
 - **Nomad variable paths**: `[a-zA-Z0-9-_~/]`, max 128 chars. No dots.
 - **Never pass `store.Stale` to `PrefixList`** (it mutates the options).
+- **Remove jobs with `s.purgeJob`**, not `Deregister(id, true, …)`: purging
+  a job while its plan is applied crashed Nomad 1.11 servers.
 - **Rollout success = the deployment of exactly the job version the change
   produced**: Nomad's auto-revert creates a newer version that can succeed.
 - **YAML is parsed as 1.2** (`internal/yamlx`), never via sigs.k8s.io/yaml

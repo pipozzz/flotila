@@ -430,7 +430,7 @@ func (s *Server) syncBackup(a *app.App) error {
 	id := render.BackupJobID(a.ID)
 	sys := &api.WriteOptions{Namespace: render.SystemNamespace}
 	if a.Backup == nil {
-		if _, _, err := s.nomad.Jobs().Deregister(id, true, sys); err != nil && !isNotFound(err) {
+		if err := s.purgeJob(id, sys); err != nil {
 			return err
 		}
 		return s.store.DeleteBackupSource(render.SystemNamespace, id)
@@ -451,7 +451,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 			services = append(services, sv.Name)
 		}
 	}
-	if _, _, err := s.nomad.Jobs().Deregister(name, true, nil); err != nil && !isNotFound(err) {
+	if err := s.purgeJob(name, nil); err != nil {
 		httpErr(w, 502, err)
 		return
 	}
@@ -464,8 +464,8 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A restore leaves its job and a copy of the backup source behind.
-	s.nomad.Jobs().Deregister(render.RestoreJobID(name), true, sysW)
-	s.nomad.Jobs().Deregister(render.SnapshotsJobID(name), true, sysW)
+	s.purgeJob(render.RestoreJobID(name), sysW)
+	s.purgeJob(render.SnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)

@@ -453,10 +453,12 @@ func TestIntegration(t *testing.T) {
 		waitHealthy(t, root, "apps", id, 0)
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 		root.must(200, "PUT", "/api/apps/"+other, tcp(10022)) // free again
-		// Purging a job while its first plan is applied crashes Nomad 1.11
-		// (nil job in planApply): let it run first.
-		waitHealthy(t, root, "apps", other, 0)
+		// Deleted at once, while its first plan may be applied: purging then
+		// crashed Nomad 1.11 (purgeJob stops the job first).
 		root.must(204, "DELETE", "/api/apps/"+other, nil)
+		if _, _, err := nc.Jobs().Info(other, nil); !isNotFound(err) {
+			t.Fatalf("job still there: %v", err)
+		}
 	})
 
 	t.Run("alerts", func(t *testing.T) {

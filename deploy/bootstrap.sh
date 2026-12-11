@@ -19,6 +19,8 @@ REPO=${FLOTILA_REPO:-pipozzz/flotila}
 # Versions the cluster runs: a node joining later gets the same ones (the
 # join command fetches the script of the first node's release). Upgrades are
 # deliberate, one server at a time (the packages are held).
+# CI tests these versions (ci.yml reads the two lines below); the snapshot
+# job's image (jobs/snapshot.nomad.hcl) follows the Nomad minor version.
 NOMAD_VERSION=${NOMAD_VERSION:-2.1.1}
 CONSUL_VERSION=${CONSUL_VERSION:-2.1.1}
 ETC=/etc/flotila
