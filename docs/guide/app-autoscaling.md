@@ -53,11 +53,13 @@ the `flotila-system` namespace (`APP_AUTOSCALING=false` leaves it out):
   the job's workload identity (policy `deploy/acl/flotila-autoscaler.hcl`:
   read and scale jobs in `default`). CPU and memory come from Nomad
   (`nomad-apm`).
-- **Prometheus** for requests per second. It scrapes only two things:
-  Caddy on every edge node (requests per host, on the node's private
-  address) and the Nomad agents (one memory series per allocation, to count
-  a service's running instances). Targets come from the Consul catalog;
-  history is kept for 2 days and is not needed across restarts.
+- **Prometheus** for requests per second. It scrapes two things: Caddy on
+  every edge node (requests, latency, status codes and bytes per host, on
+  the node's private address) and the Nomad agents (per allocation memory,
+  CPU and restarts, which also counts a service's running instances; per
+  node CPU, memory and disk). Targets come from the Consul catalog. The same
+  Prometheus keeps the [metrics history](/guide/ui#metrics-history) the UI
+  charts (15 days by default) and feeds the memory and disk alerts.
 
 Nomad agents need Prometheus metrics on (bootstrap.sh sets it; on your own
 cluster):

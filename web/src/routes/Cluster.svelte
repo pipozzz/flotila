@@ -8,6 +8,7 @@
   import Field from '../components/form/Field.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import ClusterUpgrades from '../components/ClusterUpgrades.svelte'
+  import History from '../components/History.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -204,6 +205,11 @@
           {/each}
         </tbody>
       </table>
+    </section>
+
+    <section class="mt-6" aria-labelledby="h-metrics">
+      <h2 id="h-metrics" class="mb-1 text-[15px] font-semibold">Metrics</h2>
+      <History kind="cluster" />
     </section>
 
     <ClusterUpgrades {nodes} onchange={load} />

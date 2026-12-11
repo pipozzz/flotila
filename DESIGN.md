@@ -455,9 +455,24 @@ No extra component: the control plane proxies Nomad's client APIs. Logs are
 `AllocFS.Logs` for stdout and stderr, streamed as chunked plain text (the edge
 proxies with `flush_interval -1`); metrics are a point-in-time read of
 `/v1/client/allocation/<id>/stats` per running instance. A request can only
-name an allocation of the app or database in its path. Nothing is stored, so
-there is no history after the page closes and no logs from a node that is
-gone. Clients must set `telemetry { publish_allocation_metrics = true }`.
+name an allocation of the app or database in its path. Logs are not stored,
+so there are no logs from a node that is gone. Clients must set
+`telemetry { publish_allocation_metrics = true }`.
+
+The metrics history reuses the Prometheus the app autoscaling job already
+runs rather than adding a metrics stack: it scrapes the Nomad agents and the
+edge anyway, so keeping a few more series (node CPU/memory/disk, allocation
+CPU and restarts, edge latency histogram, status codes, bytes) and a longer
+retention (15 days, size-capped, on a sticky ephemeral disk) costs little.
+History is a convenience, not a record: losing it with its node is
+acceptable, and the control plane stays stateless. The API never takes
+PromQL: the server builds every query from the app, database or cluster in
+the path and a fixed range, so project scoping holds and a viewer cannot
+read other projects' series. Restarts come from a per-allocation counter
+that appears with the first restart, so a step counts
+`counter - counter offset step`, or the whole counter for a new series.
+`FLOTILA_PROMETHEUS` points at a Prometheus of one's own that scrapes the
+same targets.
 
 ### Upgrades and data versions
 

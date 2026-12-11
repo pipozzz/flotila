@@ -148,6 +148,8 @@ with a fake Hetzner API (`internal/autoscale/hcloudtest`,
 `autoscale`: Nomad Autoscaler + a small Prometheus in job
 `flotila-autoscaler`, CPU/memory/requests per second from the edge,
 `render/scaling.go`, `server/appscaling.go`; deploys keep its counts);
+metrics history (charts over 1h-15d per app,
+database and node from the autoscaler's Prometheus, `server/history.go`);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`); alerts (node_down, service_down, crash_loop,

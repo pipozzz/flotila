@@ -119,7 +119,7 @@ plugin "docker" {
 }
 telemetry {
   publish_allocation_metrics = true       # CPU and memory graphs
-  publish_node_metrics       = true       # disk_high alerts
+  publish_node_metrics       = true       # node charts, disk_high alerts
   prometheus_metrics         = true       # app autoscaling (requests/s), alerts
 }
 ```

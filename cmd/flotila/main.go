@@ -41,6 +41,9 @@ func main() {
 	if v := os.Getenv("FLOTILA_GITHUB_URL"); v != "" { // GitHub Enterprise web (https://host)
 		github.Web = v
 	}
+	if v := os.Getenv("FLOTILA_PROMETHEUS"); v != "" { // a Prometheus of your own (host:port)
+		server.PrometheusAddr = v
+	}
 	if token == "" {
 		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
 	}
