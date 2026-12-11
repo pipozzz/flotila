@@ -137,6 +137,20 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}
 POST   /api/notifications/{name}/test   send a test message now
+GET    /api/alerts               {"kinds":[{kind,title,unit,default_threshold,
+                                 default_for_seconds,scoped,metrics,help}],"rules":[…,
+                                 "builtin","modified"],"firing":[{key,rule,kind,name,
+                                 project,detail,since,silenced}],"pending":[…],
+                                 "silences":[…]} (admin); see [Alerts](/guide/notifications#alerts)
+PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_seconds":600,
+                                 "project":"shop","environment":"production","app":"web",
+                                 "channels":["ops-slack"],"disabled":false}; a built-in
+                                 rule's name (= its kind) overrides its defaults
+DELETE /api/alerts/rules/{name}  delete a rule; a built-in one goes back to its defaults
+POST   /api/alerts/silences      {"rule":"disk_high"} or {"key":"<an alert's key>"},
+                                 "minutes":60,"reason":"…" → {"id","until",…}
+DELETE /api/alerts/silences/{id} end a silence now
+GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first
 GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node)
 POST   /api/apps/{id}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
                                  into the backup source; host path back onto that node (node: volume only)

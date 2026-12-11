@@ -5,6 +5,7 @@
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
   import TagInput from '../components/form/TagInput.svelte'
+  import Alerts from '../components/Alerts.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -27,11 +28,11 @@
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
   // Alerts: conditions sent when they last (and again when they clear).
-  const alerts = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high']
+  const alerts = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high']
   const alertHint = {
-    node_down: 'a node stops responding for 1 min', service_down: 'fewer instances running than set, for 3 min',
-    crash_loop: '3+ crashes of a service in 15 min', memory_high: 'a service above 90% of its memory for 5 min',
-    disk_high: 'a node disk above 90% for 5 min',
+    node_down: 'a node stops responding', service_down: 'fewer instances running than set',
+    crash_loop: 'a service keeps crashing', memory_high: 'a service near its memory limit',
+    disk_high: 'a node disk filling up', error_rate: 'many 5xx answers at the edge', latency_high: 'slow responses at the edge',
   }
   const isBad = (e) => e.endsWith('failed') || alerts.includes(e)
   const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : alerts.includes(e) ? 'text-warn bg-warn/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
@@ -136,6 +137,8 @@
       {/each}
     {/if}
   </ul>
+
+  <Alerts channels={data?.channels.map((c) => c.name) ?? []} />
 </div>
 
 <Modal bind:open wide title={ed?.isNew ? 'Add channel' : `Edit ${ed?.name ?? ''}`}>

@@ -116,6 +116,13 @@ export const api = {
   putChannel: (name, body) => req('PUT', `/api/notifications/${enc(name)}`, body),
   deleteChannel: (name) => req('DELETE', `/api/notifications/${enc(name)}`),
   testChannel: (name) => req('POST', `/api/notifications/${enc(name)}/test`),
+  // Alert rules (admin): { kinds, rules, firing, pending, silences }
+  alerts: () => req('GET', '/api/alerts'),
+  alertHistory: () => req('GET', '/api/alerts/history'),
+  putAlertRule: (name, body) => req('PUT', `/api/alerts/rules/${enc(name)}`, body),
+  deleteAlertRule: (name) => req('DELETE', `/api/alerts/rules/${enc(name)}`),
+  addSilence: (body) => req('POST', '/api/alerts/silences', body),
+  deleteSilence: (id) => req('DELETE', `/api/alerts/silences/${enc(id)}`),
 
   // Projects (admin to change)
   putProject: (name, body) => req('PUT', `/api/projects/${enc(name)}`, body),

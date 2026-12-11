@@ -153,8 +153,10 @@ database and node from the autoscaler's Prometheus, `server/history.go`);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`); alerts (node_down, service_down, crash_loop,
-memory_high, disk_high: conditions with pending/firing state in the
-notify variable, `server/alerts.go`); edge client IP behind a CDN
+memory_high, disk_high, error_rate, latency_high: conditions with
+pending/firing state in the notify variable, `server/alerts.go`; rules
+with thresholds, scope and channels, silences and history,
+`server/alertrules.go`); edge client IP behind a CDN
 (`TRUSTED_PROXIES`); TCP services at the edge (a service's
 `tcp_port`, caddy-l4 `layer4` block, ports 10000-10999, `server/tcp.go`);
 disaster recovery (`bootstrap.sh --restore`, drill

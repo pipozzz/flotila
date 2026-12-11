@@ -225,6 +225,10 @@ type Alert struct {
 	Project string    `json:"project,omitempty"`
 	Detail  string    `json:"detail"`
 	Since   time.Time `json:"since"`
+	// The rule that fired it and where it went (the resolution follows).
+	Rule     string   `json:"rule,omitempty"`
+	Channels []string `json:"channels,omitempty"`
+	Silenced bool     `json:"silenced,omitempty"`
 }
 
 // NotifyState returns the state and its modify index (0 = not created yet).

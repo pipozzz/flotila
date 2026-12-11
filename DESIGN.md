@@ -192,6 +192,24 @@ neither resolves nor resets anything. Crash loops count restarts and failed
 instances per service: with Nomad's default restart policy one instance
 restarts at most twice before it fails and is replaced.
 
+Rules sit between what is measured and what is sent. Each check gathers
+observations (every service's memory use, every node's disk, the edge's
+5xx share and p95 latency per service, nodes and services that are down)
+and the rules turn the ones over their threshold, in their scope, into
+conditions. There is one built-in rule per kind, named after it, that
+exists without being stored (so upgrades and fresh installs need no
+migration); storing a rule under that name overrides it, deleting it goes
+back to the defaults. A built-in rule's conditions keep the keys alerts had
+before rules existed (`kind/target`), so an upgrade neither resolves nor
+re-sends what is firing; other rules add `#rule` to the key. A rule may
+name channels, which then get its alerts whatever they subscribe to; the
+firing record keeps them, so the resolution goes to the same place.
+Silences (a rule, or one alert's key, until a time) do not stop the
+tracking: a muted alert still fires and resolves, it is recorded in the
+history as muted and not sent, and its resolution stays unsent too.
+History is one variable of the last 100 records (a variable holds 64 KiB),
+written by the replica that won the state write.
+
 ### Builds
 - `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
   version (meta: build id, ref, target image), so build history is Nomad's
