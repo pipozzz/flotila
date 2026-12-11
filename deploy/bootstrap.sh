@@ -2,7 +2,7 @@
 # flotila bootstrap: a bare Debian 12/13 or Ubuntu 22.04/24.04 server (amd64,
 # arm64) -> Docker + Nomad + Consul (+ flotila on the first node).
 #
-#   curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/main/deploy/bootstrap.sh \
+#   curl -fsSL https://flotila.dev/bootstrap.sh \
 #     | sudo sh -s -- --domain admin.example.com --email ops@example.com
 #
 # The first run prints the command that adds the next node. Run it again with
