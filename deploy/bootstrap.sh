@@ -1294,4 +1294,10 @@ echo "a new one: the same curl | sudo sh -s -- --join-command):"
 echo
 print_join
 echo
-echo "With 2 servers, losing either stops changes: add the third soon."
+# Raft needs a majority: 1 server has none to spare, 2 stop when either
+# fails, 3 survive one failure.
+servers=$(ncurl /v1/status/peers | jq length 2>/dev/null) || servers=''
+case $servers in
+1) echo "One server so far: add two more nodes (they join as servers) to survive a failed one." ;;
+2) echo "With 2 servers, losing either stops changes: add the third soon." ;;
+esac
