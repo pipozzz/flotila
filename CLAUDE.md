@@ -3,7 +3,7 @@
 flotila is a lightweight PaaS (think Heroku/Coolify) on HashiCorp Nomad. It
 is one Go binary (API + embedded Svelte UI) with no database of its own: all
 state lives in Nomad Variables. Read `docs/` (user docs,
-full API in `docs/reference/api.md`; the site https://pipozzz.github.io/flotila/) and
+full API in `docs/reference/api.md`; the site https://flotila.dev/) and
 `DESIGN.md` (why things are the way they are) before larger changes; this
 file is the short version plus the rules of the house.
 
