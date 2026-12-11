@@ -32,7 +32,7 @@ pull request.
 ## Use
 
 In an app's **Source**, choose **Git repository**, then the connection,
-the repository and the branch. As code:
+the repository and the branch (and the [builder](/guide/builds#builders)). As code:
 
 ```yaml
 apps:

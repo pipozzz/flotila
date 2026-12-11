@@ -226,7 +226,7 @@ function appDetail(id) {
   return {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
-      source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main' } : undefined,
+      source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto' } : undefined,
       databases: (links[id] ?? []).map(([db, env]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,

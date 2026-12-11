@@ -34,7 +34,7 @@
   let name = $state('')
   let mode = $state('image')
   let image = $state('')
-  let src = $state({ repo: '', ref: '', dockerfile: '', context: '', token: '', github: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', token: '', github: '' })
   let hadSource = $state(false)
 
   // GitHub App connections: pick a repository and branch from a list.
@@ -112,7 +112,7 @@
       mode = a.source ? 'git' : 'image'
       hadSource = !!a.source
       image = a.source ? '' : a.image
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', github: a.source.github ?? '' }
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', github: a.source.github ?? '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       for (const l of a.databases ?? []) {
@@ -196,7 +196,7 @@
     if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
     if (mode === 'image') b.image = image.trim()
     else {
-      b.source = { repo: src.repo.trim(), ref: src.ref.trim(), dockerfile: src.dockerfile.trim(), context: src.context.trim() }
+      b.source = { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim() }
       if (src.github) b.source.github = src.github
       else if (src.token) b.source.token = src.token
     }
@@ -375,7 +375,16 @@
                 </div>
                 <Field label="Branch or tag" id="f-ref" optional hint="Defaults to main."><input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" /></Field>
               {/if}
-              <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
+              <Field label="Builder" id="f-builder" hint={src.builder === 'auto' ? 'The Dockerfile if the repository has one, Railpack otherwise.' : src.builder === 'railpack' ? 'Detects the language; the app listens on $PORT.' : ''}>
+                <select id="f-builder" class="input" bind:value={src.builder}>
+                  <option value="auto">Auto</option>
+                  <option value="dockerfile">Dockerfile</option>
+                  <option value="railpack">Railpack (no Dockerfile)</option>
+                </select>
+              </Field>
+              {#if src.builder !== 'railpack'}
+                <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
+              {/if}
               <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
               {#if !src.github}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>

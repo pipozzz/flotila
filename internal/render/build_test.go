@@ -1,0 +1,71 @@
+package render
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+
+	"github.com/pipozzz/flotila/internal/app"
+)
+
+func buildApp(builder string) *app.App {
+	a := &app.App{ID: "shop--prod--web", Project: "shop", Environment: "prod", Name: "web",
+		Source:   &app.GitSource{Repo: "https://github.com/acme/web", Context: "svc/web/", Builder: builder},
+		Services: []app.Service{{Name: "web", Port: 3000}}}
+	a.Defaults()
+	return a
+}
+
+func TestBuildScript(t *testing.T) {
+	for _, b := range []string{"", app.BuilderDockerfile, app.BuilderRailpack} {
+		a := buildApp(b)
+		job := BuildJob(a, "b1", "v1.2", BuildOpts{Registry: "reg:5000"})
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
+		want := b
+		if b == "" {
+			want = app.BuilderAuto
+		}
+		for _, s := range []string{
+			"git remote add origin 'https://github.com/acme/web.git'",
+			"fetch -q --depth 1 origin 'v1.2'",
+			`CTX="$W/src/svc/web"`,
+			"B='" + want + "'",
+			"--opt 'filename=Dockerfile'",
+			"railpack-frontend:v" + RailpackVersion,
+			railpackAMD64, railpackARM64,
+			"--output 'type=image,name=reg:5000/shop--prod--web:b1,push=true'",
+		} {
+			if !strings.Contains(script, s) {
+				t.Errorf("builder %q: script misses %q", b, s)
+			}
+		}
+		if sh, err := exec.LookPath("sh"); err == nil {
+			if out, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
+				t.Errorf("builder %q: sh -n: %v %s", b, err, out)
+			}
+		}
+	}
+}
+
+func TestSourcePort(t *testing.T) {
+	a := buildApp("")
+	a.Image = "reg:5000/shop--prod--web:b1"
+	task := AppJob(a).TaskGroups[0].Tasks[0]
+	if task.Env["PORT"] != "3000" {
+		t.Fatalf("PORT = %q", task.Env["PORT"])
+	}
+	a.Source = nil
+	if task := AppJob(a).TaskGroups[0].Tasks[0]; task.Env["PORT"] != "" {
+		t.Fatalf("image app got PORT %q", task.Env["PORT"])
+	}
+}
+
+func TestBuilderValidate(t *testing.T) {
+	a := buildApp("buildpacks")
+	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "source.builder") {
+		t.Fatalf("err = %v", err)
+	}
+	if err := buildApp("railpack").Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

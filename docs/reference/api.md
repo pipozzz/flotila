@@ -205,12 +205,14 @@ POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_r
 ```
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the
-app is deployed when it succeeds. Later pushes build the pushed commit.
+app is deployed when it succeeds. `builder`: `auto` (default: the Dockerfile
+when the context has one, Railpack otherwise), `dockerfile` or `railpack`
+([git builds](../guide/builds.md)). Later pushes build the pushed commit.
 
 ```json
 PUT /api/apps/api
 {
-  "source": {"repo": "https://github.com/acme/api", "ref": "main",
+  "source": {"repo": "https://github.com/acme/api", "ref": "main", "builder": "auto",
              "dockerfile": "Dockerfile", "context": ".", "token": "<optional, write-only>"},
   "port": 8080,
   "domains": ["api.example.com"]

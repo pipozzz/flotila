@@ -229,7 +229,7 @@
               {#if app.source}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>
-                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Dockerfile</dt><dd class="mono">{app.source.dockerfile || 'Dockerfile'}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builder</dt><dd class="mono">{#if app.source.builder === 'railpack'}Railpack{:else}{app.source.builder === 'dockerfile' ? '' : 'auto: '}{app.source.dockerfile || 'Dockerfile'}{#if app.source.builder !== 'dockerfile'} <span class="text-faint">or</span> Railpack{/if}{/if}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
                 <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">Webhook</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{location.origin}{detail.webhook_url_path}<Copy text={location.origin + detail.webhook_url_path} label="Copy webhook URL" /></dd></div>
                 {#if detail.webhook_secret}
                   <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">Secret</dt>

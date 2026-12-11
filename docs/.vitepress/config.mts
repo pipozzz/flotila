@@ -59,6 +59,7 @@ export default defineConfig({
       {
         text: 'Deploying',
         items: [
+          { text: 'Git builds', link: '/guide/builds' },
           { text: 'Databases', link: '/guide/databases' },
           { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'GitHub', link: '/guide/github' },

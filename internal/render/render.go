@@ -112,6 +112,11 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 	}
 	task.Resources = &api.Resources{CPU: ptr(sv.CPU), MemoryMB: ptr(sv.MemoryMB)}
+	if a.Source != nil && sv.Port > 0 {
+		// Apps built from source (Railpack images) listen on $PORT; the
+		// app's own env (a template) wins when it sets PORT.
+		task.Env = map[string]string{"PORT": strconv.Itoa(sv.Port)}
+	}
 
 	if sv.Port > 0 {
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "http", To: sv.Port}}}}
@@ -394,15 +399,7 @@ func BuildJob(a *app.App, buildID, ref string, o BuildOpts) *api.Job {
 	if o.Insecure {
 		output += ",registry.insecure=true"
 	}
-	script := fmt.Sprintf(`set -e
-SECRET=""
-[ -n "$GIT_TOKEN" ] && SECRET="--secret id=GIT_AUTH_TOKEN,env=GIT_TOKEN"
-echo "flotila: building %[1]s"
-exec buildctl-daemonless.sh build --progress=plain \
-  --frontend dockerfile.v0 \
-  --opt 'context=%[2]s' \
-  --opt 'filename=%[3]s' \
-  --output '%[4]s' $SECRET`, image, a.Source.BuildContext(ref), a.Source.Dockerfile, output)
+	script := buildScript(a.Source, ref, image, output)
 
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
@@ -435,6 +432,72 @@ exec buildctl-daemonless.sh build --progress=plain \
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
+}
+
+// Railpack builds apps without a Dockerfile: the CLI (checksum-pinned
+// release) writes a build plan, its BuildKit frontend turns it into an image.
+const (
+	RailpackVersion = "0.43.0"
+	railpackAMD64   = "248a8f60f36854aabed6124113631078a802de3461660855fc4de9c26065c1fb"
+	railpackARM64   = "732ece14eb4f4676a43ebba19431f954edf7b130acb76159ef0f2ff86ac42ac9"
+)
+
+// buildScript clones the source at ref (with GIT_TOKEN when set), picks the
+// builder (auto: the Dockerfile if the context has one, Railpack otherwise)
+// and runs BuildKit with the local context.
+func buildScript(g *app.GitSource, ref, image, output string) string {
+	builder := g.Builder
+	if builder == "" { // records from before builders
+		builder = app.BuilderAuto
+	}
+	ctx := "$W/src"
+	if c := strings.Trim(g.Context, "/"); c != "" && c != "." {
+		ctx += "/" + c
+	}
+	return fmt.Sprintf(`set -e
+echo "flotila: building %[1]s"
+AUTH=""
+[ -n "$GIT_TOKEN" ] && AUTH="Authorization: Basic $(printf 'x-access-token:%%s' "$GIT_TOKEN" | base64 | tr -d '\n')"
+g() { if [ -n "$AUTH" ]; then git -c "http.extraHeader=$AUTH" "$@"; else git "$@"; fi; }
+W=$(mktemp -d)
+git init -q "$W/src" && cd "$W/src"
+git remote add origin '%[2]s'
+g fetch -q --depth 1 origin '%[3]s'
+git checkout -q FETCH_HEAD
+[ -f .gitmodules ] && g submodule update -q --init --recursive --depth 1
+echo "flotila: commit $(git rev-parse HEAD)"
+CTX="%[4]s"
+B='%[5]s'
+if [ "$B" = auto ]; then
+  if [ -f "$CTX/%[6]s" ]; then B=dockerfile; else B=railpack; fi
+fi
+echo "flotila: builder $B"
+SECRET=""
+[ -n "$GIT_TOKEN" ] && SECRET="--secret id=GIT_AUTH_TOKEN,env=GIT_TOKEN"
+if [ "$B" = dockerfile ]; then
+  exec buildctl-daemonless.sh build --progress=plain \
+    --frontend dockerfile.v0 \
+    --local "context=$CTX" --local "dockerfile=$CTX" \
+    --opt 'filename=%[6]s' \
+    --output '%[7]s' $SECRET
+fi
+case "$(uname -m)" in
+  x86_64) A=x86_64 S=%[9]s ;;
+  aarch64|arm64) A=arm64 S=%[10]s ;;
+  *) echo "flotila: railpack: unsupported architecture $(uname -m)"; exit 1 ;;
+esac
+F=railpack-v%[8]s-$A-unknown-linux-musl.tar.gz
+wget -q -O "$W/$F" "https://github.com/railwayapp/railpack/releases/download/v%[8]s/$F"
+echo "$S  $W/$F" | sha256sum -c -s -
+tar -xzf "$W/$F" -C "$W" railpack
+mkdir "$W/plan"
+"$W/railpack" prepare "$CTX" --plan-out "$W/plan/railpack-plan.json"
+exec buildctl-daemonless.sh build --progress=plain \
+  --frontend gateway.v0 \
+  --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
+  --local "context=$CTX" --local "dockerfile=$W/plan" \
+  --output '%[7]s' $SECRET`, image, g.CloneURL(), ref, ctx, builder, g.Dockerfile, output,
+		RailpackVersion, railpackAMD64, railpackARM64)
 }
 
 // edgeMeta is the Consul service meta the edge reads for a service's sites

@@ -1679,6 +1679,31 @@ scrape_configs:
 		}
 	})
 
+	t.Run("git builder", func(t *testing.T) {
+		// source.builder: auto by default, railpack builds without a Dockerfile.
+		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})
+		id := "itbuild--prod--web"
+		body := func(builder string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web", "builder": builder},
+				"services": []any{map[string]any{"name": "web", "port": 3000}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body("buildpacks"))
+		root.must(200, "PUT", "/api/apps/"+id, body(""))
+		if b := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "source", "builder"); b != "auto" {
+			t.Fatalf("default builder %v", b)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, body("railpack"))
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+		if !strings.Contains(script, "B='railpack'") || !strings.Contains(script, "railpack-frontend:v"+render.RailpackVersion) {
+			t.Fatalf("build script:\n%s", script)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	t.Run("github app", func(t *testing.T) {
 		root.t = t
 		fake := ghtest.New()
