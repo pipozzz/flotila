@@ -721,6 +721,20 @@ const githubRepos = [
   { full_name: 'acme/landing', private: false, default_branch: 'main', clone_url: 'https://github.com/acme/landing.git', installation: 51 },
   { full_name: 'acme/shop-web', private: true, default_branch: 'develop', clone_url: 'https://github.com/acme/shop-web.git', installation: 51 },
 ]
+const mkNode = (i, o) => ({ id: `node-${i}`, name: `fsn1-${i}`, address: `10.0.0.${10 + i}`, public_ip: o.edge ? `203.0.113.${10 + i}` : '', datacenter: 'dc1', pool: 'default',
+  status: 'ready', eligible: true, server: i <= 3, edge: false, nomad_version: '2.1.1', consul_version: '2.1.1', docker_version: '29.1.3', docker_healthy: true,
+  os: 'debian 12', cpu: 7800, cpu_used: 2400, memory_mb: 15400, memory_used_mb: 6100, allocs: 9, ...o })
+const cluster = {
+  nodes: [
+    mkNode(1, { edge: true, cpu_used: 4100, memory_used_mb: 9800, allocs: 14 }),
+    mkNode(2, { edge: true }),
+    mkNode(3, { edge: true, cpu_used: 6900, memory_used_mb: 13900, allocs: 17 }),
+    mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
+    mkNode(5, { name: 'nbg1-old', status: 'down', cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
+  ],
+  servers: [1, 2, 3].map((i) => ({ name: `fsn1-${i}.global`, address: `10.0.0.${10 + i}`, node_id: `node-${i}`, version: '2.1.1', leader: i === 1, voter: true, healthy: true, serf_status: 'alive', stable_since: ago(86400 * 4 + i * 3600) })),
+  quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
+}
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
 ]
@@ -759,6 +773,24 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const rec = { host, username: body.username, has_password: true }
     if (i < 0) registries.push(rec); else registries[i] = rec
     return { ...rec, apps: 0 }
+  }
+  if (p === '/api/cluster') return structuredClone(cluster)
+  if (p === '/api/cluster/join') {
+    const q = (v) => `'${v}'`
+    const args = ['--join 10.0.0.11', `--join-token ${q('5f0c2a7e-91b4-4c8e-a1d2-7b3e9f6c0d18')}`, `--pin ${q('sha256//q1V9w3dkKx0z7mE8n3pXcY4bT2aR6uLsHfJgN5oPiQk=')}`, `--intro-token ${q('eyJhbGciOiJSUzI1NiIsImtpZCI6Im…')}`, '--client']
+    if (body.pool && body.pool !== 'default') args.push(`--node-pool ${q(body.pool)}`)
+    if (!body.edge) args.push('--no-edge')
+    return { command: `curl -fsSL 'https://flotila.dev/v0.4.0/bootstrap.sh' | sudo sh -s -- \\\n  ${args.join(' \\\n  ')}`, pool: body.pool || 'default', edge: !!body.edge, expires: new Date(Date.now() + 86400000).toISOString() }
+  }
+  if ((m = p.match(/^\/api\/cluster\/nodes\/([^/]+)(\/drain|\/eligibility)?$/))) {
+    const i = cluster.nodes.findIndex((n) => n.id === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'node not found')
+    const n = cluster.nodes[i]
+    if (m[2] === '/drain' && method === 'POST') { n.drain = { deadline: new Date(Date.now() + (body.deadline_seconds || 1) * 1000).toISOString(), started: new Date().toISOString() }; n.eligible = false; return { node: n.name, status: 'draining' } }
+    if (m[2] === '/drain') { n.drain = undefined; n.eligible = true; return { node: n.name, status: 'eligible' } }
+    if (m[2] === '/eligibility') { n.eligible = body.eligible; return { node: n.name, eligible: n.eligible } }
+    if (n.status !== 'down') fail(409, `node ${n.name} is ${n.status}: drain it, shut the machine down, then remove it once it is down`)
+    cluster.nodes.splice(i, 1); return null
   }
   if (p === '/api/github/apps') {
     if (method === 'POST') {

@@ -26,6 +26,14 @@ GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"tt
                                  checked, changed, error, kept); DELETE leaves the records,
                                  see [Edge DNS](/guide/edge#edge-dns)
 POST   /api/edge/dns/sync        check the edge nodes and update the records now (admin)
+GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
+                                 and their health, quorum, failure tolerance (admin); see
+                                 [Cluster](/guide/cluster)
+POST   /api/cluster/join         {"pool","edge"} → {"command","expires"}: join a client node (admin)
+POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
+DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
+PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
+DELETE /api/cluster/nodes/{id}   remove a node that is down (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
                                  using them (deployer); see [GitHub](/guide/github)
 POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the

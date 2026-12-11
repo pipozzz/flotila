@@ -1235,6 +1235,62 @@ func TestIntegration(t *testing.T) {
 		root.must(204, "DELETE", "/api/github/apps/gh", nil)
 	})
 
+	t.Run("cluster", func(t *testing.T) {
+		root.t = t
+		c := root.must(200, "GET", "/api/cluster", nil)
+		n := get(c, "nodes", 0)
+		if len(get(c, "nodes").([]any)) != 1 || get(n, "status") != "ready" || get(n, "server") != true || get(n, "nomad_version") == "" ||
+			get(n, "cpu").(float64) <= 0 || get(n, "allocs") == nil {
+			t.Fatalf("nodes: %v", get(c, "nodes"))
+		}
+		if get(c, "servers", 0, "leader") != true || get(c, "quorum") != 1.0 || get(c, "healthy") != true || get(c, "join_available") != false {
+			t.Fatalf("servers: %v", c)
+		}
+		id := fmt.Sprint(get(n, "id"))
+
+		// Eligibility, drain (the only node: nothing can move, so it only
+		// marks it) and cancelling the drain.
+		root.must(422, "PUT", "/api/cluster/nodes/"+id+"/eligibility", map[string]any{})
+		root.must(200, "PUT", "/api/cluster/nodes/"+id+"/eligibility", map[string]any{"eligible": false})
+		if n := get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0); get(n, "eligible") != false {
+			t.Fatalf("ineligible: %v", n)
+		}
+		root.must(422, "POST", "/api/cluster/nodes/"+id+"/drain", map[string]any{"deadline_seconds": -5})
+		root.must(200, "POST", "/api/cluster/nodes/"+id+"/drain", map[string]any{"deadline_seconds": 3600})
+		// Draining, or already drained when nothing runs on it: ineligible.
+		if n := get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0); get(n, "eligible") != false {
+			t.Fatalf("draining: %v", n)
+		} else if get(n, "drain") != nil {
+			root.must(409, "PUT", "/api/cluster/nodes/"+id+"/eligibility", map[string]any{"eligible": true})
+		}
+		root.must(200, "DELETE", "/api/cluster/nodes/"+id+"/drain", nil)
+		if n := get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0); get(n, "drain") != nil || get(n, "eligible") != true {
+			t.Fatalf("after the drain: %v", n)
+		}
+		root.must(409, "DELETE", "/api/cluster/nodes/"+id, nil) // running
+		root.must(404, "DELETE", "/api/cluster/nodes/00000000-0000-0000-0000-000000000000", nil)
+
+		// Join command for a client node.
+		root.must(409, "POST", "/api/cluster/join", map[string]any{})
+		if _, _, err := nc.Variables().Create(&api.Variable{Path: "flotila/cluster/join", Items: api.VariableItems{
+			"join_token": "00000000-1111-2222-3333-444444444444", "pin": "sha256//x", "script": "https://example.com/bootstrap.sh"}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer nc.Variables().Delete("flotila/cluster/join", nil)
+		root.must(422, "POST", "/api/cluster/join", map[string]any{"pool": "bad pool"})
+		j := root.must(200, "POST", "/api/cluster/join", map[string]any{"pool": "batch"})
+		cmd := fmt.Sprint(get(j, "command"))
+		for _, want := range []string{"curl -fsSL 'https://example.com/bootstrap.sh' | sudo sh -s --", "--join-token '00000000-1111-2222-3333-444444444444'",
+			"--pin 'sha256//x'", "--intro-token 'ey", "--client", "--node-pool 'batch'", "--no-edge"} {
+			if !strings.Contains(cmd, want) {
+				t.Fatalf("join command lacks %q:\n%s", want, cmd)
+			}
+		}
+		if cmd := fmt.Sprint(get(root.must(200, "POST", "/api/cluster/join", map[string]any{"edge": true}), "command")); strings.Contains(cmd, "--no-edge") || strings.Contains(cmd, "--node-pool") {
+			t.Fatalf("edge node in the default pool: %s", cmd)
+		}
+	})
+
 	t.Run("rollout", func(t *testing.T) {
 		root.t = t
 		body := map[string]any{

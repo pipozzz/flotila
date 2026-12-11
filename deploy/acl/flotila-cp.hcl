@@ -24,6 +24,11 @@ node {
   policy = "write"
 }
 
+# cluster page: Raft servers and their health (autopilot)
+operator {
+  policy = "read"
+}
+
 # databases mount their data volume (<db>-data)
 host_volume "*-data" {
   policy = "write"

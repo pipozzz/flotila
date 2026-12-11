@@ -109,6 +109,7 @@ type buildView struct {
 	Status   string `json:"status"` // queued | running | succeeded | failed
 	Deployed bool   `json:"deployed"`
 	allocID  string
+	version  uint64 // of the build job: the order builds were started in
 }
 
 // builds lists builds newest first, from the build job's version history.
@@ -137,7 +138,7 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	}
 	out := []buildView{}
 	for _, v := range versions {
-		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued"}
+		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version}
 		if b.ID == "" {
 			continue
 		}
@@ -148,7 +149,9 @@ func (s *Server) builds(name string) ([]buildView, error) {
 		}
 		out = append(out, b)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	// Newest first by job version: IDs started in the same second sort by
+	// their random suffix.
+	sort.Slice(out, func(i, j int) bool { return out[i].version > out[j].version })
 	return out, nil
 }
 

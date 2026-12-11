@@ -1,0 +1,264 @@
+<script>
+  // Cluster (admin): Nomad nodes with roles, versions and load, the Raft
+  // servers' health, drain / eligibility, a join command for new client
+  // nodes, and removing nodes that are gone.
+  import Icon from '../components/Icon.svelte'
+  import Modal from '../components/Modal.svelte'
+  import Copy from '../components/Copy.svelte'
+  import Field from '../components/form/Field.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
+  import { api } from '../lib/api.js'
+  import { href } from '../lib/router.svelte.js'
+  import { ago } from '../lib/format.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let c = $state(null)
+  let error = $state('')
+  async function load() {
+    try { c = await api.cluster(); error = '' } catch (e) { error = e.message }
+  }
+  load()
+  $effect(() => {
+    const t = setInterval(() => { if (!document.hidden) load() }, 10000)
+    return () => clearInterval(t)
+  })
+
+  const nodes = $derived(c?.nodes ?? [])
+  const ready = $derived(nodes.filter((n) => n.status === 'ready').length)
+  const leader = $derived(c?.servers?.find((s) => s.leader))
+  const versions = $derived([...new Set(nodes.filter((n) => n.status !== 'down').map((n) => n.nomad_version))].sort())
+  const totals = $derived(nodes.filter((n) => n.status === 'ready').reduce((a, n) => ({ cpu: a.cpu + n.cpu, cpuUsed: a.cpuUsed + n.cpu_used, mem: a.mem + n.memory_mb, memUsed: a.memUsed + n.memory_used_mb }), { cpu: 0, cpuUsed: 0, mem: 0, memUsed: 0 }))
+  const share = (used, total) => (total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0)
+  const gb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${mb} MB`)
+  const ghz = (mhz) => `${(mhz / 1000).toFixed(1)} GHz`
+  const nodeState = (n) => n.status !== 'ready' ? { label: n.status, tone: 'text-bad' }
+    : n.drain ? { label: 'draining', tone: 'text-warn' }
+    : !n.eligible ? { label: 'ineligible', tone: 'text-warn' }
+    : { label: 'ready', tone: 'text-ok' }
+
+  // ---- actions ----
+  let busy = $state('')
+  async function act(n, what, fn, msg) {
+    busy = n.id + what
+    try { await fn(); toast(msg); await load() } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+  let drainOf = $state(null)
+  let drainOpen = $state(false)
+  let deadline = $state(600)
+  function drain() {
+    const n = drainOf
+    drainOpen = false
+    act(n, 'drain', () => api.drainNode(n.id, +deadline), `Draining ${n.name}`)
+  }
+  let removeOf = $state(null)
+  let removeOpen = $state(false)
+  function remove() {
+    const n = removeOf
+    removeOpen = false
+    act(n, 'remove', () => api.removeNode(n.id), `Removed ${n.name}`)
+  }
+
+  let addOpen = $state(false)
+  let add = $state({ pool: 'default', edge: false })
+  let join = $state(null)
+  let joining = $state(false)
+  async function makeJoin(e) {
+    e?.preventDefault()
+    joining = true
+    try { join = await api.joinCommand({ pool: add.pool.trim() || 'default', edge: add.edge }) } catch (e) { toast(e.message, 'bad') } finally { joining = false }
+  }
+  function openAdd() { add = { pool: 'default', edge: false }; join = null; addOpen = true }
+</script>
+
+<div class="mx-auto max-w-6xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Cluster</span>
+  </nav>
+  <div class="mt-3 flex flex-wrap items-end gap-3">
+    <div class="min-w-0 flex-1">
+      <h1 class="text-[26px] font-semibold tracking-tight">Cluster</h1>
+      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The machines flotila runs on: Nomad servers keep the state (a majority must be up), every node runs apps, edge nodes take the traffic. Drain a node before maintenance; its apps move to the others.</p>
+    </div>
+    <a class="btn-ghost border border-line" href={href.groups()}><Icon name="cpu" class="size-3.5" />Autoscaling</a>
+    <button type="button" class="btn-primary" onclick={openAdd}><Icon name="plus" class="size-3.5" />Add node</button>
+  </div>
+
+  {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+
+  {#if c === null}
+    <div class="card mt-6 space-y-3 p-5" aria-busy="true">{#each [1, 2, 3] as i (i)}<div class="h-12 animate-pulse rounded-lg bg-surface-2"></div>{/each}</div>
+  {:else}
+    <!-- Summary -->
+    <div class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="card p-4">
+        <p class="label">Nodes</p>
+        <p class="mt-1 text-[22px] font-semibold tracking-tight">{ready}<span class="text-[14px] font-normal text-muted"> / {nodes.length} ready</span></p>
+        <p class="mt-0.5 text-[12px] text-faint">{nodes.filter((n) => n.server).length} server{nodes.filter((n) => n.server).length === 1 ? '' : 's'} · {nodes.filter((n) => n.edge).length} edge</p>
+      </div>
+      <div class="card p-4">
+        <p class="label">Raft</p>
+        {#if c.servers_error}
+          <p class="mt-1 text-[13px] text-bad">{c.servers_error}</p>
+        {:else}
+          <p class="mt-1 flex items-center gap-2 text-[22px] font-semibold tracking-tight">
+            <span class={c.healthy ? 'text-ok' : 'text-bad'}><Icon name={c.healthy ? 'check' : 'alert'} class="size-5" /></span>{c.healthy ? 'Healthy' : 'Degraded'}
+          </p>
+          <p class="mt-0.5 text-[12px] text-faint">{c.servers.length} server{c.servers.length === 1 ? '' : 's'} · survives {c.failure_tolerance} failure{c.failure_tolerance === 1 ? '' : 's'}{leader ? ` · leader ${leader.name.replace(/\.global$/, '')}` : ''}</p>
+        {/if}
+      </div>
+      <div class="card p-4">
+        <p class="label">Reserved</p>
+        <div class="mt-2 space-y-1.5 text-[12px]">
+          {#each [['CPU', share(totals.cpuUsed, totals.cpu), `${ghz(totals.cpuUsed)} of ${ghz(totals.cpu)}`], ['Memory', share(totals.memUsed, totals.mem), `${gb(totals.memUsed)} of ${gb(totals.mem)}`]] as [k, p, t] (k)}
+            <div class="flex items-center gap-2" title={t}><span class="w-12 text-muted">{k}</span>
+              <span class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2"><span class="block h-full rounded-full {p >= 85 ? 'bg-warn' : 'bg-accent'}" style="width: {p}%"></span></span>
+              <span class="mono w-9 text-right text-muted">{p}%</span></div>
+          {/each}
+        </div>
+      </div>
+      <div class="card p-4">
+        <p class="label">Nomad</p>
+        <p class="mono mt-1 text-[16px] font-semibold">{versions.join(', ') || '—'}</p>
+        <p class="mt-0.5 text-[12px] {versions.length > 1 ? 'text-warn' : 'text-faint'}">{versions.length > 1 ? 'Mixed versions: an upgrade is in progress or unfinished' : 'Same version everywhere'}</p>
+      </div>
+    </div>
+
+    {#if !c.servers_error && c.servers.length}
+      <section class="card mt-4 overflow-x-auto" aria-labelledby="h-srv">
+        <h2 id="h-srv" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Servers</h2>
+        <table class="w-full text-left text-[13px]">
+          <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
+            <tr><th class="px-5 py-2.5 font-medium">Server</th><th class="px-5 py-2.5 font-medium">Address</th><th class="px-5 py-2.5 font-medium">Version</th><th class="px-5 py-2.5 font-medium">Role</th><th class="px-5 py-2.5 font-medium">Health</th></tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {#each c.servers as s (s.name)}
+              <tr>
+                <td class="mono whitespace-nowrap px-5 py-2.5">{s.name}</td>
+                <td class="mono px-5 py-2.5 text-muted">{s.address}</td>
+                <td class="mono px-5 py-2.5 text-muted">{s.version}</td>
+                <td class="px-5 py-2.5">{#if s.leader}<span class="rounded-full bg-accent/10 px-2 py-0.5 text-[11.5px] font-medium text-accent">Leader</span>{:else}{s.voter ? 'Voter' : 'Non-voter'}{/if}</td>
+                <td class="px-5 py-2.5">{#if s.healthy}<span class="inline-flex items-center gap-1.5 text-ok"><Icon name="check" class="size-3.5" />Healthy{#if s.stable_since}<span class="text-faint">· since {ago(s.stable_since)}</span>{/if}</span>
+                  {:else}<span class="inline-flex items-center gap-1.5 text-bad"><Icon name="alert" class="size-3.5" />{s.serf_status === 'alive' ? 'Unhealthy' : s.serf_status}</span>{/if}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
+
+    <!-- Nodes -->
+    <section class="card mt-4 overflow-x-auto" aria-labelledby="h-nodes">
+      <h2 id="h-nodes" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Nodes</h2>
+      <table class="w-full text-left text-[13px]">
+        <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
+          <tr><th class="px-5 py-2.5 font-medium">Node</th><th class="px-5 py-2.5 font-medium">Status</th><th class="px-5 py-2.5 font-medium">CPU</th><th class="px-5 py-2.5 font-medium">Memory</th><th class="px-5 py-2.5 font-medium">Versions</th><th class="px-5 py-2.5"><span class="sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {#each nodes as n (n.id)}
+            {@const st = nodeState(n)}
+            <tr class="align-top">
+              <td class="px-5 py-3">
+                <p class="mono whitespace-nowrap font-medium">{n.name}</p>
+                <p class="mono mt-0.5 whitespace-nowrap text-[11.5px] text-faint">{n.address}{n.public_ip ? ` · ${n.public_ip}` : ''}</p>
+                <p class="mt-1 flex flex-wrap gap-1">
+                  {#if n.server}<span class="rounded bg-accent/10 px-1.5 py-px text-[11px] font-medium text-accent">server</span>{/if}
+                  {#if n.edge}<span class="rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">edge</span>{/if}
+                  {#if n.pool !== 'default'}<span class="mono rounded bg-surface-2 px-1.5 py-px text-[11px] text-muted">pool {n.pool}</span>{/if}
+                </p>
+              </td>
+              <td class="whitespace-nowrap px-5 py-3">
+                <span class="font-medium {st.tone}">{st.label}</span>
+                <p class="mt-0.5 text-[11.5px] text-faint">{n.allocs} allocation{n.allocs === 1 ? '' : 's'}{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
+                {#if !n.docker_healthy && n.status === 'ready'}<p class="mt-0.5 text-[11.5px] text-bad">Docker unhealthy</p>{/if}
+              </td>
+              {#each [[n.cpu_used, n.cpu, ghz], [n.memory_used_mb, n.memory_mb, gb]] as [u, t, f], i (i)}
+                {@const p = share(u, t)}
+                <td class="min-w-36 px-5 py-3" title="{f(u)} reserved of {f(t)}">
+                  <div class="flex items-center gap-2"><span class="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2"><span class="block h-full rounded-full {p >= 85 ? 'bg-warn' : 'bg-accent'}" style="width: {p}%"></span></span><span class="mono w-9 text-right text-[12px] text-muted">{p}%</span></div>
+                  <p class="mt-0.5 text-[11.5px] text-faint">{f(t)}</p>
+                </td>
+              {/each}
+              <td class="mono whitespace-nowrap px-5 py-3 text-[11.5px] text-muted">
+                <p>Nomad {n.nomad_version}</p>
+                {#if n.consul_version}<p>Consul {n.consul_version}</p>{/if}
+                {#if n.docker_version}<p>Docker {n.docker_version}</p>{/if}
+              </td>
+              <td class="px-5 py-3">
+                <div class="flex justify-end gap-1 whitespace-nowrap">
+                  {#if n.status === 'down'}
+                    <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => { removeOf = n; removeOpen = true }} disabled={!!busy}>Remove</button>
+                  {:else if n.drain || !n.eligible}
+                    <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy}
+                      onclick={() => act(n, 'undrain', () => api.undrainNode(n.id), `${n.name} is eligible again`)}>{n.drain ? 'Cancel drain' : 'Make eligible'}</button>
+                  {:else}
+                    <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Keep new allocations off it; running ones stay"
+                      onclick={() => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new allocations`)}>Pause</button>
+                    <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy} onclick={() => { deadline = 600; drainOf = n; drainOpen = true }}>Drain</button>
+                  {/if}
+                </div>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </section>
+  {/if}
+</div>
+
+<Modal bind:open={drainOpen} title="Drain {drainOf?.name}?">
+  <p>Its allocations move to other nodes, respecting each app's update settings; it takes no new ones. The edge and other system jobs keep running on it. Cancel the drain to bring it back.</p>
+  <label class="mt-4 block text-[13px] font-medium" for="dr-deadline">Stop what is left after</label>
+  <select id="dr-deadline" class="input mt-1.5 w-56" bind:value={deadline}>
+    <option value={600}>10 minutes</option><option value={1800}>30 minutes</option><option value={3600}>1 hour</option><option value={0}>Now (stop everything)</option>
+  </select>
+  {#if drainOf?.server}<p class="mt-3 text-[13px] text-warn">This node is also a Nomad server: draining moves its apps, but the server keeps voting in Raft.</p>{/if}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (drainOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" onclick={drain}>Drain</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={removeOpen} title="Remove {removeOf?.name}?">
+  <p>flotila forgets the node: it is down and its allocations have been replaced elsewhere. If the machine comes back with its Nomad agent, it registers again.</p>
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (removeOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" onclick={remove}>Remove</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={addOpen} title="Add a node">
+  {#snippet children()}
+    {#if !c?.join_available}
+      <p>flotila prints join commands for clusters made with <code class="mono">bootstrap.sh</code> v0.3.0 or newer (with TLS). Run bootstrap.sh again on the first node to store the join settings, or print a command there:</p>
+      <pre class="mono mt-3 overflow-x-auto rounded-lg bg-surface-2 p-3 text-[12px]">sudo sh bootstrap.sh --join-command</pre>
+    {:else if !join}
+      <form id="join-form" class="grid gap-4 text-ink" onsubmit={makeJoin}>
+        <p class="text-[13px] text-muted">A fresh Debian or Ubuntu machine on the cluster's private network joins as a client node: bootstrap.sh installs Docker, Nomad and Consul and connects it over verified TLS.</p>
+        <Field label="Node pool" id="j-pool" hint="Apps and autoscaling groups can target a pool; most clusters use default.">
+          <input id="j-pool" class="input mono" bind:value={add.pool} list="j-pools" autocomplete="off" spellcheck="false" />
+          <datalist id="j-pools">{#each c.pools as p (p)}<option value={p}></option>{/each}</datalist>
+        </Field>
+        <span class="flex items-center gap-2.5">
+          <Toggle id="j-edge" label="Run the edge on it" bind:checked={add.edge} />
+          <label for="j-edge" class="text-[13px]">Run the edge on it <span class="text-faint">(public ports 80 and 443; it joins edge DNS)</span></label>
+        </span>
+        <p class="text-[12px] text-faint">Servers (Raft members) join with a command from the first node: <code class="mono">bootstrap.sh --join-command</code>.</p>
+      </form>
+    {:else}
+      <p class="text-[13px]">Run this as root on the new machine. It is valid until {new Date(join.expires).toLocaleString()} and works for one or more machines; the node appears here once it registers.</p>
+      <div class="relative mt-3">
+        <pre class="mono overflow-x-auto rounded-lg bg-surface-2 p-3 pr-10 text-[11.5px] leading-relaxed">{join.command}</pre>
+        <div class="absolute right-1.5 top-1.5"><Copy text={join.command} label="Copy the join command" /></div>
+      </div>
+      <p class="mt-3 text-[12px] text-faint">It contains secrets that let a machine join the cluster: share it only with whoever sets up the machine.</p>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    {#if c?.join_available && !join}
+      <button type="button" class="btn-ghost" onclick={() => (addOpen = false)}>Cancel</button>
+      <button type="submit" form="join-form" class="btn-primary" disabled={joining}>{joining ? 'Making…' : 'Make join command'}</button>
+    {:else}
+      <button type="button" class="btn-primary" onclick={() => (addOpen = false)}>Done</button>
+    {/if}
+  {/snippet}
+</Modal>
