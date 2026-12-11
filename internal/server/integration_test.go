@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -766,12 +767,30 @@ func TestIntegration(t *testing.T) {
 		dir := t.TempDir()
 		// bcrypt of "s3cret" (registry:2 accepts only bcrypt htpasswd).
 		os.WriteFile(dir+"/htpasswd", []byte("puller:$2y$05$B0BRezO1XsWOmTg/iflnG.fIk7sr5nbH51bzg1Hb6EVzMbYmxpPgm\n"), 0o644)
-		const host = "localhost:35100"
-		image := host + "/it/bb:1"
-		docker(t, "rm", "-f", "flotila-it-registry")
-		docker(t, "run", "-d", "--name", "flotila-it-registry", "-p", "127.0.0.1:35100:5000", "-v", dir+":/auth:ro",
-			"-e", "REGISTRY_AUTH=htpasswd", "-e", "REGISTRY_AUTH_HTPASSWD_REALM=it", "-e", "REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd", "registry:2")
+		// A free port, not a fixed one: Linux hands out its ephemeral range
+		// (32768-60999) to outgoing connections, which can hold any port
+		// there. Not Docker's own pick (-p 127.0.0.1::5000): Docker Desktop's
+		// daemon cannot reach those.
+		var host string
+		for i := 0; host == ""; i++ {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			port := l.Addr().(*net.TCPAddr).Port
+			l.Close()
+			exec.Command("docker", "rm", "-f", "flotila-it-registry").Run()
+			out, err := exec.Command("docker", "run", "-d", "--name", "flotila-it-registry", "-p", fmt.Sprintf("127.0.0.1:%d:5000", port), "-v", dir+":/auth:ro",
+				"-e", "REGISTRY_AUTH=htpasswd", "-e", "REGISTRY_AUTH_HTPASSWD_REALM=it", "-e", "REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd", "registry:2").CombinedOutput()
+			switch {
+			case err == nil:
+				host = fmt.Sprintf("localhost:%d", port) // localhost: Docker pulls over plain HTTP
+			case i == 4 || !strings.Contains(string(out), "address already in use"):
+				t.Fatalf("docker run registry: %v %s", err, out)
+			}
+		}
 		defer docker(t, "rm", "-f", "flotila-it-registry")
+		image := host + "/it/bb:1"
 		cfg := t.TempDir() // a docker config of our own: the login never touches the user's
 		docker(t, "pull", "-q", "busybox:1.37")
 		docker(t, "tag", "busybox:1.37", image)
