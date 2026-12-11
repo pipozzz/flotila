@@ -1,7 +1,7 @@
 # Databases
 
-A database is one instance of postgres, mysql, mariadb, mongodb or redis on
-a persistent volume, in one environment. flotila generates its password, and apps that
+A database is one instance of postgres, mysql, mariadb, mongodb, libsql or
+redis on a persistent volume, in one environment. flotila generates its password, and apps that
 link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
@@ -24,6 +24,7 @@ page (API: `/api/dbs/{id}/backups`, `/restore`). A major version change
 | `mysql` | `8.4` | `mysql` | `DATABASE_URL` (`mysql://`) |
 | `mariadb` | `11.4` (LTS) | `mariadb` | `DATABASE_URL` (`mysql://`) |
 | `mongodb` | `8.2` | `mongo` | `MONGODB_URL` (`mongodb://…?authSource=admin`) |
+| `libsql` | `v0.24.33` | `ghcr.io/tursodatabase/libsql-server` | `LIBSQL_URL` (`http://`) + `LIBSQL_AUTH_TOKEN` |
 | `redis` | `7.4-alpine` | `redis` | `REDIS_URL` |
 
 ## MariaDB or MySQL
@@ -53,6 +54,33 @@ first write.
   which newer distributions ship.
 - One instance, no replica set: transactions and change streams, which need
   a replica set, are not available.
+
+## libSQL
+
+[libSQL](https://github.com/tursodatabase/libsql) server (sqld): SQLite
+behind an HTTP API, for apps using a libSQL client (`@libsql/client`,
+`libsql` for Rust/Go/Python, Drizzle, Prisma's libSQL adapter). A link
+gives the app two variables: `LIBSQL_URL` (`http://<address>`, nothing
+secret in it) and `LIBSQL_AUTH_TOKEN`, a token with full access (for a link
+with `"env": "DB_URL"` the token is `DB_AUTH_TOKEN`):
+
+```js
+import { createClient } from "@libsql/client";
+const db = createClient({ url: process.env.LIBSQL_URL, authToken: process.env.LIBSQL_AUTH_TOKEN });
+```
+
+- flotila makes an Ed25519 key pair when it creates the database: sqld gets
+  the public key and checks tokens with it; the token is stored like a
+  password and the private key is not kept.
+- Private to the cluster like every database (not routed by the edge): the
+  URL is a cluster-internal address. Reach it from outside through an app.
+- Backups are a dump made over the HTTP API in one read transaction (sqld's
+  own `/dump` silently stops at a table whose name needs quotes). A restore
+  drops every table and view and loads the dump in one transaction, so a
+  failed restore changes nothing. Text containing a NUL character is cut at
+  it, as with SQLite's `quote()`.
+- sqld (`libsql-server`) gets few releases now that Turso works on its
+  successor; flotila pins `v0.24.33`.
 
 ## pgvector
 

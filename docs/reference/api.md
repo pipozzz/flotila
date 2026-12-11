@@ -136,7 +136,7 @@ POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successf
 GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
-                                 kind: postgres | mysql | mariadb | mongodb | redis
+                                 kind: postgres | mysql | mariadb | mongodb | libsql | redis
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
                                  omitted keeps), see [Databases](/guide/databases)
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -144,6 +144,7 @@ GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
 GET    /api/dbs/{id}/logs      as for apps
 GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
+                                 (libsql: token instead of user and password)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here)
 POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the running db

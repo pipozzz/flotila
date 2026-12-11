@@ -28,6 +28,7 @@ var Kinds = map[string]Kind{
 	"mysql":    {Image: "mysql", Version: "8.4", Port: 3306, DataDir: "/var/lib/mysql", Scheme: "mysql", EnvVar: "DATABASE_URL", MemoryMB: 768},
 	"mariadb":  {Image: "mariadb", Version: "11.4", Port: 3306, DataDir: "/var/lib/mysql", Scheme: "mysql", EnvVar: "DATABASE_URL", MemoryMB: 512},
 	"mongodb":  {Image: "mongo", Version: "8.2", Port: 27017, DataDir: "/data/db", Scheme: "mongodb", EnvVar: "MONGODB_URL", MemoryMB: 1024, URLQuery: "?authSource=admin"},
+	"libsql":   {Image: "ghcr.io/tursodatabase/libsql-server", Version: "v0.24.33", Port: 8080, DataDir: "/var/lib/sqld", Scheme: "http", EnvVar: "LIBSQL_URL", MemoryMB: 256},
 	"redis":    {Image: "redis", Version: "7.4-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
 }
 
@@ -43,7 +44,7 @@ type Database struct {
 	ID          string    `json:"id"`
 	Environment string    `json:"environment"`
 	Name        string    `json:"name"`
-	Kind        string    `json:"kind"`              // postgres | mysql | mariadb | mongodb | redis
+	Kind        string    `json:"kind"`              // postgres | mysql | mariadb | mongodb | libsql | redis
 	Version     string    `json:"version,omitempty"` // image tag
 	CPU         int       `json:"cpu,omitempty"`
 	MemoryMB    int       `json:"memory_mb,omitempty"`
@@ -103,6 +104,10 @@ type DBLink struct {
 	EnvParts map[string]string `json:"env_parts,omitempty"`
 }
 
+// TokenEnv is the env variable a libsql link puts its auth token in:
+// LIBSQL_URL → LIBSQL_AUTH_TOKEN, DB → DB_AUTH_TOKEN.
+func (l DBLink) TokenEnv() string { return strings.TrimSuffix(l.Env, "_URL") + "_AUTH_TOKEN" }
+
 // LinkParts are the keys of DBLink.EnvParts.
 var LinkParts = []string{"host", "port", "hostport", "user", "password", "database"}
 
@@ -143,7 +148,7 @@ func (d *Database) Validate() error {
 		errs = append(errs, err)
 	}
 	if _, ok := Kinds[d.Kind]; !ok {
-		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, mariadb, mongodb, redis", d.Kind))
+		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, mariadb, mongodb, libsql, redis", d.Kind))
 	}
 	if !tagRe.MatchString(d.Version) {
 		errs = append(errs, fmt.Errorf("invalid version %q", d.Version))

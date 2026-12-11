@@ -1,7 +1,9 @@
 package store
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -43,8 +45,12 @@ func (s *Store) PutDB(d *app.Database) error {
 		buf := make([]byte, 20)
 		rand.Read(buf)
 		// hex: safe inside URLs and shell without escaping
+		items := api.VariableItems{"PASSWORD": hex.EncodeToString(buf)}
+		if d.Kind == "libsql" {
+			items = libsqlAuth()
+		}
 		if _, _, err := s.c.Variables().Create(&api.Variable{
-			Path: EnvPath(d.ID), Items: api.VariableItems{"PASSWORD": hex.EncodeToString(buf)},
+			Path: EnvPath(d.ID), Items: items,
 		}, nil); err != nil {
 			return fmt.Errorf("write password: %w", err)
 		}
@@ -104,4 +110,15 @@ func (s *Store) PutVar(ns, path string, items map[string]string) error {
 	}
 	_, _, err := s.c.Variables().Create(&api.Variable{Namespace: ns, Path: path, Items: items}, w)
 	return err
+}
+
+// libsqlAuth mints a libsql database's credentials: sqld verifies Ed25519
+// JWTs with the public key (JWT_KEY), and PASSWORD is a token with full
+// access. The private key is not kept: a new token means a new key pair.
+func libsqlAuth() api.VariableItems {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	b := base64.RawURLEncoding
+	signed := b.EncodeToString([]byte(`{"alg":"EdDSA","typ":"JWT"}`)) + "." + b.EncodeToString([]byte(`{}`))
+	token := signed + "." + b.EncodeToString(ed25519.Sign(priv, []byte(signed)))
+	return api.VariableItems{"PASSWORD": token, "JWT_KEY": b.EncodeToString(pub)}
 }

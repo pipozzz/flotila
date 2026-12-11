@@ -1,6 +1,7 @@
 package render
 
 import (
+	_ "embed"
 	"fmt"
 	"maps"
 	"slices"
@@ -87,11 +88,23 @@ func DBJob(d *app.Database) *api.Job {
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
 		task.SetConfig("args", []string{`exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`})
 	}
+	tmpl := fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ $p := .PASSWORD.Value | toJSON }}%s={{ $p }}
+{{ end }}`, d.ID, env)
+	if d.Kind == "libsql" {
+		// The image's wrapper chowns only the database below the data
+		// directory, then runs sqld as uid 666, which needs the directory
+		// itself too (a new host volume belongs to root, mode 0700).
+		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+		task.SetConfig("args", []string{"chown sqld:sqld " + k.DataDir + " && exec /usr/local/bin/docker-wrapper.sh /bin/sqld"})
+		// sqld checks tokens (Ed25519 JWTs) against the public key; the
+		// token itself (PASSWORD) is only for clients.
+		tmpl = fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}SQLD_AUTH_JWT_KEY={{ .JWT_KEY.Value | toJSON }}
+{{ end }}`, d.ID)
+	}
 	task.Templates = []*api.Template{{
-		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ $p := .PASSWORD.Value | toJSON }}%s={{ $p }}
-{{ end }}`, d.ID, env)),
-		DestPath: ptr("secrets/db.env"),
-		Envvars:  ptr(true),
+		EmbeddedTmpl: ptr(tmpl),
+		DestPath:     ptr("secrets/db.env"),
+		Envvars:      ptr(true),
 	}}
 	tg.Tasks = []*api.Task{task}
 	if d.Kind == "postgres" && len(d.Extensions) > 0 {
@@ -159,6 +172,11 @@ DBPORT={{ .Port }}
 		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc`, app.DBUser, d.Name)
 	case "mysql":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
+	case "libsql":
+		// sqld's own /dump stops silently at a table whose name needs
+		// quotes; this dump is plain Hrana queries in one read transaction.
+		bj.dump(curlImage, libsqlDump+"\n} > /alloc/data/"+DumpFile["libsql"], addr)
+		return bj.finish("/alloc/data", d.Backup.KeepDaily)
 	case "mongodb":
 		script = mongoAuth + fmt.Sprintf(`mongodump "$@" --host "$DBHOST" --port "$DBPORT" --db %s --archive=/alloc/data/dump.archive`, d.Name)
 	case "mariadb":
@@ -169,6 +187,19 @@ DBPORT={{ .Port }}
 	bj.dump(d.Image(), script, addr)
 	return bj.finish("/alloc/data", d.Backup.KeepDaily)
 }
+
+// libsql dump and restore run in a curl image (sqld's has no client).
+const curlImage = "curlimages/curl:8.11.1"
+
+//go:embed libsql_dump.sh
+var libsqlDumpScript string
+
+//go:embed libsql_restore.sh
+var libsqlRestore string
+
+// libsqlDump is the dump script opened as a group, so one redirect takes
+// all of its output.
+var libsqlDump = "{\n" + strings.TrimSpace(libsqlDumpScript)
 
 // mongoAuth puts the password in a config file instead of the command line
 // (the generated password is hex, so it needs no YAML escaping); "$@"-style
@@ -188,6 +219,10 @@ func linkTemplate(a *app.App, path string) *api.Template {
 		switch l.Kind {
 		case "redis":
 			url = `printf "redis://default:%s@%s:%d/0" (index $v ` + fmt.Sprintf("%q", l.DB) + `).Value .Address .Port`
+		case "libsql":
+			// The URL carries no secret; the token goes next to it.
+			url = `printf "http://%s:%d" .Address .Port`
+			fmt.Fprintf(&b, "{{ range service %q }}%s={{ (index $v %q).Value | toJSON }}\n{{ end }}", l.DB, l.TokenEnv(), l.DB)
 		default:
 			dbName := l.Name // the database inside the engine
 			if dbName == "" {
