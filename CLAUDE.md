@@ -50,7 +50,7 @@ another agent's working tree.
 ## Architecture in one screen
 
 ```
- DNS / floating IP
+ DNS (edge DNS: A records of healthy edge nodes) / floating IP
         │
  edge: Caddy system job on nodes with meta flotila_edge=true; TLS via ACME,
         │ certs in Consul; routes = Nomad template over the Consul catalog
@@ -147,7 +147,10 @@ notify variable, `server/alerts.go`); edge client IP behind a CDN
 (`TRUSTED_PROXIES`); TCP services at the edge (a service's
 `tcp_port`, caddy-l4 `layer4` block, ports 10000-10999, `server/tcp.go`);
 disaster recovery (`bootstrap.sh --restore`, drill
-in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md).
+in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md); edge DNS
+(Cloudflare A records of the healthy edge nodes, node meta
+`flotila_public_ip` from `bootstrap.sh --public-ip`, `internal/edgedns`
+with the fake `cftest`, `server/edgedns.go`, System page in the UI).
 
 Missing / ideas, roughly by priority:
 the first provider release (the owner's one-time setup in

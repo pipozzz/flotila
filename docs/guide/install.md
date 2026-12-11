@@ -35,7 +35,11 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 - Nomad and Consul listen on the private address only (Consul's HTTP API on
   loopback); without one the script stops (`--private-ip`, `--allow-public`).
   Task ports are published on the private interface, so only the edge's 80
-  and 443 face the internet. Point the domains at the edge nodes.
+  and 443 face the internet. Point the domains at the edge nodes, or let
+  [edge DNS](/guide/edge#edge-dns) keep a name pointing at the healthy ones.
+- Each edge node records its public IPv4 in node meta `flotila_public_ip`
+  for edge DNS: the source address of the default route when it is public;
+  behind NAT (or to pick another address) pass `--public-ip`.
 - Security: Nomad RPC and its HTTP API (HTTPS) and Consul RPC use mTLS with
   the cluster's own CAs (in `/etc/flotila/tls` on the first node,
   certificates valid 10 years). The join command carries no keys: a 24 h ACL

@@ -57,6 +57,8 @@ Any node:
   --trusted CIDR,...     with a public --private-ip: the cluster's addresses
   --no-firewall | --firewall   host firewall (iptables); default: on
   --no-edge | --edge     run the edge (Caddy on public 80/443) here; default: yes
+  --public-ip IP         this edge node's public IPv4 for edge DNS (default:
+                         the source address of the default route, if public)
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
 Disaster recovery (a new first node, same flags as the lost cluster's):
   --restore FILE|latest  load a Nomad snapshot (the hourly backup) into the
@@ -86,7 +88,7 @@ value() {
 }
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
-O_NOEDGE='' O_PUBLIC='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
+O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -116,6 +118,7 @@ while [ $# -gt 0 ]; do
 	--no-edge) O_NOEDGE=1 ;;
 	--edge) O_NOEDGE=0 ;;
 	--allow-public) O_PUBLIC=1 ;;
+	--public-ip) value O_PUBLIC_IP "$a" "$@"; shift ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
 	--restore) value O_RESTORE "$a" "$@"; shift ;;
 	-h | --help) usage; exit 0 ;;
@@ -134,6 +137,7 @@ check --email "$O_EMAIL" '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+'
 check --version "$O_VERSION" 'v?[A-Za-z0-9._-]+'
 check --private-ip "$O_PRIV" "$IPV4"
 check --join "$O_JOIN" "$IPV4"
+check --public-ip "$O_PUBLIC_IP" "$IPV4"
 check --keys "$O_KEYS" '[A-Za-z0-9+/_=-]+:[A-Za-z0-9+/_=-]+'
 check --intro-token "$O_INTRO" '[A-Za-z0-9._-]+'
 check --join-token "$O_JTOKEN" '[0-9a-f-]{36}'
@@ -151,7 +155,7 @@ check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
 # --- state -------------------------------------------------------------------
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
-TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL=''
+TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -163,7 +167,7 @@ save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
-		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL; do
+		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -479,6 +483,13 @@ ARCH=$(dpkg --print-architecture)
 case $ARCH in amd64 | arm64) ;; *) die "unsupported architecture: $ARCH" ;; esac
 
 detect_ip
+# Edge DNS lists edge nodes by this address: --public-ip, else the source
+# address of the default route when it is public (NAT: pass --public-ip).
+[ -z "$O_PUBLIC_IP" ] || PUBLIC_IP=$O_PUBLIC_IP
+if [ -z "$PUBLIC_IP" ]; then
+	PUBLIC_IP=$(ip -o -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+	[ -z "$PUBLIC_IP" ] || ! is_private "$PUBLIC_IP" || PUBLIC_IP=''
+fi
 log "private address $PRIV ($IFACE), mode $MODE"
 
 # --- packages ----------------------------------------------------------------
@@ -863,11 +874,12 @@ EOF
 EOF
 	[ -z "$CPU" ] || echo "  cpu_total_compute = $CPU"
 	[ -z "$NODE_POOL" ] || echo "  node_pool = \"$NODE_POOL\""
-	[ "$EDGE" != true ] || cat <<'EOF'
-  meta {
-    flotila_edge = "true"
-  }
-EOF
+	if [ "$EDGE" = true ]; then
+		echo '  meta {'
+		echo '    flotila_edge = "true"'
+		[ -z "$PUBLIC_IP" ] || echo "    flotila_public_ip = \"$PUBLIC_IP\""
+		echo '  }'
+	fi
 	cat <<'EOF'
 }
 

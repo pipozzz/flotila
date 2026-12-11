@@ -103,3 +103,48 @@ Only requests from those ranges are believed; the forwarded chain is read
 from the right (`trusted_proxies_strict`), so a client cannot spoof its
 address by sending its own `X-Forwarded-For`. The visitor's address then
 applies to `allow_ips`, and apps get it in `X-Forwarded-For`.
+
+## Edge DNS
+
+Every node with meta `flotila_edge=true` runs the edge, so any of them can
+take the traffic. Edge DNS keeps A records with the public addresses of the
+healthy ones, so a node that dies drops out of DNS without a floating IP or
+a load balancer. The provider is Cloudflare.
+
+Set it up under **System → Edge DNS** in the UI, or:
+
+```sh
+curl -X PUT https://admin.example.com/api/edge/dns -H "Authorization: Bearer $TOKEN" \
+  -d '{"token":"<cloudflare token>","names":["edge.example.com","example.com"],"ttl":60}'
+```
+
+- `names` (1-10): host names whose A records flotila owns. Point app
+  domains at one with a CNAME (`shop.example.com CNAME edge.example.com`);
+  an apex name (`example.com`) can be listed directly. Their zones must be
+  in the Cloudflare account.
+- `token`: a Cloudflare API token with **Zone:Read** and **DNS:Edit** on
+  those zones. flotila checks it can see a zone for every name before
+  saving.
+- `ttl`: 30-86400 seconds, default 60. Resolvers keep the old answer this
+  long, so 60 lets a failed node drop out within about two minutes.
+- `enabled: false` pauses updates; the records stay as they are.
+
+Every 30 seconds one control-plane replica checks each edge node: ready and
+not draining in Nomad, a running `flotila-edge` allocation on it, and its
+public address answering on the edge's https port (443). The address comes
+from node meta `flotila_public_ip`, which `bootstrap.sh` sets (`--public-ip`
+behind NAT; on other clusters set it in the Nomad client's `meta`).
+
+- A node leaves DNS after **2 failed checks in a row** (about a minute) and
+  comes back after one good check.
+- New addresses are added before old ones are removed.
+- When no node is healthy the records are left as they are (never an empty
+  answer, which would take every domain down); the status says so.
+- The records are DNS only (not proxied) and carry the comment
+  `managed by flotila (edge DNS)`. Records of the same name that flotila
+  did not create are replaced too: the name is flotila's.
+- Removing the edge DNS settings leaves the records in DNS.
+
+With Cloudflare's proxy (orange cloud) in front instead, Cloudflare does the
+failover itself only with its paid load balancing; edge DNS is for
+DNS-only setups.

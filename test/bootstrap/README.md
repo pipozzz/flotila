@@ -11,6 +11,7 @@ NODES=1 test/bootstrap/up.sh         # only the first node
 BASE=ubuntu:24.04 test/bootstrap/up.sh
 test/bootstrap/down.sh
 test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster autoscaling
+test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against a fake Cloudflare API
 ```
 
 - Network `10.88.0.0/24` (bs1 = 10.88.0.11 …; not n1…: test/ha uses those names). The checkout is mounted
@@ -236,3 +237,17 @@ installs the latest release), an app with a secret and a domain.
 | bs2: `bootstrap.sh` without options | 17 s; firewall opens 10000-10999 (bs1 too) |
 | App during the upgrade | still 200, job not changed (1 version) |
 | App redeployed with a `tcp_port` | new job version, env kept, TCP 10080 through bs2's edge answers |
+
+## Results (2026-12-11, edge DNS; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+`NODES=3 up.sh`, then `edgedns.sh` (fake Cloudflare API on 10.88.0.6).
+
+| Scenario | Result |
+|---|---|
+| Re-run with `--public-ip` on every node | node meta `flotila_public_ip` set, Nomad restarted cleanly |
+| PUT with a wrong token | 422 `Cloudflare did not accept it` |
+| First sync by the loop | A records `edge.bs.test` = all 3 addresses after 10 s |
+| `docker pause bs3` | the loop removed it 46 s later (`node down`, 2 failures); bs1, bs2 stay |
+| `docker unpause bs3` | back in DNS after 15 s |
+| DELETE /api/edge/dns | records left as they were |
+| 2 nodes, pause one (a server) | no quorum: nothing changes (the script now needs 3 nodes) |

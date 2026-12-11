@@ -697,6 +697,20 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const registries = [
   { host: 'ghcr.io', username: 'acme-bot', has_password: true },
 ]
+const ago = (s) => new Date(Date.now() - s * 1000).toISOString()
+let edgeDNS = {
+  provider: 'cloudflare', token_set: true, names: ['edge.acme.dev', 'acme.dev'], ttl: 60, enabled: true,
+  updated: ago(86400 * 3), updated_by: 'admin',
+  status: {
+    checked: ago(12), changed: ago(60 * 47), error: '',
+    nodes: [
+      { id: 'n1', name: 'fsn1-edge-1', public_ip: '203.0.113.11', healthy: true, in_dns: true },
+      { id: 'n2', name: 'fsn1-edge-2', public_ip: '203.0.113.12', healthy: true, in_dns: true },
+      { id: 'n3', name: 'nbg1-edge-1', public_ip: '203.0.113.21', healthy: false, reason: 'port 443 does not answer', failures: 4, in_dns: false },
+    ],
+    records: { 'edge.acme.dev': ['203.0.113.11', '203.0.113.12'], 'acme.dev': ['203.0.113.11', '203.0.113.12'] },
+  },
+}
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
 ]
@@ -735,6 +749,23 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const rec = { host, username: body.username, has_password: true }
     if (i < 0) registries.push(rec); else registries[i] = rec
     return { ...rec, apps: 0 }
+  }
+  if (p === '/api/edge/dns/sync') {
+    if (!edgeDNS) fail(404, 'edge DNS is not set up')
+    edgeDNS.status.checked = new Date().toISOString()
+    return structuredClone(edgeDNS)
+  }
+  if (p === '/api/edge/dns') {
+    if (method === 'DELETE') { if (!edgeDNS) fail(404, 'edge DNS is not set up'); edgeDNS = null; return null }
+    if (method === 'PUT') {
+      if (!edgeDNS && !body.token) fail(422, 'token: a Cloudflare API token with Zone:Read and DNS:Edit on the names\' zones')
+      if (body.token === 'wrong') fail(422, 'token: Cloudflare did not accept it (cloudflare: Authentication error (403))')
+      const st = edgeDNS?.status ?? { nodes: [], records: {} }
+      edgeDNS = { provider: 'cloudflare', token_set: true, names: body.names, ttl: body.ttl || 60, enabled: body.enabled !== false, updated: new Date().toISOString(), updated_by: me.name, status: st }
+      return structuredClone(edgeDNS)
+    }
+    if (!edgeDNS) fail(404, 'edge DNS is not set up')
+    return structuredClone(edgeDNS)
   }
   if (p === '/api/sso') return ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind }))
   if (p === '/api/sso/providers') return ssoProviders.map((x) => ({ ...structuredClone(x), callback: `${location.origin}/api/sso/${x.name}/callback` }))
