@@ -37,7 +37,7 @@ RAM or more) with a private address (private network, WireGuard or
 Tailscale). First node:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/main/deploy/bootstrap.sh \
+curl -fsSL https://flotila.dev/bootstrap.sh \
   | sudo sh -s -- --domain admin.example.com --email ops@example.com
 ```
 

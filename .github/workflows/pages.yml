@@ -6,7 +6,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: [docs/**, DESIGN.md, .github/workflows/pages.yml]
+    paths: [docs/**, DESIGN.md, deploy/bootstrap.sh, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:

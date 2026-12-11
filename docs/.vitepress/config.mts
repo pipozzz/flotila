@@ -1,3 +1,5 @@
+import { copyFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 
 // GitHub Pages serves the site at https://flotila.dev (custom domain, docs/public/CNAME).
@@ -8,6 +10,11 @@ export default defineConfig({
   cleanUrls: true,
   srcExclude: ['brand/**'],
   lastUpdated: true,
+  // https://flotila.dev/bootstrap.sh is deploy/bootstrap.sh from main (pages.yml
+  // rebuilds the site when it changes); pinned versions stay on raw.githubusercontent.com.
+  buildEnd(site) {
+    copyFileSync(resolve(site.root, '../deploy/bootstrap.sh'), resolve(site.outDir, 'bootstrap.sh'))
+  },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
     ['meta', { name: 'theme-color', content: '#0d9488' }],
