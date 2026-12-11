@@ -34,7 +34,7 @@
 {#if href}
   <a {href} class="card group block p-4 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-pop">{@render body()}</a>
 {:else}
-  <div class="card flex flex-col p-4">
+  <div class="card flex w-full min-w-0 flex-col p-4">
     {@render body()}
     {#if children}<div class="mt-auto flex flex-wrap gap-2 pt-4">{@render children()}</div>{/if}
   </div>

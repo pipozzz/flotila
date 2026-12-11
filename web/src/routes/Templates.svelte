@@ -88,7 +88,7 @@
     <p class="mt-6 text-muted">Loading…</p>
   {:else}
     {#snippet grid(list)}
-      <ul class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {#each list as t (t.name)}
           <li class="flex">
             <TemplateCard {t}>

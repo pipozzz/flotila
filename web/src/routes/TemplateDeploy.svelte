@@ -112,7 +112,7 @@
     {#if !tpl.list}
       <p class="mt-6 text-muted">Loading templates…</p>
     {:else}
-      <ul class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ul class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {#each tpl.list as x, i (x.name)}
           <li class="animate-rise" style="animation-delay:{i * 40}ms"><TemplateCard t={x} href={href.fromTemplate(project, env, x.name)} /></li>
         {/each}
