@@ -79,6 +79,7 @@
         <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
           target: `${detail.db.name} (${ids.project} / ${ids.environment})`,
           warn: detail.db.kind === 'redis' ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
+            : detail.db.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
             : detail.db.kind === 'mongodb' ? 'Collections in the backup are dropped and re-created; current data in them is replaced. Apps stay running.'
             : 'Tables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.' }} />
       {:else}
@@ -125,6 +126,7 @@
               {#if creds.user}<div class="flex gap-3"><dt class="w-24 text-muted">User</dt><dd class="mono">{creds.user}</dd></div>{/if}
               {#if creds.database}<div class="flex gap-3"><dt class="w-24 text-muted">Database</dt><dd class="mono">{creds.database}</dd></div>{/if}
               {#if creds.password}<div class="flex items-center gap-3"><dt class="w-24 text-muted">Password</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds.password : '••••••••••••'}<Copy text={creds.password} label="Copy password" /></dd></div>{/if}
+              {#if creds.token}<div class="flex items-center gap-3"><dt class="w-24 text-muted">Auth token</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds.token : '••••••••••••'}<Copy text={creds.token} label="Copy auth token" /></dd></div>{/if}
               {#if !creds.address}<p class="text-[12px] text-faint">No address while the database is not running.</p>{/if}
             </dl>
           {:else if can.deploy()}

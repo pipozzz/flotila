@@ -962,6 +962,133 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("libsql", func(t *testing.T) {
+		root.t = t
+		db := proj + "--staging--lite"
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "libsql"})
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		waitHealthy(t, root, "dbs", db, 0)
+		cr := root.must(200, "GET", "/api/dbs/"+db+"/credentials", nil)
+		base, token := fmt.Sprint(get(cr, "url")), fmt.Sprint(get(cr, "token"))
+		if !strings.HasPrefix(base, "http://") || !strings.HasPrefix(token, "eyJ") || get(cr, "password") != nil {
+			t.Fatalf("credentials: %v", cr)
+		}
+		// Hrana over HTTP, as a libSQL client does.
+		hrana := func(tok string, sql string) (int, string) {
+			body, _ := json.Marshal(map[string]any{"requests": []any{map[string]any{"type": "sequence", "sql": sql}, map[string]any{"type": "close"}}})
+			req, _ := http.NewRequest("POST", base+"/v2/pipeline", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+tok)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		query := func(sql string) string {
+			t.Helper()
+			body, _ := json.Marshal(map[string]any{"requests": []any{map[string]any{"type": "execute", "stmt": map[string]any{"sql": sql}}}})
+			req, _ := http.NewRequest("POST", base+"/v2/pipeline", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var out struct {
+				Results []struct {
+					Response struct {
+						Result struct {
+							Rows [][]struct {
+								Value any `json:"value"`
+							} `json:"rows"`
+						} `json:"result"`
+					} `json:"response"`
+				} `json:"results"`
+			}
+			json.NewDecoder(resp.Body).Decode(&out)
+			var vals []string
+			for _, r := range out.Results[0].Response.Result.Rows {
+				for _, c := range r {
+					vals = append(vals, fmt.Sprint(c.Value))
+				}
+			}
+			return strings.Join(vals, "|")
+		}
+		if code, _ := hrana("not-a-token", "SELECT 1"); code != 401 {
+			t.Fatalf("without the token: HTTP %d", code)
+		}
+		if code, out := hrana(token, `CREATE TABLE notes (id integer PRIMARY KEY AUTOINCREMENT, body text, data blob, score real);
+			INSERT INTO notes (body, data, score) VALUES ('ahoj ''svet'' "q" \ ľš', x'00ff', 0.1), ('two'||char(10)||'lines', NULL, 2.5);
+			CREATE TABLE "order" (n); INSERT INTO "order" VALUES (1);
+			CREATE INDEX notes_body ON notes (body); CREATE VIEW v AS SELECT body FROM notes`); code != 200 || strings.Contains(out, `"error"`) {
+			t.Fatalf("write: %d %s", code, out)
+		}
+		state := func() string {
+			return query(`SELECT group_concat(type || ':' || name, ',') FROM (SELECT type, name FROM sqlite_schema ORDER BY name)`) + " / " +
+				query(`SELECT group_concat(id || ':' || quote(body) || ':' || quote(data) || ':' || score, ';') FROM notes`) + " / " +
+				query(`SELECT seq FROM sqlite_sequence`) + " / " + query(`SELECT n FROM "order"`)
+		}
+		before := state()
+
+		// The backup job's dump script and the restore job's script as
+		// rendered, in their image, against the running database.
+		script := func(j *api.Job, task string) string {
+			for _, tk := range j.TaskGroups[0].Tasks {
+				if tk.Name == task {
+					return tk.Config["args"].([]string)[0]
+				}
+			}
+			t.Fatalf("no task %s", task)
+			return ""
+		}
+		bk := &app.Database{ID: db, Name: "lite", Kind: "libsql", Version: "v0.24.33", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
+		host, port, _ := strings.Cut(strings.TrimPrefix(base, "http://"), ":")
+		dir := t.TempDir()
+		os.Chmod(dir, 0o777)
+		run := func(j *api.Job, task string) {
+			t.Helper()
+			docker(t, "run", "--rm", "--network", "host", "-v", dir+":/alloc/data", "-e", "DBHOST="+host, "-e", "DBPORT="+port,
+				"-e", "PASSWORD="+token, "--entrypoint", "/bin/sh", "curlimages/curl:8.11.1", "-c", script(j, task))
+		}
+		run(render.DBBackupJob(bk), "dump")
+		if dump, _ := os.ReadFile(dir + "/dump.libsql"); !strings.Contains(string(dump), `INSERT INTO \"order\"`) {
+			t.Fatalf("dump: %s", dump)
+		}
+		hrana(token, `DELETE FROM notes WHERE id = 1; DROP TABLE "order"; CREATE TABLE extra (x)`)
+		run(render.RestoreJob(bk, "r1", "abcd1234"), "restore")
+		if after := state(); after != before {
+			t.Fatalf("after the restore:\n%s\nwant\n%s", after, before)
+		}
+
+		// Apps get the URL and the token.
+		id := proj + "--staging--liteapp"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"databases": []any{map[string]any{"db": db}},
+			"services":  []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+			"cron":      []any{map[string]any{"name": "env", "schedule": "0 3 * * *", "command": []string{"sh", "-c", `echo "url=$LIBSQL_URL token=${#LIBSQL_AUTH_TOKEN}"`}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "POST", "/api/apps/"+id+"/cron/env/run", nil)
+		deadline := time.Now().Add(3 * time.Minute)
+		for {
+			ls := root.must(200, "GET", "/api/apps/"+id+"/cron", nil)
+			run := get(ls, 0, "runs", 0)
+			if st := fmt.Sprint(get(run, "status")); st == "succeeded" {
+				logs := fmt.Sprint(root.must(200, "GET", fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", id, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), nil))
+				if !strings.Contains(logs, "url="+base) || !strings.Contains(logs, fmt.Sprintf("token=%d", len(token))) {
+					t.Fatalf("app env: %s", logs)
+				}
+				break
+			} else if st == "failed" || time.Now().After(deadline) {
+				t.Fatalf("run %s: %v", st, run)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	t.Run("templates", func(t *testing.T) {
 		root.t = t
 		ts := root.must(200, "GET", "/api/templates", nil)

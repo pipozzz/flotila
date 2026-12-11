@@ -228,3 +228,28 @@ func TestMongoDB(t *testing.T) {
 		t.Fatalf("link %s", tmpl)
 	}
 }
+
+func TestLibSQL(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--lite", Name: "lite", Kind: "libsql", Version: "v0.24.33", CPU: 500, MemoryMB: 256,
+		Backup: &app.DBBackup{Schedule: "0 3 * * *", KeepDaily: 7}}
+	task := DBJob(d).TaskGroups[0].Tasks[0]
+	if task.Config["image"] != "ghcr.io/tursodatabase/libsql-server:v0.24.33" || !strings.Contains(*task.Templates[0].EmbeddedTmpl, "SQLD_AUTH_JWT_KEY={{ .JWT_KEY.Value") ||
+		strings.Contains(*task.Templates[0].EmbeddedTmpl, "PASSWORD") || !strings.Contains(task.Config["args"].([]string)[0], "chown sqld:sqld /var/lib/sqld") {
+		t.Fatalf("task %v %s", task.Config, *task.Templates[0].EmbeddedTmpl)
+	}
+	for _, j := range []*api.Job{DBBackupJob(d), RestoreJob(d, "r1", "abcd1234")} {
+		for _, tk := range j.TaskGroups[0].Tasks {
+			if tk.Name == "dump" || tk.Name == "restore" {
+				script := tk.Config["args"].([]string)[0]
+				if tk.Config["image"] != curlImage || !strings.Contains(script, "/alloc/data/dump.libsql") || strings.Contains(script, "${") {
+					t.Fatalf("%s: %v\n%s", tk.Name, tk.Config["image"], script)
+				}
+			}
+		}
+	}
+	a := &app.App{ID: "shop--prod--web", Databases: []app.DBLink{{DB: d.ID, Name: "lite", Kind: "libsql", Env: "LIBSQL_URL"}}}
+	tmpl := *linkTemplate(a, "p").EmbeddedTmpl
+	if !strings.Contains(tmpl, `LIBSQL_AUTH_TOKEN={{ (index $v "shop--prod--lite").Value | toJSON }}`) || !strings.Contains(tmpl, `LIBSQL_URL={{ printf "http://%s:%d" .Address .Port`) {
+		t.Fatalf("link %s", tmpl)
+	}
+}

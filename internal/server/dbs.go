@@ -116,14 +116,19 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]string{"user": app.DBUser, "password": pw, "database": d.Name}
-	if d.Kind == "redis" {
+	switch d.Kind {
+	case "redis":
 		out = map[string]string{"password": pw}
+	case "libsql":
+		out = map[string]string{"token": pw}
 	}
 	if addr := s.dbAddress(name); addr != "" {
 		out["address"] = addr
 		k := app.Kinds[d.Kind]
 		if d.Kind == "redis" {
 			out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
+		} else if d.Kind == "libsql" {
+			out["url"] = "http://" + addr
 		} else {
 			out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s%s", k.Scheme, app.DBUser, pw, addr, d.Name, k.URLQuery)
 		}

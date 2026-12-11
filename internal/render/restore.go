@@ -2,13 +2,14 @@ package render
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 )
 
 // DumpFile is the file a database backup stores (under /alloc/data).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "redis": "dump.rdb"}
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb"}
 
 // SnapshotsJobID lists the restic snapshots of one database/app.
 func SnapshotsJobID(name string) string { return "flotila-snapshots-" + name }
@@ -108,6 +109,8 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	case "mysql":
 		// mysqldump output drops and re-creates each table.
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "libsql":
+		script = "DUMP=/alloc/data/" + file + "\n" + strings.TrimSpace(libsqlRestore)
 	case "mongodb":
 		// --drop replaces each collection in the dump; the namespaces are
 		// mapped to this database, so a clone from another one lands here.
@@ -117,7 +120,11 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	case "redis":
 		script = redisRestore
 	}
-	restore := shTask(d.Image(), snapshot+" into "+d.ID, script)
+	image := d.Image()
+	if d.Kind == "libsql" {
+		image = curlImage
+	}
+	restore := shTask(image, snapshot+" into "+d.ID, script)
 	restore.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(ownVar(RestoreJobID(d.ID)) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}

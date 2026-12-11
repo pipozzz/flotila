@@ -491,11 +491,17 @@ still reads old records).
 - Verified by `test/ha` (see its README for numbers).
 
 ### Databases (one-click templates)
-- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | redis
+- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
   move freely between the two; mongodb: `app` is a root user in `admin`,
-  `?authSource=admin` in the URL, standalone without a replica set). Record in
+  `?authSource=admin` in the URL, standalone without a replica set; libsql:
+  sqld with JWT auth, an Ed25519 key pair minted on create whose public key
+  goes to sqld and whose full-access token is the "password", the private
+  key discarded; links get `LIBSQL_URL` (http, no secret) and
+  `LIBSQL_AUTH_TOKEN`; its dump and restore are shell scripts over the Hrana
+  HTTP API in a curl image, `internal/render/libsql_*.sh`, because sqld's
+  `/dump` truncates silently at quoted table names). Record in
   `flotila/dbs/<name>`; a generated password in `nomad/jobs/<name>`, readable
   only by the database job (workload identity).
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
