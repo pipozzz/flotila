@@ -44,6 +44,9 @@ func main() {
 	if v := os.Getenv("FLOTILA_PROMETHEUS"); v != "" { // a Prometheus of your own (host:port)
 		server.PrometheusAddr = v
 	}
+	if v := os.Getenv("FLOTILA_LOGS"); v != "" { // a VictoriaLogs of your own (host:port)
+		server.LogsAddr = v
+	}
 	if token == "" {
 		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
 	}

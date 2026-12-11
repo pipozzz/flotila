@@ -915,10 +915,12 @@ EOF
 
 plugin "docker" {
   config {
-    # host-path volume backups
+    # host-path volume backups; the log collector reads the Docker socket
     volumes {
       enabled = true
     }
+    # central logs: the collector tags each line with its job, group and task
+    extra_labels = ["job_name", "task_group_name", "task_name", "namespace", "node_name"]
   }
 }
 

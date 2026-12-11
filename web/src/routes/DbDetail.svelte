@@ -72,6 +72,8 @@
 
   <div class="mt-6">
     {#if tab === 'logs'}
+      {@const sid = splitId(id)}
+      <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
       <Logs kind="dbs" {id} {allocs} />
     {:else if tab === 'shell' && can.admin()}
       <Shell kind="dbs" {id} {allocs} />

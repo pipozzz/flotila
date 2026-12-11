@@ -473,9 +473,24 @@ No extra component: the control plane proxies Nomad's client APIs. Logs are
 `AllocFS.Logs` for stdout and stderr, streamed as chunked plain text (the edge
 proxies with `flush_interval -1`); metrics are a point-in-time read of
 `/v1/client/allocation/<id>/stats` per running instance. A request can only
-name an allocation of the app or database in its path. Logs are not stored,
-so there are no logs from a node that is gone. Clients must set
+name an allocation of the app or database in its path. Clients must set
 `telemetry { publish_allocation_metrics = true }`.
+
+Central logs keep what the live view loses (an instance or node that is
+gone, search across apps). The store is VictoriaLogs: one binary with its
+own disk format, retention by time and by disk use, full-text search,
+field filters and a tail API, in a few hundred MB of memory; Loki needs
+object storage and several components for the same, Elasticsearch or
+OpenSearch a JVM and gigabytes. Vector, a system job, reads the containers'
+output from the Docker API rather than Nomad's log files: the Docker API
+carries the labels Nomad puts on containers (`extra_labels`: job, group,
+task) and reads every container on the node without a host path per data
+dir. The store keeps its data on a sticky ephemeral disk, like the metrics
+history: losing it with a node is acceptable for logs that are a
+convenience, and nothing in the control plane depends on it. The control
+plane never takes LogsQL from a caller: it builds the query from the
+filters, adds the project list of a limited user and keeps the platform's
+namespace to admins, so scoping cannot be escaped with a query.
 
 The metrics history reuses the Prometheus the app autoscaling job already
 runs rather than adding a metrics stack: it scrapes the Nomad agents and the

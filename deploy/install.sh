@@ -14,6 +14,9 @@
 # App autoscaling (Nomad Autoscaler + Prometheus, jobs/autoscaler.nomad.hcl):
 #           on by default; APP_AUTOSCALING=false leaves it out. With NOMAD_CACERT
 #           set, Prometheus scrapes the Nomad clients over HTTPS with that CA.
+# Central logs (VictoriaLogs + a Vector collector on every node, jobs/logs.nomad.hcl
+#           and jobs/log-collector.nomad.hcl): on by default; CENTRAL_LOGS=false
+#           leaves them out. LOGS_RETENTION (default 7d), LOGS_MAX_DISK_MB (8000).
 set -eu
 cd "$(dirname "$0")"
 
@@ -64,6 +67,11 @@ if [ "${APP_AUTOSCALING:-true}" != false ]; then
       NOMAD_CA="$(cat "$NOMAD_CACERT")" >/dev/null
   fi
   nomad job run -detach jobs/autoscaler.nomad.hcl >/dev/null
+fi
+
+if [ "${CENTRAL_LOGS:-true}" != false ]; then
+  nomad job run -detach -var "retention=${LOGS_RETENTION:-7d}" -var "max_disk_mb=${LOGS_MAX_DISK_MB:-8000}" jobs/logs.nomad.hcl >/dev/null
+  nomad job run -detach jobs/log-collector.nomad.hcl >/dev/null
 fi
 
 # The edge image has its own version (caddy/VERSION), released when it changes.

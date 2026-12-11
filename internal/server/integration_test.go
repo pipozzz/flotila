@@ -10,6 +10,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -423,6 +424,96 @@ scrape_configs:
 			}
 		}
 		chart(c, "edge_requests")
+	})
+
+	t.Run("central logs", func(t *testing.T) {
+		root.t = t
+		// The real jobs: VictoriaLogs and the Vector collector (system job,
+		// reading this node's Docker socket).
+		for _, f := range []string{"logs", "log-collector"} {
+			src, err := os.ReadFile("../../deploy/jobs/" + f + ".nomad.hcl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			vars := ""
+			if f == "logs" {
+				vars = "max_disk_mb = 500\n"
+			}
+			job, err := nc.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: string(src), Canonicalize: true, Variables: vars})
+			if err != nil {
+				t.Fatal(f, err)
+			}
+			if _, _, err := nc.Jobs().Register(job, nil); err != nil {
+				t.Fatal(f, err)
+			}
+			defer s.purgeJob(*job.ID, &api.WriteOptions{Namespace: render.SystemNamespace})
+		}
+		id := proj + "--staging--logger"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c",
+				"i=0; while true; do i=$((i+1)); echo \"it-logline $i\"; echo \"ERROR it-boom $i\" >&2; sleep 1; done"}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+
+		var res any
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(3 * time.Second) {
+			code, body := root.call("GET", "/api/logs?project="+proj+"&environment=staging&app=logger&q=IT-LOGLINE", nil)
+			if code == 200 && len(get(body, "entries").([]any)) > 0 {
+				res = body
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no central logs: %d %v", code, body)
+			}
+		}
+		e := get(res, "entries", 0)
+		if !strings.HasPrefix(fmt.Sprint(get(e, "message")), "it-logline ") || get(e, "project") != proj || get(e, "environment") != "staging" ||
+			get(e, "app") != "logger" || get(e, "service") != "worker" || get(e, "stream") != "stdout" || get(e, "node") == nil || len(fmt.Sprint(get(e, "alloc"))) != 8 {
+			t.Fatalf("entry %v", e)
+		}
+		// Levels: errors only.
+		errs := root.must(200, "GET", "/api/logs?project="+proj+"&app=logger&level=error&limit=5", nil)
+		for _, x := range get(errs, "entries").([]any) {
+			if get(x, "level") != "error" || !strings.Contains(fmt.Sprint(get(x, "message")), "it-boom") {
+				t.Fatalf("level=error gave %v", x)
+			}
+		}
+		if n := len(get(errs, "entries").([]any)); n == 0 || get(errs, "more") != true && n == 5 {
+			t.Fatalf("errors %v", errs)
+		}
+		root.must(422, "GET", "/api/logs?range=1y", nil)
+		root.must(422, "GET", "/api/logs?app=Bad%20Name", nil)
+		// The platform's own jobs: admins.
+		root.must(200, "GET", "/api/logs?scope=platform&limit=1", nil)
+
+		// A project-limited user: their projects only, no platform.
+		root.must(200, "PUT", "/api/users/itlogs", map[string]any{"role": "viewer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itlogs", nil)
+		tok := root.must(200, "POST", "/api/users/itlogs/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		lim.must(422, "GET", "/api/logs?project="+proj, nil)
+		lim.must(422, "GET", "/api/logs?scope=all", nil)
+		if n := len(get(lim.must(200, "GET", "/api/logs?q=it-logline", nil), "entries").([]any)); n != 0 {
+			t.Fatalf("limited user sees %d lines of another project", n)
+		}
+
+		// Live tail: new lines arrive as NDJSON.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		req, _ := http.NewRequestWithContext(ctx, "GET", hs.URL+"/api/logs/tail?project="+proj+"&app=logger&level=error", nil)
+		req.Header.Set("Authorization", "Bearer "+itToken)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil || resp.StatusCode != 200 {
+			t.Fatalf("tail: %v %v", resp, err)
+		}
+		defer resp.Body.Close()
+		line, err := bufio.NewReader(resp.Body).ReadString('\n')
+		if err != nil || !strings.Contains(line, "it-boom") || !strings.Contains(line, `"level":"error"`) {
+			t.Fatalf("tail line %q %v", line, err)
+		}
+		st := root.must(200, "GET", "/api/logs/status", nil)
+		if get(st, "available") != true {
+			t.Fatalf("status %v", st)
+		}
 	})
 
 	t.Run("validation", func(t *testing.T) {

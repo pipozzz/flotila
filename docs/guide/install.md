@@ -115,7 +115,11 @@ client {
   meta { flotila_edge = "true" }   # only on edge nodes (Caddy on 80/443)
 }
 plugin "docker" {
-  config { volumes { enabled = true } }   # volume backups
+  config {
+    volumes { enabled = true }            # volume backups, the log collector
+    # central logs: which job, group and task a container's output belongs to
+    extra_labels = ["job_name", "task_group_name", "task_name", "namespace", "node_name"]
+  }
 }
 telemetry {
   publish_allocation_metrics = true       # CPU and memory graphs

@@ -278,3 +278,10 @@ installs the latest release), an app with a secret and a domain.
 | An app with 2 instances during it | the same allocations before and after (not restarted) |
 | Nomad 9.9.9 (does not exist) | the first node fails in 7 s with apt's message; the upgrade stops, the rest pending |
 | flotila (bootstrap.sh of the mounted checkout) | bs1 first, then bs2-4, 48 s; agents running again, app untouched |
+
+## Results (2026-12-11, central logs; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+| Scenario | Result |
+|---|---|
+| `NODES=1 up.sh` with `extra_labels` in the docker plugin and install.sh running `flotila-logs` + `flotila-log-collector` | both jobs running, collector started once (no restarts); containers carry `com.hashicorp.nomad.job_name` |
+| `GET /api/logs/status`, `GET /api/logs?scope=platform` through the control plane (ACLs, mTLS) | `available: true`; lines of `flotila-autoscaler` with service, task, alloc, node and level (`level=INFO` → info) |
