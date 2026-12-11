@@ -386,6 +386,10 @@ type GitSource struct {
 	Context    string `json:"context,omitempty"`    // subdirectory; default repo root
 	// Token for private repos. Write-only: stored in the build job's variable.
 	Token string `json:"token,omitempty"`
+	// GitHub is the name of a GitHub App connection: builds get a short-lived
+	// token for the repository, pushes and pull requests arrive through the
+	// app's webhook, and commit statuses go back to GitHub. No Token then.
+	GitHub string `json:"github,omitempty"`
 }
 
 // BuildContext is the BuildKit git context: <repo>#<ref>[:<subdir>].
@@ -506,6 +510,9 @@ func (a *App) Validate() error {
 		}
 		if !refRe.MatchString(g.Ref) || strings.Contains(g.Ref, "..") {
 			errs = append(errs, fmt.Errorf("invalid source.ref %q", g.Ref))
+		}
+		if g.GitHub != "" && g.Token != "" {
+			errs = append(errs, errors.New("source.token: not with source.github (the GitHub App gives builds their token)"))
 		}
 		for _, p := range []string{g.Dockerfile, g.Context} {
 			if p != "" && (!pathRe.MatchString(p) || strings.Contains(p, "..")) {

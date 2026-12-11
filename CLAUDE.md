@@ -150,9 +150,17 @@ disaster recovery (`bootstrap.sh --restore`, drill
 in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md); edge DNS
 (Cloudflare A records of the healthy edge nodes, node meta
 `flotila_public_ip` from `bootstrap.sh --public-ip`, `internal/edgedns`
-with the fake `cftest`, `server/edgedns.go`, System page in the UI).
+with the fake `cftest`, `server/edgedns.go`, System page in the UI); GitHub App connections (manifest flow,
+repository and branch pickers, short-lived per-repository build tokens,
+one webhook per connection for pushes and PR previews, commit statuses,
+preview comments; `internal/github` with the fake `ghtest`,
+`server/github.go`, docs/guide/github.md).
 
 Missing / ideas, roughly by priority:
+cluster management from the UI (add/remove nodes over SSH, drain, rolling
+upgrades of Nomad/Consul, the edge and flotila itself); more databases
+(MongoDB, MariaDB, libSQL, pgvector); observability (metrics, logs and
+alerts in one place), load balancer management, CrowdSec at the edge;
 the first provider release (the owner's one-time setup in
 docs/reference/development.md: mirror repo, GPG key, secrets, Registry).
 

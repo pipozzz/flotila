@@ -16,6 +16,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/autoscale"
 	"github.com/pipozzz/flotila/internal/edgedns"
+	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/server"
 )
@@ -33,6 +34,12 @@ func main() {
 	}
 	if v := os.Getenv("FLOTILA_CLOUDFLARE_ENDPOINT"); v != "" { // tests: a fake Cloudflare API
 		edgedns.CloudflareEndpoint = v
+	}
+	if v := os.Getenv("FLOTILA_GITHUB_API"); v != "" { // GitHub Enterprise (https://host/api/v3) or tests
+		github.API = v
+	}
+	if v := os.Getenv("FLOTILA_GITHUB_URL"); v != "" { // GitHub Enterprise web (https://host)
+		github.Web = v
 	}
 	if token == "" {
 		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")

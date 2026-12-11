@@ -1,11 +1,12 @@
 <script>
   // System (admin): build version, data schema, migration history and the
   // backups taken before each migration, with restore (to go back to an
-  // older release after an upgrade); registry credentials; edge DNS.
+  // older release after an upgrade); GitHub connections; registry credentials; edge DNS.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
   import EdgeDNS from '../components/EdgeDNS.svelte'
+  import GitHubApps from '../components/GitHubApps.svelte'
   import { api } from '../lib/api.js'
   import { refresh } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -130,6 +131,7 @@
     </section>
   {/if}
 
+  <GitHubApps />
   <Registries />
   <EdgeDNS />
 </div>

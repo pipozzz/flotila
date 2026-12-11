@@ -100,6 +100,22 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   the failover time. Alternatives left to the user: keepalived VIP,
   floating IP, provider LB.
 
+### GitHub App connections
+`server/github.go`, `internal/github`. Created from a manifest (no keys to
+copy): the browser posts it to GitHub, GitHub redirects back with a code
+that flotila trades for the private key and webhook secret (stored in
+`flotila/github/apps/<name>`). The callback has no session (the cookie is
+SameSite=Strict and GitHub's redirect is cross-site); a one-time random
+state started by an admin, valid an hour, authenticates it. Installations
+are read live (app JWT), not stored. A build of a `source.github` app gets
+an installation token restricted to its repository and `contents: read`
+(about an hour) in the build job's variable, and its ref resolved to a
+commit, so the build and the commit status refer to the same commit. One
+webhook per connection routes push events to the apps following the branch
+and pull_request events to previews (once per project). The reconciler
+reports each app's newest build as a commit status; a check-and-set record
+in `flotila/github/reports/<app>` keeps replicas from repeating it.
+
 ### Apps
 `App` → one Nomad service job (ID `<project>--<environment>--<name>`), one
 task group per `Service`: docker task running the app image (the service's

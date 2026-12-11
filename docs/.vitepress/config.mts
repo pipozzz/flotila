@@ -59,6 +59,7 @@ export default defineConfig({
         text: 'Deploying',
         items: [
           { text: 'Cron jobs', link: '/guide/cron' },
+          { text: 'GitHub', link: '/guide/github' },
           { text: 'Private registries', link: '/guide/registries' },
           { text: 'Projects as code', link: '/guide/as-code' },
           { text: 'Templates', link: '/guide/templates' },

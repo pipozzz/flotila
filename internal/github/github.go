@@ -1,0 +1,370 @@
+// Package github talks to GitHub as a GitHub App: the app is created from a
+// manifest (no keys to copy), signs JWTs with its private key, and asks for
+// short-lived installation tokens scoped to one repository for builds,
+// repository and branch listings, commit statuses and pull request comments.
+package github
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// API and Web are GitHub's endpoints (tests and GitHub Enterprise: env
+// FLOTILA_GITHUB_API / FLOTILA_GITHUB_WEB).
+var (
+	API = "https://api.github.com"
+	Web = "https://github.com"
+)
+
+// Error is an error answer from GitHub.
+type Error struct {
+	Status  int
+	Message string
+}
+
+func (e *Error) Error() string { return fmt.Sprintf("github: %s (%d)", e.Message, e.Status) }
+
+// NotFound reports a 404 answer (GitHub also answers 404 for no access).
+func NotFound(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Status == 404
+}
+
+// App is a GitHub App's identity.
+type App struct {
+	ID         int64
+	PrivateKey string // PEM
+	HTTP       *http.Client
+}
+
+func (a *App) client() *http.Client {
+	if a.HTTP != nil {
+		return a.HTTP
+	}
+	return &http.Client{Timeout: 20 * time.Second}
+}
+
+// JWT is the app's own token (10 minutes at most, GitHub's limit).
+func (a *App) JWT(now time.Time) (string, error) {
+	block, _ := pem.Decode([]byte(a.PrivateKey))
+	if block == nil {
+		return "", errors.New("github: private key is not PEM")
+	}
+	var key *rsa.PrivateKey
+	if k, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		key = k
+	} else if k, err2 := x509.ParsePKCS8PrivateKey(block.Bytes); err2 == nil {
+		var ok bool
+		if key, ok = k.(*rsa.PrivateKey); !ok {
+			return "", errors.New("github: private key is not RSA")
+		}
+	} else {
+		return "", fmt.Errorf("github: private key: %w", err)
+	}
+	enc := base64.RawURLEncoding
+	head := enc.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	claims, _ := json.Marshal(map[string]any{"iat": now.Add(-60 * time.Second).Unix(), "exp": now.Add(9 * time.Minute).Unix(), "iss": strconv.FormatInt(a.ID, 10)})
+	signing := head + "." + enc.EncodeToString(claims)
+	sum := sha256.Sum256([]byte(signing))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, sum[:])
+	if err != nil {
+		return "", err
+	}
+	return signing + "." + enc.EncodeToString(sig), nil
+}
+
+// call sends a request with auth ("Bearer <jwt>" or "token <installation token>").
+func call(ctx context.Context, c *http.Client, auth, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(API, "/")+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	req.Header.Set("User-Agent", "flotila")
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("github: %w", err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 300 {
+		var e struct {
+			Message string `json:"message"`
+		}
+		json.Unmarshal(data, &e)
+		if e.Message == "" {
+			e.Message = http.StatusText(resp.StatusCode)
+		}
+		return &Error{Status: resp.StatusCode, Message: e.Message}
+	}
+	if out != nil && len(data) > 0 {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+func (a *App) asApp(ctx context.Context, method, path string, in, out any) error {
+	jwt, err := a.JWT(time.Now())
+	if err != nil {
+		return err
+	}
+	return call(ctx, a.client(), "Bearer "+jwt, method, path, in, out)
+}
+
+// Installation is where the app is installed: a user or an organization.
+type Installation struct {
+	ID      int64  `json:"id"`
+	Account string `json:"account"`
+	Type    string `json:"type"` // User | Organization
+	All     bool   `json:"all_repositories"`
+	URL     string `json:"url"` // its settings page on GitHub
+}
+
+// Installations lists the app's installations.
+func (a *App) Installations(ctx context.Context) ([]Installation, error) {
+	var raw []struct {
+		ID      int64 `json:"id"`
+		Account struct {
+			Login string `json:"login"`
+			Type  string `json:"type"`
+		} `json:"account"`
+		Selection string `json:"repository_selection"`
+		HTMLURL   string `json:"html_url"`
+	}
+	if err := a.asApp(ctx, "GET", "/app/installations?per_page=100", nil, &raw); err != nil {
+		return nil, err
+	}
+	out := []Installation{}
+	for _, r := range raw {
+		out = append(out, Installation{ID: r.ID, Account: r.Account.Login, Type: r.Account.Type, All: r.Selection == "all", URL: r.HTMLURL})
+	}
+	return out, nil
+}
+
+// Token is an installation token: it acts as the app in one installation.
+type Token struct {
+	Token   string    `json:"token"`
+	Expires time.Time `json:"expires_at"`
+}
+
+// RepoToken is a token for one repository with the given permissions
+// (nil: all the app has), from the installation that has the repository.
+func (a *App) RepoToken(ctx context.Context, owner, repo string, perms map[string]string) (*Token, error) {
+	var inst struct {
+		ID int64 `json:"id"`
+	}
+	if err := a.asApp(ctx, "GET", "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+"/installation", nil, &inst); err != nil {
+		if NotFound(err) {
+			return nil, fmt.Errorf("github: the app is not installed on %s/%s (or has no access to it)", owner, repo)
+		}
+		return nil, err
+	}
+	body := map[string]any{"repositories": []string{repo}}
+	if perms != nil {
+		body["permissions"] = perms
+	}
+	var t Token
+	if err := a.asApp(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", inst.ID), body, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// InstallationToken is a token for a whole installation.
+func (a *App) InstallationToken(ctx context.Context, id int64) (*Token, error) {
+	var t Token
+	err := a.asApp(ctx, "POST", fmt.Sprintf("/app/installations/%d/access_tokens", id), map[string]any{}, &t)
+	return &t, err
+}
+
+// Repo is a repository the app can see.
+type Repo struct {
+	FullName      string `json:"full_name"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
+	CloneURL      string `json:"clone_url"`
+	Installation  int64  `json:"installation"`
+}
+
+// Repos lists every repository of every installation, sorted by name.
+func (a *App) Repos(ctx context.Context) ([]Repo, error) {
+	insts, err := a.Installations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []Repo{}
+	for _, in := range insts {
+		t, err := a.InstallationToken(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		for page := 1; page <= 20; page++ {
+			var res struct {
+				Total int    `json:"total_count"`
+				Repos []Repo `json:"repositories"`
+			}
+			if err := call(ctx, a.client(), "token "+t.Token, "GET", fmt.Sprintf("/installation/repositories?per_page=100&page=%d", page), nil, &res); err != nil {
+				return nil, err
+			}
+			for _, r := range res.Repos {
+				r.Installation = in.ID
+				out = append(out, r)
+			}
+			if len(res.Repos) < 100 {
+				break
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].FullName) < strings.ToLower(out[j].FullName) })
+	return out, nil
+}
+
+// Branches lists a repository's branches (up to 1000).
+func Branches(ctx context.Context, c *http.Client, token, owner, repo string) ([]string, error) {
+	out := []string{}
+	for page := 1; page <= 10; page++ {
+		var res []struct {
+			Name string `json:"name"`
+		}
+		if err := call(ctx, c, "token "+token, "GET", fmt.Sprintf("/repos/%s/%s/branches?per_page=100&page=%d", url.PathEscape(owner), url.PathEscape(repo), page), nil, &res); err != nil {
+			return nil, err
+		}
+		for _, b := range res {
+			out = append(out, b.Name)
+		}
+		if len(res) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// Commit resolves a branch, tag or SHA to a commit SHA.
+func Commit(ctx context.Context, c *http.Client, token, owner, repo, ref string) (string, error) {
+	var res struct {
+		SHA string `json:"sha"`
+	}
+	err := call(ctx, c, "token "+token, "GET", fmt.Sprintf("/repos/%s/%s/commits/%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(ref)), nil, &res)
+	return res.SHA, err
+}
+
+// Status sets a commit status: state pending | success | failure | error.
+func Status(ctx context.Context, c *http.Client, token, owner, repo, sha, state, context_, desc, target string) error {
+	if len(desc) > 140 {
+		desc = desc[:137] + "..."
+	}
+	body := map[string]string{"state": state, "context": context_, "description": desc}
+	if target != "" {
+		body["target_url"] = target
+	}
+	return call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/statuses/%s", url.PathEscape(owner), url.PathEscape(repo), sha), body, nil)
+}
+
+// Comment adds a comment to an issue or pull request.
+func Comment(ctx context.Context, c *http.Client, token, owner, repo string, number int, body string) error {
+	return call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/issues/%d/comments", url.PathEscape(owner), url.PathEscape(repo), number), map[string]string{"body": body}, nil)
+}
+
+// Conversion is what GitHub returns for a manifest code: the new app.
+type Conversion struct {
+	ID            int64  `json:"id"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	HTMLURL       string `json:"html_url"`
+	WebhookSecret string `json:"webhook_secret"`
+	PEM           string `json:"pem"`
+	Owner         struct {
+		Login string `json:"login"`
+	} `json:"owner"`
+}
+
+// Convert finishes the manifest flow (the code is valid for an hour, once).
+func Convert(ctx context.Context, c *http.Client, code string) (*Conversion, error) {
+	var out Conversion
+	if err := call(ctx, c, "", "POST", "/app-manifests/"+url.PathEscape(code)+"/conversions", nil, &out); err != nil {
+		return nil, err
+	}
+	if out.ID == 0 || out.PEM == "" {
+		return nil, errors.New("github: the conversion returned no app")
+	}
+	return &out, nil
+}
+
+// Manifest is the app flotila asks GitHub to create. base is flotila's public
+// URL; name is the connection's name in flotila.
+func Manifest(appName, base, name string) map[string]any {
+	return map[string]any{
+		"name":   appName,
+		"url":    base,
+		"public": false,
+		"hook_attributes": map[string]any{
+			"url":    base + "/hooks/github/" + name,
+			"active": true,
+		},
+		"redirect_url": base + "/api/github/apps/" + name + "/created",
+		"setup_url":    base + "/#/system",
+		"default_permissions": map[string]string{
+			"contents":      "read",
+			"metadata":      "read",
+			"pull_requests": "write",
+			"statuses":      "write",
+		},
+		"default_events": []string{"push", "pull_request"},
+	}
+}
+
+// NewAppURL is where the browser posts the manifest: a personal app, or one
+// owned by an organization.
+func NewAppURL(org, state string) string {
+	u := strings.TrimRight(Web, "/") + "/settings/apps/new"
+	if org != "" {
+		u = strings.TrimRight(Web, "/") + "/organizations/" + url.PathEscape(org) + "/settings/apps/new"
+	}
+	return u + "?state=" + url.QueryEscape(state)
+}
+
+var repoURLRe = regexp.MustCompile(`^https://[^/]+/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(\.git)?/?$`)
+
+// ParseRepo splits https://github.com/owner/repo[.git] into owner and repo.
+func ParseRepo(u string) (owner, repo string, ok bool) {
+	m := repoURLRe.FindStringSubmatch(u)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// RepoURL is the https clone URL of owner/repo.
+func RepoURL(fullName string) string {
+	return strings.TrimRight(Web, "/") + "/" + fullName
+}

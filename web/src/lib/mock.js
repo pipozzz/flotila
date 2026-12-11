@@ -711,6 +711,16 @@ let edgeDNS = {
     records: { 'edge.acme.dev': ['203.0.113.11', '203.0.113.12'], 'acme.dev': ['203.0.113.11', '203.0.113.12'] },
   },
 }
+const githubApps = [
+  { name: 'github', org: 'acme', app_id: 912345, slug: 'flotila-github-3fa9c1', html_url: 'https://github.com/apps/flotila-github-3fa9c1', owner: 'acme',
+    created: ago(86400 * 9), created_by: 'admin', pending: false, install_url: 'https://github.com/apps/flotila-github-3fa9c1/installations/new',
+    installations: [{ id: 51, account: 'acme', type: 'Organization', all_repositories: false, url: 'https://github.com/organizations/acme/settings/installations/51' }], apps: ['shop--production--api'] },
+]
+const githubRepos = [
+  { full_name: 'acme/api', private: true, default_branch: 'main', clone_url: 'https://github.com/acme/api.git', installation: 51 },
+  { full_name: 'acme/landing', private: false, default_branch: 'main', clone_url: 'https://github.com/acme/landing.git', installation: 51 },
+  { full_name: 'acme/shop-web', private: true, default_branch: 'develop', clone_url: 'https://github.com/acme/shop-web.git', installation: 51 },
+]
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
 ]
@@ -749,6 +759,27 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const rec = { host, username: body.username, has_password: true }
     if (i < 0) registries.push(rec); else registries[i] = rec
     return { ...rec, apps: 0 }
+  }
+  if (p === '/api/github/apps') {
+    if (method === 'POST') {
+      if (githubApps.some((g) => g.name === body.name && !g.pending)) fail(409, `a GitHub App named ${body.name} is already connected`)
+      fail(422, 'the demo cannot create a GitHub App: in a real cluster this opens GitHub with the app manifest')
+    }
+    return structuredClone(githubApps)
+  }
+  if ((m = p.match(/^\/api\/github\/apps\/([^/]+)\/repos$/))) return structuredClone(githubRepos)
+  if ((m = p.match(/^\/api\/github\/apps\/([^/]+)\/branches$/))) {
+    const r = url.searchParams.get('repo')
+    return r === 'acme/shop-web' ? ['develop', 'main', 'feat/checkout'] : ['main', 'staging']
+  }
+  if ((m = p.match(/^\/api\/github\/apps\/([^/]+)$/))) {
+    const i = githubApps.findIndex((g) => g.name === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'not found')
+    if (method === 'DELETE') {
+      if (githubApps[i].apps.length) fail(409, `used by ${githubApps[i].apps.join(', ')}: change their source first`)
+      githubApps.splice(i, 1); return null
+    }
+    return structuredClone(githubApps[i])
   }
   if (p === '/api/edge/dns/sync') {
     if (!edgeDNS) fail(404, 'edge DNS is not set up')
