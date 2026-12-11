@@ -111,6 +111,7 @@ jobs:
       - name: integration tests
         env:
           SUDO: sudo
+          KEEP: "1" # the runner goes away anyway; keeps the agent logs for the next step
         run: test/integration/run.sh
       - name: agent logs
         if: failure()
