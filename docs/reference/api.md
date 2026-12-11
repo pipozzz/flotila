@@ -136,7 +136,7 @@ POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successf
 GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
-                                 kind: postgres | mysql | mariadb | redis
+                                 kind: postgres | mysql | mariadb | mongodb | redis
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
                                  omitted keeps), see [Databases](/guide/databases)
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)

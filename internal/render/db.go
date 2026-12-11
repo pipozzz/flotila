@@ -74,6 +74,11 @@ func DBJob(d *app.Database) *api.Job {
 	case "mysql":
 		task.Env = map[string]string{"MYSQL_USER": app.DBUser, "MYSQL_DATABASE": d.Name}
 		env = "MYSQL_PASSWORD={{ $p }}\nMYSQL_ROOT_PASSWORD"
+	case "mongodb":
+		// The app user is a root user in the admin database (authSource=admin
+		// in the URL); the database itself appears on the first write.
+		task.Env = map[string]string{"MONGO_INITDB_ROOT_USERNAME": app.DBUser, "MONGO_INITDB_DATABASE": d.Name}
+		env = "MONGO_INITDB_ROOT_PASSWORD"
 	case "mariadb":
 		task.Env = map[string]string{"MARIADB_USER": app.DBUser, "MARIADB_DATABASE": d.Name}
 		env = "MARIADB_PASSWORD={{ $p }}\nMARIADB_ROOT_PASSWORD"
@@ -154,6 +159,8 @@ DBPORT={{ .Port }}
 		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc`, app.DBUser, d.Name)
 	case "mysql":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
+	case "mongodb":
+		script = mongoAuth + fmt.Sprintf(`mongodump "$@" --host "$DBHOST" --port "$DBPORT" --db %s --archive=/alloc/data/dump.archive`, d.Name)
 	case "mariadb":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb-dump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
 	case "redis":
@@ -162,6 +169,13 @@ DBPORT={{ .Port }}
 	bj.dump(d.Image(), script, addr)
 	return bj.finish("/alloc/data", d.Backup.KeepDaily)
 }
+
+// mongoAuth puts the password in a config file instead of the command line
+// (the generated password is hex, so it needs no YAML escaping); "$@"-style
+// tools then take --config.
+const mongoAuth = `printf 'password: "%s"\n' "$PASSWORD" > /tmp/mongo.yaml
+set -- --config /tmp/mongo.yaml --username ` + app.DBUser + ` --authenticationDatabase admin
+`
 
 // linkTemplate renders each linked database's URL from its current Consul
 // address and the password in LinkPath. A moved/restarted database changes
@@ -179,7 +193,8 @@ func linkTemplate(a *app.App, path string) *api.Template {
 			if dbName == "" {
 				dbName = l.DB
 			}
-			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s" (index $v %q).Value .Address .Port`, app.Kinds[l.Kind].Scheme, app.DBUser, dbName, l.DB)
+			k := app.Kinds[l.Kind]
+			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" (index $v %q).Value .Address .Port`, k.Scheme, app.DBUser, dbName, k.URLQuery, l.DB)
 		}
 		fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n", l.DB, l.Env, url)
 		dbName := l.Name

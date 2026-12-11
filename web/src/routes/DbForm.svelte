@@ -22,7 +22,7 @@
   }))
   const editing = !!id
   // Mirrors app.Kinds (internal/app/db.go).
-  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, redis: { version: '7.4-alpine', mem: 256 } }
+  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, redis: { version: '7.4-alpine', mem: 256 } }
 
   let loading = $state(editing)
   let loadError = $state('')
@@ -109,7 +109,7 @@
     <h2 id="h-eng" class="text-[16px] font-semibold">Engine</h2>
     <div class="mt-4">
       <Choice label="Engine" bind:value={kind} disabled={editing} options={Object.entries(dbKind).map(([k, v]) => ({
-        value: k, title: v.label, sub: k === 'redis' ? 'Cache and queues' : 'Relational database', swatch: v.color, short: v.short,
+        value: k, title: v.label, sub: k === 'redis' ? 'Cache and queues' : k === 'mongodb' ? 'Document database' : 'Relational database', swatch: v.color, short: v.short,
       }))} />
       {#if editing}<p class="mt-2 text-[12px] text-faint">The engine cannot change after creation.</p>{/if}
     </div>

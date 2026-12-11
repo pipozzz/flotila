@@ -125,7 +125,7 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 		if d.Kind == "redis" {
 			out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
 		} else {
-			out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s", k.Scheme, app.DBUser, pw, addr, d.Name)
+			out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s%s", k.Scheme, app.DBUser, pw, addr, d.Name, k.URLQuery)
 		}
 	}
 	writeJSON(w, out)

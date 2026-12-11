@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/nomad/api"
+
 	"github.com/pipozzz/flotila/internal/app"
 )
 
@@ -192,5 +194,37 @@ func TestMariaDB(t *testing.T) {
 	}
 	if !strings.Contains(dump, "mariadb-dump") || !strings.Contains(dump, "--single-transaction") || !strings.Contains(load, `mariadb -h "$DBHOST"`) || !strings.Contains(load, "dump.sql") {
 		t.Fatalf("dump %q\nload %q", dump, load)
+	}
+}
+
+func TestMongoDB(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--docs", Name: "docs", Kind: "mongodb", Version: "8.2", CPU: 500, MemoryMB: 1024,
+		Backup: &app.DBBackup{Schedule: "0 3 * * *", KeepDaily: 7}}
+	task := DBJob(d).TaskGroups[0].Tasks[0]
+	if task.Config["image"] != "mongo:8.2" || task.Env["MONGO_INITDB_ROOT_USERNAME"] != "app" ||
+		!strings.Contains(*task.Templates[0].EmbeddedTmpl, "MONGO_INITDB_ROOT_PASSWORD=") {
+		t.Fatalf("task %v %v", task.Config, task.Env)
+	}
+	args := func(j *api.Job) string {
+		var s string
+		for _, tg := range j.TaskGroups {
+			for _, tk := range tg.Tasks {
+				if a, ok := tk.Config["args"].([]string); ok {
+					s += strings.Join(a, " ")
+				}
+			}
+		}
+		return s
+	}
+	dump, load := args(DBBackupJob(d)), args(RestoreJob(d, "r1", "abcd1234"))
+	if !strings.Contains(dump, `mongodump "$@"`) || !strings.Contains(dump, "--db docs --archive=/alloc/data/dump.archive") || strings.Contains(dump, "--password") {
+		t.Fatalf("dump %q", dump)
+	}
+	if !strings.Contains(load, `--nsTo='docs.$coll$'`) || !strings.Contains(load, "--drop") || !strings.Contains(load, "dump.archive") {
+		t.Fatalf("load %q", load)
+	}
+	a := &app.App{ID: "shop--prod--web", Databases: []app.DBLink{{DB: d.ID, Name: "docs", Kind: "mongodb", Env: "MONGODB_URL"}}}
+	if tmpl := *linkTemplate(a, "p").EmbeddedTmpl; !strings.Contains(tmpl, `mongodb://app:%s@%s:%d/docs?authSource=admin`) {
+		t.Fatalf("link %s", tmpl)
 	}
 }
