@@ -143,8 +143,8 @@ memory_high, disk_high: conditions with pending/firing state in the
 notify variable, `server/alerts.go`).
 
 Missing / ideas, roughly by priority:
-private registry credentials for `image:`, edge extras (TCP
-services, client IP behind a CDN),
+private registry credentials for `image:`, TCP services at the
+edge,
 publishing the Terraform provider (needs its own public repo + GoReleaser),
 documented disaster recovery drill.
 

@@ -376,7 +376,7 @@
                         <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
                           <TagInput id="s{s.key}-redir" bind:values={s.redirect_from} placeholder="www.example.com" validate={domainError} mono max={10} />
                         </Field>
-                        <Field label="Allow only from" id="s{s.key}-ips" optional hint="IP addresses or CIDR ranges; everyone else gets 403 at the edge. Empty = everyone.">
+                        <Field label="Allow only from" id="s{s.key}-ips" optional hint="IP addresses or CIDR ranges; everyone else gets 403 at the edge. Empty = everyone. Behind a CDN, set the edge's TRUSTED_PROXIES.">
                           <TagInput id="s{s.key}-ips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
                         </Field>
                         <div>

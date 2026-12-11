@@ -134,3 +134,18 @@ plane logs each attempt with its event); alert state read from
 | Same service with `memory_mb` 256 | `memory_high` resolved and sent (15:31:25) |
 | busybox `sh -c "sleep 2; exit 1"` | `crash_loop` sent ("crashed 3 times in 15m"). First version counted a failed instance without its restarts, so the count dropped below 3 when the second instance failed and the alert resolved by itself: fixed, the alert stays while the service keeps crashing |
 | `node_down` | not tried (one node) |
+
+## Results (2026-12-11, client IP behind a proxy)
+
+`NODES=1 up.sh`, app `traefik/whoami` on `web.bs.localhost` with
+`allow_ips: [203.0.113.7]`; curl on bs1 (from 127.0.0.1) through the edge,
+edge variable changed with the other keys kept.
+
+| Scenario | Result |
+|---|---|
+| No `TRUSTED_PROXIES`, `X-Forwarded-For: 203.0.113.7` | 403 (header ignored) |
+| `TRUSTED_PROXIES=127.0.0.1/32`, `X-Forwarded-For: 203.0.113.7` | 200 |
+| Same, `X-Forwarded-For: 198.51.100.1` / no header | 403 / 403 |
+| Spoofed left entry `203.0.113.7, 198.51.100.1` | 403 (read from the right) |
+| `CLIENT_IP_HEADERS="CF-Connecting-IP X-Forwarded-For"`, `CF-Connecting-IP: 203.0.113.7` | 200 |
+| What the app sees | `X-Forwarded-For: 203.0.113.7, 127.0.0.1` |
