@@ -86,9 +86,57 @@ func DBJob(d *app.Database) *api.Job {
 		Envvars:  ptr(true),
 	}}
 	tg.Tasks = []*api.Task{task}
+	if d.Kind == "postgres" && len(d.Extensions) > 0 {
+		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
+	}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
 }
+
+// pgSetupTask runs after Postgres starts, on every start (idempotent): it
+// creates the extensions, and after a switch between the alpine (musl) and
+// the Debian (glibc) image, whose text collations sort differently, it
+// rebuilds the indexes once and records the new collation version (Postgres
+// 15+ tracks it; older ones skip the step). The record is written directly:
+// ALTER DATABASE … REFRESH COLLATION VERSION refuses to go from no version
+// (musl reports none) to one.
+func pgSetupTask(d *app.Database) *api.Task {
+	var sql strings.Builder
+	for _, e := range d.Extensions {
+		fmt.Fprintf(&sql, "CREATE EXTENSION IF NOT EXISTS %q;", e)
+	}
+	script := fmt.Sprintf(`set -e
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=%[1]s PGDATABASE=%[2]s PGPASSWORD="$POSTGRES_PASSWORD"
+i=0; until pg_isready -q; do i=$((i+1)); [ $i -lt 90 ] || { echo "postgres not ready"; exit 1; }; sleep 2; done
+psql -v ON_ERROR_STOP=1 -qc %[3]s
+if [ "$(psql -tAc 'SHOW server_version_num')" -ge 150000 ] && [ "$(psql -tAc 'SELECT datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()')" = t ]; then
+  echo "flotila: collation version changed (new image); reindexing %[2]s"
+  psql -v ON_ERROR_STOP=1 -qc 'REINDEX DATABASE %[4]s' -c "UPDATE pg_database SET datcollversion = pg_database_collation_actual_version(oid) WHERE datname = current_database()"
+fi
+echo "flotila: extensions ready: %[5]s"`, app.DBUser, d.Name, shellQuote(sql.String()), pgIdent(d.Name), strings.Join(d.Extensions, ", "))
+	t := api.NewTask("setup", "docker").
+		SetConfig("image", d.Image()).
+		// Postgres's own network namespace: localhost, whatever addresses
+		// the node gives allocations.
+		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}").
+		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
+		SetConfig("args", []string{literal(script)})
+	t.Lifecycle = &api.TaskLifecycle{Hook: api.TaskLifecycleHookPoststart}
+	t.Resources = &api.Resources{CPU: ptr(100), MemoryMB: ptr(64)}
+	t.Templates = []*api.Template{{
+		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}POSTGRES_PASSWORD={{ .PASSWORD.Value | toJSON }}
+{{ end }}`, d.ID)),
+		DestPath: ptr("secrets/db.env"),
+		Envvars:  ptr(true),
+	}}
+	return t
+}
+
+// shellQuote quotes s for a POSIX shell.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// pgIdent quotes a Postgres identifier (database names are [a-z0-9-]).
+func pgIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
 
 // DBBackupJob dumps the database over the network (address from Consul) and
 // ships the dump with restic. PASSWORD is in the backup job's own variable.

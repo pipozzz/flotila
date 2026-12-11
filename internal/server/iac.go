@@ -262,6 +262,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Backup != nil {
 		c["backup"] = d.Backup
 	}
+	if len(d.Extensions) > 0 {
+		c["extensions"] = d.Extensions
+	}
 	return c
 }
 

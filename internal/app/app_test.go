@@ -100,3 +100,28 @@ func TestCronValidate(t *testing.T) {
 		t.Fatal(id)
 	}
 }
+
+func TestDatabaseExtensions(t *testing.T) {
+	d := Database{ID: MakeID("shop", "prod", "pg"), Name: "pg", Project: "shop", Environment: "prod", Kind: "postgres", Extensions: []string{"vector"}}
+	d.Defaults()
+	if err := d.Validate(); err != nil || d.Image() != "pgvector/pgvector:pg17" {
+		t.Fatalf("%v %s", err, d.Image())
+	}
+	d.Version = "16.4"
+	if d.Image() != "pgvector/pgvector:pg16" {
+		t.Fatal(d.Image())
+	}
+	for _, bad := range []Database{
+		{Kind: "postgres", Version: "12-alpine", Extensions: []string{"vector"}},
+		{Kind: "postgres", Version: "latest", Extensions: []string{"vector"}},
+		{Kind: "postgres", Version: "17", Extensions: []string{"postgis"}},
+		{Kind: "postgres", Version: "17", Extensions: []string{"vector", "vector"}},
+		{Kind: "redis", Version: "7", Extensions: []string{"vector"}},
+	} {
+		bad.ID, bad.Name, bad.Project, bad.Environment = d.ID, d.Name, d.Project, d.Environment
+		bad.MemoryMB = 256
+		if bad.Validate() == nil {
+			t.Errorf("%+v passed", bad)
+		}
+	}
+}

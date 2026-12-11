@@ -46,6 +46,28 @@ type Database struct {
 	MemoryMB    int       `json:"memory_mb,omitempty"`
 	Backup      *DBBackup `json:"backup,omitempty"`
 	Project     string    `json:"project"`
+	// Extensions (postgres): "vector" runs the pgvector image of the same
+	// major version and creates the extension. Extensions cannot be removed.
+	Extensions []string `json:"extensions,omitempty"`
+}
+
+// Extensions available per kind.
+var Extensions = map[string][]string{"postgres": {"vector"}}
+
+// HasExtension reports whether the database enables extension e.
+func (d *Database) HasExtension(e string) bool { return slices.Contains(d.Extensions, e) }
+
+// PostgresMajor is the major version in a postgres tag: 17 for 17-alpine,
+// 16.4 or 16; 0 if the tag does not start with one.
+func PostgresMajor(tag string) int {
+	n := 0
+	for _, c := range tag {
+		if c < '0' || c > '9' {
+			break
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
 }
 
 // Normalize upgrades older records (see App.Normalize).
@@ -82,6 +104,10 @@ type DBLink struct {
 var LinkParts = []string{"host", "port", "hostport", "user", "password", "database"}
 
 func (d *Database) Image() string {
+	if d.Kind == "postgres" && d.HasExtension("vector") {
+		// Debian-based, one tag per Postgres major with the newest pgvector.
+		return fmt.Sprintf("pgvector/pgvector:pg%d", PostgresMajor(d.Version))
+	}
 	k := Kinds[d.Kind]
 	return k.Image + ":" + d.Version
 }
@@ -124,6 +150,16 @@ func (d *Database) Validate() error {
 	}
 	if b := d.Backup; b != nil && strings.TrimSpace(b.Schedule) == "" {
 		errs = append(errs, errors.New("backup needs a schedule"))
+	}
+	for i, e := range d.Extensions {
+		if !slices.Contains(Extensions[d.Kind], e) {
+			errs = append(errs, fmt.Errorf("extension %q: not available for %s (available: %s)", e, d.Kind, strings.Join(Extensions[d.Kind], ", ")))
+		} else if slices.Contains(d.Extensions[:i], e) {
+			errs = append(errs, fmt.Errorf("extension %q twice", e))
+		}
+	}
+	if d.HasExtension("vector") && PostgresMajor(d.Version) < 13 {
+		errs = append(errs, fmt.Errorf("extension vector: needs a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))
 	}
 	return errors.Join(errs...)
 }

@@ -148,3 +148,21 @@ func TestConsulReaders(t *testing.T) {
 		t.Error("restore job: no Consul lookup found")
 	}
 }
+
+func TestDBJobExtensions(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--pg", Name: "pg", Kind: "postgres", Version: "17-alpine", CPU: 500, MemoryMB: 512}
+	if tasks := DBJob(d).TaskGroups[0].Tasks; len(tasks) != 1 || tasks[0].Config["image"] != "postgres:17-alpine" {
+		t.Fatalf("plain postgres: %v", tasks)
+	}
+	d.Extensions = []string{"vector"}
+	tasks := DBJob(d).TaskGroups[0].Tasks
+	if len(tasks) != 2 || tasks[0].Config["image"] != "pgvector/pgvector:pg17" || tasks[1].Config["image"] != "pgvector/pgvector:pg17" {
+		t.Fatalf("tasks %v", tasks)
+	}
+	setup := tasks[1]
+	script := setup.Config["args"].([]string)[0]
+	if setup.Lifecycle == nil || setup.Lifecycle.Hook != "poststart" || setup.Lifecycle.Sidecar ||
+		!strings.Contains(script, `CREATE EXTENSION IF NOT EXISTS "vector";`) || !strings.Contains(script, `REINDEX DATABASE "pg"`) {
+		t.Fatalf("setup %v %s", setup.Lifecycle, script)
+	}
+}

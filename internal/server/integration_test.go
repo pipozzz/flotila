@@ -833,6 +833,86 @@ func TestIntegration(t *testing.T) {
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("pgvector", func(t *testing.T) {
+		root.t = t
+		db := proj + "--staging--vec"
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "version": "12-alpine", "extensions": []string{"vector"}})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{"postgis"}})
+		// A plain (alpine) database with data and a text index first.
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		waitHealthy(t, root, "dbs", db, 0)
+		// psql inside the database's container (local socket).
+		psql := func(sql string) string {
+			t.Helper()
+			deadline := time.Now().Add(2 * time.Minute)
+			for {
+				stubs, _, err := nc.Jobs().Allocations(db, false, nil)
+				var out, errb bytes.Buffer
+				code := -1
+				for _, st := range stubs {
+					if st.ClientStatus != "running" || st.DesiredStatus != "run" {
+						continue
+					}
+					al, _, err := nc.Allocations().Info(st.ID, nil)
+					if err != nil {
+						continue
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+					code, err = nc.Allocations().Exec(ctx, al, "postgres", false,
+						[]string{"psql", "-U", "app", "-d", "vec", "-v", "ON_ERROR_STOP=1", "-tAc", sql},
+						strings.NewReader(""), &out, &errb, make(chan api.TerminalSize), nil)
+					cancel()
+					if err != nil {
+						code = -1
+					}
+					break
+				}
+				if code == 0 {
+					return strings.TrimSpace(out.String())
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("psql %q: %v exit %d: %s", sql, err, code, errb.String())
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}
+		psql("CREATE TABLE t (name text PRIMARY KEY); INSERT INTO t VALUES ('zeta'), ('Alpha'), ('beta')")
+
+		// Switch to pgvector: same data, the extension, collation refreshed.
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"vector"}})
+		waitHealthy(t, root, "dbs", db, 1)
+		if j, _, err := nc.Jobs().Info(db, nil); err != nil || j.TaskGroups[0].Tasks[0].Config["image"] != "pgvector/pgvector:pg17" {
+			t.Fatalf("db job: %v", err)
+		}
+		// The setup task runs after the database starts.
+		for i := 0; psql("SELECT count(*) FROM pg_extension WHERE extname = 'vector'") != "1"; i++ {
+			if i == 60 {
+				t.Fatal("extension vector not created")
+			}
+			time.Sleep(2 * time.Second)
+		}
+		for i := 0; psql("SELECT datcollversion IS NOT DISTINCT FROM pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = 'vec'") != "t"; i++ {
+			if i == 30 {
+				t.Fatal("collation version not refreshed")
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if rows := psql("SELECT string_agg(name, ',' ORDER BY name) FROM t"); rows != "Alpha,beta,zeta" {
+			t.Fatalf("data after the switch: %q", rows)
+		}
+		psql("CREATE TABLE items (id int PRIMARY KEY, v vector(3)); INSERT INTO items VALUES (1, '[1,0,0]'), (2, '[0,1,0]')")
+		if id := psql("SELECT id FROM items ORDER BY v <-> '[0.9,0.1,0]' LIMIT 1"); id != "1" {
+			t.Fatalf("nearest: %q", id)
+		}
+		// Omitted extensions are kept; removing one is refused.
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); !strings.Contains(fmt.Sprint(d), "vector") {
+			t.Fatalf("extensions dropped: %v", d)
+		}
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
+	})
+
 	t.Run("templates", func(t *testing.T) {
 		root.t = t
 		ts := root.must(200, "GET", "/api/templates", nil)

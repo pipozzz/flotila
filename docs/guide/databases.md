@@ -1,0 +1,49 @@
+# Databases
+
+A database is one instance of postgres, mysql or redis on a persistent
+volume, in one environment. flotila generates its password, and apps that
+link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
+optionally, its parts:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "version": "17-alpine", "memory_mb": 1024,
+ "backup": {"schedule": "0 3 * * *", "keep_daily": 14}}
+
+PUT /api/apps/shop--production--web
+{"image": "...", "databases": [{"db": "shop--production--main"}], ...}
+```
+
+Backups, restore and cloning another database's backup live on the database
+page (API: `/api/dbs/{id}/backups`, `/restore`). A major version change
+(`16` → `17`) needs a dump and restore; minor ones are a new image tag.
+
+## pgvector
+
+For embeddings and similarity search, turn on **pgvector** on a postgres
+database (UI: the database form; API: `extensions`):
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "version": "17-alpine", "extensions": ["vector"]}
+```
+
+The database then runs the `pgvector/pgvector:pg17` image (the same Postgres
+major as `version`, 13 or newer) and creates the extension on every start,
+so it is there for the linked apps:
+
+```sql
+CREATE TABLE items (id bigserial PRIMARY KEY, embedding vector(1536));
+CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);
+SELECT id FROM items ORDER BY embedding <=> $1 LIMIT 10;
+```
+
+- Turning it on for an existing database keeps the data: the database
+  restarts on the new image. The pgvector image is Debian-based while the
+  default tags are Alpine, and the two sort text differently, so on that first
+  start flotila rebuilds the database's indexes once (`REINDEX DATABASE`;
+  tables are locked meanwhile, so a big database is briefly slow).
+- It cannot be turned off again (tables may use the `vector` type); a `PUT`
+  without `extensions` keeps it.
+- Backups and restore work as before. To restore a backup of a pgvector
+  database into another database, turn pgvector on there first.
