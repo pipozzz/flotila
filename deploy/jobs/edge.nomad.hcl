@@ -34,10 +34,6 @@
 #   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
 #                CrowdSec is on (System page): every site then goes through
 #                the crowdsec handler and writes an access log
-#   PROXY_PROTOCOL_FROM  addresses (CIDR, space or comma separated) whose
-#                connections start with a PROXY protocol header, which then
-#                gives the client IP; set by the control plane when it manages
-#                a load balancer with proxy protocol (System page, edge entry)
 #   any other key (CF_API_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 #   AWS_REGION, DO_AUTH_TOKEN, ...) is exported to Caddy as an env var, so
 #   provider credentials never appear in the Caddyfile or the job spec.
@@ -119,7 +115,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|PROXY_PROTOCOL_FROM)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -154,24 +150,13 @@ job "flotila-edge" {
         {{- else if .CF_API_TOKEN.Value }}
           acme_dns cloudflare {env.CF_API_TOKEN}
         {{- end }}
-        {{- $hdrs := .CLIENT_IP_HEADERS.Value }}{{ $pp := .PROXY_PROTOCOL_FROM.Value }}
-        {{- if or .TRUSTED_PROXIES.Value $pp }}
-          servers {
-        {{- with $pp }}
-            listener_wrappers {
-              proxy_protocol {
-                timeout 5s
-                allow {{ . | replaceAll "," " " }}
-              }
-              tls
-            }
-        {{- end }}
+        {{- $hdrs := .CLIENT_IP_HEADERS.Value }}
         {{- with .TRUSTED_PROXIES.Value }}
+          servers {
             trusted_proxies static {{ . | replaceAll "," " " }}
             trusted_proxies_strict
         {{- with $hdrs }}
             client_ip_headers {{ . }}
-        {{- end }}
         {{- end }}
           }
         {{- end }}

@@ -98,20 +98,7 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   healthy node the records stay (an empty answer is worse than a stale
   one). DNS round robin, so clients retry another address and TTL bounds
   the failover time. Alternatives left to the user: keepalived VIP,
-  other providers' LBs.
-- Edge entry (`server/edgeentry.go`, `autoscale/hetzner_lb.go`): a Hetzner
-  load balancer whose server targets are the healthy edge nodes, or a
-  floating IP kept on one; same node checks and the same 2-failure rule as
-  edge DNS (`edgedns.Want`), nodes matched to servers by public IPv4, lease
-  loop every 30 s, `flotila/edge/entry`. The floating IP stays put while its
-  node is healthy (no flapping). TCP passthrough keeps TLS on the edge
-  (certs in Consul as before). Proxy protocol is a two-step handshake: the
-  control plane writes `PROXY_PROTOCOL_FROM` into the edge's variable (Caddy
-  `proxy_protocol` listener wrapper, which still accepts plain connections
-  from those addresses), and only a later sync, once the edge has been told,
-  makes the LB send headers; off is the reverse, so no window where the
-  edge drops connections. Every edge node carries the floating IP on its
-  interface (`bootstrap.sh --floating-ip`), Hetzner routes it to one.
+  floating IP, provider LB.
 
 ### CrowdSec at the edge
 `server/crowdsec.go`, `internal/crowdsec` (LAPI client as the machine),

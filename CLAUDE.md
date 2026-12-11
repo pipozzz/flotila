@@ -171,12 +171,7 @@ one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
 `server/github.go`, docs/guide/github.md); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
-`server/cluster.go`, `test/bootstrap/cluster.sh`); edge entry (a Hetzner
-load balancer with the healthy edge nodes as targets and optional proxy
-protocol, or a floating IP moved to a healthy edge node;
-`server/edgeentry.go`, `autoscale/hetzner_lb.go`, fake
-`hcloudtest/edge.go`, `bootstrap.sh --floating-ip`,
-`test/bootstrap/edgeentry.sh`); CrowdSec at the edge (Local API job and
+`server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
 agents on the edge nodes reading the edge's access log from Docker, bouncer
 in the edge image, decisions with unblock and manual bans, community
 blocklist and console enrollment; `server/crowdsec.go`,
