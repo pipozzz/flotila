@@ -7,6 +7,10 @@ The release notes say what changed and whether anything else is needed.
 
 ## Clusters made with bootstrap.sh
 
+From the UI: **Cluster → Upgrades → flotila** does what follows, node by
+node, through the node agents (bootstrap.sh v0.4.0 and newer; see
+[Cluster](/guide/cluster#upgrades)). By hand:
+
 On the first node, run bootstrap.sh with the new version:
 
 ```sh
@@ -32,7 +36,8 @@ curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s --
 ```
 
 Nomad and Consul are not upgraded this way: bootstrap.sh installs them once
-and holds the packages. Upgrade them deliberately, one server at a time,
+and holds the packages. **Cluster → Upgrades → Nomad and Consul** upgrades
+them one node at a time, servers first. By hand: one server at a time,
 following HashiCorp's upgrade guides. New nodes get the versions pinned in
 bootstrap.sh.
 

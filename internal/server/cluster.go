@@ -45,6 +45,8 @@ type clusterNode struct {
 	Memory     int64      `json:"memory_mb"`
 	MemoryUsed int64      `json:"memory_used_mb"`
 	Allocs     int        `json:"allocs"` // running or pending
+	// The node agent (bootstrap.sh) that carries out upgrades; nil: none.
+	Agent *store.Agent `json:"agent,omitempty"`
 }
 
 type drainView struct {
@@ -142,6 +144,11 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		v.Nodes = append(v.Nodes, n)
 	}
 	sort.Slice(v.Nodes, func(i, j int) bool { return v.Nodes[i].Name < v.Nodes[j].Name })
+	if agents, err := s.store.ListAgents(); err == nil {
+		for i := range v.Nodes {
+			v.Nodes[i].Agent = agents[v.Nodes[i].ID]
+		}
+	}
 
 	if h, _, err := s.nomad.Operator().AutopilotServerHealth((&api.QueryOptions{}).WithContext(r.Context())); err != nil {
 		v.ServersError = err.Error()
@@ -280,6 +287,7 @@ func (s *Server) removeNode(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	s.store.ForgetNode(n.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

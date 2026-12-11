@@ -31,9 +31,12 @@ type Server struct {
 	token string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
 	build render.BuildOpts
 
-	keyMu  sync.Mutex
-	key    []byte // session signing key, cached
-	logins limiter
+	keyMu sync.Mutex
+
+	upgradeMu sync.Mutex  // one upgrade step at a time per replica
+	latest    latestCache // newest Nomad, Consul and flotila releases
+	key       []byte      // session signing key, cached
+	logins    limiter
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -104,6 +107,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}/drain", s.need(A, s.undrainNode))
 	mux.HandleFunc("PUT /api/cluster/nodes/{id}/eligibility", s.need(A, s.nodeEligibility))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", s.need(A, s.removeNode))
+	mux.HandleFunc("GET /api/cluster/upgrade", s.need(A, s.getUpgrade))
+	mux.HandleFunc("POST /api/cluster/upgrade", s.need(A, s.startUpgrade))
+	mux.HandleFunc("POST /api/cluster/upgrade/cancel", s.need(A, s.cancelUpgrade))
+	mux.HandleFunc("POST /api/cluster/upgrade/resume", s.need(A, s.resumeUpgrade))
 	mux.HandleFunc("GET /api/github/apps", s.need(D, s.listGitHubApps))
 	mux.HandleFunc("POST /api/github/apps", s.need(A, s.createGitHubApp))
 	mux.HandleFunc("GET /api/github/apps/{name}", s.need(D, s.getGitHubApp))

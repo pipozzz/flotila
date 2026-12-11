@@ -322,6 +322,31 @@ CLIENT_JOIN_POLICY='namespace "default" {
     }
   }
 }'
+# The node agent (flotila-agent, below) reads the operation flotila asks of
+# its node and reports back; one token for all agents, in the join bundles.
+AGENT_POLICY='namespace "default" {
+  variables {
+    path "flotila/cluster/ops/*" {
+      capabilities = ["read"]
+    }
+    path "flotila/cluster/agents/*" {
+      capabilities = ["read", "write"]
+    }
+  }
+}'
+agent_token_ensure() { # needs NOMAD_TOKEN (management); sets AGENT_TOKEN
+	f=$(mktemp)
+	printf '%s\n' "$AGENT_POLICY" >"$f"
+	nomad acl policy apply -description "flotila node agents: upgrade operations" flotila-agent "$f" >/dev/null
+	rm -f "$f"
+	AGENT_TOKEN=$(cat "$ETC/nomad-agent.token" 2>/dev/null || true)
+	if [ -z "$AGENT_TOKEN" ] || ! ncurl /v1/acl/token/self -H "X-Nomad-Token: $AGENT_TOKEN" >/dev/null; then
+		AGENT_TOKEN=$(nomad acl token create -name "flotila node agents" -policy flotila-agent -json | jq -r .SecretID) ||
+			die "could not create the node agent token"
+		(umask 077; printf '%s\n' "$AGENT_TOKEN" >"$ETC/nomad-agent.token")
+	fi
+}
+
 # Where the next node fetches this script: the same release as this node.
 # https://flotila.dev serves main at /bootstrap.sh and each release at
 # /v<version>/bootstrap.sh (docs/.vitepress/config.mts); a fork (FLOTILA_REPO)
@@ -360,8 +385,9 @@ curl -fsSL $url | sudo sh -s -- \\
 EOF
 		return
 	fi
+	agent_token_ensure
 	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" --arg intro_token "$intro" \
-		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" \
+		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" --arg agent_token "$AGENT_TOKEN" \
 		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
 		--rawfile nomad_server_cert "$TLSD/nomad-server.pem" --rawfile nomad_server_key "$TLSD/nomad-server-key.pem" \
 		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
@@ -387,8 +413,9 @@ EOF
 }
 
 put_client_bundle() {
+	[ -n "${AGENT_TOKEN:-}" ] || agent_token_ensure
 	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" \
-		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" \
+		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" --arg agent_token "$AGENT_TOKEN" \
 		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
 		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
 		--rawfile consul_ca "$TLSD/consul-ca.pem" \
@@ -663,6 +690,9 @@ firewall?), wrong --pin, or an expired --join-token (make a new one: --join-comm
 	[ -n "$O_INTRO" ] || O_INTRO=$(jcurl /v1/var/bootstrap/join-intro -H "X-Nomad-Token: $O_JTOKEN" | jq -r '.Items.intro_token // empty') || O_INTRO=''
 	[ -n "$O_INTRO" ] || die "no introduction token: pass --intro-token, or make a new join command (--join-command)"
 	CONSUL_AGENT_TOKEN=$(printf '%s' "$b" | jq -r '.Items.consul_agent_token // empty')
+	a=$(printf '%s' "$b" | jq -r '.Items.agent_token // empty')
+	install -d -m 0700 "$ETC"
+	[ -z "$a" ] || (umask 077; printf '%s\n' "$a" >"$ETC/nomad-agent.token")
 	[ -z "$CONSUL_AGENT_TOKEN" ] || CACL=1
 fi
 if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
@@ -1046,6 +1076,204 @@ elif [ -f /etc/systemd/system/flotila-firewall.service ]; then
 	systemctl daemon-reload
 fi
 
+# --- node agent ----------------------------------------------------------------
+# flotila-agent carries out upgrades flotila asks for (Nomad/Consul packages,
+# bootstrap.sh of a release), one node at a time: the control plane itself has
+# no root on the machines. TLS clusters only (the token comes with the join
+# bundle). Run by an operation (FLOTILA_AGENT_OP), this script leaves the agent
+# running: it starts its new version itself when done.
+install_agent() {
+	[ -s "$ETC/nomad-agent.token" ] || return 0
+	tmp=$(mktemp)
+	cat >"$tmp" <<'AGENT'
+#!/bin/sh
+# flotila node agent, installed by bootstrap.sh (systemd: flotila-agent).
+# Carries out what flotila asks in the Nomad variable
+# flotila/cluster/ops/<node id>, once per operation, and reports in
+# flotila/cluster/agents/<node id>. Only two operations exist:
+#   hashicorp  install these Nomad/Consul package versions, restart them
+#   flotila    run bootstrap.sh of a flotila release (--version on the
+#              first node), from the release on GitHub
+# Versions must be x.y.z. FLOTILA_AGENT_SCRIPT/FLOTILA_AGENT_ARGS in
+# /etc/flotila/agent.env override the script and add options (tests).
+set -u
+AGENT_VERSION=1
+# shellcheck disable=SC1091
+. /etc/flotila/agent.env
+LIB=/var/lib/flotila-agent
+mkdir -p "$LIB"
+OP='' KIND='' DOC='' REEXEC=''
+
+api() { # PATH [curl args]: the local Nomad API with the agents' token
+	p=$1
+	shift
+	[ -z "${NOMAD_CACERT:-}" ] || set -- --cacert "$NOMAD_CACERT" "$@"
+	curl -sf --max-time 30 -H "X-Nomad-Token: $(cat /etc/flotila/nomad-agent.token)" "$@" "$NOMAD_ADDR$p"
+}
+pkgver() { dpkg-query -W -f '${Version}' "$1" 2>/dev/null | sed 's/-[0-9]*$//'; }
+semver() { printf '%s' "$1" | grep -Eq '^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$'; }
+field() { printf '%s' "$DOC" | jq -r --arg k "$1" '.Items[$k] // empty'; }
+waitfor() { # SECONDS CMD...
+	t=$1
+	shift
+	i=0
+	until "$@" >/dev/null 2>&1; do
+		i=$((i + 2))
+		[ $i -le "$t" ] || return 1
+		sleep 2
+	done
+}
+consul_up() { curl -sf http://127.0.0.1:8500/v1/status/leader | grep -q ':'; }
+nomad_up() { api /v1/status/leader | grep -q ':'; }
+
+# report STATE MESSAGE: kept until stored (Nomad may be restarting)
+report() {
+	printf '%s\n%s\n%s\n%s\n' "$OP" "$KIND" "$1" "$2" >"$LIB/state"
+	echo "op ${OP:-none}: $1${2:+: $2}"
+	i=0
+	until jq -n --arg op "$OP" --arg kind "$KIND" --arg state "$1" --arg message "$2" \
+		--arg nomad "$(pkgver nomad)" --arg consul "$(pkgver consul)" --arg agent "$AGENT_VERSION" \
+		--arg mode "$MODE" --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{Items: $ARGS.named}' |
+		api "/v1/var/flotila/cluster/agents/$ID" -X PUT --data-binary @- >/dev/null; do
+		i=$((i + 1))
+		[ $i -lt 60 ] || return 1
+		sleep 5
+	done
+}
+
+op_hashicorp() {
+	pk=''
+	for p in consul nomad; do
+		want=$(field "$p")
+		[ -n "$want" ] || continue
+		semver "$want" || { report failed "not a $p version: $want"; return; }
+		if [ "$(pkgver "$p")" != "$want" ]; then
+			pk="$pk $p=$want-1"
+			: >"$LIB/restart-$p"
+		fi
+	done
+	if [ -n "$pk" ]; then
+		report running "installing$pk"
+		# shellcheck disable=SC2086
+		if ! out=$(apt-get update -o Dir::Etc::sourcelist=sources.list.d/hashicorp.list \
+			-o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 2>&1 &&
+			DEBIAN_FRONTEND=noninteractive apt-get install -y -q --allow-change-held-packages \
+				-o Dpkg::Options::=--force-confold $pk 2>&1); then
+			report failed "apt-get install$pk: $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
+			return
+		fi
+		apt-mark hold nomad consul >/dev/null
+	fi
+	if [ -f "$LIB/restart-consul" ]; then
+		report running "restarting Consul $(pkgver consul)"
+		systemctl restart consul
+		waitfor 120 consul_up || { report failed "Consul has no leader after the restart: journalctl -u consul"; return; }
+		rm -f "$LIB/restart-consul"
+	fi
+	if [ -f "$LIB/restart-nomad" ]; then
+		report running "restarting Nomad $(pkgver nomad)"
+		systemctl restart nomad
+		waitfor 120 nomad_up || { report failed "Nomad does not reach a leader after the restart: journalctl -u nomad"; return; }
+		rm -f "$LIB/restart-nomad"
+	fi
+	report 'done' ''
+}
+
+op_flotila() {
+	v=$(field version)
+	semver "$v" || { report failed "not a flotila version: $v"; return; }
+	url=${FLOTILA_AGENT_SCRIPT:-}
+	if [ -z "$url" ]; then
+		if [ "$FLOTILA_REPO" = pipozzz/flotila ]; then
+			url=https://flotila.dev/v$v/bootstrap.sh
+		else
+			url=https://raw.githubusercontent.com/$FLOTILA_REPO/v$v/deploy/bootstrap.sh
+		fi
+	fi
+	report running "downloading bootstrap.sh v$v"
+	curl -fsSL "$url" -o "$LIB/bootstrap.sh" || { report failed "cannot download $url"; return; }
+	set --
+	[ "$MODE" != init ] || set -- --version "$v"
+	# shellcheck disable=SC2086
+	set -- "$@" ${FLOTILA_AGENT_ARGS:-}
+	report running "running bootstrap.sh v$v"
+	if FLOTILA_AGENT_OP=1 sh "$LIB/bootstrap.sh" "$@" >"$LIB/bootstrap.log" 2>&1; then
+		report 'done' ''
+	else
+		report failed "bootstrap.sh v$v: $(grep -v '^$' "$LIB/bootstrap.log" | tail -n 3 | tr '\n' ' ')"
+	fi
+	REEXEC=1 # bootstrap.sh may have installed a new agent
+}
+
+ID=''
+until ID=$(cat "$NOMAD_DATA/client/client-id" 2>/dev/null) && [ -n "$ID" ]; do sleep 5; done
+if [ -f "$LIB/state" ]; then
+	{ read -r OP; read -r KIND; read -r st; read -r msg; } <"$LIB/state"
+	report "$st" "$msg" || true
+else
+	report idle '' || true
+fi
+while :; do
+	# shellcheck disable=SC1091
+	. /etc/flotila/agent.env # bootstrap.sh may have changed it
+	if DOC=$(api "/v1/var/flotila/cluster/ops/$ID" 2>/dev/null); then
+		id=$(field id)
+		if [ -n "$id" ] && [ "$id" != "$(cat "$LIB/last" 2>/dev/null)" ]; then
+			# Once per operation, even if the agent stops halfway: flotila
+			# then times out, and a retry is a new operation.
+			printf '%s\n' "$id" >"$LIB/last"
+			OP=$id KIND=$(field kind)
+			case $KIND in
+			hashicorp) op_hashicorp ;;
+			flotila) op_flotila ;;
+			*) report failed "unknown operation: $KIND" ;;
+			esac
+		fi
+	fi
+	[ -z "$REEXEC" ] || exec /usr/local/sbin/flotila-agent
+	sleep 15
+done
+AGENT
+	changed=''
+	install_file "$tmp" /usr/local/sbin/flotila-agent 0755 && changed=1
+	tmp=$(mktemp)
+	{
+		nomad_env
+		echo "NOMAD_ADDR='$NOMAD_ADDR'"
+		echo "NOMAD_CACERT='${NOMAD_CACERT:-}'"
+		echo "NOMAD_DATA='$NOMAD_DATA'"
+		echo "FLOTILA_REPO='$REPO'"
+		echo "MODE='$MODE'"
+		# test overrides, kept
+		grep '^FLOTILA_AGENT_' "$ETC/agent.env" 2>/dev/null || true
+	} >"$tmp"
+	install_file "$tmp" "$ETC/agent.env" 0600 && changed=1
+	tmp=$(mktemp)
+	cat >"$tmp" <<'UNIT'
+[Unit]
+Description=flotila node agent (upgrades)
+After=network-online.target nomad.service
+
+[Service]
+ExecStart=/usr/local/sbin/flotila-agent
+Restart=always
+RestartSec=10
+# A restart leaves an upgrade it started (apt, bootstrap.sh) running.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+	install_file "$tmp" /etc/systemd/system/flotila-agent.service 0644 && { systemctl daemon-reload; changed=1; }
+	systemctl enable -q flotila-agent
+	if [ -n "${FLOTILA_AGENT_OP:-}" ]; then
+		:
+	elif [ -n "$changed" ] || ! systemctl is-active -q flotila-agent; then
+		log "(re)starting the node agent"
+		systemctl restart flotila-agent
+	fi
+}
+
 start() { # unit changed
 	systemctl enable "$1" >/dev/null 2>&1
 	if [ -n "$2" ] || ! systemctl is-active -q "$1"; then
@@ -1074,6 +1302,7 @@ Get a new join command on the first node (--join-command) and run it here."
 		}
 		log "Nomad client registered"
 	fi
+	install_agent
 	echo
 	echo "Joined $JOIN as $ROLE ($PRIV)$([ "$EDGE" = true ] && echo ', edge: serves 80/443')."
 	[ "$ROLE" != server ] || echo "Check on the first node: nomad server members (NOMAD_TOKEN from $ETC/nomad-management.token)"
@@ -1142,6 +1371,10 @@ if [ ! -s "$ETC/nomad-management.token" ]; then
 fi
 NOMAD_TOKEN=$(token)
 export NOMAD_TOKEN
+if [ "$TLS" = 1 ]; then
+	agent_token_ensure
+	install_agent
+fi
 
 self_ready() { [ "$(nomad node status -self -t '{{.Status}}' 2>/dev/null)" = ready ]; }
 if ! self_ready; then

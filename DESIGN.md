@@ -375,7 +375,34 @@ machine, so flotila needs no SSH access and keeps no keys. Removing a node
 purges it from Nomad only when it is down (a live one would register
 again); Raft servers are left to their own agents. Upgrades of the
 agents on the nodes are not done from here yet: they need root on each
-machine, which the control plane deliberately does not have.
+machine, which the control plane deliberately does not have: see Rolling
+upgrades.
+
+### Rolling upgrades
+`server/upgrades.go`, the agent in `deploy/bootstrap.sh`. A node agent
+(`flotila-agent`, systemd) polls `flotila/cluster/ops/<node id>` every
+15 s and reports in `flotila/cluster/agents/<node id>`; its ACL token
+(in the join bundles) reads operations and writes reports only. The
+agent knows two operations and builds every command itself: Nomad and
+Consul package versions (`x.y.z`, HashiCorp's apt repository), or
+bootstrap.sh of a flotila release (from GitHub, `--version` on the first
+node). So whoever can write operations (the control plane) can choose a
+published version, not run commands as root. Polling rather than a
+push: nodes need no listening port, and an agent that is down simply
+times the step out.
+
+The run lives in `flotila/cluster/upgrade`; every replica advances it
+with check-and-set and no lease: an operation's ID is the run, step and
+attempt, and an agent carries out each ID once, so two replicas sending
+the same step is harmless. A step is done when the agent reported
+success (with the versions it now has), the node is ready and Raft is
+healthy; then the next node gets its operation. Servers first, the
+leader last (one leader election), then clients; flotila upgrades start
+on the first node, since its bootstrap.sh applies the release's ACL
+policies and jobs, including the control plane doing the upgrade: the
+run continues on the new replicas. Nomad and Consul restart in place:
+Docker tasks keep running and Nomad picks them up again, so nodes are
+not drained.
 
 ### App autoscaling
 Services scale with the Nomad Autoscaler rather than a loop of flotila's
