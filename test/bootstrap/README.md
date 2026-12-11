@@ -149,3 +149,28 @@ edge variable changed with the other keys kept.
 | Spoofed left entry `203.0.113.7, 198.51.100.1` | 403 (read from the right) |
 | `CLIENT_IP_HEADERS="CF-Connecting-IP X-Forwarded-For"`, `CF-Connecting-IP: 203.0.113.7` | 200 |
 | What the app sees | `X-Forwarded-For: 203.0.113.7, 127.0.0.1` |
+
+## Results (2026-12-11, disaster recovery drill)
+
+`test/bootstrap/dr.sh` (restic REST server as the backup target): a
+one-node cluster with an app (secret env, basic auth, database link) and
+Postgres with 2 rows; forced database backup and Nomad snapshot; bs1
+destroyed; a new cluster (`bootstrap.sh ... --restore latest`, then a
+second server joined), database saved again and restored through the API.
+
+| Check | Result |
+|---|---|
+| Time from losing every node to restored data | 264 s (bootstrap of the new node included) |
+| Apps / database records | back |
+| Postgres rows | `boat,oar` |
+| App secret env, `DATABASE_URL` | present |
+| Edge basic auth | 401 without, 200 with the password |
+| Second node joins the restored cluster | ready (2 nodes) |
+| Backups from the new cluster | new snapshot in the same repository |
+
+Found and fixed on the way: after `snapshot restore` the new node's
+management token is unknown (ACL bootstrap reset), its client is rejected
+(re-introduction with a fresh identity), the old node's volume is still
+held by its "running" allocation (purge the old nodes first), and a
+database restore started before the database passes its health check
+found no address (the API now answers 409 until it does).

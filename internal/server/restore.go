@@ -136,6 +136,12 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The restore finds the database through its passing service: a database
+	// that is (re)starting would leave it without an address.
+	if !s.dbHealthy(name) {
+		httpErr(w, 409, fmt.Errorf("database %s is not running and healthy yet; restore once it is", name))
+		return
+	}
 	pw, err := s.store.DBPassword(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -143,6 +149,21 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 	}
 	s.startRestore(w, name, body.Snapshot, map[string]string{"PASSWORD": pw},
 		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot) })
+}
+
+// dbHealthy: a running allocation of the database passed its health check.
+func (s *Server) dbHealthy(name string) bool {
+	allocs, _, err := s.nomad.Jobs().Allocations(name, false, nil)
+	if err != nil {
+		return false
+	}
+	for _, a := range allocs {
+		if a.ClientStatus == api.AllocClientStatusRunning && a.DesiredStatus == api.AllocDesiredStatusRun &&
+			a.DeploymentStatus != nil && a.DeploymentStatus.Healthy != nil && *a.DeploymentStatus.Healthy {
+			return true
+		}
+	}
+	return false
 }
 
 var nodeRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)

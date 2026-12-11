@@ -6,6 +6,8 @@
 #   NODES=1 test/bootstrap/up.sh    only bs1
 # (bs*, not n*: test/ha uses n1..n3.)
 #   BASE=ubuntu:24.04 test/bootstrap/up.sh
+#   RESTORE=latest RESTIC_REPOSITORY=... RESTIC_PASSWORD=... test/bootstrap/up.sh
+#                                   first node restores the latest Nomad snapshot (dr.sh)
 # No release needed: the checkout is mounted at /root/flotila (--src), and
 # flotila and flotila-caddy are built from it and pushed to a local registry
 # (10.88.0.50:5000), which each node sees as 127.0.0.1:5000 (Docker allows
@@ -42,12 +44,15 @@ start() { # name ip
 run() { # node args...
   local n=$1; shift
   echo "==> $n: bootstrap.sh $*"
-  docker exec "$n" sh /root/flotila/deploy/bootstrap.sh --src /root/flotila --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG "$@"
+  # Backups: RESTIC_REPOSITORY/RESTIC_PASSWORD from the caller (dr.sh).
+  local bk=()
+  [ "$n" != bs1 ] || [ -z "${RESTIC_REPOSITORY:-}" ] || bk=(-e RESTIC_REPOSITORY -e RESTIC_PASSWORD)
+  docker exec ${bk[@]+"${bk[@]}"} "$n" sh /root/flotila/deploy/bootstrap.sh --src /root/flotila --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG "$@"
 }
 
 start bs1 10.88.0.11
 sleep 3
-run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000
+run bs1 --domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000 ${RESTORE:+--restore "$RESTORE"}
 out=$(docker exec bs1 sh /root/flotila/deploy/bootstrap.sh --join-command)
 jtok=$(printf '%s\n' "$out" | sed -n 's/.*--join-token \([0-9a-f-]*\).*/\1/p')
 pin=$(printf '%s\n' "$out" | sed -n "s/.*--pin '\([^']*\)'.*/\1/p")
