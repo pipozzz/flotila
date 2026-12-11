@@ -31,8 +31,16 @@ another agent's working tree.
 - `main` is protected: changes land through a pull request with green CI
   (the `ci.yml` jobs). Never push to `main`, never force-push it; the admin
   bypass is for the owner, not for agents.
+- Planned work lives in GitHub issues (`gh issue list`): labels
+  `area:*` for the part of the system, `needs-owner` for what waits on the
+  owner (accounts, secrets, decisions: do not start those alone). Before
+  starting, pick an open issue without an assignee, assign yourself
+  (`gh issue edit N --add-assignee @me`) and comment with your branch, so
+  no two agents take the same one. New ideas become issues, not lines
+  in this file.
 - Start every task with `git fetch` and a new branch from `origin/main`
-  (`feat/…`, `fix/…`, `docs/…`). One task, one branch, one PR.
+  (`feat/…`, `fix/…`, `docs/…`). One task, one branch, one PR; the PR
+  says `Closes #N` for its issue.
 - Before opening or updating a PR, `git rebase origin/main` and rerun the
   checks for what you touched. Resolve conflicts in your branch; when the
   other side's change looks like it does the same thing as yours, stop and
@@ -160,12 +168,7 @@ eligibility, join command for client nodes, removing down nodes;
 Nomad/Consul and flotila node by node through a node agent bootstrap.sh
 installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`).
 
-Missing / ideas, roughly by priority:
-more databases
-(MongoDB, MariaDB, libSQL, pgvector); observability (metrics, logs and
-alerts in one place), load balancer management, CrowdSec at the edge;
-the first provider release (the owner's one-time setup in
-docs/reference/development.md: mirror repo, GPG key, secrets, Registry).
+What is planned next: the open GitHub issues.
 
 ## Build and test
 
