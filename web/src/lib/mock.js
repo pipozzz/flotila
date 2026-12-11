@@ -833,6 +833,18 @@ let edgeDNS = {
     records: { 'edge.acme.dev': ['203.0.113.11', '203.0.113.12'], 'acme.dev': ['203.0.113.11', '203.0.113.12'] },
   },
 }
+let edgeEntry = {
+  kind: 'load_balancer', cloud: 'production', load_balancer: '2201784', proxy_protocol: true, enabled: true,
+  updated: ago(86400 * 2), updated_by: 'admin',
+  status: {
+    checked: ago(9), changed: ago(60 * 52), error: '', address: '198.51.100.40', name: 'flotila-edge', proxy_protocol_from: '198.51.100.40/32 10.0.0.5/32',
+    nodes: [
+      { id: 'n1', name: 'fsn1-edge-1', public_ip: '203.0.113.11', healthy: true, in_dns: true, server_id: '5501', target: true, lb_health: 'healthy' },
+      { id: 'n2', name: 'fsn1-edge-2', public_ip: '203.0.113.12', healthy: true, in_dns: true, server_id: '5502', target: true, lb_health: 'healthy' },
+      { id: 'n3', name: 'nbg1-edge-1', public_ip: '203.0.113.21', healthy: false, reason: 'port 443 does not answer', failures: 4, in_dns: false, server_id: '5507', target: false },
+    ],
+  },
+}
 const githubApps = [
   { name: 'github', org: 'acme', app_id: 912345, slug: 'flotila-github-3fa9c1', html_url: 'https://github.com/apps/flotila-github-3fa9c1', owner: 'acme',
     created: ago(86400 * 9), created_by: 'admin', pending: false, install_url: 'https://github.com/apps/flotila-github-3fa9c1/installations/new',
@@ -977,6 +989,26 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       githubApps.splice(i, 1); return null
     }
     return structuredClone(githubApps[i])
+  }
+  if (p === '/api/edge/entry/sync') {
+    if (!edgeEntry) fail(404, 'edge entry is not set up')
+    edgeEntry.status.checked = new Date().toISOString()
+    return structuredClone(edgeEntry)
+  }
+  if (p === '/api/edge/entry') {
+    if (method === 'DELETE') { if (!edgeEntry) fail(404, 'edge entry is not set up'); edgeEntry = null; return null }
+    if (method === 'PUT') {
+      if (!['load_balancer', 'floating_ip'].includes(body.kind)) fail(422, 'kind: load_balancer or floating_ip')
+      if (!body.cloud) fail(422, 'cloud: the name of a Hetzner cloud account (Autoscaling page, Cloud accounts)')
+      if (body.load_balancer === '404' || body.floating_ip === '404') fail(422, `${body.kind}: not found in this cloud account`)
+      const lb = body.kind === 'load_balancer' ? (body.load_balancer || String(2201000 + Math.floor(Math.random() * 999))) : ''
+      const same = edgeEntry && edgeEntry.kind === body.kind && edgeEntry.load_balancer === lb && edgeEntry.floating_ip === (body.floating_ip || '')
+      edgeEntry = { kind: body.kind, cloud: body.cloud, load_balancer: lb, floating_ip: body.floating_ip || '', proxy_protocol: !!body.proxy_protocol,
+        enabled: body.enabled !== false, updated: new Date().toISOString(), updated_by: me.name, status: same ? edgeEntry.status : { nodes: [] } }
+      return structuredClone(edgeEntry)
+    }
+    if (!edgeEntry) fail(404, 'edge entry is not set up')
+    return structuredClone(edgeEntry)
   }
   if (p === '/api/edge/dns/sync') {
     if (!edgeDNS) fail(404, 'edge DNS is not set up')

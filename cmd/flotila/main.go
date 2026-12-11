@@ -86,6 +86,7 @@ func main() {
 	go srv.Watches(ctx, time.Minute)
 	go srv.Autoscaling(ctx, 30*time.Second)
 	go srv.EdgeDNS(ctx, 30*time.Second)
+	go srv.EdgeEntry(ctx, 30*time.Second)
 	go srv.Upgrades(ctx, 5*time.Second)
 	go func() {
 		<-ctx.Done()

@@ -142,6 +142,13 @@ func (s *Server) deleteCloud(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if e, err := s.store.GetEdgeEntry(); err == nil && e.Cloud == c.Name {
+		httpErr(w, 409, errors.New("the edge entry (System page) uses this account"))
+		return
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 500, err)
+		return
+	}
 	if err := s.store.DeleteCloud(c.Name); err != nil {
 		httpErr(w, 500, err)
 		return

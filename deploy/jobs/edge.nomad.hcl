@@ -31,6 +31,10 @@
 #                X-Forwarded-For apps get)
 #   CLIENT_IP_HEADERS  headers to read it from, in order (default
 #                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
+#   PROXY_PROTOCOL_FROM  addresses (CIDR, space or comma separated) whose
+#                connections start with a PROXY protocol header, which then
+#                gives the client IP; set by the control plane when it manages
+#                a load balancer with proxy protocol (System page, edge entry)
 #   any other key (CF_API_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 #   AWS_REGION, DO_AUTH_TOKEN, ...) is exported to Caddy as an env var, so
 #   provider credentials never appear in the Caddyfile or the job spec.
@@ -112,7 +116,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|PROXY_PROTOCOL_FROM)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -147,13 +151,24 @@ job "flotila-edge" {
         {{- else if .CF_API_TOKEN.Value }}
           acme_dns cloudflare {env.CF_API_TOKEN}
         {{- end }}
-        {{- $hdrs := .CLIENT_IP_HEADERS.Value }}
-        {{- with .TRUSTED_PROXIES.Value }}
+        {{- $hdrs := .CLIENT_IP_HEADERS.Value }}{{ $pp := .PROXY_PROTOCOL_FROM.Value }}
+        {{- if or .TRUSTED_PROXIES.Value $pp }}
           servers {
+        {{- with $pp }}
+            listener_wrappers {
+              proxy_protocol {
+                timeout 5s
+                allow {{ . | replaceAll "," " " }}
+              }
+              tls
+            }
+        {{- end }}
+        {{- with .TRUSTED_PROXIES.Value }}
             trusted_proxies static {{ . | replaceAll "," " " }}
             trusted_proxies_strict
         {{- with $hdrs }}
             client_ip_headers {{ . }}
+        {{- end }}
         {{- end }}
           }
         {{- end }}

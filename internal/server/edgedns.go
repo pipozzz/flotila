@@ -263,6 +263,28 @@ func (s *Server) edgeDNSOnce(ctx context.Context) {
 	}
 }
 
+// edgePorts are the edge's HTTP and HTTPS ports (80 and 443 unless the
+// job says otherwise).
+func (s *Server) edgePorts(q *api.QueryOptions) (http, https int) {
+	http, https = 80, 443
+	if job, _, err := s.nomad.Jobs().Info(edgeJob, q); err == nil {
+		for _, tg := range job.TaskGroups {
+			for _, nw := range tg.Networks {
+				for _, p := range nw.ReservedPorts {
+					switch {
+					case p.Value <= 0:
+					case p.Label == "http":
+						http = p.Value
+					case p.Label == "https":
+						https = p.Value
+					}
+				}
+			}
+		}
+	}
+	return http, https
+}
+
 // edgeNodes looks at every edge node (meta flotila_edge=true).
 func (s *Server) edgeNodes(ctx context.Context) ([]edgedns.Node, error) {
 	q := (&api.QueryOptions{AllowStale: true}).WithContext(ctx)
@@ -280,18 +302,7 @@ func (s *Server) edgeNodes(ctx context.Context) ([]edgedns.Node, error) {
 			running[a.NodeID] = true
 		}
 	}
-	port := 443
-	if job, _, err := s.nomad.Jobs().Info(edgeJob, q); err == nil {
-		for _, tg := range job.TaskGroups {
-			for _, nw := range tg.Networks {
-				for _, p := range nw.ReservedPorts {
-					if p.Label == "https" && p.Value > 0 {
-						port = p.Value
-					}
-				}
-			}
-		}
-	}
+	_, port := s.edgePorts(q)
 	var out []edgedns.Node
 	for _, st := range stubs {
 		n, _, err := s.nomad.Nodes().Info(st.ID, q)

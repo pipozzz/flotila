@@ -208,6 +208,10 @@ export const api = {
   putEdgeDNS: (body) => req('PUT', '/api/edge/dns', body),
   deleteEdgeDNS: () => req('DELETE', '/api/edge/dns'),
   syncEdgeDNS: () => req('POST', '/api/edge/dns/sync'),
+  edgeEntry: () => req('GET', '/api/edge/entry'),
+  putEdgeEntry: (body) => req('PUT', '/api/edge/entry', body),
+  deleteEdgeEntry: () => req('DELETE', '/api/edge/entry'),
+  syncEdgeEntry: () => req('POST', '/api/edge/entry/sync'),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),
