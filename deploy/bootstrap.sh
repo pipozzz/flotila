@@ -316,6 +316,22 @@ CLIENT_JOIN_POLICY='namespace "default" {
     }
   }
 }'
+# Where the next node fetches this script: the same release as this node.
+# https://flotila.dev serves main at /bootstrap.sh and each release at
+# /v<version>/bootstrap.sh (docs/.vitepress/config.mts); a fork (FLOTILA_REPO)
+# uses its own GitHub repo.
+script_url() {
+	ref=main
+	case $VERSION in "" | custom) ;; *) ref=v$VERSION ;; esac
+	if [ "$REPO" != pipozzz/flotila ]; then
+		echo "https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh"
+	elif [ "$ref" = main ]; then
+		echo "https://flotila.dev/bootstrap.sh"
+	else
+		echo "https://flotila.dev/$ref/bootstrap.sh"
+	fi
+}
+
 print_join() {
 	nomad_env
 	NOMAD_TOKEN=$(token)
@@ -329,11 +345,10 @@ print_join() {
 			die "could not create an introduction token"
 		poolflags=" --client --node-pool $O_POOL"
 	fi
-	ref=main
-	case $VERSION in "" | custom) ;; *) ref=v$VERSION ;; esac
+	url=$(script_url)
 	if [ "$TLS" != 1 ]; then
 		cat <<EOF
-curl -fsSL https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh | sudo sh -s -- \\
+curl -fsSL $url | sudo sh -s -- \\
   --join $PRIV --keys '$NOMAD_KEY:$CONSUL_KEY' \\
   --intro-token '$intro'
 EOF
@@ -359,7 +374,7 @@ EOF
 	jt=$(nomad acl token create -name "bootstrap join" -policy flotila-join -ttl 24h -json | jq -r .SecretID) ||
 		die "could not create a join token"
 	cat <<EOF
-curl -fsSL https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh | sudo sh -s -- \\
+curl -fsSL $url | sudo sh -s -- \\
   --join $PRIV --join-token $jt \\
   --pin '$(pubkey_pin "$TLSD/nomad-server.pem")'$poolflags
 EOF
@@ -391,10 +406,9 @@ autoscale_join() {
 		jt=$(nomad acl token create -name "flotila cluster autoscaling" -policy flotila-join-client -json | jq -r .SecretID) ||
 			die "could not create the autoscaling join token"
 	fi
-	ref=main
-	case $VERSION in "" | custom) ;; *) ref=v$VERSION ;; esac
+	url=$(script_url)
 	jq -n --arg join_token "$jt" --arg pin "$(pubkey_pin "$TLSD/nomad-server.pem")" \
-		--arg script "https://raw.githubusercontent.com/$REPO/$ref/deploy/bootstrap.sh" \
+		--arg script "$url" \
 		'{Items: $ARGS.named}' | ncurl /v1/var/flotila/cluster/join -X PUT -H "X-Nomad-Token: $NOMAD_TOKEN" --data-binary @- >/dev/null ||
 		die "could not store the autoscaling join settings"
 }

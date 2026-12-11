@@ -87,3 +87,14 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $pre dist/*
           fi
+
+  # https://flotila.dev/v<version>/bootstrap.sh (the join command a node of
+  # this release prints) comes from the docs build, which reads the tags.
+  pages:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"
