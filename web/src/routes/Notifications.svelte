@@ -1,5 +1,5 @@
 <script>
-  // Notification channels (admin): where failures (and optionally successes) go.
+  // Notification channels (admin): where failures, alerts (and optionally successes) go.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -26,7 +26,15 @@
   ]
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
-  const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
+  // Alerts: conditions sent when they last (and again when they clear).
+  const alerts = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high']
+  const alertHint = {
+    node_down: 'a node stops responding for 1 min', service_down: 'fewer instances running than set, for 3 min',
+    crash_loop: '3+ crashes of a service in 15 min', memory_high: 'a service above 90% of its memory for 5 min',
+    disk_high: 'a node disk above 90% for 5 min',
+  }
+  const isBad = (e) => e.endsWith('failed') || alerts.includes(e)
+  const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : alerts.includes(e) ? 'text-warn bg-warn/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
 
   // ---- add / edit ----
   let open = $state(false)
@@ -43,7 +51,7 @@
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', projects: [], events: (data?.events ?? []).filter((e) => e.endsWith('failed')) }
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', projects: [], events: (data?.events ?? []).filter(isBad) }
     tried = false; open = true
   }
   function openEdit(c) {
@@ -161,15 +169,20 @@
         {/if}
         <div>
           <p class="mb-1.5 text-[13px] font-medium">Events</p>
-          <div class="flex flex-wrap gap-2" role="group" aria-label="Events">
-            {#each data.events as e (e)}
-              {@const on = ed.events.includes(e)}
-              <button type="button" aria-pressed={on} onclick={() => toggle(e)}
-                class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] transition-colors {on ? (e.endsWith('failed') ? 'border-bad/50 bg-bad/10 text-bad' : 'border-ok/50 bg-ok/10 text-ok') : 'border-line text-muted hover:border-line-strong'}">
-                <Icon name={on ? 'check' : 'plus'} class="size-3" />{evLabel(e)}
-              </button>
-            {/each}
-          </div>
+          {#each [['Events', data.events.filter((e) => !alerts.includes(e))], ['Alerts: sent when the condition lasts, and again when it clears', data.events.filter((e) => alerts.includes(e))]] as [label, list], gi}
+            {#if list.length}
+              {#if gi}<p class="mb-1.5 mt-3 text-[12px] text-muted">{label}</p>{/if}
+              <div class="flex flex-wrap gap-2" role="group" aria-label={gi ? 'Alerts' : 'Events'}>
+                {#each list as e (e)}
+                  {@const on = ed.events.includes(e)}
+                  <button type="button" aria-pressed={on} onclick={() => toggle(e)} title={alertHint[e] ?? ''}
+                    class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] transition-colors {on ? (e.endsWith('failed') ? 'border-bad/50 bg-bad/10 text-bad' : alerts.includes(e) ? 'border-warn/50 bg-warn/10 text-warn' : 'border-ok/50 bg-ok/10 text-ok') : 'border-line text-muted hover:border-line-strong'}">
+                    <Icon name={on ? 'check' : 'plus'} class="size-3" />{evLabel(e)}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          {/each}
           {#if tried && errs.events}<p class="mt-1.5 text-[12px] text-bad">{errs.events}</p>{/if}
         </div>
         <Field label="Only projects" id="ch-proj" optional hint="Empty = every project.">

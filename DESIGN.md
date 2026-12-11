@@ -129,6 +129,17 @@ in `flotila/notify-state` are added with a check-and-set write; only the
 replica whose write succeeds delivers them. So delivery is at most once: a
 replica dying between the write and the send loses those messages.
 
+Alerts are conditions, not events, and use the same variable: `pending`
+(condition key → first seen) and `firing` (sent, kept to send the end).
+Each check lists the conditions (nodes, job summaries, allocations, and
+memory/disk from the autoscaler's Prometheus, found through Nomad service
+discovery since the control plane has no Consul access); a condition that
+lasted its time fires, one that disappeared resolves. A source that could
+not be read leaves its conditions as they were, so a Prometheus outage
+neither resolves nor resets anything. Crash loops count restarts and failed
+instances per service: with Nomad's default restart policy one instance
+restarts at most twice before it fails and is replaced.
+
 ### Builds
 - `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
   version (meta: build id, ref, target image), so build history is Nomad's

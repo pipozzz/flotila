@@ -22,9 +22,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = []string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}, alertEvents...)
 
-var defaultEvents = []string{"deploy_failed", "build_failed", "backup_failed", "cron_failed"}
+var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed"}, alertEvents...)
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -35,12 +35,18 @@ type event struct {
 	Project string    `json:"project"` // of the app or database
 	Detail  string    `json:"detail"`
 	Time    time.Time `json:"time"`
+	// Resolved: an alert (alertEvents) whose condition cleared.
+	Resolved bool `json:"resolved,omitempty"`
 }
 
 func (e event) text() string {
 	icon, what := "❌", strings.ReplaceAll(e.Event, "_", " ")
 	if strings.HasSuffix(e.Event, "_succeeded") {
 		icon = "✅"
+	} else if e.Resolved {
+		icon, what = "✅", what+" resolved"
+	} else if slices.Contains(alertEvents, e.Event) {
+		icon = "🚨"
 	} else if e.Event == "test" {
 		icon, what = "🔔", "test notification"
 	}
@@ -161,7 +167,10 @@ func (s *Server) notifyOnce() {
 			fresh = append(fresh, e)
 		}
 	}
-	if len(fresh) == 0 && idx != 0 {
+	conds, unknown := s.alertConditions(now)
+	changed, alerts := evalAlerts(st, conds, unknown, now)
+	fresh = append(fresh, alerts...)
+	if len(fresh) == 0 && !changed && idx != 0 {
 		return
 	}
 	if st.Seen == nil {

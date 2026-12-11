@@ -119,3 +119,18 @@ curl on bs1 through the edge.
 | `allow_ips: [203.0.113.0/24]` (curl from 127.0.0.1) | 403, also without credentials (allowlist before the password prompt) |
 | `allow_ips: [127.0.0.1, 203.0.113.0/24]` | 200; stored as `127.0.0.1/32` |
 | `GET /api/apps/…` | `basic_auth: [{user: ops, password_hash: $2a$10$…}]`, no password |
+
+## Results (2026-12-10, alerts)
+
+`NODES=1 up.sh`; a webhook channel to an unreachable URL (the control
+plane logs each attempt with its event); alert state read from
+`flotila/notify-state`.
+
+| Scenario | Result |
+|---|---|
+| Control plane finds Prometheus | Nomad service `flotila-prometheus` in `flotila-system` |
+| Disk use | missing until `telemetry { publish_node_metrics = true }` (bootstrap.sh now sets it); then `/dev/vda1` 64% on bs1, below the 90% threshold |
+| busybox with 60 MB in `/dev/shm`, `memory_mb` 64 | 91% of reserved: pending at 15:23:56, `memory_high` sent at 15:28:57 (5 min) |
+| Same service with `memory_mb` 256 | `memory_high` resolved and sent (15:31:25) |
+| busybox `sh -c "sleep 2; exit 1"` | `crash_loop` sent ("crashed 3 times in 15m"). First version counted a failed instance without its restarts, so the count dropped below 3 when the second instance failed and the alert resolved by itself: fixed, the alert stays while the service keeps crashing |
+| `node_down` | not tried (one node) |

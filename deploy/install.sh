@@ -72,5 +72,5 @@ nomad job run -detach -var "caddy_image=$EDGE_IMAGE" jobs/edge.nomad.hcl
 nomad job run -detach -var "image=$FLOTILA_IMAGE" -var "domain=${FLOTILA_DOMAIN:-}" \
   -var "registry=${FLOTILA_REGISTRY:-}" -var "registry_insecure=${FLOTILA_REGISTRY_INSECURE:-false}" jobs/flotila.nomad.hcl
 echo "flotila installed. Mark edge nodes with client meta flotila_edge=true."
-echo "Metrics in the UI and app autoscaling need \`telemetry { publish_allocation_metrics = true, prometheus_metrics = true }\` on Nomad agents."
+echo "Metrics in the UI, app autoscaling and alerts need \`telemetry { publish_allocation_metrics = true, publish_node_metrics = true, prometheus_metrics = true }\` on Nomad agents."
 echo "Sign in with the API token (FLOTILA_TOKEN), then add users under Users."

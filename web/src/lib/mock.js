@@ -891,7 +891,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
   }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)

@@ -7,7 +7,10 @@
 # scrapes only what that needs:
 #  - the edge (Caddy, service flotila-edge-metrics): requests per host;
 #  - the Nomad clients: one memory series per allocation, to count a
-#    service's running instances (requests / instances = per instance).
+#    service's running instances (requests / instances = per instance);
+#    with the allocated memory and the hosts' disk use, for the control
+#    plane's alerts (memory_high, disk_high; internal/server/alerts.go),
+#    which finds this Prometheus as Nomad service flotila-prometheus.
 # Targets come from the Consul catalog through templates: no Consul access
 # from Prometheus itself. History is kept for 2 days and lost on restart;
 # scaling only looks at the last minutes.
@@ -38,6 +41,14 @@ job "flotila-autoscaler" {
 
     network {
       port "prom" { to = 9090 }
+    }
+
+    # For the control plane's alerts (Nomad service discovery: the control
+    # plane reads services, it has no Consul access).
+    service {
+      name     = "flotila-prometheus"
+      provider = "nomad"
+      port     = "prom"
     }
 
     task "prometheus" {
@@ -78,7 +89,8 @@ job "flotila-autoscaler" {
             metric_relabel_configs:
               - {source_labels: [__name__], regex: caddy_http_requests_total, action: keep}
         {{- range $kind, $name := (parseJSON `{"nomad-server": "server.global.nomad", "nomad-client": "client.global.nomad"}`) }}
-          # Nomad agents ({{ $kind }}): only the per-allocation memory gauge.
+          # Nomad agents ({{ $kind }}): per-allocation memory (instances,
+          # memory_high) and host disk use (disk_high).
           - job_name: {{ $kind }}
             metrics_path: /v1/metrics
             params: {format: [prometheus]}
@@ -89,7 +101,7 @@ job "flotila-autoscaler" {
             tls_config: {ca_file: /secrets/nomad-ca.pem, server_name: {{ $name }}}
         {{- end }}
             metric_relabel_configs:
-              - {source_labels: [__name__], regex: nomad_client_allocs_memory_usage, action: keep}
+              - {source_labels: [__name__], regex: "nomad_client_allocs_memory_(usage|allocated)|nomad_client_host_disk_used_percent", action: keep}
         {{- end }}
         EOT
       }
