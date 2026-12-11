@@ -360,8 +360,20 @@ scrape_configs:
 			t.Fatal(err)
 		}
 		docker(t, "rm", "-f", "flotila-it-prometheus")
+		// quay.io: the same image as prom/prometheus, without Docker Hub's
+		// hiccups; pulled with retries.
+		const promImage = "quay.io/prometheus/prometheus:v3.16.0"
+		for i := 0; ; i++ {
+			out, err := exec.Command("docker", "pull", "-q", promImage).CombinedOutput()
+			if err == nil {
+				break
+			} else if i == 4 {
+				t.Fatalf("docker pull %s: %v %s", promImage, err, out)
+			}
+			time.Sleep(time.Duration(i+1) * 5 * time.Second)
+		}
 		docker(t, "run", "-d", "--name", "flotila-it-prometheus", "--network", "host", "-v", dir+":/etc/prom:ro",
-			"prom/prometheus:v3.16.0", "--config.file=/etc/prom/prometheus.yml", "--web.listen-address="+promAddr)
+			promImage, "--config.file=/etc/prom/prometheus.yml", "--web.listen-address="+promAddr)
 		defer docker(t, "rm", "-f", "flotila-it-prometheus")
 		PrometheusAddr = promAddr
 		defer func() { PrometheusAddr = "" }()
