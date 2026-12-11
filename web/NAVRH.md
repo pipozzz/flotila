@@ -1,6 +1,6 @@
 # Nové admin UI pre flotilu
 
-**Stav (2026-12-09):** implementované a zapojené, necommitnuté. Overené na skutočnom serveri
+**Stav (2026-12-11):** implementované, zapojené a v `main`. Overené na skutočnom serveri
 (`flotila` + dev Nomad na porte 34646) aj na mock dátach; obnovu zo zálohy len na
 mock dátach (dev server nemá restic úložisko).
 
@@ -200,7 +200,7 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 
 - 2026-12-09: parita so starým UI overená (checklist v zdieľaných poznámkach ui-switch-checklist.md); staré UI ostáva na /legacy/ jedno vydanie ako záloha.
 - 2026-12-09: projects as code (export, #/plan s apply).
-- 2026-12-09: šablóny (gallery, deploy, admin správa) a env_parts v link editore — hotové, necommitnuté.
-- 2026-12-09: image watches (zoznam, detail, formulár, hint na appke) — hotové, necommitnuté.
-- 2026-12-10: verzia/schéma, read-only banner, stránka System s obnovou zálohy — hotové, necommitnuté.
+- 2026-12-09: šablóny (gallery, deploy, admin správa) a env_parts v link editore — hotové, v `main`.
+- 2026-12-09: image watches (zoznam, detail, formulár, hint na appke) — hotové, v `main`.
+- 2026-12-10: verzia/schéma, read-only banner, stránka System s obnovou zálohy — hotové, v `main`.
 - 2026-12-10: 2FA (Account), SSO tlačidlá na logine a správa providerov (Users), import z docker-compose (#/import).
