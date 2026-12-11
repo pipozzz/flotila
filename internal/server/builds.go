@@ -58,7 +58,7 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 
 func (s *Server) removeBuilds(name string) error {
 	id := render.BuildJobID(name)
-	if _, _, err := s.nomad.Jobs().Deregister(id, true, sysW); err != nil && !isNotFound(err) {
+	if err := s.purgeJob(id, sysW); err != nil {
 		return err
 	}
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)

@@ -189,3 +189,10 @@ services, raw TCP from bs1 (an HTTP/1.0 request over `/dev/tcp`).
 | Environment copy prod → qa | copies got the free ports 10000 and 10001, both answer; prod unchanged |
 | App deleted | its port stops listening, the others keep working |
 | Firewall | `tcp dport 10000-10999 accept` on the edge node |
+
+## Results (2026-12-11, snapshot job on `hashicorp/nomad:2.1`)
+
+`dr.sh` again with the snapshot job's image moved from `nomad:1.11` to
+`nomad:2.1` (the CLI of the Nomad that bootstrap.sh installs) and app/DB
+removal through `purgeJob` (stop, wait for the evaluation, purge): all
+checks pass, recovered in 251 s.

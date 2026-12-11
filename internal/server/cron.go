@@ -61,7 +61,7 @@ func (s *Server) registerCron(a *app.App) error {
 // removeCron deregisters a cron job (runs in progress are stopped) and
 // deletes its variables.
 func (s *Server) removeCron(id string) error {
-	if _, _, err := s.nomad.Jobs().Deregister(id, true, nil); err != nil && !isNotFound(err) {
+	if err := s.purgeJob(id, nil); err != nil {
 		return err
 	}
 	if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), nil); err != nil {

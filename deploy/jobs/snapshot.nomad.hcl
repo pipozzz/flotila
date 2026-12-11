@@ -39,7 +39,7 @@ job "flotila-snapshot" {
         hook = "prestart"
       }
       config {
-        image      = "hashicorp/nomad:1.11"
+        image      = "hashicorp/nomad:2.1" # the CLI of the version bootstrap.sh installs
         entrypoint = ["/bin/sh", "-c"]
         args       = ["nomad operator snapshot save /alloc/data/nomad.snap"]
       }
