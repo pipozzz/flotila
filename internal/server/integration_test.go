@@ -428,6 +428,37 @@ func TestIntegration(t *testing.T) {
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("tcp service", func(t *testing.T) {
+		root.t = t
+		id, other := proj+"--staging--tcp", proj+"--staging--tcp2"
+		tcp := func(port int) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{
+				"name": "mqtt", "port": 80, "tcp_port": port, "count": 1, "cpu": 50, "memory_mb": 32, "allow_ips": []string{"10.0.0.0/8"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, tcp(9000))
+		root.must(200, "PUT", "/api/apps/"+id, tcp(10022))
+		root.must(200, "PUT", "/api/apps/"+id, tcp(10022)) // its own port
+		root.must(409, "PUT", "/api/apps/"+other, tcp(10022))
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sv := job.TaskGroups[0].Services[0]
+		if !slices.Contains(sv.Tags, "flotila.tcp=10022") || sv.Checks[0].Type != "tcp" || sv.Meta["flotila_allow"] != "10.0.0.0/8" {
+			t.Fatalf("service %v %v %+v", sv.Tags, sv.Meta, sv.Checks)
+		}
+		if hp := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0, "health_path"); hp != nil {
+			t.Fatalf("health_path %v", hp)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+other, tcp(10022)) // free again
+		// Purging a job while its first plan is applied crashes Nomad 1.11
+		// (nil job in planApply): let it run first.
+		waitHealthy(t, root, "apps", other, 0)
+		root.must(204, "DELETE", "/api/apps/"+other, nil)
+	})
+
 	t.Run("alerts", func(t *testing.T) {
 		root.t = t
 		var mu sync.Mutex

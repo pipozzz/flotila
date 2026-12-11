@@ -43,6 +43,7 @@
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
+    tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
@@ -108,16 +109,18 @@
       else if (seen.has(s.name)) e[`s${i}.name`] = 'This service name is already used.'
       seen.add(s.name)
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
+      if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
+      else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
-      if (s.web) s.auth.forEach((u, j) => {
+      if (s.web && !s.tcp) s.auth.forEach((u, j) => {
         if (!authUserRe.test(u.user)) e[`s${i}.a${j}`] = 'User: letters, digits and . _ @ + -'
         else if (s.auth.some((x, k) => k < j && x.user === u.user)) e[`s${i}.a${j}`] = 'This user is already listed.'
         else if (!u.password && !u.hash) e[`s${i}.a${j}`] = 'Set a password.'
         else if (u.password && (u.password.length < 8 || u.password.length > 72)) e[`s${i}.a${j}`] = 'The password needs 8 to 72 characters.'
       })
-      if (s.web && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
+      if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
       if (s.auto && !s.volumes.length) {
-        const rps = s.web && s.domains.length ? +s.as.rps : 0
+        const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
         else if (!+s.as.cpu && !+s.as.mem && !rps) e[`s${i}.auto`] = 'Set at least one target: CPU, memory or requests per second.'
       }
@@ -168,7 +171,10 @@
       const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
-      if (s.web) {
+      if (s.web && s.tcp) {
+        o.port = +s.port; o.tcp_port = +s.tcp_port
+        if (s.allow_ips.length) o.allow_ips = s.allow_ips
+      } else if (s.web) {
         o.port = +s.port; o.health_path = s.health_path || '/'
         if (s.domains.length) o.domains = s.domains
         if (s.redirect_from.length) o.redirect_from = s.redirect_from
@@ -178,7 +184,7 @@
       }
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
-        const a = s.as, rps = s.web && s.domains.length ? +a.rps : 0
+        const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
           ...(+a.cpu ? { cpu_percent: +a.cpu } : {}), ...(+a.mem ? { memory_percent: +a.mem } : {}), ...(rps ? { requests_per_second: rps } : {}) }
       }
@@ -335,10 +341,10 @@
             <article class="card animate-rise overflow-hidden">
               <div class="flex items-center gap-3 px-5 py-3.5">
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" aria-expanded={s.open} onclick={() => (s.open = !s.open)}>
-                  <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.web ? 'globe' : 'cpu'} /></span>
+                  <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.tcp && s.web ? 'terminal' : s.web ? 'globe' : 'cpu'} /></span>
                   <span class="min-w-0">
                     <span class="block truncate text-[14.5px] font-semibold">{s.name || 'new service'}</span>
-                    <span class="block text-[12px] text-faint">{s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
+                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `TCP :${s.tcp_port} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
                   </span>
                   {#if tried && Object.keys(errors).some((k) => k.startsWith(`s${i}.`))}<span class="ml-1 size-1.5 rounded-full bg-bad"></span>{/if}
                   <span class="ml-auto text-faint transition-transform {s.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
@@ -355,13 +361,24 @@
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Type</p>
                     <div class="flex h-10 rounded-lg border border-line bg-surface p-0.5" role="radiogroup" aria-label="Service type">
-                      {#each [[true, 'Web (HTTP)', 'globe'], [false, 'Worker', 'cpu']] as [w, l, ic]}
-                        <button type="button" role="radio" aria-checked={s.web === w} onclick={() => (s.web = w)}
-                          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium {s.web === w ? 'bg-surface-3 text-ink' : 'text-muted hover:text-ink'}"><Icon name={ic} class="size-3.5" />{l}</button>
+                      {#each [[true, false, 'Web (HTTP)', 'globe'], [true, true, 'TCP', 'terminal'], [false, false, 'Worker', 'cpu']] as [w, t, l, ic]}
+                        {@const on = s.web === w && (!w || s.tcp === t)}
+                        <button type="button" role="radio" aria-checked={on} onclick={() => { s.web = w; s.tcp = t }}
+                          class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium {on ? 'bg-surface-3 text-ink' : 'text-muted hover:text-ink'}"><Icon name={ic} class="size-3.5" />{l}</button>
                       {/each}
                     </div>
                   </div>
-                  {#if s.web}
+                  {#if s.web && s.tcp}
+                    <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)} hint="Where the service listens."><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
+                    <Field label="Public port" id="s{s.key}-tcp" error={err(`s${i}.tcp`)} hint="Every edge node forwards it here, plain TCP. 10000–10999, one service per port in the cluster.">
+                      <input id="s{s.key}-tcp" class="input mono" type="number" min="10000" max="10999" bind:value={s.tcp_port} aria-invalid={!!err(`s${i}.tcp`)} />
+                    </Field>
+                    <div class="sm:col-span-2">
+                      <Field label="Allow only from" id="s{s.key}-tips" optional hint="IP addresses or CIDR ranges; the edge closes other connections. Empty = everyone.">
+                        <TagInput id="s{s.key}-tips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
+                      </Field>
+                    </div>
+                  {:else if s.web}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
                     <Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>
                     <div class="sm:col-span-2">
@@ -418,7 +435,7 @@
                           <Field label="Cooldown" id="s{s.key}-acool" hint="Between changes."><Stepper id="s{s.key}-acool" bind:value={s.as.cooldown} min={30} max={86400} step={30} suffix="s" /></Field>
                           <Field label="CPU target" id="s{s.key}-acpu" hint="Of the reserved CPU; 0 = off."><Stepper id="s{s.key}-acpu" bind:value={s.as.cpu} min={0} max={100} step={5} suffix="%" /></Field>
                           <Field label="Memory target" id="s{s.key}-amem" hint="Of the reserved memory; 0 = off."><Stepper id="s{s.key}-amem" bind:value={s.as.mem} min={0} max={100} step={5} suffix="%" /></Field>
-                          {#if s.web}
+                          {#if s.web && !s.tcp}
                             <Field label="Requests per second" id="s{s.key}-arps" hint={s.domains.length ? 'Per instance, through the edge; 0 = off.' : 'Needs a domain: counted at the edge.'}>
                               <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
                             </Field>

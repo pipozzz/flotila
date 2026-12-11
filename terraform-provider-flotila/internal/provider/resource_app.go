@@ -53,6 +53,7 @@ type serviceModel struct {
 	BasicAuth    []basicAuthModel `tfsdk:"basic_auth"`
 	AllowIPs     types.List       `tfsdk:"allow_ips"`
 	RedirectFrom types.List       `tfsdk:"redirect_from"`
+	TCPPort      types.Int64      `tfsdk:"tcp_port"`
 }
 
 // basicAuthModel: the password stays in the state as configured; the API
@@ -125,6 +126,7 @@ type apiApp struct {
 		} `json:"basic_auth,omitempty"`
 		AllowIPs     []string `json:"allow_ips,omitempty"`
 		RedirectFrom []string `json:"redirect_from,omitempty"`
+		TCPPort      int64    `json:"tcp_port,omitempty"`
 		Autoscale    *struct {
 			Min      int64   `json:"min"`
 			Max      int64   `json:"max"`
@@ -172,7 +174,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"health_path":   schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /)."},
 			"count":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
 			"redirect_from": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains that redirect (308) to the first domain."},
-			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403."},
+			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed)."},
+			"tcp_port":      schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
 			"basic_auth": schema.ListNestedAttribute{Optional: true, Description: "HTTP basic auth at the edge.",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 					"user":          schema.StringAttribute{Required: true},
@@ -247,7 +250,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if d := strList(ctx, s.Domains); len(d) > 0 {
 			sm["domains"] = d
 		}
-		for k, v := range map[string]types.Int64{"port": s.Port, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB} {
+		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB} {
 			if p := intPtr(v); p != nil {
 				sm[k] = *p
 			}
@@ -387,12 +390,12 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
-			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB),
+			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort),
 		}
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()

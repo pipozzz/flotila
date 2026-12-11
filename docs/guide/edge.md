@@ -52,6 +52,33 @@ working when the control plane is down, like the routes themselves.
 Terraform: the same attributes on a `flotila_app` service (`password` is
 sensitive).
 
+## TCP services
+
+A service that does not speak HTTP (SSH for git, MQTT, a database you
+connect to from outside) can be published as plain TCP: set its
+`tcp_port`, or choose **TCP** as the service type in the app form.
+
+```yaml
+services:
+  - name: mqtt
+    port: 1883          # where the container listens
+    tcp_port: 10883     # where every edge node listens
+    allow_ips: [203.0.113.0/24]
+```
+
+- Ports are 10000-10999 (bootstrap.sh opens that range on edge nodes);
+  each one belongs to a single service in the cluster.
+- The edge forwards connections to the instances that pass a TCP check,
+  without TLS: use the protocol's own (MQTT over TLS, `sslmode=require`).
+- `allow_ips` closes connections from other addresses. Behind a TCP load
+  balancer the edge sees the balancer's address, not the client's.
+- No domains, basic auth or redirects; DNS for the edge nodes is enough
+  (`mqtt.example.com` → the edge, then port 10883).
+- Copies of an environment and pull request previews get the lowest free
+  port.
+
+Needs edge image 2.11-2 or newer (caddy-l4); `deploy/install.sh` updates it.
+
 ## Behind a CDN or load balancer
 
 With Cloudflare (proxied DNS) or a cloud load balancer in front of the

@@ -174,3 +174,18 @@ management token is unknown (ACL bootstrap reset), its client is rejected
 held by its "running" allocation (purge the old nodes first), and a
 database restore started before the database passes its health check
 found no address (the API now answers 409 until it does).
+
+## Results (2026-12-11, TCP services at the edge)
+
+`NODES=1 up.sh` (edge image with caddy-l4); apps `traefik/whoami` as TCP
+services, raw TCP from bs1 (an HTTP/1.0 request over `/dev/tcp`).
+
+| Scenario | Result |
+|---|---|
+| `tcp_port: 10080`, 2 instances | answered through the edge; 8 connections spread 3/5 over both |
+| Second service `tcp_port: 10081`, `allow_ips: [203.0.113.0/24]` | first listener unchanged; from 127.0.0.1 the connection is closed |
+| Same with `127.0.0.1` added | answered |
+| Third app on port 10080 | 409 `tcp_port 10080 is used by demo--prod--echo` |
+| Environment copy prod → qa | copies got the free ports 10000 and 10001, both answer; prod unchanged |
+| App deleted | its port stops listening, the others keep working |
+| Firewall | `tcp dport 10000-10999 accept` on the edge node |

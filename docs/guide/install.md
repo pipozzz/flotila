@@ -46,7 +46,7 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   certificates of its role. Nomad CLI on a node:
   `export NOMAD_ADDR=https://127.0.0.1:4646 NOMAD_CACERT=/etc/nomad.d/tls/ca.pem`
   (login shells there set it).
-- Firewall (iptables, `flotila-firewall.service`): SSH, 80/443 on edge nodes,
+- Firewall (iptables, `flotila-firewall.service`): SSH, 80/443 and 10000-10999 (TCP services) on edge nodes,
   the private interface and local containers; everything else is dropped,
   published container ports included. With a public `--private-ip`
   (`--allow-public`) pass the cluster's networks with `--trusted CIDR,...`.
