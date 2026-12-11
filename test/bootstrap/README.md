@@ -208,3 +208,17 @@ requests get 401) holding `priv/whoami:1`, removed from the node's Docker.
 | `PUT /api/registries/127.0.0.1:5001` (no redeploy) | next pull succeeds, edge returns 200 |
 | `GET /api/registries` | host, username, `has_password: true`, `apps: 1`; no password |
 | `DELETE /api/registries/127.0.0.1:5001` | the task's copy `nomad/jobs/<app>/web/app` is removed |
+
+## Results (2026-12-11, release v0.3.0 from flotila.dev)
+
+The published release, as a user installs it: two bs nodes from
+`Dockerfile.node`, no `--src`, no local images or registry (Debian 12,
+Nomad 2.1.1, Consul 2.1.1).
+
+| Step | Result |
+|---|---|
+| bs1: `curl -fsSL https://flotila.dev/bootstrap.sh \| sh -s -- --domain admin.bs.localhost --email … --acme-staging` | 167 s; downloads flotila v0.3.0, job `flotila` runs `ghcr.io/pipozzz/flotila:0.3.0` (2 allocations) |
+| Join command bs1 prints | `curl -fsSL https://flotila.dev/v0.3.0/bootstrap.sh \| sudo sh -s -- --join … --join-token … --pin …` |
+| bs2 runs it (`--server`) | 59 s; 2 Nomad servers (Raft), both nodes `ready` |
+| Edge | https `/healthz` 200 on bs1 and bs2 (bs2 after its Caddy image pull, ~30 s) |
+| `GET /api/system` with the token from `/etc/flotila/flotila-token` | `version: v0.3.0`, schema 2, not read-only; without a token 401 |
