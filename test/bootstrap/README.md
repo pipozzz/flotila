@@ -12,6 +12,7 @@ BASE=ubuntu:24.04 test/bootstrap/up.sh
 test/bootstrap/down.sh
 test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster autoscaling
 test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against a fake Cloudflare API
+test/bootstrap/edgeentry.sh          # after up.sh (3+ nodes): edge entry (load balancer, floating IP) against a fake Hetzner API
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
 ```
@@ -285,3 +286,16 @@ installs the latest release), an app with a secret and a domain.
 |---|---|
 | `NODES=1 up.sh` with `extra_labels` in the docker plugin and install.sh running `flotila-logs` + `flotila-log-collector` | both jobs running, collector started once (no restarts); containers carry `com.hashicorp.nomad.job_name` |
 | `GET /api/logs/status`, `GET /api/logs?scope=platform` through the control plane (ACLs, mTLS) | `available: true`; lines of `flotila-autoscaler` with service, task, alloc, node and level (`level=INFO` → info) |
+
+## Results (2026-12-11, edge entry; Debian 12, Nomad 2.1.1, Consul 2.1.1)
+
+`NODES=3 up.sh`, then `edgeentry.sh` (fake Hetzner API on 10.88.0.5, the "load balancer" private address 10.88.0.7).
+
+| Scenario | Result |
+|---|---|
+| `bootstrap.sh --floating-ip 198.51.100.77` on bs1-3 | the address on eth0 of every node (systemd unit `flotila-floating-ip`); re-run changes nothing; `--floating-ip none` removes it |
+| PROXY header to the edge before proxy protocol is on | 400 (not accepted) |
+| New load balancer with proxy protocol | targets = servers 1-3 after 10 s; the edge accepts PROXY headers from `198.51.100.1/32 10.88.0.7/32` (200) before the load balancer sends them (next sync, 15 s) |
+| `docker pause bs3` | out of the targets 31 s after the pause, back 15 s after unpause |
+| Proxy protocol off | the load balancer stops after 15 s, the edge drops the address 20 s later (PROXY header: 400 again) |
+| Floating IP | assigned to bs1 in 5 s; `docker pause bs1`: moved to bs2 67 s after the pause; DELETE leaves it there |

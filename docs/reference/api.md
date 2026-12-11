@@ -26,6 +26,17 @@ GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"tt
                                  checked, changed, error, kept); DELETE leaves the records,
                                  see [Edge DNS](/guide/edge#edge-dns)
 POST   /api/edge/dns/sync        check the edge nodes and update the records now (admin)
+GET|PUT|DELETE /api/edge/entry  {"kind":"load_balancer"|"floating_ip","cloud",
+                                 "load_balancer" | "create":{"name","type","location","network"},
+                                 "floating_ip","proxy_protocol","enabled"} (admin): a Hetzner
+                                 load balancer or floating IP following the healthy edge
+                                 nodes; create makes the load balancer at once; GET adds
+                                 status (address, nodes with server_id, target, lb_health,
+                                 proxy_protocol_from, checked, changed, error, kept);
+                                 DELETE leaves them as they are, see
+                                 [Load balancer or floating IP](/guide/edge#load-balancer-or-floating-ip)
+POST   /api/edge/entry/sync      check the edge nodes and update the targets or the
+                                 floating IP now (admin)
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)

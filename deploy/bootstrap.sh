@@ -59,6 +59,9 @@ Any node:
   --no-edge | --edge     run the edge (Caddy on public 80/443) here; default: yes
   --public-ip IP         this edge node's public IPv4 for edge DNS (default:
                          the source address of the default route, if public)
+  --floating-ip IP|none  a Hetzner floating IPv4 the edge entry may move to
+                         this edge node: configured on the public interface
+                         (give it to every edge node; "none" removes it)
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
 Disaster recovery (a new first node, same flags as the lost cluster's):
   --restore FILE|latest  load a Nomad snapshot (the hourly backup) into the
@@ -88,7 +91,7 @@ value() {
 }
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
-O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
+O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL='' O_FIP=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -119,6 +122,7 @@ while [ $# -gt 0 ]; do
 	--edge) O_NOEDGE=0 ;;
 	--allow-public) O_PUBLIC=1 ;;
 	--public-ip) value O_PUBLIC_IP "$a" "$@"; shift ;;
+	--floating-ip) value O_FIP "$a" "$@"; shift ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
 	--restore) value O_RESTORE "$a" "$@"; shift ;;
 	-h | --help) usage; exit 0 ;;
@@ -138,6 +142,7 @@ check --version "$O_VERSION" 'v?[A-Za-z0-9._-]+'
 check --private-ip "$O_PRIV" "$IPV4"
 check --join "$O_JOIN" "$IPV4"
 check --public-ip "$O_PUBLIC_IP" "$IPV4"
+check --floating-ip "$O_FIP" "$IPV4|none"
 check --keys "$O_KEYS" '[A-Za-z0-9+/_=-]+:[A-Za-z0-9+/_=-]+'
 check --intro-token "$O_INTRO" '[A-Za-z0-9._-]+'
 check --join-token "$O_JTOKEN" '[0-9a-f-]{36}'
@@ -155,7 +160,7 @@ check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
 # --- state -------------------------------------------------------------------
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
-TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP=''
+TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP='' FLOATING_IP=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -167,7 +172,7 @@ save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
-		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP; do
+		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP FLOATING_IP; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -239,7 +244,7 @@ $c" ;;
 		die "$PRIV is public: Nomad and Consul would be reachable from the internet.
 Use a private address, or --allow-public if a firewall protects it."
 	fi
-	n=$(ip -o -4 addr show dev "$IFACE" scope global | grep -c .)
+	n=$(ip -o -4 addr show dev "$IFACE" scope global | grep -v " ${O_FIP:-${FLOATING_IP:-none}}/32 " | grep -c .)
 	[ "$n" -le 1 ] || warn "$IFACE has $n IPv4 addresses; Nomad may publish task ports on any of them. A dedicated private interface is safer."
 }
 
@@ -1075,6 +1080,46 @@ elif [ -f /etc/systemd/system/flotila-firewall.service ]; then
 	systemctl disable -q --now flotila-firewall || true
 	$FW stop || true
 	rm -f /etc/systemd/system/flotila-firewall.service $FW $ETC/firewall.env
+	systemctl daemon-reload
+fi
+
+# --- floating IP ---------------------------------------------------------------
+# The edge entry (System page) moves a Hetzner floating IP to a healthy edge
+# node; the node must answer for it, so every edge node has it on its public
+# interface (traffic reaches only the one Hetzner routes it to).
+case $O_FIP in none) FLOATING_IP='' ;; ?*) FLOATING_IP=$O_FIP ;; esac
+[ -z "$FLOATING_IP" ] || [ "$EDGE" = true ] || warn "--floating-ip on a node without the edge: it never gets the address's traffic"
+FIP_UNIT=/etc/systemd/system/flotila-floating-ip.service
+if [ -n "$FLOATING_IP" ]; then
+	pub=$(ip -o -4 route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n1)
+	[ -n "$pub" ] || die "--floating-ip: no default route to find the public interface"
+	tmp=$(mktemp)
+	cat >"$tmp" <<EOF
+[Unit]
+Description=flotila floating IP $FLOATING_IP on $pub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'ip addr replace $FLOATING_IP/32 dev $pub'
+ExecStop=/bin/sh -c 'ip addr del $FLOATING_IP/32 dev $pub || true'
+
+[Install]
+WantedBy=multi-user.target
+EOF
+	if install_file "$tmp" $FIP_UNIT 0644; then
+		systemctl stop flotila-floating-ip 2>/dev/null || true # the old address goes
+		systemctl daemon-reload
+	fi
+	systemctl enable -q flotila-floating-ip
+	systemctl start flotila-floating-ip
+	log "floating IP $FLOATING_IP on $pub"
+elif [ -f $FIP_UNIT ]; then
+	log "removing the floating IP"
+	systemctl disable -q --now flotila-floating-ip || true
+	rm -f $FIP_UNIT
 	systemctl daemon-reload
 fi
 

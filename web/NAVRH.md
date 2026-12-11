@@ -26,6 +26,10 @@ mock dátach (dev server nemá restic úložisko).
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
+- Edge DNS a Edge entry (System, admin): A záznamy v Cloudflare, resp. Hetzner
+  load balancer / floating IP pred edge uzlami; stav uzlov (zdravie, cieľ),
+  **Sync now**, úprava (druh, cloud účet, nový alebo existujúci LB, proxy
+  protocol) a odobratie (zdroje ostávajú).
 - Notifikácie (`#/notifications`, admin): kanály slack/discord/telegram/webhook,
   udalosti, projekty, testovacia správa.
 - Nastavenia projektu (`#/p/<p>/settings`, admin): popis, prostredia (kópia

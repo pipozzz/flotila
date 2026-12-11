@@ -44,6 +44,7 @@ import (
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/store"
 )
 
 const itToken = "it-root-token"
@@ -1605,6 +1606,152 @@ scrape_configs:
 		if a := cf.A("example.test"); len(a) != 1 {
 			t.Fatalf("records after delete: %v", a)
 		}
+	})
+
+	t.Run("edge entry", func(t *testing.T) {
+		root.t = t
+		hz := hcloudtest.NewEdge()
+		hz.AddServer(1, "edge-1", "203.0.113.10") // the dev node (meta below)
+		hz.AddServer(2, "other", "203.0.113.11")  // not an edge node
+		hz.AddLoadBalancer(50, "by-hand", "198.51.100.5", "")
+		hz.AddFloatingIP(7, "198.51.100.77")
+		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !hcloudtest.Serve(w, r, r.URL.Path) && !hz.Serve(w, r, r.URL.Path) {
+				http.NotFound(w, r)
+			}
+		}))
+		defer fake.Close()
+		old := autoscale.HetznerEndpoint
+		autoscale.HetznerEndpoint = fake.URL
+		defer func() { autoscale.HetznerEndpoint = old }()
+		root.must(200, "PUT", "/api/clouds/edgecloud", map[string]any{"token": "tok"})
+		defer root.call("DELETE", "/api/clouds/edgecloud", nil)
+		edgeVar := func() string {
+			v, _, err := nc.Variables().Peek(store.EdgeVarPath, &api.QueryOptions{Namespace: "default"})
+			if err != nil || v == nil {
+				return ""
+			}
+			return v.Items["PROXY_PROTOCOL_FROM"]
+		}
+		defer s.store.SetEdgeVar("PROXY_PROTOCOL_FROM", "")
+
+		root.must(404, "GET", "/api/edge/entry", nil)
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "dns", "cloud": "edgecloud"})
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "load_balancer", "cloud": "nope", "load_balancer": "50"})
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "load_balancer", "cloud": "edgecloud"})
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "load_balancer", "cloud": "edgecloud", "load_balancer": "424242"})
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "load_balancer", "cloud": "edgecloud", "create": map[string]any{}})
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "floating_ip", "cloud": "edgecloud", "floating_ip": "7", "proxy_protocol": true})
+		root.must(422, "PUT", "/api/edge/entry", map[string]any{"kind": "floating_ip", "cloud": "edgecloud", "floating_ip": "8"})
+		e := root.must(200, "PUT", "/api/edge/entry", map[string]any{"kind": "load_balancer", "cloud": "edgecloud", "proxy_protocol": true,
+			"enabled": false, "create": map[string]any{"location": "fsn1", "network": "1"}})
+		lbID := fmt.Sprint(get(e, "load_balancer"))
+		if lbs := hz.LoadBalancers(); len(lbs) != 2 || fmt.Sprint(lbs[1]) != lbID || get(e, "enabled") != false {
+			t.Fatalf("create: %v (load balancers %v)", e, lbs)
+		}
+		var lbN int64
+		fmt.Sscan(lbID, &lbN)
+
+		// The dev node as an edge node with a public address.
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		node := nodes[0].ID
+		setMeta := func(edge, ip *string) {
+			if _, err := nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node,
+				Meta: map[string]*string{"flotila_edge": edge, "flotila_public_ip": ip}}, nil); err != nil {
+				t.Fatalf("node meta: %v", err)
+			}
+		}
+		yes, ip := "true", "203.0.113.10"
+		setMeta(&yes, &ip)
+		defer setMeta(nil, nil)
+		for i := 0; ; i++ {
+			if n, _, err := nc.Nodes().Info(node, nil); err == nil && n.Meta["flotila_public_ip"] == ip {
+				break
+			} else if i > 60 {
+				t.Fatalf("node meta not applied: %v", err)
+			}
+			time.Sleep(time.Second)
+		}
+
+		// No edge yet: no targets; the edge is told about proxy protocol
+		// first, the load balancer sends it from the next sync on.
+		e = root.must(200, "POST", "/api/edge/entry/sync", nil)
+		lb := hz.LoadBalancer(lbN)
+		if get(e, "status", "kept") != true || len(lb.Targets) != 0 || len(lb.Services) != 2 || lb.Services[0].ProxyProtocol ||
+			edgeVar() != lb.PublicIP+"/32 "+lb.PrivateIP+"/32" || get(e, "status", "address") != lb.PublicIP {
+			t.Fatalf("first sync: %v %+v %q", get(e, "status"), lb, edgeVar())
+		}
+		root.must(200, "POST", "/api/edge/entry/sync", nil)
+		if lb = hz.LoadBalancer(lbN); !lb.Services[0].ProxyProtocol || !lb.Services[1].ProxyProtocol {
+			t.Fatalf("second sync: %+v", lb.Services)
+		}
+
+		// A stand-in edge job answering on its ports.
+		job := &api.Job{ID: ptrTo("flotila-edge"), Name: ptrTo("flotila-edge"), Type: ptrTo("service"), Datacenters: []string{"*"},
+			TaskGroups: []*api.TaskGroup{{Name: ptrTo("caddy"), Count: ptrTo(1),
+				Networks: []*api.NetworkResource{{ReservedPorts: []api.Port{{Label: "https", Value: 18443, To: 80}, {Label: "http", Value: 18081, To: 80}}}},
+				Tasks: []*api.Task{{Name: "caddy", Driver: "docker",
+					Config:    map[string]any{"image": "traefik/whoami:v1.10", "ports": []string{"https", "http"}},
+					Resources: &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}}}}}}
+		if _, _, err := nc.Jobs().Register(job, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer s.purgeJob("flotila-edge", nil)
+		deadline := time.Now().Add(2 * time.Minute)
+		for {
+			e = root.must(200, "POST", "/api/edge/entry/sync", nil)
+			if get(e, "status", "nodes", 0, "healthy") == true {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("edge never healthy: %v", get(e, "status"))
+			}
+			time.Sleep(2 * time.Second)
+		}
+		lb = hz.LoadBalancer(lbN)
+		if len(lb.Targets) != 1 || lb.Targets[0].Server != 1 || !lb.Targets[0].Private ||
+			lb.Services[0].DestPort != 18081 || lb.Services[1].DestPort != 18443 ||
+			get(e, "status", "nodes", 0, "target") != true || get(e, "status", "nodes", 0, "server_id") != "1" {
+			t.Fatalf("targets: %+v %v", lb, get(e, "status"))
+		}
+
+		// Proxy protocol off: the load balancer stops first, the edge after.
+		root.must(200, "PUT", "/api/edge/entry", map[string]any{"kind": "load_balancer", "cloud": "edgecloud", "load_balancer": lbID, "enabled": false})
+		root.must(200, "POST", "/api/edge/entry/sync", nil)
+		if lb = hz.LoadBalancer(lbN); lb.Services[0].ProxyProtocol || edgeVar() == "" {
+			t.Fatalf("off, first sync: %+v %q", lb.Services, edgeVar())
+		}
+		root.must(200, "POST", "/api/edge/entry/sync", nil)
+		if edgeVar() != "" {
+			t.Fatalf("off, second sync: %q", edgeVar())
+		}
+
+		// A floating IP instead: it goes to the healthy edge node.
+		e = root.must(200, "PUT", "/api/edge/entry", map[string]any{"kind": "floating_ip", "cloud": "edgecloud", "floating_ip": "7", "enabled": false})
+		if get(e, "status", "nodes") == nil || len(get(e, "status", "nodes").([]any)) != 0 {
+			t.Fatalf("status not reset: %v", get(e, "status"))
+		}
+		e = root.must(200, "POST", "/api/edge/entry/sync", nil)
+		if hz.FloatingIPServer(7) != 1 || get(e, "status", "address") != "198.51.100.77" || get(e, "status", "nodes", 0, "target") != true {
+			t.Fatalf("floating IP: server %d, %v", hz.FloatingIPServer(7), get(e, "status"))
+		}
+
+		// The edge stops: the only node, so the floating IP stays.
+		if err := s.purgeJob("flotila-edge", nil); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "POST", "/api/edge/entry/sync", nil)
+		e = root.must(200, "POST", "/api/edge/entry/sync", nil)
+		if get(e, "status", "kept") != true || hz.FloatingIPServer(7) != 1 {
+			t.Fatalf("edge stopped: %v", get(e, "status"))
+		}
+
+		root.must(409, "DELETE", "/api/clouds/edgecloud", nil)
+		root.must(204, "DELETE", "/api/edge/entry", nil)
+		root.must(404, "GET", "/api/edge/entry", nil)
 	})
 
 	t.Run("github app", func(t *testing.T) {

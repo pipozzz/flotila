@@ -66,7 +66,39 @@ func boot(s *server, userData string) {
 	log.Printf("%s: user data done", s.Name)
 }
 
+// edgeMode fakes servers with public addresses, load balancers and
+// floating IPs instead (the edge entry): EDGE_SERVERS="1=bs1=10.88.0.11 …",
+// floating IP 7 (198.51.100.77), load balancers made in a network get
+// EDGE_LB_PRIVATE_IP; GET /state shows them.
+func edgeMode(spec string) {
+	e := hcloudtest.NewEdge()
+	e.PrivateIP = os.Getenv("EDGE_LB_PRIVATE_IP")
+	for _, f := range strings.Fields(spec) {
+		var id int64
+		parts := strings.Split(f, "=")
+		if len(parts) != 3 {
+			log.Fatalf("EDGE_SERVERS: %q is not id=name=ip", f)
+		}
+		fmt.Sscan(parts[0], &id)
+		e.AddServer(id, parts[1], parts[2])
+	}
+	e.AddFloatingIP(7, "198.51.100.77")
+	http.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/v1")
+		if !hcloudtest.Serve(w, r, p) && !e.Serve(w, r, p) {
+			http.NotFound(w, r)
+			return
+		}
+		log.Printf("%s %s", r.Method, r.URL.Path)
+	})
+	http.HandleFunc("GET /state", func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(e.State()) })
+	log.Fatal(http.ListenAndServe(":8080", nil))
+}
+
 func main() {
+	if spec := os.Getenv("EDGE_SERVERS"); spec != "" {
+		edgeMode(spec)
+	}
 	// Locations, server types, images, network 1, firewall 10, SSH key "ops".
 	for _, list := range []string{"locations", "server_types", "images", "networks", "firewalls", "ssh_keys"} {
 		http.HandleFunc("GET /v1/"+list, func(w http.ResponseWriter, r *http.Request) { hcloudtest.Serve(w, r, list) })

@@ -171,7 +171,12 @@ one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
 `server/github.go`, docs/guide/github.md); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
-`server/cluster.go`, `test/bootstrap/cluster.sh`); rolling upgrades of
+`server/cluster.go`, `test/bootstrap/cluster.sh`); edge entry (a Hetzner
+load balancer with the healthy edge nodes as targets and optional proxy
+protocol, or a floating IP moved to a healthy edge node;
+`server/edgeentry.go`, `autoscale/hetzner_lb.go`, fake
+`hcloudtest/edge.go`, `bootstrap.sh --floating-ip`,
+`test/bootstrap/edgeentry.sh`); rolling upgrades of
 Nomad/Consul and flotila node by node through a node agent bootstrap.sh
 installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`).
 
