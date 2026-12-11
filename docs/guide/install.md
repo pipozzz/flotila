@@ -40,10 +40,6 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 - Each edge node records its public IPv4 in node meta `flotila_public_ip`
   for edge DNS: the source address of the default route when it is public;
   behind NAT (or to pick another address) pass `--public-ip`.
-- `--floating-ip <address>` puts a Hetzner floating IP on the public
-  interface (give it to every edge node) for the
-  [edge entry](/guide/edge#load-balancer-or-floating-ip), which moves it to a
-  healthy node; `--floating-ip none` removes it.
 - Security: Nomad RPC and its HTTP API (HTTPS) and Consul RPC use mTLS with
   the cluster's own CAs (in `/etc/flotila/tls` on the first node,
   certificates valid 10 years). The join command carries no keys: a 24 h ACL

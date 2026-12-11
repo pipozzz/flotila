@@ -26,10 +26,8 @@ mock dátach (dev server nemá restic úložisko).
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
-- Edge DNS a Edge entry (System, admin): A záznamy v Cloudflare, resp. Hetzner
-  load balancer / floating IP pred edge uzlami; stav uzlov (zdravie, cieľ),
-  **Sync now**, úprava (druh, cloud účet, nový alebo existujúci LB, proxy
-  protocol) a odobratie (zdroje ostávajú).
+- Edge DNS (System, admin): A záznamy zdravých edge uzlov v Cloudflare; stav
+  uzlov, **Sync now**, úprava a odobratie (záznamy ostávajú).
 - CrowdSec (System, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
   agenti), scenáre za 24 h, zablokované adresy s **Unblock** a ručné
   blokovanie adresy či rozsahu.

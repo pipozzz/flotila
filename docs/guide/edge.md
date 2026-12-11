@@ -150,8 +150,7 @@ last 4 hours (CrowdSec's default).
 
 The client address: CrowdSec and the bouncer use the address the edge sees
 as the client, so behind a CDN or load balancer set `TRUSTED_PROXIES`
-([above](#behind-a-cdn-or-load-balancer)) or use proxy protocol
-([edge entry](#load-balancer-or-floating-ip)); otherwise the proxy's own
+([above](#behind-a-cdn-or-load-balancer)); otherwise the proxy's own
 address would be banned. Private addresses are never banned (CrowdSec's
 whitelist). TCP services (`tcp_port`) are not checked. The access log also
 reaches [central logs](/guide/logs) (job `flotila-edge`).
@@ -203,73 +202,3 @@ behind NAT; on other clusters set it in the Nomad client's `meta`).
 With Cloudflare's proxy (orange cloud) in front instead, Cloudflare does the
 failover itself only with its paid load balancing; edge DNS is for
 DNS-only setups.
-
-## Load balancer or floating IP
-
-Instead of (or besides) edge DNS, flotila can manage one stable public
-address in front of the edge in Hetzner Cloud:
-
-- a **load balancer** whose targets are the healthy edge nodes: traffic is
-  spread over all of them and Hetzner's own health checks take a dead node
-  out within seconds; or
-- a **floating IP** kept on one healthy edge node, moved to another when
-  that node fails (one node takes all the traffic).
-
-Which one:
-
-| | Edge DNS | Load balancer | Floating IP |
-|---|---|---|---|
-| Failover | TTL + 2 checks (about 2 min) | seconds (Hetzner) + 2 checks for the targets | 2 checks (about a minute) |
-| Traffic | every healthy node | every healthy node | one node |
-| Client address at the edge | direct | with proxy protocol | direct |
-| Cost (Hetzner) | free | a load balancer (lb11) | a floating IP |
-| Needs | Cloudflare | a Hetzner cloud account | a Hetzner cloud account, `--floating-ip` on the nodes |
-
-Set it up under **System → Edge entry** in the UI, or:
-
-```sh
-# a new load balancer in the cluster's private network, with proxy protocol
-curl -X PUT https://admin.example.com/api/edge/entry -H "Authorization: Bearer $TOKEN" \
-  -d '{"kind":"load_balancer","cloud":"hetzner","proxy_protocol":true,
-       "create":{"location":"fsn1","network":"4711"}}'
-# an existing one
-curl -X PUT .../api/edge/entry -d '{"kind":"load_balancer","cloud":"hetzner","load_balancer":"2201784"}'
-# a floating IP
-curl -X PUT .../api/edge/entry -d '{"kind":"floating_ip","cloud":"hetzner","floating_ip":"81234"}'
-```
-
-- `cloud`: a Hetzner [cloud account](/guide/autoscaling) (the project the
-  edge nodes are in). Edge nodes are matched to its servers by public IPv4
-  (node meta `flotila_public_ip`, as for edge DNS).
-- `create`: `name` (default `flotila-edge`), `type` (default `lb11`),
-  `location`, `network` (the private network's ID: targets are reached over
-  it). Made when you save; flotila adds TCP services 80 → the edge's HTTP
-  port and 443 → its HTTPS port (TLS stays on the edge) with TCP health
-  checks, and manages the server targets. An existing load balancer gets the
-  same: its services on 80 and 443 and its server targets are flotila's
-  from then on.
-- `proxy_protocol` (load balancer only): the load balancer prepends the
-  client's address (PROXY protocol), so `allow_ips`, logs and the
-  `X-Forwarded-For` apps get show the visitor, not the load balancer. flotila
-  first writes the load balancer's addresses to `PROXY_PROTOCOL_FROM` in
-  `nomad/jobs/flotila-edge` (the edge then accepts PROXY headers from them,
-  and plain connections still); the load balancer starts sending them on the
-  next sync. Turning it off goes the other way round.
-- `floating_ip`: the ID of an IPv4 floating IP. Every edge node must answer
-  for the address: run `bootstrap.sh --floating-ip <address>` on each (a
-  systemd unit adds it to the public interface; `--floating-ip none`
-  removes it). On other clusters: `ip addr add <address>/32 dev eth0` on
-  every edge node, made permanent your way.
-- `enabled: false` pauses updates.
-
-Every 30 seconds one control-plane replica checks the edge nodes exactly as
-for edge DNS. A node stops being a target (or loses the floating IP) after
-**2 failed checks in a row**; new targets are added before old ones are
-removed; the floating IP stays where it is while its node is healthy; with
-no healthy node nothing changes. Server targets that are not edge nodes are
-removed. **Sync now** runs a check at once.
-
-Point app domains at the address shown (A record). Removing the setting
-(`DELETE /api/edge/entry`) leaves the load balancer, its targets and the
-floating IP as they are; delete them in the Hetzner console when no longer
-needed.

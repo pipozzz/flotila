@@ -6,7 +6,6 @@
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
   import EdgeDNS from '../components/EdgeDNS.svelte'
-  import EdgeEntry from '../components/EdgeEntry.svelte'
   import CrowdSec from '../components/CrowdSec.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
   import { api } from '../lib/api.js'
@@ -136,7 +135,6 @@
   <GitHubApps />
   <Registries />
   <EdgeDNS />
-  <EdgeEntry />
   <CrowdSec />
 </div>
 
