@@ -88,3 +88,18 @@ projects, databases, apps and image watches (`flotila_project`,
 [cluster autoscaling groups](/guide/autoscaling) (`flotila_cloud_account`, `flotila_autoscaling_group`), with import and
 waiting for healthy deployments. `flotila.yaml` ([projects as code](/guide/as-code)) covers the same
 ground without Terraform; use one of the two per project.
+
+The provider is published to the Terraform Registry as
+[`pipozzz/flotila`](https://registry.terraform.io/providers/pipozzz/flotila/latest)
+(its own versions, `terraform-provider/v*` tags), with the reference for
+each resource there:
+
+```hcl
+terraform {
+  required_providers {
+    flotila = { source = "pipozzz/flotila", version = "~> 0.1" }
+  }
+}
+
+provider "flotila" {}   # FLOTILA_URL and FLOTILA_TOKEN (an API token)
+```

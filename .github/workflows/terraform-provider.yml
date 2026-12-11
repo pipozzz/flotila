@@ -1,0 +1,77 @@
+# Tag terraform-provider/vX.Y.Z: publish the Terraform provider.
+# The Terraform Registry reads releases from a repository named
+# terraform-provider-<name>, so terraform-provider-flotila/ is mirrored to
+# PROVIDER_REPO (main + tag vX.Y.Z) and GoReleaser releases it there, with
+# SHA256SUMS signed by GPG. The provider's version is its own, not flotila's.
+# Setup (secrets, GPG key, Registry): docs/reference/development.md.
+# Actions are pinned to commits (tag in the comment).
+name: terraform-provider
+
+on:
+  push:
+    tags: ["terraform-provider/v*"]
+
+permissions:
+  contents: read
+
+env:
+  PROVIDER_REPO: pipozzz/terraform-provider-flotila
+
+concurrency:
+  group: terraform-provider
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: |
+          v=${GITHUB_REF_NAME#terraform-provider/}
+          echo "$v" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::tag $GITHUB_REF_NAME: want terraform-provider/vX.Y.Z"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: push the provider's directory to its repository
+        env:
+          TOKEN: ${{ secrets.TF_PROVIDER_REPO_TOKEN }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::secret TF_PROVIDER_REPO_TOKEN is not set"; exit 1; }
+          # The same history gives the same commits every time, so main
+          # only moves forward.
+          git subtree split --prefix terraform-provider-flotila -b provider
+          remote="https://x-access-token:$TOKEN@github.com/$PROVIDER_REPO.git"
+          git push "$remote" provider:refs/heads/main
+          git tag "$VERSION" provider
+          git push "$remote" "refs/tags/$VERSION"
+
+  release:
+    needs: mirror
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.PROVIDER_REPO }}
+          ref: ${{ needs.mirror.outputs.version }}
+          token: ${{ secrets.TF_PROVIDER_REPO_TOKEN }}
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - id: gpg
+        uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
+        with:
+          gpg_private_key: ${{ secrets.TF_PROVIDER_GPG_PRIVATE_KEY }}
+          passphrase: ${{ secrets.TF_PROVIDER_GPG_PASSPHRASE }}
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.TF_PROVIDER_REPO_TOKEN }}
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}

@@ -10,6 +10,8 @@ import (
 	"github.com/pipozzz/flotila/terraform-provider-flotila/internal/provider"
 )
 
+//go:generate go tool tfplugindocs generate --provider-name flotila
+
 var version = "dev"
 
 func main() {

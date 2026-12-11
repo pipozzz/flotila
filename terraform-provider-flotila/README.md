@@ -54,6 +54,14 @@ provider_installation {
 RC
 ```
 
-With `dev_overrides` skip `terraform init`. Publishing to the Terraform
-Registry needs the provider in its own public repository named
-`terraform-provider-flotila` with signed releases (GoReleaser).
+With `dev_overrides` skip `terraform init`.
+
+## Releases
+
+The source lives in [pipozzz/flotila](https://github.com/pipozzz/flotila)
+(`terraform-provider-flotila/`); send changes there. A tag
+`terraform-provider/vX.Y.Z` mirrors this directory to
+[pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila)
+and releases it for the Terraform Registry (GoReleaser, signed
+`SHA256SUMS`). The Registry docs in `docs/` are generated:
+`go generate ./...`. Details: [Releasing the Terraform provider](https://flotila.dev/reference/development#releasing-the-terraform-provider).
