@@ -380,6 +380,45 @@ const channels = [
   { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [] },
   { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
 ]
+// Central logs: lines made up from the apps' services, filtered like the server.
+function mockLine(a, t, i) {
+  const sv = a.services?.[i % (a.services?.length || 1)]?.name ?? a.name
+  const msg = logLines[(i * 7 + a.name.length) % logLines.length]
+  const level = /^ERROR/.test(msg) ? 'error' : /^WARN/.test(msg) ? 'warn' : 'info'
+  return { time: new Date(t).toISOString(), message: msg.replace(/^(ERROR|WARN) /, ''), level, stream: level === 'info' ? 'stdout' : 'stderr',
+    project: a.project, environment: a.environment, app: a.name, service: sv, task: 'app', job: a.id, namespace: 'default', alloc: 'a1b2c3d4', node: 'fsn1-1' }
+}
+function logMatch(e, q) {
+  const lv = { error: ['error'], warn: ['warn', 'error'], info: ['info', 'warn', 'error'] }[q.get('level')]
+  return (!q.get('project') || e.project === q.get('project')) && (!q.get('environment') || e.environment === q.get('environment')) &&
+    (!q.get('app') || e.app === q.get('app')) && (!q.get('service') || e.service === q.get('service')) && (!lv || lv.includes(e.level)) &&
+    (!q.get('q') || e.message.toLowerCase().includes(q.get('q').toLowerCase()))
+}
+function searchLogsMock(q) {
+  const ranges = { '15m': 900e3, '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3 }
+  const end = q.get('before') ? Date.parse(q.get('before')) : Date.now(), start = end - (ranges[q.get('range') ?? '1h'] ?? 3600e3)
+  const limit = +(q.get('limit') ?? 200), out = [], all = [...apps, ...dbs]
+  for (let t = end - 1000, i = 0; t > start && out.length < limit && i < 20000; t -= 2300, i++) {
+    const e = mockLine(all[i % all.length], t, i)
+    if (logMatch(e, q)) out.push(e)
+  }
+  return { entries: out, more: out.length === limit }
+}
+function tailLogsMock(q, signal) {
+  let i = 0, timer
+  const all = [...apps, ...dbs], enc = new TextEncoder()
+  return new Response(new ReadableStream({
+    start(c) {
+      timer = setInterval(() => {
+        const e = mockLine(all[i % all.length], Date.now(), i++)
+        if (logMatch(e, q)) c.enqueue(enc.encode(JSON.stringify(e) + '\n'))
+      }, 700)
+      signal?.addEventListener('abort', () => { clearInterval(timer); try { c.close() } catch {} })
+    },
+    cancel() { clearInterval(timer) },
+  }))
+}
+
 // Alerts: kinds and built-in rules as the server has them.
 const alertKinds = [
   { kind: 'node_down', title: 'Node down', default_for_seconds: 60, scoped: false, metrics: false, help: 'A node stops responding (not a drained one: that is a planned removal).' },
@@ -1129,6 +1168,10 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       return { environment: env, deleted }
     }
   }
+  // ---- central logs ----
+  if (p === '/api/logs/status') return { available: true }
+  if (p === '/api/logs') return searchLogsMock(url.searchParams)
+  if (p === '/api/logs/tail') return tailLogsMock(url.searchParams, signal)
   // ---- alerts ----
   if (p === '/api/alerts') return alertsView()
   if (p === '/api/alerts/history') return structuredClone(alertHist)

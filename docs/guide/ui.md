@@ -14,7 +14,8 @@ reconciler only auto-deploys builds newer than the last one it handled.
 Every app and database page shows **live metrics** (CPU and memory per
 instance against its limit, refreshed every 3 s), a **history** of the
 metrics over a time range, and **logs** (one instance or all of them,
-tailing live; what Nomad keeps on the node, rotated files).
+tailing live; what Nomad keeps on the node, rotated files); older lines and
+search across instances and apps are in the [central logs](/guide/logs).
 
 Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
 client config (since Nomad 1.10.2 clients do not collect per-allocation usage

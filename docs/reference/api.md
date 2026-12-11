@@ -169,6 +169,17 @@ GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
 GET    /api/dbs/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts
 GET    /api/dbs/{id}/logs      as for apps
+GET    /api/logs                central logs, newest first: ?project, environment, app
+                                 (app or database), service, level (error | warn | info:
+                                 that and worse), q (text, any case), range (15m 1h 6h 24h
+                                 7d), limit (1-1000, 200), before (RFC 3339: the page
+                                 before), scope (apps | platform | all; the last two
+                                 admin) → {"entries":[{time,message,level,stream,project,
+                                 environment,app,service,task,job,namespace,alloc,node}],
+                                 "more"}; a project-limited user gets their projects only.
+                                 See [Central logs](/guide/logs)
+GET    /api/logs/tail           the same filters (no range): new lines as NDJSON entries
+GET    /api/logs/status         {"available","reason"}: whether the log store runs
 GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
                                  (libsql: token instead of user and password)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another

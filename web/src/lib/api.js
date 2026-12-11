@@ -116,6 +116,10 @@ export const api = {
   putChannel: (name, body) => req('PUT', `/api/notifications/${enc(name)}`, body),
   deleteChannel: (name) => req('DELETE', `/api/notifications/${enc(name)}`),
   testChannel: (name) => req('POST', `/api/notifications/${enc(name)}/test`),
+  // Central logs: params = URLSearchParams of the filters (see docs/reference/api.md)
+  logsStatus: () => req('GET', '/api/logs/status'),
+  searchLogs: (params) => req('GET', `/api/logs?${params}`),
+  tailLogs: (params, signal) => req('GET', `/api/logs/tail?${params}`, undefined, { raw: true, signal }),
   // Alert rules (admin): { kinds, rules, firing, pending, silences }
   alerts: () => req('GET', '/api/alerts'),
   alertHistory: () => req('GET', '/api/alerts/history'),

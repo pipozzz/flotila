@@ -8,6 +8,7 @@
 //   #/users                  users (admin)
 //   #/account                own password and API tokens
 //   #/notifications          channels (admin)
+//   #/logs[?project=…&…]     central logs: search and live tail
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
@@ -20,7 +21,8 @@
 //   #/p/<p>/<e>/template[/<t>]  deploy a template into an environment
 // Hash routing keeps the Go side trivial: one index.html, no SPA fallback.
 function parse(h) {
-  const parts = h.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
+  const [path, qs = ''] = h.split('?')
+  const parts = path.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
   switch (parts[0]) {
     case 'p':
       if (parts[3] === 'new') return { name: 'appForm', project: parts[1], env: parts[2] }
@@ -33,6 +35,7 @@ function parse(h) {
     case 'users': return { name: 'users' }
     case 'account': return { name: 'account' }
     case 'notifications': return { name: 'notifications' }
+    case 'logs': return { name: 'logs', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
     case 'import': return { name: 'importCompose', project: parts[1], env: parts[2] }
@@ -65,6 +68,8 @@ export const href = {
   users: () => '#/users',
   account: () => '#/account',
   notifications: () => '#/notifications',
+  // params: URLSearchParams or an object of filters
+  logs: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/logs' + (q ? '?' + q : '') },
   rollouts: () => '#/rollouts',
   rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
   newRollout: () => '#/rollouts/new',

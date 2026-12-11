@@ -53,6 +53,7 @@ export default defineConfig({
           { text: 'Projects, environments, services', link: '/guide/concepts' },
           { text: 'Edge, TLS & DNS', link: '/guide/edge' },
           { text: 'UI, metrics and terminal', link: '/guide/ui' },
+          { text: 'Central logs', link: '/guide/logs' },
         ],
       },
       {
