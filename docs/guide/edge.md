@@ -37,9 +37,9 @@ Edit → a service → **Access**.
   certificate. Up to 10.
 - `allow_ips`: IP addresses or CIDR ranges (IPv4 or IPv6); a request from
   anywhere else gets `403 forbidden`, before any password prompt. Addresses
-  are stored as ranges (`198.51.100.7` → `198.51.100.7/32`). The edge sees
-  the address that connects to it: behind a CDN or load balancer that is
-  the proxy's, not the visitor's.
+  are stored as ranges (`198.51.100.7` → `198.51.100.7/32`). Behind a CDN
+  or load balancer, set [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer)
+  so the rule checks the visitor's address, not the proxy's.
 - `basic_auth`: users the browser asks for (up to 10). The password (8 to
   72 characters) is stored only as a bcrypt hash: `GET` returns
   `password_hash`, never the password. Sending a user back with its
@@ -51,3 +51,28 @@ travel with the service's Consul registration (meta and tags), so they keep
 working when the control plane is down, like the routes themselves.
 Terraform: the same attributes on a `flotila_app` service (`password` is
 sensitive).
+
+## Behind a CDN or load balancer
+
+With Cloudflare (proxied DNS) or a cloud load balancer in front of the
+edge, every request comes from the proxy's address. Tell the edge which
+proxies to trust, in the same variable as the DNS settings:
+
+```sh
+nomad var get nomad/jobs/flotila-edge   # keep the existing keys in the put below
+nomad var put -force nomad/jobs/flotila-edge ... \
+  TRUSTED_PROXIES='173.245.48.0/20 103.21.244.0/22 ...' \
+  CLIENT_IP_HEADERS='CF-Connecting-IP X-Forwarded-For'
+```
+
+- `TRUSTED_PROXIES`: CIDR ranges (space or comma separated), or
+  `private_ranges` for a load balancer on the private network. For
+  Cloudflare use its published list (https://www.cloudflare.com/ips/) and
+  update it when that changes.
+- `CLIENT_IP_HEADERS` (optional): where the client address is, in order;
+  default `X-Forwarded-For`.
+
+Only requests from those ranges are believed; the forwarded chain is read
+from the right (`trusted_proxies_strict`), so a client cannot spoof its
+address by sending its own `X-Forwarded-For`. The visitor's address then
+applies to `allow_ips`, and apps get it in `X-Forwarded-For`.

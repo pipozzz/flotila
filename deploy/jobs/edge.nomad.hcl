@@ -25,6 +25,12 @@
 #   WILDCARDS    comma-separated, e.g. "*.apps.example.com" (needs DNS-01);
 #                apps below it share the wildcard cert
 #   STORAGE      override the cert storage block (default: local Consul agent)
+#   TRUSTED_PROXIES  CIDR ranges (space or comma separated) of a CDN or load
+#                balancer in front of the edge, or "private_ranges"; their
+#                X-Forwarded-For gives the client IP (allow_ips, logs, the
+#                X-Forwarded-For apps get)
+#   CLIENT_IP_HEADERS  headers to read it from, in order (default
+#                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
 #   any other key (CF_API_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 #   AWS_REGION, DO_AUTH_TOKEN, ...) is exported to Caddy as an env var, so
 #   provider credentials never appear in the Caddyfile or the job spec.
@@ -106,7 +112,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -140,6 +146,16 @@ job "flotila-edge" {
           acme_dns {{ .ACME_DNS.Value }}
         {{- else if .CF_API_TOKEN.Value }}
           acme_dns cloudflare {env.CF_API_TOKEN}
+        {{- end }}
+        {{- $hdrs := .CLIENT_IP_HEADERS.Value }}
+        {{- with .TRUSTED_PROXIES.Value }}
+          servers {
+            trusted_proxies static {{ . | replaceAll "," " " }}
+            trusted_proxies_strict
+        {{- with $hdrs }}
+            client_ip_headers {{ . }}
+        {{- end }}
+          }
         {{- end }}
         {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}
         {{- end }}{{ end }}
@@ -195,7 +211,7 @@ job "flotila-edge" {
           # In this order: IP allowlist, basic auth, then the proxy.
           route {
         {{- with $m.flotila_allow }}
-            @flotila_denied not remote_ip {{ . }}
+            @flotila_denied not client_ip {{ . }}
             respond @flotila_denied "forbidden" 403
         {{- end }}
         {{- if $m.flotila_auth_0 }}

@@ -58,7 +58,10 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   secret store at request time. Only bcrypt hashes leave the API: catalog
   readers (with Consul ACLs: tokens with service read) see hashes, never
   passwords. Meta values are limited to 512 bytes, hence one key per user
-  and a length cap on `allow_ips`.
+  and a length cap on `allow_ips`. The allowlist matches Caddy's
+  `client_ip`: the connecting address, or with `TRUSTED_PROXIES` (edge
+  variable) the address forwarded by those proxies, read right to left
+  (`trusted_proxies_strict`) so clients cannot spoof it.
 - **DNS-01, any provider** (settings in Nomad variable `nomad/jobs/flotila-edge`):
   - `ACME_DNS` – default provider for all sites, e.g. `cloudflare {env.CF_API_TOKEN}`
   - `DNS_ZONES` – per-zone override, one `zone=provider config` per line;
