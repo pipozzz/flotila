@@ -1,0 +1,311 @@
+<script>
+  // Alert rules (admin): what is firing, the rules with their thresholds,
+  // scope and channels, silences, and the history of fired/resolved alerts.
+  import Icon from './Icon.svelte'
+  import Modal from './Modal.svelte'
+  import Field from './form/Field.svelte'
+  import Toggle from './form/Toggle.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet } from '../lib/data.svelte.js'
+  import { ago } from '../lib/format.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let { channels = [] } = $props() // channel names, for the rule form
+
+  let a = $state(null)
+  let hist = $state([])
+  let error = $state('')
+  async function load() {
+    try {
+      ;[a, hist] = await Promise.all([api.alerts(), api.alertHistory()])
+      error = ''
+    } catch (e) { error = e.message }
+  }
+  load()
+  $effect(() => {
+    const t = setInterval(() => !document.hidden && load(), 20000)
+    return () => clearInterval(t)
+  })
+
+  const kind = (k) => a?.kinds.find((x) => x.kind === k) ?? { kind: k, title: k }
+  const unitLabel = { percent: '%', ms: 'ms', count: '×' }
+  const threshold = (r) => (kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}` : '')
+  const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
+  const scope = (r) => [r.project, r.environment, r.app].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
+  const show = (name) => (name ?? '').replace(/--/g, '/')
+  const until = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  const silenceOf = (rule, key) => a?.silences.find((m) => (key ? m.key === key : m.rule === rule))
+
+  // ---- silences ----
+  let busy = $state('')
+  async function mute(body, label) {
+    busy = label
+    try { await api.addSilence(body); toast(`Muted ${label}`); await load() } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+  async function unmute(m) {
+    busy = m.id
+    try { await api.deleteSilence(m.id); toast('Silence ended'); await load() } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+  const muteFor = [[60, '1 h'], [240, '4 h'], [1440, '1 day'], [10080, '7 days']]
+  let muteOpen = $state(false)
+  let muteOf = $state(null) // {rule} | {key, label}
+  let muteMin = $state(60)
+  let muteWhy = $state('')
+  function askMute(target) { muteOf = target; muteMin = 60; muteWhy = ''; muteOpen = true }
+  function doMute() {
+    muteOpen = false
+    mute({ ...(muteOf.key ? { key: muteOf.key } : { rule: muteOf.rule }), minutes: +muteMin, reason: muteWhy.trim() }, muteOf.label)
+  }
+
+  // ---- rule form ----
+  let open = $state(false)
+  let ed = $state(null)
+  let tried = $state(false)
+  let saving = $state(false)
+  const nameRe = /^[a-z][a-z0-9_-]{0,39}$/
+  const edKind = $derived(ed ? kind(ed.kind) : null)
+  const errs = $derived(!ed ? {} : {
+    ...(ed.isNew && !nameRe.test(ed.name) ? { name: 'Lowercase letters, digits, dashes and underscores; starts with a letter.' } : {}),
+    ...(ed.isNew && a?.rules.some((r) => r.name === ed.name) ? { name: 'A rule with this name exists.' } : {}),
+    ...(edKind?.unit && !(+ed.threshold > 0) ? { threshold: 'Above 0.' } : {}),
+    ...(edKind?.unit === 'percent' && +ed.threshold > 100 ? { threshold: 'At most 100%.' } : {}),
+    ...(!(+ed.minutes >= 0 && +ed.minutes <= 1440) ? { minutes: '0 to 1440 minutes.' } : {}),
+    ...((ed.environment || ed.app) && !ed.project ? { project: 'An environment or app needs its project.' } : {}),
+  })
+  function openNew() {
+    const k = a.kinds.find((x) => x.kind === 'memory_high') ?? a.kinds[0]
+    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [] }
+    tried = false; open = true
+  }
+  function openEdit(r) {
+    ed = { isNew: false, builtin: r.builtin, name: r.name, kind: r.kind, threshold: r.threshold ?? '', minutes: r.for_seconds / 60, enabled: !r.disabled,
+      project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])] }
+    tried = false; open = true
+  }
+  function pickKind(k) {
+    const d = kind(k)
+    ed.kind = k; ed.threshold = d.default_threshold ?? ''; ed.minutes = d.default_for_seconds / 60
+    if (!d.scoped) { ed.project = ''; ed.environment = ''; ed.app = '' }
+  }
+  const toggleChan = (c) => (ed.channels = ed.channels.includes(c) ? ed.channels.filter((x) => x !== c) : [...ed.channels, c])
+  async function save(ev) {
+    ev?.preventDefault()
+    tried = true
+    if (Object.keys(errs).length) return
+    saving = true
+    const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels }
+    if (edKind.unit) body.threshold = +ed.threshold
+    if (edKind.scoped) Object.assign(body, { project: ed.project, environment: ed.environment, app: ed.app })
+    try {
+      await api.putAlertRule(ed.name, body)
+      toast(ed.isNew ? `Rule ${ed.name} added` : `Saved ${ed.name}`)
+      open = false
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { saving = false }
+  }
+  let delOpen = $state(false)
+  let del = $state(null)
+  async function doDelete() {
+    delOpen = false
+    try { await api.deleteAlertRule(del.name); toast(del.builtin ? `${del.name} back to its defaults` : `Deleted ${del.name}`); await load() }
+    catch (e) { toast(e.message, 'bad') }
+  }
+  const projectNames = $derived(fleet.projects.map((p) => p.name))
+  const envNames = $derived(fleet.projects.find((p) => p.name === ed?.project)?.environments?.map((e) => e.name ?? e) ?? [])
+</script>
+
+<section class="mt-10" aria-labelledby="h-alerts">
+  <div class="flex flex-wrap items-end gap-3">
+    <div class="min-w-0 flex-1">
+      <h2 id="h-alerts" class="text-[18px] font-semibold tracking-tight">Alerts</h2>
+      <p class="mt-1 text-[13px] text-muted">Conditions sent once they last their time, and again when they clear: to the channels subscribed to the alert, or to the channels a rule names.</p>
+    </div>
+    <button type="button" class="btn-outline" onclick={openNew} disabled={!a}><Icon name="plus" class="size-3.5" />Add rule</button>
+  </div>
+  {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+
+  {#if a}
+    <!-- Firing -->
+    <div class="mt-4 card overflow-hidden">
+      <h3 class="border-b border-line px-5 py-3 text-[14px] font-semibold">Firing <span class="ml-1 font-normal text-faint">{a.firing.length}</span>
+        {#if a.pending.length}<span class="ml-2 text-[12px] font-normal text-faint">· {a.pending.length} pending</span>{/if}</h3>
+      {#each a.firing as f (f.key)}
+        {@const m = silenceOf(null, f.key) ?? silenceOf(f.rule)}
+        <div class="flex flex-wrap items-start gap-x-4 gap-y-2 border-b border-line px-5 py-3 last:border-0">
+          <span class="mt-0.5 inline-flex items-center gap-1.5 rounded-md bg-warn/10 px-1.5 py-0.5 text-[11.5px] font-medium text-warn"><Icon name="alert" class="size-3" />{kind(f.kind).title}</span>
+          <div class="min-w-0 flex-1 basis-64">
+            <p class="text-[13.5px] font-medium">{show(f.name)} <span class="ml-1 text-[12px] font-normal text-faint">since {ago(f.since)} · rule {f.rule}</span></p>
+            <p class="mt-0.5 text-[12.5px] text-muted">{f.detail}</p>
+          </div>
+          {#if m}
+            <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => unmute(m)} disabled={busy === m.id}>Muted until {until(m.until)} · Unmute</button>
+          {:else}
+            <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askMute({ key: f.key, label: `${kind(f.kind).title} of ${show(f.name)}` })}><Icon name="pause" class="size-3.5" />Mute</button>
+          {/if}
+        </div>
+      {:else}
+        <p class="flex items-center gap-2 px-5 py-4 text-[13px] text-muted"><Icon name="check" class="size-4 text-ok" />Nothing is firing.</p>
+      {/each}
+    </div>
+
+    <!-- Rules -->
+    <div class="mt-4 card overflow-x-auto">
+      <h3 class="border-b border-line px-5 py-3 text-[14px] font-semibold">Rules</h3>
+      <table class="w-full text-left text-[13px]">
+        <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
+          <tr><th class="px-5 py-2.5 font-medium">Rule</th><th class="px-5 py-2.5 font-medium">When</th><th class="px-5 py-2.5 font-medium">Scope</th><th class="px-5 py-2.5 font-medium">Sent to</th><th class="px-5 py-2.5"><span class="sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {#each a.rules as r (r.name)}
+            {@const m = silenceOf(r.name)}
+            <tr class="align-top {r.disabled ? 'opacity-60' : ''}">
+              <td class="px-5 py-3">
+                <p class="mono font-medium">{r.name}</p>
+                <p class="mt-0.5 text-[12px] text-faint">{kind(r.kind).title}{r.builtin ? (r.modified ? ' · built-in, changed' : ' · built-in') : ''}{r.disabled ? ' · off' : ''}{m ? ` · muted until ${until(m.until)}` : ''}</p>
+              </td>
+              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">for {dur(r.for_seconds)}</span></td>
+              <td class="px-5 py-3 text-muted">{scope(r)}</td>
+              <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}</td>
+              <td class="whitespace-nowrap px-5 py-2 text-right">
+                {#if m}
+                  <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => unmute(m)} disabled={busy === m.id}>Unmute</button>
+                {:else if !r.disabled}
+                  <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askMute({ rule: r.name, label: `rule ${r.name}` })}><Icon name="pause" class="size-3.5" />Mute</button>
+                {/if}
+                <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEdit(r)}><Icon name="settings" class="size-3.5" />Edit</button>
+                {#if !r.builtin || r.modified}
+                  <button type="button" class="btn-ghost h-8 text-[12.5px] text-faint hover:text-bad" onclick={() => { del = r; delOpen = true }}>{r.builtin ? 'Reset' : 'Delete'}</button>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+
+    <!-- History -->
+    <details class="mt-4 card overflow-hidden">
+      <summary class="cursor-pointer px-5 py-3 text-[14px] font-semibold">History <span class="ml-1 font-normal text-faint">last {hist.length}</span></summary>
+      <ul class="divide-y divide-line border-t border-line">
+        {#each hist as h, i (i)}
+          <li class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-2 text-[12.5px]">
+            <span class="w-28 shrink-0 text-faint tabular-nums" title={new Date(h.time).toLocaleString()}>{ago(h.time)}</span>
+            <span class="inline-flex w-20 items-center gap-1 font-medium {h.resolved ? 'text-ok' : 'text-warn'}"><Icon name={h.resolved ? 'check' : 'alert'} class="size-3" />{h.resolved ? 'Resolved' : 'Fired'}</span>
+            <span class="font-medium">{kind(h.kind).title}</span>
+            <span class="mono text-muted">{show(h.name)}</span>
+            {#if h.silenced}<span class="rounded bg-surface-2 px-1.5 text-[11px] text-faint">muted</span>{/if}
+            <span class="basis-full pl-[calc(7rem+0.75rem)] text-faint">{h.detail}</span>
+          </li>
+        {:else}
+          <li class="px-5 py-4 text-[13px] text-faint">No alert has fired yet.</li>
+        {/each}
+      </ul>
+    </details>
+  {:else if !error}
+    <div class="mt-4 card h-32 animate-pulse"></div>
+  {/if}
+</section>
+
+<Modal bind:open wide title={ed?.isNew ? 'Add alert rule' : `Edit ${ed?.name ?? ''}`}>
+  {#snippet children()}
+    {#if ed}
+      <form id="rule-form" class="grid gap-5 text-ink" onsubmit={save} novalidate>
+        {#if ed.isNew}
+          <Field label="Name" id="r-name" error={tried ? errs.name : ''} hint="e.g. shop-memory">
+            <!-- svelte-ignore a11y_autofocus -->
+            <input id="r-name" class="input mono" bind:value={ed.name} autocomplete="off" autofocus aria-invalid={tried && !!errs.name} />
+          </Field>
+        {/if}
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">Alert</p>
+          <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Alert kind">
+            {#each a.kinds as k (k.kind)}
+              <button type="button" role="radio" aria-checked={ed.kind === k.kind} disabled={!ed.isNew} onclick={() => pickKind(k.kind)}
+                class="rounded-full border px-3 py-1.5 text-[12.5px] disabled:cursor-not-allowed {ed.kind === k.kind ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'} {!ed.isNew && ed.kind !== k.kind ? 'opacity-50' : ''}">{k.title}</button>
+            {/each}
+          </div>
+          <p class="mt-1.5 text-[12px] text-faint">{edKind.help}{edKind.metrics ? ' Needs the Prometheus of app autoscaling.' : ''}</p>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          {#if edKind.unit}
+            <Field label="Threshold ({edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
+              <input id="r-th" class="input mono" type="number" min="0" step="any" bind:value={ed.threshold} aria-invalid={tried && !!errs.threshold} />
+            </Field>
+          {/if}
+          <Field label="For (minutes)" id="r-for" error={tried ? errs.minutes : ''} hint="How long it must last before it is sent; 0 = at once.">
+            <input id="r-for" class="input mono" type="number" min="0" step="1" bind:value={ed.minutes} aria-invalid={tried && !!errs.minutes} />
+          </Field>
+        </div>
+        {#if edKind.scoped}
+          <div class="grid gap-4 sm:grid-cols-3">
+            <Field label="Project" id="r-proj" optional error={tried ? errs.project : ''} hint="Empty = every project.">
+              <select id="r-proj" class="input" bind:value={ed.project} onchange={() => { ed.environment = ''; ed.app = '' }}>
+                <option value="">All projects</option>
+                {#each projectNames as p (p)}<option value={p}>{p}</option>{/each}
+              </select>
+            </Field>
+            <Field label="Environment" id="r-env" optional>
+              <select id="r-env" class="input" bind:value={ed.environment} disabled={!ed.project}>
+                <option value="">All</option>
+                {#each envNames as e (e)}<option value={e}>{e}</option>{/each}
+              </select>
+            </Field>
+            <Field label="App or database" id="r-app" optional hint="Its name, e.g. web.">
+              <input id="r-app" class="input mono" bind:value={ed.app} disabled={!ed.project} placeholder="all" />
+            </Field>
+          </div>
+        {/if}
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">Send to</p>
+          <div class="flex flex-wrap gap-2" role="group" aria-label="Channels">
+            {#each channels as c (c)}
+              {@const on = ed.channels.includes(c)}
+              <button type="button" aria-pressed={on} onclick={() => toggleChan(c)}
+                class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] {on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}"><Icon name={on ? 'check' : 'plus'} class="size-3" />{c}</button>
+            {:else}
+              <p class="text-[12.5px] text-faint">No channels yet.</p>
+            {/each}
+          </div>
+          <p class="mt-1.5 text-[12px] text-faint">{ed.channels.length ? 'Only these channels, whatever alerts they subscribe to.' : 'None picked: every channel subscribed to this alert (and its project).'}</p>
+        </div>
+        <div class="flex items-center gap-3">
+          <Toggle id="r-on" bind:checked={ed.enabled} label="Rule on" />
+          <label for="r-on" class="text-[13px]">{ed.enabled ? 'On' : 'Off: not checked'}</label>
+        </div>
+      </form>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
+    <button type="submit" form="rule-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : ed?.isNew ? 'Add rule' : 'Save'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={muteOpen} title="Mute {muteOf?.label ?? ''}">
+  {#snippet children()}
+    <div class="grid gap-4 text-ink">
+      <p class="text-[13px] text-muted">It is still tracked and kept in the history, but nothing is sent until the silence ends{muteOf?.key ? '' : ', for every alert of this rule'}.</p>
+      <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Duration">
+        {#each muteFor as [m, label] (m)}
+          <button type="button" role="radio" aria-checked={muteMin === m} onclick={() => (muteMin = m)}
+            class="rounded-full border px-3 py-1.5 text-[12.5px] {muteMin === m ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">{label}</button>
+        {/each}
+      </div>
+      <Field label="Reason" id="m-why" optional>
+        <input id="m-why" class="input" bind:value={muteWhy} maxlength="300" placeholder="maintenance" />
+      </Field>
+    </div>
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (muteOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" onclick={doMute}>Mute</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={delOpen} title={del?.builtin ? `Reset ${del?.name}?` : `Delete ${del?.name}?`}>
+  {#snippet children()}{del?.builtin ? 'Its threshold, time, scope and channels go back to the defaults.' : 'Its alerts resolve and nothing more is sent for it.'}{/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
+    <button type="button" class="btn-danger" onclick={doDelete}>{del?.builtin ? 'Reset' : 'Delete rule'}</button>
+  {/snippet}
+</Modal>

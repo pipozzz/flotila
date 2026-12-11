@@ -380,6 +380,38 @@ const channels = [
   { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [] },
   { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
 ]
+// Alerts: kinds and built-in rules as the server has them.
+const alertKinds = [
+  { kind: 'node_down', title: 'Node down', default_for_seconds: 60, scoped: false, metrics: false, help: 'A node stops responding (not a drained one: that is a planned removal).' },
+  { kind: 'service_down', title: 'Service down', default_for_seconds: 180, scoped: true, metrics: false, help: 'A service of an app or database runs fewer instances than it should.' },
+  { kind: 'crash_loop', title: 'Crash loop', unit: 'count', default_threshold: 3, default_for_seconds: 0, scoped: true, metrics: false, help: 'Restarts and failed instances of a service in the last 15 minutes.' },
+  { kind: 'memory_high', title: 'Memory high', unit: 'percent', default_threshold: 90, default_for_seconds: 300, scoped: true, metrics: true, help: "Memory use of a service's instance, of its reserved memory (above 100% it is killed)." },
+  { kind: 'disk_high', title: 'Disk high', unit: 'percent', default_threshold: 90, default_for_seconds: 300, scoped: false, metrics: true, help: 'How full a disk of a node is.' },
+  { kind: 'error_rate', title: 'Error rate', unit: 'percent', default_threshold: 5, default_for_seconds: 300, scoped: true, metrics: true, help: "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)." },
+  { kind: 'latency_high', title: 'Latency high', unit: 'ms', default_threshold: 2000, default_for_seconds: 300, scoped: true, metrics: true, help: '95th percentile response time of a service at the edge, over 5 minutes.' },
+]
+const alertRules = [
+  { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'] },
+  { name: 'memory_high', kind: 'memory_high', threshold: 85, for_seconds: 300 },
+]
+const silences = [{ id: 'a1b2c3d4', rule: 'disk_high', until: new Date(Date.now() + 3 * 3600e3).toISOString(), by: 'admin', reason: 'resizing volumes', created: new Date(Date.now() - 600e3).toISOString() }]
+const mins = (n) => new Date(Date.now() - n * 60e3).toISOString()
+const alertHist = [
+  { time: mins(12), key: 'latency_high/shop--production--web/web#shop-latency', rule: 'shop-latency', kind: 'latency_high', name: 'shop--production--web', project: 'shop', detail: 'service web responds in 1240 ms at the 95th percentile at the edge (alert at 800 ms)' },
+  { time: mins(95), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', resolved: true, detail: 'service worker crashed 4 times in 15m0s, last 2m ago; see its logs (for 21m)' },
+  { time: mins(116), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', detail: 'service worker crashed 4 times in 15m0s, last 2m ago; see its logs' },
+  { time: mins(400), key: 'disk_high/fsn1-2/sda1', rule: 'disk_high', kind: 'disk_high', name: 'node fsn1-2', silenced: true, detail: 'disk sda1 on node fsn1-2 is 91% full (alert at 90%)' },
+]
+function alertsView() {
+  const rules = alertKinds.filter((k) => !alertRules.some((r) => r.name === k.kind)).map((k) => ({ name: k.kind, kind: k.kind, threshold: k.default_threshold, for_seconds: k.default_for_seconds }))
+    .concat(alertRules).map((r) => ({ ...r, builtin: r.name === r.kind, modified: r.name === r.kind && alertRules.includes(r) }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  return {
+    kinds: alertKinds, rules, silences: silences.filter((m) => new Date(m.until) > Date.now()),
+    firing: [{ key: 'latency_high/shop--production--web/web#shop-latency', rule: 'shop-latency', kind: 'latency_high', name: 'shop--production--web', project: 'shop', detail: alertHist[0].detail, since: alertHist[0].time }],
+    pending: [{ key: 'memory_high/blog--production--ghost/web', rule: 'memory_high', kind: 'memory_high', since: mins(2) }],
+  }
+}
 const contentsOf = (project, env) => [...apps, ...dbs].filter((x) => x.project === project && x.environment === env).map((x) => x.id)
 // Projects as code. Export mirrors the server's shape; plan compares the file
 // with the export line by line (good enough for a demo).
@@ -1097,8 +1129,23 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       return { environment: env, deleted }
     }
   }
+  // ---- alerts ----
+  if (p === '/api/alerts') return alertsView()
+  if (p === '/api/alerts/history') return structuredClone(alertHist)
+  if ((m = p.match(/^\/api\/alerts\/rules\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1]), i = alertRules.findIndex((r) => r.name === name)
+    if (method === 'DELETE') { if (i >= 0) alertRules.splice(i, 1); return null }
+    const r = { name, ...body }
+    if (i >= 0) alertRules[i] = r; else alertRules.push(r)
+    return r
+  }
+  if (p === '/api/alerts/silences' && method === 'POST') {
+    const m2 = { id: Math.random().toString(16).slice(2, 10), ...body, until: new Date(Date.now() + body.minutes * 60e3).toISOString(), by: 'admin', created: new Date().toISOString() }
+    silences.push(m2); return m2
+  }
+  if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)

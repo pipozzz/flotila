@@ -135,6 +135,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/users/{name}/tokens/{id}", s.need(A, s.deleteToken))
 
 	mux.HandleFunc("GET /api/notifications", s.need(A, s.listChannels))
+	mux.HandleFunc("GET /api/alerts", s.need(A, s.listAlerts))
+	mux.HandleFunc("GET /api/alerts/history", s.need(A, s.alertHistory))
+	mux.HandleFunc("PUT /api/alerts/rules/{name}", s.need(A, s.putAlertRule))
+	mux.HandleFunc("DELETE /api/alerts/rules/{name}", s.need(A, s.deleteAlertRule))
+	mux.HandleFunc("POST /api/alerts/silences", s.need(A, s.addSilence))
+	mux.HandleFunc("DELETE /api/alerts/silences/{id}", s.need(A, s.deleteSilence))
 	mux.HandleFunc("PUT /api/notifications/{name}", s.need(A, s.putChannel))
 	mux.HandleFunc("DELETE /api/notifications/{name}", s.need(A, s.deleteChannel))
 	mux.HandleFunc("POST /api/notifications/{name}/test", s.need(A, s.testChannel))

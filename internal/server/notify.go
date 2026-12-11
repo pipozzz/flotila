@@ -37,6 +37,12 @@ type event struct {
 	Time    time.Time `json:"time"`
 	// Resolved: an alert (alertEvents) whose condition cleared.
 	Resolved bool `json:"resolved,omitempty"`
+	// Rule: the alert rule that fired it.
+	Rule string `json:"rule,omitempty"`
+
+	alertKey string   // the condition's key (alerts)
+	channels []string // the rule's channels; empty = by subscription
+	silenced bool     // recorded, not sent
 }
 
 func (e event) text() string {
@@ -112,9 +118,18 @@ func deliver(c *store.Channel, e event) error {
 	return err
 }
 
+// dispatch sends an event to the channels subscribed to it, or to the
+// channels its alert rule names (whatever they subscribe to).
 func (s *Server) dispatch(chans []*store.Channel, e event) {
+	if e.silenced {
+		return
+	}
 	for _, c := range chans {
-		if !slices.Contains(c.Events, e.Event) || (len(c.Projects) > 0 && !slices.Contains(c.Projects, e.Project)) {
+		if len(e.channels) > 0 {
+			if !slices.Contains(e.channels, c.Name) {
+				continue
+			}
+		} else if !slices.Contains(c.Events, e.Event) || (len(c.Projects) > 0 && !slices.Contains(c.Projects, e.Project)) {
 			continue
 		}
 		if err := deliver(c, e); err != nil {
@@ -168,7 +183,15 @@ func (s *Server) notifyOnce() {
 		}
 	}
 	conds, unknown := s.alertConditions(now)
-	changed, alerts := evalAlerts(st, conds, unknown, now)
+	silences, _, err := s.store.Silences()
+	if err != nil {
+		slog.Warn("notify: silences", "err", err)
+	}
+	changed, alerts := evalAlerts(st, conds, unknown, now, func(rule, key string) bool {
+		return slices.ContainsFunc(silences, func(m store.Silence) bool {
+			return now.Before(m.Until) && ((m.Rule != "" && m.Rule == rule) || (m.Key != "" && m.Key == key))
+		})
+	})
 	fresh = append(fresh, alerts...)
 	if len(fresh) == 0 && !changed && idx != 0 {
 		return
@@ -190,6 +213,18 @@ func (s *Server) notifyOnce() {
 	}
 	if len(fresh) == 0 {
 		return
+	}
+	var recs []store.AlertRecord
+	for _, e := range fresh {
+		if e.alertKey != "" {
+			recs = append(recs, store.AlertRecord{Time: e.Time, Key: e.alertKey, Rule: e.Rule, Kind: e.Event, Name: e.Name,
+				Project: e.Project, Detail: truncate(e.Detail, 300), Resolved: e.Resolved, Silenced: e.silenced})
+		}
+	}
+	if len(recs) > 0 {
+		if err := s.store.AddAlertHistory(recs); err != nil {
+			slog.Warn("notify: alert history", "err", err)
+		}
 	}
 	chans, err := s.store.ListChannels()
 	if err != nil {

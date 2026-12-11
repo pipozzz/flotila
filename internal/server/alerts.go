@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -22,23 +24,84 @@ import (
 // Alerts are conditions rather than events: a condition that lasts its
 // time is sent once, and its end ("resolved") once more. They go through
 // the notification loop and its state variable, so one replica sends.
-var alertEvents = []string{"node_down", "service_down", "crash_loop", "memory_high", "disk_high"}
+//
+// Each check gathers observations (a node that is down, the memory use of
+// every service, ...) and the rules (built-in, overridable, plus the
+// admins' own; store.AlertRule) turn the ones over their threshold, in
+// their scope, into conditions.
 
-// How long a condition lasts before it is sent (variables for tests).
-var (
-	nodeDownFor    = time.Minute
-	serviceDownFor = 3 * time.Minute
-	memoryHighFor  = 5 * time.Minute
-	diskHighFor    = 5 * time.Minute
-)
+// alertKind is a kind of alert: what a rule of it measures.
+type alertKind struct {
+	Kind      string  `json:"kind"`
+	Title     string  `json:"title"`
+	Unit      string  `json:"unit,omitempty"` // threshold unit: count, percent, ms; "" = no threshold
+	Threshold float64 `json:"default_threshold,omitempty"`
+	For       int     `json:"default_for_seconds"`
+	Scoped    bool    `json:"scoped"`  // apps and databases (project, environment, app)
+	Metrics   bool    `json:"metrics"` // from Prometheus (the app autoscaling job)
+	Help      string  `json:"help"`
+}
+
+var alertKinds = []alertKind{
+	{"node_down", "Node down", "", 0, 60, false, false, "A node stops responding (not a drained one: that is a planned removal)."},
+	{"service_down", "Service down", "", 0, 180, true, false, "A service of an app or database runs fewer instances than it should."},
+	{"crash_loop", "Crash loop", "count", 3, 0, true, false, "Restarts and failed instances of a service in the last 15 minutes."},
+	{"memory_high", "Memory high", "percent", 90, 300, true, true, "Memory use of a service's instance, of its reserved memory (above 100% it is killed)."},
+	{"disk_high", "Disk high", "percent", 90, 300, false, true, "How full a disk of a node is."},
+	{"error_rate", "Error rate", "percent", 5, 300, true, true, "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)."},
+	{"latency_high", "Latency high", "ms", 2000, 300, true, true, "95th percentile response time of a service at the edge, over 5 minutes."},
+}
+
+// alertEvents are the kinds: channels subscribe to them like to events.
+var alertEvents = func() []string {
+	out := make([]string, len(alertKinds))
+	for i, k := range alertKinds {
+		out[i] = k.Kind
+	}
+	return out
+}()
+
+func kindOf(kind string) (alertKind, bool) {
+	for _, k := range alertKinds {
+		if k.Kind == kind {
+			return k, true
+		}
+	}
+	return alertKind{}, false
+}
+
+// builtinRules are the rules that exist without being stored: one per
+// kind, named after it, with the kind's defaults.
+func builtinRules() []*store.AlertRule {
+	out := make([]*store.AlertRule, len(alertKinds))
+	for i, k := range alertKinds {
+		out[i] = &store.AlertRule{Name: k.Kind, Kind: k.Kind, Threshold: k.Threshold, For: k.For}
+	}
+	return out
+}
+
+// alertRules returns the rules in force: the stored ones, and the built-in
+// rules not overridden. Sorted by name.
+func (s *Server) alertRules() ([]*store.AlertRule, error) {
+	stored, err := s.store.ListAlertRules()
+	if err != nil {
+		return nil, err
+	}
+	out := stored
+	for _, b := range builtinRules() {
+		if !slices.ContainsFunc(stored, func(r *store.AlertRule) bool { return r.Name == b.Name }) {
+			out = append(out, b)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
 
 const (
-	crashRestarts   = 3 // restarts + failed instances of a service
-	crashWindow     = 15 * time.Minute
-	memoryHighRatio = 0.9
-	diskHighPercent = 90.0
+	crashWindow = 15 * time.Minute
+	edgeWindow  = "5m"
 	// PrometheusService is the Nomad service of the Prometheus in
-	// jobs/autoscaler.nomad.hcl (memory and disk use).
+	// jobs/autoscaler.nomad.hcl (memory and disk use, the edge).
 	PrometheusService = "flotila-prometheus"
 )
 
@@ -46,29 +109,94 @@ const (
 type condition struct {
 	Key, Event, Name, Project, Detail string
 	For                               time.Duration // how long before it is sent
+	Rule                              string
+	Channels                          []string
+}
+
+// observation is something measured: a kind's value for one target. Node
+// down and service down are observed only when they are so (no value).
+type observation struct {
+	kind, target           string // the alert key is kind/target
+	name, project, env, ws string // shown name (job ID, "node x"); scope: project, environment, app or database name
+	value                  float64
+	detail                 func(threshold float64) string
+}
+
+// workloadRef is an app or database's scope, by job ID.
+type workloadRef struct{ project, env, name string }
+
+// conditions applies the rules to the observations.
+func conditions(rules []*store.AlertRule, obs []observation) []condition {
+	var out []condition
+	for _, r := range rules {
+		k, ok := kindOf(r.Kind)
+		if !ok || r.Disabled {
+			continue
+		}
+		for _, o := range obs {
+			if o.kind != r.Kind || (r.Project != "" && o.project != r.Project) ||
+				(r.Environment != "" && o.env != r.Environment) || (r.App != "" && o.ws != r.App) {
+				continue
+			}
+			if k.Unit != "" && o.value < r.Threshold {
+				continue
+			}
+			key := o.kind + "/" + o.target
+			if r.Name != r.Kind { // the built-in rules keep the keys alerts had before rules
+				key += "#" + r.Name
+			}
+			c := condition{Key: key, Event: o.kind, Name: o.name, Project: o.project, For: time.Duration(r.For) * time.Second,
+				Rule: r.Name, Channels: r.Channels}
+			if o.detail != nil {
+				c.Detail = o.detail(r.Threshold)
+			}
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // alertConditions lists the current conditions. unknown holds the key
 // prefixes whose source could not be read this time: their state stays as
 // it is (an unreachable Prometheus must not "resolve" anything).
 func (s *Server) alertConditions(now time.Time) (out []condition, unknown []string) {
+	rules, err := s.alertRules()
+	if err != nil {
+		return nil, []string{""} // everything unknown
+	}
+	obs, unknown := s.observe(now)
+	return conditions(rules, obs), unknown
+}
+
+// observe gathers what the rules look at.
+func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	stale := &api.QueryOptions{AllowStale: true}
-	project := map[string]string{} // job ID → project, apps and databases
+	refs := map[string]workloadRef{} // job ID → scope, apps and databases
+	hosts := map[string][2]string{}  // edge host → app ID, service
 	if names, err := s.store.List(); err == nil {
 		for _, n := range names {
 			if a, err := s.store.Get(n); err == nil {
-				project[n] = a.Project
+				refs[n] = workloadRef{a.Project, a.Environment, a.Name}
+				for _, sv := range a.Services {
+					for _, d := range sv.Domains {
+						hosts[strings.ToLower(d)] = [2]string{a.ID, sv.Name}
+					}
+				}
 			}
 		}
 	} else {
-		return nil, []string{""} // everything unknown
+		return nil, []string{""}
 	}
 	if dbs, err := s.store.ListDBs(); err == nil {
 		for _, n := range dbs {
 			if d, err := s.store.GetDB(n); err == nil {
-				project[n] = d.Project
+				refs[n] = workloadRef{d.Project, d.Environment, d.Name}
 			}
 		}
+	}
+	add := func(kind, target, job string, value float64, detail func(float64) string) {
+		r := refs[job]
+		out = append(out, observation{kind: kind, target: target, name: job, project: r.project, env: r.env, ws: r.name, value: value, detail: detail})
 	}
 
 	// Nodes that stopped heartbeating. A drained (ineligible) node going
@@ -78,8 +206,8 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 	} else {
 		for _, n := range nodes {
 			if n.Status == "down" && n.SchedulingEligibility != "ineligible" {
-				out = append(out, condition{Key: "node_down/" + n.ID, Event: "node_down", Name: "node " + n.Name,
-					Detail: fmt.Sprintf("node %s (%s) stopped responding; its instances move to other nodes", n.Name, n.Address), For: nodeDownFor})
+				d := fmt.Sprintf("node %s (%s) stopped responding; its instances move to other nodes", n.Name, n.Address)
+				out = append(out, observation{kind: "node_down", target: n.ID, name: "node " + n.Name, detail: func(float64) string { return d }})
 			}
 		}
 	}
@@ -90,7 +218,7 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 		unknown = append(unknown, "service_down/")
 	}
 	for _, j := range jobs {
-		p, ours := project[j.ID]
+		_, ours := refs[j.ID]
 		if !ours || j.Stop || j.Type != "service" || j.JobSummary == nil {
 			continue
 		}
@@ -102,8 +230,8 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 		for _, tg := range job.TaskGroups {
 			want, run := ptrInt(tg.Count), j.JobSummary.Summary[ptrStr(tg.Name)].Running
 			if want > 0 && run < want {
-				out = append(out, condition{Key: "service_down/" + j.ID + "/" + ptrStr(tg.Name), Event: "service_down", Name: j.ID, Project: p,
-					Detail: fmt.Sprintf("service %s: %d of %d instances running", ptrStr(tg.Name), run, want), For: serviceDownFor})
+				d := fmt.Sprintf("service %s: %d of %d instances running", ptrStr(tg.Name), run, want)
+				add("service_down", j.ID+"/"+ptrStr(tg.Name), j.ID, 0, func(float64) string { return d })
 			}
 		}
 	}
@@ -121,7 +249,7 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 		by := map[[2]string]*crashes{}
 		var order [][2]string
 		for _, a := range allocs {
-			if _, ours := project[a.JobID]; !ours {
+			if _, ours := refs[a.JobID]; !ours {
 				continue
 			}
 			k := [2]string{a.JobID, a.TaskGroup}
@@ -145,56 +273,111 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 			}
 		}
 		for _, k := range order {
-			if c := by[k]; c.n >= crashRestarts {
-				out = append(out, condition{Key: "crash_loop/" + k[0] + "/" + k[1], Event: "crash_loop", Name: k[0], Project: project[k[0]],
-					Detail: fmt.Sprintf("service %s crashed %d times in %s, last %s ago; see its logs",
-						k[1], c.n, crashWindow, now.Sub(c.last).Round(time.Second))})
+			if c := by[k]; c.n > 0 {
+				d := fmt.Sprintf("service %s crashed %d times in %s, last %s ago; see its logs",
+					k[1], c.n, crashWindow, now.Sub(c.last).Round(time.Second))
+				add("crash_loop", k[0]+"/"+k[1], k[0], float64(c.n), func(float64) string { return d })
 			}
 		}
 	}
 
-	// Memory and disk from the Prometheus of the autoscaler job.
+	// Memory, disk and the edge from the Prometheus of the autoscaler job.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	metricKinds := []string{"memory_high/", "disk_high/", "error_rate/", "latency_high/"}
 	prom, err := s.prometheus()
-	var mem, disk []promSample
-	if err == nil {
-		mem, err = promQuery(ctx, prom, `max by (job, task_group) (nomad_client_allocs_memory_usage{namespace="default"} / nomad_client_allocs_memory_allocated{namespace="default"})`)
-	}
-	if err == nil {
-		disk, err = promQuery(ctx, prom, `nomad_client_host_disk_used_percent`)
-	}
 	if err != nil {
-		slog.Debug("alerts: no memory or disk use", "err", err)
-		return out, append(unknown, "memory_high/", "disk_high/")
+		slog.Debug("alerts: no prometheus", "err", err)
+		return out, append(unknown, metricKinds...)
 	}
-	for _, m := range mem {
+	queries := []string{
+		`max by (job, task_group) (nomad_client_allocs_memory_usage{namespace="default"} / nomad_client_allocs_memory_allocated{namespace="default"})`,
+		`nomad_client_host_disk_used_percent`,
+		`sum by (host) (rate(caddy_http_requests_total{handler="subroute"}[` + edgeWindow + `]))`,
+		`sum by (host) (rate(caddy_http_request_duration_seconds_count{handler="subroute",code=~"5.."}[` + edgeWindow + `]))`,
+		`histogram_quantile(0.95, sum by (host, le) (rate(caddy_http_request_duration_seconds_bucket{handler="subroute"}[` + edgeWindow + `])))`,
+	}
+	res := make([][]promSample, len(queries))
+	for i, q := range queries {
+		if res[i], err = promQuery(ctx, prom, q); err != nil {
+			slog.Debug("alerts: prometheus query", "err", err)
+			return out, append(unknown, metricKinds...)
+		}
+	}
+	for _, m := range res[0] {
 		job, group := m.Metric["job"], m.Metric["task_group"]
-		p, ours := project[job]
-		if ours && m.Value >= memoryHighRatio {
-			out = append(out, condition{Key: "memory_high/" + job + "/" + group, Event: "memory_high", Name: job, Project: p,
-				Detail: fmt.Sprintf("service %s uses %.0f%% of its reserved memory; above 100%% it is killed (raise memory_mb)", group, 100*m.Value), For: memoryHighFor})
+		if _, ours := refs[job]; ours && !math.IsNaN(m.Value) {
+			pct := 100 * m.Value
+			add("memory_high", job+"/"+group, job, pct, func(th float64) string {
+				return fmt.Sprintf("service %s uses %.0f%% of its reserved memory (alert at %g%%); above 100%% it is killed (raise memory_mb)", group, pct, th)
+			})
 		}
 	}
-	for _, d := range disk {
-		if d.Value >= diskHighPercent {
-			host, dev := d.Metric["host"], d.Metric["disk"]
-			out = append(out, condition{Key: "disk_high/" + host + "/" + dev, Event: "disk_high", Name: "node " + host,
-				Detail: fmt.Sprintf("disk %s on node %s is %.0f%% full", dev, host, d.Value), For: diskHighFor})
+	for _, d := range res[1] {
+		host, dev, v := d.Metric["host"], d.Metric["disk"], d.Value
+		out = append(out, observation{kind: "disk_high", target: host + "/" + dev, name: "node " + host, value: v, detail: func(th float64) string {
+			return fmt.Sprintf("disk %s on node %s is %.0f%% full (alert at %g%%)", dev, host, v, th)
+		}})
+	}
+	// The edge, per host, summed per service of the apps.
+	type edge struct{ total, errs, p95 float64 }
+	per := map[[2]string]*edge{}
+	var order [][2]string
+	at := func(host string) *edge {
+		k, ok := hosts[host]
+		if !ok {
+			return nil
 		}
+		if per[k] == nil {
+			per[k] = &edge{}
+			order = append(order, k)
+		}
+		return per[k]
+	}
+	for _, m := range res[2] {
+		if e := at(m.Metric["host"]); e != nil {
+			e.total += m.Value
+		}
+	}
+	for _, m := range res[3] {
+		if e := at(m.Metric["host"]); e != nil {
+			e.errs += m.Value
+		}
+	}
+	for _, m := range res[4] {
+		if e := at(m.Metric["host"]); e != nil && !math.IsNaN(m.Value) {
+			e.p95 = max(e.p95, m.Value)
+		}
+	}
+	for _, k := range order {
+		e, job, svc := per[k], k[0], k[1]
+		if e.total*60 < 1 { // under a request a minute: nothing to judge
+			continue
+		}
+		pct, ms := 100*e.errs/e.total, 1000*e.p95
+		add("error_rate", job+"/"+svc, job, pct, func(th float64) string {
+			return fmt.Sprintf("service %s answers %.1f%% of requests with a server error (5xx) at the edge, %.1f/s (alert at %g%%)", svc, pct, e.errs, th)
+		})
+		add("latency_high", job+"/"+svc, job, ms, func(th float64) string {
+			return fmt.Sprintf("service %s responds in %.0f ms at the 95th percentile at the edge (alert at %g ms)", svc, ms, th)
+		})
 	}
 	return out, unknown
 }
 
 // evalAlerts moves the state on: new conditions start pending, those that
 // lasted their time fire (sent once), and those gone resolve. changed says
-// whether the state must be written.
-func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now time.Time) (changed bool, out []event) {
+// whether the state must be written. muted tells whether a rule's alert
+// (by key) is silenced: it is tracked and recorded, not sent.
+func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now time.Time, muted func(rule, key string) bool) (changed bool, out []event) {
 	if st.Pending == nil {
 		st.Pending = map[string]time.Time{}
 	}
 	if st.Firing == nil {
 		st.Firing = map[string]store.Alert{}
+	}
+	if muted == nil {
+		muted = func(string, string) bool { return false }
 	}
 	current := map[string]bool{}
 	for _, c := range conds {
@@ -206,9 +389,11 @@ func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now 
 		if _, firing := st.Firing[c.Key]; firing || now.Sub(since) < c.For {
 			continue
 		}
-		st.Firing[c.Key] = store.Alert{Event: c.Event, Name: c.Name, Project: c.Project, Detail: c.Detail, Since: since}
+		silenced := muted(c.Rule, c.Key)
+		st.Firing[c.Key] = store.Alert{Event: c.Event, Name: c.Name, Project: c.Project, Detail: c.Detail, Since: since,
+			Rule: c.Rule, Channels: c.Channels, Silenced: silenced}
 		out = append(out, event{Key: "alert/" + c.Key + "/" + since.Format(time.RFC3339), Event: c.Event, Name: c.Name,
-			Project: c.Project, Detail: c.Detail, Time: now})
+			Project: c.Project, Detail: c.Detail, Time: now, Rule: c.Rule, alertKey: c.Key, channels: c.Channels, silenced: silenced})
 		changed = true
 	}
 	known := func(k string) bool {
@@ -223,7 +408,8 @@ func evalAlerts(st *store.NotifyState, conds []condition, unknown []string, now 
 		if a, firing := st.Firing[k]; firing {
 			delete(st.Firing, k)
 			out = append(out, event{Key: "resolved/" + k + "/" + a.Since.Format(time.RFC3339), Event: a.Event, Name: a.Name,
-				Project: a.Project, Detail: fmt.Sprintf("%s (for %s)", a.Detail, now.Sub(a.Since).Round(time.Second)), Time: now, Resolved: true})
+				Project: a.Project, Detail: fmt.Sprintf("%s (for %s)", a.Detail, now.Sub(a.Since).Round(time.Second)), Time: now, Resolved: true,
+				Rule: a.Rule, alertKey: k, channels: a.Channels, silenced: a.Silenced || muted(a.Rule, k)})
 		}
 	}
 	for k := range st.Firing { // no longer pending (should not happen): drop

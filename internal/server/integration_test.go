@@ -576,20 +576,59 @@ scrape_configs:
 	t.Run("alerts", func(t *testing.T) {
 		root.t = t
 		var mu sync.Mutex
-		var got []event
+		var got []event // by channel: Detail prefixed with the URL path
 		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			var e event
 			json.NewDecoder(r.Body).Decode(&e)
+			e.Key = r.URL.Path
 			mu.Lock()
 			got = append(got, e)
 			mu.Unlock()
 		}))
 		defer hook.Close()
-		root.must(200, "PUT", "/api/notifications/it-alerts", map[string]any{"kind": "webhook", "url": hook.URL,
+		root.must(200, "PUT", "/api/notifications/it-alerts", map[string]any{"kind": "webhook", "url": hook.URL + "/subscribed",
 			"events": []string{"crash_loop", "service_down"}, "projects": []string{proj}})
 		defer root.must(204, "DELETE", "/api/notifications/it-alerts", nil)
-		defer func(d time.Duration) { serviceDownFor = d }(serviceDownFor)
-		serviceDownFor = 0
+		// A channel that subscribes to no alert: a rule sends to it by name.
+		root.must(200, "PUT", "/api/notifications/it-direct", map[string]any{"kind": "webhook", "url": hook.URL + "/direct",
+			"events": []string{"deploy_failed"}})
+		defer root.must(204, "DELETE", "/api/notifications/it-direct", nil)
+
+		// Rules: validation, a built-in one changed, one of our own.
+		for _, bad := range []map[string]any{
+			{"kind": "cpu_high", "threshold": 1},
+			{"kind": "memory_high", "threshold": 120},
+			{"kind": "memory_high"}, // no threshold
+			{"kind": "disk_high", "threshold": 80, "project": proj},
+			{"kind": "crash_loop", "threshold": 1, "channels": []string{"nope"}},
+			{"kind": "crash_loop", "threshold": 1, "app": "crashy"}, // app without project
+		} {
+			root.must(422, "PUT", "/api/alerts/rules/it-bad", bad)
+		}
+		root.must(422, "PUT", "/api/alerts/rules/service_down", map[string]any{"kind": "crash_loop", "threshold": 1})
+		root.must(200, "PUT", "/api/alerts/rules/service_down", map[string]any{"for_seconds": 0})
+		defer root.must(204, "DELETE", "/api/alerts/rules/service_down", nil) // back to the defaults
+		root.must(200, "PUT", "/api/alerts/rules/it-crash", map[string]any{"kind": "crash_loop", "threshold": 1, "for_seconds": 0,
+			"project": proj, "environment": "staging", "app": "crashy", "channels": []string{"it-direct"}})
+		defer root.must(204, "DELETE", "/api/alerts/rules/it-crash", nil)
+		al := root.must(200, "GET", "/api/alerts", nil)
+		for _, r := range get(al, "rules").([]any) {
+			if n := get(r, "name"); n == "service_down" && (get(r, "builtin") != true || get(r, "modified") != true) ||
+				n == "disk_high" && (get(r, "modified") != nil || get(r, "threshold") != 90.0) {
+				t.Fatalf("rule %v", r)
+			}
+		}
+		if n := len(get(al, "kinds").([]any)); n != 7 {
+			t.Fatalf("%d kinds", n)
+		}
+		// The built-in crash_loop rule (at the first crash too) is muted:
+		// only it-crash is sent.
+		root.must(200, "PUT", "/api/alerts/rules/crash_loop", map[string]any{"threshold": 1})
+		defer root.must(204, "DELETE", "/api/alerts/rules/crash_loop", nil)
+		root.must(422, "POST", "/api/alerts/silences", map[string]any{"rule": "nope", "minutes": 10})
+		root.must(422, "POST", "/api/alerts/silences", map[string]any{"rule": "crash_loop", "minutes": 0})
+		sil := root.must(200, "POST", "/api/alerts/silences", map[string]any{"rule": "crash_loop", "minutes": 60, "reason": "it"})
+		silID := fmt.Sprint(get(sil, "id"))
 
 		id := proj + "--staging--crashy"
 		worker := func(cmd ...string) map[string]any {
@@ -617,18 +656,38 @@ scrape_configs:
 			return event{}
 		}
 		e := wait("service_down", func(e event) bool { return e.Event == "service_down" && !e.Resolved })
-		if e.Project != proj || !strings.Contains(e.Detail, "0 of 1 instances running") {
+		if e.Project != proj || !strings.Contains(e.Detail, "0 of 1 instances running") || e.Key != "/subscribed" || e.Rule != "service_down" {
 			t.Fatalf("service_down %+v", e)
 		}
 		e = wait("crash_loop", func(e event) bool { return e.Event == "crash_loop" && !e.Resolved })
-		if !strings.Contains(e.Detail, "service worker crashed") {
+		if !strings.Contains(e.Detail, "service worker crashed") || e.Key != "/direct" || e.Rule != "it-crash" {
 			t.Fatalf("crash_loop %+v", e)
+		}
+		al = root.must(200, "GET", "/api/alerts", nil)
+		if !strings.Contains(fmt.Sprint(get(al, "firing")), "#it-crash") || len(get(al, "silences").([]any)) != 1 {
+			t.Fatalf("alerts %v", al)
 		}
 		// Fixed: the service runs again; deleted: nothing is left to crash.
 		root.must(200, "PUT", "/api/apps/"+id, worker("sleep", "86400"))
 		wait("service_down resolved", func(e event) bool { return e.Event == "service_down" && e.Resolved })
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
-		wait("crash_loop resolved", func(e event) bool { return e.Event == "crash_loop" && e.Resolved })
+		wait("crash_loop resolved", func(e event) bool { return e.Event == "crash_loop" && e.Resolved && e.Key == "/direct" })
+		mu.Lock()
+		for _, e := range got {
+			if e.Event == "crash_loop" && e.Key != "/direct" {
+				t.Errorf("muted crash_loop sent: %+v", e)
+			}
+		}
+		mu.Unlock()
+		// The history has both crash rules, the muted one marked.
+		h := fmt.Sprint(root.must(200, "GET", "/api/alerts/history", nil))
+		for _, want := range []string{"rule:it-crash", "rule:crash_loop silenced:true", "resolved:true"} {
+			if !strings.Contains(h, want) {
+				t.Fatalf("history lacks %q: %s", want, h)
+			}
+		}
+		root.must(204, "DELETE", "/api/alerts/silences/"+silID, nil)
+		root.must(404, "DELETE", "/api/alerts/silences/"+silID, nil)
 	})
 
 	t.Run("iac", func(t *testing.T) {
