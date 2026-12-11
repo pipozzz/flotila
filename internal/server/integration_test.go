@@ -470,8 +470,14 @@ scrape_configs:
 			get(e, "app") != "logger" || get(e, "service") != "worker" || get(e, "stream") != "stdout" || get(e, "node") == nil || len(fmt.Sprint(get(e, "alloc"))) != 8 {
 			t.Fatalf("entry %v", e)
 		}
-		// Levels: errors only.
-		errs := root.must(200, "GET", "/api/logs?project="+proj+"&app=logger&level=error&limit=5", nil)
+		// Levels: errors only (stderr may arrive a moment after stdout).
+		var errs any
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			errs = root.must(200, "GET", "/api/logs?project="+proj+"&app=logger&level=error&limit=5", nil)
+			if len(get(errs, "entries").([]any)) > 0 || time.Now().After(deadline) {
+				break
+			}
+		}
 		for _, x := range get(errs, "entries").([]any) {
 			if get(x, "level") != "error" || !strings.Contains(fmt.Sprint(get(x, "message")), "it-boom") {
 				t.Fatalf("level=error gave %v", x)
