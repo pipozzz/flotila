@@ -1,0 +1,23 @@
+---
+page_title: "flotila Provider"
+description: |-
+  Manage flotila projects, databases, apps, image watches and cluster autoscaling.
+---
+
+# flotila Provider
+
+[flotila](https://flotila.dev) is a lightweight PaaS on HashiCorp Nomad.
+This provider manages projects, databases, apps and image watches through
+the flotila API. Each change goes through the same handlers as the UI
+(validation, roles, audit log), and by default waits until the change is
+deployed and healthy.
+
+Create an API token in flotila (Account → API tokens) as a user whose role
+may make the changes: deployer for apps, databases and watches; admin for
+projects, cloud accounts and autoscaling groups.
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}

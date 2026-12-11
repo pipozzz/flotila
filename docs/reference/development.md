@@ -58,3 +58,46 @@ vet, the unit tests with `-race`, the integration test, the UI build and the
 Docker image build on every push and pull request.
 
 The UI alone with fake data: `cd web && npm run dev` and open it with `?mock`. Notes for coding agents: [CLAUDE.md](https://github.com/pipozzz/flotila/blob/main/CLAUDE.md).
+
+## Releasing the Terraform provider
+
+The provider (`terraform-provider-flotila/`) has its own version. The
+Terraform Registry only reads releases from a repository named
+`terraform-provider-<name>`, so a tag `terraform-provider/vX.Y.Z` runs
+`.github/workflows/terraform-provider.yml`, which:
+
+1. pushes the provider's directory (`git subtree split`) to
+   `pipozzz/terraform-provider-flotila` (branch `main`, tag `vX.Y.Z`);
+2. builds it there with GoReleaser (`.goreleaser.yml`): a zip per platform,
+   `SHA256SUMS` signed with GPG and the registry manifest
+   (`terraform-registry-manifest.json`, protocol 6).
+
+Change the provider here, never in that repository: the next release
+overwrites its `main`.
+
+The Registry docs (`terraform-provider-flotila/docs/`) are generated from
+the schema descriptions, `templates/` and `examples/`: run
+`go generate ./...` in `terraform-provider-flotila` after changing them
+(CI fails when they are out of date).
+
+```sh
+git tag terraform-provider/v0.1.0 && git push origin terraform-provider/v0.1.0
+```
+
+One-time setup (the owner):
+
+- Create the public repository `pipozzz/terraform-provider-flotila`
+  (empty: no README, the first release fills it).
+- A GPG key for signing (RSA, no expiry or a long one; the Registry does
+  not take ECC keys):
+  `gpg --full-generate-key`, then `gpg --armor --export-secret-keys <id>`.
+- In `pipozzz/flotila` → Settings → Secrets and variables → Actions:
+  - `TF_PROVIDER_REPO_TOKEN`: a fine-grained token for
+    `pipozzz/terraform-provider-flotila` only, with Contents read and write;
+  - `TF_PROVIDER_GPG_PRIVATE_KEY`: the armored private key;
+  - `TF_PROVIDER_GPG_PASSPHRASE`: its passphrase.
+- After the first release: sign in at [registry.terraform.io](https://registry.terraform.io)
+  with GitHub, add the public key (`gpg --armor --export <id>`) under
+  User Settings → Signing Keys, then Publish → Provider →
+  `pipozzz/terraform-provider-flotila`. The Registry picks up later
+  releases by itself (a webhook on the repository).
