@@ -35,7 +35,7 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
    restic repository and loads it:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/main/deploy/bootstrap.sh |
+   curl -fsSL https://flotila.dev/bootstrap.sh |
      sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
      sh -s -- --domain admin.example.com --email ops@example.com --restore latest
    ```
