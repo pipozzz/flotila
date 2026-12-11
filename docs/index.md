@@ -60,5 +60,10 @@ features:
       <a class="shot-dark" href="/screenshots/database-dark.webp" target="_blank"><img src="/screenshots/database-dark.webp" width="1440" height="900" alt="A database" loading="lazy"></a>
       <figcaption><b>A database.</b> Postgres, MySQL or Redis with backups, credentials on request and linked apps.</figcaption>
     </figure>
+    <figure>
+      <a class="shot-light" href="/screenshots/templates-light.webp" target="_blank"><img src="/screenshots/templates-light.webp" width="1440" height="900" alt="Templates" loading="lazy"></a>
+      <a class="shot-dark" href="/screenshots/templates-dark.webp" target="_blank"><img src="/screenshots/templates-dark.webp" width="1440" height="900" alt="Templates" loading="lazy"></a>
+      <figcaption><b>Templates.</b> Ghost, WordPress, n8n and more, each an app with its database in one step, plus your own in YAML.</figcaption>
+    </figure>
   </div>
 </section>

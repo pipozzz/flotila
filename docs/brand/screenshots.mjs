@@ -25,6 +25,7 @@ const pages = [
   // Metrics poll every 3 s: wait for the sparklines to fill.
   { name: 'app', route: '#/apps/shop--production--web', text: 'shop.example.com', settle: 45000 },
   { name: 'database', route: '#/dbs/shop--production--main', text: 'postgres', settle: 30000 },
+  { name: 'templates', route: '#/templates', text: 'WordPress' },
 ]
 const only = process.argv.slice(2)
 const width = 1440, height = 900, scale = 2
