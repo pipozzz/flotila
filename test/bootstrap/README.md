@@ -12,6 +12,7 @@ BASE=ubuntu:24.04 test/bootstrap/up.sh
 test/bootstrap/down.sh
 test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster autoscaling
 test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against a fake Cloudflare API
+test/bootstrap/crowdsec.sh           # after up.sh: CrowdSec at the edge (ban by a scan, 403, unblock, manual block)
 test/bootstrap/edgeentry.sh          # after up.sh (3+ nodes): edge entry (load balancer, floating IP) against a fake Hetzner API
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
 test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
@@ -299,3 +300,16 @@ installs the latest release), an app with a secret and a domain.
 | `docker pause bs3` | out of the targets 31 s after the pause, back 15 s after unpause |
 | Proxy protocol off | the load balancer stops after 15 s, the edge drops the address 20 s later (PROXY header: 400 again) |
 | Floating IP | assigned to bs1 in 5 s; `docker pause bs1`: moved to bs2 67 s after the pause; DELETE leaves it there |
+
+## Results (2026-12-11, CrowdSec at the edge; Debian 12, Nomad 2.1.1, Consul 2.1.1, ACLs and mTLS)
+
+`NODES=2 up.sh` (edge image built from `deploy/caddy` with the bouncer), then `crowdsec.sh`.
+
+| Scenario | Result |
+|---|---|
+| `PUT /api/crowdsec` (community off) | Local API healthy in about 15 s, an agent on both edge nodes reading the `caddy-<alloc>` containers' output, the edge's Caddyfile gets the bouncer 10 s later |
+| 203.0.113.50 (via `X-Forwarded-For`, `TRUSTED_PROXIES` = the bs network) scans 22 paths | banned by the agent (`http-probing`, `http-admin-interface-probing`) at once; the edge answers 403 within 15 s (404 before); another client still 404 |
+| Unblock through the API | every decision on the address removed; let through within 5 s |
+| Block 198.51.100.0/24 by hand | 198.51.100.9 gets 403 within 15 s |
+| Turn off | the edge drops the bouncer (20 s), both jobs purged |
+| Before the fix: the bare HTTP port answered unknown paths with an empty 200 | scans there looked harmless; now 404 |

@@ -16,6 +16,8 @@ namespace "flotila-system" {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-restore-*" { capabilities = ["read", "write", "list", "destroy"] }
+    # CrowdSec's Local API and agents (server/crowdsec.go)
+    path "nomad/jobs/flotila-crowdsec*" { capabilities = ["read", "write", "list", "destroy"] }
   }
 }
 

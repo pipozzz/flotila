@@ -176,7 +176,11 @@ load balancer with the healthy edge nodes as targets and optional proxy
 protocol, or a floating IP moved to a healthy edge node;
 `server/edgeentry.go`, `autoscale/hetzner_lb.go`, fake
 `hcloudtest/edge.go`, `bootstrap.sh --floating-ip`,
-`test/bootstrap/edgeentry.sh`); rolling upgrades of
+`test/bootstrap/edgeentry.sh`); CrowdSec at the edge (Local API job and
+agents on the edge nodes reading the edge's access log from Docker, bouncer
+in the edge image, decisions with unblock and manual bans, community
+blocklist and console enrollment; `server/crowdsec.go`,
+`internal/crowdsec`, `render/crowdsec.go`); rolling upgrades of
 Nomad/Consul and flotila node by node through a node agent bootstrap.sh
 installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`).
 

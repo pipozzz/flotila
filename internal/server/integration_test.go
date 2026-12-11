@@ -1754,6 +1754,77 @@ scrape_configs:
 		root.must(404, "GET", "/api/edge/entry", nil)
 	})
 
+	t.Run("crowdsec", func(t *testing.T) {
+		root.t = t
+		edgeKey := func() string {
+			v, _, err := nc.Variables().Peek(store.EdgeVarPath, &api.QueryOptions{Namespace: "default"})
+			if err != nil || v == nil {
+				return ""
+			}
+			return v.Items["CROWDSEC_API_KEY"]
+		}
+		defer s.store.SetEdgeVar("CROWDSEC_API_KEY", "")
+		defer s.purgeJob(render.CrowdSecLAPIJob, &api.WriteOptions{Namespace: render.SystemNamespace})
+
+		c := root.must(200, "GET", "/api/crowdsec", nil)
+		if get(c, "enabled") != false || get(c, "community") != true || len(get(c, "collections").([]any)) == 0 {
+			t.Fatalf("off: %v", c)
+		}
+		root.must(422, "PUT", "/api/crowdsec", map[string]any{"enabled": true, "enroll_key": "bad key!"})
+		root.must(422, "PUT", "/api/crowdsec", map[string]any{"enabled": true, "community": false, "enroll_key": "abcdefghij0123456789"})
+		root.must(503, "GET", "/api/crowdsec/decisions", nil) // off
+
+		c = root.must(200, "PUT", "/api/crowdsec", map[string]any{"enabled": true, "community": false})
+		if get(c, "enabled") != true || get(c, "community") != false || edgeKey() == "" {
+			t.Fatalf("on: %v (edge key %q)", c, edgeKey())
+		}
+		if v, _, _ := nc.Variables().Peek("nomad/jobs/"+render.CrowdSecLAPIJob, &api.QueryOptions{Namespace: render.SystemNamespace}); v == nil || v.Items["BOUNCER_KEY_edge"] != edgeKey() {
+			t.Fatalf("LAPI variable: %v", v)
+		}
+		deadline := time.Now().Add(5 * time.Minute) // pulls the image
+		for get(c, "healthy") != true {
+			if time.Now().After(deadline) {
+				t.Fatalf("LAPI never healthy: %v", c)
+			}
+			time.Sleep(3 * time.Second)
+			c = root.must(200, "GET", "/api/crowdsec", nil)
+		}
+
+		root.must(422, "POST", "/api/crowdsec/decisions", map[string]any{"value": "not-an-ip"})
+		root.must(422, "POST", "/api/crowdsec/decisions", map[string]any{"value": "203.0.113.9", "duration": "5s"})
+		root.must(201, "POST", "/api/crowdsec/decisions", map[string]any{"value": "203.0.113.9", "duration": "2h", "reason": "integration test"})
+		root.must(201, "POST", "/api/crowdsec/decisions", map[string]any{"value": "198.51.100.7/24"})
+		ds := root.must(200, "GET", "/api/crowdsec/decisions", nil).([]any)
+		byValue := map[string]any{}
+		for _, d := range ds {
+			byValue[fmt.Sprint(get(d, "value"))] = d
+		}
+		ip, rng := byValue["203.0.113.9"], byValue["198.51.100.0/24"]
+		if ip == nil || rng == nil || get(ip, "origin") != "flotila" || get(ip, "scenario") != "integration test" || get(rng, "scope") != "Range" {
+			t.Fatalf("decisions: %v", ds)
+		}
+		if c = root.must(200, "GET", "/api/crowdsec", nil); get(c, "decisions") != 2.0 {
+			t.Fatalf("status: %v", c)
+		}
+		root.must(204, "DELETE", fmt.Sprintf("/api/crowdsec/decisions/%v", get(ip, "id")), nil)
+		root.must(404, "DELETE", fmt.Sprintf("/api/crowdsec/decisions/%v", get(ip, "id")), nil)
+		if ds := root.must(200, "GET", "/api/crowdsec/decisions", nil).([]any); len(ds) != 1 {
+			t.Fatalf("after unblock: %v", ds)
+		}
+		if as := root.must(200, "GET", "/api/crowdsec/alerts?since=1h", nil).([]any); len(as) != 2 {
+			t.Fatalf("alerts: %v", as)
+		}
+		root.must(400, "GET", "/api/crowdsec/alerts?since=2y", nil)
+
+		c = root.must(200, "PUT", "/api/crowdsec", map[string]any{"enabled": false})
+		if get(c, "enabled") != false || edgeKey() != "" {
+			t.Fatalf("off again: %v %q", c, edgeKey())
+		}
+		if _, _, err := nc.Jobs().Info(render.CrowdSecLAPIJob, &api.QueryOptions{Namespace: render.SystemNamespace}); !isNotFound(err) {
+			t.Fatalf("LAPI job still there: %v", err)
+		}
+	})
+
 	t.Run("github app", func(t *testing.T) {
 		root.t = t
 		fake := ghtest.New()

@@ -30,6 +30,9 @@ mock dátach (dev server nemá restic úložisko).
   load balancer / floating IP pred edge uzlami; stav uzlov (zdravie, cieľ),
   **Sync now**, úprava (druh, cloud účet, nový alebo existujúci LB, proxy
   protocol) a odobratie (zdroje ostávajú).
+- CrowdSec (System, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
+  agenti), scenáre za 24 h, zablokované adresy s **Unblock** a ručné
+  blokovanie adresy či rozsahu.
 - Notifikácie (`#/notifications`, admin): kanály slack/discord/telegram/webhook,
   udalosti, projekty, testovacia správa.
 - Nastavenia projektu (`#/p/<p>/settings`, admin): popis, prostredia (kópia
