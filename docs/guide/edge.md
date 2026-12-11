@@ -104,6 +104,61 @@ from the right (`trusted_proxies_strict`), so a client cannot spoof its
 address by sending its own `X-Forwarded-For`. The visitor's address then
 applies to `allow_ips`, and apps get it in `X-Forwarded-For`.
 
+## CrowdSec
+
+[CrowdSec](https://www.crowdsec.net/) bans addresses that scan for files,
+probe for known vulnerabilities or brute-force logins, and the edge blocks
+them (403) on every node. It is off by default; turn it on under
+**System → CrowdSec** in the UI, or:
+
+```sh
+curl -X PUT https://admin.example.com/api/crowdsec -H "Authorization: Bearer $TOKEN" \
+  -d '{"enabled":true,"community":true}'
+```
+
+What runs (namespace `flotila-system`, image `crowdsecurity/crowdsec`):
+
+- `flotila-crowdsec`: CrowdSec's Local API, one instance, decisions in a
+  database on its sticky disk, Consul service `flotila-crowdsec`.
+- `flotila-crowdsec-agent`: an agent on every edge node. It reads the
+  edge's access log from Docker (the Caddy containers' output) with the
+  collections `crowdsecurity/caddy`, `crowdsecurity/http-cve` and
+  `crowdsecurity/base-http-scenarios`, and reports to the Local API. The
+  nodes need Docker volumes enabled in the Nomad client (`bootstrap.sh` does
+  that), as for central logs.
+- The edge (image 2.11-3 or newer) gets the bouncer's key
+  (`CROWDSEC_API_KEY` in `nomad/jobs/flotila-edge`) and, once the Local API
+  is healthy in Consul, checks every request against the decisions (pulled
+  every 15 seconds, so a check costs no round trip) and writes an access log
+  for the agents. While the Local API is down the edge lets everything
+  through: CrowdSec never takes the sites down.
+
+Settings:
+
+- `community` (default on): share what your edge bans with CrowdSec and
+  block the addresses on the community blocklist (CrowdSec's Central API).
+  Off: only your own agents' and admins' decisions.
+- `enroll_key`: enroll the Local API in the
+  [CrowdSec console](https://app.crowdsec.net) (Security Engines → Enroll)
+  to see alerts and decisions there; `"-"` forgets the key. Needs
+  `community`.
+
+The page lists the addresses blocked now (by the agents and by admins; the
+community blocklist is not listed), with **Unblock**, and **Block an
+address** bans an address or range by hand for a while. Bans by scenarios
+last 4 hours (CrowdSec's default).
+
+The client address: CrowdSec and the bouncer use the address the edge sees
+as the client, so behind a CDN or load balancer set `TRUSTED_PROXIES`
+([above](#behind-a-cdn-or-load-balancer)) or use proxy protocol
+([edge entry](#load-balancer-or-floating-ip)); otherwise the proxy's own
+address would be banned. Private addresses are never banned (CrowdSec's
+whitelist). TCP services (`tcp_port`) are not checked. The access log also
+reaches [central logs](/guide/logs) (job `flotila-edge`).
+
+Turning it off removes the edge's key first (the edge stops checking), then
+stops both jobs; their decisions go with them.
+
 ## Edge DNS
 
 Every node with meta `flotila_edge=true` runs the edge, so any of them can

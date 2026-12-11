@@ -212,6 +212,12 @@ export const api = {
   putEdgeEntry: (body) => req('PUT', '/api/edge/entry', body),
   deleteEdgeEntry: () => req('DELETE', '/api/edge/entry'),
   syncEdgeEntry: () => req('POST', '/api/edge/entry/sync'),
+  crowdsec: () => req('GET', '/api/crowdsec'),
+  putCrowdSec: (body) => req('PUT', '/api/crowdsec', body),
+  crowdsecDecisions: () => req('GET', '/api/crowdsec/decisions'),
+  crowdsecBan: (body) => req('POST', '/api/crowdsec/decisions', body),
+  crowdsecUnblock: (id) => req('DELETE', `/api/crowdsec/decisions/${id}`),
+  crowdsecAlerts: (since = '24h') => req('GET', `/api/crowdsec/alerts?since=${since}`),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),

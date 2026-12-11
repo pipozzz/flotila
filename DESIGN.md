@@ -113,6 +113,23 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   edge drops connections. Every edge node carries the floating IP on its
   interface (`bootstrap.sh --floating-ip`), Hetzner routes it to one.
 
+### CrowdSec at the edge
+`server/crowdsec.go`, `internal/crowdsec` (LAPI client as the machine),
+`render/crowdsec.go`. One Local API job (decisions on its sticky disk;
+machine and bouncer registered by the image from env: `AGENT_PASSWORD`,
+`BOUNCER_KEY_edge`, written by the control plane into the job's own
+variable) and a system job of agents on the edge nodes that read the Caddy
+containers' output through the Docker socket (no shared log files, so no
+host paths in the edge job). The bouncer is compiled into the edge image
+and pulls decisions in stream mode (no per-request LAPI call). The edge
+template enables it, and the access log, only while the LAPI is healthy in
+Consul, so a dead LAPI never blocks traffic or Caddy's start. Off: edge key
+first, then the jobs. The control plane lists decisions through
+`/v1/alerts?has_active_decision=true&include_capi=false` (the community
+blocklist would be thousands of rows) and bans with an alert of origin
+`flotila`. Enabling refuses an edge image older than 2.11-3: the env change
+restarts Caddy, which would not start with an unknown directive.
+
 ### GitHub App connections
 `server/github.go`, `internal/github`. Created from a manifest (no keys to
 copy): the browser posts it to GitHub, GitHub redirects back with a code

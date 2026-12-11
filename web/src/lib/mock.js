@@ -845,6 +845,19 @@ let edgeEntry = {
     ],
   },
 }
+const hrs = (h) => new Date(Date.now() + h * 3600e3).toISOString()
+let crowdsec = {
+  enabled: true, community: true, enroll_key_set: false, updated: ago(86400 * 5), updated_by: 'admin',
+  edge_image: 'ghcr.io/pipozzz/flotila-caddy:2.11-3', edge_image_ok: true, lapi: '10.0.0.4:24811', healthy: true,
+  agents: 2, edge_nodes: 3, collections: ['crowdsecurity/caddy', 'crowdsecurity/http-cve', 'crowdsecurity/base-http-scenarios'],
+  scenarios: [{ name: 'crowdsecurity/http-probing', alerts: 14 }, { name: 'crowdsecurity/http-sensitive-files', alerts: 5 }, { name: 'crowdsecurity/http-cve-2021-41773', alerts: 1 }],
+}
+let csDecisions = [
+  { id: 412, type: 'ban', scope: 'Ip', value: '45.148.10.81', origin: 'crowdsec', scenario: 'crowdsecurity/http-probing', until: hrs(3.2), created: ago(2900), country: 'NL', events: 11 },
+  { id: 409, type: 'ban', scope: 'Ip', value: '193.32.162.55', origin: 'crowdsec', scenario: 'crowdsecurity/http-sensitive-files', until: hrs(1.5), created: ago(9100), country: 'RO', events: 5 },
+  { id: 377, type: 'ban', scope: 'Range', value: '203.0.113.0/24', origin: 'flotila', scenario: 'blocked by admin', until: hrs(24 * 26), created: ago(86400 * 4), events: 1 },
+]
+let csNext = 500
 const githubApps = [
   { name: 'github', org: 'acme', app_id: 912345, slug: 'flotila-github-3fa9c1', html_url: 'https://github.com/apps/flotila-github-3fa9c1', owner: 'acme',
     created: ago(86400 * 9), created_by: 'admin', pending: false, install_url: 'https://github.com/apps/flotila-github-3fa9c1/installations/new',
@@ -989,6 +1002,33 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       githubApps.splice(i, 1); return null
     }
     return structuredClone(githubApps[i])
+  }
+  if (p === '/api/crowdsec') {
+    if (method === 'PUT') {
+      if (body.enroll_key && body.enroll_key !== '-' && !/^[A-Za-z0-9]{10,64}$/.test(body.enroll_key)) fail(422, 'enroll_key: the key from the CrowdSec console (app.crowdsec.net, Security Engines, Enroll)')
+      crowdsec = { ...crowdsec, enabled: !!body.enabled, community: body.community ?? crowdsec.community, updated: new Date().toISOString(), updated_by: me.name,
+        enroll_key_set: body.enroll_key === '-' ? false : body.enroll_key ? true : crowdsec.enroll_key_set }
+    }
+    return structuredClone(crowdsec)
+  }
+  if (p === '/api/crowdsec/decisions') {
+    if (!crowdsec.enabled) fail(503, 'CrowdSec is off')
+    if (method === 'POST') {
+      const range = body.value.includes('/')
+      csDecisions.unshift({ id: csNext++, type: 'ban', scope: range ? 'Range' : 'Ip', value: body.value, origin: 'flotila', scenario: body.reason || `blocked by ${me.name}`,
+        until: new Date(Date.now() + (parseInt(body.duration) || 24) * 3600e3).toISOString(), created: new Date().toISOString(), events: 1 })
+      crowdsec.decisions = csDecisions.length
+      return null
+    }
+    crowdsec.decisions = csDecisions.length
+    return structuredClone(csDecisions)
+  }
+  if ((m = p.match(/^\/api\/crowdsec\/decisions\/(\d+)$/))) {
+    const i = csDecisions.findIndex((d) => d.id === Number(m[1]))
+    if (i < 0) fail(404, 'no such decision (expired or removed)')
+    const v = csDecisions[i].value
+    csDecisions = csDecisions.filter((d) => d.value !== v); crowdsec.decisions = csDecisions.length
+    return null
   }
   if (p === '/api/edge/entry/sync') {
     if (!edgeEntry) fail(404, 'edge entry is not set up')

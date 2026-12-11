@@ -35,6 +35,17 @@ GET|PUT|DELETE /api/edge/entry  {"kind":"load_balancer"|"floating_ip","cloud",
                                  proxy_protocol_from, checked, changed, error, kept);
                                  DELETE leaves them as they are, see
                                  [Load balancer or floating IP](/guide/edge#load-balancer-or-floating-ip)
+GET|PUT /api/crowdsec           {"enabled","community","enroll_key"} (admin): CrowdSec at
+                                 the edge; enroll_key is write-only ("-" removes it); GET adds
+                                 edge_image(_ok), lapi, healthy, agents, edge_nodes,
+                                 collections, decisions, scenarios (alerts of the last 24 h),
+                                 see [CrowdSec](/guide/edge#crowdsec)
+GET    /api/crowdsec/decisions   addresses blocked now (not the community blocklist) (admin)
+POST   /api/crowdsec/decisions   {"value": IP or CIDR, "duration":"24h", "reason"} block by
+                                 hand (admin)
+DELETE /api/crowdsec/decisions/{id}  unblock: removes every decision on that
+                                 decision's address (admin)
+GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
 POST   /api/edge/entry/sync      check the edge nodes and update the targets or the
                                  floating IP now (admin)
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers

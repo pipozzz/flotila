@@ -1,0 +1,102 @@
+package render
+
+import (
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+// CrowdSec: a Local API (decisions, one instance) and an agent on every edge
+// node reading the edge's access logs from Docker (server/crowdsec.go). The
+// secrets come from each job's own variable, which the control plane writes.
+
+const (
+	CrowdSecLAPIJob  = "flotila-crowdsec"
+	CrowdSecAgentJob = "flotila-crowdsec-agent"
+	// CrowdSecService is the LAPI's Consul service (the agents and the
+	// edge's bouncer find it there).
+	CrowdSecService = "flotila-crowdsec"
+	// CrowdSecCollections are what the agents install from the hub.
+	CrowdSecCollections = "crowdsecurity/caddy crowdsecurity/http-cve crowdsecurity/base-http-scenarios"
+)
+
+// CrowdSecOpts are the settings of the two jobs.
+type CrowdSecOpts struct {
+	Image     string // e.g. crowdsecurity/crowdsec:v1.8.2
+	Community bool   // share signals and get the community blocklist (Central API)
+}
+
+func crowdsecTask(image string) *api.Task {
+	t := api.NewTask("crowdsec", "docker").SetConfig("image", image)
+	t.Resources = &api.Resources{CPU: ptr(200), MemoryMB: ptr(256)}
+	return t
+}
+
+func stickyDisk(mb int) *api.EphemeralDisk {
+	return &api.EphemeralDisk{Sticky: ptr(true), Migrate: ptr(true), SizeMB: ptr(mb)}
+}
+
+// CrowdSecLAPIJob renders the Local API: its database on the sticky
+// ephemeral disk, the bouncer key and the machine password from its
+// variable (BOUNCER_KEY_edge, AGENT_PASSWORD, optional ENROLL_KEY).
+func CrowdSecLAPI(o CrowdSecOpts) *api.Job {
+	job := api.NewServiceJob(CrowdSecLAPIJob, CrowdSecLAPIJob, "", 70)
+	job.Namespace = ptr(SystemNamespace)
+	job.Datacenters = []string{"*"}
+	job.Meta = map[string]string{"flotila": "crowdsec"}
+	tg := api.NewTaskGroup("lapi", 1)
+	tg.EphemeralDisk = stickyDisk(500)
+	tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "lapi", To: 8080}}}}
+	tg.Services = []*api.Service{{
+		Name: CrowdSecService, PortLabel: "lapi", Provider: "consul",
+		Checks: []api.ServiceCheck{{Type: "http", Path: "/health", Interval: 10 * time.Second, Timeout: 3 * time.Second}},
+	}}
+	tg.Update = &api.UpdateStrategy{MinHealthyTime: ptr(5 * time.Second), HealthyDeadline: ptr(4 * time.Minute), ProgressDeadline: ptr(5 * time.Minute)}
+	t := crowdsecTask(o.Image)
+	t.SetConfig("ports", []string{"lapi"})
+	t.SetConfig("volumes", []string{"../alloc/data/crowdsec:/var/lib/crowdsec/data"})
+	t.Env = map[string]string{"DISABLE_AGENT": "true", "AGENT_USERNAME": "flotila", "ENROLL_INSTANCE_NAME": "flotila", "ENROLL_TAGS": "flotila"}
+	if !o.Community {
+		t.Env["DISABLE_ONLINE_API"] = "true"
+	}
+	t.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(CrowdSecLAPIJob)), DestPath: ptr("secrets/lapi.env"), Envvars: ptr(true)}}
+	tg.Tasks = []*api.Task{t}
+	job.TaskGroups = []*api.TaskGroup{tg}
+	return job
+}
+
+// CrowdSecAgent renders the agents: one per edge node, reading the access
+// log lines of the edge's Caddy containers (names caddy-<alloc>) through
+// the Docker socket (Docker reports names with a leading slash) and
+// sending alerts to the LAPI.
+func CrowdSecAgent(o CrowdSecOpts) *api.Job {
+	job := api.NewSystemJob(CrowdSecAgentJob, CrowdSecAgentJob, "", 70)
+	job.Namespace = ptr(SystemNamespace)
+	job.Datacenters = []string{"*"}
+	job.Meta = map[string]string{"flotila": "crowdsec"}
+	job.Constraints = []*api.Constraint{{LTarget: "${meta.flotila_edge}", RTarget: "true", Operand: "="}}
+	tg := api.NewTaskGroup("agent", 1)
+	tg.EphemeralDisk = stickyDisk(300)
+	t := crowdsecTask(o.Image)
+	t.Resources.MemoryMB = ptr(192)
+	consulReader(t)
+	t.SetConfig("volumes", []string{
+		"/var/run/docker.sock:/var/run/docker.sock:ro",
+		"../alloc/data/crowdsec:/var/lib/crowdsec/data",
+		"local/acquis.yaml:/etc/crowdsec/acquis.d/flotila.yaml:ro",
+	})
+	t.Env = map[string]string{"DISABLE_LOCAL_API": "true", "AGENT_USERNAME": "flotila", "COLLECTIONS": CrowdSecCollections}
+	t.Templates = []*api.Template{
+		{EmbeddedTmpl: ptr(ownVar(CrowdSecAgentJob) + `{{ range service "` + CrowdSecService + `" }}LOCAL_API_URL=http://{{ .Address }}:{{ .Port }}
+{{ end }}`), DestPath: ptr("secrets/agent.env"), Envvars: ptr(true), ChangeMode: ptr("restart")},
+		{EmbeddedTmpl: ptr(`source: docker
+container_name_regexp:
+  - ^/?caddy-[0-9a-f-]{36}$
+labels:
+  type: caddy
+`), DestPath: ptr("local/acquis.yaml")},
+	}
+	tg.Tasks = []*api.Task{t}
+	job.TaskGroups = []*api.TaskGroup{tg}
+	return job
+}

@@ -1,0 +1,44 @@
+package server
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/pipozzz/flotila/internal/render"
+)
+
+func TestEdgeImageOK(t *testing.T) {
+	for img, want := range map[string]bool{
+		"ghcr.io/pipozzz/flotila-caddy:2.11-2":            false,
+		"ghcr.io/pipozzz/flotila-caddy:2.11-3":            true,
+		"ghcr.io/pipozzz/flotila-caddy:2.12-1":            true,
+		"ghcr.io/pipozzz/flotila-caddy:2.10-9":            false,
+		"127.0.0.1:5000/pipozzz/flotila-caddy:0.0.0-test": true,
+		"flotila-caddy:dev":                               true,
+		"":                                                true,
+	} {
+		if got := edgeImageOK(img); got != want {
+			t.Errorf("%q: %v, want %v", img, got, want)
+		}
+	}
+}
+
+func TestCrowdSecJobs(t *testing.T) {
+	o := render.CrowdSecOpts{Image: "crowdsecurity/crowdsec:v1.8.2"}
+	l := render.CrowdSecLAPI(o)
+	env := l.TaskGroups[0].Tasks[0].Env
+	if *l.Namespace != render.SystemNamespace || env["DISABLE_ONLINE_API"] != "true" || env["DISABLE_AGENT"] != "true" ||
+		l.TaskGroups[0].Services[0].Name != render.CrowdSecService || !*l.TaskGroups[0].EphemeralDisk.Sticky {
+		t.Fatalf("lapi: %+v %+v", l, env)
+	}
+	if _, ok := render.CrowdSecLAPI(render.CrowdSecOpts{Image: "x", Community: true}).TaskGroups[0].Tasks[0].Env["DISABLE_ONLINE_API"]; ok {
+		t.Fatal("community on, online API disabled")
+	}
+	a := render.CrowdSecAgent(o)
+	tk := a.TaskGroups[0].Tasks[0]
+	if *a.Type != "system" || a.Constraints[0].LTarget != "${meta.flotila_edge}" || tk.Consul == nil ||
+		!strings.Contains(*tk.Templates[0].EmbeddedTmpl, `service "flotila-crowdsec"`) ||
+		!strings.Contains(*tk.Templates[1].EmbeddedTmpl, "^/?caddy-") || tk.Env["DISABLE_LOCAL_API"] != "true" {
+		t.Fatalf("agent: %+v", tk)
+	}
+}

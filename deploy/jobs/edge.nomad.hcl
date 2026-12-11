@@ -31,6 +31,9 @@
 #                X-Forwarded-For apps get)
 #   CLIENT_IP_HEADERS  headers to read it from, in order (default
 #                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
+#   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
+#                CrowdSec is on (System page): every site then goes through
+#                the crowdsec handler and writes an access log
 #   PROXY_PROTOCOL_FROM  addresses (CIDR, space or comma separated) whose
 #                connections start with a PROXY protocol header, which then
 #                gives the client IP; set by the control plane when it manages
@@ -138,7 +141,7 @@ job "flotila-edge" {
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -172,6 +175,16 @@ job "flotila-edge" {
         {{- end }}
           }
         {{- end }}
+        {{- /* CrowdSec (server/crowdsec.go): the bouncer once its Local API is
+               healthy in Consul, so the edge never depends on it. */}}
+        {{- if .CROWDSEC_API_KEY.Value }}{{ range service "flotila-crowdsec" }}{{ if not $cs }}{{ $cs = true }}
+          order crowdsec first
+          crowdsec {
+            api_url http://{{ .Address }}:{{ .Port }}
+            api_key {env.CROWDSEC_API_KEY}
+            ticker_interval 15s
+          }
+        {{- end }}{{ end }}{{ end }}
         {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}
         {{- end }}{{ end }}
         {{- if $storage }}
@@ -209,8 +222,19 @@ job "flotila-edge" {
         {{- end }}
         }
 
+        # Every site: CrowdSec's bouncer and the access log its agents read
+        # (both only while CrowdSec is on).
+        (flotila_guard) {
+        {{- if $cs }}
+          crowdsec
+          log
+        {{- end }}
+        }
+
         :{{ env "NOMAD_PORT_http" }} {
+          import flotila_guard
           respond /healthz "ok" 200
+          respond 404
         }
 
         http://{{ env "NOMAD_IP_metrics" }}:{{ env "NOMAD_PORT_metrics" }} {
@@ -231,6 +255,7 @@ job "flotila-edge" {
             dns {{ . }}
           }
         {{- end }}
+          import flotila_guard
           respond "unknown app" 404
         }
         {{- end }}{{ end }}{{ end }}
@@ -246,6 +271,7 @@ job "flotila-edge" {
             dns {{ . }}
           }
         {{- end }}
+          import flotila_guard
           encode zstd gzip
         {{- with service $svc }}{{ $m := (index . 0).ServiceMeta }}
           # In this order: IP allowlist, basic auth, then the proxy.
@@ -292,6 +318,7 @@ job "flotila-edge" {
             dns {{ . }}
           }
         {{- end }}
+          import flotila_guard
           redir https://{{ index $r 1 }}{uri} 308
         }
         {{ end }}{{ end }}{{ end }}{{ end }}
