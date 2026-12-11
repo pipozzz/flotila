@@ -49,7 +49,7 @@ firewall), installs flotila from the latest release
 Then it prints how to sign in and the command for the next node:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pipozzz/flotila/<version>/deploy/bootstrap.sh | sudo sh -s -- \
+curl -fsSL https://flotila.dev/v<version>/bootstrap.sh | sudo sh -s -- \
   --join 10.0.0.2 --join-token '<24 h>' --pin 'sha256//<server key hash>'
 ```
 

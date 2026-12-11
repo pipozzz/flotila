@@ -1,4 +1,5 @@
-import { copyFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig } from 'vitepress'
 
@@ -10,10 +11,23 @@ export default defineConfig({
   cleanUrls: true,
   srcExclude: ['brand/**'],
   lastUpdated: true,
-  // https://flotila.dev/bootstrap.sh is deploy/bootstrap.sh from main (pages.yml
-  // rebuilds the site when it changes); pinned versions stay on raw.githubusercontent.com.
+  // https://flotila.dev/bootstrap.sh is deploy/bootstrap.sh from main and
+  // /v<version>/bootstrap.sh the one from each release tag (the join command a
+  // node prints pins its own release). pages.yml rebuilds the site when the
+  // script changes and release.yml after each tag.
   buildEnd(site) {
     copyFileSync(resolve(site.root, '../deploy/bootstrap.sh'), resolve(site.outDir, 'bootstrap.sh'))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: site.root, encoding: 'utf8' })
+    for (const tag of git('tag', '--list', 'v*').split('\n').filter(Boolean)) {
+      let script: string
+      try {
+        script = git('show', `${tag}:deploy/bootstrap.sh`)
+      } catch {
+        continue // a release from before bootstrap.sh
+      }
+      mkdirSync(resolve(site.outDir, tag), { recursive: true })
+      writeFileSync(resolve(site.outDir, tag, 'bootstrap.sh'), script)
+    }
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }],
