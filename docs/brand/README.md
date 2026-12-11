@@ -19,3 +19,12 @@
   The same image is the repository's social preview on GitHub (Settings →
   Social preview). GitHub has no API for it: upload a changed `og.png` there
   by hand.
+- **Screenshots** on the home page (`../public/screenshots/<page>-<light|dark>.webp`,
+  1440×900 at 2×): the UI on its demo data (`?mock`), shot in both themes by
+  headless Chrome:
+
+  ```sh
+  (cd web && npm ci && npm run build) && node docs/brand/screenshots.mjs
+  ```
+
+  The page list is at the top of `screenshots.mjs`; rerun it after UI changes.

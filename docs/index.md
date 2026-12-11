@@ -35,3 +35,30 @@ features:
   - title: From a bare server
     details: One command turns a fresh Debian or Ubuntu server into a Nomad + Consul + flotila node, and prints the command for the next one.
 ---
+
+<section class="shots">
+  <h2>A look inside</h2>
+  <p>The UI on its demo data: every screen works the same against a real cluster.</p>
+  <figure>
+    <a class="shot-light" href="/screenshots/environment-light.webp" target="_blank"><img src="/screenshots/environment-light.webp" width="1440" height="900" alt="An environment"></a>
+    <a class="shot-dark" href="/screenshots/environment-dark.webp" target="_blank"><img src="/screenshots/environment-dark.webp" width="1440" height="900" alt="An environment"></a>
+    <figcaption><b>An environment.</b> Apps, their domains and instances, and the databases they are linked to, with live status.</figcaption>
+  </figure>
+  <div class="grid">
+    <figure>
+      <a class="shot-light" href="/screenshots/overview-light.webp" target="_blank"><img src="/screenshots/overview-light.webp" width="1440" height="900" alt="Overview" loading="lazy"></a>
+      <a class="shot-dark" href="/screenshots/overview-dark.webp" target="_blank"><img src="/screenshots/overview-dark.webp" width="1440" height="900" alt="Overview" loading="lazy"></a>
+      <figcaption><b>Overview.</b> Every project and environment, and what needs attention.</figcaption>
+    </figure>
+    <figure>
+      <a class="shot-light" href="/screenshots/app-light.webp" target="_blank"><img src="/screenshots/app-light.webp" width="1440" height="900" alt="An app" loading="lazy"></a>
+      <a class="shot-dark" href="/screenshots/app-dark.webp" target="_blank"><img src="/screenshots/app-dark.webp" width="1440" height="900" alt="An app" loading="lazy"></a>
+      <figcaption><b>An app.</b> Live CPU and memory per instance, logs, a shell, builds and cron jobs.</figcaption>
+    </figure>
+    <figure>
+      <a class="shot-light" href="/screenshots/database-light.webp" target="_blank"><img src="/screenshots/database-light.webp" width="1440" height="900" alt="A database" loading="lazy"></a>
+      <a class="shot-dark" href="/screenshots/database-dark.webp" target="_blank"><img src="/screenshots/database-dark.webp" width="1440" height="900" alt="A database" loading="lazy"></a>
+      <figcaption><b>A database.</b> Postgres, MySQL or Redis with backups, credentials on request and linked apps.</figcaption>
+    </figure>
+  </div>
+</section>

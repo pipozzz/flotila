@@ -56,3 +56,21 @@
 .VPHero .name, .VPHero .text { letter-spacing: -0.035em; }
 .VPHero .image-src { max-width: 220px; max-height: 220px; border-radius: 52px; box-shadow: 0 24px 64px -16px rgb(13 148 136 / 0.55); }
 .VPFeature { border-radius: 14px; }
+
+/* Home page screenshots (docs/public/screenshots, made by docs/brand/screenshots.mjs):
+   each comes in a light and a dark version that follows the site's theme. */
+.shots { max-width: 1152px; margin: 0 auto; padding: 64px 24px 24px; }
+@media (min-width: 640px) { .shots { padding: 80px 48px 32px; } }
+@media (min-width: 960px) { .shots { padding: 96px 64px 48px; } }
+.shots h2 { margin: 0 0 6px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; border: 0; padding: 0; }
+.shots > p { margin: 0 0 28px; color: var(--vp-c-text-2); }
+.shots figure { margin: 0; }
+.shots figure a { display: block; }
+.shots img { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--vp-c-divider);
+  box-shadow: 0 24px 64px -24px rgb(4 32 29 / 0.35); }
+.dark .shots img { box-shadow: 0 24px 64px -24px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(45 212 191 / 0.06); }
+.shots figcaption { margin-top: 10px; font-size: 14px; color: var(--vp-c-text-2); }
+.shots figcaption b { color: var(--vp-c-text-1); font-weight: 600; }
+.shots .grid { display: grid; gap: 28px; margin-top: 36px; }
+@media (min-width: 768px) { .shots .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+html:not(.dark) .shots .shot-dark, .dark .shots .shot-light { display: none; }
