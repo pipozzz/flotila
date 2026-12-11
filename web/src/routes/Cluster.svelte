@@ -7,6 +7,7 @@
   import Copy from '../components/Copy.svelte'
   import Field from '../components/form/Field.svelte'
   import Toggle from '../components/form/Toggle.svelte'
+  import ClusterUpgrades from '../components/ClusterUpgrades.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -182,6 +183,8 @@
                 <p>Nomad {n.nomad_version}</p>
                 {#if n.consul_version}<p>Consul {n.consul_version}</p>{/if}
                 {#if n.docker_version}<p>Docker {n.docker_version}</p>{/if}
+                {#if n.agent?.state === 'running'}<p class="text-accent" title={n.agent.message}>upgrading…</p>
+                {:else if !n.agent && n.status === 'ready'}<p class="text-faint" title="No node agent: upgrades from flotila skip this node">no agent</p>{/if}
               </td>
               <td class="px-5 py-3">
                 <div class="flex justify-end gap-1 whitespace-nowrap">
@@ -202,6 +205,8 @@
         </tbody>
       </table>
     </section>
+
+    <ClusterUpgrades {nodes} onchange={load} />
   {/if}
 </div>
 

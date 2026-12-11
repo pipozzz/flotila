@@ -42,6 +42,53 @@ with a command from the first node: `bootstrap.sh --join-command`.
 [Cluster autoscaling](/guide/autoscaling) adds and removes client nodes
 on its own.
 
+## Upgrades
+
+**Upgrades** rolls Nomad and Consul, or flotila itself, through the
+cluster one node at a time:
+
+- **Nomad and Consul**: each node installs the package versions and
+  restarts Consul, then Nomad. Running apps keep running: Nomad picks up
+  its tasks again after the restart. Servers go first, the Raft leader
+  last, then the clients. The next node starts once this one is ready and,
+  after a server, Raft is healthy again. Nomad and Consul cannot go back
+  to an older version.
+- **flotila**: the first node (where bootstrap.sh made the cluster) runs
+  bootstrap.sh of the release with `--version`, as in
+  [Upgrading](/guide/upgrading): the release's ACL policies, edge,
+  autoscaler and snapshot jobs and the control plane. Then every other
+  node runs bootstrap.sh of the release again, for changes on the machine
+  itself, such as firewall ports. The control plane restarts on the new
+  release partway through.
+
+The page shows the latest releases and the progress per node. A failure
+stops the upgrade on that node, with the reason (for example, apt could
+not find the version). **Retry** tries that node again and goes on.
+**Cancel** stops after the node being upgraded now. Nodes that are not
+ready when the upgrade starts are left out.
+
+### The node agent
+
+The control plane has no root on the machines, and no SSH. bootstrap.sh
+v0.4.0 and newer install a small agent on every node of a TLS cluster:
+`flotila-agent`, a systemd service. It reads the operation flotila asks of
+its node from the Nomad variable `flotila/cluster/ops/<node id>` and
+reports in `flotila/cluster/agents/<node id>`, with an ACL token that
+can read operations and write reports, nothing else.
+
+It does only two things: install Nomad and Consul packages of a given
+`x.y.z` version from HashiCorp's apt repository, or run bootstrap.sh of a
+flotila release from GitHub. It never runs anything the operation
+contains. Its log: `journalctl -u flotila-agent`; the last bootstrap.sh
+run: `/var/lib/flotila-agent/bootstrap.log`.
+
+Nodes without the agent show "no agent", and an upgrade does not start
+until every ready node has one. To install it on a node made by an older
+bootstrap.sh: run bootstrap.sh of the new release on the first node, then
+run a new join command (from **Add node**, or `--join-command` for
+servers) on each other node again. Running it on a node that already
+joined only updates that node.
+
 ## Remove a node
 
 Drain the node, shut the machine down, and once it shows as down,

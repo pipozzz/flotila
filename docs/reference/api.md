@@ -34,6 +34,13 @@ POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
 DELETE /api/cluster/nodes/{id}   remove a node that is down (admin)
+GET    /api/cluster/upgrade      the last rolling upgrade with its steps, the latest Nomad,
+                                 Consul and flotila releases, this build's version (admin)
+POST   /api/cluster/upgrade      {"kind":"hashicorp","nomad":"2.1.2","consul":"2.1.2"} or
+                                 {"kind":"flotila","version":"0.5.0"}: node by node through
+                                 the node agents → 202 (admin); see [Cluster](/guide/cluster#upgrades)
+POST   /api/cluster/upgrade/cancel   stop after the node being upgraded (admin)
+POST   /api/cluster/upgrade/resume   retry the node that failed and go on (admin)
 GET    /api/github/apps[/{name}] GitHub App connections with installations and the apps
                                  using them (deployer); see [GitHub](/guide/github)
 POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifest"}: post the

@@ -156,11 +156,12 @@ one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
 `server/github.go`, docs/guide/github.md); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
-`server/cluster.go`, `test/bootstrap/cluster.sh`).
+`server/cluster.go`, `test/bootstrap/cluster.sh`); rolling upgrades of
+Nomad/Consul and flotila node by node through a node agent bootstrap.sh
+installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`).
 
 Missing / ideas, roughly by priority:
-rolling upgrades from the UI (Nomad/Consul, the edge and flotila itself,
-node by node: needs a small agent on the nodes); more databases
+more databases
 (MongoDB, MariaDB, libSQL, pgvector); observability (metrics, logs and
 alerts in one place), load balancer management, CrowdSec at the edge;
 the first provider release (the owner's one-time setup in

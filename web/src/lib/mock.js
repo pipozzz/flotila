@@ -723,17 +723,46 @@ const githubRepos = [
 ]
 const mkNode = (i, o) => ({ id: `node-${i}`, name: `fsn1-${i}`, address: `10.0.0.${10 + i}`, public_ip: o.edge ? `203.0.113.${10 + i}` : '', datacenter: 'dc1', pool: 'default',
   status: 'ready', eligible: true, server: i <= 3, edge: false, nomad_version: '2.1.1', consul_version: '2.1.1', docker_version: '29.1.3', docker_healthy: true,
-  os: 'debian 12', cpu: 7800, cpu_used: 2400, memory_mb: 15400, memory_used_mb: 6100, allocs: 9, ...o })
+  os: 'debian 12', cpu: 7800, cpu_used: 2400, memory_mb: 15400, memory_used_mb: 6100, allocs: 9,
+  agent: { version: '1', mode: i === 1 ? 'init' : 'join', state: 'idle' }, ...o })
 const cluster = {
   nodes: [
     mkNode(1, { edge: true, cpu_used: 4100, memory_used_mb: 9800, allocs: 14 }),
     mkNode(2, { edge: true }),
     mkNode(3, { edge: true, cpu_used: 6900, memory_used_mb: 13900, allocs: 17 }),
     mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
-    mkNode(5, { name: 'nbg1-old', status: 'down', cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
+    mkNode(5, { name: 'nbg1-old', status: 'down', agent: undefined, cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
   ],
   servers: [1, 2, 3].map((i) => ({ name: `fsn1-${i}.global`, address: `10.0.0.${10 + i}`, node_id: `node-${i}`, version: '2.1.1', leader: i === 1, voter: true, healthy: true, serf_status: 'alive', stable_since: ago(86400 * 4 + i * 3600) })),
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
+}
+let upgrade = null
+// A mock upgrade moves one node every ~5 s while the page polls.
+function tickUpgrade() {
+  if (upgrade?.state !== 'running') return
+  const now = Date.now(), iso = new Date().toISOString()
+  for (const st of upgrade.steps) {
+    if (st.state === 'done' || st.state === 'skipped') continue
+    if (st.state === 'pending') {
+      if (upgrade.cancel) {
+        upgrade.steps.forEach((x) => { if (x.state === 'pending') Object.assign(x, { state: 'skipped', message: 'cancelled' }) })
+        Object.assign(upgrade, { state: 'cancelled', finished: iso })
+        return
+      }
+      Object.assign(st, { state: 'upgrading', started: iso, t: now, message: upgrade.kind === 'flotila' ? `running bootstrap.sh v${upgrade.version}` : `installing${upgrade.consul ? ` consul=${upgrade.consul}-1` : ''}${upgrade.nomad ? ` nomad=${upgrade.nomad}-1` : ''}` })
+      return
+    }
+    if (now - st.t < 5000) {
+      if (now - st.t > 2500 && upgrade.kind === 'hashicorp') st.message = `restarting Nomad ${upgrade.nomad || ''}`.trim()
+      return
+    }
+    Object.assign(st, { state: 'done', finished: iso, message: '' })
+    const n = cluster.nodes.find((x) => x.id === st.node_id)
+    if (n && upgrade.nomad) n.nomad_version = upgrade.nomad
+    if (n && upgrade.consul) n.consul_version = upgrade.consul
+    return
+  }
+  Object.assign(upgrade, { state: 'done', finished: iso })
 }
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
@@ -774,7 +803,21 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) registries.push(rec); else registries[i] = rec
     return { ...rec, apps: 0 }
   }
-  if (p === '/api/cluster') return structuredClone(cluster)
+  if (p === '/api/cluster') { tickUpgrade(); return structuredClone(cluster) }
+  if (p === '/api/cluster/upgrade' && method === 'GET') { tickUpgrade(); return { upgrade: structuredClone(upgrade), latest: { nomad: '2.1.2', consul: '2.1.2', flotila: '0.5.0' }, flotila_version: '0.4.0' } }
+  if (p === '/api/cluster/upgrade') {
+    if (upgrade?.state === 'running') fail(409, 'an upgrade is running: wait for it, or cancel it')
+    const live = cluster.nodes.filter((n) => n.status === 'ready')
+    const rank = (n) => (body.kind === 'flotila' && n.agent?.mode === 'init' ? 0 : n.server ? (n.id === 'node-1' ? 2 : 1) : 3)
+    const at = (n) => body.kind === 'hashicorp' && (!body.nomad || n.nomad_version === body.nomad) && (!body.consul || n.consul_version === body.consul)
+    upgrade = { id: 'mock', kind: body.kind, nomad: body.nomad, consul: body.consul, version: body.version, state: 'running', by: 'admin', started: new Date().toISOString(),
+      error: 'left out, not ready: nbg1-old',
+      steps: live.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)).map((n) => ({ node_id: n.id, name: n.name, server: n.server, first: n.agent?.mode === 'init',
+        state: at(n) ? 'skipped' : 'pending', message: at(n) ? 'already at these versions' : '' })) }
+    return upgrade
+  }
+  if (p === '/api/cluster/upgrade/cancel') { if (upgrade?.state !== 'running') fail(409, 'no upgrade is running'); upgrade.cancel = true; return upgrade }
+  if (p === '/api/cluster/upgrade/resume') { upgrade.state = 'running'; upgrade.steps.forEach((x) => { if (x.state === 'failed') x.state = 'pending' }); return upgrade }
   if (p === '/api/cluster/join') {
     const q = (v) => `'${v}'`
     const args = ['--join 10.0.0.11', `--join-token ${q('5f0c2a7e-91b4-4c8e-a1d2-7b3e9f6c0d18')}`, `--pin ${q('sha256//q1V9w3dkKx0z7mE8n3pXcY4bT2aR6uLsHfJgN5oPiQk=')}`, `--intro-token ${q('eyJhbGciOiJSUzI1NiIsImtpZCI6Im…')}`, '--client']

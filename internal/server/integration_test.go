@@ -1291,6 +1291,108 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("upgrade", func(t *testing.T) {
+		root.t = t
+		os.Setenv("FLOTILA_RELEASES_API", "off")
+		os.Setenv("FLOTILA_GITHUB_API", "off")
+		n := get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0)
+		id, cur := fmt.Sprint(get(n, "id")), fmt.Sprint(get(n, "nomad_version"))
+		agentPath, opPath := "flotila/cluster/agents/"+id, "flotila/cluster/ops/"+id
+		defer nc.Variables().Delete(agentPath, nil)
+		defer nc.Variables().Delete(opPath, nil)
+		defer nc.Variables().Delete("flotila/cluster/upgrade", nil)
+		if u := root.must(200, "GET", "/api/cluster/upgrade", nil); get(u, "upgrade") != nil || get(u, "flotila_version") == "" {
+			t.Fatalf("no upgrade yet: %v", u)
+		}
+		root.must(422, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp"})
+		root.must(422, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp", "nomad": "2.1"})
+		root.must(422, "POST", "/api/cluster/upgrade", map[string]any{"kind": "flotila", "version": "latest; rm -rf /"})
+		root.must(422, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp", "nomad": "0.1.0"}) // downgrade
+		// No agent on the node yet.
+		root.must(409, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp", "nomad": "99.0.0"})
+		// Already at the version: the node is skipped, nothing to wait for.
+		root.must(202, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp", "nomad": cur})
+		s.upgradeOnce(t.Context())
+		if u := get(root.must(200, "GET", "/api/cluster/upgrade", nil), "upgrade"); get(u, "state") != "done" || get(u, "steps", 0, "state") != "skipped" {
+			t.Fatalf("at the version already: %v", u)
+		}
+
+		// A fake agent on the node: answers each operation it is sent.
+		agent := func(state, msg, nomad string) {
+			op, _, err := nc.Variables().Peek(opPath, nil)
+			items := api.VariableItems{"agent": "1", "mode": "init", "state": state, "message": msg, "nomad": nomad, "consul": "1.0.0",
+				"time": time.Now().UTC().Format(time.RFC3339)}
+			if err == nil && op != nil {
+				items["op"], items["kind"] = op.Items["id"], op.Items["kind"]
+			}
+			if _, _, err := nc.Variables().Create(&api.Variable{Path: agentPath, Items: items}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		step := func() map[string]any {
+			s.upgradeOnce(t.Context())
+			return get(root.must(200, "GET", "/api/cluster/upgrade", nil), "upgrade").(map[string]any)
+		}
+		agent("idle", "", cur)
+		if c := root.must(200, "GET", "/api/cluster", nil); get(c, "nodes", 0, "agent", "mode") != "init" {
+			t.Fatalf("agent in the cluster view: %v", get(c, "nodes", 0))
+		}
+		root.must(202, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp", "nomad": "99.0.0"})
+		root.must(409, "POST", "/api/cluster/upgrade", map[string]any{"kind": "hashicorp", "nomad": "99.0.0"}) // one at a time
+		u := step()
+		if get(u, "state") != "running" || get(u, "steps", 0, "state") != "upgrading" {
+			t.Fatalf("sent: %v", u)
+		}
+		op, _, _ := nc.Variables().Peek(opPath, nil)
+		if op == nil || op.Items["kind"] != "hashicorp" || op.Items["nomad"] != "99.0.0" || op.Items["consul"] != "" {
+			t.Fatalf("operation: %v", op)
+		}
+		// The agent fails: the upgrade stops, resume sends a new operation.
+		agent("failed", "apt-get install nomad=99.0.0-1: not found", cur)
+		if u := step(); get(u, "state") != "failed" || !strings.Contains(fmt.Sprint(get(u, "error")), "not found") {
+			t.Fatalf("failed: %v", u)
+		}
+		root.must(409, "POST", "/api/cluster/upgrade/cancel", nil)
+		root.must(200, "POST", "/api/cluster/upgrade/resume", nil)
+		step()
+		op2, _, _ := nc.Variables().Peek(opPath, nil)
+		if op2 == nil || op2.Items["id"] == op.Items["id"] {
+			t.Fatalf("retry is a new operation: %v %v", op, op2)
+		}
+		// Done with the wrong version: failure; with the right one: done.
+		agent("running", "restarting Nomad 99.0.0", cur)
+		if u := step(); get(u, "steps", 0, "message") != "restarting Nomad 99.0.0" {
+			t.Fatalf("progress: %v", u)
+		}
+		agent("done", "", "99.0.0")
+		if u := step(); get(u, "steps", 0, "state") != "done" {
+			t.Fatalf("done: %v", u)
+		}
+		if op, _, _ := nc.Variables().Peek(opPath, nil); op != nil {
+			t.Fatalf("operation left: %v", op)
+		}
+		if u := step(); get(u, "state") != "done" || get(u, "finished") == nil {
+			t.Fatalf("finished: %v", u)
+		}
+
+		// flotila: cancel before the agent answers stops after this node.
+		root.must(202, "POST", "/api/cluster/upgrade", map[string]any{"kind": "flotila", "version": "v9.9.9"})
+		step()
+		if op, _, _ := nc.Variables().Peek(opPath, nil); op == nil || op.Items["kind"] != "flotila" || op.Items["version"] != "9.9.9" {
+			t.Fatalf("flotila operation: %v", op)
+		}
+		if u := root.must(200, "POST", "/api/cluster/upgrade/cancel", nil); get(u, "state") != "running" || get(u, "cancel") != true {
+			t.Fatalf("cancel while upgrading: %v", u)
+		}
+		agent("done", "", "99.0.0")
+		if u := step(); get(u, "state") != "running" {
+			t.Fatalf("after the node: %v", u)
+		}
+		if u := step(); get(u, "state") != "done" { // the only node: nothing left to cancel
+			t.Fatalf("cancelled: %v", u)
+		}
+	})
+
 	t.Run("rollout", func(t *testing.T) {
 		root.t = t
 		body := map[string]any{

@@ -13,6 +13,7 @@ test/bootstrap/down.sh
 test/bootstrap/autoscale.sh          # after up.sh: fake Hetzner API for cluster autoscaling
 test/bootstrap/edgedns.sh            # after up.sh (3+ nodes): edge DNS against a fake Cloudflare API
 test/bootstrap/cluster.sh            # after up.sh (NODES=3): cluster page API, join, drain, remove
+test/bootstrap/upgrade.sh            # after up.sh (NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0): rolling upgrades
 ```
 
 - Network `10.88.0.0/24` (bs1 = 10.88.0.11 …; not n1…: test/ha uses those names). The checkout is mounted
@@ -265,3 +266,15 @@ installs the latest release), an app with a secret and a domain.
 | Drain bs5 (300 s deadline), bs1-3 eligible again | app running on bs1 after 15 s; bs5 ineligible, drain done |
 | Remove bs5 while running | 409 |
 | `docker stop bs5` | down after 24 s; DELETE 204, 3 nodes left |
+
+## Results (2026-12-11, rolling upgrades; Debian 12)
+
+`NODES=4 NOMAD_VERSION=2.1.0 CONSUL_VERSION=2.1.0 up.sh`, then `upgrade.sh`.
+
+| Scenario | Result |
+|---|---|
+| Node agents after bootstrap.sh | all 4 report (agent 1), bs1 as the first node |
+| Nomad and Consul 2.1.0 → 2.1.1 | order bs2, bs3, bs1 (the leader last), bs4; 96/65/50/50 s per node, 264 s in all; every node 2.1.1, Raft healthy |
+| An app with 2 instances during it | the same allocations before and after (not restarted) |
+| Nomad 9.9.9 (does not exist) | the first node fails in 7 s with apt's message; the upgrade stops, the rest pending |
+| flotila (bootstrap.sh of the mounted checkout) | bs1 first, then bs2-4, 48 s; agents running again, app untouched |

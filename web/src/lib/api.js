@@ -202,6 +202,10 @@ export const api = {
   undrainNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}/drain`),
   nodeEligibility: (id, eligible) => req('PUT', `/api/cluster/nodes/${enc(id)}/eligibility`, { eligible }),
   removeNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}`),
+  clusterUpgrade: () => req('GET', '/api/cluster/upgrade'),
+  startUpgrade: (body) => req('POST', '/api/cluster/upgrade', body),
+  cancelUpgrade: () => req('POST', '/api/cluster/upgrade/cancel'),
+  resumeUpgrade: () => req('POST', '/api/cluster/upgrade/resume'),
   // GitHub App connections.
   githubApps: () => req('GET', '/api/github/apps'),
   createGitHubApp: (body) => req('POST', '/api/github/apps', body),

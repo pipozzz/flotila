@@ -47,6 +47,9 @@ run() { # node args...
   # Backups: RESTIC_REPOSITORY/RESTIC_PASSWORD from the caller (dr.sh).
   local bk=()
   [ "$n" != bs1 ] || [ -z "${RESTIC_REPOSITORY:-}" ] || bk=(-e RESTIC_REPOSITORY -e RESTIC_PASSWORD)
+  # Older Nomad/Consul to upgrade from (upgrade.sh): NOMAD_VERSION/CONSUL_VERSION.
+  [ -z "${NOMAD_VERSION:-}" ] || bk+=(-e NOMAD_VERSION)
+  [ -z "${CONSUL_VERSION:-}" ] || bk+=(-e CONSUL_VERSION)
   docker exec ${bk[@]+"${bk[@]}"} "$n" sh /root/flotila/deploy/bootstrap.sh --src /root/flotila --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG "$@"
 }
 
