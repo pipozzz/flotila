@@ -120,7 +120,8 @@ scoping are identical).
 
 ## Features (all on main)
 
-Projects → environments → apps (image or git build via BuildKit) and
+Projects → environments → apps (image or git build via BuildKit: Dockerfile or Railpack
+without one, `source.builder`, docs/guide/builds.md) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
 redis on dynamic host volumes, restic backups, restore and clone);
 multi-service apps (web with domains, workers); PATCH;

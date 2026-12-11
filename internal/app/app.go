@@ -384,6 +384,10 @@ type GitSource struct {
 	Ref        string `json:"ref,omitempty"`        // branch, tag or commit; default "main"
 	Dockerfile string `json:"dockerfile,omitempty"` // path in the context; default "Dockerfile"
 	Context    string `json:"context,omitempty"`    // subdirectory; default repo root
+	// Builder: "auto" (default) uses the Dockerfile when the context has
+	// one and Railpack (language detection, no Dockerfile) otherwise;
+	// "dockerfile" or "railpack" force one.
+	Builder string `json:"builder,omitempty"`
 	// Token for private repos. Write-only: stored in the build job's variable.
 	Token string `json:"token,omitempty"`
 	// GitHub is the name of a GitHub App connection: builds get a short-lived
@@ -392,19 +396,23 @@ type GitSource struct {
 	GitHub string `json:"github,omitempty"`
 }
 
-// BuildContext is the BuildKit git context: <repo>#<ref>[:<subdir>].
-func (g *GitSource) BuildContext(ref string) string {
-	// BuildKit only treats the context as git when the URL ends in .git;
-	// otherwise it downloads the URL as a plain HTTP context.
+// Builders of a git source.
+const (
+	BuilderAuto       = "auto"
+	BuilderDockerfile = "dockerfile"
+	BuilderRailpack   = "railpack"
+)
+
+var Builders = []string{BuilderAuto, BuilderDockerfile, BuilderRailpack}
+
+// CloneURL is the repository URL ending in .git (BuildKit only treats a
+// context as git then; some hosts need it for plain clones too).
+func (g *GitSource) CloneURL() string {
 	repo := strings.TrimSuffix(g.Repo, "/")
 	if !strings.HasSuffix(repo, ".git") {
 		repo += ".git"
 	}
-	c := repo + "#" + ref
-	if g.Context != "" && g.Context != "." {
-		c += ":" + strings.Trim(g.Context, "/")
-	}
-	return c
+	return repo
 }
 
 var volNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
@@ -458,6 +466,9 @@ func (a *App) Defaults() {
 		if g.Dockerfile == "" {
 			g.Dockerfile = "Dockerfile"
 		}
+		if g.Builder == "" {
+			g.Builder = BuilderAuto
+		}
 	}
 	for i := range a.Cron {
 		c := &a.Cron[i]
@@ -510,6 +521,9 @@ func (a *App) Validate() error {
 		}
 		if !refRe.MatchString(g.Ref) || strings.Contains(g.Ref, "..") {
 			errs = append(errs, fmt.Errorf("invalid source.ref %q", g.Ref))
+		}
+		if !slices.Contains(Builders, g.Builder) {
+			errs = append(errs, fmt.Errorf("source.builder must be one of %s", strings.Join(Builders, ", ")))
 		}
 		if g.GitHub != "" && g.Token != "" {
 			errs = append(errs, errors.New("source.token: not with source.github (the GitHub App gives builds their token)"))

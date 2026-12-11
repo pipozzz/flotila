@@ -230,9 +230,17 @@ written by the replica that won the state write.
 ### Builds
 - `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
   version (meta: build id, ref, target image), so build history is Nomad's
-  job version history. BuildKit rootless + daemonless clones `repo#ref`
-  itself (git token via BuildKit secret, never in the job spec) and pushes
+  job version history. The job (rootless, daemonless BuildKit) fetches
+  `repo` at `ref` with git (token from the job's own variable, never in the
+  job spec; also a BuildKit secret for the Dockerfile) and pushes
   `<registry>/<app>:<build id>`.
+- Builder `auto` (default): the Dockerfile when the context has one,
+  Railpack otherwise. Railpack (CLI pinned by version and sha256, downloaded
+  by the build; its BuildKit frontend image at the same version) writes a
+  plan the frontend turns into the image, so apps need no Dockerfile. Apps
+  built from git get `PORT` = the service port (Heroku/Railway convention)
+  unless their env sets it. Chosen over Cloud Native Buildpacks: no
+  builder images of gigabytes, no lifecycle daemon, plain BuildKit.
 - Every control-plane replica runs an idempotent reconciler: latest build
   succeeded and differs from the deployed image -> store + register app job.
   No leader election needed; if all replicas are down, the next one catches up.

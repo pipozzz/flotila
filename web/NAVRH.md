@@ -11,7 +11,7 @@ mock dátach (dev server nemá restic úložisko).
   rollbackom, konfigurácia), detail databázy (metriky, logy, prístupové údaje na
   požiadanie, zálohy, napojené appky), ⌘K paleta, tmavý/svetlý/systémový režim.
 - UI je v angličtine.
-- Formuláre: nová/úprava appky (zdroj image/git, služby s doménami, veľkosťou,
+- Formuláre: nová/úprava appky (zdroj image/git s builderom auto/Dockerfile/Railpack, služby s doménami, veľkosťou,
   príkazom a volumes, napojenie DB, premenné vrátane vloženia `.env`, záloha) a
   databázy; mazanie s potvrdením názvom a voľbou zmazania dát.
 - Shell: záložka Shell v detaile appky (deployer) a databázy (admin), xterm.js
