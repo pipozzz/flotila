@@ -22,9 +22,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}, alertEvents...)
 
-var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed"}, alertEvents...)
+var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed"}, alertEvents...)
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -247,6 +247,13 @@ func (s *Server) findEvents(from time.Time) []event {
 			continue
 		}
 		project[n] = a.Project
+		if a.NeedsRelease() {
+			// The release of the current image failed: once per attempt.
+			if v, err := s.release(a); err == nil && v.Status == "failed" && v.Image == a.Image && !v.Finished.Before(from) {
+				out = append(out, event{Key: fmt.Sprintf("release/%s/%s/%d", n, v.Image, v.Attempt), Event: "release_failed", Name: n,
+					Project: a.Project, Detail: fmt.Sprintf("release of %s: %s (the previous version keeps running)", v.Image, v.Error), Time: v.Finished})
+			}
+		}
 		if a.Source == nil {
 			continue
 		}

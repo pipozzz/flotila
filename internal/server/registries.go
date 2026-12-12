@@ -137,6 +137,9 @@ func pullAuthPaths(a *app.App) []string {
 	for _, c := range a.Cron {
 		ps = append(ps, render.PullAuthPath(app.CronJobID(a.ID, c.Name), render.CronGroup))
 	}
+	if len(a.Release) > 0 {
+		ps = append(ps, render.PullAuthPath(app.ReleaseJobID(a.ID), render.ReleaseGroup))
+	}
 	return ps
 }
 

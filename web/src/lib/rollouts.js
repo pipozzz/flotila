@@ -9,6 +9,7 @@ export const rolloutStatus = {
 export const targetStatus = {
   pending: { label: 'Pending', tone: 'text-faint', icon: '' },
   backing_up: { label: 'Backing up', tone: 'text-info', icon: 'shield' },
+  releasing: { label: 'Releasing', tone: 'text-info', icon: 'terminal' },
   deploying: { label: 'Deploying', tone: 'text-info', icon: 'rocket' },
   healthy: { label: 'Healthy', tone: 'text-ok', icon: 'check' },
   unchanged: { label: 'Unchanged', tone: 'text-muted', icon: 'check' },

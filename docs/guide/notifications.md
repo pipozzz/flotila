@@ -3,7 +3,7 @@
 Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
 Slack or Discord webhook, Telegram bot (`token` + `chat`), or a generic
 webhook that receives the event as JSON. Each channel picks events
-(`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed` by default; also
+(`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed`, `release_failed` by default; also
 `deploy_succeeded`, `build_succeeded`, `rollout_failed`, `rollout_succeeded`,
 `update_available`) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`), and

@@ -241,6 +241,15 @@ written by the replica that won the state write.
   built from git get `PORT` = the service port (Heroku/Railway convention)
   unless their env sets it. Chosen over Cloud Native Buildpacks: no
   builder images of gigabytes, no lifecycle daemon, plain BuildKit.
+- Release command (`app.release`, `server/release.go`): `deployApp` of an
+  image other than `app.released` registers `<app>--release` (batch, no
+  restarts, image + attempt in meta, env and link copies in its own
+  variables, like cron) instead of the app job. The same reconciler loop
+  deploys once that image's run succeeded and records it in `released`;
+  replicas doing it at once register the same specs. Released lives in the
+  app record (not only in Nomad, which garbage-collects dead batch jobs),
+  so a later env change does not re-run it. Retry = a new attempt number,
+  i.e. a new job version.
 - Every control-plane replica runs an idempotent reconciler: latest build
   succeeded and differs from the deployed image -> store + register app job.
   No leader election needed; if all replicas are down, the next one catches up.

@@ -86,6 +86,7 @@
     command: formatCommand(c.command), cpu: c.cpu ?? 200, memory_mb: c.memory_mb ?? 256, on: !c.suspended,
   })
   let cron = $state([])
+  let release = $state('')
   let links = $state({}) // dbId -> { on, env, parts: {host: 'DB_HOST', …}, adv }
   // Parts of a connection for apps that do not read a URL (env_parts).
   const linkParts = [
@@ -115,6 +116,7 @@
       if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', github: a.source.github ?? '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
+      release = formatCommand(a.release)
       for (const l of a.databases ?? []) {
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
         links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
@@ -227,6 +229,7 @@
       name: c.name, schedule: c.schedule.trim().replace(/\s+/g, ' '), command: parseCommand(c.command),
       cpu: +c.cpu, memory_mb: +c.memory_mb, ...(c.time_zone.trim() ? { time_zone: c.time_zone.trim() } : {}), ...(c.on ? {} : { suspended: true }),
     }))
+    b.release = parseCommand(release)
     b.labels = tagsToLabels(labels)
     b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
@@ -393,6 +396,9 @@
               {/if}
             </div>
           {/if}
+          <Field label="Release command" id="f-release" optional hint="Runs once for every new image before it is deployed (e.g. database migrations), with this app's variables and databases. If it fails, the running version stays.">
+            <input id="f-release" class="input mono" bind:value={release} placeholder="bin/rails db:migrate" autocomplete="off" />
+          </Field>
           <Field label="Labels" id="f-labels" optional hint="key=value, e.g. template=ghost or team=web. Rollouts pick apps by label. Up to {maxLabels}.">
             <TagInput id="f-labels" bind:values={labels} lower={false} max={maxLabels} mono placeholder="template=ghost" validate={(s) => labelError(s, labels)} />
           </Field>

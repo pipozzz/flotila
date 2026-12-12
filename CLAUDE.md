@@ -138,6 +138,8 @@ read-only mode + backup restore for safe control-plane upgrades;
 `deploy/bootstrap.sh` builds a whole cluster on bare Linux machines;
 sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub);
 cron jobs per app (periodic jobs with the app's image, env and links);
+release command per app (runs once per new image before the deploy,
+`server/release.go`, `render/release.go`; rollouts wait for it);
 private registry credentials per host (copied to each task's own variable path);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
 into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);

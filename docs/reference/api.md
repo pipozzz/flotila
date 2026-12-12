@@ -123,6 +123,11 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
 DELETE /api/apps/{id}
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
+GET    /api/apps/{id}/release  the release command's latest run: {"command","image","released",
+                                 "status":"none|running|succeeded|failed","pending","attempt",
+                                 "alloc","started","finished","error"}; see
+                                 [Release command](/guide/concepts#release-command)
+POST   /api/apps/{id}/release  run the failed release of the current image again (deployer)
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
@@ -136,7 +141,8 @@ GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 1
                                  [Metrics history](/guide/ui#metrics-history)
 GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
-                                 ?run=<cron run id> reads a cron run's instance
+                                 ?run=<cron run id> reads a cron run's instance;
+                                 ?release=true the release run's (alloc from GET …/release)
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
                                  Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,

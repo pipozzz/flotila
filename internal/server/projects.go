@@ -274,7 +274,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			continue
 		}
 		c := *a
-		c.ID, c.Environment, c.Backup, c.Build = "", to, nil, ""
+		c.ID, c.Environment, c.Backup, c.Build, c.Released = "", to, nil, "", ""
 		// Cron entries come along suspended: a copy (or a preview) should
 		// not start sending mails or charging cards on its own schedule.
 		c.Cron = slices.Clone(a.Cron)

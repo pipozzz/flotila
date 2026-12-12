@@ -239,6 +239,8 @@ function appDetail(id) {
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }] } : {}),
       })),
       backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+      release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
+      released: s.id === 'shop--production--web' ? s.image : undefined,
       cron: s.id === 'shop--production--web' ? [
         { name: 'cleanup', schedule: '*/15 * * * *', command: ['bin/rails', 'sessions:cleanup'], cpu: 200, memory_mb: 256 },
         { name: 'invoices', schedule: '0 6 * * 1', time_zone: 'Europe/Bratislava', command: ['bin/rails', 'invoices:send'], cpu: 500, memory_mb: 512 },
@@ -1228,7 +1230,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)
@@ -1270,6 +1272,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const id = decodeURIComponent(m[1])
     for (const b of buildsFor(id)) b.deployed = b.id === m[2]
     return null
+  }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/release$/))) {
+    const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
+    if (method === 'POST') fail(409, 'the current image is released; deploy a new one')
+    const t = Date.now() - 36e5
+    return { command: ['bin/rails', 'db:migrate'], image: a.image, released: a.image, status: 'succeeded', pending: false, attempt: 1,
+      alloc: '7c1e9a42-0000-4000-8000-000000000000', started: new Date(t).toISOString(), finished: new Date(t + 41e3).toISOString() }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))

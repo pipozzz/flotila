@@ -155,12 +155,16 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	return out, nil
 }
 
-func allocBuildStatus(al *api.AllocationListStub) string {
+func allocBuildStatus(al *api.AllocationListStub) string { return allocTaskStatus(al, "build") }
+
+// allocTaskStatus is a one-shot allocation's state: running, succeeded or
+// failed (its task failed, or the allocation did).
+func allocTaskStatus(al *api.AllocationListStub, task string) string {
 	switch al.ClientStatus {
 	case "pending", "running":
 		return "running"
 	case "complete":
-		if ts := al.TaskStates["build"]; ts != nil && ts.Failed {
+		if ts := al.TaskStates[task]; ts != nil && ts.Failed {
 			return "failed"
 		}
 		return "succeeded"
@@ -288,6 +292,10 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("deployed build (manual)", "app", name, "build", id)
+	if resp == nil {
+		writeJSON(w, map[string]string{"app": name, "build_id": id, "release": "running"})
+		return
+	}
 	writeJSON(w, map[string]string{"app": name, "build_id": id, "eval_id": resp.EvalID})
 }
 
@@ -377,6 +385,7 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 	defer t.Stop()
 	for {
 		s.reconcileOnce()
+		s.reconcileReleases()
 		select {
 		case <-ctx.Done():
 			return

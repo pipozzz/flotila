@@ -71,6 +71,10 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		}
 		job = run
 	}
+	// ?release=true reads the app's release run (GET …/release has its alloc).
+	if r.URL.Query().Get("release") == "true" && task == "app" {
+		job = app.ReleaseJobID(job)
+	}
 	al, err := s.findAlloc(job, r.URL.Query().Get("alloc"))
 	if err != nil {
 		httpErr(w, 404, err)
