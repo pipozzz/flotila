@@ -1,7 +1,8 @@
 # Projects as code
 
 A project can live in a file in git: export it, change it, plan, apply.
-The same binary is the client:
+The same binary is the client (sign in with `flotila login`, see
+[Command line](/guide/cli), or set the environment):
 
 ```
 export FLOTILA_URL=https://admin.example.com FLOTILA_TOKEN=<api token>

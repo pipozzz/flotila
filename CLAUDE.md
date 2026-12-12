@@ -89,7 +89,8 @@ another agent's working tree.
 ## Layout
 
 ```
-cmd/flotila/          main.go (server), cli.go (flotila export|plan|apply)
+cmd/flotila/          main.go (server), cli.go (flotila export|plan|apply),
+                      devcli.go (login, apps, status, logs, exec, env, deploy, rollback, release)
 internal/app          App, Service, Database, DBLink models, Normalize/Defaults/Validate
 internal/auth         users, roles, passwords, sessions, tokens, TOTP
 internal/compose      docker-compose -> flotila.yaml converter
@@ -131,7 +132,8 @@ viewer/deployer/admin, project limits, API tokens, audit log; terminal
 webhook); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Umami, Uptime Kuma, custom); `flotila.yaml`
-export/plan/apply; Terraform provider (released for the Registry by
+export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`,
+`env set`, `deploy -wait`, `rollback`, `release`; docs/guide/cli.md); Terraform provider (released for the Registry by
 `terraform-provider.yml` on `terraform-provider/v*` tags: mirror repo
 `pipozzz/terraform-provider-flotila`, GoReleaser, docs from `go generate`); schema versions + migrations +
 read-only mode + backup restore for safe control-plane upgrades;

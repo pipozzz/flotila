@@ -1,0 +1,77 @@
+# Command line
+
+The `flotila` binary is also the client: sign in once, then deploy, read
+logs and open a shell without the UI. It talks to the same API with an API
+token, so it can do what the token's user can (role and projects).
+
+Get the binary for Linux or macOS from the
+[releases](https://github.com/pipozzz/flotila/releases)
+(`flotila_<version>_<os>_<arch>.tar.gz`, checksums in `SHA256SUMS`), or
+`go install github.com/pipozzz/flotila/cmd/flotila@latest`.
+
+## Sign in
+
+Create a token in the UI (**Account → API tokens**), then:
+
+```sh
+flotila login https://admin.example.com   # asks for the token
+flotila whoami
+```
+
+`login` checks the token and stores the URL and token in
+`~/.config/flotila/config.json` (mode 0600; `FLOTILA_CONFIG` picks another
+file). `FLOTILA_URL` and `FLOTILA_TOKEN` override it, e.g. in CI.
+`flotila logout` deletes the file; revoke the token in the UI to end it.
+
+## Apps
+
+An app is named `<project>/<environment>/<name>` (or its ID
+`<project>--<environment>--<name>`) with `-a`; `FLOTILA_APP` sets a default.
+
+```sh
+flotila apps -p shop                       # state, instances, image, domains
+export FLOTILA_APP=shop/production/web
+
+flotila status                             # instances: service, state, health, version, node
+flotila logs -f                            # every running instance, prefixed
+flotila logs -s worker -n 65536            # one service, the last 64 KiB
+flotila exec                               # a shell in the first running instance
+flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from status)
+```
+
+`exec` is a real terminal (resizes with the window); piped input works
+too, and the remote shell's exit code becomes `flotila`'s.
+
+## Variables
+
+```sh
+flotila env                                # names only: values are write-only
+flotila env set DATABASE_POOL=10 FEATURE_X=on
+flotila env unset FEATURE_X
+```
+
+Each change deploys the app (as a PATCH in the UI would).
+
+## Deploy and roll back
+
+```sh
+flotila deploy -image ghcr.io/acme/web:1.5.0 -wait   # an image app
+flotila deploy -wait                                 # a git app: build its branch
+flotila deploy -ref v1.5.0                           # ... or a tag or commit
+flotila rollback                                     # the previous successful build
+flotila rollback 20261210-141501-ab12                # or a given one
+```
+
+`-wait` follows the build, the [release command](/guide/concepts#release-command)
+and the deployment, and fails when one of them fails. `rollback` is for git
+apps; an image app rolls back with `deploy -image` of the earlier tag.
+
+```sh
+flotila release              # the release command's last run
+flotila release retry        # run it again after fixing the cause
+```
+
+## Projects as code
+
+`flotila export`, `plan` and `apply` work on a whole project in a file:
+see [Projects as code](/guide/as-code). They use the same sign-in.

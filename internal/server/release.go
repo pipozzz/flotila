@@ -107,8 +107,12 @@ func (s *Server) release(a *app.App) (*releaseView, error) {
 			v.Finished = ts.FinishedAt.UTC()
 		}
 		if v.Status == "failed" {
+			// The command's exit ("Exit Code: 4"), else why the task failed
+			// (an image that cannot be pulled, ...).
 			for _, e := range ts.Events {
-				if e.Type == api.TaskTerminated || (e.FailsTask && e.DisplayMessage != "") {
+				if e.Type == api.TaskTerminated {
+					v.Error = e.DisplayMessage
+				} else if e.FailsTask && e.DisplayMessage != "" && v.Error == "" {
 					v.Error = e.DisplayMessage
 				}
 			}

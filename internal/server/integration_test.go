@@ -1730,7 +1730,7 @@ scrape_configs:
 		// A failing release of a new image: the old one keeps running.
 		root.must(200, "PUT", "/api/apps/"+id, body("busybox:1.36", "sh", "-c", "exit 3"))
 		v = waitRelease("failed")
-		if get(v, "image") != "busybox:1.36" || get(v, "released") != "busybox:1.37" {
+		if get(v, "image") != "busybox:1.36" || get(v, "released") != "busybox:1.37" || !strings.Contains(fmt.Sprint(get(v, "error")), "Exit Code: 3") {
 			t.Fatalf("failed release %v", v)
 		}
 		s.reconcileReleases()

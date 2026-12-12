@@ -17,7 +17,8 @@ mock dátach (dev server nemá restic úložisko).
 - Shell: záložka Shell v detaile appky (deployer) a databázy (admin), xterm.js
   cez `/api/{apps|dbs}/{id}/exec`; xterm sa načíta až pri otvorení (vlastný chunk).
 - Používatelia (`#/users`, admin): pridanie, rola, obmedzenie na projekty, heslo,
-  tokeny, zmazanie. Účet (`#/account`): zmena hesla a vlastné API tokeny.
+  tokeny, zmazanie. Účet (`#/account`): zmena hesla a vlastné API tokeny
+  (s príkazom `flotila login <url>` na skopírovanie pre CLI).
 - Zálohy: záložka Backups v detaile databázy aj appky (ak má zálohu): plán,
   snapshoty (pri DB aj z iných databáz rovnakého typu), obnova s potvrdením
   názvom (admin) a živý log poslednej obnovy.
