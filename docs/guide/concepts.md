@@ -23,11 +23,41 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   roll out together, each with its own canary.
 - **Cron job**: a command of the app on a schedule, with the app's image,
   env and links ([Cron jobs](/guide/cron)).
+- **Release command**: a command of the app that runs once for every new
+  image before it is deployed, e.g. database migrations
+  ([below](#release-command)).
 
 An app's address is `<project>--<environment>--<name>`, e.g.
 `/api/apps/shop--production--web`. Apps and databases from before projects
 keep their old address and appear in `default/production` (or in the project
 their label named); their jobs, routes and volumes stay as they were.
+
+## Release command
+
+An app's `release` runs once for every new image before that image is
+deployed: a one-off job with the new image, the app's env and its database
+links (the resources of its first service, at least 200 MHz and 256 MB).
+
+```yaml
+apps:
+  web:
+    image: ghcr.io/acme/web:1.5.0
+    release: [bin/rails, db:migrate]
+```
+
+- It succeeds: the image is deployed (all services, as usual).
+- It fails: nothing is deployed, the running version stays, and
+  `release_failed` is sent to [notifications](/guide/notifications). The
+  app's **Release** tab shows the output; after fixing the cause (env, a
+  database), **Retry** runs it again, or deploy another image.
+- It runs only for a new image: changing env, instances or domains deploys
+  at once. A rollback to an earlier build is a new image too, so make
+  migrations safe to run again (most frameworks skip applied ones).
+- The old version keeps serving while it runs, so migrations should keep
+  the old code working (add columns first, remove them a release later).
+- [Rollouts](/guide/rollouts) wait for it (target state `releasing`) and
+  fail the target when it fails. A copied environment and every
+  [preview](/guide/previews) run it for their first image.
 
 ## Volumes
 

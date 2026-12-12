@@ -95,6 +95,12 @@ export const api = {
   cronLogs: (id, run, alloc, { follow = false, signal } = {}) =>
     req('GET', `/api/apps/${enc(id)}/logs?run=${enc(run)}&alloc=${enc(alloc)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
 
+  // The release command's latest run; its log: logs with ?release=true.
+  release: (id) => req('GET', `/api/apps/${enc(id)}/release`),
+  retryRelease: (id) => req('POST', `/api/apps/${enc(id)}/release`),
+  releaseLogs: (id, alloc, { follow = false, signal } = {}) =>
+    req('GET', `/api/apps/${enc(id)}/logs?release=true&alloc=${enc(alloc)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
+
   builds: (id) => req('GET', `/api/apps/${enc(id)}/builds`),
   build: (id, ref) => req('POST', `/api/apps/${enc(id)}/build`, ref ? { ref } : {}),
   buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),

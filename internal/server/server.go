@@ -181,6 +181,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
 	mux.HandleFunc("GET /api/apps/{name}/deployment", s.need(V, s.deployment))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
+	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
+	mux.HandleFunc("POST /api/apps/{name}/release", s.need(D, s.retryRelease))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.deployBuild))
@@ -404,6 +406,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			a.Image = ""
 		}
 	}
+	a.Released = "" // owned by the platform, like a git app's image
+	if old != nil {
+		a.Released = old.Released
+	}
 	for i := range a.Services {
 		var prev *app.Service
 		if old != nil {
@@ -480,6 +486,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if resp == nil {
+		writeJSON(w, map[string]string{"app": a.ID, "release": "running"})
+		return
+	}
 	slog.Info("deployed", "app", a.ID, "eval", resp.EvalID)
 	writeJSON(w, map[string]string{"app": a.ID, "eval_id": resp.EvalID})
 }
@@ -519,6 +529,10 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.removeAllCron(name); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if err := s.removeRelease(name); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

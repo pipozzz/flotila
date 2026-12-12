@@ -1679,6 +1679,79 @@ scrape_configs:
 		}
 	})
 
+	t.Run("release command", func(t *testing.T) {
+		// A new image runs the release command (with the app's env) before
+		// it is deployed; a failed release keeps the old version.
+		root.must(200, "PUT", "/api/projects/itrel", map[string]any{"environments": []string{"staging"}})
+		id := "itrel--staging--rel"
+		body := func(image string, release ...string) map[string]any {
+			return map[string]any{"image": image, "env": map[string]string{"FOO": "bar"}, "release": release, "released": "forged",
+				"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		}
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(422, "PUT", "/api/apps/"+id, body("busybox:1.37", ""))
+		if r := root.must(200, "PUT", "/api/apps/"+id, body("busybox:1.37", "sh", "-c", `test "$FOO" = bar && echo released-$FOO`)); get(r, "release") != "running" {
+			t.Fatalf("put: %v", r)
+		}
+		if _, _, err := nc.Jobs().Info(id, nil); err == nil {
+			t.Fatal("app job registered before its release")
+		}
+		waitRelease := func(want string) any {
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+				v := root.must(200, "GET", "/api/apps/"+id+"/release", nil)
+				if get(v, "status") == want {
+					return v
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("release never %s: %v", want, v)
+				}
+			}
+		}
+		v := waitRelease("succeeded")
+		if get(v, "image") != "busybox:1.37" || get(v, "pending") != true || get(v, "attempt") != 1.0 {
+			t.Fatalf("release %v", v)
+		}
+		if logs := root.must(200, "GET", "/api/apps/"+id+"/logs?release=true&alloc="+fmt.Sprint(get(v, "alloc"))[:8], nil); !strings.Contains(fmt.Sprint(logs), "released-bar") {
+			t.Fatalf("release logs %v", logs)
+		}
+		s.reconcileReleases()
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil || job.TaskGroups[0].Tasks[0].Config["image"] != "busybox:1.37" {
+			t.Fatalf("not deployed after the release: %v", err)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "released") != "busybox:1.37" {
+			t.Fatalf("released %v", get(a, "app", "released"))
+		}
+		// The same image again: no new release, a plain deploy.
+		if r := root.must(200, "PUT", "/api/apps/"+id, body("busybox:1.37", "sh", "-c", "exit 3")); get(r, "eval_id") == nil {
+			t.Fatalf("redeploy: %v", r)
+		}
+
+		// A failing release of a new image: the old one keeps running.
+		root.must(200, "PUT", "/api/apps/"+id, body("busybox:1.36", "sh", "-c", "exit 3"))
+		v = waitRelease("failed")
+		if get(v, "image") != "busybox:1.36" || get(v, "released") != "busybox:1.37" {
+			t.Fatalf("failed release %v", v)
+		}
+		s.reconcileReleases()
+		if job, _, _ := nc.Jobs().Info(id, nil); job.TaskGroups[0].Tasks[0].Config["image"] != "busybox:1.37" {
+			t.Fatal("a failed release deployed")
+		}
+		if evs := s.findEvents(time.Now().Add(-time.Hour)); !slices.ContainsFunc(evs, func(e event) bool { return e.Event == "release_failed" && e.Name == id }) {
+			t.Fatalf("no release_failed event: %v", evs)
+		}
+		// Retry: a new attempt of the same image.
+		root.must(200, "POST", "/api/apps/"+id+"/release", nil)
+		root.must(409, "POST", "/api/apps/"+id+"/release", nil) // running
+		if v = waitRelease("failed"); get(v, "attempt") != 2.0 {
+			t.Fatalf("retry %v", v)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if _, _, err := nc.Jobs().Info(app.ReleaseJobID(id), nil); err == nil {
+			t.Fatal("release job left after delete")
+		}
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})

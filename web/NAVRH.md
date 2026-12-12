@@ -24,6 +24,10 @@ mock dátach (dev server nemá restic úložisko).
 - Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
   zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
+- Release: pole „Release command“ v sekcii Source formulára appky a záložka
+  Release v detaile (ak ho appka má): stav posledného behu pre nový image,
+  pokus, výstup, **Retry** po zlyhaní (deployer). Rollouty ukazujú stav
+  Releasing.
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
 - Edge DNS (System, admin): A záznamy zdravých edge uzlov v Cloudflare; stav

@@ -101,6 +101,15 @@ func (s *Store) ListDBs() ([]string, error) {
 	return names, nil
 }
 
+// GetVar reads a variable's items (nil when it does not exist).
+func (s *Store) GetVar(ns, path string) (map[string]string, error) {
+	v, _, err := s.c.Variables().Peek(path, &api.QueryOptions{Namespace: ns})
+	if err != nil || v == nil {
+		return nil, err
+	}
+	return map[string]string(v.Items), nil
+}
+
 // PutVar writes (or, with no items, deletes) a variable.
 func (s *Store) PutVar(ns, path string, items map[string]string) error {
 	w := &api.WriteOptions{Namespace: ns}

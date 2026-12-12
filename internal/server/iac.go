@@ -248,6 +248,9 @@ func canonApp(a *app.App, token string) map[string]any {
 	if len(a.Labels) > 0 {
 		c["labels"] = a.Labels
 	}
+	if len(a.Release) > 0 {
+		c["release"] = a.Release
+	}
 	if len(a.Cron) > 0 {
 		var cron []any
 		b, _ := json.Marshal(a.Cron)

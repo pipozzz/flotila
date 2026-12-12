@@ -433,6 +433,27 @@ func (s *Server) stepRollout(ro *store.Rollout) {
 				s.failTarget(r, ro, t, "backup did not finish in time")
 				return
 			}
+		case "releasing":
+			a, err := s.store.Get(t.ID)
+			if err != nil {
+				slog.Warn("rollout: app", "app", t.ID, "err", err)
+				break
+			}
+			v, err := s.release(a)
+			switch {
+			case err != nil:
+				slog.Warn("rollout: release", "app", t.ID, "err", err)
+			case !a.NeedsRelease():
+				if after := s.jobVersion(t.ID); after > t.Version {
+					t.Status, t.Version = "deploying", after
+				}
+			case v.Image == a.Image && v.Status == "failed":
+				s.failTarget(r, ro, t, "release failed: "+v.Error)
+				return
+			case now.Sub(t.Started) > rolloutStepTimeout:
+				s.failTarget(r, ro, t, "release did not finish in time")
+				return
+			}
 		case "deploying":
 			// The deployment of exactly our version: a failed one is followed by
 			// Nomad's auto-revert, which deploys a newer version of the old spec.
@@ -507,6 +528,12 @@ func (s *Server) applyTarget(r *http.Request, ro *store.Rollout, t *store.Target
 		return
 	}
 	after := s.jobVersion(t.ID)
+	if a, err := s.store.Get(t.ID); err == nil && a.NeedsRelease() {
+		// The new image runs its release command first; the reconciler
+		// deploys it after (or the target fails with the release).
+		t.Status, t.Version = "releasing", before
+		return
+	}
 	if after == before {
 		t.Status, t.Finished = "unchanged", time.Now().UTC()
 		return

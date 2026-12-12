@@ -52,7 +52,7 @@ type Selector struct {
 type Target struct {
 	ID       string          `json:"id"`
 	Batch    int             `json:"batch"`
-	Status   string          `json:"status"` // pending | backing_up | deploying | healthy | unchanged | failed
+	Status   string          `json:"status"` // pending | backing_up | releasing | deploying | healthy | unchanged | failed
 	Error    string          `json:"error,omitempty"`
 	Started  time.Time       `json:"started,omitzero"`
 	Finished time.Time       `json:"finished,omitzero"`

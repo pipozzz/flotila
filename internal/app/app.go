@@ -47,6 +47,14 @@ type App struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// Cron are scheduled commands run with the app's image, env and links.
 	Cron []Cron `json:"cron,omitempty"`
+	// Release runs once for each new image before it is deployed (e.g.
+	// database migrations): a one-off job with the app's image, env and
+	// links. A failed release stops that deploy; the old version keeps
+	// running.
+	Release []string `json:"release,omitempty"`
+	// Released is the image the release command last succeeded for. Set by
+	// the control plane; a deploy of another image runs the release first.
+	Released string `json:"released,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -156,6 +164,16 @@ type Cron struct {
 // exactly two separators (legacy ones none), so "<id>--cron-<name>" can be
 // neither an app nor another app's cron.
 func CronJobID(appID, name string) string { return appID + Sep + "cron-" + name }
+
+// ReleaseJobID is the Nomad job that runs an app's release command
+// ("<id>--release": neither an app nor a cron entry).
+func ReleaseJobID(appID string) string { return appID + Sep + "release" }
+
+// NeedsRelease: the app has a release command that has not yet succeeded
+// for its current image.
+func (a *App) NeedsRelease() bool {
+	return len(a.Release) > 0 && a.Image != "" && a.Image != a.Released
+}
 
 func (c *Cron) validate() []error {
 	var errs []error
@@ -532,6 +550,14 @@ func (a *App) Validate() error {
 			if p != "" && (!pathRe.MatchString(p) || strings.Contains(p, "..")) {
 				errs = append(errs, fmt.Errorf("invalid path %q", p))
 			}
+		}
+	}
+	if len(a.Release) > 64 || (len(a.Release) > 0 && a.Release[0] == "") {
+		errs = append(errs, errors.New(`release: 1 to 64 arguments, e.g. ["bin/rails", "db:migrate"]`))
+	}
+	for _, c := range a.Release {
+		if strings.ContainsRune(c, 0) || len(c) > 4096 {
+			errs = append(errs, errors.New("release: invalid command"))
 		}
 	}
 	if len(a.Services) == 0 {

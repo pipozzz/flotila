@@ -16,7 +16,13 @@ import (
 // the image or settings, not how many instances the load asked for. The
 // register is checked against the job's modify index, so a scaling in
 // between makes it read the counts again.
+//
+// An app whose current image waits for its release command gets the
+// release job instead (nil response): the reconciler deploys after it.
 func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
+	if a.NeedsRelease() {
+		return nil, s.startRelease(a, false)
+	}
 	for range 5 {
 		job := render.AppJob(a)
 		scaled := false
