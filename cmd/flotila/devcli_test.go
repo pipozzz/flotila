@@ -1,0 +1,156 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeAPI records requests and answers from a table keyed "METHOD path".
+type fakeAPI struct {
+	mu    sync.Mutex
+	calls []string
+	body  map[string]string
+}
+
+func newFakeAPI(t *testing.T, answers map[string]string) (*fakeAPI, *httptest.Server) {
+	f := &fakeAPI{body: map[string]string{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(401)
+			io.WriteString(w, `{"error":"unauthorized"}`)
+			return
+		}
+		key := r.Method + " " + r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.calls = append(f.calls, key)
+		f.body[key] = string(b)
+		f.mu.Unlock()
+		a, ok := answers[key]
+		if !ok {
+			w.WriteHeader(404)
+			io.WriteString(w, `{"error":"not found"}`)
+			return
+		}
+		io.WriteString(w, a)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("FLOTILA_URL", srv.URL)
+	t.Setenv("FLOTILA_TOKEN", "tok")
+	t.Setenv("FLOTILA_APP", "")
+	return f, srv
+}
+
+func TestEnvSetUnset(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{"PATCH /api/apps/shop--prod--web": `{"app":"shop--prod--web","eval_id":"e1"}`})
+	if err := cmdEnv([]string{"set", "-a", "shop/prod/web", "A=1", "B=x=y"}); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]map[string]any
+	json.Unmarshal([]byte(f.body["PATCH /api/apps/shop--prod--web"]), &got)
+	if got["env"]["A"] != "1" || got["env"]["B"] != "x=y" {
+		t.Fatalf("set body %v", got)
+	}
+	// Flags after the positional arguments work too.
+	if err := cmdEnv([]string{"unset", "A", "-a", "shop--prod--web"}); err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal([]byte(f.body["PATCH /api/apps/shop--prod--web"]), &got)
+	if v, ok := got["env"]["A"]; !ok || v != nil {
+		t.Fatalf("unset body %v", got)
+	}
+	if err := cmdEnv([]string{"set", "-a", "shop/prod/web", "NOEQUALS"}); err == nil {
+		t.Fatal("KEY without =")
+	}
+}
+
+func TestRollbackPicksPreviousBuild(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/apps/a--b--c": `{"app":{"image":"reg/a:3"}}`,
+		"GET /api/apps/a--b--c/builds": `[{"id":"4","status":"failed","image":""},{"id":"3","status":"succeeded","image":"reg/a:3"},
+			{"id":"2","status":"failed"},{"id":"1","status":"succeeded","image":"reg/a:1"}]`,
+		"POST /api/apps/a--b--c/builds/1/deploy": `{"eval_id":"e"}`,
+	})
+	if err := cmdRollback([]string{"-a", "a/b/c"}); err != nil {
+		t.Fatal(err)
+	}
+	if last := f.calls[len(f.calls)-1]; last != "POST /api/apps/a--b--c/builds/1/deploy" {
+		t.Fatalf("calls %v", f.calls)
+	}
+}
+
+func TestDeployImageAndGit(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/apps/p--e--img":        `{"app":{"image":"x:1"}}`,
+		"PATCH /api/apps/p--e--img":      `{"eval_id":"e"}`,
+		"GET /api/apps/p--e--git":        `{"app":{"image":"r/x:1","source":{"repo":"https://g/x"}}}`,
+		"POST /api/apps/p--e--git/build": `{"app":"p--e--git","build_id":"7"}`,
+	})
+	if err := cmdDeploy([]string{"-a", "p/e/img", "-image", "x:2"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.body["PATCH /api/apps/p--e--img"] != `{"image":"x:2"}` {
+		t.Fatalf("patch %s", f.body["PATCH /api/apps/p--e--img"])
+	}
+	if err := cmdDeploy([]string{"-a", "p/e/git", "-image", "x:2"}); err == nil {
+		t.Fatal("an image for a git app")
+	}
+	if err := cmdDeploy([]string{"-a", "p/e/git", "-ref", "v2"}); err != nil {
+		t.Fatal(err)
+	}
+	if f.body["POST /api/apps/p--e--git/build"] != `{"ref":"v2"}` {
+		t.Fatalf("build %s", f.body["POST /api/apps/p--e--git/build"])
+	}
+}
+
+func TestLoginStoresConfig(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]string{"GET /api/me": `{"name":"ann","role":"deployer"}`})
+	t.Setenv("FLOTILA_URL", "")
+	t.Setenv("FLOTILA_TOKEN", "")
+	cfg := filepath.Join(t.TempDir(), "c", "config.json")
+	t.Setenv("FLOTILA_CONFIG", cfg)
+	r, w, _ := os.Pipe()
+	io.WriteString(w, "tok\n")
+	w.Close()
+	stdin := os.Stdin
+	os.Stdin = r
+	defer func() { os.Stdin = stdin }()
+	if err := cmdLogin([]string{srv.URL + "/"}); err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(cfg)
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("config %v %v", st, err)
+	}
+	c, err := newClient()
+	if err != nil || c.base != srv.URL || c.token != "tok" {
+		t.Fatalf("client from config: %+v %v", c, err)
+	}
+	// The environment wins over the stored config.
+	t.Setenv("FLOTILA_URL", "https://other.example")
+	if c, _ := newClient(); c.base != "https://other.example" || c.token != "" {
+		t.Fatalf("env override %+v", c)
+	}
+}
+
+func TestAppID(t *testing.T) {
+	for in, want := range map[string]string{"shop/prod/web": "shop--prod--web", "shop--prod--web": "shop--prod--web", "legacy": "legacy"} {
+		a := newAppFlags("x", false)
+		*a.app = in
+		if got, err := a.appID(); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	a := newAppFlags("x", false)
+	*a.app = ""
+	if _, err := a.appID(); err == nil || !strings.Contains(err.Error(), "-a") {
+		t.Fatal(err)
+	}
+}

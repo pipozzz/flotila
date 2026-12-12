@@ -64,6 +64,7 @@ export default defineConfig({
           { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'GitHub', link: '/guide/github' },
           { text: 'Private registries', link: '/guide/registries' },
+          { text: 'Command line', link: '/guide/cli' },
           { text: 'Projects as code', link: '/guide/as-code' },
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Pull request previews', link: '/guide/previews' },

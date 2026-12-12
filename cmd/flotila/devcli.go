@@ -1,0 +1,799 @@
+package main
+
+// Developer commands: login, apps, status, logs, exec, env, deploy,
+// rollback and release, all through the API with an API token.
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"golang.org/x/term"
+)
+
+var devCommands = map[string]func(args []string) error{
+	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami,
+	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
+	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
+}
+
+const devUsage = `
+  flotila login [URL]                          store the server and an API token
+  flotila logout | whoami
+  flotila apps [-p project]                    apps you can see, with their state
+  flotila status  -a APP                       instances (service, node, health)
+  flotila logs    -a APP [-s service] [-n bytes] [-f]
+  flotila exec    -a APP [-s service] [-i instance]   a shell in a running instance
+  flotila env     -a APP                       variable names (values are write-only)
+  flotila env set   -a APP KEY=VALUE...        set variables and deploy
+  flotila env unset -a APP KEY...              remove variables and deploy
+  flotila deploy  -a APP [-image IMAGE] [-ref REF] [-wait]
+                                               new image, or build a git app (ref)
+  flotila rollback -a APP [BUILD]              deploy the previous (or that) build
+  flotila release -a APP [retry]               the release command's last run
+
+APP is <project>/<environment>/<name> or <project>--<environment>--<name>;
+FLOTILA_APP sets a default. login stores URL and token in
+~/.config/flotila/config.json; FLOTILA_URL and FLOTILA_TOKEN override it.
+`
+
+// cliConfig is what login stores.
+type cliConfig struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
+}
+
+func configPath() (string, error) {
+	if p := os.Getenv("FLOTILA_CONFIG"); p != "" {
+		return p, nil
+	}
+	d, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(d, "flotila", "config.json"), nil
+}
+
+func loadConfig() cliConfig {
+	var c cliConfig
+	if p, err := configPath(); err == nil {
+		if b, err := os.ReadFile(p); err == nil {
+			json.Unmarshal(b, &c)
+		}
+	}
+	return c
+}
+
+func cmdLogin(args []string) error {
+	fs := flag.NewFlagSet("login", flag.ContinueOnError)
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	c := loadConfig()
+	in := bufio.NewReader(os.Stdin)
+	if fs.NArg() > 0 {
+		c.URL = fs.Arg(0)
+	}
+	if c.URL == "" {
+		fmt.Fprint(os.Stderr, "Server URL (https://admin.example.com): ")
+		line, _ := in.ReadString('\n')
+		c.URL = strings.TrimSpace(line)
+	}
+	if u, err := url.Parse(c.URL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+		return fmt.Errorf("server URL %q: want https://host", c.URL)
+	}
+	c.URL = strings.TrimRight(c.URL, "/")
+	fmt.Fprint(os.Stderr, "API token (Account → API tokens in the UI): ")
+	var tok []byte
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return err
+		}
+		tok = b
+	} else {
+		line, _ := in.ReadString('\n')
+		tok = []byte(line)
+	}
+	c.Token = strings.TrimSpace(string(tok))
+	if c.Token == "" {
+		return errors.New("no token")
+	}
+	cl := newClientFrom(c.URL, c.Token)
+	var me struct{ Name, Role string }
+	if err := cl.getJSON("/api/me", &me); err != nil {
+		return err
+	}
+	p, err := configPath()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	if err := os.WriteFile(p, b, 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("Signed in to %s as %s (%s).\n", c.URL, me.Name, me.Role)
+	return nil
+}
+
+func cmdLogout([]string) error {
+	p, err := configPath()
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	fmt.Println("Signed out (the token itself stays valid until you revoke it in the UI).")
+	return nil
+}
+
+func cmdWhoami([]string) error {
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var me struct {
+		Name, Role, Via string
+		Projects        []string
+	}
+	if err := c.getJSON("/api/me", &me); err != nil {
+		return err
+	}
+	fmt.Printf("%s (%s via %s) at %s", me.Name, me.Role, me.Via, c.base)
+	if len(me.Projects) > 0 {
+		fmt.Printf(", projects %s", strings.Join(me.Projects, ", "))
+	}
+	fmt.Println()
+	return nil
+}
+
+// appFlags parses -a (and -s) plus the command's own flags.
+type appArgs struct {
+	fs      *flag.FlagSet
+	app     *string
+	service *string
+}
+
+func newAppFlags(name string, withService bool) appArgs {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
+	a := appArgs{fs: fs, app: fs.String("a", os.Getenv("FLOTILA_APP"), "app: project/environment/name")}
+	if withService {
+		a.service = fs.String("s", "", "service (default: all, or the first for exec)")
+	}
+	return a
+}
+
+// appID turns project/environment/name into the API's ID.
+func (a appArgs) appID() (string, error) {
+	id := strings.TrimSpace(*a.app)
+	if id == "" {
+		return "", errors.New("which app? -a project/environment/name (or FLOTILA_APP)")
+	}
+	if strings.Count(id, "/") == 2 {
+		id = strings.ReplaceAll(id, "/", "--")
+	}
+	return id, nil
+}
+
+// parseInterleaved lets flags follow positional arguments (env set -a X K=V).
+func parseInterleaved(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		if fs.NArg() == 0 {
+			return pos, nil
+		}
+		pos = append(pos, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+}
+
+func appPath(id string, rest ...string) string {
+	return "/api/apps/" + url.PathEscape(id) + strings.Join(rest, "")
+}
+
+func cmdApps(args []string) error {
+	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
+	project := fs.String("p", "", "only this project")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var apps []struct {
+		ID, Project, Environment, Name, Image, Status string
+		Running, Count                                int
+		Domains                                       []string
+	}
+	if err := c.getJSON("/api/apps", &apps); err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "APP\tSTATE\tINSTANCES\tIMAGE\tDOMAINS")
+	for _, a := range apps {
+		if *project != "" && a.Project != *project {
+			continue
+		}
+		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, a.Status, a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
+	}
+	return tw.Flush()
+}
+
+type instance struct {
+	ID, Node, Status, Service string
+	Version                   uint64
+	Healthy                   *bool
+}
+
+func (c *client) instances(id, service string) ([]instance, error) {
+	var all []instance
+	if err := c.getJSON(appPath(id, "/status"), &all); err != nil {
+		return nil, err
+	}
+	var out []instance
+	for _, in := range all {
+		if service == "" || in.Service == service {
+			out = append(out, in)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Service != out[j].Service {
+			return out[i].Service < out[j].Service
+		}
+		return out[i].Version > out[j].Version
+	})
+	return out, nil
+}
+
+func cmdStatus(args []string) error {
+	a := newAppFlags("status", true)
+	if err := a.fs.Parse(args); err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	ins, err := c.instances(id, *a.service)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "SERVICE\tINSTANCE\tSTATE\tHEALTH\tVERSION\tNODE")
+	for _, in := range ins {
+		h := "-"
+		if in.Healthy != nil {
+			h = map[bool]string{true: "healthy", false: "unhealthy"}[*in.Healthy]
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%d\t%s\n", in.Service, in.ID, in.Status, h, in.Version, in.Node)
+	}
+	if len(ins) == 0 {
+		fmt.Fprintln(tw, "(no instances)")
+	}
+	return tw.Flush()
+}
+
+func cmdLogs(args []string) error {
+	a := newAppFlags("logs", true)
+	follow := a.fs.Bool("f", false, "follow new output")
+	tail := a.fs.Int("n", 16<<10, "bytes of earlier output per instance")
+	if err := a.fs.Parse(args); err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	ins, err := c.instances(id, *a.service)
+	if err != nil {
+		return err
+	}
+	var running []instance
+	for _, in := range ins {
+		if in.Status == "running" {
+			running = append(running, in)
+		}
+	}
+	if len(running) == 0 {
+		return errors.New("no running instance")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	errs := make(chan error, len(running))
+	for _, in := range running {
+		prefix := ""
+		if len(running) > 1 {
+			prefix = in.Service + "/" + in.ID + " | "
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			q := url.Values{"alloc": {in.ID}, "tail": {fmt.Sprint(*tail)}, "follow": {fmt.Sprint(*follow)}}
+			body, err := c.stream(ctx, appPath(id, "/logs?"+q.Encode()))
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer body.Close()
+			sc := bufio.NewScanner(body)
+			sc.Buffer(make([]byte, 64<<10), 1<<20)
+			for sc.Scan() {
+				mu.Lock()
+				fmt.Println(prefix + sc.Text())
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	if ctx.Err() != nil {
+		return nil
+	}
+	return <-errs
+}
+
+func cmdExec(args []string) error {
+	a := newAppFlags("exec", true)
+	inst := a.fs.String("i", "", "instance (from status; default the first running)")
+	if err := a.fs.Parse(args); err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	alloc := *inst
+	if alloc == "" {
+		ins, err := c.instances(id, *a.service)
+		if err != nil {
+			return err
+		}
+		for _, in := range ins {
+			if in.Status == "running" {
+				alloc = in.ID
+				break
+			}
+		}
+		if alloc == "" {
+			return errors.New("no running instance")
+		}
+	}
+	u, _ := url.Parse(c.base + appPath(id, "/exec?alloc="+url.QueryEscape(alloc)))
+	u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
+	d := websocket.Dialer{Subprotocols: []string{"flotila"}, HandshakeTimeout: 30 * time.Second, TLSClientConfig: c.tls}
+	h := http.Header{}
+	if c.token != "" {
+		h.Set("Authorization", "Bearer "+c.token)
+	}
+	conn, res, err := d.Dial(u.String(), h)
+	if err != nil {
+		if res != nil {
+			b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+			return fmt.Errorf("exec: %s: %s", res.Status, apiError(b))
+		}
+		return err
+	}
+	defer conn.Close()
+
+	fd := int(os.Stdin.Fd())
+	if term.IsTerminal(fd) {
+		old, err := term.MakeRaw(fd)
+		if err != nil {
+			return err
+		}
+		defer term.Restore(fd, old)
+	}
+	var wmu sync.Mutex
+	send := func(typ int, b []byte) error {
+		wmu.Lock()
+		defer wmu.Unlock()
+		return conn.WriteMessage(typ, b)
+	}
+	resize := func() {
+		if w, h, err := term.GetSize(int(os.Stdout.Fd())); err == nil {
+			b, _ := json.Marshal(map[string]any{"resize": map[string]int{"cols": w, "rows": h}})
+			send(websocket.TextMessage, b)
+		}
+	}
+	resize()
+	winch := make(chan os.Signal, 1)
+	signal.Notify(winch, syscall.SIGWINCH)
+	defer signal.Stop(winch)
+	go func() {
+		for range winch {
+			resize()
+		}
+	}()
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := os.Stdin.Read(buf)
+			if n > 0 && send(websocket.BinaryMessage, buf[:n]) != nil {
+				return
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	for {
+		typ, b, err := conn.ReadMessage()
+		if err != nil {
+			return nil // closed
+		}
+		if typ == websocket.BinaryMessage {
+			os.Stdout.Write(b)
+			continue
+		}
+		var msg struct {
+			Exit  *int   `json:"exit"`
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(b, &msg) == nil {
+			if msg.Error != "" {
+				return errors.New(msg.Error)
+			}
+			if msg.Exit != nil {
+				if *msg.Exit != 0 {
+					return exitCode(*msg.Exit)
+				}
+				return nil
+			}
+		}
+	}
+}
+
+// exitCode passes a remote command's exit status on.
+type exitCode int
+
+func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
+func cmdEnv(args []string) error {
+	sub := ""
+	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list") {
+		sub, args = args[0], args[1:]
+	}
+	a := newAppFlags("env", false)
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	if sub == "" || sub == "list" {
+		var res struct {
+			EnvKeys []string `json:"env_keys"`
+		}
+		if err := c.getJSON(appPath(id), &res); err != nil {
+			return err
+		}
+		sort.Strings(res.EnvKeys)
+		for _, k := range res.EnvKeys {
+			fmt.Println(k)
+		}
+		return nil
+	}
+	if len(pos) == 0 {
+		return fmt.Errorf("env %s: name the variables", sub)
+	}
+	env := map[string]any{}
+	for _, p := range pos {
+		if sub == "unset" {
+			env[p] = nil
+			continue
+		}
+		k, v, ok := strings.Cut(p, "=")
+		if !ok || k == "" {
+			return fmt.Errorf("%q: want KEY=VALUE", p)
+		}
+		env[k] = v
+	}
+	b, _ := json.Marshal(map[string]any{"env": env})
+	out, _, err := c.do("PATCH", appPath(id), b)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s %d variable(s); %s\n", map[string]string{"set": "Set", "unset": "Removed"}[sub], len(env), deployedMsg(out))
+	return nil
+}
+
+// deployedMsg describes what a PUT/PATCH/deploy answer started.
+func deployedMsg(b []byte) string {
+	var r struct {
+		EvalID  string `json:"eval_id"`
+		BuildID string `json:"build_id"`
+		Release string `json:"release"`
+	}
+	json.Unmarshal(b, &r)
+	switch {
+	case r.Release != "":
+		return "the release command runs first (flotila release -a …)"
+	case r.BuildID != "" && r.EvalID == "":
+		return "build " + r.BuildID + " started"
+	default:
+		return "deploying"
+	}
+}
+
+func cmdDeploy(args []string) error {
+	a := newAppFlags("deploy", false)
+	image := a.fs.String("image", "", "deploy this image (image apps)")
+	ref := a.fs.String("ref", "", "build this branch, tag or commit (git apps; default the app's ref)")
+	wait := a.fs.Bool("wait", false, "wait until the build (if any) and the deployment finish")
+	if err := a.fs.Parse(args); err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var cur struct {
+		App struct {
+			Image  string          `json:"image"`
+			Source json.RawMessage `json:"source"`
+		} `json:"app"`
+	}
+	if err := c.getJSON(appPath(id), &cur); err != nil {
+		return err
+	}
+	isGit := len(cur.App.Source) > 0 && string(cur.App.Source) != "null"
+	before := c.jobVersion(id)
+	var out []byte
+	switch {
+	case *image != "" && isGit:
+		return errors.New("a git app's image comes from its builds: deploy -ref, or rollback")
+	case *image != "":
+		b, _ := json.Marshal(map[string]string{"image": *image})
+		if out, _, err = c.do("PATCH", appPath(id), b); err != nil {
+			return err
+		}
+	case isGit:
+		b, _ := json.Marshal(map[string]string{"ref": *ref})
+		if out, _, err = c.do("POST", appPath(id, "/build"), b); err != nil {
+			return err
+		}
+	default:
+		return errors.New("an image app: deploy -image IMAGE")
+	}
+	fmt.Println(strings.ToUpper(deployedMsg(out)[:1]) + deployedMsg(out)[1:])
+	if !*wait {
+		return nil
+	}
+	var r struct {
+		BuildID string `json:"build_id"`
+	}
+	json.Unmarshal(out, &r)
+	if r.BuildID != "" {
+		if err := c.waitBuild(id, r.BuildID); err != nil {
+			return err
+		}
+	}
+	return c.waitDeployment(id, before)
+}
+
+func (c *client) jobVersion(id string) int64 {
+	var d struct {
+		Version *int64 `json:"version"`
+	}
+	if c.getJSON(appPath(id, "/deployment"), &d) != nil || d.Version == nil {
+		return -1
+	}
+	return *d.Version
+}
+
+func (c *client) waitBuild(id, build string) error {
+	fmt.Fprintf(os.Stderr, "waiting for build %s", build)
+	defer fmt.Fprintln(os.Stderr)
+	for deadline := time.Now().Add(time.Hour); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+		var bs []struct{ ID, Status string }
+		if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
+			return err
+		}
+		for _, b := range bs {
+			if b.ID != build {
+				continue
+			}
+			switch b.Status {
+			case "succeeded":
+				fmt.Fprint(os.Stderr, ": succeeded")
+				return nil
+			case "failed":
+				return fmt.Errorf("build %s failed (its log: the Builds tab in the UI)", build)
+			}
+		}
+		fmt.Fprint(os.Stderr, ".")
+	}
+	return errors.New("build did not finish in an hour")
+}
+
+// waitDeployment waits for a job version newer than before and its
+// deployment, through a release command if the app has one.
+func (c *client) waitDeployment(id string, before int64) error {
+	fmt.Fprint(os.Stderr, "waiting for the deployment")
+	defer fmt.Fprintln(os.Stderr)
+	for deadline := time.Now().Add(30 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
+		var rel struct {
+			Status, Image, Error string
+			Pending              bool
+		}
+		if c.getJSON(appPath(id, "/release"), &rel) == nil && rel.Pending && rel.Status == "failed" {
+			return fmt.Errorf("release of %s failed: %s (flotila release -a %s)", rel.Image, rel.Error, id)
+		}
+		var d struct {
+			Version    *int64 `json:"version"`
+			Deployment *struct {
+				Version     int64  `json:"version"`
+				Status      string `json:"status"`
+				Description string `json:"description"`
+			} `json:"deployment"`
+		}
+		// No job yet (a first deploy waiting for its release) reads as an error.
+		if c.getJSON(appPath(id, "/deployment"), &d) == nil && d.Version != nil && *d.Version > before &&
+			d.Deployment != nil && d.Deployment.Version == *d.Version {
+			switch d.Deployment.Status {
+			case "successful":
+				fmt.Fprintf(os.Stderr, ": version %d is live", *d.Version)
+				return nil
+			case "failed", "cancelled":
+				return fmt.Errorf("deployment %s: %s", d.Deployment.Status, d.Deployment.Description)
+			}
+		}
+		fmt.Fprint(os.Stderr, ".")
+	}
+	return errors.New("the deployment did not finish in 30 minutes")
+}
+
+func cmdRollback(args []string) error {
+	a := newAppFlags("rollback", false)
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var app struct {
+		App struct {
+			Image string `json:"image"`
+		} `json:"app"`
+	}
+	if err := c.getJSON(appPath(id), &app); err != nil {
+		return err
+	}
+	var bs []struct {
+		ID, Status, Image string
+	}
+	if err := c.getJSON(appPath(id, "/builds"), &bs); err != nil {
+		return err
+	}
+	target := ""
+	if len(pos) > 0 {
+		target = pos[0]
+	} else {
+		// The newest successful build older than the one running.
+		seen := false
+		for _, b := range bs { // newest first
+			if b.Image == app.App.Image {
+				seen = true
+				continue
+			}
+			if seen && b.Status == "succeeded" {
+				target = b.ID
+				break
+			}
+		}
+	}
+	if target == "" {
+		return errors.New("no earlier successful build (rollback works for git apps; image apps: deploy -image)")
+	}
+	out, _, err := c.do("POST", appPath(id, "/builds/"+url.PathEscape(target)+"/deploy"), nil)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Rolling back to build %s: %s\n", target, deployedMsg(out))
+	return nil
+}
+
+func cmdRelease(args []string) error {
+	a := newAppFlags("release", false)
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	if len(pos) > 0 && pos[0] == "retry" {
+		if _, _, err := c.do("POST", appPath(id, "/release"), nil); err != nil {
+			return err
+		}
+		fmt.Println("Release started again.")
+		return nil
+	}
+	var r struct {
+		Command                        []string
+		Image, Released, Status, Error string
+		Pending                        bool
+		Attempt                        int
+		Started, Finished              string
+	}
+	if err := c.getJSON(appPath(id, "/release"), &r); err != nil {
+		return err
+	}
+	if len(r.Command) == 0 {
+		fmt.Println("No release command.")
+		return nil
+	}
+	fmt.Printf("command:  %s\nstatus:   %s", strings.Join(r.Command, " "), r.Status)
+	if r.Attempt > 1 {
+		fmt.Printf(" (attempt %d)", r.Attempt)
+	}
+	fmt.Printf("\nimage:    %s\nreleased: %s\n", r.Image, r.Released)
+	if r.Error != "" {
+		fmt.Println("error:   ", r.Error)
+	}
+	if r.Pending && r.Status == "failed" {
+		fmt.Printf("The new image is not deployed. Fix the cause, then: flotila release -a %s retry\n", id)
+	}
+	return nil
+}

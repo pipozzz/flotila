@@ -1,11 +1,12 @@
 package main
 
 // Client commands: flotila export | plan | apply, against FLOTILA_URL, and
-// flotila import compose (offline).
+// flotila import compose (offline). The developer commands are in devcli.go.
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -32,17 +33,26 @@ const cliUsage = `usage:
                                                warnings on stderr)
 
 FLOTILA_URL (https://admin.example.com) and FLOTILA_TOKEN (an API token)
-select the server; FLOTILA_INSECURE=true skips TLS verification (tests).
+select the server (or what flotila login stored); FLOTILA_INSECURE=true
+skips TLS verification (tests).
 In the file, ${NAME} is replaced by the environment variable NAME (missing
 ones are an error); write $${ for a literal ${.
 `
 
 func isCLI(args []string) bool {
-	return len(args) > 1 && (args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "import" || args[1] == "help")
+	if len(args) < 2 {
+		return false
+	}
+	_, dev := devCommands[args[1]]
+	return dev || args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "import" || args[1] == "help"
 }
 
 func runCLI(args []string) int {
 	if err := cli(args); err != nil {
+		var ec exitCode
+		if errors.As(err, &ec) {
+			return int(ec)
+		}
 		fmt.Fprintln(os.Stderr, "flotila:", err)
 		return 1
 	}
@@ -51,6 +61,9 @@ func runCLI(args []string) int {
 
 func cli(args []string) error {
 	cmd := args[1]
+	if f, ok := devCommands[cmd]; ok {
+		return f(args[2:])
+	}
 	if cmd == "import" {
 		return importCompose(args[2:])
 	}
@@ -59,7 +72,7 @@ func cli(args []string) error {
 	out := fs.String("o", "", "output file (export; default stdout)")
 	prune := fs.Bool("prune", false, "delete apps and databases the file does not name")
 	yes := fs.Bool("yes", false, "apply without asking")
-	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage+devUsage) }
 	rest := args[2:]
 	var project string
 	if cmd == "export" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -72,7 +85,7 @@ func cli(args []string) error {
 		project = fs.Arg(0)
 	}
 	if cmd == "help" || (cmd == "export" && project == "") {
-		fmt.Fprint(os.Stderr, cliUsage)
+		fmt.Fprint(os.Stderr, cliUsage+devUsage)
 		return nil
 	}
 	c, err := newClient()
@@ -281,18 +294,75 @@ func interpolate(b []byte) ([]byte, error) {
 type client struct {
 	base, token string
 	http        *http.Client
+	stream      func(ctx context.Context, path string) (io.ReadCloser, error)
+	tls         *tls.Config
 }
 
+// newClient: FLOTILA_URL and FLOTILA_TOKEN, else what login stored.
 func newClient() (*client, error) {
-	base := strings.TrimRight(os.Getenv("FLOTILA_URL"), "/")
+	cfg := loadConfig()
+	base, token := os.Getenv("FLOTILA_URL"), os.Getenv("FLOTILA_TOKEN")
 	if base == "" {
-		return nil, errors.New("FLOTILA_URL is not set")
+		base = cfg.URL
+		if token == "" {
+			token = cfg.Token
+		}
 	}
+	if base == "" {
+		return nil, errors.New("no server: run flotila login, or set FLOTILA_URL and FLOTILA_TOKEN")
+	}
+	return newClientFrom(base, token), nil
+}
+
+func newClientFrom(base, token string) *client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	var tc *tls.Config
 	if os.Getenv("FLOTILA_INSECURE") == "true" {
-		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+		tc = &tls.Config{InsecureSkipVerify: true}
+		tr.TLSClientConfig = tc
 	}
-	return &client{base: base, token: os.Getenv("FLOTILA_TOKEN"), http: &http.Client{Transport: tr, Timeout: 10 * time.Minute}}, nil
+	c := &client{base: strings.TrimRight(base, "/"), token: token, http: &http.Client{Transport: tr, Timeout: 10 * time.Minute}, tls: tc}
+	streams := &http.Client{Transport: tr} // no timeout: logs -f runs until interrupted
+	c.stream = func(ctx context.Context, path string) (io.ReadCloser, error) {
+		req, err := http.NewRequestWithContext(ctx, "GET", c.base+path, nil)
+		if err != nil {
+			return nil, err
+		}
+		if c.token != "" {
+			req.Header.Set("Authorization", "Bearer "+c.token)
+		}
+		resp, err := streams.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode >= 300 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			return nil, fmt.Errorf("%s (HTTP %d)", apiError(b), resp.StatusCode)
+		}
+		return resp.Body, nil
+	}
+	return c
+}
+
+// getJSON GETs path and decodes the answer into v.
+func (c *client) getJSON(path string, v any) error {
+	b, _, err := c.do("GET", path, nil)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, v)
+}
+
+// apiError is the API's {"error": …} message, or the body itself.
+func apiError(b []byte) string {
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(b, &e) == nil && e.Error != "" {
+		return e.Error
+	}
+	return strings.TrimSpace(string(b))
 }
 
 func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
@@ -311,13 +381,7 @@ func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(b, &e) == nil && e.Error != "" {
-			return b, resp.StatusCode, fmt.Errorf("%s (HTTP %d)", e.Error, resp.StatusCode)
-		}
-		return b, resp.StatusCode, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return b, resp.StatusCode, fmt.Errorf("%s (HTTP %d)", apiError(b), resp.StatusCode)
 	}
 	return b, resp.StatusCode, nil
 }

@@ -3,6 +3,7 @@
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
+  import Copy from '../components/Copy.svelte'
   import TwoFactor from '../components/TwoFactor.svelte'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
@@ -84,8 +85,13 @@
   <section class="card mt-6 p-6" aria-labelledby="h-tok">
     <h2 id="h-tok" class="text-[15px] font-semibold">API tokens</h2>
     {#if hasAccount}
-      <p class="mb-4 mt-1 text-[13px] text-muted">For CI and scripts. Up to 20 per user.</p>
+      <p class="mb-4 mt-1 text-[13px] text-muted">For the CLI, CI and scripts. Up to 20 per user.</p>
       <TokenList base="/api/me/tokens" />
+      <div class="mt-4 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]">
+        <p class="font-medium">Command line</p>
+        <p class="mt-0.5 text-muted">Sign in with a token, then deploy, tail logs and open a shell from a terminal (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli" target="_blank" rel="noopener">CLI guide</a>):</p>
+        <p class="mono mt-1.5 flex items-center gap-1 break-all">flotila login {location.origin}<Copy text={`flotila login ${location.origin}`} label="Copy command" /></p>
+      </div>
     {:else}
       <p class="mt-1 text-[13px] text-muted">The install token has no account, so it has no personal tokens. {#if me.role === 'admin'}<a class="text-accent hover:underline" href={href.users()}>Create a user</a> and sign in as them.{/if}</p>
     {/if}
