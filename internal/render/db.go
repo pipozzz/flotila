@@ -107,7 +107,7 @@ func DBJob(d *app.Database) *api.Job {
 		Envvars:      ptr(true),
 	}}
 	tg.Tasks = []*api.Task{task}
-	if d.Kind == "postgres" && len(d.Extensions) > 0 {
+	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil) {
 		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
 	}
 	job.TaskGroups = []*api.TaskGroup{tg}
@@ -115,33 +115,54 @@ func DBJob(d *app.Database) *api.Job {
 }
 
 // pgSetupTask runs after Postgres starts, on every start (idempotent): it
-// creates the extensions, and after a switch between the alpine (musl) and
-// the Debian (glibc) image, whose text collations sort differently, it
-// rebuilds the indexes once and records the new collation version (Postgres
-// 15+ tracks it; older ones skip the step). The record is written directly:
-// ALTER DATABASE … REFRESH COLLATION VERSION refuses to go from no version
-// (musl reports none) to one.
+// finishes a point-in-time restore (pgSetupOrigin), allows the WAL stream
+// (pgSetupPITR), creates the extensions, and after a switch between the
+// alpine (musl) and the Debian (glibc) image, whose text collations sort
+// differently, it rebuilds the indexes once and records the new collation
+// version (Postgres 15+ tracks it; older ones skip the step). The record is
+// written directly: ALTER DATABASE … REFRESH COLLATION VERSION refuses to go
+// from no version (musl reports none) to one.
 func pgSetupTask(d *app.Database) *api.Task {
-	var sql strings.Builder
-	for _, e := range d.Extensions {
-		fmt.Fprintf(&sql, "CREATE EXTENSION IF NOT EXISTS %q;", e)
+	dataDir := app.Kinds["postgres"].DataDir
+	var script strings.Builder
+	// A restore replays WAL before it accepts connections: wait longer.
+	wait := 90
+	if d.Origin != nil {
+		wait = 3600
 	}
-	script := fmt.Sprintf(`set -e
-export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=%[1]s PGDATABASE=%[2]s PGPASSWORD="$POSTGRES_PASSWORD"
-i=0; until pg_isready -q; do i=$((i+1)); [ $i -lt 90 ] || { echo "postgres not ready"; exit 1; }; sleep 2; done
-psql -v ON_ERROR_STOP=1 -qc %[3]s
+	fmt.Fprintf(&script, `set -e
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=%[1]s PGDATABASE=postgres PGPASSWORD="$POSTGRES_PASSWORD"
+i=0; until pg_isready -q; do i=$((i+1)); [ $i -lt %[2]d ] || { echo "postgres not ready"; exit 1; }; sleep 2; done
+`, app.DBUser, wait)
+	if d.Origin != nil {
+		script.WriteString(pgSetupOrigin(d, dataDir))
+	}
+	if d.PITR() {
+		script.WriteString(pgSetupPITR(dataDir))
+	}
+	if len(d.Extensions) > 0 {
+		var sql strings.Builder
+		for _, e := range d.Extensions {
+			fmt.Fprintf(&sql, "CREATE EXTENSION IF NOT EXISTS %q;", e)
+		}
+		fmt.Fprintf(&script, `export PGDATABASE=%[1]s
+psql -v ON_ERROR_STOP=1 -qc %[2]s
 if [ "$(psql -tAc 'SHOW server_version_num')" -ge 150000 ] && [ "$(psql -tAc 'SELECT datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()')" = t ]; then
-  echo "flotila: collation version changed (new image); reindexing %[2]s"
-  psql -v ON_ERROR_STOP=1 -qc 'REINDEX DATABASE %[4]s' -c "UPDATE pg_database SET datcollversion = pg_database_collation_actual_version(oid) WHERE datname = current_database()"
+  echo "flotila: collation version changed (new image); reindexing %[1]s"
+  psql -v ON_ERROR_STOP=1 -qc 'REINDEX DATABASE %[3]s' -c "UPDATE pg_database SET datcollversion = pg_database_collation_actual_version(oid) WHERE datname = current_database()"
 fi
-echo "flotila: extensions ready: %[5]s"`, app.DBUser, d.Name, shellQuote(sql.String()), pgIdent(d.Name), strings.Join(d.Extensions, ", "))
+echo "flotila: extensions ready: %[4]s"`, d.Name, shellQuote(sql.String()), pgIdent(d.Name), strings.Join(d.Extensions, ", "))
+	}
 	t := api.NewTask("setup", "docker").
 		SetConfig("image", d.Image()).
 		// Postgres's own network namespace: localhost, whatever addresses
 		// the node gives allocations.
 		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}").
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
-		SetConfig("args", []string{literal(script)})
+		SetConfig("args", []string{literal(script.String())})
+	if d.PITR() || d.Origin != nil { // edits pg_hba.conf, removes the restored WAL
+		t.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(dataDir)}}
+	}
 	t.Lifecycle = &api.TaskLifecycle{Hook: api.TaskLifecycleHookPoststart}
 	t.Resources = &api.Resources{CPU: ptr(100), MemoryMB: ptr(64)}
 	t.Templates = []*api.Template{{
@@ -170,6 +191,13 @@ DBPORT={{ .Port }}
 	switch d.Kind {
 	case "postgres":
 		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_dump -h "$DBHOST" -p "$DBPORT" -U %s --no-owner -Fc %s -f /alloc/data/dump.pgc`, app.DBUser, d.Name)
+		if d.PITR() {
+			// The dump snapshot keeps its path; the base backup is a
+			// snapshot of its own (BaseTag), with the same retention.
+			bj.dump(d.Image(), script+"\n"+baseBackup, addr)
+			bj.also = fmt.Sprintf(`restic backup --host flotila --tag %[1]s /alloc/data/base; restic forget --host flotila --tag %[1]s --keep-daily %[2]d; `, BaseTag(d.ID), d.Backup.KeepDaily)
+			return bj.finish("/alloc/data/"+DumpFile["postgres"], d.Backup.KeepDaily)
+		}
 	case "mysql":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
 	case "libsql":

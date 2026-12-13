@@ -313,6 +313,7 @@ type backup struct {
 	restic *api.Task
 	tag    string
 	creds  string // template: repository creds + this job's own variable
+	also   string // more restic commands before the prune
 }
 
 func newBackup(id, tag, schedule string) *backup {
@@ -373,7 +374,7 @@ func (b *backup) dump(image, script, extra string) {
 func (b *backup) finish(path string, keep int) *api.Job {
 	b.restic.SetConfig("args", []string{fmt.Sprintf(
 		`set -e; restic cat config >/dev/null 2>&1 || restic init; `+
-			`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `+
+			`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `+b.also+
 			`restic forget --host flotila --tag %[1]s --keep-daily %[3]d --prune`,
 		b.tag, path, keep)})
 	b.restic.Env = map[string]string{"NODE": "${node.unique.name}"}

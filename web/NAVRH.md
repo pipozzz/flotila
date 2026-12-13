@@ -21,7 +21,14 @@ mock dátach (dev server nemá restic úložisko).
   (s príkazom `flotila login <url>` na skopírovanie pre CLI).
 - Zálohy: záložka Backups v detaile databázy aj appky (ak má zálohu): plán,
   snapshoty (pri DB aj z iných databáz rovnakého typu), obnova s potvrdením
-  názvom (admin) a živý log poslednej obnovy.
+  názvom (admin) a živý log poslednej obnovy. **Back up now** na karte Backups
+  v prehľade DB (deployer).
+- Obnova k času (postgres s `backup.pitr`, prepínač vo formulári DB): sekcia
+  „Point-in-time recovery“ v záložke Backups (okno od–do, chvíľa v časovom
+  pásme prehliadača alebo „najneskôr“, názov novej DB; admin). Nová DB ukazuje
+  pruh „Restoring / Restored / Restore failed from …“ s logom obnovy. Karta
+  „Point apps here“ v prehľade DB (deployer): presunie appky prostredia z inej
+  DB rovnakého typu (linky, odkazy, env groups prostredia) a ukáže výsledok.
 - Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
   zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).

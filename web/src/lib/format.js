@@ -2,6 +2,8 @@
 // running/desired instance counts. One vocabulary for the whole UI.
 export function health(status, running, count) {
   if (status === 'awaiting build') return 'building'
+  if (status === 'restoring') return 'restoring' // a point-in-time restore fills the volume
+  if (status === 'failed') return 'down'
   if (status === 'pending') return 'deploying'
   if (status === 'dead' || status === 'missing') return 'stopped'
   if (count > 0 && running === 0) return 'down'
@@ -11,11 +13,11 @@ export function health(status, running, count) {
 
 export const healthLabel = {
   healthy: 'Running', degraded: 'Degraded', down: 'Down', deploying: 'Deploying',
-  building: 'Awaiting build', stopped: 'Stopped',
+  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring',
 }
 
 export const healthTone = {
-  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted',
+  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info',
 }
 
 export function appHealth(a) {

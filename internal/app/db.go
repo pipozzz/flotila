@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 var tagRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
@@ -53,7 +54,30 @@ type Database struct {
 	// Extensions (postgres): "vector" runs the pgvector image of the same
 	// major version and creates the extension. Extensions cannot be removed.
 	Extensions []string `json:"extensions,omitempty"`
+	// Origin: the database was created by a point-in-time restore of
+	// another one (set by the platform, never by a PUT).
+	Origin *DBOrigin `json:"origin,omitempty"`
 }
+
+// DBOrigin records a point-in-time restore into a new database. While
+// Status is "restoring", the restore job fills the volume and the database
+// job is not registered yet.
+type DBOrigin struct {
+	DB        string    `json:"db"`            // the source database ID
+	Name      string    `json:"name"`          // its name (the database inside Postgres)
+	Time      time.Time `json:"time,omitzero"` // recovery target; zero: the end of the archived WAL
+	Base      string    `json:"base"`          // restic snapshot of the base backup
+	RestoreID string    `json:"restore_id"`    // the restore job's version (meta flotila.restore)
+	Status    string    `json:"status"`        // restoring | ready | failed
+	Error     string    `json:"error,omitempty"`
+	Created   time.Time `json:"created"`
+}
+
+// Restoring: the volume is being filled, the database must not start.
+func (d *Database) Restoring() bool { return d.Origin != nil && d.Origin.Status == "restoring" }
+
+// PITR reports whether the database archives its WAL (point-in-time recovery).
+func (d *Database) PITR() bool { return d.Kind == "postgres" && d.Backup != nil && d.Backup.PITR }
 
 // Extensions available per kind.
 var Extensions = map[string][]string{"postgres": {"vector"}}
@@ -91,6 +115,10 @@ func (d *Database) Normalize() {
 type DBBackup struct {
 	Schedule  string `json:"schedule"` // cron
 	KeepDaily int    `json:"keep_daily,omitempty"`
+	// PITR (postgres): stream the WAL to the repository continuously and
+	// take a base backup with each scheduled backup, so a new database can
+	// be restored to any point in time within the last KeepDaily days.
+	PITR bool `json:"pitr,omitempty"`
 }
 
 // DBLink injects a database's connection URL into an app as Env.
@@ -158,6 +186,13 @@ func (d *Database) Validate() error {
 	}
 	if b := d.Backup; b != nil && strings.TrimSpace(b.Schedule) == "" {
 		errs = append(errs, errors.New("backup needs a schedule"))
+	}
+	if b := d.Backup; b != nil && b.PITR {
+		if d.Kind != "postgres" {
+			errs = append(errs, errors.New("backup.pitr: only for postgres"))
+		} else if m := PostgresMajor(d.Version); m < 13 {
+			errs = append(errs, fmt.Errorf("backup.pitr: needs a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))
+		}
 	}
 	for i, e := range d.Extensions {
 		if !slices.Contains(Extensions[d.Kind], e) {

@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -1871,6 +1872,176 @@ scrape_configs:
 		if gs := root.must(200, "GET", "/api/projects/"+p+"/env-groups", nil); len(gs.([]any)) != 2 {
 			t.Fatalf("groups: %v", gs)
 		}
+	})
+
+	t.Run("point-in-time recovery", func(t *testing.T) {
+		// backup.pitr: the WAL stream job and the replication setup; a
+		// switch of the environment's apps (links, references, groups) to
+		// another database. The restore itself needs a restic repository
+		// the task containers reach (FLOTILA_IT_RESTIC, e.g. a rest-server
+		// on the docker bridge, with Nomad's network_interface there too);
+		// without one it checks the refusal and stops there.
+		root.t = t
+		p := "itpitr"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		orders, spare, restored := p+"--staging--orders", p+"--staging--spare", p+"--staging--orders-t"
+		web, api := p+"--staging--web", p+"--staging--api"
+		groups := "/api/projects/" + p + "/env-groups/"
+		defer func() {
+			root.call("DELETE", "/api/apps/"+web, nil)
+			root.call("DELETE", "/api/apps/"+api, nil)
+			root.call("DELETE", groups+"db?environment=staging", nil)
+			for _, d := range []string{orders, spare, restored} {
+				root.call("DELETE", "/api/dbs/"+d+"?purge_data=true", nil)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(422, "PUT", "/api/dbs/"+p+"--staging--my", map[string]any{"kind": "mysql", "backup": map[string]any{"schedule": "0 3 * * *", "pitr": true}})
+		root.must(200, "PUT", "/api/dbs/"+orders, map[string]any{"kind": "postgres", "memory_mb": 256,
+			"backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "pitr": true}})
+		root.must(200, "PUT", "/api/dbs/"+spare, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "GET", "/api/dbs/"+spare+"/pitr", nil)
+		root.must(422, "POST", "/api/dbs/"+spare+"/pitr", map[string]any{"name": "x"})
+		root.must(422, "POST", "/api/dbs/"+spare+"/backups", nil) // no schedule
+
+		j, _, err := nc.Jobs().Info(render.WALJobID(orders), sysQ)
+		if err != nil || len(j.TaskGroups[0].Tasks) != 3 || j.TaskGroups[0].Tasks[1].Name != "receive" {
+			t.Fatalf("WAL job: %v", err)
+		}
+		waitHealthy(t, root, "dbs", orders, 0)
+		psql := func(db, name, sql string) string {
+			t.Helper()
+			return allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", name, "-tAc", sql)
+		}
+		// The setup task allows replication for the stream and caps the slot.
+		for i := 0; psql(orders, "orders", "SELECT count(*) FROM pg_hba_file_rules WHERE 'replication' = ANY(database) AND 'app' = ANY(user_name)") != "1"; i++ {
+			if i == 60 {
+				t.Fatal("no replication line in pg_hba.conf")
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if v := psql(orders, "orders", "SHOW max_slot_wal_keep_size"); v != "1GB" {
+			t.Fatalf("max_slot_wal_keep_size: %q", v)
+		}
+		psql(orders, "orders", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
+
+		// Switch: a link, a reference in the app and one in an
+		// environment's group move to the other database, and back.
+		worker := []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "sleep 3600"}}}
+		root.must(200, "PUT", groups+"db?environment=staging", map[string]any{"env": map[string]string{"DB2": "${{orders.URL}}"}})
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": orders}}, "services": worker})
+		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "busybox:1.37", "env": map[string]string{"H": "${{ orders.HOST }}"}, "env_groups": []string{"db"}, "services": worker})
+		root.must(422, "POST", "/api/dbs/"+spare+"/switch", map[string]any{"from": spare})
+		root.must(422, "POST", "/api/dbs/"+spare+"/switch", map[string]any{"from": p + "--staging--nope"})
+		switched := func(from, to, name string) {
+			t.Helper()
+			res := root.must(200, "POST", "/api/dbs/"+to+"/switch", map[string]any{"from": from})
+			if fmt.Sprint(get(res, "apps")) != "["+api+" "+web+"]" || fmt.Sprint(get(res, "groups")) != "[db]" || get(res, "errors") != nil {
+				t.Fatalf("switch to %s: %v", to, res)
+			}
+			a, _ := s.store.Get(web)
+			vars, _ := s.store.GetVar("default", render.LinkPath(web, "worker"))
+			if a.Databases[0].DB != to || vars[to] == "" {
+				t.Fatalf("link after the switch: %v %v", a.Databases, slices.Collect(maps.Keys(vars)))
+			}
+			b, _ := s.store.Get(api)
+			g, _ := s.store.GetEnvGroup(p, "staging", "db")
+			if b.Env["H"] != "${{ "+name+".HOST }}" || g.Env["DB2"] != "${{"+name+".URL}}" {
+				t.Fatalf("references after the switch: %v %v", b.Env, g.Env)
+			}
+			if d := root.must(200, "GET", "/api/dbs/"+from, nil); fmt.Sprint(get(d, "linked_apps")) != "[]" {
+				t.Fatalf("still linked: %v", d)
+			}
+		}
+		switched(orders, spare, "spare")
+		switched(spare, orders, "orders")
+
+		if repo == "" {
+			if v, err := s.store.GetVar(render.SystemNamespace, "nomad/jobs"); err == nil && v["RESTIC_REPOSITORY"] == "" {
+				root.must(422, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "orders-t"}) // no repository
+			}
+			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
+			return
+		}
+
+		// The stream runs (its slot is in use), a base backup, then rows
+		// before and after the target.
+		for i := 0; psql(orders, "orders", "SELECT count(*) FROM pg_replication_slots WHERE slot_name = 'flotila_wal' AND active") != "1"; i++ {
+			if i == 90 {
+				t.Fatal("the WAL stream did not connect")
+			}
+			time.Sleep(2 * time.Second)
+		}
+		root.must(200, "POST", "/api/dbs/"+orders+"/backups", nil)
+		waitWindow := func(cond func(w map[string]any) bool) map[string]any {
+			t.Helper()
+			for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(10 * time.Second) {
+				w := root.must(200, "GET", "/api/dbs/"+orders+"/pitr", nil).(map[string]any)
+				if cond(w) {
+					return w
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("window: %v", w)
+				}
+			}
+		}
+		waitWindow(func(w map[string]any) bool { return w["base_backups"].(float64) >= 1 })
+		psql(orders, "orders", "INSERT INTO t VALUES (2)")
+		time.Sleep(3 * time.Second)
+		target := time.Now().UTC()
+		time.Sleep(3 * time.Second)
+		psql(orders, "orders", "INSERT INTO t VALUES (3)")
+		waitWindow(func(w map[string]any) bool {
+			to, _ := time.Parse(time.RFC3339, fmt.Sprint(w["to"]))
+			return to.After(target)
+		})
+		root.must(422, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "orders-t", "target_time": target.Add(time.Hour)})
+		root.must(422, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "Bad"})
+		root.must(409, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "spare"})
+		root.must(200, "POST", "/api/dbs/"+orders+"/pitr", map[string]any{"name": "orders-t", "target_time": target})
+		root.must(409, "PUT", "/api/dbs/"+restored, map[string]any{"kind": "postgres"}) // still restoring
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
+			s.reconcilePITR()
+			d := root.must(200, "GET", "/api/dbs/"+restored, nil)
+			st := fmt.Sprint(get(d, "db", "origin", "status"))
+			if st == "ready" {
+				break
+			}
+			if st == "failed" || time.Now().After(deadline) {
+				t.Fatalf("restore %s: %v", st, root.must(200, "GET", "/api/dbs/"+restored+"/origin", nil))
+			}
+		}
+		waitHealthy(t, root, "dbs", restored, 0)
+		// Replayed to the target, promoted, renamed, this database's password.
+		for i := 0; ; i++ {
+			out := allocExec(t, nc, restored, "postgres", "psql", "-U", "app", "-d", "postgres", "-tAc", "SELECT count(*) FROM pg_database WHERE datname = 'orders-t'")
+			if out == "1" {
+				break
+			}
+			if i == 60 {
+				t.Fatal("database not renamed")
+			}
+			time.Sleep(3 * time.Second)
+		}
+		if rows := psql(restored, "orders-t", "SELECT string_agg(n::text, ',' ORDER BY n) FROM t"); rows != "1,2" {
+			t.Fatalf("rows at the target: %q", rows)
+		}
+		if v := psql(restored, "orders-t", "SELECT pg_is_in_recovery()::text || coalesce(nullif(current_setting('restore_command'), ''), '-')"); v != "false-" {
+			t.Fatalf("recovery settings left: %q", v)
+		}
+		cr := root.must(200, "GET", "/api/dbs/"+restored+"/credentials", nil)
+		if out := allocExec(t, nc, restored, "postgres", "sh", "-c", `PGPASSWORD='`+fmt.Sprint(get(cr, "password"))+`' psql -h "$(hostname -i | cut -d' ' -f1)" -U app -d orders-t -tAc 'SELECT count(*) FROM t'`); out != "2" {
+			t.Fatalf("login with the new password: %q", out)
+		}
+		switched(orders, restored, "orders-t")
 	})
 
 	t.Run("git builder", func(t *testing.T) {

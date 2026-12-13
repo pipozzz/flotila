@@ -15,7 +15,9 @@ PUT /api/apps/shop--production--web
 ```
 
 Backups, restore and cloning another database's backup live on the database
-page (API: `/api/dbs/{id}/backups`, `/restore`). A major version change
+page (API: `/api/dbs/{id}/backups`, `/restore`). Postgres can also be
+restored to any second of its retention: see
+[point-in-time recovery](#point-in-time-recovery). A major version change
 (`16` → `17`) needs a dump and restore; minor ones are a new image tag.
 
 | `kind` | default `version` | image | link env |
@@ -111,3 +113,75 @@ SELECT id FROM items ORDER BY embedding <=> $1 LIMIT 10;
   without `extensions` keeps it.
 - Backups and restore work as before. To restore a backup of a pgvector
   database into another database, turn pgvector on there first.
+
+## Point-in-time recovery
+
+A nightly dump loses up to a day of writes. With `backup.pitr` on, a
+postgres database also streams its write-ahead log (WAL) to the backup
+repository, and every scheduled backup adds a base backup next to the dump.
+Any moment between the oldest base backup and about a minute ago can then
+be restored:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "backup": {"schedule": "0 3 * * *", "keep_daily": 7, "pitr": true}}
+```
+
+(UI: the database form, Backups → Point-in-time recovery.) Turning it on
+restarts the database once: flotila allows replication for the stream in
+`pg_hba.conf`. The window opens with the first base backup: the next
+scheduled backup, or **Back up now** (`POST /api/dbs/{id}/backups`).
+
+A restore never touches the running database. It creates a **new database**
+in the same environment, as the old one was at that moment:
+
+```
+GET  /api/dbs/shop--production--main/pitr
+{"from": "2026-12-06T03:00:12Z", "to": "2026-12-13T09:40:02Z", "base_backups": 7, "wal_at": "…"}
+
+POST /api/dbs/shop--production--main/pitr
+{"name": "main-before-migration", "target_time": "2026-12-13T09:41:00Z"}
+```
+
+Leave out `target_time` for the latest state in the archive (after losing
+the volume, say). The new database shows its progress on its page
+(`GET /api/dbs/{id}/origin`: status `restoring`, `ready` or `failed`, and
+the restore's log). Once it runs, inspect it, copy rows out of it, or point
+the apps at it:
+
+```
+POST /api/dbs/shop--production--main-before-migration/switch
+{"from": "shop--production--main"}
+```
+
+That moves every app of the environment from `main` to the new database:
+their links, [references](/guide/env) to `main` in their env and in
+the environment's own env groups (project-wide groups serve other
+environments too: the response lists them as `skipped_groups`, change them
+by hand), and redeploys them. Switching back is the same call the other way
+round. Writes that reach the old database until the apps restart are not in
+the new one. The old database stays until you delete it. The UI has the
+same as **Point apps here** on the new database's page.
+
+How it works:
+
+- A job in `flotila-system` per database (`flotila-wal-<id>`) receives the
+  WAL with `pg_receivewal` through a replication slot (`flotila_wal`) and
+  uploads it to the restic repository every minute. The slot keeps WAL the
+  stream has not received yet, at most 1 GB (`max_slot_wal_keep_size`), so a
+  long outage of the stream cannot fill the database's disk; past that, the
+  WAL of the gap is lost and restores across it fail until the next base
+  backup. The stream also commits an empty transaction every 30 seconds, so
+  every moment in the window has a commit after it to stop at.
+- The base backup (`pg_basebackup`, plain tar) is its own snapshot, tagged
+  `<id>.base`; the WAL is tagged `<id>.wal`. Both keep `keep_daily` days.
+- The restore job (`flotila-pitr-<id>`, in the volume's namespace) gets a
+  copy of the repository credentials while it runs, puts the latest base
+  backup before the target and the WAL on the new volume, and leaves
+  recovery settings for Postgres. Postgres replays the WAL up to the target
+  on its first start and promotes; flotila then removes the recovery
+  settings, gives the database its own password and renames the database
+  inside Postgres to the new name. The new database gets the old one's
+  backup settings.
+- Only postgres, 13 or newer, and the new database runs the same image
+  (version and extensions) as the old one.

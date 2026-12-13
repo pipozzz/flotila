@@ -291,6 +291,27 @@ written by the replica that won the state write.
   while the app keeps running. The backup job of a host path is not pinned
   to a node: use it for paths that are the same on every node (shared
   mount) or pin the data yourself.
+- **Point-in-time recovery** (postgres, `backup.pitr`): a service job per
+  database in `flotila-system` (`flotila-wal-<id>`) receives the WAL over
+  the network with `pg_receivewal` and a replication slot, like the dump
+  reaches the database, so the database's own job never holds repository
+  credentials; restic uploads the WAL directory every minute (tag
+  `<id>.wal`; each segment is stored once, so the newest snapshot holds the
+  whole retention). The slot is capped (`max_slot_wal_keep_size` 1 GB) so a
+  dead stream cannot fill the database's disk; a heartbeat commit every
+  30 s guarantees a commit after any target, which recovery needs to stop
+  there. The scheduled backup adds a `pg_basebackup` snapshot (`<id>.base`).
+  A restore goes into a **new database**, never over the running one: the
+  running one would have to stop, and a wrong target would cost the data
+  that is still good. The new database's record carries `origin` (status
+  `restoring`); a one-off job in the volume's namespace (`flotila-pitr-<id>`,
+  with a copy of the repository credentials in its own variable until it
+  ends) writes base backup, WAL and recovery settings onto the new volume,
+  the reconcile loop then registers the database job, and its setup task
+  resets the recovery settings after promotion, sets the new password and
+  renames the database inside Postgres. `POST /api/dbs/{id}/switch` then
+  moves the environment's apps (links, references, the environment's own
+  groups) through the normal app PUT.
 - **Disaster recovery**: `bootstrap.sh --restore` loads a snapshot into a
   new first node. The snapshot replaces the whole Raft state, so the new
   node's ACL bootstrap is reset (the old tokens come back), its client

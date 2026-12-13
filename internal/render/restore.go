@@ -39,12 +39,16 @@ func resticTask(name, script string, tmpl string) *api.Task {
 	return t
 }
 
-// SnapshotsJob prints `restic snapshots --json` for the tag on stdout.
-// req makes every request a new job version, so it runs again.
-func SnapshotsJob(name, req string) *api.Job {
+// SnapshotsJob prints `restic snapshots --json` for the tag on stdout (or
+// for any of tags, if given). req makes every request a new job version,
+// so it runs again.
+func SnapshotsJob(name, req string, tags ...string) *api.Job {
 	job, tg := oneShot(SnapshotsJobID(name), map[string]string{"flotila": "snapshots", "flotila.app": name, "flotila.req": req})
+	if len(tags) == 0 {
+		tags = []string{name}
+	}
 	tg.Tasks = []*api.Task{resticTask("restic",
-		fmt.Sprintf(`restic snapshots --json --host flotila --tag %s`, name), repoCreds)}
+		`restic snapshots --json --host flotila --tag `+strings.Join(tags, " --tag "), repoCreds)}
 	return job
 }
 

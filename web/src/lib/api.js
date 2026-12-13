@@ -116,6 +116,14 @@ export const api = {
   backups: (kind, id, from) => req('GET', `/api/${kind}/${enc(id)}/backups${from && from !== id ? '?from=' + enc(from) : ''}`),
   restore: (kind, id, snapshot, node) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '' }),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
+  // Run a database's backup job now.
+  backupNow: (id) => req('POST', `/api/dbs/${enc(id)}/backups`),
+  // Point-in-time recovery (postgres with backup.pitr): the window, a
+  // restore into a new database, its progress, and moving apps over.
+  pitrWindow: (id) => req('GET', `/api/dbs/${enc(id)}/pitr`),
+  pitr: (id, name, targetTime) => req('POST', `/api/dbs/${enc(id)}/pitr`, targetTime ? { name, target_time: targetTime } : { name }),
+  dbOrigin: (id) => req('GET', `/api/dbs/${enc(id)}/origin`),
+  switchDB: (id, from) => req('POST', `/api/dbs/${enc(id)}/switch`, { from }),
 
   // Notifications (admin): { channels:[{name,kind,target,events,projects}], events:[…] }
   notifications: () => req('GET', '/api/notifications'),

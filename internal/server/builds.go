@@ -386,6 +386,7 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 	for {
 		s.reconcileOnce()
 		s.reconcileReleases()
+		s.reconcilePITR()
 		select {
 		case <-ctx.Done():
 			return
