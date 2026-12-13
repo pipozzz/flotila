@@ -59,6 +59,29 @@ stored in the build job's own variable) or use a
 token for just that repository. The same token reaches the Dockerfile as
 the BuildKit secret `GIT_AUTH_TOKEN`.
 
+## From a local directory
+
+`flotila deploy -dir .` builds what is in a directory, uncommitted changes
+included, without a push: the [CLI](/guide/cli) packs it as a tar.gz and
+uploads it, and the build runs like one from the repository (the app's
+builder, `source.context` and `source.dockerfile` inside the directory),
+then deploys. Run it from the repository's root.
+
+- Packed are the files git would commit (tracked and untracked files
+  that `.gitignore` does not exclude) when the directory is in a git work
+  tree, else every file; then without what the directory's
+  `.dockerignore` excludes, and never `.git`. At most 100 MiB compressed.
+- The build shows as **local upload** (ref `upload:<sha256 prefix>`) and
+  stays in the history for a rollback like any build. The next push builds
+  from the repository again.
+- The upload stays on the control-plane replica that took it, and the
+  build downloads it from there once (a one-time token in the build job;
+  unused uploads are removed after 30 minutes). The build therefore needs
+  to reach that replica at its address in the cluster (the job's `http`
+  port; `FLOTILA_SOURCE_URL` sets another). If the replica restarts before
+  the build has it, run the deploy again.
+- Only git apps: an image app deploys with `flotila deploy -image`.
+
 ## Monorepos
 
 `source.context` is the directory inside the repository to build (for both

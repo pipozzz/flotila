@@ -41,6 +41,9 @@ mock dátach (dev server nemá restic úložisko).
   Release v detaile (ak ho appka má): stav posledného behu pre nový image,
   pokus, výstup, **Retry** po zlyhaní (deployer). Rollouty ukazujú stav
   Releasing.
+- Builds (záložka git appky): build z `flotila deploy -dir` má namiesto
+  vetvy čip „local upload“ (sha v title); pod zoznamom nápoveda k
+  `flotila deploy -dir .`.
 - Runs (záložka appky): jednorazové príkazy v obraze appky s jej env
   a databázami. Formulár (príkaz, Interactive, Stop after) pre deployera,
   zoznam behov za poslednú hodinu (stav, exit kód, kto, kedy, Stop/Remove),

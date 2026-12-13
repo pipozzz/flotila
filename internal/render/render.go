@@ -402,6 +402,18 @@ func (o BuildOpts) ImageFor(appName, buildID string) string {
 // clones <repo>#<ref> and pushes the image. The flotila.image meta tells the
 // reconciler what to deploy once the job completes.
 func BuildJob(a *app.App, buildID, ref string, o BuildOpts) *api.Job {
+	return buildJob(a, buildID, ref, "", o)
+}
+
+// UploadBuildJob renders a build of an uploaded source (flotila deploy in
+// a directory): the job downloads the tar.gz from url (the control plane
+// replica that took the upload; the URL holds a one-time token) instead of
+// cloning. ref names the upload ("upload:<sha256 prefix>").
+func UploadBuildJob(a *app.App, buildID, ref, url string, o BuildOpts) *api.Job {
+	return buildJob(a, buildID, ref, url, o)
+}
+
+func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	id := BuildJobID(a.ID)
 	image := o.ImageFor(a.ID, buildID)
 	job := api.NewBatchJob(id, id, "", 60)
@@ -423,7 +435,7 @@ func BuildJob(a *app.App, buildID, ref string, o BuildOpts) *api.Job {
 	if o.Insecure {
 		output += ",registry.insecure=true"
 	}
-	script := buildScript(a.Source, ref, image, output)
+	script := buildScript(a.Source, ref, upload, image, output)
 
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
@@ -466,10 +478,11 @@ const (
 	railpackARM64   = "732ece14eb4f4676a43ebba19431f954edf7b130acb76159ef0f2ff86ac42ac9"
 )
 
-// buildScript clones the source at ref (with GIT_TOKEN when set), picks the
-// builder (auto: the Dockerfile if the context has one, Railpack otherwise)
-// and runs BuildKit with the local context.
-func buildScript(g *app.GitSource, ref, image, output string) string {
+// buildScript clones the source at ref (with GIT_TOKEN when set), or
+// downloads the uploaded one, picks the builder (auto: the Dockerfile if the
+// context has one, Railpack otherwise) and runs BuildKit with the local
+// context.
+func buildScript(g *app.GitSource, ref, upload, image, output string) string {
 	builder := g.Builder
 	if builder == "" { // records from before builders
 		builder = app.BuilderAuto
@@ -478,18 +491,27 @@ func buildScript(g *app.GitSource, ref, image, output string) string {
 	if c := strings.Trim(g.Context, "/"); c != "" && c != "." {
 		ctx += "/" + c
 	}
-	return fmt.Sprintf(`set -e
-echo "flotila: building %[1]s"
-AUTH=""
+	fetch := fmt.Sprintf(`AUTH=""
 [ -n "$GIT_TOKEN" ] && AUTH="Authorization: Basic $(printf 'x-access-token:%%s' "$GIT_TOKEN" | base64 | tr -d '\n')"
 g() { if [ -n "$AUTH" ]; then git -c "http.extraHeader=$AUTH" "$@"; else git "$@"; fi; }
-W=$(mktemp -d)
 git init -q "$W/src" && cd "$W/src"
-git remote add origin '%[2]s'
-g fetch -q --depth 1 origin '%[3]s'
+git remote add origin '%[1]s'
+g fetch -q --depth 1 origin '%[2]s'
 git checkout -q FETCH_HEAD
 [ -f .gitmodules ] && g submodule update -q --init --recursive --depth 1
-echo "flotila: commit $(git rev-parse HEAD)"
+echo "flotila: commit $(git rev-parse HEAD)"`, g.CloneURL(), ref)
+	if upload != "" {
+		// No git token: the context is what was uploaded.
+		fetch = fmt.Sprintf(`unset GIT_TOKEN
+mkdir "$W/src" && cd "$W/src"
+wget -q -O "$W/src.tar.gz" '%[1]s'
+tar -xzf "$W/src.tar.gz" && rm "$W/src.tar.gz"
+echo "flotila: uploaded source %[2]s"`, upload, ref)
+	}
+	return fmt.Sprintf(`set -e
+echo "flotila: building %[1]s"
+W=$(mktemp -d)
+%[2]s
 CTX="%[4]s"
 B='%[5]s'
 if [ "$B" = auto ]; then
@@ -520,7 +542,7 @@ exec buildctl-daemonless.sh build --progress=plain \
   --frontend gateway.v0 \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
-  --output '%[7]s' $SECRET`, image, g.CloneURL(), ref, ctx, builder, g.Dockerfile, output,
+  --output '%[7]s' $SECRET`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64)
 }
 

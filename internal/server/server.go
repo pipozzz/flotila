@@ -31,6 +31,8 @@ type Server struct {
 	store *store.Store
 	token string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
 	build render.BuildOpts
+	// sourceURL is where builds reach this replica for uploaded sources.
+	sourceURL string
 
 	keyMu sync.Mutex
 
@@ -189,6 +191,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
 	mux.HandleFunc("POST /api/apps/{name}/release", s.need(D, s.retryRelease))
+	mux.HandleFunc("POST /api/apps/{name}/source", s.need(D, s.uploadSource))
+	// For build jobs: the one-time token in the path is the credential.
+	mux.HandleFunc("GET /api/sources/{token}", s.serveSource)
 	mux.HandleFunc("GET /api/apps/{name}/runs", s.need(V, s.listRuns))
 	mux.HandleFunc("POST /api/apps/{name}/runs", s.need(D, s.startRun))
 	mux.HandleFunc("GET /api/apps/{name}/runs/{run}", s.need(V, s.getRun))

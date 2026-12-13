@@ -265,6 +265,15 @@ written by the replica that won the state write.
   built from git get `PORT` = the service port (Heroku/Railway convention)
   unless their env sets it. Chosen over Cloud Native Buildpacks: no
   builder images of gigabytes, no lifecycle daemon, plain BuildKit.
+- Uploaded sources (`flotila deploy -dir`, `server/uploads.go`): the
+  replica that takes the tar.gz keeps it in a temporary file and registers a
+  build whose script downloads it from that replica (its address in the
+  cluster, a one-time token in the URL) instead of cloning. Nothing shared
+  holds it: Nomad variables are too small, and the build registry would need
+  the registry login in the control plane's ACL policy (it lives next to
+  backup secrets in `nomad/jobs` of `flotila-system`). The price is that a
+  replica restarting between upload and download fails that build; deploying
+  again fixes it. Unused uploads are swept after 30 minutes.
 - Release command (`app.release`, `server/release.go`): `deployApp` of an
   image other than `app.released` registers `<app>--release` (batch, no
   restarts, image + attempt in meta, env and link copies in its own

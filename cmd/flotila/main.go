@@ -69,6 +69,13 @@ func main() {
 		slog.Warn("FLOTILA_REGISTRY not set: git builds disabled")
 	}
 	srv := server.New(nc, token, build)
+	// Uploaded sources (flotila deploy -dir): builds download them from this
+	// replica, at its address in the cluster (the job's http port).
+	if u := os.Getenv("FLOTILA_SOURCE_URL"); u != "" {
+		srv.SetSourceURL(u)
+	} else if a := os.Getenv("NOMAD_ADDR_http"); a != "" {
+		srv.SetSourceURL("http://" + a)
+	}
 	for i := 0; ; i++ {
 		if err = srv.Bootstrap(); err == nil {
 			break
