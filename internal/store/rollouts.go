@@ -16,12 +16,15 @@ const rolloutPrefix = "flotila/rollouts/"
 // Nomad variable written with check-and-set, so any replica can drive it
 // and two replicas never act on the same step.
 type Rollout struct {
-	ID        string          `json:"id"`
-	Created   time.Time       `json:"created"`
-	CreatedBy string          `json:"created_by"`
-	Projects  []string        `json:"-"`      // scope of the creator, kept for the executor
-	Status    string          `json:"status"` // running | paused | succeeded | failed | aborted
-	Message   string          `json:"message,omitempty"`
+	ID        string    `json:"id"`
+	Created   time.Time `json:"created"`
+	CreatedBy string    `json:"created_by"`
+	Projects  []string  `json:"-"`      // scope of the creator, kept for the executor
+	Status    string    `json:"status"` // running | paused | succeeded | failed | aborted
+	Message   string    `json:"message,omitempty"`
+	// Reason is set on redeploys the platform starts: "env group shared
+	// changed".
+	Reason    string          `json:"reason,omitempty"`
 	Selector  Selector        `json:"selector"`
 	Patch     json.RawMessage `json:"patch"`
 	BatchSize int             `json:"batch_size"`

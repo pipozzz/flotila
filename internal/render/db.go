@@ -214,7 +214,7 @@ set -- --config /tmp/mongo.yaml --username ` + app.DBUser + ` --authenticationDa
 func linkTemplate(a *app.App, path string) *api.Template {
 	var b strings.Builder
 	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, path)
-	for _, l := range a.Databases {
+	for _, l := range a.Links() {
 		var url string
 		switch l.Kind {
 		case "redis":
@@ -222,7 +222,9 @@ func linkTemplate(a *app.App, path string) *api.Template {
 		case "libsql":
 			// The URL carries no secret; the token goes next to it.
 			url = `printf "http://%s:%d" .Address .Port`
-			fmt.Fprintf(&b, "{{ range service %q }}%s={{ (index $v %q).Value | toJSON }}\n{{ end }}", l.DB, l.TokenEnv(), l.DB)
+			if l.Env != "" {
+				fmt.Fprintf(&b, "{{ range service %q }}%s={{ (index $v %q).Value | toJSON }}\n{{ end }}", l.DB, l.TokenEnv(), l.DB)
+			}
 		default:
 			dbName := l.Name // the database inside the engine
 			if dbName == "" {
@@ -231,7 +233,10 @@ func linkTemplate(a *app.App, path string) *api.Template {
 			k := app.Kinds[l.Kind]
 			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" (index $v %q).Value .Address .Port`, k.Scheme, app.DBUser, dbName, k.URLQuery, l.DB)
 		}
-		fmt.Fprintf(&b, "{{ range service %q }}%s={{ %s | toJSON }}\n", l.DB, l.Env, url)
+		fmt.Fprintf(&b, "{{ range service %q }}", l.DB)
+		if l.Env != "" { // a database reference may take only parts
+			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
+		}
 		dbName := l.Name
 		if dbName == "" {
 			dbName = l.DB

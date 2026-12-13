@@ -20,6 +20,12 @@ import (
 // An app whose current image waits for its release command gets the
 // release job instead (nil response): the reconciler deploys after it.
 func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
+	if err := s.resolveEnv(a); err != nil {
+		return nil, err
+	}
+	if err := s.writeResolvedEnv(a); err != nil {
+		return nil, err
+	}
 	if a.NeedsRelease() {
 		return nil, s.startRelease(a, false)
 	}

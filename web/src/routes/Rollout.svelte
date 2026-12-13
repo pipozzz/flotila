@@ -129,6 +129,7 @@
       <aside class="space-y-4">
         <div class="card p-5">
           <h2 class="label">Change</h2>
+          {#if r.reason}<p class="mt-2 text-[13px]">Redeploy: {r.reason}.</p>{/if}
           <pre class="mono mt-2 whitespace-pre-wrap break-all rounded-lg bg-surface-2 p-3 text-[12px] leading-relaxed">{JSON.stringify(r.patch, null, 2)}</pre>
           {#if r.patch?.env}<p class="mt-2 text-[11.5px] text-faint">Variable values are not shown.</p>{/if}
         </div>

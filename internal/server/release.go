@@ -51,11 +51,11 @@ func (s *Server) startRelease(a *app.App, retry bool) error {
 	}
 	// A job reads only its own variables: copies of the env and of the
 	// link passwords (the first service's; every service has the same).
-	if err := s.store.PutVar("default", store.EnvPath(id), a.Env); err != nil {
+	if err := s.store.PutVar("default", store.EnvPath(id), a.RunEnv()); err != nil {
 		return err
 	}
 	var links map[string]string
-	if len(a.Databases) > 0 && len(a.Services) > 0 {
+	if len(a.Links()) > 0 && len(a.Services) > 0 {
 		var err error
 		if links, err = s.store.GetVar("default", render.LinkPath(a.ID, a.Services[0].Name)); err != nil {
 			return err

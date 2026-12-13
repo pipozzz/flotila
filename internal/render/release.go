@@ -38,14 +38,14 @@ func ReleaseJob(a *app.App, attempt string) *api.Job {
 		cpu, mem = max(cpu, a.Services[0].CPU), max(mem, a.Services[0].MemoryMB)
 	}
 	task.Resources = &api.Resources{CPU: ptr(cpu), MemoryMB: ptr(mem)}
-	if len(a.Env) > 0 {
+	if len(a.RunEnv()) > 0 {
 		task.Templates = []*api.Template{{
 			EmbeddedTmpl: ptr(ownVar(id)),
 			DestPath:     ptr("secrets/app.env"),
 			Envvars:      ptr(true),
 		}}
 	}
-	if len(a.Databases) > 0 {
+	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, ReleaseGroup)))
 		consulReader(task)
 	}

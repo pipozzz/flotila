@@ -253,3 +253,32 @@ func TestLibSQL(t *testing.T) {
 		t.Fatalf("link %s", tmpl)
 	}
 }
+
+func TestResolvedEnv(t *testing.T) {
+	a := &app.App{ID: app.MakeID("shop", "staging", "api"), Name: "api", Project: "shop", Environment: "staging", Image: "acme/api:1",
+		Env:       map[string]string{"KEY": "${{auth.KEY}}"},
+		EnvGroups: []string{"mail"},
+		Services:  []app.Service{{Name: "web", Port: 8080, Count: 1}},
+		Resolved: &app.ResolvedEnv{Env: map[string]string{"KEY": "k", "SMTP": "s"},
+			Links: []app.DBLink{{DB: app.MakeID("shop", "staging", "pg"), Name: "pg", Kind: "postgres", EnvParts: map[string]string{"host": "PGHOST"}}}},
+	}
+	a.Resolved.SetDigest()
+	job := AppJob(a)
+	if job.Meta["flotila.envref"] != a.Resolved.Digest {
+		t.Fatal("digest in meta")
+	}
+	tmpls := job.TaskGroups[0].Tasks[0].Templates
+	env, links := *tmpls[0].EmbeddedTmpl, *tmpls[1].EmbeddedTmpl
+	if !strings.Contains(env, `nomadVar "nomad/jobs/shop--staging--api/web"`) || !strings.Contains(env, `"_env"`) || strings.Contains(env, `nomadVar "nomad/jobs/shop--staging--api" `) {
+		t.Fatalf("env template reads the resolved copy: %s", env)
+	}
+	// A reference to parts only: no URL line.
+	if !strings.Contains(links, "PGHOST=") || strings.Contains(links, "}}=") {
+		t.Fatalf("link template: %s", links)
+	}
+	// Cron jobs and releases get the resolved env as their own copy.
+	a.Release = []string{"migrate"}
+	if len(ReleaseJob(a, "1").TaskGroups[0].Tasks[0].Templates) < 2 {
+		t.Fatal("release takes env and links")
+	}
+}

@@ -39,7 +39,14 @@ type App struct {
 	// spec; every service of the app gets it.
 	Env        map[string]string `json:"env,omitempty"`
 	EnvVersion uint64            `json:"-"` // modify index of the env variable
-	Backup     *Backup           `json:"backup,omitempty"`
+	// EnvGroups are shared env groups of the project (EnvGroup) merged
+	// under Env, in order: a later group wins, the app's own Env wins over
+	// all. Values in either may reference other apps and databases of the
+	// environment: ${{api.URL}}, ${{db.DATABASE_URL}}.
+	EnvGroups []string `json:"env_groups,omitempty"`
+	// Resolved is the env as of this deploy, set by the control plane.
+	Resolved *ResolvedEnv `json:"-"`
+	Backup   *Backup      `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every service.
 	Databases []DBLink  `json:"databases,omitempty"`
 	Services  []Service `json:"services"`
@@ -507,6 +514,16 @@ func (a *App) Validate() error {
 	var errs []error
 	if err := validIDs(a.ID, a.Project, a.Environment, a.Name); err != nil {
 		errs = append(errs, err)
+	}
+	if len(a.EnvGroups) > MaxEnvGroups {
+		errs = append(errs, fmt.Errorf("env_groups: at most %d", MaxEnvGroups))
+	}
+	for i, g := range a.EnvGroups {
+		if err := ValidSegment("env group", g); err != nil {
+			errs = append(errs, err)
+		} else if slices.Contains(a.EnvGroups[:i], g) {
+			errs = append(errs, fmt.Errorf("env group %q twice", g))
+		}
 	}
 	seen := map[string]bool{}
 	for _, l := range a.Databases {

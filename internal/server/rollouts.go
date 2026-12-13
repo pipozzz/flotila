@@ -44,6 +44,9 @@ type rolloutBody struct {
 	Wait       *int           `json:"wait_seconds"`
 	Backup     bool           `json:"backup"`
 	DryRun     bool           `json:"dry_run"`
+	// Reason marks a redeploy the platform starts (a changed env group or
+	// referenced value): no labels and an empty patch are fine then.
+	Reason string `json:"-"`
 }
 
 type targetPreview struct {
@@ -77,13 +80,13 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 // newRollout checks a rollout and, unless b.DryRun, starts it as id. With
 // a dry run it returns only the preview.
 func (s *Server) newRollout(id identity, b rolloutBody) (*store.Rollout, []targetPreview, int, error) {
-	if len(b.Selector.Labels) == 0 {
+	if b.Reason == "" && len(b.Selector.Labels) == 0 {
 		return nil, nil, 422, errors.New("selector.labels: at least one label (a rollout never targets every app)")
 	}
 	if err := app.ValidLabels(b.Selector.Labels); err != nil {
 		return nil, nil, 422, err
 	}
-	if len(b.Patch) == 0 {
+	if b.Reason == "" && len(b.Patch) == 0 {
 		return nil, nil, 422, errors.New("patch is empty")
 	}
 	for _, k := range []string{"id", "name", "project", "environment", "backup"} {
@@ -160,13 +163,16 @@ func (s *Server) newRollout(id identity, b rolloutBody) (*store.Rollout, []targe
 	if invalid > 0 {
 		return nil, preview, 422, fmt.Errorf("%d of %d apps cannot take the patch", invalid, len(preview))
 	}
+	if b.Patch == nil {
+		b.Patch = map[string]any{}
+	}
 	patch, _ := json.Marshal(b.Patch)
 	rb := make([]byte, 3)
 	rand.Read(rb)
 	ro := &store.Rollout{
 		ID: time.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(rb), Created: time.Now().UTC(),
 		CreatedBy: id.Name, Projects: id.Projects, Status: "running", Selector: b.Selector, Patch: patch,
-		BatchSize: b.BatchSize, First: b.FirstBatch, Wait: wait, Backup: b.Backup,
+		BatchSize: b.BatchSize, First: b.FirstBatch, Wait: wait, Backup: b.Backup, Reason: b.Reason,
 	}
 	for _, t := range preview {
 		ro.Targets = append(ro.Targets, store.Target{ID: t.ID, Batch: t.Batch, Status: "pending"})

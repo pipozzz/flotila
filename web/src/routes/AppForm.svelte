@@ -97,6 +97,14 @@
   let envKeys = $state([])
   let envMode = $state('replace') // keep | replace | clear
   let envRows = $state([{ k: '', v: '' }])
+  // Env groups of the project the app takes, in order (a later one wins).
+  let envGroups = $state([])
+  let groupsAvail = $state([])
+  api.envGroups(where.project).then((gs) => {
+    const names = gs.filter((g) => !g.environment || g.environment === where.environment).map((g) => g.name)
+    groupsAvail = [...new Set(names)]
+  }).catch(() => {})
+  const toggleGroup = (g) => { envGroups = envGroups.includes(g) ? envGroups.filter((x) => x !== g) : [...envGroups, g] }
   let backup = $state({ kind: '', source: '', schedule: '0 3 * * *', keep_daily: 14 })
   let hadBackup = $state(false)
   let labels = $state([])
@@ -122,6 +130,7 @@
         links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
       }
       envKeys = env_keys ?? []
+      envGroups = a.env_groups ?? []
       envMode = envKeys.length ? 'keep' : 'replace'
       if (a.backup) { hadBackup = true; backup = { kind: a.backup.kind, source: '', schedule: a.backup.schedule, keep_daily: a.backup.keep_daily ?? 14 } }
       loading = false
@@ -235,6 +244,7 @@
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
       return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}) }
     })
+    b.env_groups = envGroups
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
     b.backup = backup.kind ? { kind: backup.kind, source: backup.source.trim(), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
@@ -663,7 +673,23 @@
       <!-- Env -->
       <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
         <h2 id="h-env" class="text-[16px] font-semibold">Environment variables</h2>
-        <p class="mt-1 text-[13px] text-muted">Stored in Nomad Variables, never in the job spec. Values are not shown again after saving.</p>
+        <p class="mt-1 text-[13px] text-muted">Stored in Nomad Variables, never in the job spec. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>.</p>
+        {#if groupsAvail.length || envGroups.length}
+          <div class="mt-4">
+            <p class="text-[13px] font-medium">Env groups</p>
+            <p class="mt-0.5 text-[12.5px] text-muted">Shared variables of the project (<a class="text-accent hover:underline" href={href.project(where.project)}>project settings</a>). The app's own variables win; of two groups, the later one.</p>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              {#each [...new Set([...envGroups, ...groupsAvail])] as g (g)}
+                {@const n = envGroups.indexOf(g)}
+                <button type="button" aria-pressed={n >= 0} onclick={() => toggleGroup(g)}
+                  class="flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[13px] font-medium {n >= 0 ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:text-ink'}">
+                  {#if n >= 0}<span class="text-[11px] tabular-nums">{n + 1}</span>{:else}<Icon name="plus" class="size-3" />{/if}<span class="mono">{g}</span>
+                  {#if !groupsAvail.includes(g)}<span class="text-[11px] text-bad">missing</span>{/if}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         {#if editing && envKeys.length}
           <div class="mt-4 flex flex-wrap gap-1.5">{#each envKeys as k}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{/each}</div>
           <div class="mt-4 flex flex-wrap gap-1.5" role="radiogroup" aria-label="What to do with variables">

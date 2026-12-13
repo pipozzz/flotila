@@ -62,7 +62,7 @@
             <div class="min-w-0">
               <p class="flex flex-wrap items-center gap-2">
                 <span class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px] font-medium {st.tone}"><span class="size-1.5 rounded-full {st.dot}"></span>{st.label}</span>
-                <span class="mono truncate text-[13.5px] font-medium group-hover:text-accent">{patchSummary(r.patch).join(' · ') || 'no change'}</span>
+                <span class="mono truncate text-[13.5px] font-medium group-hover:text-accent">{patchSummary(r.patch).join(' · ') || r.reason || 'no change'}</span>
               </p>
               <p class="mt-1.5 flex flex-wrap items-center gap-1 text-[12px] text-faint">
                 {#each selectorParts(r.selector) as s (s)}<span class="mono rounded-md border border-line bg-surface-2 px-1.5 text-[11px] text-muted">{s}</span>{/each}

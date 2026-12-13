@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"sort"
 	"time"
@@ -24,9 +25,19 @@ import (
 // without an image yet (the first build of a git app) gets its cron jobs
 // when the build deploys (registerCron).
 func (s *Server) syncCron(a, old *app.App, linkPw map[string]string) error {
+	if err := s.resolveEnv(a); err != nil {
+		return err
+	}
+	if a.Resolved != nil && len(a.Resolved.Passwords) > 0 {
+		linkPw = maps.Clone(linkPw)
+		if linkPw == nil {
+			linkPw = map[string]string{}
+		}
+		maps.Copy(linkPw, a.Resolved.Passwords)
+	}
 	for _, c := range a.Cron {
 		id := app.CronJobID(a.ID, c.Name)
-		if err := s.store.PutVar("default", store.EnvPath(id), a.Env); err != nil {
+		if err := s.store.PutVar("default", store.EnvPath(id), a.RunEnv()); err != nil {
 			return err
 		}
 		if err := s.store.PutVar("default", render.LinkPath(id, render.CronGroup), linkPw); err != nil {
@@ -49,6 +60,9 @@ func (s *Server) syncCron(a, old *app.App, linkPw map[string]string) error {
 func (s *Server) registerCron(a *app.App) error {
 	if a.Image == "" {
 		return nil
+	}
+	if err := s.resolveEnv(a); err != nil {
+		return err
 	}
 	for _, c := range a.Cron {
 		if _, _, err := s.nomad.Jobs().Register(render.CronJob(a, c), nil); err != nil {

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -81,6 +82,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/templates/{name}", s.need(A, s.deleteTemplate))
 	mux.HandleFunc("POST /api/templates/{name}/deploy", s.need(D, s.deployTemplate))
 	mux.HandleFunc("POST /api/projects/{project}/environments", s.need(A, s.cloneEnvironment))
+	mux.HandleFunc("GET /api/projects/{project}/env-groups", s.need(V, s.listEnvGroups))
+	mux.HandleFunc("GET /api/projects/{project}/env-groups/{group}", s.need(V, s.getEnvGroup))
+	mux.HandleFunc("PUT /api/projects/{project}/env-groups/{group}", s.need(D, s.putEnvGroup))
+	mux.HandleFunc("DELETE /api/projects/{project}/env-groups/{group}", s.need(D, s.deleteEnvGroup))
 	mux.HandleFunc("DELETE /api/projects/{project}/environments/{env}", s.need(A, s.deleteEnvironment))
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.need(V, s.me))
@@ -424,6 +429,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.resolveEnv(&a); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.checkTCPPorts(&a); err != nil {
 		httpErr(w, 409, err)
 		return
@@ -434,10 +443,28 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	if id := who(r); id.Via != "rollout" && a.Project != "" {
+		// Apps referencing this one may resolve to new values now.
+		go func() {
+			if _, err := s.refreshEnv(id, a.Project, "app "+a.Name+" changed", a.ID); err != nil {
+				slog.Warn("env refresh", "app", a.ID, "err", err)
+			}
+		}()
+	}
 	// Linked database passwords, one copy per service: a task group can read
 	// only nomad/jobs/<job>/<group>. Copies of removed services go.
+	items := linkPw
+	if a.Resolved != nil {
+		items = maps.Clone(linkPw)
+		if items == nil {
+			items = map[string]string{}
+		}
+		maps.Copy(items, a.Resolved.Passwords)
+		b, _ := json.Marshal(a.Resolved.Env)
+		items[render.ResolvedEnvKey] = string(b)
+	}
 	for _, sv := range a.Services {
-		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), linkPw); err != nil {
+		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), items); err != nil {
 			httpErr(w, 500, err)
 			return
 		}

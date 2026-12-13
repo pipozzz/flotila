@@ -17,7 +17,7 @@ const projects = [
 
 const svc = (name, port, count, running, extra = {}) => ({ name, port, count, running, ...extra })
 const apps = [
-  { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2',
+  { id: 'shop--production--web', name: 'web', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop:1.14.2', env_groups: ['mail', 'stripe'],
     domains: ['shop.example.com', 'www.shop.example.com'], status: 'running',
     services: [svc('web', 8080, 3, 3, { autoscale: { min: 2, max: 8, cpu_percent: 70, requests_per_second: 50, cooldown_seconds: 120 } }), svc('worker', 0, 2, 2), svc('mqtt', 1883, 1, 1, { tcp_port: 10883, allow_ips: ['198.51.100.0/24'] })] },
   { id: 'shop--production--api', name: 'api', project: 'shop', environment: 'production', image: 'ghcr.io/acme/shop-api:2.3.0',
@@ -818,6 +818,17 @@ function renameMe(name) {
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+const envGroups = [
+  { project: 'shop', name: 'mail', description: 'Outgoing mail (Postmark)', env: { SMTP_HOST: 'smtp.postmarkapp.com', SMTP_USER: 'x', SMTP_PASSWORD: 'x' } },
+  { project: 'shop', environment: 'staging', name: 'mail', description: 'Mail catcher', env: { SMTP_HOST: 'mailpit' } },
+  { project: 'shop', name: 'stripe', env: { STRIPE_KEY: 'x', STRIPE_WEBHOOK_SECRET: 'x' } },
+]
+const groupView = (g) => ({
+  project: g.project, ...(g.environment ? { environment: g.environment } : {}), name: g.name, ...(g.description ? { description: g.description } : {}),
+  env_keys: Object.keys(g.env).sort(),
+  apps: Object.values(apps).filter((a) => a.project === g.project && (a.env_groups ?? []).includes(g.name) && (!g.environment || g.environment === a.environment)).map((a) => a.id),
+})
+
 const registries = [
   { host: 'ghcr.io', username: 'acme-bot', has_password: true },
 ]
@@ -925,6 +936,23 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/logout') { signedIn = false; return null }
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
+    const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
+    if (!name) return envGroups.filter((g) => g.project === project).map(groupView)
+    const i = envGroups.findIndex((g) => g.project === project && g.name === name && (g.environment ?? '') === env)
+    if (method === 'GET') { if (i < 0) fail(404, 'env group not found'); return groupView(envGroups[i]) }
+    if (method === 'DELETE') {
+      if (i < 0) fail(404, 'env group not found')
+      const used = groupView(envGroups[i]).apps
+      if (used.length) fail(409, `env group "${name}" is used by ${used.join(', ')}`)
+      envGroups.splice(i, 1); return null
+    }
+    if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `env group name "${name}": lowercase letters, digits and single dashes`)
+    const g = { project, ...(env ? { environment: env } : {}), name, description: body.description ?? '', env: body.env ?? envGroups[i]?.env ?? {} }
+    if (i < 0) envGroups.push(g); else envGroups[i] = g
+    const view = groupView(g)
+    return { group: view, rollout: i >= 0 && view.apps.length ? 'mock-redeploy' : '' }
+  }
   if (p === '/api/registries') {
     const hosts = Object.values(apps).map((x) => { const f = (x.image ?? '').split('/')[0]; return /[.:]|^localhost$/.test(f) && x.image.includes('/') ? f : 'registry-1.docker.io' })
     return registries.map((r) => ({ ...r, apps: hosts.filter((h) => h === r.host).length }))

@@ -376,9 +376,15 @@ func (s *Server) linkedApps(db string) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		for _, l := range a.Databases {
+		// Explicit links, and references (${{db.URL}}) of the same
+		// environment, in the app's env or its groups.
+		if a.DerivedEnv() && s.resolveEnv(a) != nil {
+			a.Resolved = nil // unresolvable: the explicit links only
+		}
+		for _, l := range a.Links() {
 			if l.DB == db {
 				out = append(out, n)
+				break
 			}
 		}
 	}

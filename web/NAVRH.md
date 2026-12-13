@@ -29,6 +29,11 @@ mock dátach (dev server nemá restic úložisko).
   Release v detaile (ak ho appka má): stav posledného behu pre nový image,
   pokus, výstup, **Retry** po zlyhaní (deployer). Rollouty ukazujú stav
   Releasing.
+- Env groups (nastavenia projektu): zdieľané premenné projektu alebo jedného
+  prostredia, hodnoty len na zápis (Keep/Replace/Clear), appky, ktoré skupinu
+  berú; zmazanie len nepoužitej. Vo formulári appky výber skupín (poradie
+  = priorita) a nápoveda k odkazom `${{api.URL}}`; detail appky ich ukazuje.
+  Rollouty spustené platformou ukazujú dôvod („env group mail changed“).
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
 - Edge DNS (System, admin): A záznamy zdravých edge uzlov v Cloudflare; stav
