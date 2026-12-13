@@ -38,6 +38,11 @@ client {
 plugin "docker" {
   config {
     volumes { enabled = true }
+    # The host's Docker may run another Nomad's containers (a dev cluster):
+    # never remove containers this agent did not start.
+    gc {
+      dangling_containers { enabled = false }
+    }
     extra_labels = ["job_name", "task_group_name", "task_name", "namespace", "node_name"]
   }
 }
