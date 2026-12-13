@@ -358,7 +358,7 @@ const builds = {}
 function buildsFor(id) {
   return (builds[id] ??= [
     { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true },
-    { id: '6', ref: 'main', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
+    { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
     { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false },
     { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
   ])

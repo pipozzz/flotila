@@ -122,7 +122,8 @@ scoping are identical).
 ## Features (all on main)
 
 Projects → environments → apps (image or git build via BuildKit: Dockerfile or Railpack
-without one, `source.builder`, docs/guide/builds.md) and
+without one, `source.builder`, docs/guide/builds.md; or an uploaded local
+directory, `flotila deploy -dir`, `server/uploads.go`) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
 redis on dynamic host volumes, restic backups, restore and clone; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new

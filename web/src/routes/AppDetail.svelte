@@ -208,7 +208,7 @@
                 <button type="button" class="flex min-w-0 flex-1 items-center gap-3 text-left" onclick={() => (openBuild = openBuild === b.id ? null : b.id)} aria-expanded={openBuild === b.id}>
                   <span class="flex size-8 items-center justify-center rounded-full border border-line bg-surface {s[0]}"><Icon name={s[1]} class="size-3.5 {b.status === 'running' ? 'animate-spin' : ''}" /></span>
                   <span class="min-w-0 flex-1">
-                    <span class="flex items-center gap-2 text-[13.5px] font-medium">#{b.id} <span class="chip"><Icon name="branch" class="size-3" />{b.ref}</span>
+                    <span class="flex items-center gap-2 text-[13.5px] font-medium">#{b.id} {#if b.ref?.startsWith('upload:')}<span class="chip" title="Uploaded with flotila deploy -dir ({b.ref.slice(7)})"><Icon name="upload" class="size-3" />local upload</span>{:else}<span class="chip"><Icon name="branch" class="size-3" />{b.ref}</span>{/if}
                       {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>{/if}</span>
                     <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
                   </span>
@@ -221,6 +221,7 @@
           {:else}
             <li class="px-4 py-8 text-center text-[13px] text-faint">No builds yet.</li>
           {/each}
+          <li class="px-4 py-2.5 text-[12px] text-muted">Build what you have locally, without a push: <span class="mono">flotila deploy -dir .</span> (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#deploy-and-roll-back" target="_blank" rel="noopener">CLI</a>)</li>
         </ol>
         <div class="card overflow-hidden">
           <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? `Build #${openBuild} log` : 'Select a build to see its log'}</div>

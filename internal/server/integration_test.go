@@ -10,8 +10,10 @@
 package server
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -29,6 +31,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -2457,6 +2460,86 @@ scrape_configs:
 			t.Fatalf("build script:\n%s", script)
 		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
+	t.Run("deploy from a directory", func(t *testing.T) {
+		// flotila deploy -dir: an uploaded tar.gz, built like the app's
+		// repository; the build job downloads it once from this replica.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itdir", map[string]any{"environments": []string{"prod"}})
+		id, img := "itdir--prod--web", "itdir--prod--img"
+		defer root.call("DELETE", "/api/projects/itdir", nil)
+		defer root.call("DELETE", "/api/apps/"+img, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web"},
+			"services": []any{map[string]any{"name": "web", "port": 3000}}})
+		root.must(200, "PUT", "/api/apps/"+img, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "60"}}}})
+		targz := func(files map[string]string) string {
+			var buf bytes.Buffer
+			zw := gzip.NewWriter(&buf)
+			tw := tar.NewWriter(zw)
+			for n, b := range files {
+				tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(b)), Typeflag: tar.TypeReg})
+				tw.Write([]byte(b))
+			}
+			tw.Close()
+			zw.Close()
+			return buf.String()
+		}
+		src := targz(map[string]string{"Dockerfile": "FROM busybox:1.37\n"})
+		upload := "/api/apps/" + id + "/source"
+		root.must(409, "POST", upload, src) // no address for builds yet
+		s.SetSourceURL(hs.URL)
+		defer s.SetSourceURL("")
+		root.must(409, "POST", "/api/apps/"+img+"/source", src) // an image app
+		root.must(400, "POST", upload, "not a tarball")
+		root.must(400, "POST", upload, targz(map[string]string{"../escape": "x"}))
+		r := root.must(200, "POST", upload, src)
+		ref := fmt.Sprint(get(r, "ref"))
+		if !strings.HasPrefix(ref, "upload:") || get(r, "build_id") == nil {
+			t.Fatalf("upload: %v", r)
+		}
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+		m := regexp.MustCompile(`'(http://[^']+/api/sources/[0-9a-f]{64})'`).FindStringSubmatch(script)
+		if job.Meta["flotila.ref"] != ref || m == nil || strings.Contains(script, "git remote") {
+			t.Fatalf("build job %v:\n%s", job.Meta, script)
+		}
+		if bs := root.must(200, "GET", "/api/apps/"+id+"/builds", nil).([]any); get(bs, 0, "ref") != ref {
+			t.Fatalf("builds: %v", bs)
+		}
+		// The build's download: no user, once.
+		res, err := http.Get(m[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || string(got) != src {
+			t.Fatalf("download: %d, %d bytes", res.StatusCode, len(got))
+		}
+		if res, _ := http.Get(m[1]); res.StatusCode != 404 {
+			t.Fatalf("second download: %d", res.StatusCode)
+		}
+		root.must(404, "GET", "/api/sources/not-a-token", nil)
+		// Not downloaded within the TTL: swept.
+		root.must(200, "POST", upload, src)
+		files, _ := filepath.Glob(filepath.Join(s.sourceDir(), "*.tar.gz"))
+		if len(files) == 0 {
+			t.Fatal("no stored upload")
+		}
+		old := time.Now().Add(-time.Hour)
+		for _, f := range files {
+			os.Chtimes(f, old, old)
+		}
+		s.sweepSources()
+		if files, _ := filepath.Glob(filepath.Join(s.sourceDir(), "*.tar.gz")); len(files) != 0 {
+			t.Fatalf("not swept: %v", files)
+		}
 	})
 
 	t.Run("github app", func(t *testing.T) {

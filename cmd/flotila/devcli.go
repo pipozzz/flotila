@@ -46,8 +46,9 @@ const devUsage = `
   flotila env unset -a APP KEY...              remove variables and deploy
   flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
                                                it); apps taking it are redeployed
-  flotila deploy  -a APP [-image IMAGE] [-ref REF] [-wait]
-                                               new image, or build a git app (ref)
+  flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
+                                               new image, or build a git app (ref, or
+                                               the local directory DIR as it is)
   flotila rollback -a APP [BUILD]              deploy the previous (or that) build
   flotila release -a APP [retry]               the release command's last run
   flotila run     -a APP [-i] [-timeout D] [-d] -- COMMAND [ARGS...]
@@ -645,6 +646,7 @@ func cmdDeploy(args []string) error {
 	a := newAppFlags("deploy", false)
 	image := a.fs.String("image", "", "deploy this image (image apps)")
 	ref := a.fs.String("ref", "", "build this branch, tag or commit (git apps; default the app's ref)")
+	dir := a.fs.String("dir", "", "build this local directory instead of the repository (git apps)")
 	wait := a.fs.Bool("wait", false, "wait until the build (if any) and the deployment finish")
 	if err := a.fs.Parse(args); err != nil {
 		return err
@@ -671,7 +673,20 @@ func cmdDeploy(args []string) error {
 	var out []byte
 	switch {
 	case *image != "" && isGit:
-		return errors.New("a git app's image comes from its builds: deploy -ref, or rollback")
+		return errors.New("a git app's image comes from its builds: deploy -ref, -dir, or rollback")
+	case *dir != "" && !isGit:
+		return errors.New("-dir builds with a git app's builder; an image app deploys -image IMAGE")
+	case *dir != "" && *ref != "":
+		return errors.New("-dir or -ref, not both")
+	case *dir != "":
+		data, n, err := packDir(*dir)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "Uploading %d files (%.1f MiB)…\n", n, float64(len(data))/(1<<20))
+		if out, _, err = c.do("POST", appPath(id, "/source"), data); err != nil {
+			return err
+		}
 	case *image != "":
 		b, _ := json.Marshal(map[string]string{"image": *image})
 		if out, _, err = c.do("PATCH", appPath(id), b); err != nil {

@@ -154,6 +154,12 @@ GET    /api/apps/{id}/runs/{run}   one run (its id or job)
 DELETE /api/apps/{id}/runs/{run}   stop and remove it (deployer)
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
+POST   /api/apps/{id}/source   body: a tar.gz of the build context (at most 100 MiB) → build it
+                                 instead of the repository (deployer; git apps): {"app",
+                                 "build_id","ref":"upload:<sha256 prefix>"}. See
+                                 [From a local directory](/guide/builds#from-a-local-directory)
+GET    /api/sources/{token}    the upload, for its build job (the one-time token is the
+                                 credential; served once)
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
 GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 15d:
                                  {"range","start","end","step","charts":[{"key","title",
