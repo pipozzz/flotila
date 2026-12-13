@@ -43,13 +43,16 @@ const devUsage = `
   flotila env     -a APP                       variable names (values are write-only)
   flotila env set   -a APP KEY=VALUE...        set variables and deploy
   flotila env unset -a APP KEY...              remove variables and deploy
+  flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
+                                               it); apps taking it are redeployed
   flotila deploy  -a APP [-image IMAGE] [-ref REF] [-wait]
                                                new image, or build a git app (ref)
   flotila rollback -a APP [BUILD]              deploy the previous (or that) build
   flotila release -a APP [retry]               the release command's last run
 
 APP is <project>/<environment>/<name> or <project>--<environment>--<name>;
-FLOTILA_APP sets a default. login stores URL and token in
+FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or
+<project>/<environment>/<name>. login stores URL and token in
 ~/.config/flotila/config.json; FLOTILA_URL and FLOTILA_TOKEN override it.
 `
 
@@ -494,13 +497,22 @@ func cmdEnv(args []string) error {
 		sub, args = args[0], args[1:]
 	}
 	a := newAppFlags("env", false)
+	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
-	id, err := a.appID()
-	if err != nil {
-		return err
+	path, isGroup := "", *group != ""
+	if isGroup {
+		if path, err = groupPath(*group); err != nil {
+			return err
+		}
+	} else {
+		id, err := a.appID()
+		if err != nil {
+			return err
+		}
+		path = appPath(id)
 	}
 	c, err := newClient()
 	if err != nil {
@@ -510,7 +522,7 @@ func cmdEnv(args []string) error {
 		var res struct {
 			EnvKeys []string `json:"env_keys"`
 		}
-		if err := c.getJSON(appPath(id), &res); err != nil {
+		if err := c.getJSON(path, &res); err != nil {
 			return err
 		}
 		sort.Strings(res.EnvKeys)
@@ -535,12 +547,55 @@ func cmdEnv(args []string) error {
 		env[k] = v
 	}
 	b, _ := json.Marshal(map[string]any{"env": env})
-	out, _, err := c.do("PATCH", appPath(id), b)
+	out, _, err := c.do("PATCH", path, b)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s %d variable(s); %s\n", map[string]string{"set": "Set", "unset": "Removed"}[sub], len(env), deployedMsg(out))
+	msg := deployedMsg(out)
+	if isGroup {
+		msg = groupMsg(out)
+	}
+	fmt.Printf("%s %d variable(s); %s\n", map[string]string{"set": "Set", "unset": "Removed"}[sub], len(env), msg)
 	return nil
+}
+
+// groupPath turns project/name or project/environment/name into the API
+// path of an env group.
+func groupPath(g string) (string, error) {
+	parts := strings.Split(strings.TrimSpace(g), "/")
+	for _, p := range parts {
+		if p == "" {
+			parts = nil
+		}
+	}
+	var path string
+	switch len(parts) {
+	case 2:
+		path = "/api/projects/" + url.PathEscape(parts[0]) + "/env-groups/" + url.PathEscape(parts[1])
+	case 3:
+		path = "/api/projects/" + url.PathEscape(parts[0]) + "/env-groups/" + url.PathEscape(parts[2]) + "?environment=" + url.QueryEscape(parts[1])
+	default:
+		return "", fmt.Errorf("env group %q: want project/name or project/environment/name", g)
+	}
+	return path, nil
+}
+
+// groupMsg describes what a change of an env group started.
+func groupMsg(b []byte) string {
+	var res struct {
+		Group struct {
+			Apps []string `json:"apps"`
+		} `json:"group"`
+		Rollout string `json:"rollout"`
+	}
+	json.Unmarshal(b, &res)
+	switch {
+	case res.Rollout != "":
+		return "redeploying the apps whose env changed (rollout " + res.Rollout + ")"
+	case len(res.Group.Apps) == 0:
+		return "no app takes the group yet"
+	}
+	return "no app needed a redeploy"
 }
 
 // deployedMsg describes what a PUT/PATCH/deploy answer started.

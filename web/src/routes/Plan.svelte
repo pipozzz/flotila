@@ -72,8 +72,13 @@
   }
   const linkOf = (c) => c.kind === 'app' && fleet.apps.some((a) => a.id === c.id) ? href.app(c.id)
     : c.kind === 'database' && fleet.dbs.some((d) => d.id === c.id) ? href.db(c.id)
-    : c.kind === 'project' && fleet.projects.some((p) => p.name === c.id) ? href.project(c.id) : ''
-  const shortId = (c) => c.kind === 'project' ? c.id : c.id.split('--').slice(1).join(' / ')
+    : c.kind === 'project' && fleet.projects.some((p) => p.name === c.id) ? href.project(c.id)
+    : c.kind === 'env_group' && fleet.projects.some((p) => p.name === c.id.split('/')[0]) ? href.project(c.id.split('/')[0]) : ''
+  // env groups are project/name (every environment) or project/environment/name.
+  const shortId = (c) => c.kind === 'project' ? c.id
+    : c.kind === 'env_group' ? (c.id.split('/').length === 2 ? `${c.id.split('/')[1]} (all environments)` : c.id.split('/').slice(1).join(' / '))
+    : c.id.split('--').slice(1).join(' / ')
+  const kindLabel = (k) => k === 'env_group' ? 'env group' : k
 </script>
 
 <div class="mx-auto max-w-5xl pb-10">
@@ -102,7 +107,7 @@
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line px-4 py-3">
       <span class="flex items-center gap-2.5">
         <Toggle id="pl-prune" bind:checked={prune} label="Delete what the file does not name" />
-        <label for="pl-prune" class="text-[13px]">Delete apps and databases the file does not name <span class="text-faint">(databases keep their data on disk)</span></label>
+        <label for="pl-prune" class="text-[13px]">Delete apps, databases and env groups the file does not name <span class="text-faint">(databases keep their data on disk)</span></label>
       </span>
       <button class="btn-primary ml-auto" disabled={busy === 'plan' || !file.trim()}><Icon name="code" class="size-3.5" />{busy === 'plan' ? 'Planning…' : plan && !stale ? 'Plan again' : 'Plan'}</button>
     </div>
@@ -129,7 +134,7 @@
             {@const to = linkOf(c)}
             <li class="flex flex-wrap items-start gap-x-3 gap-y-1 px-5 py-2.5">
               <span class="w-3 shrink-0 text-center font-bold {lk.tone}" aria-hidden="true">{lk.sym}</span>
-              <span class="w-16 shrink-0 text-faint">{c.kind}</span>
+              <span class="w-20 shrink-0 text-faint">{kindLabel(c.kind)}</span>
               <span class="min-w-0 flex-1">
                 {#if to}<a href={to} class="font-medium text-ink hover:text-accent">{shortId(c)}</a>{:else}<span class="font-medium text-ink">{shortId(c)}</span>{/if}
                 <span class="sr-only">will be {lk.label}d</span>

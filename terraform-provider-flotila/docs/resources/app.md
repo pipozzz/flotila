@@ -25,6 +25,7 @@ resource "flotila_app" "api" {
   image       = "traefik/whoami:v1.12"
   labels      = { tier = "api" }
   env         = { API_KEY = var.api_key }
+  env_groups  = [flotila_env_group.mail.name]
   databases   = [{ db = flotila_database.db.id }]
   services = [
     { name = "web", port = 80, domains = ["api.example.com"], count = 2 },
@@ -47,6 +48,7 @@ resource "flotila_app" "api" {
 
 - `databases` (Attributes List) Linked databases of the same environment. (see [below for nested schema](#nestedatt--databases))
 - `env` (Map of String, Sensitive) Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values.
+- `env_groups` (List of String) Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name.
 - `image` (String) Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build.
 - `labels` (Map of String) Select apps for rollouts and watches.
 - `source` (Attributes) Build from a git repository (needs FLOTILA_REGISTRY). (see [below for nested schema](#nestedatt--source))

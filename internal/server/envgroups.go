@@ -441,6 +441,53 @@ func (s *Server) putEnvGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	s.saveEnvGroup(w, r, g)
+}
+
+// patchEnvGroup: PATCH /api/projects/{project}/env-groups/{group}?environment=
+// {description?, env: {KEY: value | null}}: sets the given keys, removes
+// those set to null, keeps the rest. Creates the group when it does not
+// exist (what the CLI's env set -g does).
+func (s *Server) patchEnvGroup(w http.ResponseWriter, r *http.Request) {
+	project, env, ok := s.envGroupTarget(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Description *string            `json:"description"`
+		Env         map[string]*string `json:"env"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	g, err := s.store.GetEnvGroup(project, env, r.PathValue("group"))
+	if errors.Is(err, store.ErrNotFound) {
+		g = &app.EnvGroup{Project: project, Environment: env, Name: r.PathValue("group")}
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if in.Description != nil {
+		g.Description = *in.Description
+	}
+	g.Env = maps.Clone(g.Env)
+	if g.Env == nil {
+		g.Env = map[string]string{}
+	}
+	for k, v := range in.Env {
+		if v == nil {
+			delete(g.Env, k)
+		} else {
+			g.Env[k] = *v
+		}
+	}
+	s.saveEnvGroup(w, r, g)
+}
+
+// saveEnvGroup validates and stores a group, then redeploys the apps whose
+// env it changed.
+func (s *Server) saveEnvGroup(w http.ResponseWriter, r *http.Request, g *app.EnvGroup) {
 	if g.Env == nil {
 		g.Env = map[string]string{}
 	}
@@ -452,11 +499,11 @@ func (s *Server) putEnvGroup(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	rollout, err := s.refreshEnv(who(r), project, "env group "+g.Name+" changed", "")
+	rollout, err := s.refreshEnv(who(r), g.Project, "env group "+g.Name+" changed", "")
 	if err != nil {
 		slog.Warn("env refresh", "group", g.Name, "err", err)
 	}
-	apps, _ := s.projectApps(project)
+	apps, _ := s.projectApps(g.Project)
 	writeJSON(w, map[string]any{"group": s.groupView(g, apps), "rollout": rollout})
 }
 

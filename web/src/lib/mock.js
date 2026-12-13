@@ -512,6 +512,12 @@ function alertsView() {
     pending: [{ key: 'memory_high/blog--production--ghost/web', rule: 'memory_high', kind: 'memory_high', since: mins(2) }],
   }
 }
+// env_groups of a project (env '') or an environment as export writes them: values null.
+function groupsAsCode(project, env) {
+  const gs = envGroups.filter((g) => g.project === project && (g.environment ?? '') === env)
+  if (!gs.length) return undefined
+  return Object.fromEntries(gs.map((g) => [g.name, { ...(g.description ? { description: g.description } : {}), env: Object.fromEntries(Object.keys(g.env).map((k) => [k, null])) }]))
+}
 const contentsOf = (project, env) => [...apps, ...dbs].filter((x) => x.project === project && x.environment === env).map((x) => x.id)
 // Projects as code. Export mirrors the server's shape; plan compares the file
 // with the export line by line (good enough for a demo).
@@ -521,14 +527,15 @@ function exportDoc(name, format) {
   for (const e of pr.environments.filter((x) => x !== 'preview')) {
     const ad = {}, dd = {}
     for (const a of apps.filter((x) => x.project === name && x.environment === e))
-      ad[a.name] = { image: a.image || undefined, ...(a.labels ? { labels: a.labels } : {}), env: Object.fromEntries((envKeys[a.id] ?? ['SECRET_KEY_BASE']).map((k) => [k, null])),
+      ad[a.name] = { image: a.image || undefined, ...(a.labels ? { labels: a.labels } : {}), ...(a.env_groups?.length ? { env_groups: a.env_groups } : {}), env: Object.fromEntries((envKeys[a.id] ?? ['SECRET_KEY_BASE']).map((k) => [k, null])),
         services: a.services.map((v) => ({ name: v.name, ...(v.port ? { port: v.port, health_path: '/' } : {}), count: v.count, cpu: 500, memory_mb: 512,
           ...(v.port && a.domains?.length ? { domains: a.domains } : {}) })) }
     for (const d of dbs.filter((x) => x.project === name && x.environment === e))
       dd[d.name] = { kind: d.kind, version: d.version, ...(d.backup ? { backup: { schedule: '0 3 * * *', keep_daily: 14 } } : {}) }
-    envs[e] = { ...(Object.keys(ad).length ? { apps: ad } : {}), ...(Object.keys(dd).length ? { databases: dd } : {}) }
+    const eg = groupsAsCode(name, e)
+    envs[e] = { ...(eg ? { env_groups: eg } : {}), ...(Object.keys(ad).length ? { apps: ad } : {}), ...(Object.keys(dd).length ? { databases: dd } : {}) }
   }
-  const doc = JSON.parse(JSON.stringify({ project: name, description: pr.description || undefined, environments: envs }))
+  const doc = JSON.parse(JSON.stringify({ project: name, description: pr.description || undefined, env_groups: groupsAsCode(name, ''), environments: envs }))
   if (format === 'json') return JSON.stringify(doc, null, 2) + '\n'
   return `# flotila project ${name}: flotila plan / flotila apply.\n# null env values and backup sources keep the current (secret) value.\n` + toYAML(doc)
 }

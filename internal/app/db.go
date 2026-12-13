@@ -362,17 +362,29 @@ func (p *Project) Validate() error {
 // plan/apply read. Apps and databases stay loose maps (the fields of their
 // PUT bodies, without id/name/project/environment: the structure gives them).
 type ProjectFile struct {
-	Project      string                     `json:"project"`
-	Description  string                     `json:"description,omitempty"`
-	Previews     *Previews                  `json:"previews,omitempty"`
+	Project     string    `json:"project"`
+	Description string    `json:"description,omitempty"`
+	Previews    *Previews `json:"previews,omitempty"`
+	// EnvGroups are the project-wide env groups.
+	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`
 }
 
 // EnvironmentFile is one environment of a ProjectFile (a template is a
 // fragment of one).
 type EnvironmentFile struct {
+	// EnvGroups are the environment's own env groups.
+	EnvGroups map[string]EnvGroupFile   `json:"env_groups,omitempty"`
 	Databases map[string]map[string]any `json:"databases,omitempty"`
 	Apps      map[string]map[string]any `json:"apps,omitempty"`
+}
+
+// EnvGroupFile is an env group in a ProjectFile. Env values are strings
+// (numbers and booleans are taken as text) or null: keep the current
+// value, which export writes for every key since values are secret.
+type EnvGroupFile struct {
+	Description string         `json:"description,omitempty"`
+	Env         map[string]any `json:"env,omitempty"`
 }
 
 // ValidDomain checks a service domain.
