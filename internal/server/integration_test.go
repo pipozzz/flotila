@@ -2044,6 +2044,158 @@ scrape_configs:
 		switched(orders, restored, "orders-t")
 	})
 
+	t.Run("restore drills", func(t *testing.T) {
+		// backup.drill: a periodic job restores the latest backup into a
+		// throwaway database and runs a check; the control plane records
+		// each run and notifies. Without a restic repository
+		// (FLOTILA_IT_RESTIC) the drill fails at the fetch, which tests the
+		// failure path; with one it restores for real.
+		root.t = t
+		p := "itdrill"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		id := p + "--staging--orders"
+		defer func() {
+			root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		body := func(check string) map[string]any {
+			return map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *",
+				"drill": map[string]any{"schedule": "0 5 * * 0", "check": check}}}
+		}
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "backup": map[string]any{"schedule": "0 3 * * *", "drill": map[string]any{}}})
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "POST", "/api/dbs/"+id+"/drills", nil) // no drill schedule
+		root.must(200, "PUT", "/api/dbs/"+id, body(""))
+		j, _, err := nc.Jobs().Info(render.DrillJobID(id), sysQ)
+		if err != nil || j.Periodic == nil || *j.Periodic.Spec != "0 5 * * 0" || len(j.TaskGroups[0].Tasks) != 3 {
+			t.Fatalf("drill job: %v", err)
+		}
+		v := root.must(200, "GET", "/api/dbs/"+id+"/drills", nil)
+		if !strings.Contains(fmt.Sprint(get(v, "check")), "pg_tables") || fmt.Sprint(get(v, "runs")) != "[]" {
+			t.Fatalf("drills: %v", v)
+		}
+		waitHealthy(t, root, "dbs", id, 0)
+		allocExec(t, nc, id, "postgres", "psql", "-U", "app", "-d", "orders", "-tAc", "DROP TABLE IF EXISTS t; CREATE TABLE t (n int); INSERT INTO t VALUES (1), (2)")
+
+		// drill starts one now and waits for its record.
+		drill := func() map[string]any {
+			t.Helper()
+			start := time.Now().Add(-time.Second)
+			root.must(200, "POST", "/api/dbs/"+id+"/drills", nil)
+			for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
+				s.reconcileDrills()
+				runs := root.must(200, "GET", "/api/dbs/"+id+"/drills", nil).(map[string]any)["runs"].([]any)
+				for _, r := range runs {
+					if t0, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(r.(map[string]any)["started"])); t0.After(start) {
+						return r.(map[string]any)
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no drill result")
+				}
+			}
+		}
+		if repo == "" {
+			run := drill()
+			if run["status"] != "failed" || run["error"] == "" {
+				t.Fatalf("a drill without a repository must fail: %v", run)
+			}
+			if evs := s.findEvents(time.Now().Add(-time.Hour)); !slices.ContainsFunc(evs, func(e event) bool { return e.Event == "drill_failed" && e.Name == id }) {
+				t.Fatalf("no drill_failed event: %v", evs)
+			}
+			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
+		} else {
+			// keep_daily keeps one snapshot a day: wait for a newer one.
+			asked := time.Now().Add(-time.Second)
+			root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
+				_, v := root.call("GET", "/api/dbs/"+id+"/backups", nil) // 502 while a prune holds the lock
+				snaps, _ := v.([]any)
+				if len(snaps) > 0 {
+					if at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(snaps[0].(map[string]any)["time"])); at.After(asked) {
+						break
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no backup")
+				}
+			}
+			run := drill()
+			if run["status"] != "succeeded" || run["check"] != "1" || run["snapshot"] == "" {
+				t.Fatalf("drill: %v", run)
+			}
+			// A check that errors fails the drill and says why.
+			root.must(200, "PUT", "/api/dbs/"+id, body("SELECT 1/(count(*) - 2) FROM t"))
+			run = drill()
+			if run["status"] != "failed" || !strings.Contains(fmt.Sprint(run["error"]), "division by zero") {
+				t.Fatalf("failing check: %v", run)
+			}
+			if evs := s.findEvents(time.Now().Add(-time.Hour)); !slices.ContainsFunc(evs, func(e event) bool { return e.Event == "drill_succeeded" && e.Name == id }) {
+				t.Fatalf("no drill_succeeded event: %v", evs)
+			}
+			// Every other kind: back up an empty database, drill it.
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
+				other := p + "--staging--" + kind
+				defer root.call("DELETE", "/api/dbs/"+other+"?purge_data=true", nil)
+				root.must(200, "PUT", "/api/dbs/"+other, map[string]any{"kind": kind, "backup": map[string]any{"schedule": "0 3 * * *",
+					"drill": map[string]any{"schedule": "0 5 * * 0"}}})
+			}
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
+				other := p + "--staging--" + kind
+				waitHealthy(t, root, "dbs", other, 0)
+				root.must(200, "POST", "/api/dbs/"+other+"/backups", nil)
+			}
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
+				other := p + "--staging--" + kind
+				for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
+					if _, v := root.call("GET", "/api/dbs/"+other+"/backups", nil); len(asList(v)) > 0 {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("%s: no backup", kind)
+					}
+				}
+				root.must(200, "POST", "/api/dbs/"+other+"/drills", nil)
+			}
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
+				other := p + "--staging--" + kind
+				for deadline := time.Now().Add(8 * time.Minute); ; time.Sleep(5 * time.Second) {
+					s.reconcileDrills()
+					runs := root.must(200, "GET", "/api/dbs/"+other+"/drills", nil).(map[string]any)["runs"].([]any)
+					if len(runs) > 0 {
+						if run := runs[0].(map[string]any); run["status"] != "succeeded" || run["check"] == nil {
+							t.Fatalf("%s drill: %v", kind, run)
+						} else {
+							t.Logf("%s drill: check %v", kind, run["check"])
+						}
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("%s: no drill result", kind)
+					}
+				}
+			}
+		}
+
+		// Without the schedule the job goes; deleting the database drops the records.
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"}})
+		if _, _, err := nc.Jobs().Info(render.DrillJobID(id), sysQ); err == nil {
+			t.Fatal("drill job still there")
+		}
+		root.must(204, "DELETE", "/api/dbs/"+id, nil)
+		if rec, err := s.store.GetDrills(id); err != nil || len(rec.Runs) != 0 {
+			t.Fatalf("drill records left: %v %v", rec, err)
+		}
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})
@@ -2477,6 +2629,8 @@ func jobVersion(t *testing.T, nc *api.Client, id string) uint64 {
 // allocExec runs a command in the task of the job's running allocation and
 // returns its output, retrying (the allocation may be starting) for two
 // minutes before failing the test.
+func asList(v any) []any { l, _ := v.([]any); return l }
+
 func allocExec(t *testing.T, nc *api.Client, job, task string, cmd ...string) string {
 	t.Helper()
 	deadline := time.Now().Add(2 * time.Minute)

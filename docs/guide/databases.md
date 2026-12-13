@@ -185,3 +185,52 @@ How it works:
   backup settings.
 - Only postgres, 13 or newer, and the new database runs the same image
   (version and extensions) as the old one.
+
+## Restore drills
+
+A backup that has never been restored is a hope. A restore drill restores
+the latest backup on a schedule of its own, runs a check against the
+restored data and reports the result:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "backup": {"schedule": "0 3 * * *",
+  "drill": {"schedule": "0 5 * * 0", "check": "SELECT 1/count(*) FROM orders"}}}
+```
+
+(UI: the database form, Backups → Restore drill.) Every kind takes one.
+Without `check` the drill counts the tables (collections in MongoDB, keys
+in Redis), so its result shows what came back. A check of your own runs
+against the restored database: SQL for Postgres, MySQL, MariaDB and
+libSQL, a `mongosh` expression for MongoDB, a command for Redis. If it
+errors, the drill fails: `SELECT 1/count(*) FROM orders` fails when the
+backup has no orders (division by zero).
+
+Results are on the database's Backups tab and in
+[notifications](/guide/notifications) (`drill_failed` by default,
+`drill_succeeded` too if a channel picks it):
+
+```
+GET  /api/dbs/shop--production--main/drills
+{"schedule": "0 5 * * 0", "check": "SELECT 1/count(*) FROM orders", "running": false,
+ "runs": [{"status": "succeeded", "snapshot": "4f0c2a1e", "taken": "…", "check": "1",
+           "started": "…", "finished": "…"}, …]}
+
+POST /api/dbs/shop--production--main/drills      (start one now)
+```
+
+How it works:
+
+- A periodic job in `flotila-system` per database (`flotila-drill-<id>`)
+  fetches the newest snapshot of the database's own backups, starts a
+  throwaway database next to it (same image, version, extensions and
+  password; its data in the allocation, no volume, no published port) and
+  loads the backup with the script a real restore uses. The drill then runs
+  the check over the throwaway database's loopback and everything goes
+  away with the allocation. The running database is not touched; the drill
+  needs as much memory as the database on some node.
+- Redis needs no server to restore into: the drill starts a redis on the
+  backup's RDB file and runs the check there.
+- A failed drill is not retried. The last 20 runs of each database are kept
+  (`flotila/drills/<id>`), with the snapshot, the check's output (first 500
+  characters) or the end of the failing step's log.

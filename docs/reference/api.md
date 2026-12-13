@@ -192,7 +192,9 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time
-                                 recovery), see [Databases](/guide/databases); 409 while the
+                                 recovery); any kind: "backup":{…,"drill":{"schedule":
+                                 "0 5 * * 0","check":"<optional>"}} (restore drills), see
+                                 [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
 GET    /api/dbs/{id}/status    allocation + health
@@ -219,6 +221,12 @@ POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the ru
                                  (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{id}/restore   last restore: status + logs
 POST   /api/dbs/{id}/backups   run the backup job now (deployer)
+GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that runs),
+                                 "running","runs":[{"job","status":"succeeded|failed",
+                                 "snapshot","taken","check","error","started",
+                                 "finished"}]}, the last 20, newest first
+POST   /api/dbs/{id}/drills    start a restore drill now (deployer; 422 without
+                                 backup.drill)
 GET    /api/dbs/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}

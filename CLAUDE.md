@@ -126,7 +126,10 @@ without one, `source.builder`, docs/guide/builds.md) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
 redis on dynamic host volumes, restic backups, restore and clone; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new
-database, switching apps over; `render/pitr.go`, `server/pitr.go`);
+database, switching apps over; `render/pitr.go`, `server/pitr.go`;
+restore drills per database: latest backup into a throwaway database,
+a check, results recorded and notified; `render/drill.go`,
+`server/drills.go`);
 multi-service apps (web with domains, workers); PATCH;
 PR previews (GitHub/GitLab); environment copy; users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal

@@ -357,6 +357,9 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 	if err := s.syncWAL(d); err != nil {
 		return err
 	}
+	if err := s.syncDrill(d); err != nil {
+		return err
+	}
 	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
 		if err := s.purgeJob(id, sysW); err != nil {
@@ -445,6 +448,9 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	if err := s.syncDBBackup(&app.Database{ID: name}); err != nil {
 		httpErr(w, 502, err)
 		return
+	}
+	if err := s.store.DeleteDrills(name); err != nil {
+		slog.Warn("delete db: drill records", "db", name, "err", err)
 	}
 	if err := s.removePITRJob(name); err != nil {
 		httpErr(w, 502, err)

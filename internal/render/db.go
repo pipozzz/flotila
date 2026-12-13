@@ -61,10 +61,22 @@ func DBJob(d *app.Database) *api.Job {
 		}},
 	}}
 
-	task := api.NewTask(d.Kind, "docker").
-		SetConfig("image", d.Image()).
-		SetConfig("ports", []string{"db"})
+	task := dbTask(d, d.ID)
+	task.SetConfig("ports", []string{"db"})
 	task.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(k.DataDir)}}
+	tg.Tasks = []*api.Task{task}
+	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil) {
+		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
+	}
+	job.TaskGroups = []*api.TaskGroup{tg}
+	return job
+}
+
+// dbTask is the database server; its secrets come from nomad/jobs/<varID>
+// (the database's own variable, or a restore drill's copy).
+func dbTask(d *app.Database, varID string) *api.Task {
+	k := app.Kinds[d.Kind]
+	task := api.NewTask(d.Kind, "docker").SetConfig("image", d.Image())
 	task.Resources = &api.Resources{CPU: ptr(d.CPU), MemoryMB: ptr(d.MemoryMB)}
 
 	var env string
@@ -89,7 +101,7 @@ func DBJob(d *app.Database) *api.Job {
 		task.SetConfig("args", []string{`exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`})
 	}
 	tmpl := fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ $p := .PASSWORD.Value | toJSON }}%s={{ $p }}
-{{ end }}`, d.ID, env)
+{{ end }}`, varID, env)
 	if d.Kind == "libsql" {
 		// The image's wrapper chowns only the database below the data
 		// directory, then runs sqld as uid 666, which needs the directory
@@ -99,19 +111,14 @@ func DBJob(d *app.Database) *api.Job {
 		// sqld checks tokens (Ed25519 JWTs) against the public key; the
 		// token itself (PASSWORD) is only for clients.
 		tmpl = fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}SQLD_AUTH_JWT_KEY={{ .JWT_KEY.Value | toJSON }}
-{{ end }}`, d.ID)
+{{ end }}`, varID)
 	}
 	task.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(tmpl),
 		DestPath:     ptr("secrets/db.env"),
 		Envvars:      ptr(true),
 	}}
-	tg.Tasks = []*api.Task{task}
-	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil) {
-		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
-	}
-	job.TaskGroups = []*api.TaskGroup{tg}
-	return job
+	return task
 }
 
 // pgSetupTask runs after Postgres starts, on every start (idempotent): it

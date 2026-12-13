@@ -54,6 +54,8 @@ Required:
 
 Optional:
 
+- `drill_check` (String) The drill's check (SQL; mongosh for MongoDB, a command for Redis); an error fails the drill. Default: count the tables.
+- `drill_schedule` (String) Cron for restore drills: restore the latest backup into a throwaway database and run drill_check.
 - `keep_daily` (Number)
 - `pitr` (Boolean) Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup).
 

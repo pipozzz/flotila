@@ -118,6 +118,9 @@ export const api = {
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
   backupNow: (id) => req('POST', `/api/dbs/${enc(id)}/backups`),
+  // Restore drills (backup.drill): recorded runs, start one now.
+  drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
+  runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),
   // Point-in-time recovery (postgres with backup.pitr): the window, a
   // restore into a new database, its progress, and moving apps over.
   pitrWindow: (id) => req('GET', `/api/dbs/${enc(id)}/pitr`),

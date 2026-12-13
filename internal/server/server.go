@@ -214,6 +214,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
+	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
+	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))
 	mux.HandleFunc("GET /api/dbs/{name}/pitr", s.need(D, s.getPITR))
 	mux.HandleFunc("POST /api/dbs/{name}/pitr", s.need(A, s.createPITR))
 	mux.HandleFunc("GET /api/dbs/{name}/origin", s.need(V, s.getOrigin))

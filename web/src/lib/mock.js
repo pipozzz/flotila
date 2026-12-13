@@ -238,6 +238,37 @@ function pitr(id, method, b) {
   return { db: nid, restore_id: origin.restore_id, base: origin.base, target_time: b.target_time ?? '0001-01-01T00:00:00Z' }
 }
 
+// Restore drills: shop--production--main has a weekly drill with a few
+// recorded runs (one failed); a started drill succeeds after a few seconds.
+const drillChecks = { postgres: "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')", mysql: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mariadb: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mongodb: 'db.getCollectionNames().length', libsql: "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'", redis: 'DBSIZE' }
+const drillRuns = {}
+const drillRunning = {}
+function drillState(id) {
+  const d = dbs.find((x) => x.id === id)
+  const def = d._def ? d._def.backup?.drill : id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined
+  if (!drillRuns[id]) {
+    const now = Date.now(), run = (daysAgo, status, extra) => ({ job: `flotila-drill-${id}/periodic-${now - daysAgo * 864e5}`, status, snapshot: (0x5f3a9c1 + daysAgo).toString(16), taken: new Date(now - daysAgo * 864e5 - 2 * 36e5).toISOString(), started: new Date(now - daysAgo * 864e5).toISOString(), finished: new Date(now - daysAgo * 864e5 + 74e3).toISOString(), ...extra })
+    drillRuns[id] = def && id === 'shop--production--main'
+      ? [run(2, 'succeeded', { check: '23' }), run(9, 'succeeded', { check: '23' }), run(16, 'failed', { snapshot: undefined, taken: undefined, error: 'Fatal: unable to open repository at s3:https://s3.example.com/backups: 403 Forbidden' }), run(23, 'succeeded', { check: '22' })]
+      : []
+  }
+  return { d, def }
+}
+function drills(id, method) {
+  const { d, def } = drillState(id)
+  if (method === 'POST') {
+    if (!def) fail(422, 'the database has no restore drill schedule (backup.drill)')
+    drillRunning[id] = true
+    setTimeout(() => {
+      const now = Date.now()
+      drillRuns[id].unshift({ job: `flotila-drill-${id}/periodic-force-${now}`, status: 'succeeded', snapshot: '9e1f0c2a', taken: new Date(now - 5 * 36e5).toISOString(), started: new Date(now - 7e3).toISOString(), finished: new Date(now).toISOString(), check: '23' })
+      drillRunning[id] = false
+    }, 7000)
+    return { eval_id: 'e' + Date.now().toString(36) }
+  }
+  return { schedule: def?.schedule, check: def?.check || drillChecks[d.kind], running: !!drillRunning[id], runs: drillRuns[id] }
+}
+
 function switchDB(to, from) {
   const a = dbs.find((x) => x.id === to), b = dbs.find((x) => x.id === from)
   if (!b || a.id === b.id || a.project !== b.project || a.environment !== b.environment || a.kind !== b.kind) fail(422, 'from: another database of the same kind in the same environment')
@@ -1286,7 +1317,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)
@@ -1361,11 +1392,12 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const d = dbs.find((x) => x.id === id)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined } : undefined, extensions: _def?.extensions ?? d.extensions },
+    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/origin$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     if (!d?.origin) return {}

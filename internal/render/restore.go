@@ -104,26 +104,7 @@ echo "database now holds $($T dbsize) keys"`
 // another database of the same kind (clone production into staging).
 func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	file := DumpFile[d.Kind]
-	var script string
-	switch d.Kind {
-	case "postgres":
-		// --clean drops the objects in the dump first; one transaction, so a
-		// failed restore leaves the database as it was.
-		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_restore -h "$DBHOST" -p "$DBPORT" -U %s -d %s --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/%s`, app.DBUser, d.Name, file)
-	case "mysql":
-		// mysqldump output drops and re-creates each table.
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
-	case "libsql":
-		script = "DUMP=/alloc/data/" + file + "\n" + strings.TrimSpace(libsqlRestore)
-	case "mongodb":
-		// --drop replaces each collection in the dump; the namespaces are
-		// mapped to this database, so a clone from another one lands here.
-		script = mongoAuth + fmt.Sprintf(`mongorestore "$@" --host "$DBHOST" --port "$DBPORT" --drop --nsInclude='*' --nsFrom='$db$.$coll$' --nsTo='%s.$coll$' --archive=/alloc/data/%s`, d.Name, file)
-	case "mariadb":
-		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
-	case "redis":
-		script = redisRestore
-	}
+	script := restoreScript(d)
 	image := d.Image()
 	if d.Kind == "libsql" {
 		image = curlImage
@@ -144,6 +125,33 @@ DBPORT={{ .Port }}
 		restore.SetConfig("ports", []string{"src"})
 	}
 	return job
+}
+
+// restoreScript loads /alloc/data/<DumpFile> into the database at
+// $DBHOST:$DBPORT (password in $PASSWORD).
+func restoreScript(d *app.Database) string {
+	file := DumpFile[d.Kind]
+	var script string
+	switch d.Kind {
+	case "postgres":
+		// --clean drops the objects in the dump first; one transaction, so a
+		// failed restore leaves the database as it was.
+		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_restore -h "$DBHOST" -p "$DBPORT" -U %s -d %s --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "mysql":
+		// mysqldump output drops and re-creates each table.
+		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "libsql":
+		script = "DUMP=/alloc/data/" + file + "\n" + strings.TrimSpace(libsqlRestore)
+	case "mongodb":
+		// --drop replaces each collection in the dump; the namespaces are
+		// mapped to this database, so a clone from another one lands here.
+		script = mongoAuth + fmt.Sprintf(`mongorestore "$@" --host "$DBHOST" --port "$DBPORT" --drop --nsInclude='*' --nsFrom='$db$.$coll$' --nsTo='%s.$coll$' --archive=/alloc/data/%s`, d.Name, file)
+	case "mariadb":
+		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
+	case "redis":
+		script = redisRestore
+	}
+	return script
 }
 
 // AppRestoreJob restores an app's own backup: a postgres dump back into the
