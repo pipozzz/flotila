@@ -39,6 +39,17 @@
   let schedule = $state('0 3 * * *')
   let keep = $state(14)
   let pitr = $state(false)
+  let drillOn = $state(false)
+  let drillSchedule = $state('0 5 * * 0')
+  let drillCheck = $state('')
+  const checkHint = {
+    postgres: 'SQL, e.g. SELECT 1/count(*) FROM orders',
+    mysql: 'SQL, e.g. SELECT 1/count(*) FROM orders',
+    mariadb: 'SQL, e.g. SELECT 1/count(*) FROM orders',
+    libsql: 'SQL, e.g. SELECT count(*) FROM orders',
+    mongodb: 'mongosh, e.g. db.orders.countDocuments()',
+    redis: 'A command, e.g. EXISTS config',
+  }
   let vector = $state(false)
   let vector0 = $state(false) // stored: cannot be switched off
 
@@ -49,6 +60,7 @@
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       vector0 = vector = (db.extensions ?? []).includes('vector')
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
+      drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
   }
@@ -57,6 +69,8 @@
     const e = {}
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
+    if (backupOn && drillOn && !drillSchedule.trim()) e.drill = 'Enter a drill schedule.'
+    if (backupOn && drillOn && drillCheck.length > 2000) e.check = 'At most 2000 characters.'
     if (kind === 'postgres' && vector && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'pgvector needs a tag starting with the Postgres major, 13 or newer.'
     if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
     return e
@@ -73,7 +87,8 @@
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
-    if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}) }
+    if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
+      ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
     try {
@@ -162,6 +177,26 @@
             <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Streams the WAL to the repository continuously and adds a base backup to each scheduled one, so a new database can be restored to any second of the last {keep} days. Allows replication for the stream in <span class="mono">pg_hba.conf</span>; saving restarts the database once.</p>
           </div>
           <Toggle bind:checked={pitr} label="Point-in-time recovery" />
+        </div>
+      {/if}
+      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+        <div>
+          <p class="text-[14px] font-medium">Restore drill</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Restores the latest backup into a throwaway copy of the database and runs a check, so a backup that does not restore shows up before you need it. Results go to the database page and notifications.</p>
+        </div>
+        <Toggle bind:checked={drillOn} label="Restore drill" />
+      </div>
+      {#if drillOn}
+        <div class="mt-5 grid gap-5 sm:grid-cols-2">
+          <Field label="Drill schedule" id="d-drill" error={err('drill')} hint="Cron expression, server time. After the backup it tests.">
+            <input id="d-drill" class="input mono" bind:value={drillSchedule} aria-invalid={!!err('drill')} />
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              {#each [{ label: 'Weekly (Sunday 5:00)', cron: '0 5 * * 0' }, { label: 'Daily at 5:00', cron: '0 5 * * *' }] as sc}<button type="button" class="chip hover:text-ink {drillSchedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (drillSchedule = sc.cron)}>{sc.label}</button>{/each}
+            </div>
+          </Field>
+          <Field label="Check" id="d-check" error={err('check')} hint="Runs against the restored data; an error fails the drill. Empty: count the tables.">
+            <input id="d-check" class="input mono" bind:value={drillCheck} placeholder={checkHint[kind]} aria-invalid={!!err('check')} />
+          </Field>
         </div>
       {/if}
     {:else}

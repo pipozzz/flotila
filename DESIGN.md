@@ -312,6 +312,22 @@ written by the replica that won the state write.
   renames the database inside Postgres. `POST /api/dbs/{id}/switch` then
   moves the environment's apps (links, references, the environment's own
   groups) through the normal app PUT.
+- **Restore drills** (`backup.drill`, any kind): a periodic job per
+  database in `flotila-system` (`flotila-drill-<id>`) restores the newest
+  snapshot into a throwaway database inside its own allocation and runs a
+  check. The throwaway database is the database's own task (same image and
+  settings, the password from a copy in the drill job's variable) as a
+  prestart sidecar, its data in the task directory instead of a volume and
+  no port published; the drill task joins its network namespace
+  (`network_mode = container:…`, like the postgres setup task) and loads the
+  dump with the same script as a real restore, so the drill tests the
+  restore path that would be used, not a stand-in. MongoDB's real server
+  listens on another port than the entrypoint's temporary one, so the drill
+  never talks to a half-initialised server. The child jobs are garbage
+  collected within hours, so the reconcile loop records each finished run
+  (status, snapshot, the check's output or the failing log's end) in
+  `flotila/drills/<id>` with check-and-set, and the notify loop reports
+  from those records (`drill_failed`, `drill_succeeded`).
 - **Disaster recovery**: `bootstrap.sh --restore` loads a snapshot into a
   new first node. The snapshot replaces the whole Raft state, so the new
   node's ACL bootstrap is reset (the old tokens come back), its client

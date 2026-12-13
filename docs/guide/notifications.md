@@ -3,9 +3,10 @@
 Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
 Slack or Discord webhook, Telegram bot (`token` + `chat`), or a generic
 webhook that receives the event as JSON. Each channel picks events
-(`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed`, `release_failed` by default; also
-`deploy_succeeded`, `build_succeeded`, `rollout_failed`, `rollout_succeeded`,
-`update_available`) and [alerts](#alerts) (`node_down`, `service_down`,
+(`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
+`drill_failed` by default; also `deploy_succeeded`, `build_succeeded`,
+`drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
+`rollout_failed`, `rollout_succeeded`, `update_available`) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set

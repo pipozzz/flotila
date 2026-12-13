@@ -25,6 +25,8 @@ type dbBackupModel struct {
 	Schedule  types.String `tfsdk:"schedule"`
 	KeepDaily types.Int64  `tfsdk:"keep_daily"`
 	PITR      types.Bool   `tfsdk:"pitr"`
+	Drill     types.String `tfsdk:"drill_schedule"`
+	Check     types.String `tfsdk:"drill_check"`
 }
 
 type databaseModel struct {
@@ -54,6 +56,10 @@ type apiDB struct {
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily,omitempty"`
 		PITR      bool   `json:"pitr,omitempty"`
+		Drill     *struct {
+			Schedule string `json:"schedule"`
+			Check    string `json:"check,omitempty"`
+		} `json:"drill,omitempty"`
 	} `json:"backup,omitempty"`
 }
 
@@ -86,6 +92,10 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"keep_daily": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
 			"pitr": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 				Description: "Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup)."},
+			"drill_schedule": schema.StringAttribute{Optional: true,
+				Description: "Cron for restore drills: restore the latest backup into a throwaway database and run drill_check."},
+			"drill_check": schema.StringAttribute{Optional: true,
+				Description: "The drill's check (SQL; mongosh for MongoDB, a command for Redis); an error fails the drill. Default: count the tables."},
 		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
@@ -120,6 +130,13 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 		if m.Backup.PITR.ValueBool() {
 			bk["pitr"] = true
 		}
+		if v := strPtr(m.Backup.Drill); v != nil && *v != "" {
+			dr := map[string]any{"schedule": *v}
+			if c := strPtr(m.Backup.Check); c != nil && *c != "" {
+				dr["check"] = *c
+			}
+			bk["drill"] = dr
+		}
 		if v := intPtr(m.Backup.KeepDaily); v != nil {
 			bk["keep_daily"] = *v
 		}
@@ -153,7 +170,15 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	if d.Backup == nil {
 		m.Backup = nil
 	} else {
-		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily), PITR: types.BoolValue(d.Backup.PITR)}
+		prior := dbBackupModel{Drill: types.StringNull(), Check: types.StringNull()}
+		if m.Backup != nil {
+			prior = *m.Backup
+		}
+		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily), PITR: types.BoolValue(d.Backup.PITR),
+			Drill: types.StringNull(), Check: types.StringNull()}
+		if dr := d.Backup.Drill; dr != nil {
+			m.Backup.Drill, m.Backup.Check = types.StringValue(dr.Schedule), optString(dr.Check, prior.Check)
+		}
 	}
 	if m.PurgeOnDestroy.IsNull() || m.PurgeOnDestroy.IsUnknown() {
 		m.PurgeOnDestroy = types.BoolValue(false)

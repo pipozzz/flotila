@@ -22,9 +22,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "deploy_succeeded", "build_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}, alertEvents...)
 
-var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed"}, alertEvents...)
+var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed"}, alertEvents...)
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -348,6 +348,8 @@ func (s *Server) findEvents(from time.Time) []event {
 			Detail: "cron " + j.Meta["flotila.cron"] + " failed (run " + strings.TrimPrefix(j.ID, j.ParentID+"/") + ")",
 			Time:   time.Unix(0, j.SubmitTime)})
 	}
+
+	out = append(out, s.drillEvents(from, project)...)
 
 	// Backup runs: children of the periodic jobs in the system namespace.
 	jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: "flotila-", AllowStale: true})

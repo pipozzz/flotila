@@ -29,6 +29,11 @@ mock dátach (dev server nemá restic úložisko).
   pruh „Restoring / Restored / Restore failed from …“ s logom obnovy. Karta
   „Point apps here“ v prehľade DB (deployer): presunie appky prostredia z inej
   DB rovnakého typu (linky, odkazy, env groups prostredia) a ukáže výsledok.
+- Skúšky obnovy (`backup.drill`, prepínač „Restore drill“ vo formulári DB s
+  plánom a voliteľnou kontrolou): karta „Restore drills“ v záložke Backups
+  (plán, kontrola, posledné behy so stavom, snapshotom, výsledkom kontroly
+  alebo chybou; „Run drill now“ pre deployera, kým beží, obnovuje sa každých
+  5 s). Prehľad DB ukazuje plán skúšky v karte Backups.
 - Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
   zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).

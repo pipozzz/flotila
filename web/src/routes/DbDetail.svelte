@@ -10,6 +10,7 @@
   import Copy from '../components/Copy.svelte'
   import DangerZone from '../components/DangerZone.svelte'
   import PointInTime from '../components/PointInTime.svelte'
+  import RestoreDrills from '../components/RestoreDrills.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
@@ -134,6 +135,7 @@
         {#if detail.db.kind === 'postgres' && detail.db.backup?.pitr}
           <div class="mt-6"><PointInTime {id} name={detail.db.name} /></div>
         {/if}
+        <div class="mt-6"><RestoreDrills {id} hasBackup={!!detail.db.backup} /></div>
       {:else}
         <div class="card h-40 animate-pulse"></div>
       {/if}
@@ -197,6 +199,7 @@
           {#if detail?.db?.backup}
             <p class="mt-3 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>Schedule <code class="chip">{detail.db.backup.schedule}</code>{#if detail.db.backup.keep_daily}, keeps {detail.db.backup.keep_daily} days{/if}</p>
             {#if detail.db.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
+            {#if detail.db.backup.drill}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="check" /></span>Restore drill <code class="chip">{detail.db.backup.drill.schedule}</code></p>{/if}
           {:else}
             <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This database is not backed up.</p>
           {/if}

@@ -119,6 +119,20 @@ type DBBackup struct {
 	// take a base backup with each scheduled backup, so a new database can
 	// be restored to any point in time within the last KeepDaily days.
 	PITR bool `json:"pitr,omitempty"`
+	// Drill restores the latest backup into a throwaway database on its
+	// own schedule and runs a check, so a broken backup shows up before it
+	// is needed.
+	Drill *DBDrill `json:"drill,omitempty"`
+}
+
+// DBDrill schedules restore drills.
+type DBDrill struct {
+	Schedule string `json:"schedule"` // cron
+	// Check runs against the restored database; empty: count the tables
+	// (collections, keys). Postgres, MySQL and MariaDB take SQL, libsql
+	// SQL, MongoDB a mongosh expression, Redis a command. A check that
+	// errors fails the drill.
+	Check string `json:"check,omitempty"`
 }
 
 // DBLink injects a database's connection URL into an app as Env.
@@ -186,6 +200,14 @@ func (d *Database) Validate() error {
 	}
 	if b := d.Backup; b != nil && strings.TrimSpace(b.Schedule) == "" {
 		errs = append(errs, errors.New("backup needs a schedule"))
+	}
+	if b := d.Backup; b != nil && b.Drill != nil {
+		if strings.TrimSpace(b.Drill.Schedule) == "" {
+			errs = append(errs, errors.New("backup.drill needs a schedule"))
+		}
+		if len(b.Drill.Check) > 2000 || strings.ContainsAny(b.Drill.Check, "\x00\n\r") {
+			errs = append(errs, errors.New("backup.drill.check: one line, at most 2000 characters"))
+		}
 	}
 	if b := d.Backup; b != nil && b.PITR {
 		if d.Kind != "postgres" {
