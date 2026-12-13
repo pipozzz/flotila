@@ -218,3 +218,33 @@ func TestRun(t *testing.T) {
 		t.Fatal("no command: no error")
 	}
 }
+
+func TestMaintenance(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/apps/shop--prod--web":   `{"app":{"services":[{"name":"web","domains":["shop.example.com"]},{"name":"worker"},{"name":"admin","domains":["a.example.com"],"maintenance":{"enabled":true}}]}}`,
+		"PATCH /api/apps/shop--prod--web": `{"eval_id":"e"}`,
+	})
+	if err := cmdMaintenance([]string{"-a", "shop/prod/web", "on", "-m", "Back soon", "-allow", "10.0.0.0/8, 192.168.1.7"}); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]map[string]map[string]map[string]any
+	json.Unmarshal([]byte(f.body["PATCH /api/apps/shop--prod--web"]), &got)
+	m := got["services"]["web"]["maintenance"]
+	if m["enabled"] != true || m["message"] != "Back soon" || fmt.Sprint(m["allow_ips"]) != "[10.0.0.0/8 192.168.1.7]" ||
+		got["services"]["admin"] == nil || got["services"]["worker"] != nil {
+		t.Fatalf("patch %v", got)
+	}
+	if err := cmdMaintenance([]string{"-a", "shop/prod/web", "-s", "admin", "off"}); err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal([]byte(f.body["PATCH /api/apps/shop--prod--web"]), &got)
+	if len(got["services"]) != 1 || fmt.Sprint(got["services"]["admin"]["maintenance"]) != "map[enabled:false]" {
+		t.Fatalf("off %v", got)
+	}
+	if err := cmdMaintenance([]string{"-a", "shop/prod/web", "-s", "nope", "on"}); err == nil {
+		t.Fatal("unknown service: no error")
+	}
+	if err := cmdMaintenance([]string{"-a", "shop/prod/web", "maybe"}); err == nil {
+		t.Fatal("bad argument: no error")
+	}
+}

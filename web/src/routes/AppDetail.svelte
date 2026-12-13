@@ -117,6 +117,15 @@
     busy = true
     try { await api.deploy(id, b.id); toast(`Deploying build #${b.id}`); deployOpen = false; loadBuilds(); refresh() } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
+  // The maintenance page of a service (edge only: instances keep running).
+  async function setMaint(s, on) {
+    busy = true
+    try {
+      await api.patchApp(id, { services: { [s.name]: { maintenance: { enabled: on } } } })
+      toast(on ? `Maintenance on for ${s.name}: the edge shows the maintenance page` : `Maintenance off for ${s.name}`)
+      reload()
+    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
   const bstat = {
     succeeded: ['text-ok', 'check', 'Succeeded'], failed: ['text-bad', 'x', 'Failed'],
     running: ['text-info', 'rotate', 'Running'], queued: ['text-faint', 'pause', 'Queued'],
@@ -298,7 +307,11 @@
                   <h3 class="text-[15px] font-semibold">{s.name}</h3>
                   <span class="chip mono">{s.port ? ':' + s.port : 'worker'}</span>
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
+                  {#if s.maintenance?.enabled}<span class="chip !border-warn/40 !text-warn" title={s.maintenance.allow_ips?.length ? `Still reachable from ${s.maintenance.allow_ips.join(', ')}` : 'The edge answers with the maintenance page'}><Icon name="alert" class="size-3" />maintenance</span>{/if}
                   <span class="ml-auto flex items-center gap-3">
+                    {#if s.domains?.length && !s.tcp_port && can.deploy()}
+                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => setMaint(s, !s.maintenance?.enabled)}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance'}</button>
+                    {/if}
                     {#if live}<Pips running={live.running} count={live.count} />{/if}
                     {#if s.autoscale}
                       <span class="chip" title="Set by the Nomad Autoscaler">

@@ -3,10 +3,13 @@ package app
 import (
 	"errors"
 	"fmt"
+	"html"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -18,6 +21,38 @@ type BasicAuth struct {
 	User         string `json:"user"`
 	Password     string `json:"password,omitempty"`
 	PasswordHash string `json:"password_hash,omitempty"`
+}
+
+// Maintenance is a service's maintenance switch: while Enabled, the edge
+// answers every request with a maintenance page (503, Retry-After) showing
+// Message, except for clients in AllowIPs, which still reach the service.
+type Maintenance struct {
+	Enabled  bool     `json:"enabled"`
+	Message  string   `json:"message,omitempty"`
+	AllowIPs []string `json:"allow_ips,omitempty"`
+}
+
+// DefaultMaintenanceMessage is shown when a maintenance has no message.
+const DefaultMaintenanceMessage = "We are doing some maintenance. Please try again in a few minutes."
+
+// ErrorPageCodes are the statuses a service can have its own page for:
+// the edge's answers when the service cannot be reached.
+var ErrorPageCodes = []string{"502", "503", "504"}
+
+// MaxPageMessage bounds a page message (characters). The edge gets it
+// escaped (PageHTML) in one Consul meta value, which holds 512 bytes.
+const (
+	MaxPageMessage = 300
+	pageHTMLMaxLen = 500
+)
+
+// PageHTML is a page message as the edge inserts it into its page: HTML
+// escaped, with braces escaped too (Caddy would expand {placeholders}),
+// line breaks as <br> and no quote or backslash, so it fits in a quoted
+// Caddyfile string.
+func PageHTML(msg string) string {
+	msg = html.EscapeString(strings.ReplaceAll(strings.TrimSpace(msg), "\r\n", "\n"))
+	return strings.NewReplacer("{", "&#123;", "}", "&#125;", "\\", "&#92;", "\n", "<br>", "\r", "", "\t", " ").Replace(msg)
 }
 
 // Edge limits. allow_ips and every user go into one Consul service meta
@@ -35,7 +70,8 @@ var authUserRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,64}$`)
 
 // HasEdgeRules reports whether the edge does more than proxy to the service.
 func (sv *Service) HasEdgeRules() bool {
-	return len(sv.BasicAuth) > 0 || len(sv.AllowIPs) > 0 || len(sv.RedirectFrom) > 0
+	return len(sv.BasicAuth) > 0 || len(sv.AllowIPs) > 0 || len(sv.RedirectFrom) > 0 ||
+		sv.Maintenance != nil || len(sv.ErrorPages) > 0
 }
 
 // HashPasswords turns the basic auth passwords into bcrypt hashes. A user
@@ -81,18 +117,40 @@ func (sv *Service) HashPasswords(old *Service) error {
 // normalizeEdge canonicalizes allow_ips (an address becomes /32 or /128)
 // and lowercases redirect domains; invalid entries are left for validate.
 func (sv *Service) normalizeEdge() {
-	for i, s := range sv.AllowIPs {
+	sv.AllowIPs = normalizeIPs(sv.AllowIPs)
+	for i, d := range sv.RedirectFrom {
+		sv.RedirectFrom[i] = strings.ToLower(strings.TrimSpace(d))
+	}
+	if m := sv.Maintenance; m != nil {
+		m.Message = strings.TrimSpace(m.Message)
+		m.AllowIPs = normalizeIPs(m.AllowIPs)
+		if !m.Enabled && m.Message == "" && len(m.AllowIPs) == 0 {
+			sv.Maintenance = nil
+		}
+	}
+	for k, v := range sv.ErrorPages {
+		if v = strings.TrimSpace(v); v == "" {
+			delete(sv.ErrorPages, k)
+		} else {
+			sv.ErrorPages[k] = v
+		}
+	}
+	if len(sv.ErrorPages) == 0 {
+		sv.ErrorPages = nil
+	}
+}
+
+func normalizeIPs(ips []string) []string {
+	for i, s := range ips {
 		s = strings.TrimSpace(s)
 		if a, err := netip.ParseAddr(s); err == nil {
 			s = netip.PrefixFrom(a, a.BitLen()).String()
 		} else if p, err := netip.ParsePrefix(s); err == nil {
 			s = p.Masked().String()
 		}
-		sv.AllowIPs[i] = s
+		ips[i] = s
 	}
-	for i, d := range sv.RedirectFrom {
-		sv.RedirectFrom[i] = strings.ToLower(strings.TrimSpace(d))
-	}
+	return ips
 }
 
 func (sv *Service) validateEdge(pre string) []error {
@@ -100,7 +158,8 @@ func (sv *Service) validateEdge(pre string) []error {
 		return nil
 	}
 	var errs []error
-	if sv.Port == 0 || len(sv.Domains) == 0 && (sv.TCPPort == 0 || len(sv.BasicAuth)+len(sv.RedirectFrom) > 0) {
+	if len(sv.BasicAuth)+len(sv.AllowIPs)+len(sv.RedirectFrom) > 0 &&
+		(sv.Port == 0 || len(sv.Domains) == 0 && (sv.TCPPort == 0 || len(sv.BasicAuth)+len(sv.RedirectFrom) > 0)) {
 		errs = append(errs, errors.New(pre+"basic_auth, allow_ips and redirect_from need a domain (allow_ips: or a tcp_port)"))
 	}
 	if len(sv.BasicAuth) > MaxAuthUsers {
@@ -120,16 +179,20 @@ func (sv *Service) validateEdge(pre string) []error {
 			errs = append(errs, fmt.Errorf(pre+"basic_auth %s: password_hash must be a bcrypt hash", u.User))
 		}
 	}
-	if len(sv.AllowIPs) > MaxAllowIPs {
-		errs = append(errs, fmt.Errorf(pre+"allow_ips: at most %d", MaxAllowIPs))
+	if (sv.Maintenance != nil || len(sv.ErrorPages) > 0) && (sv.Port == 0 || len(sv.Domains) == 0) {
+		errs = append(errs, errors.New(pre+"maintenance and error_pages need a domain"))
 	}
-	for _, s := range sv.AllowIPs {
-		if _, err := netip.ParsePrefix(s); err != nil {
-			errs = append(errs, fmt.Errorf(pre+"allow_ips: %q is not an IP address or CIDR range", s))
+	errs = append(errs, validateIPs(pre+"allow_ips", sv.AllowIPs)...)
+	if m := sv.Maintenance; m != nil {
+		errs = append(errs, validateIPs(pre+"maintenance: allow_ips", m.AllowIPs)...)
+		errs = append(errs, validatePage(pre+"maintenance: message", m.Message)...)
+	}
+	for _, k := range slices.Sorted(maps.Keys(sv.ErrorPages)) {
+		if !slices.Contains(ErrorPageCodes, k) {
+			errs = append(errs, fmt.Errorf(pre+"error_pages: %q is not one of %s", k, strings.Join(ErrorPageCodes, ", ")))
+			continue
 		}
-	}
-	if n := len(strings.Join(sv.AllowIPs, " ")); n > allowIPsMaxLen {
-		errs = append(errs, fmt.Errorf(pre+"allow_ips: too long (%d characters, at most %d): use wider ranges", n, allowIPsMaxLen))
+		errs = append(errs, validatePage(pre+"error_pages: "+k, sv.ErrorPages[k])...)
 	}
 	if len(sv.RedirectFrom) > MaxRedirectFrom {
 		errs = append(errs, fmt.Errorf(pre+"redirect_from: at most %d domains", MaxRedirectFrom))
@@ -147,4 +210,30 @@ func (sv *Service) validateEdge(pre string) []error {
 		seen[d] = true
 	}
 	return errs
+}
+
+func validateIPs(pre string, ips []string) []error {
+	var errs []error
+	if len(ips) > MaxAllowIPs {
+		errs = append(errs, fmt.Errorf(pre+": at most %d", MaxAllowIPs))
+	}
+	for _, s := range ips {
+		if _, err := netip.ParsePrefix(s); err != nil {
+			errs = append(errs, fmt.Errorf(pre+": %q is not an IP address or CIDR range", s))
+		}
+	}
+	if n := len(strings.Join(ips, " ")); n > allowIPsMaxLen {
+		errs = append(errs, fmt.Errorf(pre+": too long (%d characters, at most %d): use wider ranges", n, allowIPsMaxLen))
+	}
+	return errs
+}
+
+func validatePage(pre, msg string) []error {
+	if n := utf8.RuneCountInString(msg); n > MaxPageMessage {
+		return []error{fmt.Errorf(pre+": too long (%d characters, at most %d)", n, MaxPageMessage)}
+	}
+	if n := len(PageHTML(msg)); n > pageHTMLMaxLen {
+		return []error{fmt.Errorf(pre+": too long once HTML escaped (%d bytes, at most %d): fewer special characters", n, pageHTMLMaxLen)}
+	}
+	return nil
 }

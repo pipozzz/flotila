@@ -547,14 +547,30 @@ exec buildctl-daemonless.sh build --progress=plain \
 }
 
 // edgeMeta is the Consul service meta the edge reads for a service's sites
-// (deploy/jobs/edge.nomad.hcl): flotila_allow (CIDRs, space-separated) and
-// one flotila_auth_<n> per basic auth user ("user base64(bcrypt)"). Nil
+// (deploy/jobs/edge.nomad.hcl): flotila_allow (CIDRs, space-separated),
+// one flotila_auth_<n> per basic auth user ("user base64(bcrypt)"),
+// flotila_maint (the maintenance message as HTML, app.PageHTML) with
+// flotila_maint_allow, and flotila_page_<code> (error page messages). Nil
 // without rules.
 func edgeMeta(sv *app.Service) map[string]string {
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 {
+	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 {
 		return nil
 	}
 	m := map[string]string{}
+	if maint {
+		msg := sv.Maintenance.Message
+		if msg == "" {
+			msg = app.DefaultMaintenanceMessage
+		}
+		m["flotila_maint"] = app.PageHTML(msg)
+		if len(sv.Maintenance.AllowIPs) > 0 {
+			m["flotila_maint_allow"] = strings.Join(sv.Maintenance.AllowIPs, " ")
+		}
+	}
+	for code, msg := range sv.ErrorPages {
+		m["flotila_page_"+code] = app.PageHTML(msg)
+	}
 	if len(sv.AllowIPs) > 0 {
 		m["flotila_allow"] = strings.Join(sv.AllowIPs, " ")
 	}

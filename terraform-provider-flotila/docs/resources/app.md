@@ -28,7 +28,15 @@ resource "flotila_app" "api" {
   env_groups  = [flotila_env_group.mail.name]
   databases   = [{ db = flotila_database.db.id }]
   services = [
-    { name = "web", port = 80, domains = ["api.example.com"], count = 2 },
+    {
+      name    = "web"
+      port    = 80
+      domains = ["api.example.com"]
+      count   = 2
+      # The edge's pages: a maintenance switch and messages for 502/503/504.
+      maintenance = { enabled = false, message = "Back in a few minutes.", allow_ips = ["203.0.113.0/24"] }
+      error_pages = { "503" = "The API is starting up. Try again in a minute." }
+    },
     { name = "worker", command = ["/whoami", "--port", "8081"] },
   ]
 }
@@ -74,7 +82,9 @@ Optional:
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
 - `cpu` (Number) MHz per instance.
 - `domains` (List of String)
+- `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
 - `health_path` (String) HTTP check path (default /).
+- `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_mb` (Number)
 - `port` (Number) Container port; none for a worker.
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
@@ -108,6 +118,19 @@ Optional:
 
 - `password` (String, Sensitive) 8 to 72 characters; or set password_hash.
 - `password_hash` (String) bcrypt hash of the password.
+
+
+<a id="nestedatt--services--maintenance"></a>
+### Nested Schema for `services.maintenance`
+
+Required:
+
+- `enabled` (Boolean)
+
+Optional:
+
+- `allow_ips` (List of String) IP addresses or CIDR ranges that still reach the service.
+- `message` (String) Plain text on the page, up to 300 characters (default: a generic message).
 
 
 <a id="nestedatt--services--volumes"></a>

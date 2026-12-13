@@ -99,6 +99,12 @@ type Service struct {
 	BasicAuth    []BasicAuth `json:"basic_auth,omitempty"`
 	AllowIPs     []string    `json:"allow_ips,omitempty"`
 	RedirectFrom []string    `json:"redirect_from,omitempty"`
+	// Maintenance makes the edge answer with a maintenance page (503)
+	// instead of proxying, except for its allow_ips; ErrorPages replace the
+	// edge's own 502/503/504 pages (keyed by the status code) with a
+	// message (edge.go).
+	Maintenance *Maintenance      `json:"maintenance,omitempty"`
+	ErrorPages  map[string]string `json:"error_pages,omitempty"`
 	// TCPPort publishes Port as plain TCP on every edge node instead of
 	// HTTP (SSH, MQTT, a database): TCPPortMin-TCPPortMax, unique in the
 	// cluster. allow_ips applies; domains and basic auth do not.

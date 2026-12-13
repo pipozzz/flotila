@@ -26,6 +26,9 @@ GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"tt
                                  checked, changed, error, kept); DELETE leaves the records,
                                  see [Edge DNS](/guide/edge#edge-dns)
 POST   /api/edge/dns/sync        check the edge nodes and update the records now (admin)
+GET|PUT /api/edge/pages         {"unknown_app":"<html>…"} (admin): the edge's page for hosts
+                                 without an app ("" = the default); 422 for {$…}, {env.…},
+                                 {file.…} or FLOTILA_PAGE; see [Edge](/guide/edge#maintenance-and-error-pages)
 GET|PUT /api/crowdsec           {"enabled","community","enroll_key"} (admin): CrowdSec at
                                  the edge; enroll_key is write-only ("-" removes it); GET adds
                                  edge_image(_ok), lapi, healthy, agents, edge_nodes,
@@ -105,7 +108,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  (top-level port/count/domains/volumes = one "web" service)
                                  web services: "redirect_from":[…], "allow_ips":[…],
                                  "basic_auth":[{"user","password"}] (stored and returned as
-                                 "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth))
+                                 "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
+                                 "maintenance":{"enabled","message","allow_ips"},
+                                 "error_pages":{"502"|"503"|"504":"message"}; see
+                                 [Edge](/guide/edge#maintenance-and-error-pages)
                                  TCP services: "port" + "tcp_port" (10000-10999, unique in the
                                  cluster: 409 if taken), "allow_ips"; see [Edge](/guide/edge#tcp-services)
                                  "env_groups":["mail"] shared env groups; env values may

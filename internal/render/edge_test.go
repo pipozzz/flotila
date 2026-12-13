@@ -90,3 +90,62 @@ func TestEdgeValidate(t *testing.T) {
 		t.Errorf("short password: %v", err)
 	}
 }
+
+func TestMaintenanceAndPages(t *testing.T) {
+	a := edgeApp(app.Service{Domains: []string{"shop.example.com"},
+		Maintenance: &app.Maintenance{Enabled: true, Message: " Back at 5 {env.HOME} <b>\"soon\"</b>\r\nthanks\\ ", AllowIPs: []string{"10.1.2.3"}},
+		ErrorPages:  map[string]string{"502": "Bad gateway", "503": " ", "504": "Slow"}})
+	if err := a.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	sv := a.Services[0]
+	if sv.Maintenance.AllowIPs[0] != "10.1.2.3/32" || len(sv.ErrorPages) != 2 {
+		t.Fatalf("normalized %+v %v", sv.Maintenance, sv.ErrorPages)
+	}
+	m := AppJob(a).TaskGroups[0].Services[0].Meta
+	want := map[string]string{
+		"flotila_maint":       "Back at 5 &#123;env.HOME&#125; &lt;b&gt;&#34;soon&#34;&lt;/b&gt;<br>thanks&#92;",
+		"flotila_maint_allow": "10.1.2.3/32",
+		"flotila_page_502":    "Bad gateway",
+		"flotila_page_504":    "Slow",
+	}
+	if len(m) != len(want) {
+		t.Errorf("meta %v", m)
+	}
+	for k, v := range want {
+		if m[k] != v {
+			t.Errorf("%s = %q, want %q", k, m[k], v)
+		}
+	}
+
+	// Off: no meta, the message kept; without anything left, nothing kept.
+	a.Services[0].Maintenance.Enabled = false
+	a.Services[0].ErrorPages = nil
+	if m := AppJob(a).TaskGroups[0].Services[0].Meta; m != nil {
+		t.Errorf("meta while off %v", m)
+	}
+	b := edgeApp(app.Service{Domains: []string{"a.example.com"}, Maintenance: &app.Maintenance{}})
+	if err := b.Validate(); err != nil || b.Services[0].Maintenance != nil {
+		t.Errorf("empty maintenance: %v %+v", err, b.Services[0].Maintenance)
+	}
+	c := edgeApp(app.Service{Domains: []string{"a.example.com"}, Maintenance: &app.Maintenance{Enabled: true}})
+	if m := AppJob(c).TaskGroups[0].Services[0].Meta; m["flotila_maint"] != app.DefaultMaintenanceMessage {
+		t.Errorf("default message %v", m)
+	}
+
+	for _, tc := range []struct {
+		sv   app.Service
+		want string
+	}{
+		{app.Service{Maintenance: &app.Maintenance{Enabled: true}}, "need a domain"},
+		{app.Service{Domains: []string{"a.example.com"}, ErrorPages: map[string]string{"404": "x"}}, "not one of 502, 503, 504"},
+		{app.Service{Domains: []string{"a.example.com"}, ErrorPages: map[string]string{"502": strings.Repeat("x", 301)}}, "at most 300"},
+		{app.Service{Domains: []string{"a.example.com"}, ErrorPages: map[string]string{"502": strings.Repeat("<", 200)}}, "once HTML escaped"},
+		{app.Service{Domains: []string{"a.example.com"}, Maintenance: &app.Maintenance{Enabled: true, AllowIPs: []string{"nope"}}}, "maintenance: allow_ips"},
+	} {
+		err := edgeApp(tc.sv).Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%+v: got %v, want %q", tc.sv, err, tc.want)
+		}
+	}
+}

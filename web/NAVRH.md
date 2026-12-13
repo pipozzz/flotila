@@ -60,6 +60,12 @@ mock dátach (dev server nemá restic úložisko).
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
 - Edge DNS (System, admin): A záznamy zdravých edge uzlov v Cloudflare; stav
   uzlov, **Sync now**, úprava a odobratie (záznamy ostávajú).
+- Unknown app page (System, admin): HTML stránka edge pre domény bez appky,
+  náhľad zdroja a úprava v modáli (prázdne = predvolené „unknown app“).
+- Údržba a chybové stránky: sekcia „Maintenance & error pages“ pri webovej
+  službe vo formulári appky (prepínač, správa, IP, ktoré prejdú, správy pre
+  502/503/504); v detaile appky čip „maintenance“ a tlačidlo
+  **Maintenance** / **End maintenance** pri službe s doménou (deployer).
 - CrowdSec (System, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
   agenti), scenáre za 24 h, zablokované adresy s **Unblock** a ručné
   blokovanie adresy či rozsahu.

@@ -62,6 +62,23 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   `client_ip`: the connecting address, or with `TRUSTED_PROXIES` (edge
   variable) the address forwarded by those proxies, read right to left
   (`trusted_proxies_strict`) so clients cannot spoof it.
+- **Maintenance and error pages** ride the same way: meta
+  `flotila_maint` (+ `flotila_maint_allow`) and `flotila_page_<code>`.
+  The control plane escapes the message to HTML once (braces too, since
+  Caddy expands `{placeholders}` in a response body: `{env.X}` would leak
+  the edge's secrets) into one line without quotes, so the template only
+  pastes it into a page of its own; the 512-byte meta limit is why
+  messages are short text, not whole pages. The template reads the meta
+  from every instance (`service "x|any"`), not only the passing ones, so
+  the 503 page and maintenance work exactly when nothing is healthy.
+  Switching maintenance is a service meta change, which Nomad applies in
+  place: no instance restarts. Errors the app itself returns pass
+  through: only the edge's own 502/503/504 (`handle_errors`, and the "no
+  healthy instance" answer) are replaced. The page for unknown hosts is a
+  whole HTML page, so it lives in the edge's variable
+  (`UNKNOWN_APP_PAGE`, kept out of the edge's env) and goes into a
+  Caddyfile heredoc; `{$…}`, `{env.…}`, `{file.…}` and the heredoc marker
+  are refused.
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,
