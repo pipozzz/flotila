@@ -52,6 +52,61 @@ working when the control plane is down, like the routes themselves.
 Terraform: the same attributes on a `flotila_app` service (`password` is
 sensitive).
 
+## Maintenance and error pages
+
+The edge can answer for a web service itself. In the UI: app → Edit → a
+service → **Maintenance & error pages**; the app page has a
+**Maintenance** button per service, the CLI `flotila maintenance on|off`.
+
+```json
+"services": [{
+  "name": "web", "port": 8080,
+  "domains": ["shop.example.com"],
+  "maintenance": {
+    "enabled": true,
+    "message": "We are moving to a new database. Back at 14:00.",
+    "allow_ips": ["203.0.113.0/24"]
+  },
+  "error_pages": {
+    "502": "The shop answered with an error. Please try again.",
+    "503": "The shop is starting up. Try again in a minute.",
+    "504": "The shop is taking too long. Please try again."
+  }
+}]
+```
+
+- `maintenance`: while `enabled`, every request gets a maintenance page
+  (`503`, `Retry-After: 300`, not cached) with the `message` (plain text, up
+  to 300 characters; without one a generic message). Clients in
+  `allow_ips` still reach the app, so you can check it before opening it
+  again; the service's own `allow_ips` and basic auth still apply to them.
+  The instances keep running: switching maintenance changes only the
+  service's Consul registration, so nothing restarts. `enabled: false`
+  keeps the message and addresses for next time.
+- `error_pages`: messages on the pages the edge shows when it gets no
+  proper answer from the service: `502` (the app's answer was not valid
+  HTTP), `503` (no healthy instance, or none could be reached), `504` (the
+  app took too long). Plain text, up to 300 characters; the edge puts it
+  into a small page of its own. Errors the app returns itself (its own
+  500 or 503) pass through unchanged.
+
+Messages are HTML escaped (line breaks become `<br>`) before they reach the
+edge. Like the access rules, both need a domain and travel with the
+service's Consul registration, so they work while the control plane is down,
+and while no instance is healthy (that is when a 503 page matters).
+
+**Unknown app.** A request for a domain that no app has gets `404 unknown
+app` over plain HTTP and on wildcard domains (`WILDCARDS`; over HTTPS
+without a wildcard there is no certificate for it, so the browser shows a TLS
+error first). An admin can replace it with a whole HTML page: System page →
+**Unknown app page**, or `PUT /api/edge/pages {"unknown_app": "<html>…"}`
+(up to 32 KiB). It is stored as `UNKNOWN_APP_PAGE` in the edge's variable;
+Caddy placeholders such as `{http.request.host}` work, those that read the
+edge's environment or files (`{$…}`, `{env.…}`, `{file.…}`) are refused.
+
+These pages need the edge job of this release (it renders the new Consul
+meta); an older edge ignores them and keeps proxying.
+
 ## TCP services
 
 A service that does not speak HTTP (SSH for git, MQTT, a database you

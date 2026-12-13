@@ -173,7 +173,9 @@ with project scoping, `server/logsearch.go`); metrics history (charts over 1h-15
 database and node from the autoscaler's Prometheus, `server/history.go`);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
-`app/edge.go`); alerts (node_down, service_down, crash_loop,
+`app/edge.go`); maintenance mode and error pages per service (meta
+`flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
+the edge's unknown app page (`server/edgepages.go`); alerts (node_down, service_down, crash_loop,
 memory_high, disk_high, error_rate, latency_high: conditions with
 pending/firing state in the notify variable, `server/alerts.go`; rules
 with thresholds, scope and channels, silences and history,

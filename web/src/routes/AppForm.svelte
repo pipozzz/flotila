@@ -68,6 +68,8 @@
     if (r) src.ref = r.default_branch
   }
   let seq = 0
+  const pageCodes = ['502', '503', '504']
+  const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/',
@@ -75,6 +77,8 @@
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
     tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
+    maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
+    pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
@@ -162,6 +166,8 @@
         else if (u.password && (u.password.length < 8 || u.password.length > 72)) e[`s${i}.a${j}`] = 'The password needs 8 to 72 characters.'
       })
       if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
+      if (s.web && !s.tcp && !s.domains.length && (s.maint.on || pageCodes.some((c) => s.pages[c].trim()))) e[`s${i}.pages`] = 'The edge serves these pages: add a domain.'
+      else if (s.web && !s.tcp && [s.maint.message, ...pageCodes.map((c) => s.pages[c])].some((m) => m.trim().length > 300)) e[`s${i}.pages`] = 'A message has at most 300 characters.'
       if (s.auto && !s.volumes.length) {
         const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
@@ -225,6 +231,10 @@
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
         // A new password, or the stored hash (the API never returns passwords).
         if (s.auth.length) o.basic_auth = s.auth.map((u) => (u.password ? { user: u.user, password: u.password } : { user: u.user, password_hash: u.hash }))
+        const m = s.maint
+        if (m.on || m.message.trim() || m.allow_ips.length) o.maintenance = { enabled: m.on, ...(m.message.trim() ? { message: m.message.trim() } : {}), ...(m.allow_ips.length ? { allow_ips: m.allow_ips } : {}) }
+        const pages = Object.fromEntries(pageCodes.filter((c) => s.pages[c].trim()).map((c) => [c, s.pages[c].trim()]))
+        if (Object.keys(pages).length) o.error_pages = pages
       }
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
@@ -500,6 +510,37 @@
                           {:else}
                             <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No password: anyone who can reach the domain can open it.</p>
                           {/each}
+                        </div>
+                      </div>
+                    </details>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.maint.on || pageCodes.some((c) => s.pages[c]))}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Maintenance & error pages <span class="text-[12px] font-normal text-faint">what the edge shows instead of the app</span>{#if s.maint.on}<span class="ml-2 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn">maintenance on</span>{/if}</summary>
+                      {#if err(`s${i}.pages`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.pages`)}</p>{/if}
+                      <div class="mt-3 grid gap-4">
+                        <div class="flex items-start gap-3">
+                          <Toggle id="s{s.key}-maint" bind:checked={s.maint.on} label="Maintenance" />
+                          <div>
+                            <label for="s{s.key}-maint" class="text-[13.5px] font-medium">Maintenance</label>
+                            <p class="mt-0.5 text-[12.5px] text-muted">The edge answers every request with a maintenance page (503) and does not proxy to the app. Instances keep running; switching it does not restart them.</p>
+                          </div>
+                        </div>
+                        <Field label="Message" id="s{s.key}-mmsg" optional hint="Plain text, up to 300 characters. Empty: a generic message.">
+                          <textarea id="s{s.key}-mmsg" class="input min-h-16 py-2" rows="2" maxlength="300" bind:value={s.maint.message} placeholder="We are doing some maintenance. Please try again in a few minutes."></textarea>
+                        </Field>
+                        <Field label="Still let through" id="s{s.key}-mips" optional hint="IP addresses or CIDR ranges that reach the app during maintenance (your office, to check it).">
+                          <TagInput id="s{s.key}-mips" bind:values={s.maint.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
+                        </Field>
+                        <div>
+                          <p class="mb-1.5 text-[13px] font-medium">Error pages <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                          <p class="mb-2 text-[12.5px] text-muted">A message on the edge's own page when it cannot get an answer from the app; empty keeps the default. Errors the app returns itself pass through unchanged.</p>
+                          <div class="grid gap-2">
+                            {#each pageCodes as c (c)}
+                              <div class="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+                                <label for="s{s.key}-p{c}" class="mono text-[12.5px] text-muted" title={pageHint[c]}>{c}</label>
+                                <input id="s{s.key}-p{c}" class="input" maxlength="300" bind:value={s.pages[c]} placeholder={pageHint[c]} />
+                              </div>
+                            {/each}
+                          </div>
                         </div>
                       </div>
                     </details>

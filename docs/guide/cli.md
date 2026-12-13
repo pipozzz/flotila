@@ -101,6 +101,20 @@ flotila release              # the release command's last run
 flotila release retry        # run it again after fixing the cause
 ```
 
+## Maintenance
+
+```sh
+flotila maintenance on -m "Back at 14:00."            # every service with a domain
+flotila maintenance on -s admin -allow 203.0.113.0/24 # one service; this office still gets in
+flotila maintenance                                   # which services are in maintenance
+flotila maintenance off
+```
+
+The edge answers with a maintenance page (503) instead of the app; the
+instances keep running and are not restarted. Without `-m` the message set
+before stays (or a generic one). See
+[maintenance and error pages](/guide/edge#maintenance-and-error-pages).
+
 ## Projects as code
 
 `flotila export`, `plan` and `apply` work on a whole project in a file:

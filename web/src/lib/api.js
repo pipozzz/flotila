@@ -233,6 +233,8 @@ export const api = {
   registries: () => req('GET', '/api/registries'),
   // Edge DNS (admin): A records of the healthy edge nodes.
   edgeDNS: () => req('GET', '/api/edge/dns'),
+  edgePages: () => req('GET', '/api/edge/pages'),
+  putEdgePages: (body) => req('PUT', '/api/edge/pages', body),
   putEdgeDNS: (body) => req('PUT', '/api/edge/dns', body),
   deleteEdgeDNS: () => req('DELETE', '/api/edge/dns'),
   syncEdgeDNS: () => req('POST', '/api/edge/dns/sync'),

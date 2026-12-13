@@ -655,6 +655,84 @@ scrape_configs:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("maintenance and error pages", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--maint"
+		web := func(extra map[string]any) map[string]any {
+			sv := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{"maint.it.localhost"}}
+			maps.Copy(sv, extra)
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{sv}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, web(map[string]any{"error_pages": map[string]any{"404": "x"}}))
+		root.must(422, "PUT", "/api/apps/"+id, web(map[string]any{"maintenance": map[string]any{"enabled": true, "message": strings.Repeat("x", 301)}}))
+		root.must(200, "PUT", "/api/apps/"+id, web(map[string]any{"error_pages": map[string]any{"503": "Starting {up}"}}))
+		meta := func() map[string]string {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return job.TaskGroups[0].Services[0].Meta
+		}
+		if m := meta(); m["flotila_page_503"] != "Starting &#123;up&#125;" || m["flotila_maint"] != "" {
+			t.Fatalf("meta %v", m)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		allocs := func() []string {
+			as, _, err := nc.Jobs().Allocations(id, false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var ids []string
+			for _, a := range as {
+				if a.ClientStatus == "running" {
+					ids = append(ids, a.ID)
+				}
+			}
+			slices.Sort(ids)
+			return ids
+		}
+		before := allocs()
+
+		// On through PATCH (the CLI and the UI's switch): the meta changes in
+		// place, the instance keeps running.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"web": map[string]any{
+			"maintenance": map[string]any{"enabled": true, "allow_ips": []string{"10.1.2.3"}}}}})
+		m := meta()
+		if m["flotila_maint"] != app.DefaultMaintenanceMessage || m["flotila_maint_allow"] != "10.1.2.3/32" || m["flotila_page_503"] == "" {
+			t.Fatalf("meta %v", m)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		if after := allocs(); !slices.Equal(before, after) {
+			t.Fatalf("instances replaced: %v → %v", before, after)
+		}
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"web": map[string]any{"maintenance": map[string]any{"enabled": false}}}})
+		if m := meta(); m["flotila_maint"] != "" || m["flotila_maint_allow"] != "" {
+			t.Fatalf("meta after off %v", m)
+		}
+		got := root.must(200, "GET", "/api/apps/"+id, nil)
+		if mt := get(got, "app", "services", 0, "maintenance"); get(mt, "enabled") != false || fmt.Sprint(get(mt, "allow_ips")) != "[10.1.2.3/32]" {
+			t.Fatalf("maintenance in GET %v", mt)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+
+		// The edge's page for unknown hosts lives in the edge's variable.
+		root.must(422, "PUT", "/api/edge/pages", map[string]any{"unknown_app": "<p>{env.CF_API_TOKEN}</p>"})
+		root.must(422, "PUT", "/api/edge/pages", map[string]any{"unknown_app": "a\nFLOTILA_PAGE\nb"})
+		page := "<h1>Nothing at {http.request.host}</h1>"
+		root.must(200, "PUT", "/api/edge/pages", map[string]any{"unknown_app": page})
+		if get(root.must(200, "GET", "/api/edge/pages", nil), "unknown_app") != page {
+			t.Fatal("page not stored")
+		}
+		v, _, err := nc.Variables().Peek(store.EdgeVarPath, nil)
+		if err != nil || v == nil || v.Items["UNKNOWN_APP_PAGE"] != page {
+			t.Fatalf("edge variable %v %v", v, err)
+		}
+		root.must(200, "PUT", "/api/edge/pages", map[string]any{"unknown_app": ""})
+		if get(root.must(200, "GET", "/api/edge/pages", nil), "unknown_app") != "" {
+			t.Fatal("page not removed")
+		}
+	})
+
 	t.Run("tcp service", func(t *testing.T) {
 		root.t = t
 		id, other := proj+"--staging--tcp", proj+"--staging--tcp2"

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/pipozzz/flotila/internal/app"
 	"golang.org/x/term"
 )
 
@@ -31,7 +32,7 @@ var devCommands = map[string]func(args []string) error{
 	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami,
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
-	"run": cmdRun,
+	"run": cmdRun, "maintenance": cmdMaintenance,
 }
 
 const devUsage = `
@@ -56,6 +57,11 @@ const devUsage = `
                                                env and databases (-i: a terminal,
                                                default when stdin is one; -d: start
                                                and print its ID)
+  flotila maintenance -a APP [on|off] [-s service] [-m MESSAGE] [-allow IPS]
+                                               the edge answers with a maintenance
+                                               page (all services with a domain;
+                                               -allow: comma-separated IPs/CIDRs
+                                               that still get through)
 
 APP is <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or
@@ -1020,5 +1026,97 @@ func cmdRun(args []string) error {
 	case rs.Status == "failed":
 		return fmt.Errorf("run %s failed: %s", rs.ID, rs.Error)
 	}
+	return nil
+}
+
+// cmdMaintenance shows or switches the maintenance page of an app's
+// services (those with a domain, or -s).
+func cmdMaintenance(args []string) error {
+	a := newAppFlags("maintenance", true)
+	msg := a.fs.String("m", "", "the message on the page (on; default: the one set before)")
+	allow := a.fs.String("allow", "", "comma-separated IPs or CIDR ranges that still reach the app (on)")
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	sub := ""
+	if len(pos) > 0 {
+		sub = pos[0]
+	}
+	if sub != "" && sub != "on" && sub != "off" || len(pos) > 1 {
+		return errors.New("maintenance: want on, off or nothing (show)")
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var res struct {
+		App struct {
+			Services []struct {
+				Name        string           `json:"name"`
+				Domains     []string         `json:"domains"`
+				Maintenance *app.Maintenance `json:"maintenance"`
+			} `json:"services"`
+		} `json:"app"`
+	}
+	if err := c.getJSON(appPath(id), &res); err != nil {
+		return err
+	}
+	var names []string
+	for _, sv := range res.App.Services {
+		if *a.service == "" && len(sv.Domains) > 0 || *a.service == sv.Name {
+			names = append(names, sv.Name)
+		}
+		if sub != "" {
+			continue
+		}
+		m := sv.Maintenance
+		switch {
+		case len(sv.Domains) == 0:
+		case m == nil || !m.Enabled:
+			fmt.Printf("%s: off\n", sv.Name)
+		default:
+			fmt.Printf("%s: on", sv.Name)
+			if len(m.AllowIPs) > 0 {
+				fmt.Printf(" (open to %s)", strings.Join(m.AllowIPs, " "))
+			}
+			fmt.Println()
+		}
+	}
+	if sub == "" {
+		return nil
+	}
+	if len(names) == 0 {
+		if *a.service != "" {
+			return fmt.Errorf("no service %s", *a.service)
+		}
+		return errors.New("no service with a domain: the maintenance page is the edge's")
+	}
+	m := map[string]any{"enabled": sub == "on"}
+	if *msg != "" {
+		m["message"] = *msg
+	}
+	if *allow != "" {
+		var ips []string
+		for _, ip := range strings.Split(*allow, ",") {
+			if ip = strings.TrimSpace(ip); ip != "" {
+				ips = append(ips, ip)
+			}
+		}
+		m["allow_ips"] = ips
+	}
+	svcs := map[string]any{}
+	for _, n := range names {
+		svcs[n] = map[string]any{"maintenance": m}
+	}
+	b, _ := json.Marshal(map[string]any{"services": svcs})
+	if _, _, err := c.do("PATCH", appPath(id), b); err != nil {
+		return err
+	}
+	fmt.Printf("Maintenance %s for %s.\n", sub, strings.Join(names, ", "))
 	return nil
 }

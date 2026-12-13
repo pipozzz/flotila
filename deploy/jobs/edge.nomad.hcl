@@ -3,7 +3,10 @@
 # Routing: rendered from the Consul catalog. Every service tagged "flotila"
 # with "flotila.domain=<host>" becomes a site, proxied to the instances whose
 # health checks pass (Consul filters out failing ones). Service meta adds
-# rules: flotila_allow (IP allowlist), flotila_auth_<n> (basic auth users);
+# rules: flotila_allow (IP allowlist), flotila_auth_<n> (basic auth users),
+# flotila_maint + flotila_maint_allow (maintenance page instead of the
+# proxy), flotila_page_<502|503|504> (error page messages, already HTML
+# escaped by the control plane);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>. Nomad re-renders on any
 # change and Caddy reloads gracefully; the flotila control plane is not involved.
 #
@@ -31,6 +34,8 @@
 #                X-Forwarded-For apps get)
 #   CLIENT_IP_HEADERS  headers to read it from, in order (default
 #                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
+#   UNKNOWN_APP_PAGE  HTML the edge answers (404) for a host it has no app
+#                for (plain HTTP and wildcard sites); set from the System page
 #   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
 #                CrowdSec is on (System page): every site then goes through
 #                the crowdsec handler and writes an access log
@@ -115,7 +120,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -131,13 +136,19 @@ job "flotila-edge" {
           fail_on_error = false
         }
         data = <<-EOT
+        {{- /* Pages the edge answers with itself (maintenance, error pages):
+               the message is HTML already (app.PageHTML), without quotes,
+               backslashes, braces or line breaks. */}}
+        {{- define "flotila_style" }}<style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f7f9;color:#1f2328}main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .75rem}p{line-height:1.5;margin:0;color:#57606a}@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}p{color:#9198a1}}</style>{{ end }}
+        {{- define "flotila_maint_page" }}<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Down for maintenance</title>{{ template "flotila_style" }}<main><h1>Down for maintenance</h1><p>{{ . }}</p></main></html>{{ end }}
+        {{- define "flotila_error_page" }}<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Service unavailable</title>{{ template "flotila_style" }}<main><h1>Service unavailable</h1><p>{{ . }}</p></main></html>{{ end }}
         {
           http_port {{ env "NOMAD_PORT_http" }}
           https_port {{ env "NOMAD_PORT_https" }}
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -170,7 +181,7 @@ job "flotila-edge" {
             ticker_interval 15s
           }
         {{- end }}{{ end }}{{ end }}
-        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}
+        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}
         {{- end }}{{ end }}
         {{- if $storage }}
           {{ $storage }}
@@ -216,10 +227,23 @@ job "flotila-edge" {
         {{- end }}
         }
 
+        # A host without an app: UNKNOWN_APP_PAGE (the closing marker stays
+        # at the start of the line, so the page keeps its own indentation).
+        (flotila_unknown) {
+        {{- if $unknown }}
+          header Content-Type "text/html; charset=utf-8"
+          respond <<FLOTILA_PAGE
+        {{ $unknown }}
+        FLOTILA_PAGE 404
+        {{- else }}
+          respond "unknown app" 404
+        {{- end }}
+        }
+
         :{{ env "NOMAD_PORT_http" }} {
           import flotila_guard
           respond /healthz "ok" 200
-          respond 404
+          import flotila_unknown
         }
 
         http://{{ env "NOMAD_IP_metrics" }}:{{ env "NOMAD_PORT_metrics" }} {
@@ -241,7 +265,7 @@ job "flotila-edge" {
           }
         {{- end }}
           import flotila_guard
-          respond "unknown app" 404
+          import flotila_unknown
         }
         {{- end }}{{ end }}{{ end }}
         {{ range services }}{{ if .Tags | contains "flotila" }}{{ $svc := .Name }}
@@ -258,9 +282,30 @@ job "flotila-edge" {
         {{- end }}
           import flotila_guard
           encode zstd gzip
-        {{- with service $svc }}{{ $m := (index . 0).ServiceMeta }}
-          # In this order: IP allowlist, basic auth, then the proxy.
+        {{- /* Every instance (|any) for the meta, so the rules and pages
+               hold while none is healthy; only passing ones get traffic. */}}
+        {{- with service (printf "%s|any" $svc) }}{{ $m := (index . 0).ServiceMeta }}
+        {{- $up := "" }}{{ range . }}{{ if eq .Status "passing" }}{{ $up = printf "%s%s:%d " $up .Address .Port }}{{ end }}{{ end }}
+        {{- range "502 503 504" | split " " }}{{ $code := . }}{{ with index $m (printf "flotila_page_%s" $code) }}
+          handle_errors {{ $code }} {
+            header Content-Type "text/html; charset=utf-8"
+            header Cache-Control no-store
+            respond "{{ template "flotila_error_page" . }}" {{ $code }}
+          }
+        {{- end }}{{ end }}
+          # In this order: maintenance, IP allowlist, basic auth, the proxy.
           route {
+        {{- with $m.flotila_maint }}
+        {{- with $m.flotila_maint_allow }}
+            @flotila_maint not client_ip {{ . }}
+        {{- else }}
+            @flotila_maint path *
+        {{- end }}
+            header @flotila_maint Content-Type "text/html; charset=utf-8"
+            header @flotila_maint Cache-Control no-store
+            header @flotila_maint Retry-After 300
+            respond @flotila_maint "{{ template "flotila_maint_page" . }}" 503
+        {{- end }}
         {{- with $m.flotila_allow }}
             @flotila_denied not client_ip {{ . }}
             respond @flotila_denied "forbidden" 403
@@ -272,7 +317,8 @@ job "flotila-edge" {
         {{- end }}{{ end }}
             }
         {{- end }}
-            reverse_proxy {{ range . }}{{ .Address }}:{{ .Port }} {{ end }}{
+        {{- if $up }}
+            reverse_proxy {{ $up }}{
               lb_policy round_robin
               # A dead node black-holes TCP; fail the dial fast, retry on another
               # upstream within the same request and sideline the dead one for 30s.
@@ -286,6 +332,13 @@ job "flotila-edge" {
                 dial_timeout 1s
               }
             }
+        {{- else if $m.flotila_page_503 }}
+            header Content-Type "text/html; charset=utf-8"
+            header Cache-Control no-store
+            respond "{{ template "flotila_error_page" $m.flotila_page_503 }}" 503
+        {{- else }}
+            respond "no healthy instance" 503
+        {{- end }}
           }
         {{- else }}
           respond "no healthy instance" 503

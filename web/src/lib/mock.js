@@ -295,7 +295,9 @@ function appDetail(id) {
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale,
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
-          basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }] } : {}),
+          basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
+          maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
+          error_pages: { 503: 'Staging is starting up. Try again in a minute.' } } : {}),
       })),
       backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
@@ -928,6 +930,7 @@ const registries = [
   { host: 'ghcr.io', username: 'acme-bot', has_password: true },
 ]
 const ago = (s) => new Date(Date.now() - s * 1000).toISOString()
+let edgePages = { unknown_app: '' }
 let edgeDNS = {
   provider: 'cloudflare', token_set: true, names: ['edge.acme.dev', 'acme.dev'], ttl: 60, enabled: true,
   updated: ago(86400 * 3), updated_by: 'admin',
@@ -1142,6 +1145,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const v = csDecisions[i].value
     csDecisions = csDecisions.filter((d) => d.value !== v); crowdsec.decisions = csDecisions.length
     return null
+  }
+  if (p === '/api/edge/pages') {
+    if (method === 'PUT') {
+      if (/\{(\$|env\.|file\.)/.test(body.unknown_app ?? '')) fail(422, 'unknown_app: {$…}, {env.…} and {file.…} placeholders are not allowed')
+      edgePages.unknown_app = (body.unknown_app ?? '').trim()
+    }
+    return { ...edgePages }
   }
   if (p === '/api/edge/dns/sync') {
     if (!edgeDNS) fail(404, 'edge DNS is not set up')

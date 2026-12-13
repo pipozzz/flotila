@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -41,20 +42,29 @@ type volumeModel struct {
 }
 
 type serviceModel struct {
-	Name         types.String     `tfsdk:"name"`
-	Command      types.List       `tfsdk:"command"`
-	Port         types.Int64      `tfsdk:"port"`
-	Domains      types.List       `tfsdk:"domains"`
-	HealthPath   types.String     `tfsdk:"health_path"`
-	Count        types.Int64      `tfsdk:"count"`
-	CPU          types.Int64      `tfsdk:"cpu"`
-	MemoryMB     types.Int64      `tfsdk:"memory_mb"`
-	Volumes      []volumeModel    `tfsdk:"volumes"`
-	Autoscale    *autoscaleModel  `tfsdk:"autoscale"`
-	BasicAuth    []basicAuthModel `tfsdk:"basic_auth"`
-	AllowIPs     types.List       `tfsdk:"allow_ips"`
-	RedirectFrom types.List       `tfsdk:"redirect_from"`
-	TCPPort      types.Int64      `tfsdk:"tcp_port"`
+	Name         types.String      `tfsdk:"name"`
+	Command      types.List        `tfsdk:"command"`
+	Port         types.Int64       `tfsdk:"port"`
+	Domains      types.List        `tfsdk:"domains"`
+	HealthPath   types.String      `tfsdk:"health_path"`
+	Count        types.Int64       `tfsdk:"count"`
+	CPU          types.Int64       `tfsdk:"cpu"`
+	MemoryMB     types.Int64       `tfsdk:"memory_mb"`
+	Volumes      []volumeModel     `tfsdk:"volumes"`
+	Autoscale    *autoscaleModel   `tfsdk:"autoscale"`
+	BasicAuth    []basicAuthModel  `tfsdk:"basic_auth"`
+	AllowIPs     types.List        `tfsdk:"allow_ips"`
+	RedirectFrom types.List        `tfsdk:"redirect_from"`
+	TCPPort      types.Int64       `tfsdk:"tcp_port"`
+	Maintenance  *maintenanceModel `tfsdk:"maintenance"`
+	ErrorPages   types.Map         `tfsdk:"error_pages"`
+}
+
+// maintenanceModel: the edge answers with a maintenance page while enabled.
+type maintenanceModel struct {
+	Enabled  types.Bool   `tfsdk:"enabled"`
+	Message  types.String `tfsdk:"message"`
+	AllowIPs types.List   `tfsdk:"allow_ips"`
 }
 
 // basicAuthModel: the password stays in the state as configured; the API
@@ -131,7 +141,13 @@ type apiApp struct {
 		AllowIPs     []string `json:"allow_ips,omitempty"`
 		RedirectFrom []string `json:"redirect_from,omitempty"`
 		TCPPort      int64    `json:"tcp_port,omitempty"`
-		Autoscale    *struct {
+		Maintenance  *struct {
+			Enabled  bool     `json:"enabled"`
+			Message  string   `json:"message"`
+			AllowIPs []string `json:"allow_ips"`
+		} `json:"maintenance,omitempty"`
+		ErrorPages map[string]string `json:"error_pages,omitempty"`
+		Autoscale  *struct {
 			Min      int64   `json:"min"`
 			Max      int64   `json:"max"`
 			CPU      int64   `json:"cpu_percent,omitempty"`
@@ -183,6 +199,15 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"redirect_from": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains that redirect (308) to the first domain."},
 			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed)."},
 			"tcp_port":      schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
+			"maintenance": schema.SingleNestedAttribute{Optional: true,
+				Description: "While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running.",
+				Attributes: map[string]schema.Attribute{
+					"enabled":   schema.BoolAttribute{Required: true},
+					"message":   schema.StringAttribute{Optional: true, Description: "Plain text on the page, up to 300 characters (default: a generic message)."},
+					"allow_ips": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges that still reach the service."},
+				}},
+			"error_pages": schema.MapAttribute{Optional: true, ElementType: types.StringType,
+				Description: "Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters)."},
 			"basic_auth": schema.ListNestedAttribute{Optional: true, Description: "HTTP basic auth at the edge.",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 					"user":          schema.StringAttribute{Required: true},
@@ -281,6 +306,19 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 			if v := strList(ctx, l); len(v) > 0 {
 				sm[k] = v
 			}
+		}
+		if mt := s.Maintenance; mt != nil {
+			mm := map[string]any{"enabled": mt.Enabled.ValueBool()}
+			if p := strPtr(mt.Message); p != nil {
+				mm["message"] = *p
+			}
+			if v := strList(ctx, mt.AllowIPs); len(v) > 0 {
+				mm["allow_ips"] = v
+			}
+			sm["maintenance"] = mm
+		}
+		if v := strMap(ctx, s.ErrorPages); len(v) > 0 {
+			sm["error_pages"] = v
 		}
 		var users []any
 		for _, u := range s.BasicAuth {
@@ -400,7 +438,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType)}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
@@ -424,6 +462,27 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		// the configured spelling while the entries are the same in number.
 		if !p.AllowIPs.IsNull() && !p.AllowIPs.IsUnknown() && len(p.AllowIPs.Elements()) == len(s.AllowIPs) {
 			sm.AllowIPs = p.AllowIPs
+		}
+		sm.ErrorPages = mapOf(s.ErrorPages, p.ErrorPages)
+		switch mt, pm := s.Maintenance, p.Maintenance; {
+		case mt != nil:
+			mm := &maintenanceModel{Enabled: types.BoolValue(mt.Enabled), Message: types.StringNull(), AllowIPs: types.ListNull(types.StringType)}
+			if pm != nil {
+				mm.Message, mm.AllowIPs = optString(mt.Message, pm.Message), listOf(mt.AllowIPs, pm.AllowIPs)
+				// The API trims the message and canonicalizes addresses.
+				if strings.TrimSpace(pm.Message.ValueString()) == mt.Message && !pm.Message.IsNull() {
+					mm.Message = pm.Message
+				}
+				if !pm.AllowIPs.IsNull() && !pm.AllowIPs.IsUnknown() && len(pm.AllowIPs.Elements()) == len(mt.AllowIPs) {
+					mm.AllowIPs = pm.AllowIPs
+				}
+			} else {
+				mm.Message, mm.AllowIPs = optString(mt.Message, types.StringNull()), listOf(mt.AllowIPs, types.ListNull(types.StringType))
+			}
+			sm.Maintenance = mm
+		case pm != nil && !pm.Enabled.ValueBool():
+			// Off without a message or addresses: the API keeps nothing.
+			sm.Maintenance = pm
 		}
 		if len(s.BasicAuth) == 0 && p.BasicAuth != nil {
 			sm.BasicAuth = []basicAuthModel{}

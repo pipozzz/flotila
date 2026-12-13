@@ -36,3 +36,12 @@ func (s *Store) SetEdgeVar(key, value string) error {
 	_, _, err = s.c.Variables().CheckedUpdate(v, w)
 	return err
 }
+
+// EdgeVarItem reads one item of the edge job's variable ("" when unset).
+func (s *Store) EdgeVarItem(key string) (string, error) {
+	v, _, err := s.c.Variables().Peek(EdgeVarPath, &api.QueryOptions{Namespace: "default"})
+	if err != nil || v == nil {
+		return "", err
+	}
+	return v.Items[key], nil
+}

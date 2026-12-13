@@ -13,7 +13,15 @@ resource "flotila_app" "api" {
   env_groups  = [flotila_env_group.mail.name]
   databases   = [{ db = flotila_database.db.id }]
   services = [
-    { name = "web", port = 80, domains = ["api.example.com"], count = 2 },
+    {
+      name    = "web"
+      port    = 80
+      domains = ["api.example.com"]
+      count   = 2
+      # The edge's pages: a maintenance switch and messages for 502/503/504.
+      maintenance = { enabled = false, message = "Back in a few minutes.", allow_ips = ["203.0.113.0/24"] }
+      error_pages = { "503" = "The API is starting up. Try again in a minute." }
+    },
     { name = "worker", command = ["/whoami", "--port", "8081"] },
   ]
 }

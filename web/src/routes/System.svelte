@@ -7,6 +7,7 @@
   import Registries from '../components/Registries.svelte'
   import EdgeDNS from '../components/EdgeDNS.svelte'
   import CrowdSec from '../components/CrowdSec.svelte'
+  import EdgePages from '../components/EdgePages.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
   import { api } from '../lib/api.js'
   import { refresh } from '../lib/data.svelte.js'
@@ -135,6 +136,7 @@
   <GitHubApps />
   <Registries />
   <EdgeDNS />
+  <EdgePages />
   <CrowdSec />
 </div>
 

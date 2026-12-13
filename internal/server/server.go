@@ -109,6 +109,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/edge/dns", s.need(A, s.putEdgeDNS))
 	mux.HandleFunc("DELETE /api/edge/dns", s.need(A, s.deleteEdgeDNS))
 	mux.HandleFunc("POST /api/edge/dns/sync", s.need(A, s.syncEdgeDNSNow))
+	mux.HandleFunc("GET /api/edge/pages", s.need(A, s.getEdgePages))
+	mux.HandleFunc("PUT /api/edge/pages", s.need(A, s.putEdgePages))
 	mux.HandleFunc("GET /api/crowdsec", s.need(A, s.getCrowdSec))
 	mux.HandleFunc("PUT /api/crowdsec", s.need(A, s.putCrowdSec))
 	mux.HandleFunc("GET /api/crowdsec/decisions", s.need(A, s.crowdsecDecisions))
