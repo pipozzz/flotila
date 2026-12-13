@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -185,5 +187,34 @@ func TestAppID(t *testing.T) {
 	*a.app = ""
 	if _, err := a.appID(); err == nil || !strings.Contains(err.Error(), "-a") {
 		t.Fatal(err)
+	}
+}
+
+func TestRun(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"POST /api/apps/shop--prod--web/runs":         `{"id":"ab12cd34","job":"shop--prod--web--run-ab12cd34","status":"pending"}`,
+		"GET /api/apps/shop--prod--web/runs/ab12cd34": `{"id":"ab12cd34","job":"shop--prod--web--run-ab12cd34","status":"failed","exit_code":3,"alloc":"0123456789"}`,
+		"GET /api/apps/shop--prod--web/logs":          "migrated\n",
+	})
+	err := cmdRun([]string{"-a", "shop/prod/web", "-timeout", "10m", "--", "bin/rake", "db:migrate"})
+	if code, ok := err.(exitCode); !ok || code != 3 {
+		t.Fatalf("exit: %v", err)
+	}
+	var got map[string]any
+	json.Unmarshal([]byte(f.body["POST /api/apps/shop--prod--web/runs"]), &got)
+	if fmt.Sprint(got["command"]) != "[bin/rake db:migrate]" || got["interactive"] != false || got["timeout_seconds"] != float64(600) {
+		t.Fatalf("run body %v", got)
+	}
+	if !slices.Contains(f.calls, "GET /api/apps/shop--prod--web/logs") {
+		t.Fatalf("no logs read: %v", f.calls)
+	}
+	if c := runCommand([]string{"echo $HOME | wc -c"}); len(c) != 3 || c[0] != "/bin/sh" {
+		t.Fatalf("shell line: %v", c)
+	}
+	if c := runCommand([]string{"rails", "console"}); len(c) != 2 {
+		t.Fatalf("args: %v", c)
+	}
+	if err := cmdRun([]string{"-a", "shop/prod/web"}); err == nil {
+		t.Fatal("no command: no error")
 	}
 }

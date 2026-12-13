@@ -35,6 +35,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
@@ -1750,6 +1751,139 @@ scrape_configs:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 		if _, _, err := nc.Jobs().Info(app.ReleaseJobID(id), nil); err == nil {
 			t.Fatal("release job left after delete")
+		}
+	})
+
+	t.Run("one-off runs", func(t *testing.T) {
+		// flotila run: a command in the app's image with its env, its output
+		// and exit code; an interactive one through exec, removed after.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itrun", map[string]any{"environments": []string{"staging"}})
+		id := "itrun--staging--web"
+		defer root.call("DELETE", "/api/projects/itrun", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]string{"GREETING": "hi"},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		runs := "/api/apps/" + id + "/runs"
+		root.must(422, "POST", runs, map[string]any{"command": []string{}})
+		root.must(422, "POST", runs, map[string]any{"command": []string{"true"}, "timeout_seconds": 10})
+		waitRun := func(run string, until func(any) bool) any {
+			t.Helper()
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+				v := root.must(200, "GET", runs+"/"+run, nil)
+				if until(v) {
+					return v
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("run %s: %v", run, v)
+				}
+			}
+		}
+		ended := func(v any) bool {
+			st := get(v, "status")
+			return st == "succeeded" || st == "failed" || st == "stopped"
+		}
+
+		// Non-interactive: output and exit code.
+		r := root.must(200, "POST", runs, map[string]any{"command": []string{"sh", "-c", "echo g=$GREETING; exit 3"}})
+		fail := fmt.Sprint(get(r, "id"))
+		if get(r, "user") != "root" || get(r, "interactive") != false || fmt.Sprint(get(r, "command")) != "[sh -c echo g=$GREETING; exit 3]" {
+			t.Fatalf("run: %v", r)
+		}
+		v := waitRun(fail, ended)
+		if get(v, "status") != "failed" || get(v, "exit_code") != 3.0 {
+			t.Fatalf("failed run: %v", v)
+		}
+		if out := root.must(200, "GET", "/api/apps/"+id+"/logs?run="+fmt.Sprint(get(v, "job")), nil); !strings.Contains(fmt.Sprint(out), "g=hi") {
+			t.Fatalf("run output: %v", out)
+		}
+		r = root.must(200, "POST", runs, map[string]any{"command": []string{"true"}})
+		if v := waitRun(fmt.Sprint(get(r, "id")), ended); get(v, "status") != "succeeded" || get(v, "exit_code") != 0.0 {
+			t.Fatalf("run: %v", v)
+		}
+		if l := root.must(200, "GET", runs, nil).([]any); len(l) != 2 || get(l[0], "id") != get(r, "id") {
+			t.Fatalf("runs: %v", l)
+		}
+		s.reconcileRuns() // finished just now: kept
+		root.must(200, "GET", runs+"/"+fail, nil)
+		root.must(204, "DELETE", runs+"/"+fail, nil)
+		root.must(404, "GET", runs+"/"+fail, nil)
+		root.must(404, "GET", runs+"/"+fail+"x", nil)
+		// Past its deadline: stopped; finished longer than runKeep ago: removed.
+		late := render.Run{ID: "1a7e1a7e", Command: []string{"sleep", "600"}, User: "root", Deadline: time.Now().Add(-time.Second)}
+		a, _ := s.store.Get(id)
+		if err := s.store.PutVar("default", store.EnvPath(app.RunJobID(id, late.ID)), a.Env); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := nc.Jobs().Register(render.RunJob(a, late), nil); err != nil {
+			t.Fatal(err)
+		}
+		waitRun(late.ID, func(v any) bool { return get(v, "status") == "running" })
+		s.reconcileRuns()
+		if v := waitRun(late.ID, ended); get(v, "status") != "stopped" {
+			t.Fatalf("late run: %v", v)
+		}
+		keep := runKeep
+		runKeep = 0
+		s.reconcileRuns()
+		runKeep = keep
+		for _, x := range []any{late.ID, get(r, "id")} {
+			root.must(404, "GET", runs+"/"+fmt.Sprint(x), nil)
+		}
+		if v, _ := s.store.GetVar("default", store.EnvPath(app.RunJobID(id, late.ID))); len(v) != 0 {
+			t.Fatalf("late run env left: %v", v)
+		}
+
+		// Interactive: the command runs through exec; the run is removed
+		// when the session ends.
+		r = root.must(200, "POST", runs, map[string]any{"command": []string{"sh", "-c", "echo inside=$GREETING"}, "interactive": true})
+		ia := fmt.Sprint(get(r, "id"))
+		v = waitRun(ia, func(v any) bool { return get(v, "status") != "pending" })
+		if get(v, "status") != "running" {
+			t.Fatalf("interactive run: %v", v)
+		}
+		other := root.must(200, "POST", runs, map[string]any{"command": []string{"true"}})
+		root.must(409, "GET", "/api/apps/"+id+"/exec?run="+fmt.Sprint(get(other, "job")), nil) // not interactive
+		u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/api/apps/" + id + "/exec?run=" + fmt.Sprint(get(v, "job"))
+		conn, res, err := (&websocket.Dialer{Subprotocols: []string{"flotila"}}).Dial(u, http.Header{"Authorization": {"Bearer " + itToken}})
+		if err != nil {
+			t.Fatalf("exec: %v %v", err, res)
+		}
+		var out strings.Builder
+		exit := ""
+		conn.SetReadDeadline(time.Now().Add(time.Minute))
+		for exit == "" {
+			typ, b, err := conn.ReadMessage()
+			if err != nil {
+				t.Fatalf("exec read: %v (output %q)", err, out.String())
+			}
+			if typ == websocket.BinaryMessage {
+				out.Write(b)
+			} else {
+				exit = string(b)
+			}
+		}
+		conn.Close()
+		if !strings.Contains(out.String(), "inside=hi") || exit != `{"exit":0}` {
+			t.Fatalf("interactive run: %q %s", out.String(), exit)
+		}
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			if code, _ := root.call("GET", runs+"/"+ia, nil); code == 404 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("interactive run not removed after its session")
+			}
+		}
+		if v, _ := s.store.GetVar("default", store.EnvPath(app.RunJobID(id, ia))); len(v) != 0 {
+			t.Fatalf("run env left: %v", v)
+		}
+
+		// Deleting the app removes its runs.
+		root.must(200, "POST", runs, map[string]any{"command": []string{"sleep", "600"}})
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if l, _, _ := nc.Jobs().PrefixList(id + "--run-"); len(l) != 0 {
+			t.Fatalf("runs left after the app: %v", l)
 		}
 	})
 

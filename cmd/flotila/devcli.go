@@ -31,6 +31,7 @@ var devCommands = map[string]func(args []string) error{
 	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami,
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
+	"run": cmdRun,
 }
 
 const devUsage = `
@@ -38,7 +39,7 @@ const devUsage = `
   flotila logout | whoami
   flotila apps [-p project]                    apps you can see, with their state
   flotila status  -a APP                       instances (service, node, health)
-  flotila logs    -a APP [-s service] [-n bytes] [-f]
+  flotila logs    -a APP [-s service | -run RUN] [-n bytes] [-f]
   flotila exec    -a APP [-s service] [-i instance]   a shell in a running instance
   flotila env     -a APP                       variable names (values are write-only)
   flotila env set   -a APP KEY=VALUE...        set variables and deploy
@@ -49,6 +50,11 @@ const devUsage = `
                                                new image, or build a git app (ref)
   flotila rollback -a APP [BUILD]              deploy the previous (or that) build
   flotila release -a APP [retry]               the release command's last run
+  flotila run     -a APP [-i] [-timeout D] [-d] -- COMMAND [ARGS...]
+                                               a one-off command with the app's image,
+                                               env and databases (-i: a terminal,
+                                               default when stdin is one; -d: start
+                                               and print its ID)
 
 APP is <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or
@@ -310,6 +316,7 @@ func cmdLogs(args []string) error {
 	a := newAppFlags("logs", true)
 	follow := a.fs.Bool("f", false, "follow new output")
 	tail := a.fs.Int("n", 16<<10, "bytes of earlier output per instance")
+	run := a.fs.String("run", "", "a one-off run (its ID from flotila run -d)")
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -320,6 +327,18 @@ func cmdLogs(args []string) error {
 	c, err := newClient()
 	if err != nil {
 		return err
+	}
+	if *run != "" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		q := url.Values{"run": {id + "--run-" + *run}, "tail": {fmt.Sprint(*tail)}, "follow": {fmt.Sprint(*follow)}}
+		body, err := c.stream(ctx, appPath(id, "/logs?"+q.Encode()))
+		if err != nil {
+			return err
+		}
+		defer body.Close()
+		io.Copy(os.Stdout, body)
+		return nil
 	}
 	ins, err := c.instances(id, *a.service)
 	if err != nil {
@@ -401,7 +420,13 @@ func cmdExec(args []string) error {
 			return errors.New("no running instance")
 		}
 	}
-	u, _ := url.Parse(c.base + appPath(id, "/exec?alloc="+url.QueryEscape(alloc)))
+	return c.terminal(appPath(id, "/exec?alloc="+url.QueryEscape(alloc)))
+}
+
+// terminal connects the local terminal to an exec websocket; the remote
+// command's exit status becomes an exitCode.
+func (c *client) terminal(path string) error {
+	u, _ := url.Parse(c.base + path)
 	u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
 	d := websocket.Dialer{Subprotocols: []string{"flotila"}, HandshakeTimeout: 30 * time.Second, TLSClientConfig: c.tls}
 	h := http.Header{}
@@ -849,6 +874,136 @@ func cmdRelease(args []string) error {
 	}
 	if r.Pending && r.Status == "failed" {
 		fmt.Printf("The new image is not deployed. Fix the cause, then: flotila release -a %s retry\n", id)
+	}
+	return nil
+}
+
+// runState is what GET /api/apps/{id}/runs/{run} answers.
+type runState struct {
+	ID          string   `json:"id"`
+	Job         string   `json:"job"`
+	Command     []string `json:"command"`
+	Interactive bool     `json:"interactive"`
+	Status      string   `json:"status"`
+	ExitCode    *int     `json:"exit_code"`
+	Error       string   `json:"error"`
+	Alloc       string   `json:"alloc"`
+}
+
+func (r runState) done() bool {
+	return r.Status == "succeeded" || r.Status == "failed" || r.Status == "stopped"
+}
+
+// runCommand is the command of flotila run: one argument with spaces is a
+// shell line.
+func runCommand(args []string) []string {
+	if len(args) == 1 && strings.ContainsAny(args[0], " \t|&;<>$") {
+		return []string{"/bin/sh", "-c", args[0]}
+	}
+	return args
+}
+
+func cmdRun(args []string) error {
+	a := newAppFlags("run", false)
+	interactive := a.fs.Bool("i", term.IsTerminal(int(os.Stdin.Fd())), "a terminal (the command runs through exec)")
+	timeout := a.fs.Duration("timeout", time.Hour, "stopped after this long (1m to 24h)")
+	detach := a.fs.Bool("d", false, "start it and print its ID (not with -i)")
+	if err := a.fs.Parse(args); err != nil {
+		return err
+	}
+	cmd := runCommand(a.fs.Args())
+	if len(cmd) == 0 {
+		return errors.New("run: which command? flotila run -a APP -- COMMAND [ARGS...]")
+	}
+	if *detach {
+		*interactive = false
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	b, _ := json.Marshal(map[string]any{"command": cmd, "interactive": *interactive, "timeout_seconds": int(timeout.Seconds())})
+	out, _, err := c.do("POST", appPath(id, "/runs"), b)
+	if err != nil {
+		return err
+	}
+	var rs runState
+	if err := json.Unmarshal(out, &rs); err != nil {
+		return err
+	}
+	if *detach {
+		fmt.Printf("Started run %s; its output: flotila logs -a %s -run %s\n", rs.ID, *a.app, rs.ID)
+		return nil
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	runPath := appPath(id, "/runs/"+rs.ID)
+	// Interrupted: stop the run too.
+	cleanup := func() {
+		c.do("DELETE", runPath, nil)
+	}
+	wait := func(until func(runState) bool) error {
+		for !until(rs) {
+			select {
+			case <-ctx.Done():
+				cleanup()
+				return fmt.Errorf("interrupted: run %s stopped", rs.ID)
+			case <-time.After(time.Second):
+			}
+			if err := c.getJSON(runPath, &rs); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "Run %s: starting…\n", rs.ID)
+	if err := wait(func(r runState) bool { return r.Status != "pending" }); err != nil {
+		return err
+	}
+	if rs.Status == "failed" && rs.ExitCode == nil {
+		return fmt.Errorf("run %s failed: %s", rs.ID, rs.Error) // did not start
+	}
+	if *interactive {
+		if rs.done() {
+			return fmt.Errorf("run %s ended before the terminal opened (%s): an interactive run needs sleep in the image", rs.ID, rs.Status)
+		}
+		return c.terminal(appPath(id, "/exec?run="+url.QueryEscape(rs.Job)))
+	}
+	// Follow the output until the run ends, then give the stream a moment
+	// to deliver the rest.
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	streamed := make(chan struct{})
+	go func() {
+		defer close(streamed)
+		q := url.Values{"run": {rs.Job}, "tail": {fmt.Sprint(1 << 20)}, "follow": {"true"}}
+		body, err := c.stream(sctx, appPath(id, "/logs?"+q.Encode()))
+		if err != nil {
+			return
+		}
+		defer body.Close()
+		io.Copy(os.Stdout, body)
+	}()
+	if err := wait(runState.done); err != nil {
+		return err
+	}
+	select {
+	case <-streamed:
+	case <-time.After(3 * time.Second):
+		cancel()
+		<-streamed
+	}
+	switch {
+	case rs.Status == "stopped":
+		return fmt.Errorf("run %s was stopped (its timeout, or someone stopped it)", rs.ID)
+	case rs.ExitCode != nil && *rs.ExitCode != 0:
+		return exitCode(*rs.ExitCode)
+	case rs.Status == "failed":
+		return fmt.Errorf("run %s failed: %s", rs.ID, rs.Error)
 	}
 	return nil
 }

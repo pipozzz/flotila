@@ -4,14 +4,18 @@
   //   binary frames = terminal bytes both ways
   //   text frames   = JSON control: up {resize:{cols,rows}}, down {exit} | {error}
   // xterm is loaded on first use, so it never weighs on the rest of the UI.
+  // With run (an interactive one-off run) it runs that run's command in
+  // its own container instead of a shell in an instance (exec?run=<job>);
+  // the server removes the run when the session ends.
   import { tick } from 'svelte'
   import Icon from './Icon.svelte'
   import { isMock, apiToken } from '../lib/api.js'
 
-  let { kind, id, allocs = [] } = $props()
-  const running = $derived(allocs.filter((a) => a.status === 'running'))
+  let { kind, id, allocs = [], run = null, onended } = $props()
+  const running = $derived(run ? [{ id: run.alloc, status: 'running' }] : allocs.filter((a) => a.status === 'running'))
   let alloc = $state('')
   $effect(() => { if (!running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? '' })
+  const what = $derived(run ? 'command' : 'shell')
 
   let phase = $state('idle') // idle | loading | connecting | open | closed
   let note = $state('')
@@ -51,7 +55,8 @@
     await tick() // the box is visible from now on, so it can take focus
     try { fit.fit() } catch {}
     term.focus()
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/${kind}/${encodeURIComponent(id)}/exec?alloc=${encodeURIComponent(target)}`
+    const q = run ? `run=${encodeURIComponent(run.job)}` : `alloc=${encodeURIComponent(target)}`
+    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/${kind}/${encodeURIComponent(id)}/exec?${q}`
     ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, apiToken() ? ['flotila', `bearer.${apiToken()}`] : ['flotila'])
     ws.binaryType = 'arraybuffer'
     const sock = ws
@@ -60,16 +65,17 @@
       try { fit.fit() } catch {}
       if (sock.readyState === 1 && term) sock.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }))
     }
-    sock.onopen = () => { phase = 'open'; resize(); term?.writeln(dim(`connected to ${target}`)) }
+    sock.onopen = () => { phase = 'open'; resize(); term?.writeln(dim(run ? `$ ${run.command.join(' ')}` : `connected to ${target}`)) }
     sock.onmessage = (ev) => {
       if (typeof ev.data !== 'string') { term?.write(new Uint8Array(ev.data)); return }
       const m = JSON.parse(ev.data)
-      if ('exit' in m) term?.writeln(`\r\n${dim(`[shell exited with code ${m.exit}]`)}`)
+      if ('exit' in m) term?.writeln(`\r\n${dim(`[${what} exited with code ${m.exit}]`)}`)
       if (m.error) term?.writeln(`\r\n\x1b[31m${m.error}\x1b[0m`)
     }
     sock.onclose = (ev) => {
       if (sock !== ws) return
       phase = 'closed'
+      if (run) onended?.()
       term?.writeln(`\r\n${dim(`[disconnected${ev.code === 1006 ? ': connection refused or lost' : ''}]`)}`)
     }
     term.onData((d) => { if (sock.readyState === 1) sock.send(enc.encode(d)) })
@@ -94,16 +100,20 @@
 
 <div class="card overflow-hidden">
   <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-    <label class="sr-only" for="sh-alloc">Instance</label>
-    <select id="sh-alloc" bind:value={alloc} disabled={live} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px] disabled:opacity-60">
-      {#each running as a (a.id)}<option value={a.id}>{a.service ? `${a.service} · ` : ''}{a.id} · {a.node}</option>{/each}
-      {#if !running.length}<option value="">no running instance</option>{/if}
-    </select>
+    {#if run}
+      <span class="mono min-w-0 truncate text-[12.5px]" title={run.command.join(' ')}>$ {run.command.join(' ')}</span>
+    {:else}
+      <label class="sr-only" for="sh-alloc">Instance</label>
+      <select id="sh-alloc" bind:value={alloc} disabled={live} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px] disabled:opacity-60">
+        {#each running as a (a.id)}<option value={a.id}>{a.service ? `${a.service} · ` : ''}{a.id} · {a.node}</option>{/each}
+        {#if !running.length}<option value="">no running instance</option>{/if}
+      </select>
+    {/if}
     <span class="flex items-center gap-1.5 text-[12px] text-muted"><span class="size-1.5 rounded-full {dot}"></span>{label}</span>
     <div class="ml-auto flex items-center gap-1">
       {#if live}
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}><Icon name="x" class="size-3.5" />Close</button>
-      {:else if phase === 'closed'}
+      {:else if phase === 'closed' && !run}
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}>Clear</button>
         <button type="button" class="btn-primary h-8 text-[12.5px]" onclick={() => { dispose(); phase = 'idle'; open() }} disabled={!alloc}><Icon name="rotate" class="size-3.5" />Reconnect</button>
       {/if}
@@ -115,12 +125,17 @@
     {#if phase === 'idle' || phase === 'loading'}
       <div class="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
         <span class="flex size-11 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-[#5eead4]"><Icon name="terminal" class="size-5" /></span>
-        <p class="text-[15px] font-medium text-[#e6edf3]">Shell inside the running container</p>
-        <p class="max-w-md text-[13px] leading-relaxed text-[#8b96a5]">Opens bash (or sh) as the image's user. Everything you type runs for real, and the session is recorded in the audit log.</p>
+        {#if run}
+          <p class="text-[15px] font-medium text-[#e6edf3]">Interactive run</p>
+          <p class="max-w-md text-[13px] leading-relaxed text-[#8b96a5]">Runs the command with a terminal in its own container, with the app's env and databases. The run is removed when you close the terminal or the command exits.</p>
+        {:else}
+          <p class="text-[15px] font-medium text-[#e6edf3]">Shell inside the running container</p>
+          <p class="max-w-md text-[13px] leading-relaxed text-[#8b96a5]">Opens bash (or sh) as the image's user. Everything you type runs for real, and the session is recorded in the audit log.</p>
+        {/if}
         <button type="button" class="btn-primary mt-1" onclick={open} disabled={!alloc || phase === 'loading'}>
-          <Icon name="terminal" class="size-3.5" />{phase === 'loading' ? 'Loading…' : 'Open shell'}
+          <Icon name="terminal" class="size-3.5" />{phase === 'loading' ? 'Loading…' : run ? 'Open terminal' : 'Open shell'}
         </button>
-        {#if !running.length}<p class="text-[12px] text-[#8b96a5]">No running instance to connect to.</p>{/if}
+        {#if !running.length && !run}<p class="text-[12px] text-[#8b96a5]">No running instance to connect to.</p>{/if}
         {#if note}<p class="text-[12px] text-[#f87171]">{note}</p>{/if}
       </div>
     {/if}

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -49,12 +50,32 @@ func bearerSubprotocol(r *http.Request) string {
 }
 
 // exec opens an interactive shell in one instance of an app or database.
+// With ?run=<job> of an interactive run it runs that run's command instead,
+// and removes the run when the session ends.
 func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	job, task, ok := s.workload(w, r)
 	if !ok {
 		return
 	}
-	al, err := s.findAlloc(job, r.URL.Query().Get("alloc"))
+	cmd, alloc, runJob := shell, r.URL.Query().Get("alloc"), ""
+	if run := r.URL.Query().Get("run"); run != "" {
+		j, err := s.runJob(job, run)
+		if err != nil || task != "app" {
+			httpErr(w, 404, errors.New("not a run of this app"))
+			return
+		}
+		v := s.runState(j)
+		if !v.Interactive {
+			httpErr(w, 409, errors.New("not an interactive run: read its output with GET …/logs?run="))
+			return
+		}
+		if v.Status == "pending" {
+			httpErr(w, 409, errors.New("the run is starting; try again in a moment"))
+			return
+		}
+		job, cmd, alloc, runJob = *j.ID, v.Command, v.Alloc, *j.ID
+	}
+	al, err := s.findAlloc(job, alloc)
 	if err != nil {
 		httpErr(w, 404, err)
 		return
@@ -68,6 +89,13 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		return // Upgrade already answered
 	}
 	defer conn.Close()
+	if runJob != "" {
+		defer func() {
+			if err := s.removeRun(runJob); err != nil {
+				slog.Warn("run: remove after exec", "job", runJob, "err", err)
+			}
+		}()
+	}
 	id := who(r)
 	start := time.Now()
 	slog.Info("audit", "user", id.Name, "via", id.Via, "method", "EXEC", "path", r.URL.Path, "alloc", al.ID[:8])
@@ -131,7 +159,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	out := wsWriter{send}
-	code, err := s.nomad.Allocations().Exec(ctx, al, task, true, shell, stdinR, out, out, sizes, nil)
+	code, err := s.nomad.Allocations().Exec(ctx, al, task, true, cmd, stdinR, out, out, sizes, nil)
 	switch {
 	case ctx.Err() != nil: // browser went away
 	case err != nil:

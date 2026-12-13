@@ -101,6 +101,14 @@ export const api = {
   releaseLogs: (id, alloc, { follow = false, signal } = {}) =>
     req('GET', `/api/apps/${enc(id)}/logs?release=true&alloc=${enc(alloc)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
 
+  // One-off runs (flotila run); output: logs with ?run=<job>, an
+  // interactive one through exec with ?run=<job>.
+  runs: (id) => req('GET', `/api/apps/${enc(id)}/runs`),
+  startRun: (id, body) => req('POST', `/api/apps/${enc(id)}/runs`, body),
+  stopRun: (id, run) => req('DELETE', `/api/apps/${enc(id)}/runs/${enc(run)}`),
+  runLogs: (id, job, { follow = false, signal } = {}) =>
+    req('GET', `/api/apps/${enc(id)}/logs?run=${enc(job)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
+
   builds: (id) => req('GET', `/api/apps/${enc(id)}/builds`),
   build: (id, ref) => req('POST', `/api/apps/${enc(id)}/build`, ref ? { ref } : {}),
   buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),

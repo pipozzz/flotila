@@ -63,6 +63,21 @@ flotila env set -g shop/mail SMTP_PASSWORD=…
 flotila env unset -g shop/staging/mail SMTP_HOST
 ```
 
+## One-off commands
+
+```sh
+flotila run -- bin/rails console           # interactive when stdin is a terminal
+flotila run -- bin/rails db:seed           # output and exit code come back
+flotila run -- 'echo $DATABASE_URL | cut -c1-12'   # one argument with shell syntax: sh -c
+flotila run -d -- bin/rake reindex          # start it, print its ID
+flotila logs -run 5f0e2a91 -f               # its output
+```
+
+A run is a new container with the app's image, env and databases (see
+[one-off runs](/guide/concepts#one-off-runs)); `-i=false` runs a command
+without a terminal even from one, `-timeout 6h` lets it run longer (default
+1h, at most 24h). Ctrl-C stops the run.
+
 ## Deploy and roll back
 
 ```sh
