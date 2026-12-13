@@ -55,3 +55,43 @@ func TestDesiredAppAndDiff(t *testing.T) {
 		t.Fatal("unknown database: no error")
 	}
 }
+
+func TestDesiredGroup(t *testing.T) {
+	cur := &app.EnvGroup{Project: "s", Name: "mail", Description: "mail", Env: map[string]string{"HOST": "smtp", "PASS": "x", "OLD": "1"}}
+
+	// The export plans to no change.
+	var f app.EnvGroupFile
+	remarshal(exportGroup(cur), &f)
+	want, err := desiredGroup(f, cur, "s", "", "mail")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := diff(canonGroup(cur), canonGroup(want)); len(d) != 0 {
+		t.Fatalf("round trip differs: %v", d)
+	}
+
+	// A kept secret, a new number, a removed key, a new description.
+	f = app.EnvGroupFile{}
+	remarshal(map[string]any{"description": "Mail", "env": map[string]any{"PASS": nil, "HOST": "smtp", "PORT": 587}}, &f)
+	if want, err = desiredGroup(f, cur, "s", "", "mail"); err != nil {
+		t.Fatal(err)
+	}
+	if want.Env["PASS"] != "x" || want.Env["PORT"] != "587" {
+		t.Fatalf("env %v", want.Env)
+	}
+	if got, exp := diff(canonGroup(cur), canonGroup(want)), []string{"description", "env.OLD", "env.PORT"}; !reflect.DeepEqual(got, exp) {
+		t.Fatalf("diff %v, want %v", got, exp)
+	}
+
+	// null without a current value, a map value, a bad key.
+	for _, env := range []map[string]any{{"NOPE": nil}, {"X": map[string]any{"a": 1}}, {"1BAD": "x"}} {
+		f = app.EnvGroupFile{}
+		remarshal(map[string]any{"env": env}, &f)
+		if _, err := desiredGroup(f, cur, "s", "", "mail"); err == nil {
+			t.Fatalf("env %v: no error", env)
+		}
+	}
+	if groupID("s", "", "mail") != "s/mail" || groupID("s", "prod", "mail") != "s/prod/mail" {
+		t.Fatal("groupID")
+	}
+}

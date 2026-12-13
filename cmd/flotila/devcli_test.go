@@ -71,6 +71,39 @@ func TestEnvSetUnset(t *testing.T) {
 	}
 }
 
+func TestEnvGroup(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"PATCH /api/projects/shop/env-groups/mail": `{"group":{"apps":["shop--prod--web"]},"rollout":"r1"}`,
+		"GET /api/projects/shop/env-groups/mail":   `{"env_keys":["B","A"]}`,
+	})
+	t.Setenv("FLOTILA_APP", "shop/prod/web") // -g wins over the default app
+	if err := cmdEnv([]string{"set", "-g", "shop/mail", "A=1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdEnv([]string{"unset", "B", "-g", "shop/prod/mail"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdEnv([]string{"-g", "shop/mail"}); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]map[string]any
+	json.Unmarshal([]byte(f.body["PATCH /api/projects/shop/env-groups/mail"]), &got)
+	if v, ok := got["env"]["B"]; !ok || v != nil {
+		t.Fatalf("unset body %v", got)
+	}
+	if strings.Join(f.calls, ",") != "PATCH /api/projects/shop/env-groups/mail,PATCH /api/projects/shop/env-groups/mail,GET /api/projects/shop/env-groups/mail" {
+		t.Fatalf("calls %v", f.calls)
+	}
+	for _, bad := range []string{"shop", "shop//mail", "a/b/c/d"} {
+		if _, err := groupPath(bad); err == nil {
+			t.Fatalf("group %q: no error", bad)
+		}
+	}
+	if p, _ := groupPath("shop/prod/mail"); p != "/api/projects/shop/env-groups/mail?environment=prod" {
+		t.Fatalf("path %s", p)
+	}
+}
+
 func TestRollbackPicksPreviousBuild(t *testing.T) {
 	f, _ := newFakeAPI(t, map[string]string{
 		"GET /api/apps/a--b--c": `{"app":{"image":"reg/a:3"}}`,

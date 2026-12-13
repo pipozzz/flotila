@@ -44,6 +44,20 @@ PUT /api/apps/shop--production--web
 - A group cannot be deleted while apps take it (409). Copying an
   environment copies its own groups; tearing it down deletes them.
 - Groups belong to one project: a group cannot reach apps of another.
+- `PATCH` changes single variables: `{"env": {"SMTP_HOST": "…",
+  "OLD": null}}` sets the first, removes the second and keeps the rest
+  (it creates the group when there is none).
+
+Besides the UI and the API, groups live in `flotila.yaml`
+(`env_groups` of the project and of each environment, see
+[projects as code](/guide/as-code)), in Terraform (`flotila_env_group`) and
+in the [command line](/guide/cli):
+
+```sh
+flotila env -g shop/mail                           # names (project-wide group)
+flotila env set -g shop/mail SMTP_HOST=smtp.example.com
+flotila env unset -g shop/staging/mail SMTP_HOST   # staging's own group
+```
 
 ## References
 

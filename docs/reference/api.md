@@ -87,6 +87,9 @@ PUT    /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"
                                  (deployer); omitted env keeps the values, {} clears them;
                                  → {"group", "rollout"}: the redeploy of the apps whose env
                                  changed ("" if none); see [Env groups](/guide/env)
+PATCH  /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"?,"env":{"K":"v","OLD":null}}
+                                 (deployer): sets and removes single variables, keeps the
+                                 rest; creates the group if missing; → as PUT
 DELETE /api/projects/{project}/env-groups/{name}[?environment=e]  409 while apps take it
 ```
 

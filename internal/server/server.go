@@ -85,6 +85,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/env-groups", s.need(V, s.listEnvGroups))
 	mux.HandleFunc("GET /api/projects/{project}/env-groups/{group}", s.need(V, s.getEnvGroup))
 	mux.HandleFunc("PUT /api/projects/{project}/env-groups/{group}", s.need(D, s.putEnvGroup))
+	mux.HandleFunc("PATCH /api/projects/{project}/env-groups/{group}", s.need(D, s.patchEnvGroup))
 	mux.HandleFunc("DELETE /api/projects/{project}/env-groups/{group}", s.need(D, s.deleteEnvGroup))
 	mux.HandleFunc("DELETE /api/projects/{project}/environments/{env}", s.need(A, s.deleteEnvironment))
 	mux.HandleFunc("POST /api/logout", s.logout)

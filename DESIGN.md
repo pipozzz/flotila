@@ -410,7 +410,11 @@ apply sends the file's entries to the normal PUT/DELETE handlers, so there
 is one validation path. The plan ID is a hash of the changes and the bodies
 apply would send; apply recomputes the plan and refuses if it differs.
 Secrets never leave the server: export writes nulls, and null in the file
-resolves to the stored value on the server.
+resolves to the stored value on the server. Env groups are planned like
+apps (`env_group` changes, ID `project/name` or `project/env/name`) and
+ordered around them: written before the apps, since an app may only take
+a group that exists, and deleted after the apps, since a group in use
+cannot be deleted.
 
 ### docker-compose import
 `internal/compose` converts a compose file into a `flotila.yaml`, never into

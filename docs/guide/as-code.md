@@ -14,8 +14,13 @@ flotila apply           # asks for "yes"; -yes in CI; -prune also deletes
 ```yaml
 project: sites
 description: Customer blogs
+env_groups:                                     # every environment
+  mail:
+    env: {SMTP_HOST: smtp.example.com, SMTP_PASSWORD: null}
 environments:
   production:
+    env_groups:                                 # this environment's own
+      stripe: {description: Live keys, env: {STRIPE_KEY: ${STRIPE_KEY}}}
     databases:
       blog: {kind: postgres, backup: {schedule: "0 3 * * *"}}
     apps:
@@ -27,17 +32,20 @@ environments:
           mail__options__auth__pass: ${MAIL_PASSWORD}   # from the CLI's environment
           database__client: null                        # null: keep the current value
         databases: [{db: blog}]
+        env_groups: [mail, stripe]
         services:
           - {name: web, port: 2368, domains: [blog.example.com], volumes: [{name: content, path: /var/lib/ghost/content}]}
 ```
 
 - The file is the whole truth for what it names: a field left out is empty.
-  Secrets are the exception: export writes every env value and backup
-  source as `null`, which keeps the value on the server, so an exported file
+  Secrets are the exception: export writes every env value (of apps and
+  [env groups](/guide/env)) and backup source as `null`, which keeps the value on the server, so an exported file
   applies unchanged and holds no secrets. `${NAME}` takes a value from the
   CLI's environment (CI secrets); a missing variable is an error.
-- Apps and databases the file does not name are listed as notes; with
-  `-prune` they are deleted (databases keep their data on disk).
+- Apps, databases and env groups the file does not name are listed as
+  notes; with `-prune` they are deleted (databases keep their data on
+  disk). Groups are written before the apps (an app's `env_groups` must
+  exist) and deleted after them (a group in use cannot be deleted).
   Environments are only added, never deleted; preview environments are
   ignored.
 - Apply runs the plan it showed: if the state changed in between, it stops
@@ -84,8 +92,8 @@ docker-compose* in the UI return them too).
 ## Terraform
 
 [terraform-provider-flotila](https://github.com/pipozzz/flotila/tree/main/terraform-provider-flotila) manages
-projects, databases, apps and image watches (`flotila_project`,
-`flotila_database`, `flotila_app`, `flotila_watch`), and
+projects, databases, apps, env groups and image watches (`flotila_project`,
+`flotila_database`, `flotila_app`, `flotila_env_group`, `flotila_watch`), and
 [cluster autoscaling groups](/guide/autoscaling) (`flotila_cloud_account`, `flotila_autoscaling_group`), with import and
 waiting for healthy deployments. `flotila.yaml` ([projects as code](/guide/as-code)) covers the same
 ground without Terraform; use one of the two per project.

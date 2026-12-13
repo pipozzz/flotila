@@ -150,7 +150,8 @@ release command per app (runs once per new image before the deploy,
 env groups per project or environment and `${{app.KEY}}` / `${{db.URL}}`
 references, resolved before each deploy into the service's link variable
 (`_env`), dependents redeployed by a rollout (`server/envgroups.go`,
-`app/envgroup.go`, docs/guide/env.md);
+`app/envgroup.go`, docs/guide/env.md; also in `flotila.yaml`,
+`flotila env -g` and Terraform `flotila_env_group`);
 private registry credentials per host (copied to each task's own variable path);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
 into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);

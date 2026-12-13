@@ -46,6 +46,8 @@ mock dátach (dev server nemá restic úložisko).
   berú; zmazanie len nepoužitej. Vo formulári appky výber skupín (poradie
   = priorita) a nápoveda k odkazom `${{api.URL}}`; detail appky ich ukazuje.
   Rollouty spustené platformou ukazujú dôvod („env group mail changed“).
+  Plán zo súboru (#/plan) ukazuje zmeny skupín ako „env group“
+  (`meno (all environments)` alebo `prostredie / meno`, odkaz na projekt).
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
 - Edge DNS (System, admin): A záznamy zdravých edge uzlov v Cloudflare; stav

@@ -52,6 +52,17 @@ flotila env unset FEATURE_X
 
 Each change deploys the app (as a PATCH in the UI would).
 
+`-g` works on an [env group](/guide/env) instead of an app:
+`project/name` for a project-wide group, `project/environment/name` for an
+environment's own. `set` creates the group when there is none; the apps
+whose variables change are redeployed as one rollout.
+
+```sh
+flotila env -g shop/mail
+flotila env set -g shop/mail SMTP_PASSWORD=…
+flotila env unset -g shop/staging/mail SMTP_HOST
+```
+
 ## Deploy and roll back
 
 ```sh

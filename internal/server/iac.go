@@ -6,8 +6,12 @@ package server
 //	project: sites
 //	description: Customer blogs
 //	previews: {from: staging, domain: preview.example.com}
+//	env_groups:
+//	  mail: {env: {SMTP_HOST: smtp.example.com, SMTP_PASSWORD: null}}
 //	environments:
 //	  production:
+//	    env_groups:
+//	      stripe: {description: Live keys, env: {STRIPE_KEY: null}}
 //	    databases:
 //	      db: {kind: postgres, backup: {schedule: "0 3 * * *"}}
 //	    apps:
@@ -15,12 +19,14 @@ package server
 //	        image: ghost:5.120
 //	        env: {url: https://blog.example.com, mail__password: null}
 //	        databases: [{db: db}]
+//	        env_groups: [mail, stripe]
 //	        services: [{name: web, port: 2368, domains: [blog.example.com]}]
 //
 // The file is the whole truth for what it names: a field left out is empty
-// (not "keep"), except that secrets are never exported, so an env value or a
-// backup source written as null keeps the current value. Apply goes through
-// the normal handlers (validation, roles, audit log).
+// (not "keep"), except that secrets are never exported, so an env value (of
+// an app or an env group) or a backup source written as null keeps the
+// current value. Apply goes through the normal handlers (validation, roles,
+// audit log).
 
 import (
 	"bytes"
@@ -34,6 +40,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"slices"
 	"sort"
@@ -56,14 +63,15 @@ type (
 
 // change is one step of a plan.
 type change struct {
-	Kind   string   `json:"kind"`   // project | database | app
-	ID     string   `json:"id"`     // project name, or database/app ID
+	Kind   string   `json:"kind"`   // project | database | env_group | app
+	ID     string   `json:"id"`     // project name, database/app ID, or env group (groupID)
 	Action string   `json:"action"` // create | update | delete
 	Fields []string `json:"fields,omitempty"`
 	Error  string   `json:"error,omitempty"` // apply: what failed
 	Done   bool     `json:"done,omitempty"`
 
-	body any // what apply sends
+	body  any           // what apply sends
+	group *app.EnvGroup // env_group: which one
 }
 
 type plan struct {
@@ -126,12 +134,32 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	if p.Previews != nil {
 		doc["previews"] = p.Previews
 	}
+	groups, err := s.store.ListEnvGroups(name)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	groupsOf := func(env string) map[string]any {
+		out := map[string]any{}
+		for _, g := range groups {
+			if g.Environment == env {
+				out[g.Name] = exportGroup(g)
+			}
+		}
+		return out
+	}
+	if gs := groupsOf(""); len(gs) > 0 {
+		doc["env_groups"] = gs
+	}
 	envs := map[string]any{}
 	for _, e := range p.Environments {
 		if isPreview(e) {
 			continue
 		}
 		env := map[string]any{}
+		if gs := groupsOf(e); len(gs) > 0 {
+			env["env_groups"] = gs
+		}
 		ad, dd := map[string]any{}, map[string]any{}
 		for _, d := range dbs {
 			if d.Environment == e {
@@ -175,7 +203,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/yaml")
-	fmt.Fprintf(w, "# flotila project %s: flotila plan / flotila apply.\n# null env values and backup sources keep the current (secret) value.\n", p.Name)
+	fmt.Fprintf(w, "# flotila project %s: flotila plan / flotila apply.\n# null env values (of apps and env groups) and backup sources keep the current (secret) value.\n", p.Name)
 	w.Write(out)
 }
 
@@ -272,6 +300,61 @@ func canonDB(d *app.Database) map[string]any {
 		c["extensions"] = d.Extensions
 	}
 	return c
+}
+
+// exportGroup is an env group as the file has it: keys, values null.
+func exportGroup(g *app.EnvGroup) map[string]any {
+	c := map[string]any{}
+	if g.Description != "" {
+		c["description"] = g.Description
+	}
+	env := map[string]any{}
+	for k := range g.Env {
+		env[k] = nil // secrets stay on the server
+	}
+	if len(env) > 0 {
+		c["env"] = env
+	}
+	return c
+}
+
+func canonGroup(g *app.EnvGroup) map[string]any {
+	env := map[string]any{}
+	for k, v := range g.Env {
+		env[k] = v
+	}
+	return map[string]any{"description": g.Description, "env": env}
+}
+
+// groupID names an env group in a plan: project/name (project-wide) or
+// project/environment/name.
+func groupID(project, env, name string) string {
+	if env == "" {
+		return project + "/" + name
+	}
+	return project + "/" + env + "/" + name
+}
+
+// desiredGroup is the env group the file describes; a null value keeps
+// the current one.
+func desiredGroup(f app.EnvGroupFile, cur *app.EnvGroup, project, env, name string) (*app.EnvGroup, error) {
+	g := &app.EnvGroup{Project: project, Environment: env, Name: name, Description: f.Description, Env: map[string]string{}}
+	for _, k := range slices.Sorted(maps.Keys(f.Env)) {
+		switch v := f.Env[k].(type) {
+		case nil:
+			if cur == nil || !hasKey(cur.Env, k) {
+				return nil, fmt.Errorf("env %s: null keeps the current value, but there is none; set it (for example from ${%s} in the CLI)", k, k)
+			}
+			g.Env[k] = cur.Env[k]
+		case string:
+			g.Env[k] = v
+		case map[string]any, []any:
+			return nil, fmt.Errorf("env %s: a value is text, not a map or a list", k)
+		default:
+			g.Env[k] = fmt.Sprint(v) // numbers and booleans in YAML
+		}
+	}
+	return g, g.Validate()
 }
 
 func splitID(id string) (project, env, name string) {
@@ -480,6 +563,44 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		}
 	}
 
+	// Env groups: written before the apps (an app's env_groups must exist),
+	// deleted after them (a group in use cannot be deleted).
+	curGroups, err := s.store.ListEnvGroups(d.Project)
+	if err != nil {
+		return nil, err
+	}
+	groupAt := map[string]*app.EnvGroup{} // "env/name", env "" = project-wide
+	for _, g := range curGroups {
+		groupAt[g.Environment+"/"+g.Name] = g
+	}
+	fileGroups := map[string]app.EnvGroupFile{}
+	for n, g := range d.EnvGroups {
+		fileGroups["/"+n] = g
+	}
+	for _, e := range envs {
+		for n, g := range d.Environments[e].EnvGroups {
+			fileGroups[e+"/"+n] = g
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(fileGroups)) {
+		env, name, _ := strings.Cut(k, "/")
+		cur := groupAt[k]
+		gid := groupID(d.Project, env, name)
+		want, err := desiredGroup(fileGroups[k], cur, d.Project, env, name)
+		if err != nil {
+			return nil, fmt.Errorf("env group %s: %w", gid, err)
+		}
+		c := change{Kind: "env_group", ID: gid, Action: "create", group: want,
+			body: map[string]any{"description": want.Description, "env": want.Env}}
+		if cur != nil {
+			if c.Fields = diff(canonGroup(cur), canonGroup(want)); len(c.Fields) == 0 {
+				continue
+			}
+			c.Action = "update"
+		}
+		pl.Changes = append(pl.Changes, c)
+	}
+
 	// Apps.
 	for _, e := range envs {
 		for _, n := range slices.Sorted(maps.Keys(d.Environments[e].Apps)) {
@@ -535,6 +656,26 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			pl.Changes = append(pl.Changes, change{Kind: "app", ID: id, Action: "delete"})
 		} else {
 			pl.Notes = append(pl.Notes, "app "+id+" is not in the file (kept; --prune deletes it)")
+		}
+	}
+	var goneGroups []*app.EnvGroup
+	for k, g := range groupAt {
+		if _, named := fileGroups[k]; named {
+			continue
+		}
+		if _, inFile := d.Environments[g.Environment]; g.Environment == "" || inFile {
+			goneGroups = append(goneGroups, g)
+		}
+	}
+	slices.SortFunc(goneGroups, func(a, b *app.EnvGroup) int {
+		return strings.Compare(groupID(a.Project, a.Environment, a.Name), groupID(b.Project, b.Environment, b.Name))
+	})
+	for _, g := range goneGroups {
+		gid := groupID(g.Project, g.Environment, g.Name)
+		if prune {
+			pl.Changes = append(pl.Changes, change{Kind: "env_group", ID: gid, Action: "delete", group: g})
+		} else {
+			pl.Notes = append(pl.Notes, "env group "+gid+" is not in the file (kept; --prune deletes it)")
 		}
 	}
 	gone = gone[:0]
@@ -723,8 +864,9 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // runPlan applies the changes in order and stops at the first failure.
-// The plan's order: project, databases, apps, deleted apps, deleted
-// databases (apps link databases).
+// The plan's order: project, databases, env groups, apps, deleted apps,
+// deleted env groups, deleted databases (apps link databases and take
+// env groups).
 func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 	for i := range pl.Changes {
 		c := &pl.Changes[i]
@@ -736,6 +878,10 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", c.ID, "", nil)
 		case c.Kind == "database":
 			e = s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", c.ID, "", c.body)
+		case c.Kind == "env_group" && c.Action == "delete":
+			e = s.internalGroup(r, http.MethodDelete, s.deleteEnvGroup, c.group, nil)
+		case c.Kind == "env_group":
+			e = s.internalGroup(r, http.MethodPut, s.putEnvGroup, c.group, c.body)
 		case c.Kind == "app" && c.Action == "delete":
 			e = s.internal(r, http.MethodDelete, s.deleteApp, "/api/apps/", c.ID, "", nil)
 		default:
@@ -748,6 +894,33 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 		c.Done = true
 	}
 	return true
+}
+
+// internalGroup calls an env group handler in-process.
+func (s *Server) internalGroup(r *http.Request, method string, h http.HandlerFunc, g *app.EnvGroup, body any) string {
+	var b []byte
+	if body != nil {
+		b, _ = json.Marshal(body)
+	}
+	target := "/api/projects/" + url.PathEscape(g.Project) + "/env-groups/" + url.PathEscape(g.Name)
+	if g.Environment != "" {
+		target += "?environment=" + url.QueryEscape(g.Environment)
+	}
+	req := httptest.NewRequestWithContext(context.WithoutCancel(r.Context()), method, target, bytes.NewReader(b))
+	req.SetPathValue("project", g.Project)
+	req.SetPathValue("group", g.Name)
+	rec := httptest.NewRecorder()
+	h(rec, req)
+	if rec.Code < 300 {
+		return ""
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(rec.Body.Bytes(), &e) == nil && e.Error != "" {
+		return e.Error
+	}
+	return strings.TrimSpace(rec.Body.String())
 }
 
 func (s *Server) internalProject(r *http.Request, name string, body any) string {

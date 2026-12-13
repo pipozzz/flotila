@@ -84,6 +84,7 @@ type appModel struct {
 	Source         *sourceModel   `tfsdk:"source"`
 	Env            types.Map      `tfsdk:"env"`
 	Labels         types.Map      `tfsdk:"labels"`
+	EnvGroups      types.List     `tfsdk:"env_groups"`
 	Databases      []linkModel    `tfsdk:"databases"`
 	Services       []serviceModel `tfsdk:"services"`
 	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
@@ -103,6 +104,7 @@ type apiApp struct {
 		GitHub     string `json:"github,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
+	EnvGroups []string          `json:"env_groups,omitempty"`
 	Databases []struct {
 		DB       string            `json:"db"`
 		Env      string            `json:"env,omitempty"`
@@ -161,6 +163,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		}}
 	attrs["env"] = schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
 		Description: "Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values."}
+	attrs["env_groups"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
+		Description: "Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name."}
 	attrs["labels"] = schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Select apps for rollouts and watches."}
 	attrs["databases"] = schema.ListNestedAttribute{Optional: true, Description: "Linked databases of the same environment.",
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -215,6 +219,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		"project": m.Project.ValueString(), "environment": m.Environment.ValueString(), "name": m.Name.ValueString(),
 		// Sent even when empty: the API keeps omitted env and links.
 		"env": map[string]string{}, "databases": []any{}, "labels": strMap(ctx, m.Labels),
+		"env_groups": strList(ctx, m.EnvGroups),
 	}
 	if env := strMap(ctx, m.Env); env != nil {
 		b["env"] = env
@@ -372,6 +377,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 	}
 	m.Env = mapOf(env, m.Env)
 	m.Labels = mapOf(a.Labels, m.Labels)
+	m.EnvGroups = listOf(a.EnvGroups, m.EnvGroups)
 
 	links := make([]linkModel, 0, len(a.Databases))
 	for i, l := range a.Databases {

@@ -1874,6 +1874,103 @@ scrape_configs:
 		}
 	})
 
+	t.Run("env groups as code", func(t *testing.T) {
+		// env_groups in flotila.yaml (project-wide and per environment):
+		// export without values, plan, apply, prune; PATCH (flotila env -g).
+		root.t = t
+		p := "itenvc"
+		web := p + "--staging--web"
+		groups := "/api/projects/" + p + "/env-groups/"
+		defer func() {
+			root.call("DELETE", "/api/apps/"+web, nil)
+			root.call("DELETE", groups+"mail", nil)
+			root.call("DELETE", groups+"mail?environment=staging", nil)
+			root.call("DELETE", groups+"cli", nil)
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		yml := "project: " + p + "\nenv_groups:\n  mail:\n    description: outgoing mail\n    env: {SMTP_HOST: smtp.example.com, SMTP_PORT: 25}\n" +
+			"environments:\n  staging:\n    env_groups:\n      mail: {env: {SMTP_HOST: smtp.staging}}\n" +
+			"    apps:\n      web:\n        image: busybox:1.37\n        env_groups: [mail]\n" +
+			"        services: [{name: worker, count: 1, cpu: 50, memory_mb: 32, command: [sleep, \"3600\"]}]\n"
+		pl := root.must(200, "POST", "/api/plan", yml)
+		kinds := []string{}
+		for _, c := range get(pl, "changes").([]any) {
+			kinds = append(kinds, fmt.Sprint(get(c, "kind"), " ", get(c, "id")))
+		}
+		if exp := "[project itenvc env_group itenvc/mail env_group itenvc/staging/mail app itenvc--staging--web]"; fmt.Sprint(kinds) != exp {
+			t.Fatalf("plan %v, want %s", kinds, exp)
+		}
+		root.must(200, "POST", "/api/apply?plan="+fmt.Sprint(get(pl, "plan_id")), yml)
+		if g := root.must(200, "GET", groups+"mail", nil); fmt.Sprint(get(g, "env_keys")) != "[SMTP_HOST SMTP_PORT]" || get(g, "description") != "outgoing mail" {
+			t.Fatalf("project group: %v", g)
+		}
+		if g := root.must(200, "GET", groups+"mail?environment=staging", nil); fmt.Sprint(get(g, "apps")) != "["+web+"]" {
+			t.Fatalf("staging group: %v", g)
+		}
+		g, _ := s.store.GetEnvGroup(p, "", "mail")
+		if g == nil || g.Env["SMTP_PORT"] != "25" {
+			t.Fatalf("stored group: %v", g)
+		}
+
+		// Export: keys without values; it plans to no change.
+		_, raw := root.call("GET", "/api/projects/"+p+"/export", nil)
+		if strings.Contains(fmt.Sprint(raw), "smtp.") {
+			t.Fatalf("export shows a group value: %v", raw)
+		}
+		doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil)
+		if v, ok := get(doc, "env_groups", "mail", "env").(map[string]any)["SMTP_HOST"]; !ok || v != nil {
+			t.Fatalf("exported group: %v", get(doc, "env_groups"))
+		}
+		if n := len(get(root.must(200, "POST", "/api/plan", doc), "changes").([]any)); n != 0 {
+			t.Fatalf("export → plan: %d changes", n)
+		}
+		// A new key next to the kept (null) ones.
+		get(doc, "env_groups", "mail", "env").(map[string]any)["SMTP_USER"] = "bot"
+		pl = root.must(200, "POST", "/api/plan", doc)
+		if cs := get(pl, "changes").([]any); len(cs) != 1 || fmt.Sprint(get(cs[0], "fields")) != "[env.SMTP_USER]" {
+			t.Fatalf("plan: %v", pl)
+		}
+		root.must(200, "POST", "/api/apply", doc)
+		if g, _ := s.store.GetEnvGroup(p, "", "mail"); g == nil || g.Env["SMTP_USER"] != "bot" || g.Env["SMTP_HOST"] != "smtp.example.com" {
+			t.Fatalf("after apply: %v", g)
+		}
+		// null for a key the group does not have.
+		get(doc, "env_groups", "mail", "env").(map[string]any)["NOPE"] = nil
+		root.must(422, "POST", "/api/plan", doc)
+		delete(get(doc, "env_groups", "mail", "env").(map[string]any), "NOPE")
+
+		// Groups the file leaves out: a note, deleted with prune after the
+		// apps stop taking them.
+		delete(get(doc, "environments", "staging").(map[string]any), "env_groups")
+		delete(doc.(map[string]any), "env_groups")
+		delete(get(doc, "environments", "staging", "apps", "web").(map[string]any), "env_groups")
+		pl = root.must(200, "POST", "/api/plan", doc)
+		if !strings.Contains(fmt.Sprint(get(pl, "notes")), "env group itenvc/mail is not in the file") {
+			t.Fatalf("plan notes: %v", pl)
+		}
+		pl = root.must(200, "POST", "/api/plan?prune=true", doc)
+		kinds = kinds[:0]
+		for _, c := range get(pl, "changes").([]any) {
+			kinds = append(kinds, fmt.Sprint(get(c, "action"), " ", get(c, "id")))
+		}
+		if exp := "[update itenvc--staging--web delete itenvc/mail delete itenvc/staging/mail]"; fmt.Sprint(kinds) != exp {
+			t.Fatalf("prune plan %v, want %s", kinds, exp)
+		}
+		root.must(200, "POST", "/api/apply?prune=true", doc)
+		if gs := root.must(200, "GET", "/api/projects/"+p+"/env-groups", nil); len(gs.([]any)) != 0 {
+			t.Fatalf("groups after prune: %v", gs)
+		}
+
+		// PATCH: creates, sets and removes single keys.
+		root.must(200, "PATCH", groups+"cli", map[string]any{"env": map[string]any{"A": "1", "B": "2"}})
+		root.must(200, "PATCH", groups+"cli", map[string]any{"env": map[string]any{"A": nil, "C": "3"}})
+		if g, _ := s.store.GetEnvGroup(p, "", "cli"); g == nil || fmt.Sprint(g.Env) != "map[B:2 C:3]" {
+			t.Fatalf("patched group: %v", g)
+		}
+		root.must(422, "PATCH", groups+"cli", map[string]any{"env": map[string]any{"1X": "y"}})
+		root.must(404, "PATCH", groups+"cli?environment=nope", map[string]any{"env": map[string]any{}})
+	})
+
 	t.Run("point-in-time recovery", func(t *testing.T) {
 		// backup.pitr: the WAL stream job and the replication setup; a
 		// switch of the environment's apps (links, references, groups) to
