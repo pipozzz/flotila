@@ -53,6 +53,8 @@ func (s *Server) dbSummary(d *app.Database) dbSummary {
 		Project: d.Project, Environment: d.Environment}
 	if job, _, err := s.nomad.Jobs().Info(d.ID, store.Stale); err == nil && job.Status != nil {
 		sum.Status = *job.Status
+	} else if d.Origin != nil && d.Origin.Status != "ready" {
+		sum.Status = d.Origin.Status // restoring | failed
 	}
 	if js, _, err := s.nomad.Jobs().Summary(d.ID, store.Stale); err == nil {
 		for _, tg := range js.Summary {
@@ -173,9 +175,15 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.ID = r.PathValue("name")
+	d.Origin = nil // set by a point-in-time restore only
 	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
+		if old.Origin != nil && old.Origin.Status != "ready" {
+			httpErr(w, 409, fmt.Errorf("the database is a point-in-time restore that is %s; wait for it, or delete it", old.Origin.Status))
+			return
+		}
+		d.Origin = old.Origin
 		d.Name, d.Project, d.Environment = old.Name, old.Project, old.Environment // part of the ID
 		if d.Kind == "" {
 			d.Kind = old.Kind
@@ -346,6 +354,9 @@ func (s *Server) deleteAppVolumes(name string) error {
 }
 
 func (s *Server) syncDBBackup(d *app.Database) error {
+	if err := s.syncWAL(d); err != nil {
+		return err
+	}
 	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
 		if err := s.purgeJob(id, sysW); err != nil {
@@ -361,6 +372,27 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 		return err
 	}
 	_, _, err = s.nomad.Jobs().Register(render.DBBackupJob(d), sysW)
+	return err
+}
+
+// syncWAL runs the WAL stream of a database with point-in-time recovery,
+// or removes it.
+func (s *Server) syncWAL(d *app.Database) error {
+	id := render.WALJobID(d.ID)
+	if !d.PITR() {
+		if err := s.purgeJob(id, sysW); err != nil {
+			return err
+		}
+		return s.store.PutVar(render.SystemNamespace, store.EnvPath(id), nil)
+	}
+	pw, err := s.store.DBPassword(d.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), map[string]string{"PASSWORD": pw}); err != nil {
+		return err
+	}
+	_, _, err = s.nomad.Jobs().Register(render.WALJob(d), sysW)
 	return err
 }
 
@@ -411,6 +443,10 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.syncDBBackup(&app.Database{ID: name}); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if err := s.removePITRJob(name); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

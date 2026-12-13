@@ -191,7 +191,9 @@ GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
-                                 omitted keeps), see [Databases](/guide/databases)
+                                 omitted keeps), "backup":{…,"pitr":true} (point-in-time
+                                 recovery), see [Databases](/guide/databases); 409 while the
+                                 database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
 GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
@@ -216,6 +218,19 @@ POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the ru
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{id}/restore   last restore: status + logs
+POST   /api/dbs/{id}/backups   run the backup job now (deployer)
+GET    /api/dbs/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
+                                 "wal_at"}, the moments a restore can target (deployer)
+POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}
+                                 (admin): restore into a new database of the environment
+                                 → {"db","restore_id","base","target_time"}; 409 when the
+                                 name is taken (also by a kept volume), 422 outside the window
+GET    /api/dbs/{id}/origin    a restored database: {"origin":{"db","time","status":
+                                 "restoring|ready|failed","error",…},"logs"}
+POST   /api/dbs/{id}/switch    {"from":"<db id>"} (deployer): the environment's apps that
+                                 use "from" (links, ${{from.KEY}} in env and in the
+                                 environment's env groups) use this database instead, and
+                                 redeploy → {"apps","groups","skipped_groups","rollout","errors"}
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{id}
 POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)

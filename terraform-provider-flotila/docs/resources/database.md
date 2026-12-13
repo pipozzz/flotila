@@ -55,6 +55,7 @@ Required:
 Optional:
 
 - `keep_daily` (Number)
+- `pitr` (Boolean) Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup).
 
 ## Import
 

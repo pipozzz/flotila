@@ -24,6 +24,7 @@ func newDatabaseResource() resource.Resource { return &databaseResource{} }
 type dbBackupModel struct {
 	Schedule  types.String `tfsdk:"schedule"`
 	KeepDaily types.Int64  `tfsdk:"keep_daily"`
+	PITR      types.Bool   `tfsdk:"pitr"`
 }
 
 type databaseModel struct {
@@ -52,6 +53,7 @@ type apiDB struct {
 	Backup      *struct {
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily,omitempty"`
+		PITR      bool   `json:"pitr,omitempty"`
 	} `json:"backup,omitempty"`
 }
 
@@ -82,6 +84,8 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 		Attributes: map[string]schema.Attribute{
 			"schedule":   schema.StringAttribute{Required: true, Description: "Cron, e.g. \"0 3 * * *\"."},
 			"keep_daily": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
+			"pitr": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup)."},
 		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
@@ -113,6 +117,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if m.Backup != nil {
 		bk := map[string]any{"schedule": m.Backup.Schedule.ValueString()}
+		if m.Backup.PITR.ValueBool() {
+			bk["pitr"] = true
+		}
 		if v := intPtr(m.Backup.KeepDaily); v != nil {
 			bk["keep_daily"] = *v
 		}
@@ -146,7 +153,7 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	if d.Backup == nil {
 		m.Backup = nil
 	} else {
-		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily)}
+		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily), PITR: types.BoolValue(d.Backup.PITR)}
 	}
 	if m.PurgeOnDestroy.IsNull() || m.PurgeOnDestroy.IsUnknown() {
 		m.PurgeOnDestroy = types.BoolValue(false)

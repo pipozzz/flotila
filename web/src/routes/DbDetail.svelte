@@ -9,6 +9,8 @@
   import History from '../components/History.svelte'
   import Copy from '../components/Copy.svelte'
   import DangerZone from '../components/DangerZone.svelte'
+  import PointInTime from '../components/PointInTime.svelte'
+  import SwitchApps from '../components/SwitchApps.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -24,8 +26,9 @@
   let creds = $state(null)
   let reveal = $state(false)
 
+  const load = () => api.db(id).then((d) => (detail = d)).catch((e) => (error = e.message))
   $effect(() => {
-    api.db(id).then((d) => (detail = d)).catch((e) => (error = e.message))
+    load()
     let alive = true
     const poll = () => api.status('dbs', id).then((s) => alive && (allocs = s)).catch(() => {})
     poll()
@@ -43,6 +46,31 @@
     try { creds = await api.dbCredentials(id) } catch (e) { toast(e.message, 'bad') }
   }
   const mask = (s) => (reveal ? s : s.replace(/:([^:@/]+)@/, ':••••••••@'))
+
+  // A point-in-time restore: its progress until the database starts.
+  const origin = $derived(detail?.db?.origin)
+  let originLogs = $state('')
+  $effect(() => {
+    if (!origin) return
+    let alive = true
+    const poll = async () => {
+      try {
+        const r = await api.dbOrigin(id)
+        if (!alive) return
+        originLogs = r.logs ?? ''
+        if (r.origin?.status !== origin.status) { load(); refresh() }
+      } catch {}
+    }
+    poll()
+    const t = setInterval(() => origin.status === 'restoring' && !document.hidden && poll(), 4000)
+    return () => { alive = false; clearInterval(t) }
+  })
+  let backingUp = $state(false)
+  async function backupNow() {
+    backingUp = true
+    try { await api.backupNow(id); toast('Backup started') } catch (e) { toast(e.message, 'bad') } finally { backingUp = false }
+  }
+  const when = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'medium' })
 </script>
 
 {#if error}
@@ -68,6 +96,24 @@
     </div>
   </div>
 
+  {#if origin}
+    {@const src = splitId(origin.db)}
+    <section class="card mt-6 overflow-hidden" aria-labelledby="h-origin" aria-live="polite">
+      <div class="flex flex-wrap items-center gap-3 px-5 py-3 {origin.status === 'failed' ? 'bg-bad/[.06]' : origin.status === 'restoring' ? 'bg-info/[.06]' : ''}">
+        <span class={origin.status === 'failed' ? 'text-bad' : origin.status === 'restoring' ? 'text-info' : 'text-ok'}><Icon name={origin.status === 'failed' ? 'x' : origin.status === 'restoring' ? 'rotate' : 'clock'} class="size-4 {origin.status === 'restoring' ? 'animate-spin' : ''}" /></span>
+        <h2 id="h-origin" class="text-[13.5px] font-medium">
+          {origin.status === 'restoring' ? 'Restoring' : origin.status === 'failed' ? 'Restore failed:' : 'Restored'} from <a class="text-accent hover:underline" href={href.db(origin.db)}>{src.name}</a> as of {origin.time && !origin.time.startsWith('0001') ? when(origin.time) : 'the end of its archive'}
+        </h2>
+        {#if origin.status === 'failed'}<span class="text-[12.5px] text-bad">{origin.error}</span>{/if}
+        {#if origin.status === 'restoring'}<span class="text-[12.5px] text-muted">The database starts when the data is in place, then replays the WAL.</span>{/if}
+      </div>
+      {#if origin.status !== 'ready' && originLogs}
+        <pre class="mono max-h-60 overflow-auto bg-[#07090d] p-4 text-[12px] leading-[1.6] text-[#c9d3df]">{originLogs}</pre>
+      {/if}
+      {#if origin.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Delete this database (with its data) and try again, e.g. with another moment.</p>{/if}
+    </section>
+  {/if}
+
   <div class="mt-6"><Tabs {tabs} active={tab} /></div>
 
   <div class="mt-6">
@@ -85,6 +131,9 @@
             : detail.db.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
             : detail.db.kind === 'mongodb' ? 'Collections in the backup are dropped and re-created; current data in them is replaced. Apps stay running.'
             : 'Tables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.' }} />
+        {#if detail.db.kind === 'postgres' && detail.db.backup?.pitr}
+          <div class="mt-6"><PointInTime {id} name={detail.db.name} /></div>
+        {/if}
       {:else}
         <div class="card h-40 animate-pulse"></div>
       {/if}
@@ -147,10 +196,11 @@
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
           {#if detail?.db?.backup}
             <p class="mt-3 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>Schedule <code class="chip">{detail.db.backup.schedule}</code>{#if detail.db.backup.keep_daily}, keeps {detail.db.backup.keep_daily} days{/if}</p>
+            {#if detail.db.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
           {:else}
             <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This database is not backed up.</p>
           {/if}
-          <div class="mt-4 flex flex-wrap gap-2">{#if can.deploy()}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a></div>
+          <div class="mt-4 flex flex-wrap gap-2">{#if can.deploy()}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a></div>
         </section>
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
           <h2 id="h-la" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Linked apps</h2>
@@ -168,6 +218,9 @@
             {/each}
           </ul>
         </section>
+        {#if can.deploy() && detail && (!origin || origin.status === 'ready')}
+          <div class="lg:col-span-2"><SwitchApps {id} name={detail.db.name} peers={detail.peers ?? []} from={origin?.db ?? ''} done={load} /></div>
+        {/if}
         {#if can.admin() && detail && detail.linked_apps?.length}
           <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this database, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Databases).</p>
         {:else if can.admin() && detail}

@@ -38,6 +38,7 @@
   let backupOn = $state(true)
   let schedule = $state('0 3 * * *')
   let keep = $state(14)
+  let pitr = $state(false)
   let vector = $state(false)
   let vector0 = $state(false) // stored: cannot be switched off
 
@@ -47,7 +48,7 @@
     api.db(id).then(({ db }) => {
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       vector0 = vector = (db.extensions ?? []).includes('vector')
-      backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14
+      backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
   }
@@ -57,6 +58,7 @@
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
     if (kind === 'postgres' && vector && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'pgvector needs a tag starting with the Postgres major, 13 or newer.'
+    if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
     return e
   })
   const err = (k) => (tried ? errors[k] ?? '' : '')
@@ -71,7 +73,7 @@
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
-    if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14 }
+    if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}) }
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
     try {
@@ -153,6 +155,15 @@
         </Field>
         <Field label="Keep daily backups" id="d-keep"><Stepper id="d-keep" bind:value={keep} min={1} max={365} suffix="days" /></Field>
       </div>
+      {#if kind === 'postgres'}
+        <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+          <div>
+            <p class="text-[14px] font-medium">Point-in-time recovery</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Streams the WAL to the repository continuously and adds a base backup to each scheduled one, so a new database can be restored to any second of the last {keep} days. Allows replication for the stream in <span class="mono">pg_hba.conf</span>; saving restarts the database once.</p>
+          </div>
+          <Toggle bind:checked={pitr} label="Point-in-time recovery" />
+        </div>
+      {/if}
     {:else}
       <p class="mt-4 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" class="size-3.5" />Without backups a disk failure loses the data.</p>
     {/if}

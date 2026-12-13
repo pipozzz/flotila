@@ -219,6 +219,34 @@ function putDB(id, b) {
   return null
 }
 
+// Point-in-time recovery: the window of a database with backup.pitr, and a
+// restore into a new database that becomes ready after a few seconds.
+function pitr(id, method, b) {
+  const src = dbs.find((x) => x.id === id)
+  if (id !== 'shop--production--main') fail(422, 'point-in-time recovery is off for this database (backup.pitr)')
+  const now = Date.now(), from = new Date(now - 7 * 864e5 + 3 * 36e5).toISOString(), to = new Date(now - 90e3).toISOString()
+  if (method === 'GET') return { from, to, base_backups: 7, wal_at: new Date(now - 30e3).toISOString() }
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(b.name ?? '') || b.name.length > 30) fail(422, `name: database name "${b.name ?? ''}": lowercase letters, digits and single dashes, at most 30 characters`)
+  const nid = `${src.project}--${src.environment}--${b.name}`
+  if (dbs.some((d) => d.id === nid) || apps.some((a) => a.id === nid)) fail(409, `a database named "${b.name}" exists in this environment`)
+  if (b.target_time && (b.target_time < from || b.target_time > to)) fail(422, `target_time: the archive covers ${from.slice(0, 19)}Z to ${to.slice(0, 19)}Z`)
+  const origin = { db: id, name: src.name, time: b.target_time, base: 'b7c41e09d2f35a8e', restore_id: now.toString(36), status: 'restoring', created: new Date(now).toISOString() }
+  const d = { id: nid, name: b.name, project: src.project, environment: src.environment, kind: 'postgres', version: src.version, status: 'restoring', running: 0, node: 'node-1', backup: true, origin }
+  dbs.push(d)
+  setTimeout(() => { origin.status = 'ready'; d.status = 'pending' }, 6000)
+  setTimeout(() => { d.status = 'running'; d.running = 1 }, 9000)
+  return { db: nid, restore_id: origin.restore_id, base: origin.base, target_time: b.target_time ?? '0001-01-01T00:00:00Z' }
+}
+
+function switchDB(to, from) {
+  const a = dbs.find((x) => x.id === to), b = dbs.find((x) => x.id === from)
+  if (!b || a.id === b.id || a.project !== b.project || a.environment !== b.environment || a.kind !== b.kind) fail(422, 'from: another database of the same kind in the same environment')
+  if (a.origin && a.origin.status !== 'ready') fail(409, `the database is a point-in-time restore that is ${a.origin.status}`)
+  const moved = []
+  for (const [app, ls] of Object.entries(links)) for (const l of ls) if (l[0] === from) { l[0] = to; moved.push(app) }
+  return { apps: [...new Set(moved)].sort(), groups: [], skipped_groups: [] }
+}
+
 function appDetail(id) {
   if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], webhook_url_path: `/hooks/${id}` }
   const s = apps.find((a) => a.id === id)
@@ -1333,9 +1361,19 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const d = dbs.find((x) => x.id === id)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7 } : undefined, extensions: _def?.extensions ?? d.extensions },
+    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined } : undefined, extensions: _def?.extensions ?? d.extensions },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/origin$/))) {
+    const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
+    if (!d?.origin) return {}
+    const o = d.origin
+    return { origin: structuredClone(o), logs: `── restore stdout\nflotila: restoring ${o.db} (base backup ${o.base.slice(0, 8)}, WAL up to ${o.time || 'the end of the archived WAL'}) into ${d.id}\n` +
+      (o.status === 'ready' ? `restoring <Snapshot ${o.base.slice(0, 8)}> to /pgdata/flotila-wal/in\nflotila: 214 WAL files, 1.4G restored; Postgres replays to ${o.time || 'the end of the archived WAL'} on its first start\n` : '') }
+  }
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/switch$/))) return switchDB(decodeURIComponent(m[1]), body.from)
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
     const from = url.searchParams.get('from') || decodeURIComponent(m[2])
     await wait(700) // listing asks restic, which is slow

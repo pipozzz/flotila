@@ -55,30 +55,37 @@ func (s *Server) listAppBackups(w http.ResponseWriter, r *http.Request) {
 
 // snapshots runs a one-shot restic job and writes the snapshots tagged name.
 func (s *Server) snapshots(w http.ResponseWriter, from string) {
-	req := newBuildID()
-	if _, _, err := s.nomad.Jobs().Register(render.SnapshotsJob(from, req), sysW); err != nil {
-		httpErr(w, 502, err)
+	snaps, code, err := s.listSnapshots(from)
+	if err != nil {
+		httpErr(w, code, err)
 		return
 	}
-	al, err := s.waitOneShot(render.SnapshotsJobID(from), "flotila.req", req, 90*time.Second)
+	writeJSON(w, snaps)
+}
+
+// listSnapshots lists the snapshots tagged name (or any of tags), newest
+// first; none when the repository does not exist yet. code is the HTTP
+// status for err.
+func (s *Server) listSnapshots(name string, tags ...string) ([]snapshot, int, error) {
+	req := newBuildID()
+	if _, _, err := s.nomad.Jobs().Register(render.SnapshotsJob(name, req, tags...), sysW); err != nil {
+		return nil, 502, err
+	}
+	al, err := s.waitOneShot(render.SnapshotsJobID(name), "flotila.req", req, 90*time.Second)
 	if err != nil {
-		httpErr(w, 504, err)
-		return
+		return nil, 504, err
 	}
 	out, _ := s.allocLogs(al, "restic", "stdout")
 	if al.ClientStatus != "complete" || failed(al) {
 		msg, _ := s.allocLogs(al, "restic", "stderr")
 		if strings.Contains(msg, "Is there a repository at the following location") || strings.Contains(msg, "repository does not exist") {
-			writeJSON(w, []snapshot{}) // no backup has run yet
-			return
+			return []snapshot{}, 200, nil // no backup has run yet
 		}
-		httpErr(w, 502, fmt.Errorf("restic: %s", lastLines(msg, 5)))
-		return
+		return nil, 502, fmt.Errorf("restic: %s", lastLines(msg, 5))
 	}
 	snaps := []snapshot{}
 	if err := json.Unmarshal(bytes.TrimSpace([]byte(out)), &snaps); err != nil {
-		httpErr(w, 502, fmt.Errorf("restic output: %w", err))
-		return
+		return nil, 502, fmt.Errorf("restic output: %w", err)
 	}
 	for i := range snaps {
 		for _, t := range snaps[i].Tags {
@@ -88,7 +95,7 @@ func (s *Server) snapshots(w http.ResponseWriter, from string) {
 		}
 	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Time.After(snaps[j].Time) })
-	writeJSON(w, snaps)
+	return snaps, 200, nil
 }
 
 type restoreReq struct {

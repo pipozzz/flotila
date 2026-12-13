@@ -213,6 +213,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
 	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
+	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
+	mux.HandleFunc("GET /api/dbs/{name}/pitr", s.need(D, s.getPITR))
+	mux.HandleFunc("POST /api/dbs/{name}/pitr", s.need(A, s.createPITR))
+	mux.HandleFunc("GET /api/dbs/{name}/origin", s.need(V, s.getOrigin))
+	mux.HandleFunc("POST /api/dbs/{name}/switch", s.need(D, s.switchDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
 	mux.HandleFunc("POST /hooks/github/{name}", s.githubWebhook) // HMAC with the GitHub App's secret
