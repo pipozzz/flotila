@@ -35,6 +35,11 @@ func ptr[T any](v T) *T { return &v }
 // Nomad would interpolate is in the task's environment anyway.
 func literal(s string) string { return strings.ReplaceAll(s, "${", "$${") }
 
+// ResolvedEnvKey is the item of LinkPath(app, service) that holds the
+// app's resolved env as JSON (app.ResolvedEnv); not an env name, so it
+// cannot clash with a database ID.
+const ResolvedEnvKey = "_env"
+
 // PullAuthPath is where a task reads the pull credentials of its image: the
 // task's own workload-identity path (nomad/jobs/<job>/<group>/<task>). The
 // control plane copies the registry's credentials there (or removes them).
@@ -81,6 +86,12 @@ func AppJob(a *app.App) *api.Job {
 	job.Meta = map[string]string{
 		"flotila": "app", "flotila.env": strconv.FormatUint(a.EnvVersion, 10),
 		"flotila.project": a.Project, "flotila.environment": a.Environment, "flotila.name": a.Name,
+	}
+	if a.DerivedEnv() && a.Resolved != nil {
+		// Env groups and references: a digest of what they resolved to (not
+		// of the app's own secrets alone), so a changed group or referenced
+		// value makes a new job version too.
+		job.Meta["flotila.envref"] = a.Resolved.Digest
 	}
 	for _, sv := range a.Services {
 		job.TaskGroups = append(job.TaskGroups, serviceGroup(a, sv))
@@ -156,7 +167,19 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		tg.Update.HealthCheck = ptr("task_states")
 	}
 
-	if len(a.Env) > 0 {
+	if a.DerivedEnv() && a.Resolved != nil {
+		// The resolved env (groups merged, references replaced) is written by
+		// the control plane as JSON into the service's own variable, next to
+		// the link passwords (a task reads only its job's, group's and task's
+		// paths; the app's own path keeps the env as the user wrote it).
+		task.Templates = []*api.Template{{
+			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar %q }}{{ with (index . %q).Value }}{{ range $k, $v := parseJSON . }}{{ $k }}={{ $v | toJSON }}
+{{ end }}{{ end }}{{ end }}`, LinkPath(a.ID, sv.Name), ResolvedEnvKey)),
+			DestPath:   ptr("secrets/app.env"),
+			Envvars:    ptr(true),
+			ChangeMode: ptr("noop"), // rollout is driven by flotila.envref in meta
+		}}
+	} else if len(a.Env) > 0 {
 		// Env lives in nomad/jobs/<id>; workload identity grants every task of
 		// the job access, so secrets never appear in the job spec.
 		task.Templates = []*api.Template{{
@@ -167,7 +190,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			ChangeMode: ptr("noop"), // rollout is driven by flotila.env in meta
 		}}
 	}
-	if len(a.Databases) > 0 {
+	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
 		consulReader(task)
 	}
@@ -228,14 +251,14 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 		task.SetConfig("args", literalAll(c.Command[1:]))
 	}
 	task.Resources = &api.Resources{CPU: ptr(c.CPU), MemoryMB: ptr(c.MemoryMB)}
-	if len(a.Env) > 0 {
+	if len(a.RunEnv()) > 0 {
 		task.Templates = []*api.Template{{
 			EmbeddedTmpl: ptr(ownVar(id)),
 			DestPath:     ptr("secrets/app.env"),
 			Envvars:      ptr(true),
 		}}
 	}
-	if len(a.Databases) > 0 {
+	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(id, CronGroup)))
 		consulReader(task)
 	}

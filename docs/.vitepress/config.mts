@@ -61,6 +61,7 @@ export default defineConfig({
         items: [
           { text: 'Git builds', link: '/guide/builds' },
           { text: 'Databases', link: '/guide/databases' },
+          { text: 'Env groups and references', link: '/guide/env' },
           { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'GitHub', link: '/guide/github' },
           { text: 'Private registries', link: '/guide/registries' },

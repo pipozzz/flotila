@@ -176,6 +176,17 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("project is not empty: %s", strings.Join(left, ", ")))
 		return
 	}
+	groups, err := s.store.ListEnvGroups(name)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	for _, g := range groups {
+		if err := s.store.DeleteEnvGroup(g.Project, g.Environment, g.Name); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+	}
 	if err := s.store.DeleteProject(name); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -257,6 +268,20 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 
 	out := []cloneResult{}
 	newID := func(name string) string { return app.MakeID(p.Name, to, name) }
+	// The environment's own env groups first: the apps take them.
+	groups, err := s.store.ListEnvGroups(p.Name)
+	if err != nil {
+		return nil, 500, err
+	}
+	for _, g := range groups {
+		if g.Environment == from {
+			c := *g
+			c.Environment = to
+			if err := s.store.PutEnvGroup(&c); err != nil {
+				return nil, 500, err
+			}
+		}
+	}
 	for _, id := range dbs[from] {
 		d, err := s.store.GetDB(id)
 		if err != nil {
@@ -267,6 +292,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		out = append(out, cloneResult{"db", newID(d.Name), s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
 	}
 	var tcpUsed map[int]string // loaded when a TCP service is copied
+	var refFailed []app.App    // apps referencing an app not copied yet
 	for _, id := range apps[from] {
 		a, err := s.store.Get(id)
 		if err != nil {
@@ -317,7 +343,32 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			}
 			c.Source = &src
 		}
-		out = append(out, cloneResult{"app", newID(a.Name), s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(a.Name), "", c)})
+		e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(a.Name), "", c)
+		if strings.Contains(e, "${{") {
+			refFailed = append(refFailed, c)
+			continue
+		}
+		out = append(out, cloneResult{"app", newID(a.Name), e})
+	}
+	// References to apps copied later: again, while that gets further.
+	for len(refFailed) > 0 {
+		var still []app.App
+		var errs []string
+		for _, c := range refFailed {
+			e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", newID(c.Name), "", c)
+			if strings.Contains(e, "${{") {
+				still, errs = append(still, c), append(errs, e)
+				continue
+			}
+			out = append(out, cloneResult{"app", newID(c.Name), e})
+		}
+		if len(still) == len(refFailed) {
+			for i, c := range still {
+				out = append(out, cloneResult{"app", newID(c.Name), errs[i]})
+			}
+			break
+		}
+		refFailed = still
 	}
 	return out, 200, nil
 }
@@ -390,6 +441,17 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	}
 	if p, err = s.store.GetProject(p.Name); err != nil {
 		return out, err
+	}
+	groups, err := s.store.ListEnvGroups(p.Name)
+	if err != nil {
+		return out, err
+	}
+	for _, g := range groups {
+		if g.Environment == env {
+			if err := s.store.DeleteEnvGroup(g.Project, env, g.Name); err != nil {
+				return out, err
+			}
+		}
 	}
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
 	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)

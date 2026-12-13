@@ -137,6 +137,9 @@ export const api = {
   // Projects (admin to change)
   putProject: (name, body) => req('PUT', `/api/projects/${enc(name)}`, body),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
+  envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
+  putEnvGroup: (project, name, env, body) => req('PUT', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`, body),
+  deleteEnvGroup: (project, name, env) => req('DELETE', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`),
   copyEnv: (project, name, from) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from }),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
 

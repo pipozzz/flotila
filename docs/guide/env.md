@@ -1,0 +1,100 @@
+# Env groups and references
+
+<div v-pre>
+
+An app's variables are its own (`env`, write-only: the API returns only
+their names). Two things save repeating them across apps:
+
+- **Env groups**: a set of variables of a project that apps take by name,
+  so one secret (a mail server, a payment key) is set once.
+- **References**: a value that takes another app's or a database's value,
+  `${{api.URL}}` or `${{db.DATABASE_URL}}`, resolved at deploy time.
+
+When a group or a referenced app changes, the apps that take it are
+redeployed (one rollout, one app at a time) with the new values.
+
+## Env groups
+
+UI: *project settings* → *Env groups*; an app picks its groups in its form
+under *Environment variables*.
+
+```
+PUT /api/projects/shop/env-groups/mail
+{"description": "Outgoing mail", "env": {"SMTP_HOST": "smtp.postmarkapp.com", "SMTP_PASSWORD": "…"}}
+
+PUT /api/apps/shop--production--web
+{"image": "…", "env_groups": ["mail", "stripe"], "env": {"SMTP_FROM": "shop@example.com"}, …}
+```
+
+- A group is for **every environment** of the project, or for **one**
+  (`?environment=staging`). An app takes the group of its own environment
+  when there is one, else the project's: give staging a `mail` group that
+  points at a mail catcher, and production the real one, under the same
+  name.
+- Order: the groups in the order listed (a later group wins on the same
+  variable), then the app's own `env`, which wins over all groups.
+- Values are write-only, like an app's. `GET /api/projects/{p}/env-groups`
+  lists each group's variable names and the apps taking it. A `PUT`
+  without `env` keeps the values (change the description); `{}` clears
+  them.
+- Saving a group redeploys the apps whose variables changed as a
+  [rollout](/guide/rollouts) (`"rollout"` in the answer; its reason is
+  "env group mail changed"). Apps whose values did not change are left
+  alone.
+- A group cannot be deleted while apps take it (409). Copying an
+  environment copies its own groups; tearing it down deletes them.
+- Groups belong to one project: a group cannot reach apps of another.
+
+## References
+
+A value may contain `${{name.KEY}}`: `name` is an app or a database of the
+**same environment**, `KEY` what to take from it.
+
+| Reference | Value |
+|---|---|
+| `${{api.TOKEN}}` | the app `api`'s variable `TOKEN` (its own or from its groups) |
+| `${{api.URL}}` | `https://` and the first domain of `api` (unless `api` has a variable `URL`) |
+| `${{api.DOMAIN}}` | the first domain of `api` |
+| `${{db.URL}}`, `${{db.DATABASE_URL}}` | the connection URL of the database `db` (the kind's variable name works too: `REDIS_URL`, `MONGODB_URL`, `LIBSQL_URL`) |
+| `${{db.HOST}}`, `PORT`, `HOSTPORT`, `USER`, `PASSWORD`, `DATABASE` | parts of the connection |
+
+```json
+{"env": {
+  "API_URL": "${{api.URL}}/v1",
+  "API_TOKEN": "${{api.TOKEN}}",
+  "DATABASE_URL": "${{db.URL}}",
+  "PGHOST": "${{db.HOST}}"
+}}
+```
+
+- App references can sit inside a longer value (`${{api.URL}}/v1`) and may
+  chain (a referenced value with references of its own); a loop is an
+  error.
+- A **database reference must be the whole value**: the database's address
+  is known only on the node, so it works like a
+  [database link](/guide/databases) of that variable (the app is listed as
+  linked; the database cannot be deleted while referenced).
+- References in a project-wide group resolve in the environment of the app
+  taking it: one group with `DATABASE_URL=${{db.URL}}` gives staging the
+  staging database and production the production one.
+- A reference that does not resolve (no such app, database or variable) is
+  refused when the app is saved (422). An app that is deleted later keeps
+  the references of other apps running with the old values; their next
+  deploy fails until the reference is fixed.
+- When the referenced app's values or domains change, the apps referencing
+  it are redeployed with the new values (a rollout with the reason
+  "app api changed").
+
+## How it works
+
+The control plane resolves the variables before every deploy: groups
+merged under the app's env, references replaced. The result goes, as one
+value, into each service's own Nomad variable (`nomad/jobs/<app>/<service>`,
+readable only by that service's tasks); the app's own `nomad/jobs/<app>`
+keeps the variables as written. Cron jobs and the release command get the
+resolved variables as their copy. The job's meta carries a digest of the
+result (`flotila.envref`), so a change makes a new job version and rolls
+out like any other change; comparing that digest with the running job is
+how flotila finds the apps to redeploy.
+
+</div>

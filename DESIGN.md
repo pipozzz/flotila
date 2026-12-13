@@ -167,6 +167,30 @@ paths on every app PUT and build deploy, and to all apps of the host when the
 credentials change, so a change needs no redeploy. The price: the values are
 in the task's environment, hence read-only pull tokens.
 
+### Env groups and references
+Groups live in `flotila/envgroups/<project>/<environment or _>/<name>`
+(spec and values as JSON in one variable, read only by the control plane).
+The app's own `nomad/jobs/<app>` keeps its env as written, references and
+all, since it is the source of truth the API edits. A task can read only
+its job's, group's and task's paths, and the group path (the link
+variable) is the one free per service: before each deploy the control
+plane resolves the env (groups merged under the app's, `${{app.KEY}}`
+replaced) and writes it there as one JSON item `_env` next to the link
+passwords; the env template then ranges over `parseJSON` of it instead of
+the app's own path. Database references cannot be resolved by the
+control plane (the address is known only on the node through Consul), so
+`KEY=${{db.URL}}` becomes a link rendered by the link template, and a
+reference must be the whole value. A digest of the resolved env goes into
+the job meta (`flotila.envref`; the existing `flotila.env` is a modify
+index, because a hash of one secret can be brute-forced, while this one
+covers many values, and a change in another record has no index here):
+it makes a change a new job version, and comparing it with the running
+job finds the apps to redeploy after a group or a referenced app changed.
+That redeploy is an ordinary rollout with an empty patch and a reason, so
+it gets batching, health gating, notifications and the UI for free.
+References resolve strictly on save (422) but leniently when refreshing
+(an app that cannot resolve any more keeps running what it has).
+
 ### Cron jobs
 Each cron entry of an app is its own periodic batch job `<app id>--cron-<name>`
 (app IDs have exactly two separators, legacy ones none, so it collides with

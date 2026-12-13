@@ -1752,6 +1752,127 @@ scrape_configs:
 		}
 	})
 
+	t.Run("env groups", func(t *testing.T) {
+		// Shared env groups and ${{name.KEY}} references, resolved before
+		// each deploy; a changed group or referenced app redeploys the apps
+		// that take it.
+		root.t = t
+		p := "itenv"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		api, web, cache := p+"--staging--api", p+"--staging--web", p+"--staging--cache"
+		groups := "/api/projects/" + p + "/env-groups/"
+		defer func() {
+			root.call("DELETE", "/api/apps/"+web, nil)
+			root.call("DELETE", "/api/apps/"+api, nil)
+			root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+			root.call("DELETE", groups+"mail", nil)
+			root.call("DELETE", groups+"mail?environment=staging", nil)
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		worker := func(cmd string) []any {
+			return []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", cmd}}}
+		}
+		root.must(200, "PUT", groups+"mail", map[string]any{"description": "outgoing mail", "env": map[string]string{"SMTP_HOST": "smtp.example.com", "GREETING": "hello"}})
+		root.must(404, "PUT", groups+"mail?environment=nope", map[string]any{"env": map[string]string{}})
+		root.must(422, "PUT", groups+"Bad", map[string]any{"env": map[string]string{}})
+		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "busybox:1.37", "env": map[string]string{"TOKEN": "s3cret"}, "services": worker("sleep 3600")})
+
+		// Unknown groups, apps and keys, loops, embedded database references.
+		bad := p + "--staging--bad"
+		for _, env := range []map[string]string{{"X": "${{nope.Y}}"}, {"X": "${{api.NOPE}}"}, {"A": "${{bad.B}}", "B": "${{bad.A}}"},
+			{"X": "redis=${{cache.URL}}"}, {"X": "${{cache.NOPE}}"}} {
+			root.must(422, "PUT", "/api/apps/"+bad, map[string]any{"image": "busybox:1.37", "env": env, "services": worker("sleep 1")})
+		}
+		root.must(422, "PUT", "/api/apps/"+bad, map[string]any{"image": "busybox:1.37", "env_groups": []string{"missing"}, "services": worker("sleep 1")})
+
+		echo := `echo "g=$GREETING s=$SMTP_HOST t=$API_TOKEN r=${REDIS_URL%%:*} h=$RHOST"; sleep 3600`
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "env_groups": []string{"mail"},
+			"env":      map[string]string{"GREETING": "override", "API_TOKEN": "${{api.TOKEN}}", "REDIS_URL": "${{cache.URL}}", "RHOST": "${{cache.HOST}}"},
+			"services": worker(echo)})
+		if a := root.must(200, "GET", "/api/apps/"+web, nil); fmt.Sprint(get(a, "app", "env_groups")) != "[mail]" {
+			t.Fatalf("env_groups: %v", get(a, "app", "env_groups"))
+		}
+		g := root.must(200, "GET", groups+"mail", nil)
+		if fmt.Sprint(get(g, "env_keys")) != "[GREETING SMTP_HOST]" || fmt.Sprint(get(g, "apps")) != "["+web+"]" || strings.Contains(fmt.Sprint(g), "smtp.example.com") {
+			t.Fatalf("group view: %v", g)
+		}
+		root.must(409, "DELETE", groups+"mail", nil)
+		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // referenced
+		vars, err := s.store.GetVar("default", render.LinkPath(web, "worker"))
+		if err != nil || vars[cache] == "" || !strings.Contains(vars[render.ResolvedEnvKey], `"API_TOKEN":"s3cret"`) || strings.Contains(vars[render.ResolvedEnvKey], "REDIS_URL") {
+			t.Fatalf("resolved env variable: %v %v", vars, err)
+		}
+
+		// waitLog waits for a running instance whose output has want.
+		waitLog := func(want string) {
+			t.Helper()
+			var last any
+			for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				stubs, _, _ := nc.Jobs().Allocations(web, false, nil)
+				for _, al := range stubs {
+					if al.ClientStatus != "running" {
+						continue
+					}
+					_, body := root.call("GET", "/api/apps/"+web+"/logs?alloc="+al.ID[:8], nil)
+					if last = body; strings.Contains(fmt.Sprint(body), want) {
+						return
+					}
+				}
+			}
+			t.Fatalf("no instance logged %q: %v", want, last)
+		}
+		// The redis instance is up a moment after the app: then the link renders.
+		waitLog("g=override s=smtp.example.com t=s3cret r=redis h=")
+
+		// A changed group redeploys the app (a rollout).
+		r := root.must(200, "PUT", groups+"mail", map[string]any{"env": map[string]string{"SMTP_HOST": "smtp2.example.com", "GREETING": "hello"}})
+		waitRollout := func(id string) {
+			t.Helper()
+			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(2 * time.Second) {
+				ro := root.must(200, "GET", "/api/rollouts/"+id, nil)
+				if st := get(ro, "status"); st == "succeeded" {
+					return
+				} else if st == "failed" || st == "aborted" || time.Now().After(deadline) {
+					t.Fatalf("rollout %v", ro)
+				}
+			}
+		}
+		if get(r, "rollout") == "" {
+			t.Fatalf("no rollout for the changed group: %v", r)
+		}
+		waitRollout(fmt.Sprint(get(r, "rollout")))
+		waitLog("s=smtp2.example.com t=s3cret")
+		// Unchanged: no rollout.
+		if r := root.must(200, "PUT", groups+"mail", map[string]any{"description": "mail"}); get(r, "rollout") != "" {
+			t.Fatalf("rollout without a change: %v", r)
+		}
+
+		// An environment's own group wins over the project-wide one.
+		r = root.must(200, "PUT", groups+"mail?environment=staging", map[string]any{"env": map[string]string{"SMTP_HOST": "smtp.staging"}})
+		waitRollout(fmt.Sprint(get(r, "rollout")))
+		waitLog("s=smtp.staging t=s3cret")
+		// A referenced app changed: its dependents follow (a rollout started
+		// after the PUT).
+		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "busybox:1.37", "env": map[string]string{"TOKEN": "n3w"}, "services": worker("sleep 3600")})
+		var ro string
+		for deadline := time.Now().Add(time.Minute); ro == ""; time.Sleep(time.Second) {
+			for _, x := range root.must(200, "GET", "/api/rollouts", nil).([]any) {
+				if get(x, "reason") == "app api changed" {
+					ro = fmt.Sprint(get(x, "id"))
+				}
+			}
+			if ro == "" && time.Now().After(deadline) {
+				t.Fatal("no rollout after the referenced app changed")
+			}
+		}
+		waitRollout(ro)
+		waitLog("s=smtp.staging t=n3w")
+		if gs := root.must(200, "GET", "/api/projects/"+p+"/env-groups", nil); len(gs.([]any)) != 2 {
+			t.Fatalf("groups: %v", gs)
+		}
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})

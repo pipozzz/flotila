@@ -80,6 +80,14 @@ DELETE /api/projects/{project}   only when empty (admin)
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
 DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
                                  (admin); ?purge_data=true also their volumes
+GET    /api/projects/{project}/env-groups  env groups: project, environment (none = every
+                                 environment), name, description, env_keys, apps taking it
+GET    /api/projects/{project}/env-groups/{name}[?environment=e]  one group
+PUT    /api/projects/{project}/env-groups/{name}[?environment=e]  {"description","env":{…}}
+                                 (deployer); omitted env keeps the values, {} clears them;
+                                 → {"group", "rollout"}: the redeploy of the apps whose env
+                                 changed ("" if none); see [Env groups](/guide/env)
+DELETE /api/projects/{project}/env-groups/{name}[?environment=e]  409 while apps take it
 ```
 
 `{id}` below is `<project>--<environment>--<name>` (older apps: their name).
@@ -97,6 +105,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth))
                                  TCP services: "port" + "tcp_port" (10000-10999, unique in the
                                  cluster: 409 if taken), "allow_ips"; see [Edge](/guide/edge#tcp-services)
+                                 "env_groups":["mail"] shared env groups; env values may
+                                 reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
+                                 resolve); see [Env groups and references](/guide/env)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)

@@ -142,6 +142,10 @@ sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub);
 cron jobs per app (periodic jobs with the app's image, env and links);
 release command per app (runs once per new image before the deploy,
 `server/release.go`, `render/release.go`; rollouts wait for it);
+env groups per project or environment and `${{app.KEY}}` / `${{db.URL}}`
+references, resolved before each deploy into the service's link variable
+(`_env`), dependents redeployed by a rollout (`server/envgroups.go`,
+`app/envgroup.go`, docs/guide/env.md);
 private registry credentials per host (copied to each task's own variable path);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
 into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);
