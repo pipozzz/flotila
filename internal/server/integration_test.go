@@ -1794,8 +1794,15 @@ scrape_configs:
 		if get(v, "status") != "failed" || get(v, "exit_code") != 3.0 {
 			t.Fatalf("failed run: %v", v)
 		}
-		if out := root.must(200, "GET", "/api/apps/"+id+"/logs?run="+fmt.Sprint(get(v, "job")), nil); !strings.Contains(fmt.Sprint(out), "g=hi") {
-			t.Fatalf("run output: %v", out)
+		// The log of a task that just exited may not be written out yet.
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			out := root.must(200, "GET", "/api/apps/"+id+"/logs?run="+fmt.Sprint(get(v, "job")), nil)
+			if strings.Contains(fmt.Sprint(out), "g=hi") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("run output: %v", out)
+			}
 		}
 		r = root.must(200, "POST", runs, map[string]any{"command": []string{"true"}})
 		if v := waitRun(fmt.Sprint(get(r, "id")), ended); get(v, "status") != "succeeded" || get(v, "exit_code") != 0.0 {
