@@ -21,6 +21,16 @@ for i in $(seq 30); do
     { [ -f "$RUN/consul.pid" ] && kill -0 "$(cat "$RUN/consul.pid")" 2>/dev/null; } || break
   sleep 1
 done
+# Containers of allocations the agent had not stopped yet (jobs purged a
+# moment before) outlive it, and dangling-container GC is off (up.sh). Only
+# this agent's containers mount something under its state dir.
+if command -v docker >/dev/null 2>&1; then
+  for c in $(docker ps -aq 2>/dev/null); do
+    if docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' "$c" 2>/dev/null | grep -qF "$RUN/"; then
+      docker rm -f "$c" >/dev/null 2>&1
+    fi
+  done
+fi
 # On Linux Nomad leaves tmpfs mounts (secrets, private) in alloc dirs.
 if [ -r /proc/mounts ]; then
   awk -v run="$RUN/" 'index($2, run) == 1 {print $2}' /proc/mounts | sort -r |
