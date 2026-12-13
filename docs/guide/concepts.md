@@ -59,6 +59,24 @@ apps:
   fail the target when it fails. A copied environment and every
   [preview](/guide/previews) run it for their first image.
 
+## One-off runs
+
+A command run once by hand, like `bin/rails console` or a data fix, gets
+the same setup as the release command: its own container with the app's
+current image, env and database links. The app's **Runs** tab starts one
+and shows its output; from a terminal, `flotila run` (see
+[Command line](/guide/cli#one-off-commands)).
+
+- **Non-interactive**: the command is the container's command (the
+  image's entrypoint stays); its output and exit code are kept for an
+  hour after it ends.
+- **Interactive**: the container sleeps and the command runs in it with a
+  terminal (as the shell does); the run is removed when the terminal
+  closes. The image needs `sleep`.
+- A run is stopped after its timeout (default an hour, at most 24 hours),
+  Nomad never restarts it, and an app has at most 5 active runs. Starting
+  one needs the deployer role; it is in the audit log with its user.
+
 ## Volumes
 
 A service can have persistent directories: `"volumes":[{"name":"uploads","path":"/app/uploads"}]`

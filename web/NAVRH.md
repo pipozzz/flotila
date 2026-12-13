@@ -41,6 +41,11 @@ mock dátach (dev server nemá restic úložisko).
   Release v detaile (ak ho appka má): stav posledného behu pre nový image,
   pokus, výstup, **Retry** po zlyhaní (deployer). Rollouty ukazujú stav
   Releasing.
+- Runs (záložka appky): jednorazové príkazy v obraze appky s jej env
+  a databázami. Formulár (príkaz, Interactive, Stop after) pre deployera,
+  zoznam behov za poslednú hodinu (stav, exit kód, kto, kedy, Stop/Remove),
+  výstup vybraného behu (sleduje sa, kým beží); interaktívny beh otvorí
+  terminál (Shell s `run`), ktorý beh po zatvorení odstráni.
 - Env groups (nastavenia projektu): zdieľané premenné projektu alebo jedného
   prostredia, hodnoty len na zápis (Keep/Replace/Clear), appky, ktoré skupinu
   berú; zmazanie len nepoužitej. Vo formulári appky výber skupín (poradie

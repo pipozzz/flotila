@@ -833,6 +833,35 @@ function importMock(src, url) {
   return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
 }
 
+// One-off runs: a non-interactive one succeeds a few seconds after it starts.
+const runsByApp = {}
+function runsMock(method, id, run, body) {
+  const now = Date.now()
+  const list = (runsByApp[id] ??= [
+    { id: '5f0e2a91', job: `${id}--run-5f0e2a91`, command: ['bin/rails', 'db:seed'], interactive: false, user: me.name, image: 'ghcr.io/acme/shop:1.14.2',
+      status: 'succeeded', exit_code: 0, alloc: '9d3b7c11-0000-4000-8000-000000000000', created: new Date(now - 18 * 6e4).toISOString(),
+      started: new Date(now - 18 * 6e4 + 4e3).toISOString(), finished: new Date(now - 18 * 6e4 + 31e3).toISOString(), deadline: new Date(now + 42 * 6e4).toISOString() },
+  ])
+  for (const r of list) {
+    if (r.status === 'running' && !r.interactive && now - Date.parse(r.started) > 4000) Object.assign(r, { status: 'succeeded', exit_code: 0, finished: new Date().toISOString() })
+  }
+  if (method === 'POST') {
+    if (!body?.command?.length || !body.command[0]) fail(422, 'command: at least the program')
+    if (list.filter((r) => r.status === 'running').length >= 5) fail(409, '5 runs of this app are active; wait or stop one')
+    const rid = Math.random().toString(16).slice(2, 10)
+    const r = { id: rid, job: `${id}--run-${rid}`, command: body.command, interactive: !!body.interactive, user: me.name, image: apps.find((a) => a.id === id)?.image ?? '',
+      status: 'running', alloc: `${rid}-0000-4000-8000-000000000000`, created: new Date().toISOString(), started: new Date().toISOString(),
+      deadline: new Date(now + (body.timeout_seconds || 3600) * 1000).toISOString() }
+    list.unshift(r)
+    return structuredClone(r)
+  }
+  if (!run) return structuredClone(list)
+  const i = list.findIndex((r) => r.id === run)
+  if (i < 0) fail(404, 'no such run')
+  if (method === 'DELETE') { list.splice(i, 1); return null }
+  return structuredClone(list[i])
+}
+
 let planSeq = 0
 function planMock(p, file, url) {
   if (typeof file !== 'string' || !file.trim()) fail(400, 'parse: empty document')
@@ -1374,6 +1403,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { command: ['bin/rails', 'db:migrate'], image: a.image, released: a.image, status: 'succeeded', pending: false, attempt: 1,
       alloc: '7c1e9a42-0000-4000-8000-000000000000', started: new Date(t).toISOString(), finished: new Date(t + 41e3).toISOString() }
   }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/runs(?:\/([^/]+))?$/))) return runsMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))

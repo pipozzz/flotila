@@ -142,6 +142,16 @@ GET    /api/apps/{id}/release  the release command's latest run: {"command","ima
                                  "alloc","started","finished","error"}; see
                                  [Release command](/guide/concepts#release-command)
 POST   /api/apps/{id}/release  run the failed release of the current image again (deployer)
+GET    /api/apps/{id}/runs     one-off runs, newest first: [{"id","job","command","interactive",
+                                 "user","image","status":"pending|running|succeeded|failed|stopped",
+                                 "exit_code","error","alloc","created","started","finished",
+                                 "deadline"}]; finished ones are kept for an hour. See
+                                 [One-off runs](/guide/concepts#one-off-runs)
+POST   /api/apps/{id}/runs     {"command":["bin/rails","db:seed"],"interactive":false,
+                                 "timeout_seconds":3600} (deployer; 60 to 86400, default 3600;
+                                 409 with 5 active runs) → the run
+GET    /api/apps/{id}/runs/{run}   one run (its id or job)
+DELETE /api/apps/{id}/runs/{run}   stop and remove it (deployer)
 GET    /api/apps/{id}/status   allocations + health
 POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
@@ -156,12 +166,15 @@ GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 1
 GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance;
-                                 ?release=true the release run's (alloc from GET …/release)
+                                 ?release=true the release run's (alloc from GET …/release);
+                                 ?run=<job> a one-off run's (alloc optional)
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
                                  Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,
                                  {"exit":n} / {"error":"…"} down. Cookie (same origin only) or
                                  subprotocol "bearer.<token>" next to "flotila".
+                                 ?run=<job> of an interactive one-off run runs its command
+                                 instead of a shell (no alloc) and removes the run afterwards
 GET    /api/notifications        channels (secrets hidden) + event names (admin)
 PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed","service_down"],"projects":["shop"]}
                                  events: see GET; alerts (node_down, service_down, crash_loop, memory_high,

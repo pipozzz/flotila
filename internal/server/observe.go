@@ -61,8 +61,21 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// ?run=<child job> reads a cron run of this app (GET …/cron lists them).
-	if run := r.URL.Query().Get("run"); run != "" && task == "app" {
+	alloc := r.URL.Query().Get("alloc")
+	// ?run=<job> reads a one-off run of this app (GET …/runs lists them);
+	// alloc may be left out (the run has one).
+	if run := r.URL.Query().Get("run"); strings.HasPrefix(run, job+app.Sep+"run-") && task == "app" {
+		j, err := s.runJob(job, run)
+		if err != nil {
+			httpErr(w, 404, errors.New("not a run of this app"))
+			return
+		}
+		job = *j.ID
+		if alloc == "" {
+			alloc = s.runState(j).Alloc
+		}
+	} else if run != "" && task == "app" {
+		// ?run=<child job> reads a cron run of this app (GET …/cron lists them).
 		j, _, err := s.nomad.Jobs().Info(run, store.Stale)
 		if err != nil || !strings.HasPrefix(run, job+app.Sep+"cron-") || !strings.Contains(run, api.JobPeriodicLaunchSuffix) ||
 			j.Meta["flotila.app"] != job {
@@ -75,7 +88,7 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("release") == "true" && task == "app" {
 		job = app.ReleaseJobID(job)
 	}
-	al, err := s.findAlloc(job, r.URL.Query().Get("alloc"))
+	al, err := s.findAlloc(job, alloc)
 	if err != nil {
 		httpErr(w, 404, err)
 		return

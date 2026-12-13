@@ -189,6 +189,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
 	mux.HandleFunc("POST /api/apps/{name}/release", s.need(D, s.retryRelease))
+	mux.HandleFunc("GET /api/apps/{name}/runs", s.need(V, s.listRuns))
+	mux.HandleFunc("POST /api/apps/{name}/runs", s.need(D, s.startRun))
+	mux.HandleFunc("GET /api/apps/{name}/runs/{run}", s.need(V, s.getRun))
+	mux.HandleFunc("DELETE /api/apps/{name}/runs/{run}", s.need(D, s.stopRun))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.deployBuild))
@@ -568,6 +572,10 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.removeRelease(name); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if err := s.removeRuns(name); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

@@ -176,6 +176,10 @@ func CronJobID(appID, name string) string { return appID + Sep + "cron-" + name 
 // ("<id>--release": neither an app nor a cron entry).
 func ReleaseJobID(appID string) string { return appID + Sep + "release" }
 
+// RunJobID is the Nomad job of a one-off run of an app ("<id>--run-<run>":
+// neither an app, a cron entry nor the release).
+func RunJobID(appID, run string) string { return appID + Sep + "run-" + run }
+
 // NeedsRelease: the app has a release command that has not yet succeeded
 // for its current image.
 func (a *App) NeedsRelease() bool {

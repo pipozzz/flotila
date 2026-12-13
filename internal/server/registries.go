@@ -143,20 +143,28 @@ func pullAuthPaths(a *app.App) []string {
 	return ps
 }
 
+// pullAuthItems are the credentials of image's registry (nil: none).
+func (s *Server) pullAuthItems(image string) (map[string]string, error) {
+	if image == "" {
+		return nil, nil
+	}
+	g, err := s.store.GetRegistry(registry.Parse(image).Host)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return map[string]string{"username": g.Username, "password": g.Password}, nil
+}
+
 // syncPullAuth writes the credentials of a's image registry to its tasks'
 // paths (or removes them), and removes the copies of services and cron
 // entries old had and a has not. Call it before registering the jobs: a
 // task started without its copy pulls anonymously.
 func (s *Server) syncPullAuth(a, old *app.App) error {
-	var items map[string]string
-	if a.Image != "" {
-		g, err := s.store.GetRegistry(registry.Parse(a.Image).Host)
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		if g != nil {
-			items = map[string]string{"username": g.Username, "password": g.Password}
-		}
+	items, err := s.pullAuthItems(a.Image)
+	if err != nil {
+		return err
 	}
 	want := map[string]bool{}
 	for _, p := range pullAuthPaths(a) {

@@ -274,6 +274,15 @@ written by the replica that won the state write.
   app record (not only in Nomad, which garbage-collects dead batch jobs),
   so a later env change does not re-run it. Retry = a new attempt number,
   i.e. a new job version.
+- One-off runs (`server/runs.go`, `render/run.go`): each run is its own batch
+  job `<app>--run-<id>` with the release job's setup; its state lives only
+  in Nomad (job meta: command, user, deadline; the allocation: status and
+  exit code), so there is no record to keep in step. Interactive runs
+  cannot attach a terminal to a task's main process, so the task sleeps
+  until the deadline and the command runs through exec (the same websocket
+  as the shell); the exec handler removes the run when the session ends,
+  which also covers a closed browser. The reconciler stops runs past their
+  deadline and purges finished ones an hour later, with their variables.
 - Every control-plane replica runs an idempotent reconciler: latest build
   succeeded and differs from the deployed image -> store + register app job.
   No leader election needed; if all replicas are down, the next one catches up.
