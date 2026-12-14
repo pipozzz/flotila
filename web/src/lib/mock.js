@@ -1273,6 +1273,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
   if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
+  if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
@@ -1743,4 +1744,16 @@ function eventsMock(method, p, body, url) {
     if (body?.paused !== undefined) h.paused = body.paused
     return { ...structuredClone(h), ...(shown ? { secret: shown } : {}) }
   }
+}
+
+// ---- MCP: tools/list for the Account page ----
+function mcpMock(body) {
+  const ro = (name, description) => ({ name, description, annotations: { readOnlyHint: true } })
+  const rw = (name, description) => ({ name, description, annotations: { readOnlyHint: false } })
+  const tools = [ro('whoami', 'The user of this token'), ro('list_projects', 'Projects'), ro('list_apps', 'Apps'), ro('get_app', 'An app'),
+    ro('app_status', 'Instances and deployment'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
+    ro('list_databases', 'Databases'), ro('list_events', 'The event log'), ro('env_keys', 'Env variable names'),
+    ...(me.role !== 'viewer' ? [rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
+  if (body?.method === 'tools/list') return { jsonrpc: '2.0', id: body.id, result: { tools } }
+  return { jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32601, message: 'mock: tools/list only' } }
 }

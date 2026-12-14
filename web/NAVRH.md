@@ -79,6 +79,9 @@ mock dátach (dev server nemá restic úložisko).
   **Report incident** (názov, dopad, dotknuté komponenty, stav, správa),
   nastavenia (titulok, vlastná doména, popis, komponenty z kontrol
   projektu s verejným názvom a poradím). Alert „Check down“ v Notifications.
+- AI agenti (Account pod API tokenmi): adresa MCP endpointu, príkaz
+  `claude mcp add` a JSON konfigurácia na skopírovanie, zoznam toolov pre
+  rolu používateľa (zapisujúce oranžovo, popis v title).
 - Events (`#/events`, v navigácii pod Uptime, každá rola): log udalostí od
   najnovšej (ikona a farba podľa typu, pri zmenách cez API používateľ,
   metóda, cesta a kód odpovede, odkaz na appku či databázu, projekt, čas a

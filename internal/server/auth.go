@@ -89,6 +89,9 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
+		if r.Context().Value(mcpCtx{}) != nil {
+			id.Via += "+mcp" // a tool of an AI agent (server/mcp.go)
+		}
 		r = r.WithContext(context.WithValue(r.Context(), idKey{}, id))
 		if r.Method == http.MethodGet {
 			h(w, r)

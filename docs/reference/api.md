@@ -123,6 +123,9 @@ POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
+POST   /api/mcp                  MCP for AI agents (JSON-RPC 2.0, streamable HTTP, JSON answers):
+                                 initialize, tools/list (by role), tools/call; tools call this
+                                 API with the caller's token; see [AI agents (MCP)](/guide/mcp)
 GET    /api/events               the event log, see [Events and webhooks](/guide/events):
                                  ?after=<seq> (oldest first) | ?before=<seq> (newest first),
                                  &limit=1-500&type=a,b&project=p → {"events","next"[,"latest"]}

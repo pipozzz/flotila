@@ -114,7 +114,7 @@ test/bootstrap        systemd "VPS" containers to test bootstrap.sh
 Key server files: `server.go` (routes, app PUT/GET/DELETE), `auth.go`
 (`need(role, h)` middleware: auth, roles, project scope, read-only guard,
 audit), `patch.go`, `iac.go` (export/plan/apply), `rollouts.go`,
-`watches.go`, `uptime.go`, `statuspages.go`, `events.go`, `templates.go`, `cron.go`, `registries.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
+`watches.go`, `uptime.go`, `statuspages.go`, `events.go`, `mcp.go`, `templates.go`, `cron.go`, `registries.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
 webhooks, reconcile), `dbs.go`, `restore.go`, `notify.go`, `migrate.go`.
 `s.internal(...)` calls the API's own handlers in-process (IaC, templates and
 environment copy reuse the normal create/update paths so validation and
@@ -180,7 +180,8 @@ the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
 from the control plane under one lease, 90 days of results, `check_down`
 alert; `server/uptime.go`) and public status pages with incidents and an
 own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,
-docs/guide/uptime.md); event log (deploys, builds, rollouts, alerts and
+docs/guide/uptime.md); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page) and
 signed outgoing webhooks per project with retries (`server/events.go`,
 `store/events.go`, docs/guide/events.md); alerts (node_down, service_down, crash_loop,

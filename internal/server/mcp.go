@@ -1,0 +1,552 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/pipozzz/flotila/internal/auth"
+)
+
+// MCP (Model Context Protocol) for AI agents: POST /api/mcp, the
+// streamable HTTP transport answering with plain JSON (no server-sent
+// stream, no session). Each tool is a request to the API's own routes with
+// the caller's credentials, so need(...) applies the token's role, project
+// scope, the read-only guard and the audit log exactly as for any client.
+
+var mcpVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+// mcpCtx marks requests made by tools (the audit says "via …+mcp").
+type mcpCtx struct{}
+
+const mcpMaxText = 64 << 10
+
+type rpcMsg struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type rpcReply struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+// mcpCall is one tools/call: the caller's request, to copy credentials from.
+type mcpCall struct {
+	s *Server
+	r *http.Request
+}
+
+// api sends a request through the API's routes as the caller. The answer
+// is decoded JSON, or text for non-JSON answers (logs).
+func (c *mcpCall) api(method, path string, body any) (any, error) {
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	ctx := context.WithValue(context.WithoutCancel(c.r.Context()), mcpCtx{}, true)
+	req := httptest.NewRequestWithContext(ctx, method, path, rd)
+	req.Host = c.r.Host
+	req.RemoteAddr = c.r.RemoteAddr
+	for _, h := range []string{"Authorization", "Cookie", "Origin", "X-Forwarded-For", "X-Forwarded-Proto"} {
+		if v := c.r.Header.Get(h); v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	c.s.mux.ServeHTTP(rec, req)
+	raw := rec.Body.Bytes()
+	if rec.Code >= 400 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
+			return nil, fmt.Errorf("HTTP %d: %s", rec.Code, e.Error)
+		}
+		return nil, fmt.Errorf("HTTP %d: %s", rec.Code, strings.TrimSpace(string(raw)))
+	}
+	if rec.Code == http.StatusNoContent {
+		return nil, nil
+	}
+	if strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+		var out any
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	return string(raw), nil
+}
+
+type mcpTool struct {
+	Name        string
+	Title       string
+	Description string
+	Props       map[string]any // JSON schema properties
+	Required    []string
+	Role        auth.Role // who sees it in tools/list (the route checks again)
+	ReadOnly    bool
+	Destructive bool
+	Run         func(c *mcpCall, a mcpArgs) (any, error)
+}
+
+func (t *mcpTool) view() map[string]any {
+	props := t.Props
+	if props == nil {
+		props = map[string]any{}
+	}
+	schema := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(t.Required) > 0 {
+		schema["required"] = t.Required
+	}
+	return map[string]any{"name": t.Name, "title": t.Title, "description": t.Description, "inputSchema": schema,
+		"annotations": map[string]any{"title": t.Title, "readOnlyHint": t.ReadOnly, "destructiveHint": t.Destructive,
+			"idempotentHint": t.ReadOnly, "openWorldHint": false}}
+}
+
+// mcpArgs are a call's arguments.
+type mcpArgs map[string]any
+
+func (a mcpArgs) str(k string) string {
+	s, _ := a[k].(string)
+	return strings.TrimSpace(s)
+}
+
+func (a mcpArgs) num(k string, def, lo, hi int) int {
+	f, ok := a[k].(float64)
+	if !ok {
+		return def
+	}
+	return min(max(int(f), lo), hi)
+}
+
+func (a mcpArgs) need(keys ...string) error {
+	for _, k := range keys {
+		if a.str(k) == "" {
+			return fmt.Errorf("%q is required", k)
+		}
+	}
+	return nil
+}
+
+var (
+	pStr  = func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	pInt  = func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+	pApp  = pStr("app ID: <project>--<environment>--<name> (list_apps shows them)")
+	appEP = func(id string, rest ...string) string {
+		return "/api/apps/" + url.PathEscape(id) + strings.Join(rest, "")
+	}
+)
+
+// filterList keeps the items of a JSON list whose fields match.
+func filterList(v any, match map[string]string) any {
+	list, ok := v.([]any)
+	if !ok {
+		return v
+	}
+	out := []any{}
+	for _, it := range list {
+		m, _ := it.(map[string]any)
+		keep := true
+		for k, want := range match {
+			if want != "" && fmt.Sprint(m[k]) != want {
+				keep = false
+			}
+		}
+		if keep {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+var mcpTools = []*mcpTool{
+	{Name: "whoami", Title: "Who am I", ReadOnly: true, Role: auth.Viewer,
+		Description: "The user this token belongs to, its role (viewer, deployer, admin) and the projects it is limited to.",
+		Run:         func(c *mcpCall, _ mcpArgs) (any, error) { return c.api("GET", "/api/me", nil) }},
+	{Name: "list_projects", Title: "List projects", ReadOnly: true, Role: auth.Viewer,
+		Description: "Projects with their environments and the number of apps and databases in each.",
+		Run:         func(c *mcpCall, _ mcpArgs) (any, error) { return c.api("GET", "/api/projects", nil) }},
+	{Name: "list_apps", Title: "List apps", ReadOnly: true, Role: auth.Viewer,
+		Description: "Apps with their ID, image, domains, status and services (running/desired instances).",
+		Props:       map[string]any{"project": pStr("only this project"), "environment": pStr("only this environment")},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			v, err := c.api("GET", "/api/apps", nil)
+			return filterList(v, map[string]string{"project": a.str("project"), "environment": a.str("environment")}), err
+		}},
+	{Name: "get_app", Title: "Get an app", ReadOnly: true, Role: auth.Viewer,
+		Description: "An app's full definition (services, domains, resources, source) and its env variable names. Env values are never returned.",
+		Props:       map[string]any{"app": pApp}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			return c.api("GET", appEP(a.str("app")), nil)
+		}},
+	{Name: "app_status", Title: "App status", ReadOnly: true, Role: auth.Viewer,
+		Description: "An app's instances (service, state, health, version, node) and its latest deployment.",
+		Props:       map[string]any{"app": pApp}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			ins, err := c.api("GET", appEP(a.str("app"), "/status"), nil)
+			if err != nil {
+				return nil, err
+			}
+			dep, err := c.api("GET", appEP(a.str("app"), "/deployment"), nil)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"instances": ins, "job": dep}, nil
+		}},
+	{Name: "app_logs", Title: "App logs", ReadOnly: true, Role: auth.Viewer,
+		Description: "Recent stdout and stderr of one instance of an app (the first running one of the service unless instance is given).",
+		Props: map[string]any{"app": pApp, "service": pStr("service name (default: the first)"),
+			"instance": pStr("instance (allocation) ID or its first 8+ characters, from app_status"),
+			"bytes":    pInt("how much of the end of the output, 1000-65536 (default 8000)")},
+		Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			id, inst := a.str("app"), a.str("instance")
+			if inst == "" {
+				v, err := c.api("GET", appEP(id, "/status"), nil)
+				if err != nil {
+					return nil, err
+				}
+				list, _ := v.([]any)
+				for _, running := range []bool{true, false} {
+					for _, it := range list {
+						m, _ := it.(map[string]any)
+						if (a.str("service") == "" || m["service"] == a.str("service")) && (!running || m["status"] == "running") {
+							inst, _ = m["id"].(string)
+							break
+						}
+					}
+					if inst != "" {
+						break
+					}
+				}
+				if inst == "" {
+					return nil, errors.New("no instances (app_status shows them)")
+				}
+			}
+			q := url.Values{"alloc": {inst}, "tail": {fmt.Sprint(a.num("bytes", 8000, 1000, 65536))}}
+			return c.api("GET", appEP(id, "/logs?"+q.Encode()), nil)
+		}},
+	{Name: "search_logs", Title: "Search central logs", ReadOnly: true, Role: auth.Viewer,
+		Description: "Search the central logs (when installed) of apps and databases: text, level, time range.",
+		Props: map[string]any{"query": pStr("text to find"), "project": pStr(""), "environment": pStr(""),
+			"app": pStr("app or database name (not the full ID)"), "level": pStr("error, warn, info or debug"),
+			"range": pStr("15m, 1h, 6h, 24h, 7d (default 1h)"), "limit": pInt("1-500 (default 100)")},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			q := url.Values{"limit": {fmt.Sprint(a.num("limit", 100, 1, 500))}}
+			for k, p := range map[string]string{"query": "q", "project": "project", "environment": "environment", "app": "app", "level": "level", "range": "range"} {
+				if v := a.str(k); v != "" {
+					q.Set(p, v)
+				}
+			}
+			return c.api("GET", "/api/logs?"+q.Encode(), nil)
+		}},
+	{Name: "app_metrics", Title: "App metrics", ReadOnly: true, Role: auth.Viewer,
+		Description: "CPU and memory of an app's instances now, or with range (1h, 6h, 24h, 7d, 15d) the history from Prometheus (with app autoscaling installed).",
+		Props:       map[string]any{"app": pApp, "range": pStr("history range; empty = now")}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			if rg := a.str("range"); rg != "" {
+				return c.api("GET", appEP(a.str("app"), "/metrics/history?range="+url.QueryEscape(rg)), nil)
+			}
+			return c.api("GET", appEP(a.str("app"), "/metrics"), nil)
+		}},
+	{Name: "list_databases", Title: "List databases", ReadOnly: true, Role: auth.Viewer,
+		Description: "Databases with their ID, kind, version, status and the apps linked to them.",
+		Props:       map[string]any{"project": pStr("only this project"), "environment": pStr("only this environment")},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			v, err := c.api("GET", "/api/dbs", nil)
+			return filterList(v, map[string]string{"project": a.str("project"), "environment": a.str("environment")}), err
+		}},
+	{Name: "list_events", Title: "List events", ReadOnly: true, Role: auth.Viewer,
+		Description: "The event log, newest first: deploys, builds, rollouts, alerts and changes made through the API (type audit). With after: the events after that number, oldest first.",
+		Props: map[string]any{"project": pStr(""), "type": pStr("comma-separated types, e.g. deploy_failed,build_failed,audit"),
+			"after": pInt("event number to continue after"), "limit": pInt("1-500 (default 50)")},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			q := url.Values{"limit": {fmt.Sprint(a.num("limit", 50, 1, 500))}}
+			if v := a.str("project"); v != "" {
+				q.Set("project", v)
+			}
+			if v := a.str("type"); v != "" {
+				q.Set("type", v)
+			}
+			if _, ok := a["after"]; ok {
+				q.Set("after", fmt.Sprint(a.num("after", 0, 0, 1<<62)))
+			}
+			return c.api("GET", "/api/events?"+q.Encode(), nil)
+		}},
+	{Name: "env_keys", Title: "Env variable names", ReadOnly: true, Role: auth.Viewer,
+		Description: "The names of an app's env variables and the env groups it takes. Values are write-only and never returned.",
+		Props:       map[string]any{"app": pApp}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			v, err := c.api("GET", appEP(a.str("app")), nil)
+			if err != nil {
+				return nil, err
+			}
+			m, _ := v.(map[string]any)
+			ap, _ := m["app"].(map[string]any)
+			return map[string]any{"env_keys": m["env_keys"], "env_groups": ap["env_groups"]}, nil
+		}},
+	{Name: "deploy", Title: "Deploy", Role: auth.Deployer,
+		Description: "Deploy an app: an image app gets the given image; a git app builds its branch, or the given ref, and deploys the result.",
+		Props:       map[string]any{"app": pApp, "image": pStr("image apps: the image to run"), "ref": pStr("git apps: branch, tag or commit (default: the app's)")},
+		Required:    []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			id := a.str("app")
+			if img := a.str("image"); img != "" {
+				return c.api("PATCH", appEP(id), map[string]any{"image": img})
+			}
+			return c.api("POST", appEP(id, "/build"), map[string]any{"ref": a.str("ref")})
+		}},
+	{Name: "rollback", Title: "Roll back", Role: auth.Deployer, Destructive: true,
+		Description: "Deploy an earlier build of a git app again: the given build, or the newest successful one before the running image. Image apps roll back with deploy and the earlier image.",
+		Props:       map[string]any{"app": pApp, "build": pStr("build ID (default: the previous successful build)")},
+		Required:    []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			id, target := a.str("app"), a.str("build")
+			if target == "" {
+				v, err := c.api("GET", appEP(id), nil)
+				if err != nil {
+					return nil, err
+				}
+				m, _ := v.(map[string]any)
+				ap, _ := m["app"].(map[string]any)
+				bs, err := c.api("GET", appEP(id, "/builds"), nil)
+				if err != nil {
+					return nil, err
+				}
+				list, _ := bs.([]any)
+				seen := false
+				for _, it := range list { // newest first
+					b, _ := it.(map[string]any)
+					if b["image"] == ap["image"] {
+						seen = true
+						continue
+					}
+					if seen && b["status"] == "succeeded" {
+						target, _ = b["id"].(string)
+						break
+					}
+				}
+				if target == "" {
+					return nil, errors.New("no earlier successful build (rollback is for git apps; image apps: deploy with the earlier image)")
+				}
+			}
+			return c.api("POST", appEP(id, "/builds/"+url.PathEscape(target)+"/deploy"), nil)
+		}},
+	{Name: "set_env", Title: "Set env variables", Role: auth.Deployer, Destructive: true,
+		Description: "Set or remove env variables of an app and redeploy it. Other variables keep their values.",
+		Props: map[string]any{"app": pApp,
+			"set":   map[string]any{"type": "object", "description": "variables to set: {\"NAME\": \"value\"}", "additionalProperties": map[string]any{"type": "string"}},
+			"unset": map[string]any{"type": "array", "description": "variable names to remove", "items": map[string]any{"type": "string"}}},
+		Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			env := map[string]any{}
+			if set, ok := a["set"].(map[string]any); ok {
+				for k, v := range set {
+					s, ok := v.(string)
+					if !ok {
+						return nil, fmt.Errorf("set.%s: a string", k)
+					}
+					env[k] = s
+				}
+			}
+			if unset, ok := a["unset"].([]any); ok {
+				for _, k := range unset {
+					if s, ok := k.(string); ok {
+						env[s] = nil
+					}
+				}
+			}
+			if len(env) == 0 {
+				return nil, errors.New("nothing to set or unset")
+			}
+			v, err := c.api("PATCH", appEP(a.str("app")), map[string]any{"env": env})
+			if m, ok := v.(map[string]any); ok { // the answer is the app: keep it short
+				ap, _ := m["app"].(map[string]any)
+				return map[string]any{"app": a.str("app"), "env_keys": m["env_keys"], "image": ap["image"], "deployed": true}, nil
+			}
+			return v, err
+		}},
+}
+
+func mcpToolByName(name string) *mcpTool {
+	i := slices.IndexFunc(mcpTools, func(t *mcpTool) bool { return t.Name == name })
+	if i < 0 {
+		return nil
+	}
+	return mcpTools[i]
+}
+
+const mcpInstructions = "flotila runs apps and databases on Nomad. Apps are named <project>--<environment>--<name>: " +
+	"start with list_projects or list_apps. Reads need any role; deploy, rollback and set_env need deployer. " +
+	"Every write is in the audit log under your token's user."
+
+// mcp: POST /api/mcp (JSON-RPC 2.0 messages, one or a batch).
+func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Origin") != "" && !sameOrigin(r) { // DNS rebinding: browsers on other sites
+		httpErr(w, http.StatusForbidden, errors.New("cross-origin request refused"))
+		return
+	}
+	id, err := s.authenticate(r)
+	if err != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="flotila"`)
+		httpErr(w, http.StatusUnauthorized, err)
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		httpErr(w, 413, err)
+		return
+	}
+	raw = bytes.TrimSpace(raw)
+	var msgs []rpcMsg
+	batch := len(raw) > 0 && raw[0] == '['
+	if batch {
+		err = json.Unmarshal(raw, &msgs)
+	} else {
+		var m rpcMsg
+		err = json.Unmarshal(raw, &m)
+		msgs = []rpcMsg{m}
+	}
+	if err != nil {
+		writeJSON(w, rpcReply{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{-32700, "parse error: " + err.Error()}})
+		return
+	}
+	var out []rpcReply
+	for _, m := range msgs {
+		res, rerr := s.mcpHandle(r, id, m)
+		if len(m.ID) == 0 { // a notification (or a response from the client): no answer
+			continue
+		}
+		rep := rpcReply{JSONRPC: "2.0", ID: m.ID}
+		if rerr != nil {
+			rep.Error = rerr
+		} else {
+			rep.Result = res
+		}
+		out = append(out, rep)
+	}
+	if len(out) == 0 {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if batch {
+		writeJSON(w, out)
+	} else {
+		writeJSON(w, out[0])
+	}
+}
+
+func (s *Server) mcpHandle(r *http.Request, id identity, m rpcMsg) (any, *rpcError) {
+	if m.JSONRPC != "2.0" || m.Method == "" {
+		return nil, &rpcError{-32600, "invalid request"}
+	}
+	switch m.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		json.Unmarshal(m.Params, &p)
+		v := mcpVersions[0]
+		if slices.Contains(mcpVersions, p.ProtocolVersion) {
+			v = p.ProtocolVersion
+		}
+		return map[string]any{
+			"protocolVersion": v,
+			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"serverInfo":      map[string]any{"name": "flotila", "title": "flotila", "version": Version},
+			"instructions":    mcpInstructions,
+		}, nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		tools := []any{}
+		for _, t := range mcpTools {
+			if id.Role.Allows(t.Role) {
+				tools = append(tools, t.view())
+			}
+		}
+		return map[string]any{"tools": tools}, nil
+	case "tools/call":
+		var p struct {
+			Name      string  `json:"name"`
+			Arguments mcpArgs `json:"arguments"`
+		}
+		if err := json.Unmarshal(m.Params, &p); err != nil {
+			return nil, &rpcError{-32602, "invalid params: " + err.Error()}
+		}
+		t := mcpToolByName(p.Name)
+		if t == nil {
+			return nil, &rpcError{-32602, fmt.Sprintf("unknown tool %q", p.Name)}
+		}
+		if p.Arguments == nil {
+			p.Arguments = mcpArgs{}
+		}
+		res, err := t.Run(&mcpCall{s: s, r: r}, p.Arguments)
+		if err != nil {
+			return mcpText(err.Error(), true), nil
+		}
+		if txt, ok := res.(string); ok {
+			return mcpText(txt, false), nil
+		}
+		b, _ := json.MarshalIndent(res, "", " ")
+		return mcpText(string(b), false), nil
+	}
+	if strings.HasPrefix(m.Method, "notifications/") {
+		return nil, nil
+	}
+	return nil, &rpcError{-32601, fmt.Sprintf("method %q not found", m.Method)}
+}
+
+func mcpText(s string, isErr bool) map[string]any {
+	if len(s) > mcpMaxText {
+		s = strings.ToValidUTF8(s[len(s)-mcpMaxText:], "") // logs: the end matters most
+		s = "[…cut to the last 64 KiB]\n" + s
+	}
+	return map[string]any{"content": []any{map[string]any{"type": "text", "text": s}}, "isError": isErr}
+}

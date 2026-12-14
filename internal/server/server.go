@@ -44,6 +44,7 @@ type Server struct {
 	uptimeState
 	statusPages statusCache
 	eventQueue
+	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -260,6 +261,13 @@ func (s *Server) Handler() http.Handler {
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
 	mux.HandleFunc("POST /hooks/github/{name}", s.githubWebhook) // HMAC with the GitHub App's secret
+	// MCP for AI agents: authenticates itself, its tools go through need(...).
+	mux.HandleFunc("POST /api/mcp", s.mcp)
+	mux.HandleFunc("GET /api/mcp", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", "POST")
+		httpErr(w, http.StatusMethodNotAllowed, errors.New("POST JSON-RPC messages; no server-sent stream"))
+	})
+	s.mux = mux
 	return mux
 }
 
