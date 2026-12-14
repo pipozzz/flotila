@@ -83,6 +83,7 @@ export default defineConfig({
           { text: 'Events and webhooks', link: '/guide/events' },
           { text: 'Image scanning', link: '/guide/scanning' },
           { text: 'Cluster', link: '/guide/cluster' },
+          { text: 'Components', link: '/guide/components' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },
           { text: 'Upgrading', link: '/guide/upgrading' },
           { text: 'Disaster recovery', link: '/guide/disaster-recovery' },

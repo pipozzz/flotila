@@ -3116,6 +3116,77 @@ scrape_configs:
 		}
 	})
 
+	t.Run("components", func(t *testing.T) {
+		// Stand-ins for two platform jobs: a service (the build registry)
+		// and a periodic batch (snapshots).
+		root.t = t
+		regW, sysWr := &api.WriteOptions{Namespace: "default"}, &api.WriteOptions{Namespace: render.SystemNamespace}
+		defer s.purgeJob("flotila-registry", regW)
+		defer s.purgeJob("flotila-snapshot", sysWr)
+		reg := api.NewServiceJob("flotila-registry", "flotila-registry", "", 50)
+		reg.Datacenters = []string{"*"}
+		tg := api.NewTaskGroup("registry", 1)
+		tg.Tasks = []*api.Task{api.NewTask("registry", "docker").SetConfig("image", "busybox:1.37").
+			SetConfig("command", "sleep").SetConfig("args", []string{"1d"}).Require(&api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)})}
+		reg.TaskGroups = []*api.TaskGroup{tg}
+		if _, _, err := nc.Jobs().Register(reg, regW); err != nil {
+			t.Fatal(err)
+		}
+		snap := api.NewBatchJob("flotila-snapshot", "flotila-snapshot", "", 50)
+		snap.Namespace = ptrTo(render.SystemNamespace)
+		snap.Datacenters = []string{"*"}
+		snap.Periodic = &api.PeriodicConfig{Enabled: ptrTo(true), Spec: ptrTo("0 */6 * * *"), SpecType: ptrTo("cron"), ProhibitOverlap: ptrTo(true)}
+		stg := api.NewTaskGroup("snapshot", 1)
+		stg.Tasks = []*api.Task{api.NewTask("snapshot", "docker").SetConfig("image", "busybox:1.37").SetConfig("command", "true")}
+		snap.TaskGroups = []*api.TaskGroup{stg}
+		if _, _, err := nc.Jobs().Register(snap, sysWr); err != nil {
+			t.Fatal(err)
+		}
+
+		find := func(list any, key string) any {
+			for _, c := range list.([]any) {
+				if get(c, "key") == key {
+					return c
+				}
+			}
+			t.Fatalf("no component %s in %v", key, list)
+			return nil
+		}
+		var c any
+		for deadline := time.Now().Add(90 * time.Second); ; time.Sleep(time.Second) {
+			c = find(root.must(200, "GET", "/api/components", nil), "registry")
+			if get(c, "health") == "ok" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("registry: %v", c)
+			}
+		}
+		if get(c, "installed") != true || get(c, "running") != 1.0 || get(c, "desired") != 1.0 || get(c, "version") != "1.37" || get(c, "type") != "service" || get(c, "nodes", 0) == nil {
+			t.Fatalf("registry: %v", c)
+		}
+		sn := root.must(200, "GET", "/api/components/snapshots", nil)
+		if get(sn, "health") != "periodic" || get(sn, "periodic") != "0 */6 * * *" || get(sn, "next_run") == nil {
+			t.Fatalf("snapshots: %v", sn)
+		}
+		if lg := root.must(200, "GET", "/api/components/logs", nil); get(lg, "installed") != false || get(lg, "health") != "missing" {
+			t.Fatalf("logs: %v", lg)
+		}
+
+		// Removing: optional ones only; the job's variable stays.
+		root.must(409, "DELETE", "/api/components/control-plane", nil)
+		root.must(409, "DELETE", "/api/components/crowdsec", nil)
+		root.must(404, "DELETE", "/api/components/nope", nil)
+		root.must(204, "DELETE", "/api/components/registry", nil)
+		if _, _, err := nc.Jobs().Info("flotila-registry", nil); err == nil {
+			t.Fatal("registry job still there")
+		}
+		if c := root.must(200, "GET", "/api/components/registry", nil); get(c, "installed") != false {
+			t.Fatalf("after delete: %v", c)
+		}
+		root.must(204, "DELETE", "/api/components/snapshots", nil)
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})

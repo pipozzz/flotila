@@ -99,6 +99,13 @@ mock dátach (dev server nemá restic úložisko).
   číslo udalosti), filter projektu a typu (skupiny: zmeny, deploye a buildy,
   rollouty, joby, alerty) v URL, nové udalosti pribúdajú samé (každých 10 s,
   zvýraznené), **Older events** stránkuje späť.
+- Components (`#/components`, admin, v navigácii pod Edge): dlaždice
+  (nainštalované, vyžadujú pozornosť, chýbajúce), karta každého jobu
+  flotily so stavom (Healthy/Degraded/Down/Scheduled/Not installed), job,
+  image, inštancie a uzly alebo rozvrh a posledný beh, „Needed for“,
+  odkaz na dokumentáciu; chýbajúci ukáže príkaz `nomad job run` na
+  skopírovanie, CrowdSec odkazuje na Edge; **Remove** s potvrdením
+  názvom jobu.
 - Security (`#/security`, v navigácii pod Events, každá rola): dlaždice
   (počet appiek podľa najhoršej závažnosti, neskenované), tabuľka appiek
   s obrazom, počtami Critical/High/Medium/Low a časom skenu (najhoršie

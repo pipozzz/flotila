@@ -50,6 +50,9 @@ POST   /api/crowdsec/decisions   {"value": IP or CIDR, "duration":"24h", "reason
 DELETE /api/crowdsec/decisions/{id}  unblock: removes every decision on that
                                  decision's address (admin)
 GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
+GET    /api/components           flotila's own jobs with health, image, instances, nodes,
+                                 schedule and what needs them (admin), see [Components](/guide/components)
+GET    /api/components/{key}     one of them; DELETE stops and purges an optional one → 204
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)

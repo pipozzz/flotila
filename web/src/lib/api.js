@@ -283,6 +283,9 @@ export const api = {
   crowdsecBan: (body) => req('POST', '/api/crowdsec/decisions', body),
   crowdsecUnblock: (id) => req('DELETE', `/api/crowdsec/decisions/${id}`),
   crowdsecAlerts: (since = '24h') => req('GET', `/api/crowdsec/alerts?since=${since}`),
+  // Platform components (admin): flotila's own jobs; remove optional ones.
+  components: () => req('GET', '/api/components'),
+  deleteComponent: (key) => req('DELETE', `/api/components/${enc(key)}`),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),

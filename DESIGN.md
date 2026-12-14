@@ -121,6 +121,14 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   follow the common `t=…,v1=HMAC(t.body)` form so receivers can reject
   replays. Webhooks are admin-only: their URL is where a project's audit
   trail goes.
+- **Components** are a fixed list in the control plane (job ID, namespace,
+  what needs it), not discovered from job meta: the page must also show
+  what is missing, and older installs did not tag their jobs. Health
+  counts only allocations of the current job version, so a rollout in
+  progress shows as degraded rather than healthy. Removing purges the job
+  but keeps its variable, so a reinstall needs no settings again.
+  Installing from the page is the next step (the specs are HCL files with
+  variables today).
 - **Image scanning** runs Trivy in a batch job in `flotila-system`, not in
   the control plane: Trivy is a large binary with its own database, and a
   scan pulls whole images, which belongs on a client node with disk. One

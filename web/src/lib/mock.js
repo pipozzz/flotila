@@ -1147,6 +1147,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     csDecisions = csDecisions.filter((d) => d.value !== v); crowdsec.decisions = csDecisions.length
     return null
   }
+  if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p)
   if (p === '/api/scanning' || p === '/api/scans' || /^\/api\/apps\/[^/]+\/scan$/.test(p)) return scanMock(method, p, body)
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
@@ -1863,4 +1864,40 @@ export function scanMock(method, p, body) {
   const r = scanResultMock(a.image)
   return { image: a.image, enabled: scanSettingsMock.enabled, queued: scanRequested.has(a.image), result: r, worst: worstMock(r),
     ...(scanSettingsMock.block_severity ? { block_severity: scanSettingsMock.block_severity } : {}) }
+}
+
+// ---- platform components ----
+const compDefs = [
+  { key: 'control-plane', title: 'Control plane', job: 'flotila', namespace: 'default', required: true, description: 'The API and this UI. Stateless; run two or more replicas.', needed_for: ['every change: deploys, builds, users, settings'], docs: '/guide/install', spec: 'deploy/jobs/flotila.nomad.hcl',
+    state: { type: 'service', image: 'ghcr.io/pipozzz/flotila:0.4.0', job_version: 12, desired: 2, running: 2, nodes: ['node-1', 'node-2'], health: 'ok' } },
+  { key: 'edge', title: 'Edge', job: 'flotila-edge', namespace: 'default', description: 'Caddy on the nodes with meta flotila_edge=true: TLS certificates and routing for every domain.', needed_for: ['domains of apps', 'status page domains', 'TCP services'], docs: '/guide/edge', spec: 'deploy/jobs/edge.nomad.hcl',
+    state: { type: 'system', image: 'ghcr.io/pipozzz/flotila-edge:2.10.2-7', job_version: 31, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
+  { key: 'registry', title: 'Build registry', job: 'flotila-registry', namespace: 'default', description: 'Stores the images of git builds and uploaded directories (S3 storage, highly available).', needed_for: ['git builds', 'deploys from a directory', 'pull request previews'], docs: '/guide/builds', spec: 'deploy/jobs/registry.nomad.hcl',
+    state: { type: 'service', image: 'registry:2.8.3', job_version: 3, desired: 2, running: 1, failed: 1, nodes: ['node-3'], health: 'degraded' } },
+  { key: 'logs', title: 'Central logs', job: 'flotila-logs', namespace: 'flotila-system', description: 'VictoriaLogs: keeps the output of every task for search.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/logs.nomad.hcl',
+    state: { type: 'service', image: 'victoriametrics/victoria-logs:v1.26.0-victorialogs', job_version: 2, desired: 1, running: 1, nodes: ['node-2'], health: 'ok' } },
+  { key: 'log-collector', title: 'Log collector', job: 'flotila-log-collector', namespace: 'flotila-system', description: 'Vector on every node: ships the tasks\' output to central logs.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/log-collector.nomad.hcl',
+    state: { type: 'system', image: 'timberio/vector:0.48.0-alpine', job_version: 2, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
+  { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
+  { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-system', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to S3 with restic.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
+    state: { type: 'batch', image: 'restic/restic:0.17.3', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
+  { key: 'crowdsec', title: 'CrowdSec', job: 'flotila-crowdsec', namespace: 'flotila-system', managed_on: 'edge', description: 'Local API and agents on the edge nodes; the edge blocks the IPs it decides on.', needed_for: ['blocking attackers at the edge'], docs: '/guide/edge#crowdsec', state: null },
+]
+function compView(d) {
+  const { state, ...def } = d
+  if (!state) return { ...def, installed: false, health: 'missing', job_version: 0, desired: 0, running: 0, failed: 0 }
+  const version = state.image?.split(':').pop()
+  return { ...def, installed: true, status: 'running', failed: 0, version, submitted: new Date(Date.now() - 86400000 * 3).toISOString(), ...structuredClone(state) }
+}
+export function componentsMock(method, p) {
+  if (p === '/api/components') return compDefs.map(compView)
+  const key = decodeURIComponent(p.split('/').pop())
+  const d = compDefs.find((c) => c.key === key) ?? fail(404, 'no such component')
+  if (method === 'DELETE') {
+    if (d.required) fail(409, `${d.title.toLowerCase()} cannot be removed here`)
+    if (d.managed_on) fail(409, `${d.title} is managed on the ${d.managed_on} page`)
+    d.state = null
+    return null
+  }
+  return compView(d)
 }

@@ -18,6 +18,7 @@
 //   #/events[?project=…&type=…]  the event log
 //   #/security               image vulnerabilities of every app, scanning settings
 //   #/cluster                nodes, servers, drain, add node (admin)
+//   #/components             flotila's own jobs: state, remove (admin)
 //   #/edge                   edge nodes, certificates, routes, settings (admin)
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
@@ -47,6 +48,7 @@ function parse(h) {
     case 'system': return { name: 'system' }
     case 'cluster': return { name: 'cluster' }
     case 'edge': return { name: 'edge' }
+    case 'components': return { name: 'components' }
     case 'autoscaling':
       if (parts[1] === 'new') return { name: 'groupForm' }
       if (parts[2] === 'edit') return { name: 'groupForm', id: parts[1] }
@@ -90,6 +92,7 @@ export const href = {
   system: () => '#/system',
   cluster: () => '#/cluster',
   edge: () => '#/edge',
+  components: () => '#/components',
   groups: () => '#/autoscaling',
   group: (n) => `#/autoscaling/${encodeURIComponent(n)}`,
   newGroup: () => '#/autoscaling/new',
