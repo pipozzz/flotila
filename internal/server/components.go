@@ -1,0 +1,266 @@
+package server
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/render"
+)
+
+// Platform components: flotila's own Nomad jobs (deploy/jobs/*.nomad.hcl
+// and the ones flotila renders itself). The Components page shows each
+// one's state and what needs it, and removes the optional ones.
+
+type componentDef struct {
+	Key         string   `json:"key"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Job         string   `json:"job"`
+	Namespace   string   `json:"namespace"`
+	Needed      []string `json:"needed_for"`
+	Docs        string   `json:"docs"`
+	// Required: flotila does not work without it (not removable here).
+	Required bool `json:"required,omitempty"`
+	// ManagedOn: the page that installs and removes it ("" = this one).
+	ManagedOn string `json:"managed_on,omitempty"`
+	// Spec: the job file in the repository, for installing by hand.
+	Spec string `json:"spec,omitempty"`
+}
+
+var components = []componentDef{
+	{Key: "control-plane", Title: "Control plane", Job: "flotila", Namespace: "default", Required: true,
+		Description: "The API and this UI. Stateless; run two or more replicas.",
+		Needed:      []string{"every change: deploys, builds, users, settings"}, Docs: "/guide/install", Spec: "deploy/jobs/flotila.nomad.hcl"},
+	{Key: "edge", Title: "Edge", Job: "flotila-edge", Namespace: "default",
+		Description: "Caddy on the nodes with meta flotila_edge=true: TLS certificates and routing for every domain.",
+		Needed:      []string{"domains of apps", "status page domains", "TCP services"}, Docs: "/guide/edge", Spec: "deploy/jobs/edge.nomad.hcl"},
+	{Key: "registry", Title: "Build registry", Job: "flotila-registry", Namespace: "default",
+		Description: "Stores the images of git builds and uploaded directories (S3 storage, highly available).",
+		Needed:      []string{"git builds", "deploys from a directory", "pull request previews"}, Docs: "/guide/builds", Spec: "deploy/jobs/registry.nomad.hcl"},
+	{Key: "logs", Title: "Central logs", Job: "flotila-logs", Namespace: render.SystemNamespace,
+		Description: "VictoriaLogs: keeps the output of every task for search.",
+		Needed:      []string{"log search and live tail across apps"}, Docs: "/guide/logs", Spec: "deploy/jobs/logs.nomad.hcl"},
+	{Key: "log-collector", Title: "Log collector", Job: "flotila-log-collector", Namespace: render.SystemNamespace,
+		Description: "Vector on every node: ships the tasks' output to central logs.",
+		Needed:      []string{"log search and live tail across apps"}, Docs: "/guide/logs", Spec: "deploy/jobs/log-collector.nomad.hcl"},
+	{Key: "autoscaler", Title: "Autoscaler and metrics", Job: "flotila-autoscaler", Namespace: render.SystemNamespace,
+		Description: "Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.",
+		Needed:      []string{"app autoscaling", "metrics history", "error_rate and latency_high alerts"}, Docs: "/guide/app-autoscaling", Spec: "deploy/jobs/autoscaler.nomad.hcl"},
+	{Key: "snapshots", Title: "Raft snapshots", Job: "flotila-snapshot", Namespace: render.SystemNamespace,
+		Description: "Periodic snapshots of Nomad's state (all of flotila's data) to S3 with restic.",
+		Needed:      []string{"disaster recovery"}, Docs: "/guide/disaster-recovery", Spec: "deploy/jobs/snapshot.nomad.hcl"},
+	{Key: "crowdsec", Title: "CrowdSec", Job: render.CrowdSecLAPIJob, Namespace: render.SystemNamespace, ManagedOn: "edge",
+		Description: "Local API and agents on the edge nodes; the edge blocks the IPs it decides on.",
+		Needed:      []string{"blocking attackers at the edge"}, Docs: "/guide/edge#crowdsec"},
+}
+
+func componentByKey(key string) (componentDef, bool) {
+	i := slices.IndexFunc(components, func(c componentDef) bool { return c.Key == key })
+	if i < 0 {
+		return componentDef{}, false
+	}
+	return components[i], true
+}
+
+type componentView struct {
+	componentDef
+	Installed  bool     `json:"installed"`
+	Status     string   `json:"status,omitempty"` // Nomad's job status
+	Type       string   `json:"type,omitempty"`   // service, system, batch
+	Image      string   `json:"image,omitempty"`
+	Version    string   `json:"version,omitempty"` // the image's tag
+	JobVersion uint64   `json:"job_version"`
+	Submitted  string   `json:"submitted,omitempty"`
+	Desired    int      `json:"desired"`
+	Running    int      `json:"running"`
+	Failed     int      `json:"failed"` // allocations that failed or were lost in the current version
+	Nodes      []string `json:"nodes,omitempty"`
+	Health     string   `json:"health"` // ok, degraded, down, missing, periodic
+	Periodic   string   `json:"periodic,omitempty"`
+	NextRun    string   `json:"next_run,omitempty"`
+	LastRun    *lastRun `json:"last_run,omitempty"`
+	Error      string   `json:"error,omitempty"`
+}
+
+type lastRun struct {
+	Job    string `json:"job"`
+	Status string `json:"status"` // succeeded, failed, running
+	Time   string `json:"time"`
+}
+
+func (s *Server) componentState(c componentDef) componentView {
+	v := componentView{componentDef: c, Health: "missing"}
+	q := &api.QueryOptions{Namespace: c.Namespace, AllowStale: true}
+	job, _, err := s.nomad.Jobs().Info(c.Job, q)
+	if isNotFound(err) {
+		return v
+	} else if err != nil {
+		v.Error, v.Health = err.Error(), "unknown"
+		return v
+	}
+	v.Installed = true
+	v.Status, v.Type = deref(job.Status), deref(job.Type)
+	v.JobVersion = deref(job.Version)
+	if job.SubmitTime != nil {
+		v.Submitted = time.Unix(0, *job.SubmitTime).UTC().Format(time.RFC3339)
+	}
+	if job.Stop != nil && *job.Stop {
+		v.Health = "down"
+		v.Status = "stopped"
+	}
+	for _, tg := range job.TaskGroups {
+		if tg.Count != nil && v.Type != "system" {
+			v.Desired += *tg.Count
+		}
+		for _, t := range tg.Tasks {
+			if img, ok := t.Config["image"].(string); ok && v.Image == "" {
+				v.Image = img
+			}
+		}
+	}
+	if v.Image != "" {
+		if i := strings.LastIndex(v.Image, ":"); i > strings.LastIndex(v.Image, "/") {
+			v.Version = v.Image[i+1:]
+		}
+	}
+	if job.IsPeriodic() {
+		v.Periodic = deref(job.Periodic.Spec)
+		if next, err := job.Periodic.Next(time.Now().In(periodicLocation(job.Periodic))); err == nil && !next.IsZero() {
+			v.NextRun = next.UTC().Format(time.RFC3339)
+		}
+		v.LastRun = s.lastPeriodicRun(c)
+		v.Health = "periodic"
+		if v.LastRun != nil && v.LastRun.Status == "failed" {
+			v.Health = "degraded"
+		}
+		return v
+	}
+	allocs, _, err := s.nomad.Jobs().Allocations(c.Job, false, q)
+	if err != nil {
+		v.Error = err.Error()
+	}
+	nodes := map[string]bool{}
+	for _, a := range allocs {
+		if a.JobVersion != v.JobVersion {
+			continue
+		}
+		switch a.ClientStatus {
+		case "running":
+			v.Running++
+			nodes[cmp.Or(a.NodeName, a.NodeID[:min(8, len(a.NodeID))])] = true
+		case "failed", "lost":
+			v.Failed++
+		}
+		if v.Type == "system" && a.DesiredStatus == "run" {
+			v.Desired++
+		}
+	}
+	v.Nodes = slices.Sorted(maps.Keys(nodes))
+	switch {
+	case v.Health == "down":
+	case v.Running == 0:
+		v.Health = "down"
+	case v.Running < v.Desired:
+		v.Health = "degraded"
+	default:
+		v.Health = "ok"
+	}
+	return v
+}
+
+func periodicLocation(p *api.PeriodicConfig) *time.Location {
+	if p.TimeZone != nil && *p.TimeZone != "" {
+		if l, err := time.LoadLocation(*p.TimeZone); err == nil {
+			return l
+		}
+	}
+	return time.UTC
+}
+
+// lastPeriodicRun is the newest child of a periodic component.
+func (s *Server) lastPeriodicRun(c componentDef) *lastRun {
+	kids, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: c.Namespace, Prefix: c.Job + "/periodic-", AllowStale: true})
+	if err != nil || len(kids) == 0 {
+		return nil
+	}
+	k := slices.MaxFunc(kids, func(a, b *api.JobListStub) int { return int(a.SubmitTime - b.SubmitTime) })
+	r := &lastRun{Job: k.ID, Status: "running", Time: time.Unix(0, k.SubmitTime).UTC().Format(time.RFC3339)}
+	if k.Status == "dead" {
+		r.Status = "succeeded"
+		if sum := k.JobSummary; sum != nil {
+			for _, tg := range sum.Summary {
+				if tg.Failed > 0 || tg.Lost > 0 {
+					r.Status = "failed"
+				}
+			}
+		}
+	}
+	return r
+}
+
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
+	}
+	return *p
+}
+
+// GET /api/components
+func (s *Server) listComponents(w http.ResponseWriter, r *http.Request) {
+	out := make([]componentView, len(components))
+	done := make(chan struct{})
+	for i, c := range components {
+		go func() {
+			out[i] = s.componentState(c)
+			done <- struct{}{}
+		}()
+	}
+	for range components {
+		<-done
+	}
+	writeJSON(w, out)
+}
+
+// GET /api/components/{key}
+func (s *Server) getComponent(w http.ResponseWriter, r *http.Request) {
+	c, ok := componentByKey(r.PathValue("key"))
+	if !ok {
+		httpErr(w, 404, errors.New("no such component"))
+		return
+	}
+	writeJSON(w, s.componentState(c))
+}
+
+// DELETE /api/components/{key}: stops and purges the component's job.
+// Its variable (settings, credentials) stays, so installing it again
+// picks them up.
+func (s *Server) deleteComponent(w http.ResponseWriter, r *http.Request) {
+	c, ok := componentByKey(r.PathValue("key"))
+	if !ok {
+		httpErr(w, 404, errors.New("no such component"))
+		return
+	}
+	if c.Required {
+		httpErr(w, 409, fmt.Errorf("%s cannot be removed here", strings.ToLower(c.Title)))
+		return
+	}
+	if c.ManagedOn != "" {
+		httpErr(w, 409, fmt.Errorf("%s is managed on the %s page", c.Title, c.ManagedOn))
+		return
+	}
+	if err := s.purgeJob(c.Job, &api.WriteOptions{Namespace: c.Namespace}); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	slog.Info("component removed", "component", c.Key, "job", c.Job, "user", who(r).Name)
+	w.WriteHeader(http.StatusNoContent)
+}

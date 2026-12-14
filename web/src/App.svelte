@@ -23,6 +23,7 @@
   import Uptime from './routes/Uptime.svelte'
   import Events from './routes/Events.svelte'
   import Security from './routes/Security.svelte'
+  import Components from './routes/Components.svelte'
   import CheckDetail from './routes/CheckDetail.svelte'
   import StatusPage from './routes/StatusPage.svelte'
   import WatchDetail from './routes/WatchDetail.svelte'
@@ -147,6 +148,10 @@
           <a href={href.edge()} aria-current={cur.name === 'edge' ? 'page' : undefined}
             class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'edge' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
             <Icon name="shield" /> Edge
+          </a>
+          <a href={href.components()} aria-current={cur.name === 'components' ? 'page' : undefined}
+            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'components' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+            <Icon name="box" /> Components
           </a>
           <a href={href.groups()} aria-current={cur.name.startsWith('group') ? 'page' : undefined}
             class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('group') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -273,6 +278,8 @@
           {#key (cur.project ?? '') + '/' + (cur.env ?? '')}<ImportCompose project={cur.project} env={cur.env} />{/key}
         {:else if cur.name === 'cluster' && can.admin()}
           <Cluster />
+        {:else if cur.name === 'components' && can.admin()}
+          <Components />
         {:else if cur.name === 'edge' && can.admin()}
           <Edge />
         {:else if cur.name === 'groups' && can.admin()}
