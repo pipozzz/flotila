@@ -43,6 +43,7 @@ type Server struct {
 
 	uptimeState
 	statusPages statusCache
+	eventQueue
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -181,6 +182,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/autoscaling/{name}", s.need(A, s.putGroup))
 	mux.HandleFunc("DELETE /api/autoscaling/{name}", s.need(A, s.deleteGroup))
 	mux.HandleFunc("POST /api/autoscaling/{name}/check", s.need(A, s.checkGroup))
+	mux.HandleFunc("GET /api/events", s.need(V, s.listEvents))
+	mux.HandleFunc("GET /api/projects/{project}/webhooks", s.need(A, s.listWebhooks))
+	mux.HandleFunc("GET /api/projects/{project}/webhooks/{hook}", s.need(A, s.getWebhook))
+	mux.HandleFunc("PUT /api/projects/{project}/webhooks/{hook}", s.need(A, s.putWebhook))
+	mux.HandleFunc("DELETE /api/projects/{project}/webhooks/{hook}", s.need(A, s.deleteWebhook))
+	mux.HandleFunc("POST /api/projects/{project}/webhooks/{hook}/test", s.need(A, s.testWebhook))
 	mux.HandleFunc("GET /api/checks", s.need(V, s.listChecks))
 	mux.HandleFunc("GET /api/checks/{id}", s.need(V, s.getCheck))
 	mux.HandleFunc("PUT /api/checks/{id}", s.need(D, s.putCheck))

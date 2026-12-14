@@ -65,6 +65,10 @@ receives `"resolved": true` on the message that closes an alert and the
 alerts have no project, so only channels without a project filter get
 them.
 
+Every event a channel could get is also in the [event log](/guide/events),
+which programs can read with a cursor or receive through a project's
+signed [webhooks](/guide/events#webhooks) (in order, retried).
+
 `memory_high`, `disk_high`, `error_rate` and `latency_high` come from the
 Prometheus that runs for app autoscaling (job `flotila-autoscaler`, service
 `flotila-prometheus`, see [metrics history](/guide/ui#metrics-history)); the

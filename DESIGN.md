@@ -97,6 +97,21 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   Consul service, which picks the page by the Host header, so the admin
   UI is not reachable on that domain. The edge renders it only when no
   app serves the domain (two sites for one host would break the reload).
+- **Event log and webhooks**: the log is numbered segments of 50 events
+  in Nomad Variables (`flotila/events/seg/<n>`, 200 kept): event `seq`
+  lives in segment `(seq-1)/50`, so a cursor needs no index, and an append
+  is one check-and-set write of the newest segment, which assigns the
+  numbers (no counter to reserve and then leave a gap for readers to skip
+  past). `audit` events are queued per replica and appended in batches
+  off the request path; everything else comes from the notify loop after
+  its claim, so each deploy or alert is logged once. Webhooks are per
+  project with a cursor each (`flotila/webhooks/state/<id>`), delivered by
+  the lease holder in order with backoff: a failing receiver delays only
+  its own webhook, and at-least-once with a stable `X-Flotila-Delivery`
+  (the seq) is simpler than exactly-once across replicas. Signatures
+  follow the common `t=…,v1=HMAC(t.body)` form so receivers can reject
+  replays. Webhooks are admin-only: their URL is where a project's audit
+  trail goes.
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,

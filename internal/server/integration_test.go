@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1026,6 +1027,218 @@ scrape_configs:
 		}
 		root.must(204, "DELETE", "/api/alerts/silences/"+silID, nil)
 		root.must(404, "DELETE", "/api/alerts/silences/"+silID, nil)
+	})
+
+	t.Run("events and webhooks", func(t *testing.T) {
+		root.t = t
+		s.flushEvents()
+		// The alerts above are in the log (the notify loop records what it found).
+		evs := get(root.must(200, "GET", "/api/events?type=service_down&project="+proj, nil), "events").([]any)
+		if len(evs) == 0 || get(evs[0], "name") != proj+"--staging--crashy" {
+			t.Fatalf("service_down events: %v", evs)
+		}
+		root.must(400, "GET", "/api/events?type=nope", nil)
+		root.must(400, "GET", "/api/events?limit=1000", nil)
+		root.must(400, "GET", "/api/events?after=x", nil)
+
+		var mu sync.Mutex
+		type delivery struct {
+			hdr  http.Header
+			body []byte
+		}
+		var got []delivery
+		fail := 1 // the first delivery fails
+		recv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			defer mu.Unlock()
+			got = append(got, delivery{r.Header.Clone(), b})
+			if fail > 0 {
+				fail--
+				w.WriteHeader(503)
+			}
+		}))
+		defer recv.Close()
+		hooks := "/api/projects/" + proj + "/webhooks/"
+		root.must(422, "PUT", hooks+"it-hook", map[string]any{"url": "ftp://x"})
+		root.must(422, "PUT", hooks+"it-hook", map[string]any{"url": recv.URL, "events": []string{"nope"}})
+		root.must(422, "PUT", hooks+"It_Hook", map[string]any{"url": recv.URL})
+		root.must(422, "PUT", hooks+"it-hook", map[string]any{"url": recv.URL, "secret": "short"})
+		root.must(404, "PUT", "/api/projects/itnope/webhooks/it-hook", map[string]any{"url": recv.URL})
+		s.flushEvents() // the webhook starts after these
+		created := root.must(201, "PUT", hooks+"it-hook", map[string]any{"url": recv.URL + "/in", "events": []string{"audit", "deploy_succeeded"}})
+		defer root.call("DELETE", hooks+"it-hook", nil)
+		secret := fmt.Sprint(get(created, "secret"))
+		if !strings.HasPrefix(secret, "whsec_") {
+			t.Fatalf("created: %v", created)
+		}
+		if v := root.must(200, "GET", hooks+"it-hook", nil); get(v, "secret") != nil || get(v, "url") != recv.URL+"/in" {
+			t.Fatalf("webhook: %v", v)
+		}
+
+		// Two API writes in the project: audit events.
+		chk := "/api/checks/" + proj + "--it-evt"
+		root.must(200, "PUT", chk, map[string]any{"target": "http://127.0.0.1:1/", "paused": true})
+		root.must(204, "DELETE", chk, nil)
+		s.flushEvents()
+		newest := root.must(200, "GET", "/api/events?type=audit&project="+proj+"&limit=2", nil)
+		evs = get(newest, "events").([]any)
+		if len(evs) != 2 || get(evs[0], "method") != "DELETE" || get(evs[0], "path") != chk || get(evs[0], "status") != 204.0 ||
+			get(evs[0], "user") != "root" || get(evs[0], "name") != proj+"--it-evt" || get(evs[1], "method") != "PUT" {
+			t.Fatalf("audit events: %v", evs)
+		}
+		del := uint64(get(evs[0], "seq").(float64))
+		if l, _ := get(newest, "latest").(float64); uint64(l) < del {
+			t.Fatalf("latest %v < %d", get(newest, "latest"), del)
+		}
+		put := uint64(get(evs[1], "seq").(float64))
+		// Cursors: after= goes forward, before= back.
+		fw := root.must(200, "GET", fmt.Sprintf("/api/events?after=%d&type=audit&project=%s", put, proj), nil)
+		if e := get(fw, "events").([]any); len(e) != 1 || get(e[0], "seq") != float64(del) || get(fw, "next") != float64(del) {
+			t.Fatalf("after: %v", fw)
+		}
+		bw := root.must(200, "GET", fmt.Sprintf("/api/events?before=%d&limit=1&type=audit&project=%s", del, proj), nil)
+		if e := get(bw, "events").([]any); len(e) != 1 || get(e[0], "seq") != float64(put) {
+			t.Fatalf("before: %v", bw)
+		}
+		// A project-limited user sees only their projects; webhooks are for admins.
+		root.must(200, "PUT", "/api/users/itevents", map[string]any{"role": "deployer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itevents", nil)
+		tok := root.must(200, "POST", "/api/users/itevents/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		if e := get(lim.must(200, "GET", "/api/events?type=audit,service_down", nil), "events").([]any); len(e) != 0 {
+			t.Fatalf("limited user sees %v", e)
+		}
+		lim.must(403, "GET", hooks+"it-hook", nil)
+
+		// Delivery: the first attempt fails and is tried again later; then
+		// both events, in order, signed.
+		s.webhooksOnce(ctx)
+		if ok, _ := s.store.TakeWebhooksLease("other-replica", time.Now(), time.Now().Add(time.Minute)); ok {
+			t.Fatal("lease taken while held")
+		}
+		v := root.must(200, "GET", hooks+"it-hook", nil)
+		if get(v, "failing") != true || get(v, "attempts") != 1.0 || get(v, "next_attempt") == nil ||
+			!strings.Contains(fmt.Sprint(get(v, "recent", 0, "error")), "503") {
+			t.Fatalf("after a failed delivery: %v", v)
+		}
+		s.webhooksOnce(ctx) // backing off: nothing sent
+		mu.Lock()
+		if len(got) != 1 {
+			t.Fatalf("sent during backoff: %d", len(got))
+		}
+		mu.Unlock()
+		st, _ := s.store.WebhookState(proj + "--it-hook")
+		st.Next = time.Time{}
+		s.store.PutWebhookState(proj+"--it-hook", st)
+		s.webhooksOnce(ctx)
+		mu.Lock()
+		if len(got) < 3 {
+			t.Fatalf("deliveries: %d", len(got))
+		}
+		var seqs []string
+		for _, d := range got {
+			verify(t, secret, d.hdr.Get("X-Flotila-Signature"), d.body)
+			if d.hdr.Get("X-Flotila-Event") != "audit" {
+				t.Fatalf("event header %q", d.hdr.Get("X-Flotila-Event"))
+			}
+			seqs = append(seqs, d.hdr.Get("X-Flotila-Delivery"))
+		}
+		mu.Unlock()
+		// The failed one again first, then the rest in order (the webhook's
+		// own creation is an audit event of the project too).
+		n := len(seqs)
+		if seqs[0] != seqs[1] || seqs[n-2] != fmt.Sprint(put) || seqs[n-1] != fmt.Sprint(del) ||
+			!slices.IsSortedFunc(seqs[1:], func(a, b string) int { x, _ := strconv.Atoi(a); y, _ := strconv.Atoi(b); return x - y }) {
+			t.Fatalf("delivery order %v (put %d, delete %d)", seqs, put, del)
+		}
+		v = root.must(200, "GET", hooks+"it-hook", nil)
+		if get(v, "failing") != false || get(v, "cursor").(float64) < float64(del) || get(v, "recent", 0, "status") != 200.0 {
+			t.Fatalf("after delivery: %v", v)
+		}
+
+		// Test delivery, secret rotation, removal.
+		if d := root.must(200, "POST", hooks+"it-hook/test", nil); get(d, "status") != 200.0 || get(d, "test") != true {
+			t.Fatalf("test delivery: %v", d)
+		}
+		mu.Lock()
+		if last := got[len(got)-1]; last.hdr.Get("X-Flotila-Event") != "test" {
+			t.Fatalf("test delivery headers %v", last.hdr)
+		}
+		mu.Unlock()
+		rot := root.must(200, "PUT", hooks+"it-hook", map[string]any{"rotate_secret": true, "paused": true})
+		if s := fmt.Sprint(get(rot, "secret")); !strings.HasPrefix(s, "whsec_") || s == secret || get(rot, "paused") != true {
+			t.Fatalf("rotated: %v", rot)
+		}
+		if l := root.must(200, "GET", "/api/projects/"+proj+"/webhooks", nil).([]any); len(l) != 1 {
+			t.Fatalf("webhooks: %v", l)
+		}
+		root.must(204, "DELETE", hooks+"it-hook", nil)
+		root.must(404, "GET", hooks+"it-hook", nil)
+
+		// Concurrent writers across segment boundaries: every event once,
+		// numbered without gaps, readable forward and back.
+		var wg sync.WaitGroup
+		var seqMu sync.Mutex
+		var all []uint64
+		for w := range 3 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range 5 {
+					batch := make([]store.Event, 10)
+					for j := range batch {
+						batch[j] = store.Event{Time: time.Now().UTC(), Type: "audit", Project: "itbulk", Detail: fmt.Sprintf("w%d-%d-%d", w, i, j)}
+					}
+					out, err := s.store.AppendEvents(batch)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					seqMu.Lock()
+					for _, e := range out {
+						all = append(all, e.Seq)
+					}
+					seqMu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		slices.Sort(all)
+		if len(slices.Compact(slices.Clone(all))) != 150 {
+			t.Fatalf("seqs: %v", all)
+		}
+		// The log has no holes (other writers, like this replica's audit
+		// queue, may have numbers in between).
+		whole, _, err := s.store.EventsAfter(all[0]-1, 500, func(*store.Event) bool { return true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 1; i < len(whole); i++ {
+			if whole[i].Seq != whole[i-1].Seq+1 {
+				t.Fatalf("hole after %d: %d", whole[i-1].Seq, whole[i].Seq)
+			}
+		}
+		bulk := func(e *store.Event) bool { return e.Project == "itbulk" }
+		fwd, next, err := s.store.EventsAfter(all[0]-1, 500, bulk)
+		if err != nil || len(fwd) != 150 || fwd[0].Seq != all[0] || fwd[149].Seq != all[149] || next < all[149] {
+			t.Fatalf("forward: %d events, next %d, %v", len(fwd), next, err)
+		}
+		var back []store.Event
+		for cur := all[149] + 1; ; {
+			page, nx, err := s.store.EventsBefore(cur, 40, bulk)
+			if err != nil {
+				t.Fatal(err)
+			}
+			back = append(back, page...)
+			if nx == 0 || len(back) >= 150 {
+				break
+			}
+			cur = nx
+		}
+		if len(back) != 150 || back[0].Seq != all[149] || back[149].Seq != all[0] {
+			t.Fatalf("back: %d events", len(back))
+		}
 	})
 
 	t.Run("iac", func(t *testing.T) {

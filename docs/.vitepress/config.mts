@@ -79,6 +79,7 @@ export default defineConfig({
           { text: 'Users and sign-in', link: '/guide/sign-in' },
           { text: 'Notifications', link: '/guide/notifications' },
           { text: 'Uptime and status pages', link: '/guide/uptime' },
+          { text: 'Events and webhooks', link: '/guide/events' },
           { text: 'Cluster', link: '/guide/cluster' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },
           { text: 'Upgrading', link: '/guide/upgrading' },

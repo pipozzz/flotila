@@ -183,6 +183,16 @@ export const api = {
   putGroup: (n, body) => req('PUT', `/api/autoscaling/${enc(n)}`, body),
   deleteGroup: (n) => req('DELETE', `/api/autoscaling/${enc(n)}`),
   checkGroup: (n, dry) => req('POST', `/api/autoscaling/${enc(n)}/check${dry ? '?dry_run=true' : ''}`),
+  // The event log (deploys, builds, rollouts, alerts, API writes). params:
+  // { after | before, limit, type, project }; answers { events, next }.
+  events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
+  // Signed outgoing webhooks of a project (admin). The secret comes back
+  // only from a create or rotate_secret.
+  webhooks: (p) => req('GET', `/api/projects/${enc(p)}/webhooks`),
+  webhook: (p, n) => req('GET', `/api/projects/${enc(p)}/webhooks/${enc(n)}`),
+  putWebhook: (p, n, body) => req('PUT', `/api/projects/${enc(p)}/webhooks/${enc(n)}`, body),
+  deleteWebhook: (p, n) => req('DELETE', `/api/projects/${enc(p)}/webhooks/${enc(n)}`),
+  testWebhook: (p, n) => req('POST', `/api/projects/${enc(p)}/webhooks/${enc(n)}/test`),
   // Uptime checks and public status pages.
   checks: () => req('GET', '/api/checks'),
   check: (id) => req('GET', `/api/checks/${enc(id)}`),

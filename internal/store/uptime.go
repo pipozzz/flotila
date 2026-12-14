@@ -177,7 +177,13 @@ func (s *Store) PutCheckState(id string, st *CheckState) error {
 // TakeUptimeLease makes owner the replica that runs the checks until
 // until, if the lease is free, expired or already its own.
 func (s *Store) TakeUptimeLease(owner string, now, until time.Time) (bool, error) {
-	v, _, err := s.c.Variables().Peek(uptimeLeasePath, nil)
+	return s.takeLease(uptimeLeasePath, owner, now, until)
+}
+
+// takeLease makes owner the holder of the lease at path until until, if it
+// is free, expired or already owner's.
+func (s *Store) takeLease(path, owner string, now, until time.Time) (bool, error) {
+	v, _, err := s.c.Variables().Peek(path, nil)
 	if err != nil {
 		return false, err
 	}
@@ -189,7 +195,7 @@ func (s *Store) TakeUptimeLease(owner string, now, until time.Time) (bool, error
 			return false, nil
 		}
 	}
-	err = s.checkedPut(&api.Variable{Path: uptimeLeasePath, ModifyIndex: idx,
+	err = s.checkedPut(&api.Variable{Path: path, ModifyIndex: idx,
 		Items: api.VariableItems{"owner": owner, "until": until.Format(time.RFC3339Nano)}})
 	return err == nil, nil
 }

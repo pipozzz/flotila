@@ -15,6 +15,7 @@
 //   #/import[/<p>/<e>]       docker-compose → flotila.yaml (then plan)
 //   #/watches[/new|/<n>[/edit]]  image watches
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
+//   #/events[?project=…&type=…]  the event log
 //   #/cluster                nodes, servers, drain, add node (admin)
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
@@ -47,6 +48,7 @@ function parse(h) {
       if (parts[1] === 'new') return { name: 'groupForm' }
       if (parts[2] === 'edit') return { name: 'groupForm', id: parts[1] }
       return parts[1] ? { name: 'group', id: parts[1] } : { name: 'groups' }
+    case 'events': return { name: 'events', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'uptime':
       if (parts[1] === 'checks' && parts[2]) return { name: 'check', id: parts[2] }
       if (parts[1] === 'pages' && parts[2]) return { name: 'statusPage', id: parts[2] }
@@ -88,6 +90,7 @@ export const href = {
   newGroup: () => '#/autoscaling/new',
   editGroup: (n) => `#/autoscaling/${encodeURIComponent(n)}/edit`,
   uptime: () => '#/uptime',
+  events: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/events' + (q ? '?' + q : '') },
   check: (id) => `#/uptime/checks/${encodeURIComponent(id)}`,
   statusPage: (n) => `#/uptime/pages/${encodeURIComponent(n)}`,
   watches: () => '#/watches',
