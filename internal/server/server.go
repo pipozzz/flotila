@@ -46,6 +46,7 @@ type Server struct {
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
+	scanner // test overrides of the scan job
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -83,6 +84,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apply", s.need(D, s.applyProject))
 	mux.HandleFunc("POST /api/import/compose", s.need(V, s.importCompose))
 	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
+	mux.HandleFunc("GET /api/apps/{name}/scan", s.need(V, s.getAppScan))
+	mux.HandleFunc("POST /api/apps/{name}/scan", s.need(D, s.scanApp))
+	mux.HandleFunc("GET /api/scans", s.need(V, s.listScans))
+	mux.HandleFunc("GET /api/scanning", s.need(V, s.getScanning))
+	mux.HandleFunc("PUT /api/scanning", s.need(A, s.putScanning))
 	mux.HandleFunc("POST /api/apps/{name}/cron/{cron}/run", s.need(D, s.runCron))
 	mux.HandleFunc("GET /api/templates", s.need(V, s.listTemplates))
 	mux.HandleFunc("GET /api/templates/{name}", s.need(V, s.getTemplate))
@@ -466,6 +472,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			a.Image, a.Build = old.Image, old.Build
 		} else {
 			a.Image = ""
+		}
+	}
+	if old == nil || a.Image != old.Image {
+		if err := s.scanBlocked(a.Image); err != nil {
+			httpErr(w, 422, err)
+			return
 		}
 	}
 	a.Released = "" // owned by the platform, like a git app's image

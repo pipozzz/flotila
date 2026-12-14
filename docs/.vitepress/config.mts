@@ -81,6 +81,7 @@ export default defineConfig({
           { text: 'Notifications', link: '/guide/notifications' },
           { text: 'Uptime and status pages', link: '/guide/uptime' },
           { text: 'Events and webhooks', link: '/guide/events' },
+          { text: 'Image scanning', link: '/guide/scanning' },
           { text: 'Cluster', link: '/guide/cluster' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },
           { text: 'Upgrading', link: '/guide/upgrading' },

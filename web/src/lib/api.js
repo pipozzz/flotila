@@ -98,6 +98,13 @@ export const api = {
   // The release command's latest run; its log: logs with ?release=true.
   release: (id) => req('GET', `/api/apps/${enc(id)}/release`),
   retryRelease: (id) => req('POST', `/api/apps/${enc(id)}/release`),
+  // Image scanning: the app's image result; ask for a rescan (deployer).
+  appScan: (id) => req('GET', `/api/apps/${enc(id)}/scan`),
+  scanApp: (id) => req('POST', `/api/apps/${enc(id)}/scan`),
+  // Every app's scan summary (project-scoped); settings (admin writes).
+  scans: () => req('GET', '/api/scans'),
+  scanning: () => req('GET', '/api/scanning'),
+  putScanning: (body) => req('PUT', '/api/scanning', body),
   releaseLogs: (id, alloc, { follow = false, signal } = {}) =>
     req('GET', `/api/apps/${enc(id)}/logs?release=true&alloc=${enc(alloc)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
 

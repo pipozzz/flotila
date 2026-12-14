@@ -23,6 +23,7 @@
       { group: 'Navigation', icon: 'eye', title: 'Image watches', run: () => go(href.watches()) },
       { group: 'Navigation', icon: 'globe', title: 'Uptime checks and status pages', run: () => go(href.uptime()) },
       { group: 'Navigation', icon: 'list', title: 'Events: deploys, builds, alerts, changes', run: () => go(href.events()) },
+      { group: 'Navigation', icon: 'alert', title: 'Security: image vulnerabilities', run: () => go(href.security()) },
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),
       { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
       ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }, { group: 'Navigation', icon: 'shield', title: 'Edge: nodes, certificates, routes, CrowdSec', run: () => go(href.edge()) }, { group: 'Navigation', icon: 'layers', title: 'System: release, schema, backups', run: () => go(href.system()) }] : []),

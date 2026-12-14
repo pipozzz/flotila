@@ -22,9 +22,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found"}, alertEvents...)
 
-var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed"}, alertEvents...)
+var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found"}, alertEvents...)
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -314,6 +314,9 @@ func (s *Server) findEvents(from time.Time) []event {
 			}
 		}
 	}
+
+	// Scans that found new critical vulnerabilities.
+	out = append(out, s.scanEvents(from)...)
 
 	// Rollouts that finished.
 	if ros, err := s.store.ListRollouts(); err == nil {

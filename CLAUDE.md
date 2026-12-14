@@ -202,7 +202,10 @@ one place; `server/edge.go`); GitHub App connections (manifest flow,
 repository and branch pickers, short-lived per-repository build tokens,
 one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
-`server/github.go`, docs/guide/github.md); cluster page (nodes, Raft servers, drain,
+`server/github.go`, docs/guide/github.md); image scanning (Trivy batch jobs in flotila-system
+over the apps' images, results per image, `vulnerabilities_found` event,
+deploy policy `block_severity`; `render/scan.go`, `server/scans.go`,
+`store/scans.go`, Security page and app tab, docs/guide/scanning.md); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
 `server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
 agents on the edge nodes reading the edge's access log from Docker, bouncer

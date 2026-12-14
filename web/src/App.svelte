@@ -22,6 +22,7 @@
   import Watches from './routes/Watches.svelte'
   import Uptime from './routes/Uptime.svelte'
   import Events from './routes/Events.svelte'
+  import Security from './routes/Security.svelte'
   import CheckDetail from './routes/CheckDetail.svelte'
   import StatusPage from './routes/StatusPage.svelte'
   import WatchDetail from './routes/WatchDetail.svelte'
@@ -117,6 +118,10 @@
         <a href={href.events()} aria-current={cur.name === 'events' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'events' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="list" /> Events
+        </a>
+        <a href={href.security()} aria-current={cur.name === 'security' ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'security' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="alert" /> Security
         </a>
         <a href={href.logs()} aria-current={cur.name === 'logs' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'logs' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -278,6 +283,8 @@
           {#key cur.id ?? 'new'}<AutoscalingForm id={cur.id} />{/key}
         {:else if cur.name === 'uptime'}
           <Uptime />
+        {:else if cur.name === 'security'}
+          <Security />
         {:else if cur.name === 'events'}
           {#key JSON.stringify(cur.query)}<Events query={cur.query} />{/key}
         {:else if cur.name === 'check'}

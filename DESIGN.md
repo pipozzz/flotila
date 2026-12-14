@@ -121,6 +121,23 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   follow the common `t=…,v1=HMAC(t.body)` form so receivers can reject
   replays. Webhooks are admin-only: their URL is where a project's audit
   trail goes.
+- **Image scanning** runs Trivy in a batch job in `flotila-system`, not in
+  the control plane: Trivy is a large binary with its own database, and a
+  scan pulls whole images, which belongs on a client node with disk. One
+  job scans up to 10 images so the vulnerability database is downloaded
+  once per job, not per image; one lease holder (`flotila/scans/lease`)
+  starts at most one job at a time and keeps it in `flotila/scans/state`
+  (check-and-set), so a crashed replica's job is collected by the next.
+  The job prints a line format with counts and the 150 most severe
+  findings per image, read back from its log like restore drills, so no
+  storage or callback is needed. Results are per image, not per app
+  (`flotila/scans/images/<sha256 prefix>`): apps with the same image share
+  one scan, and a result survives the app for 30 days, so rolling back to
+  an earlier image still finds it. Trivy pulls from the registry with
+  credentials copied into the job's own variable only for the run (no
+  Docker socket in the job). The deploy policy checks only stored results:
+  blocking unscanned images would make every new tag wait for a scan, and
+  a scan needs the image pushed anyway.
 - **The Edge page** reads no Consul: the control plane's ACL is Nomad
   only, and giving it Consul KV access (where the certificates and their
   private keys live) for a status page is the wrong trade. Routes come

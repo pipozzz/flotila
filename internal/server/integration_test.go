@@ -2997,6 +2997,122 @@ scrape_configs:
 		}
 	})
 
+	t.Run("image scanning", func(t *testing.T) {
+		// A fake scanner in busybox stands in for Trivy (same output);
+		// images named *bad* have a critical vulnerability, *broken* fail.
+		root.t = t
+		p := "itscan"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		bad, good, broken := p+"--staging--bad", p+"--staging--good", p+"--staging--broken"
+		const badImg, goodImg, brokenImg = "registry.invalid/bad:1", "registry.invalid/good:1", "registry.invalid/broken:1"
+		defer func() {
+			for _, id := range []string{bad, good, broken, p + "--staging--bad2"} {
+				root.call("DELETE", "/api/apps/"+id, nil)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+			root.call("PUT", "/api/scanning", map[string]any{})
+			for _, img := range []string{badImg, goodImg, brokenImg} {
+				s.store.DeleteScanResult(img)
+			}
+			if st, idx, err := s.store.ScanState(); err == nil {
+				if st.Job != "" {
+					s.purgeJob(st.Job, sysW)
+				}
+				s.store.PutScanState(&store.ScanState{}, idx)
+			}
+			s.scanner = scanner{}
+		}()
+		idle := []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}
+		for id, img := range map[string]string{bad: badImg, good: goodImg, broken: brokenImg} {
+			root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": img, "services": idle})
+		}
+		if v := root.must(200, "GET", "/api/scanning", nil); get(v, "enabled") != false || get(v, "default_image") != render.DefaultScanImage {
+			t.Fatalf("scanning: %v", v)
+		}
+		root.must(409, "POST", "/api/apps/"+bad+"/scan", nil)
+		root.must(422, "PUT", "/api/scanning", map[string]any{"enabled": true, "block_severity": "awful"})
+		s.scanner = scanner{scanCmd: fakeScanner, scanImage: "busybox:1.37"}
+		if v := root.must(200, "PUT", "/api/scanning", map[string]any{"enabled": true, "block_severity": "critical"}); get(v, "block_severity") != "CRITICAL" {
+			t.Fatalf("settings: %v", v)
+		}
+
+		// Asked-for images go first (other subtests' apps wait); one job
+		// scans them, the next round reads its output.
+		for _, id := range []string{bad, good, broken} {
+			root.must(202, "POST", "/api/apps/"+id+"/scan", nil)
+		}
+		s.scansOnce()
+		st, _, _ := s.store.ScanState()
+		if st.Job == "" || len(st.Images) < 3 {
+			t.Fatalf("no scan job: %+v", st)
+		}
+		for i := 0; ; i++ {
+			job, _, err := nc.Jobs().Info(st.Job, sysQ)
+			if err == nil && *job.Status == "dead" {
+				break
+			}
+			if i == 120 {
+				t.Fatalf("scan job did not finish: %v", err)
+			}
+			time.Sleep(time.Second)
+		}
+		s.scansOnce()
+		if st, _, _ := s.store.ScanState(); st.Job != "" && slices.Contains(st.Images, badImg) {
+			t.Fatalf("scan not collected: %+v", st)
+		}
+		if _, _, err := nc.Jobs().Info(st.Job, sysQ); err == nil {
+			t.Fatal("scan job not purged")
+		}
+		v := root.must(200, "GET", "/api/apps/"+bad+"/scan", nil)
+		if get(v, "worst") != "CRITICAL" || get(v, "result", "counts", "CRITICAL") != 1.0 || get(v, "result", "vulns", 0, "id") != "CVE-2024-0001" ||
+			get(v, "result", "new_critical", 0) != "CVE-2024-0001" {
+			t.Fatalf("bad: %v", v)
+		}
+		if v := root.must(200, "GET", "/api/apps/"+good+"/scan", nil); get(v, "worst") != "" || get(v, "result", "error") != nil {
+			t.Fatalf("good: %v", v)
+		}
+		if v := root.must(200, "GET", "/api/apps/"+broken+"/scan", nil); !strings.Contains(fmt.Sprint(get(v, "result", "error")), "unable to pull") {
+			t.Fatalf("broken: %v", v)
+		}
+		list := root.must(200, "GET", "/api/scans", nil).([]any)
+		found := false
+		for _, e := range list {
+			if get(e, "app") == bad && get(e, "worst") == "CRITICAL" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("scans: %v", list)
+		}
+
+		// A new critical vulnerability is an event for the app.
+		evs := s.scanEvents(time.Now().Add(-time.Hour))
+		if !slices.ContainsFunc(evs, func(e event) bool {
+			return e.Event == "vulnerabilities_found" && e.Name == bad && strings.Contains(e.Detail, "CVE-2024-0001")
+		}) {
+			t.Fatalf("events: %+v", evs)
+		}
+
+		// The policy refuses deploying a known-critical image; unscanned and
+		// clean images pass.
+		r := root.must(422, "PUT", "/api/apps/"+p+"--staging--bad2", map[string]any{"image": badImg, "services": idle})
+		if !strings.Contains(fmt.Sprint(get(r, "error")), "1 critical") {
+			t.Fatalf("block: %v", r)
+		}
+		root.must(422, "PATCH", "/api/apps/"+good, map[string]any{"image": badImg})
+		root.must(200, "PATCH", "/api/apps/"+good, map[string]any{"image": "registry.invalid/unscanned:1"})
+		root.must(200, "PUT", "/api/apps/"+bad, map[string]any{"image": badImg, "services": idle}) // unchanged image
+
+		// A rescan on request.
+		root.must(202, "POST", "/api/apps/"+bad+"/scan", nil)
+		if st, _, _ := s.store.ScanState(); !slices.Contains(st.Requested, badImg) {
+			t.Fatalf("not requested: %+v", st)
+		}
+		if v := root.must(200, "GET", "/api/apps/"+bad+"/scan", nil); get(v, "queued") != true {
+			t.Fatalf("queued: %v", v)
+		}
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})
