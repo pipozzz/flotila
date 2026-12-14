@@ -72,7 +72,9 @@ and shows its output; from a terminal, `flotila run` (see
   hour after it ends.
 - **Interactive**: the container sleeps and the command runs in it with a
   terminal (as the shell does); the run is removed when the terminal
-  closes. The image needs `sleep`.
+  closes. The image needs `sleep`. Meant for consoles and other
+  long sessions: Nomad's exec stream can drop the output of a command
+  that exits at once, so run one-shot commands non-interactively.
 - A run is stopped after its timeout (default an hour, at most 24 hours),
   Nomad never restarts it, and an app has at most 5 active runs. Starting
   one needs the deployer role; it is in the audit log with its user.
