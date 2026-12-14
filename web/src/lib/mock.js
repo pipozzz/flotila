@@ -1148,6 +1148,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return null
   }
   if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p, body)
+  if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
   if (p === '/api/scanning' || p === '/api/scans' || /^\/api\/apps\/[^/]+\/scan$/.test(p)) return scanMock(method, p, body)
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
@@ -1872,8 +1873,8 @@ const compDefs = [
     state: { type: 'service', image: 'ghcr.io/pipozzz/flotila:0.4.0', job_version: 12, desired: 2, running: 2, nodes: ['node-1', 'node-2'], health: 'ok' } },
   { key: 'edge', title: 'Edge', job: 'flotila-edge', namespace: 'default', description: 'Caddy on the nodes with meta flotila_edge=true: TLS certificates and routing for every domain.', needed_for: ['domains of apps', 'status page domains', 'TCP services'], docs: '/guide/edge', spec: 'deploy/jobs/edge.nomad.hcl',
     state: { type: 'system', image: 'ghcr.io/pipozzz/flotila-edge:2.10.2-7', job_version: 31, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
-  { key: 'registry', title: 'Build registry', job: 'flotila-registry', namespace: 'default', description: 'Stores the images of git builds and uploaded directories (S3 storage, highly available).', needed_for: ['git builds', 'deploys from a directory', 'pull request previews'], docs: '/guide/builds', spec: 'deploy/jobs/registry.nomad.hcl',
-    state: { type: 'service', image: 'registry:2.8.3', job_version: 3, desired: 2, running: 1, failed: 1, nodes: ['node-3'], health: 'degraded' } },
+  { key: 'registry', title: 'Build registry', job: 'flotila-registry', namespace: 'default', description: 'zot: stores the images of git builds and uploaded directories in S3 (Cloudflare R2, AWS S3) or on its node.', needed_for: ['git builds', 'deploys from a directory', 'pull request previews'], docs: '/guide/builds', spec: 'deploy/jobs/registry.nomad.hcl',
+    state: { type: 'service', image: 'ghcr.io/project-zot/zot:v2.1.24', job_version: 3, desired: 1, running: 1, nodes: ['node-3'], health: 'ok' } },
   { key: 'logs', title: 'Central logs', job: 'flotila-logs', namespace: 'flotila-system', description: 'VictoriaLogs: keeps the output of every task for search.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/logs.nomad.hcl',
     state: { type: 'service', image: 'victoriametrics/victoria-logs:v1.26.0-victorialogs', job_version: 2, desired: 1, running: 1, nodes: ['node-2'], health: 'ok' } },
   { key: 'log-collector', title: 'Log collector', job: 'flotila-log-collector', namespace: 'flotila-system', description: 'Vector on every node: ships the tasks\' output to central logs.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/log-collector.nomad.hcl',
@@ -1892,13 +1893,31 @@ function compView(d) {
 }
 const compVars = {
   edge: [{ name: 'caddy_image', type: 'string', default: 'ghcr.io/pipozzz/flotila-caddy:2.11-3' }, { name: 'http_port', type: 'number', default: '80' }, { name: 'https_port', type: 'number', default: '443' }],
-  registry: [{ name: 'domain', type: 'string', default: '', required: true }, { name: 'count', type: 'number', default: '2' }],
+  registry: [{ name: 'domain', type: 'string', default: '', required: true, description: 'Domain the edge serves the registry on (TLS); builds push and nodes pull there.' }, { name: 'image', type: 'string', default: 'ghcr.io/project-zot/zot:v2.1.24' },
+    { name: 'keep_tags', type: 'number', default: '20' }, { name: 'keep_pulled_days', type: 'number', default: '30' }],
   logs: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-logs:v1.55.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '8000', description: 'Oldest days are dropped beyond this much disk.' }],
   'log-collector': [{ name: 'image', type: 'string', default: 'timberio/vector:0.63.0-alpine' }],
   autoscaler: [{ name: 'autoscaler_image', type: 'string', default: 'hashicorp/nomad-autoscaler:0.6.0' }, { name: 'retention', type: 'string', default: '15d' }, { name: 'retention_size', type: 'string', default: '1GB' }, { name: 'prometheus_image', type: 'string', default: 'prom/prometheus:v3.16.0' }],
   snapshots: [{ name: 'schedule', type: 'string', default: '15 * * * *' }],
 }
-const compValues = {}
+const compValues = { registry: { domain: 'registry.example.com' } }
+const regMock = { domain: 'registry.example.com', username: 'flotila', endpoint: 'https://0123abcd.r2.cloudflarestorage.com', region: 'auto', bucket: 'flotila-images', access_key_set: true, secret_key_set: true }
+export function registryMock(method, p, body) {
+  const view = () => ({ ...regMock, active: regMock.domain, component: compView(compDefs.find((c) => c.key === 'registry')) })
+  if (method === 'GET') return view()
+  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(body.domain ?? '')) fail(422, 'domain: a host name such as registry.example.com')
+  if (body.bucket && !(body.access_key || regMock.access_key_set) ) fail(422, 'access_key and secret_key: required with a bucket')
+  if (body.endpoint && !body.endpoint.startsWith('https://')) fail(422, 'endpoint: an https:// URL, e.g. https://<account>.r2.cloudflarestorage.com')
+  if (p.endsWith('/test')) {
+    if (!body.bucket) fail(422, 'no bucket: the registry keeps images on its node\'s disk')
+    if (body.bucket === 'nope') fail(422, 'storage check failed: write: 404 Not Found: NoSuchBucket: The specified bucket does not exist')
+    return { status: 'ok' }
+  }
+  Object.assign(regMock, { domain: body.domain, endpoint: body.endpoint ?? '', region: body.region ?? '', bucket: body.bucket ?? '',
+    access_key_set: body.bucket ? regMock.access_key_set || !!body.access_key : false, secret_key_set: body.bucket ? regMock.secret_key_set || !!body.secret_key : false })
+  compValues.registry = { ...compValues.registry, domain: body.domain }
+  return view()
+}
 export function componentsMock(method, p, body) {
   if (p === '/api/components') return compDefs.map(compView)
   const sub = p.match(/^\/api\/components\/([^/]+)\/(install|plan)$/)

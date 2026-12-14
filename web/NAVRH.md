@@ -109,7 +109,11 @@ mock dátach (dev server nemá restic úložisko).
   modál s premennými job súboru (predvolené hodnoty, popis, upozornenia
   čo UI nevie, napr. tokeny), **Preview changes** (Nomad plan: nový job
   alebo zoznam zmien, skupiny čo sa nedajú umiestniť), potom
-  **Install**/**Apply**; zmena hodnoty zahodí náhľad.
+  **Install**/**Apply**; zmena hodnoty zahodí náhľad. Karta Build
+  registry má navyše **Storage and login**: doména, kde sú obrazy (disk
+  uzla alebo S3 bucket: endpoint, bucket, región, kľúče len na zápis s
+  „stored“ v placeholderi), **Test bucket**, upozornenie keď builduje
+  FLOTILA_REGISTRY; po uložení nenainštalovanej registry sa otvorí Install.
 - Security (`#/security`, v navigácii pod Events, každá rola): dlaždice
   (počet appiek podľa najhoršej závažnosti, neskenované), tabuľka appiek
   s obrazom, počtami Critical/High/Medium/Low a časom skenu (najhoršie

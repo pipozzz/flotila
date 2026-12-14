@@ -55,8 +55,8 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 	case a.Source == nil:
 		httpErr(w, 409, errors.New("the app deploys an image: give it a git source (its builder settings) to build uploads"))
 		return
-	case s.build.Registry == "":
-		httpErr(w, 409, errors.New("builds are off: no build registry (FLOTILA_REGISTRY)"))
+	case s.buildOpts().Registry == "":
+		httpErr(w, 409, errors.New("builds are off: no build registry (FLOTILA_REGISTRY or the managed registry)"))
 		return
 	case s.sourceURL == "":
 		httpErr(w, 409, errors.New("uploads are off on this replica: no address builds can reach it at (FLOTILA_SOURCE_URL)"))
@@ -98,7 +98,12 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 	sum := hex.EncodeToString(h.Sum(nil))
 	ref := "upload:" + sum[:12]
 	id := newBuildID()
-	job := render.UploadBuildJob(a, id, ref, s.sourceURL+"/api/sources/"+token, s.build)
+	if err := s.syncBuildPushAuth(a.ID); err != nil {
+		os.Remove(path)
+		httpErr(w, 502, err)
+		return
+	}
+	job := render.UploadBuildJob(a, id, ref, s.sourceURL+"/api/sources/"+token, s.buildOpts())
 	if _, _, err := s.nomad.Jobs().Register(job, sysW); err != nil {
 		os.Remove(path)
 		httpErr(w, 502, err)

@@ -56,7 +56,10 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 		ref = sha
 	}
 	id := newBuildID()
-	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, s.build), sysW); err != nil {
+	if err := s.syncBuildPushAuth(a.ID); err != nil {
+		return "", err
+	}
+	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, s.buildOpts()), sysW); err != nil {
 		return "", err
 	}
 	slog.Info("build started", "app", a.ID, "build", id, "ref", ref)
@@ -69,6 +72,7 @@ func (s *Server) removeBuilds(name string) error {
 		return err
 	}
 	s.store.DeleteGitHubReported(name)
+	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
 	return err
 }

@@ -82,10 +82,16 @@ func componentFile(c componentDef) string {
 	return string(b)
 }
 
-// componentDefaults are defaults install.sh passes that the file lacks.
-func componentDefaults(c componentDef) map[string]string {
-	if c.Key == "edge" {
+// componentDefaults are defaults install.sh (or flotila's own settings)
+// pass that the file lacks.
+func (s *Server) componentDefaults(c componentDef) map[string]string {
+	switch c.Key {
+	case "edge":
 		return map[string]string{"caddy_image": deploy.EdgeImage()}
+	case "registry":
+		if m, err := s.managedRegistry(); err == nil && m != nil && m.Domain != "" {
+			return map[string]string{"domain": m.Domain}
+		}
 	}
 	return nil
 }
@@ -96,7 +102,7 @@ var componentNotes = map[string][]string{
 		"With Consul ACLs the edge reads its token (CONSUL_HTTP_TOKEN) from its variable nomad/jobs/flotila-edge, which install.sh writes; removing the edge here keeps it."},
 	"autoscaler": {"With Nomad ACLs it needs the policy flotila-autoscaler bound to its job, which install.sh applies (it stays after a removal here); without it, scaling and metrics fail."},
 	"snapshots":  {"Needs the variables install.sh writes in flotila-system (RESTIC_REPOSITORY, RESTIC_PASSWORD, S3 keys; a management token in nomad/jobs/flotila-snapshot). flotila does not handle that token; set them with install.sh or nomad var put first."},
-	"registry":   {"Needs its storage settings (S3) in its variable nomad/jobs/flotila-registry; see the builds guide."},
+	"registry":   {"Set its domain, login and storage (S3 such as Cloudflare R2, or the node's disk) with Storage settings first: flotila writes them to the variable nomad/jobs/flotila-registry and uses the domain for builds."},
 }
 
 type componentSettings struct {
@@ -145,7 +151,7 @@ func (s *Server) installableComponent(w http.ResponseWriter, r *http.Request) (c
 
 func (s *Server) componentForm(c componentDef, src string) installForm {
 	vars := jobVars(src)
-	defs, stored := componentDefaults(c), s.storedComponentValues(c.Key)
+	defs, stored := s.componentDefaults(c), s.storedComponentValues(c.Key)
 	for i := range vars {
 		v := &vars[i]
 		if d, ok := defs[v.Name]; ok && v.Required {
@@ -154,6 +160,9 @@ func (s *Server) componentForm(c componentDef, src string) installForm {
 		v.Value = v.Default
 		if val, ok := stored[v.Name]; ok {
 			v.Value = val
+		}
+		if c.Key == "registry" && v.Name == "domain" && defs["domain"] != "" {
+			v.Value = defs["domain"] // the registry settings' domain
 		}
 	}
 	_, _, err := s.nomad.Jobs().Info(c.Job, &api.QueryOptions{Namespace: c.Namespace, AllowStale: true})

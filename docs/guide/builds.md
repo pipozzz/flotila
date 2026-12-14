@@ -6,7 +6,48 @@ the app's webhook or a [GitHub connection](/guide/github)) builds that commit
 and deploys it, and each build stays in the app's history for a rollback.
 
 Builds run as one-shot jobs in the `flotila-system` namespace with rootless
-BuildKit and push to the build registry (`FLOTILA_REGISTRY` of the control plane).
+BuildKit and push to the build registry: the one flotila manages (below),
+or your own registry in `FLOTILA_REGISTRY` of the control plane, which wins
+when set.
+
+## The build registry
+
+flotila runs [zot](https://zotregistry.dev) as the component
+`flotila-registry` (one instance) and manages it from
+**Components → Build registry → Storage and login**:
+
+1. Pick a **domain** for it (`registry.example.com`) and point it at the
+   edge like an app's domain; the edge serves it with TLS, nodes pull over
+   HTTPS.
+2. Pick where images are kept: an **S3 bucket** (Cloudflare R2, AWS S3,
+   Backblaze B2, MinIO: endpoint, bucket, region, access and secret key;
+   **Test bucket** writes and deletes one object) or the **node's disk**
+   (the allocation's sticky disk: one node, a trial).
+3. **Install** the component (the form takes the domain from the settings).
+
+Saving generates a login (`flotila` and a random password) once and writes
+it, as a bcrypt htpasswd line, with the storage settings into the
+registry's variable `nomad/jobs/flotila-registry`; zot restarts when they
+change. The same login is added to [Registries](/guide/registries), so
+nodes, image watches and scans pull with it, and each build gets it in its
+task's own variable (`nomad/jobs/flotila-build-<app>/build/build`) to push.
+The keys are write-only: the API answers only whether they are set.
+
+Old images are removed inside zot: per repository it keeps the 20 most
+recently pushed tags plus every tag pulled within 30 days (what apps still
+start), and garbage-collects untagged layers (`keep_tags`,
+`keep_pulled_days` in the component's settings).
+
+One instance, because zot's replicas on one bucket need its scale-out
+cluster (fixed members and a shared cache). While it restarts, builds and
+new pulls wait for a moment; running apps are not affected.
+
+::: tip From registry:2
+Earlier releases ran `registry:2`. zot keeps images in its own layout, so
+point the new registry at an empty prefix or bucket, copy what running
+apps use (`skopeo sync --src docker --dest docker old/app new/` or
+`regctl image copy`), or simply build the apps again.
+:::
 
 ## Builders
 

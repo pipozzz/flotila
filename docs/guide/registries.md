@@ -31,3 +31,7 @@ GET    /api/registries              hosts with username and app count (admin)
 PUT    /api/registries/{host}       {"username", "password"} (admin)
 DELETE /api/registries/{host}       (admin)
 ```
+
+The [build registry](/guide/builds#the-build-registry) flotila manages adds
+its own entry (user `flotila`) when its settings are saved; changing its
+domain moves the entry.

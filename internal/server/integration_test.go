@@ -3233,6 +3233,121 @@ scrape_configs:
 		root.must(204, "DELETE", "/api/components/snapshots", nil)
 	})
 
+	t.Run("managed registry", func(t *testing.T) {
+		// zot on the allocation's disk: settings write its login, the
+		// component installs it, /v2/ wants that login.
+		root.t = t
+		const domain = "registry.it.localhost"
+		regW := &api.WriteOptions{Namespace: "default"}
+		defer s.purgeJob("flotila-registry", regW)
+		defer nc.Variables().Delete("flotila/components/registry", nil)
+		defer nc.Variables().Delete(managedRegistryPath, nil)
+		defer nc.Variables().Delete(registryVarPath, nil)
+		defer root.call("DELETE", "/api/registries/"+domain, nil)
+
+		root.must(422, "PUT", "/api/registry", map[string]any{"domain": "not a host"})
+		root.must(422, "PUT", "/api/registry", map[string]any{"domain": domain, "bucket": "images"}) // no keys
+		root.must(422, "PUT", "/api/registry", map[string]any{"domain": domain, "bucket": "images", "access_key": "a", "secret_key": "b", "endpoint": "http://s3.local"})
+		root.must(422, "POST", "/api/registry/test", map[string]any{}) // no bucket: nothing to test
+		v := root.must(200, "PUT", "/api/registry", map[string]any{"domain": domain})
+		if get(v, "domain") != domain || get(v, "username") != "flotila" || get(v, "bucket") != "" || get(v, "access_key_set") != false || get(v, "env_registry") == "" {
+			t.Fatalf("settings: %v", v)
+		}
+		mv, _, err := nc.Variables().Peek(managedRegistryPath, nil)
+		if err != nil || mv == nil {
+			t.Fatal(err)
+		}
+		var m managedRegistry
+		json.Unmarshal([]byte(mv.Items["registry"]), &m)
+		items, _ := s.store.GetVar("default", registryVarPath)
+		if m.Password == "" || !strings.HasPrefix(items["HTPASSWD"], "flotila:$2") {
+			t.Fatalf("login: %+v %v", m, items)
+		}
+		// Saving again keeps the login and its hash (no zot restart).
+		root.must(200, "PUT", "/api/registry", map[string]any{"domain": domain})
+		if again, _ := s.store.GetVar("default", registryVarPath); again["HTPASSWD"] != items["HTPASSWD"] {
+			t.Fatal("htpasswd changed")
+		}
+		if g, err := s.store.GetRegistry(domain); err != nil || g.Username != "flotila" || g.Password != m.Password {
+			t.Fatalf("registry credentials: %v %v", g, err)
+		}
+		// Without FLOTILA_REGISTRY builds push to the managed registry with
+		// the login in the build task's own variable.
+		envBuild := s.build
+		s.build = render.BuildOpts{}
+		if a := get(root.must(200, "GET", "/api/registry", nil), "active"); a != domain {
+			s.build = envBuild
+			t.Fatalf("active %v", a)
+		}
+		err = s.syncBuildPushAuth("itreg--prod--web")
+		s.build = envBuild
+		pa, _ := s.store.GetVar(render.SystemNamespace, render.BuildPushAuthPath("itreg--prod--web"))
+		if err != nil || pa["REGISTRY_AUTH"] != base64.StdEncoding.EncodeToString([]byte("flotila:"+m.Password)) {
+			t.Fatalf("push auth: %v %v", pa, err)
+		}
+		if err := s.syncBuildPushAuth("itreg--prod--web"); err != nil { // FLOTILA_REGISTRY again: removed
+			t.Fatal(err)
+		}
+		if pa, _ := s.store.GetVar(render.SystemNamespace, render.BuildPushAuthPath("itreg--prod--web")); pa != nil {
+			t.Fatalf("push auth kept: %v", pa)
+		}
+
+		if f := root.must(200, "GET", "/api/components/registry/install", nil); get(f, "variables", 0, "name") != "domain" || get(f, "variables", 0, "value") != domain {
+			t.Fatalf("form: %v", f)
+		}
+		root.must(200, "PUT", "/api/components/registry", map[string]any{"variables": map[string]string{}})
+		var addr string
+		for deadline := time.Now().Add(3 * time.Minute); addr == ""; time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatal("registry not running")
+			}
+			allocs, _, err := nc.Jobs().Allocations("flotila-registry", false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range allocs {
+				if a.ClientStatus != "running" {
+					continue
+				}
+				al, _, err := nc.Allocations().Info(a.ID, nil)
+				if err != nil || al.AllocatedResources == nil {
+					continue
+				}
+				for _, n := range al.AllocatedResources.Shared.Networks {
+					for _, p := range n.DynamicPorts {
+						if p.Label == "http" {
+							addr = fmt.Sprintf("http://%s:%d", n.IP, p.Value)
+						}
+					}
+				}
+			}
+		}
+		status := func(user, pass string) int {
+			req, _ := http.NewRequest("GET", addr+"/v2/", nil)
+			if user != "" {
+				req.SetBasicAuth(user, pass)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		for deadline := time.Now().Add(time.Minute); status("flotila", m.Password) != 200; time.Sleep(time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatalf("zot at %s: %d", addr, status("flotila", m.Password))
+			}
+		}
+		if c := status("", ""); c != 401 {
+			t.Fatalf("anonymous: %d", c)
+		}
+		if c := status("flotila", "wrong"); c != 401 {
+			t.Fatalf("wrong password: %d", c)
+		}
+		root.must(204, "DELETE", "/api/components/registry", nil)
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})
