@@ -1147,7 +1147,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     csDecisions = csDecisions.filter((d) => d.value !== v); crowdsec.decisions = csDecisions.length
     return null
   }
-  if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p)
+  if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p, body)
   if (p === '/api/scanning' || p === '/api/scans' || /^\/api\/apps\/[^/]+\/scan$/.test(p)) return scanMock(method, p, body)
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
@@ -1885,12 +1885,46 @@ const compDefs = [
 ]
 function compView(d) {
   const { state, ...def } = d
-  if (!state) return { ...def, installed: false, health: 'missing', job_version: 0, desired: 0, running: 0, failed: 0 }
+  const installable = !def.required && !def.managed_on && !!def.spec
+  if (!state) return { ...def, installable, installed: false, health: 'missing', job_version: 0, desired: 0, running: 0, failed: 0 }
   const version = state.image?.split(':').pop()
-  return { ...def, installed: true, status: 'running', failed: 0, version, submitted: new Date(Date.now() - 86400000 * 3).toISOString(), ...structuredClone(state) }
+  return { ...def, installable, installed: true, status: 'running', failed: 0, version, submitted: new Date(Date.now() - 86400000 * 3).toISOString(), ...structuredClone(state) }
 }
-export function componentsMock(method, p) {
+const compVars = {
+  edge: [{ name: 'caddy_image', type: 'string', default: 'ghcr.io/pipozzz/flotila-caddy:2.11-3' }, { name: 'http_port', type: 'number', default: '80' }, { name: 'https_port', type: 'number', default: '443' }],
+  registry: [{ name: 'domain', type: 'string', default: '', required: true }, { name: 'count', type: 'number', default: '2' }],
+  logs: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-logs:v1.55.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '8000', description: 'Oldest days are dropped beyond this much disk.' }],
+  'log-collector': [{ name: 'image', type: 'string', default: 'timberio/vector:0.63.0-alpine' }],
+  autoscaler: [{ name: 'autoscaler_image', type: 'string', default: 'hashicorp/nomad-autoscaler:0.6.0' }, { name: 'retention', type: 'string', default: '15d' }, { name: 'retention_size', type: 'string', default: '1GB' }, { name: 'prometheus_image', type: 'string', default: 'prom/prometheus:v3.16.0' }],
+  snapshots: [{ name: 'schedule', type: 'string', default: '15 * * * *' }],
+}
+const compValues = {}
+export function componentsMock(method, p, body) {
   if (p === '/api/components') return compDefs.map(compView)
+  const sub = p.match(/^\/api\/components\/([^/]+)\/(install|plan)$/)
+  if (sub || method === 'PUT') {
+    const k = decodeURIComponent(sub ? sub[1] : p.split('/').pop())
+    const d = compDefs.find((c) => c.key === k) ?? fail(404, 'no such component')
+    if (d.required || d.managed_on) fail(409, `${d.title} cannot be installed from here`)
+    const vars = (compVars[k] ?? []).map((v) => ({ ...v, value: compValues[k]?.[v.name] ?? v.default }))
+    if (sub?.[2] === 'install') return { key: k, title: d.title, file: d.spec, installed: !!d.state, variables: vars,
+      notes: k === 'snapshots' ? ['Needs the variables install.sh writes in flotila-system (RESTIC_REPOSITORY, RESTIC_PASSWORD, S3 keys; a management token).'] : [] }
+    const vals = body?.variables ?? {}
+    for (const v of vars) {
+      const val = vals[v.name] ?? v.value
+      if (v.required && !val) fail(422, `${v.name}: required`)
+      if (v.type === 'number' && val !== '' && isNaN(Number(val))) fail(422, `${v.name}: not a number`)
+    }
+    if (sub?.[2] === 'plan') {
+      if (!d.state) return { type: 'Added', changes: ['new job'] }
+      const changes = vars.filter((v) => vals[v.name] !== undefined && String(vals[v.name]) !== v.value).map((v) => `${k}.${v.name}: ${v.value} → ${vals[v.name]}`)
+      return { type: changes.length ? 'Edited' : 'None', changes }
+    }
+    compValues[k] = Object.fromEntries(vars.map((v) => [v.name, String(vals[v.name] ?? v.value)]))
+    d.state ??= { type: 'service', image: vars[0]?.value ?? '', job_version: 0, desired: 1, running: 0, health: 'down' }
+    d.state.job_version++
+    return { eval_id: 'e-mock', component: compView(d) }
+  }
   const key = decodeURIComponent(p.split('/').pop())
   const d = compDefs.find((c) => c.key === key) ?? fail(404, 'no such component')
   if (method === 'DELETE') {

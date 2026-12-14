@@ -31,10 +31,36 @@ credentials) stays, so installing it again picks them up. The control
 plane cannot be removed here. CrowdSec is turned on and off on the
 [Edge page](/guide/edge#crowdsec).
 
-Components that are not installed show the command to run their job file
-from `deploy/jobs/` (with its variables, see each guide); `bootstrap.sh`
-installs them on a new cluster. Installing, configuring and upgrading
-components from this page is planned.
+## Install and settings
+
+**Install** (on a missing component) and **Settings** (on an installed
+one) open the variables of its job file, `deploy/jobs/<name>.nomad.hcl`
+of the release the control plane runs (the files are built into the
+binary), with their defaults: images, retention, ports, the snapshot
+schedule. **Preview changes** asks Nomad for a plan and lists what would
+change (`schedule: + 0 4 * * *`, an image tag), and groups that cannot be
+placed now (no edge node marked, not enough memory). **Install** or
+**Apply** then registers the job. The values are kept in
+`flotila/components/<key>`, so the next change starts from them; a
+component installed by `install.sh` starts from the file's defaults, and
+the preview shows where they differ from what runs.
+
+Credentials stay out of the form: a component that needs them reads its
+variable, which `install.sh` or `nomad var put` writes, and the form says
+so.
+
+- **Snapshots** need the restic repository, S3 keys and a Nomad
+  management token in `flotila-system`; flotila never handles that token.
+- **The autoscaler**, with Nomad ACLs, needs the policy
+  `flotila-autoscaler` bound to its job (applied by `install.sh`, and kept
+  when the job is removed).
+- **The edge** runs on nodes with client meta `flotila_edge=true` and,
+  with Consul ACLs, reads its token from `nomad/jobs/flotila-edge`.
+- **The build registry** reads its S3 storage settings from
+  `nomad/jobs/flotila-registry`.
+
+A missing component also shows the `nomad job run` command, for
+installing by hand.
 
 ```
 GET    /api/components           every component with its state (admin)
@@ -42,4 +68,9 @@ GET    /api/components/{key}     one: control-plane, edge, registry, logs,
                                  log-collector, autoscaler, snapshots, crowdsec
 DELETE /api/components/{key}     stop and purge an optional component's job → 204;
                                  409 for the control plane and CrowdSec
+GET    /api/components/{key}/install  the job file's variables with defaults and
+                                 current values, notes
+POST   /api/components/{key}/plan     {"variables":{name: value}} → {"type": Added|Edited|None,
+                                 "changes", "failed_placements", "warnings"}
+PUT    /api/components/{key}     {"variables":{…}}: install or change → {"eval_id","component"}
 ```

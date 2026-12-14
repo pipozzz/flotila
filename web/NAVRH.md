@@ -104,8 +104,12 @@ mock dátach (dev server nemá restic úložisko).
   flotily so stavom (Healthy/Degraded/Down/Scheduled/Not installed), job,
   image, inštancie a uzly alebo rozvrh a posledný beh, „Needed for“,
   odkaz na dokumentáciu; chýbajúci ukáže príkaz `nomad job run` na
-  skopírovanie, CrowdSec odkazuje na Edge; **Remove** s potvrdením
-  názvom jobu.
+  skopírovanie a **Install**, nainštalovaný **Settings** a **Remove** s
+  potvrdením názvom jobu; CrowdSec odkazuje na Edge. Install/Settings:
+  modál s premennými job súboru (predvolené hodnoty, popis, upozornenia
+  čo UI nevie, napr. tokeny), **Preview changes** (Nomad plan: nový job
+  alebo zoznam zmien, skupiny čo sa nedajú umiestniť), potom
+  **Install**/**Apply**; zmena hodnoty zahodí náhľad.
 - Security (`#/security`, v navigácii pod Events, každá rola): dlaždice
   (počet appiek podľa najhoršej závažnosti, neskenované), tabuľka appiek
   s obrazom, počtami Critical/High/Medium/Low a časom skenu (najhoršie

@@ -203,7 +203,9 @@ repository and branch pickers, short-lived per-repository build tokens,
 one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
 `server/github.go`, docs/guide/github.md); Components page (flotila's own jobs: health,
-version, nodes, what needs them, remove; `server/components.go`); image scanning (Trivy batch jobs in flotila-system
+version, nodes, what needs them, remove, install and settings from the
+embedded `deploy/jobs` files with a plan preview; `server/components.go`,
+`server/components_install.go`, `deploy/embed.go`); image scanning (Trivy batch jobs in flotila-system
 over the apps' images, results per image, `vulnerabilities_found` event,
 deploy policy `block_severity`; `render/scan.go`, `server/scans.go`,
 `store/scans.go`, Security page and app tab, docs/guide/scanning.md); cluster page (nodes, Raft servers, drain,

@@ -53,6 +53,9 @@ GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
 GET    /api/components           flotila's own jobs with health, image, instances, nodes,
                                  schedule and what needs them (admin), see [Components](/guide/components)
 GET    /api/components/{key}     one of them; DELETE stops and purges an optional one → 204
+GET    /api/components/{key}/install  the job file's variables (defaults, current values)
+POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, changes, failed placements
+PUT    /api/components/{key}     {"variables"}: install or change from the embedded job file
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)

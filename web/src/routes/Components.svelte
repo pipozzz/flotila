@@ -5,6 +5,7 @@
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
+  import ComponentInstall from '../components/ComponentInstall.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -28,6 +29,10 @@
   const docs = (p) => 'https://flotila.dev' + p
   const runCmd = (c) => `nomad job run ${c.spec}`
   const managedLink = { edge: href.edge() }
+
+  let installKey = $state(null)
+  let installOpen = $state(false)
+  function openInstall(c) { installKey = c.key; installOpen = true }
 
   let removeOf = $state(null)
   let removeOpen = $state(false)
@@ -99,20 +104,22 @@
           <div class="mt-auto flex flex-wrap items-center gap-2 pt-4">
             {#if !c.installed && c.managed_on}
               <a class="btn-outline h-8 px-2.5 text-[12.5px]" href={managedLink[c.managed_on]}>Set up on the {c.managed_on} page</a>
-            {:else if !c.installed && c.spec}
-              <div class="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-line bg-surface-2 py-1 pl-2.5 pr-1">
+            {:else if !c.installed && c.installable}
+              <button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openInstall(c)}><Icon name="download" class="size-3.5" />Install</button>
+              <div class="flex min-w-0 flex-1 items-center gap-1 rounded-lg border border-line bg-surface-2 py-1 pl-2.5 pr-1" title="Or by hand">
                 <code class="mono min-w-0 flex-1 truncate text-[12px]">$ {runCmd(c)}</code><Copy text={runCmd(c)} label="Copy the command" />
               </div>
             {:else if c.managed_on}
               <a class="btn-ghost h-8 px-2.5 text-[12.5px]" href={managedLink[c.managed_on]}>Manage on the {c.managed_on} page →</a>
-            {:else if !c.required}
+            {:else if c.installable}
+              <button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" onclick={() => openInstall(c)}><Icon name="settings" class="size-3.5" />Settings</button>
               <button type="button" class="btn-ghost ml-auto h-8 px-2.5 text-[12.5px] text-bad" onclick={() => askRemove(c)}>Remove</button>
             {/if}
           </div>
         </li>
       {/each}
     </ul>
-    <p class="mt-4 text-[12.5px] text-faint">Not installed components: run their job file from the repository (with its variables, see the guide), or let <code class="mono">bootstrap.sh</code> install them. Installing and upgrading from this page is coming.</p>
+    <p class="mt-4 text-[12.5px] text-faint">Install and Settings run the job file of this flotila release with the variables you set, after a preview of what changes. Credentials a component needs (S3 keys, tokens) stay in its variable, set by <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
   {:else if !error}
     <div class="mt-6 grid gap-4 lg:grid-cols-2">{#each [1, 2, 3, 4] as i (i)}<div class="card h-44 animate-pulse"></div>{/each}</div>
   {/if}
@@ -129,3 +136,5 @@
     <button type="button" class="btn-danger" disabled={busy || confirm !== removeOf?.job} onclick={remove}>{busy ? 'Removing…' : 'Remove'}</button>
   {/snippet}
 </Modal>
+
+<ComponentInstall bind:open={installOpen} key={installKey} ondone={load} />
