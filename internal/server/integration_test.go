@@ -1505,10 +1505,7 @@ scrape_configs:
 			}
 			time.Sleep(2 * time.Second)
 		}
-		logs := root.must(200, "GET", fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", id, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), nil)
-		if !strings.Contains(fmt.Sprint(logs), "cron says ahoj, redis linked") {
-			t.Fatalf("run output: %q", logs)
-		}
+		root.logsContaining(fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", id, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), "cron says ahoj, redis linked")
 		root.must(404, "GET", fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", appID, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), nil)
 		// Suspend by PATCH; a suspended entry does not run on demand either.
 		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"cron": map[string]any{"hello": map[string]any{"suspended": true}}})
@@ -1859,10 +1856,8 @@ scrape_configs:
 			ls := root.must(200, "GET", "/api/apps/"+id+"/cron", nil)
 			run := get(ls, 0, "runs", 0)
 			if st := fmt.Sprint(get(run, "status")); st == "succeeded" {
-				logs := fmt.Sprint(root.must(200, "GET", fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", id, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")), nil))
-				if !strings.Contains(logs, "url="+base) || !strings.Contains(logs, fmt.Sprintf("token=%d", len(token))) {
-					t.Fatalf("app env: %s", logs)
-				}
+				root.logsContaining(fmt.Sprintf("/api/apps/%s/logs?run=%s&alloc=%s", id, url.QueryEscape(fmt.Sprint(get(run, "id"))), get(run, "alloc")),
+					fmt.Sprintf("url=%s token=%d", base, len(token)))
 				break
 			} else if st == "failed" || time.Now().After(deadline) {
 				t.Fatalf("run %s: %v", st, run)
@@ -2294,9 +2289,7 @@ scrape_configs:
 		if get(v, "image") != "busybox:1.37" || get(v, "pending") != true || get(v, "attempt") != 1.0 {
 			t.Fatalf("release %v", v)
 		}
-		if logs := root.must(200, "GET", "/api/apps/"+id+"/logs?release=true&alloc="+fmt.Sprint(get(v, "alloc"))[:8], nil); !strings.Contains(fmt.Sprint(logs), "released-bar") {
-			t.Fatalf("release logs %v", logs)
-		}
+		root.logsContaining("/api/apps/"+id+"/logs?release=true&alloc="+fmt.Sprint(get(v, "alloc"))[:8], "released-bar")
 		s.reconcileReleases()
 		job, _, err := nc.Jobs().Info(id, nil)
 		if err != nil || job.TaskGroups[0].Tasks[0].Config["image"] != "busybox:1.37" {
@@ -2375,16 +2368,7 @@ scrape_configs:
 		if get(v, "status") != "failed" || get(v, "exit_code") != 3.0 {
 			t.Fatalf("failed run: %v", v)
 		}
-		// The log of a task that just exited may not be written out yet.
-		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
-			out := root.must(200, "GET", "/api/apps/"+id+"/logs?run="+fmt.Sprint(get(v, "job")), nil)
-			if strings.Contains(fmt.Sprint(out), "g=hi") {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("run output: %v", out)
-			}
-		}
+		root.logsContaining("/api/apps/"+id+"/logs?run="+fmt.Sprint(get(v, "job")), "g=hi")
 		r = root.must(200, "POST", runs, map[string]any{"command": []string{"true"}})
 		if v := waitRun(fmt.Sprint(get(r, "id")), ended); get(v, "status") != "succeeded" || get(v, "exit_code") != 0.0 {
 			t.Fatalf("run: %v", v)
@@ -2423,8 +2407,9 @@ scrape_configs:
 		}
 
 		// Interactive: the command runs through exec; the run is removed
-		// when the session ends.
-		r = root.must(200, "POST", runs, map[string]any{"command": []string{"sh", "-c", "echo inside=$GREETING"}, "interactive": true})
+		// when the session ends. Docker's exec with a TTY can drop the
+		// output of a command that exits at once, hence the sleep.
+		r = root.must(200, "POST", runs, map[string]any{"command": []string{"sh", "-c", "echo inside=$GREETING; sleep 1"}, "interactive": true})
 		ia := fmt.Sprint(get(r, "id"))
 		v = waitRun(ia, func(v any) bool { return get(v, "status") != "pending" })
 		if get(v, "status") != "running" {
@@ -3765,3 +3750,18 @@ func fakeIdP(t *testing.T) *httptest.Server {
 }
 
 func ptrTo[T any](v T) *T { return &v }
+
+// logsContaining reads a log until it contains want: the log of a task that
+// just exited may not be written out yet.
+func (c *itClient) logsContaining(path, want string) string {
+	c.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+		out := fmt.Sprint(c.must(200, "GET", path, nil))
+		if strings.Contains(out, want) {
+			return out
+		}
+		if time.Now().After(deadline) {
+			c.t.Fatalf("%s: no %q in %q", path, want, out)
+		}
+	}
+}
