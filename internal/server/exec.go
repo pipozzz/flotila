@@ -99,6 +99,7 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
 	start := time.Now()
 	slog.Info("audit", "user", id.Name, "via", id.Via, "method", "EXEC", "path", r.URL.Path, "alloc", al.ID[:8])
+	s.audit(id.Name, "EXEC", r, http.StatusSwitchingProtocols, "terminal in allocation "+al.ID[:8])
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()

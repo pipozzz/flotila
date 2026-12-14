@@ -79,6 +79,18 @@ mock dátach (dev server nemá restic úložisko).
   **Report incident** (názov, dopad, dotknuté komponenty, stav, správa),
   nastavenia (titulok, vlastná doména, popis, komponenty z kontrol
   projektu s verejným názvom a poradím). Alert „Check down“ v Notifications.
+- Events (`#/events`, v navigácii pod Uptime, každá rola): log udalostí od
+  najnovšej (ikona a farba podľa typu, pri zmenách cez API používateľ,
+  metóda, cesta a kód odpovede, odkaz na appku či databázu, projekt, čas a
+  číslo udalosti), filter projektu a typu (skupiny: zmeny, deploye a buildy,
+  rollouty, joby, alerty) v URL, nové udalosti pribúdajú samé (každých 10 s,
+  zvýraznené), **Older events** stránkuje späť.
+- Webhooky (nastavenia projektu pod env groups, admin): zoznam so stavom
+  (doručuje, zlyháva s časom ďalšieho pokusu, pozastavený), URL a typmi
+  udalostí; **Deliveries** rozbalí posledných 30 doručení (udalosť, pokus,
+  výsledok, trvanie), **Send test**, Pause/Resume, Edit (URL, typy alebo
+  všetky, pozastavenie, nový podpisový kľúč), Delete. Po vytvorení alebo
+  rotácii modál s kľúčom na skopírovanie (zobrazí sa iba raz).
 - CrowdSec (System, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
   agenti), scenáre za 24 h, zablokované adresy s **Unblock** a ručné
   blokovanie adresy či rozsahu.

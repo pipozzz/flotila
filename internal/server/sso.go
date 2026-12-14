@@ -383,6 +383,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("audit", "user", u.Name, "via", "sso:"+name, "method", "LOGIN", "who", id.Key, "ip", ip)
+	s.audit(u.Name, "LOGIN", r, http.StatusOK, "sign-in with "+name)
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 

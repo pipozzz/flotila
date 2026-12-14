@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -88,10 +89,17 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
-		if r.Method != http.MethodGet {
-			slog.Info("audit", "user", id.Name, "via", id.Via, "method", r.Method, "path", r.URL.Path)
+		r = r.WithContext(context.WithValue(r.Context(), idKey{}, id))
+		if r.Method == http.MethodGet {
+			h(w, r)
+			return
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), idKey{}, id)))
+		slog.Info("audit", "user", id.Name, "via", id.Via, "method", r.Method, "path", r.URL.Path)
+		sw := &statusWriter{ResponseWriter: w}
+		h(sw, r)
+		if !readOnlyAllowed(r) || r.URL.Path == "/api/system/restore" { // not plans and dry runs
+			s.audit(id.Name, r.Method, r, cmp.Or(sw.code, http.StatusOK), "via "+id.Via)
+		}
 	}
 }
 
@@ -288,6 +296,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip)
+	s.audit(u.Name, "LOGIN", r, http.StatusOK, "password sign-in")
 	writeJSON(w, identity{Name: u.Name, Role: u.Role, Via: "session", Projects: u.Projects})
 }
 

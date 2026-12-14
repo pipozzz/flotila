@@ -123,6 +123,15 @@ POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
+GET    /api/events               the event log, see [Events and webhooks](/guide/events):
+                                 ?after=<seq> (oldest first) | ?before=<seq> (newest first),
+                                 &limit=1-500&type=a,b&project=p → {"events","next"[,"latest"]}
+GET    /api/projects/{p}/webhooks  signed outgoing webhooks of a project (admin)
+GET/PUT/DELETE /api/projects/{p}/webhooks/{name}  PUT {"url","events","paused","secret",
+                                 "rotate_secret"} → 201 on create; "secret" only in the answer
+                                 to a create or rotate; GET adds cursor, failing, next_attempt
+                                 and the recent deliveries
+POST   /api/projects/{p}/webhooks/{name}/test  send a "test" event now → the delivery
 GET    /api/checks               uptime checks with state and uptime (24h/7d/30d/90d), see
                                  [Uptime and status pages](/guide/uptime)
 GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target","interval_seconds",

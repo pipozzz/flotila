@@ -187,6 +187,19 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	hooks, err := s.store.ListWebhooks()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	for _, h := range hooks {
+		if h.Project == name {
+			if err := s.store.DeleteWebhook(h.ID); err != nil {
+				httpErr(w, 500, err)
+				return
+			}
+		}
+	}
 	if err := s.store.DeleteProject(name); err != nil {
 		httpErr(w, 500, err)
 		return

@@ -1273,6 +1273,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
   if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
+  if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
@@ -1653,4 +1654,93 @@ function restoreView(r) {
   ]
   const logs = steps.filter(([t]) => s >= t).flatMap(([, h, l]) => (h ? [h, l] : [l])).join('\n')
   return { id: r.id, snapshot: r.snapshot, status: s < 1 ? 'queued' : s < 12 ? 'running' : 'succeeded', logs }
+}
+
+// ---- the event log and project webhooks ----
+const evLog = (() => {
+  const out = []
+  const add = (minsBack, e) => out.push({ time: new Date(Date.now() - minsBack * 6e4).toISOString(), ...e })
+  const audit = (m, user, method, path, status, project, name, detail = 'via session') => add(m, { type: 'audit', user, method, path, status, project, name, detail })
+  for (let d = 2; d >= 0; d--) {
+    const b = d * 1440
+    audit(b + 700, 'peter', 'PATCH', '/api/apps/shop--staging--web', 200, 'shop', 'shop--staging--web')
+    add(b + 698, { type: 'build_succeeded', project: 'shop', name: 'shop--staging--web', detail: 'build 20261212-101500-a1b2 of main' })
+    add(b + 690, { type: 'deploy_succeeded', project: 'shop', name: 'shop--staging--web', detail: 'version 41 is live' })
+    audit(b + 520, 'eva', 'PUT', '/api/apps/shop--production--api', 200, 'shop', 'shop--production--api', 'via token')
+    add(b + 515, { type: 'deploy_failed', project: 'shop', name: 'shop--production--api', detail: 'version 12: Failed due to unhealthy allocations - rolling back to job version 11' })
+    add(b + 470, { type: 'crash_loop', project: 'analytics', name: 'analytics--production--plausible', detail: 'plausible restarted 4 times in 10 min', rule: 'crash_loop' })
+    add(b + 440, { type: 'crash_loop', project: 'analytics', name: 'analytics--production--plausible', detail: 'plausible restarted 4 times in 10 min', rule: 'crash_loop', resolved: true })
+    audit(b + 300, 'marek', 'DELETE', '/api/apps/blog--production--ghost', 403, 'blog', 'blog--production--ghost')
+    add(b + 240, { type: 'rollout_succeeded', project: 'sites', name: 'rollout r-7f3a', detail: '4 apps: ghost 5.116 → 6.0' })
+    add(b + 200, { type: 'update_available', project: 'blog', name: 'blog--production--ghost', detail: 'ghost:6-alpine → ghost:6.1-alpine (watch ghost)' })
+    add(b + 120, { type: 'backup_failed', project: 'shop', name: 'shop--production--orders', detail: 'the scheduled backup did not finish; see job flotila-backup-shop--production--orders/periodic-1765' })
+    audit(b + 60, 'peter', 'LOGIN', '/api/login', 200, '', '', 'password sign-in')
+  }
+  out.sort((a, b) => a.time.localeCompare(b.time))
+  return out.map((e, i) => ({ seq: 4200 + i + 1, ...e }))
+})()
+
+const hooksMock = [
+  { id: 'shop--ci', project: 'shop', name: 'ci', url: 'https://ci.example.com/hooks/flotila', events: ['deploy_succeeded', 'deploy_failed', 'build_failed'],
+    paused: false, created_by: 'peter', created: new Date(Date.now() - 20 * 864e5).toISOString(), cursor: 0, failing: false, attempts: 0 },
+  { id: 'shop--audit-sink', project: 'shop', name: 'audit-sink', url: 'https://siem.example.com/ingest/flotila?source=prod', events: ['audit'],
+    paused: false, created_by: 'peter', created: new Date(Date.now() - 4 * 864e5).toISOString(), cursor: 0, failing: true, attempts: 3,
+    next_attempt: new Date(Date.now() + 4 * 6e4).toISOString() },
+]
+for (const h of hooksMock) {
+  const mine = evLog.filter((e) => e.project === h.project && (!h.events.length || h.events.includes(e.type))).slice(-6).reverse()
+  h.recent = mine.map((e, i) => h.failing && i === 0
+    ? { seq: e.seq, type: e.type, time: new Date(Date.now() - 6e4).toISOString(), attempt: 3, status: 502, error: 'HTTP 502 Bad Gateway', duration_ms: 841 }
+    : { seq: e.seq, type: e.type, time: e.time, attempt: 1, status: 200, duration_ms: 90 + (e.seq % 7) * 23 })
+  h.cursor = h.failing ? mine[1]?.seq ?? 0 : mine[0]?.seq ?? 0
+}
+
+function eventsMock(method, p, body, url) {
+  const q = url.searchParams
+  if (p === '/api/events') {
+    const types = q.get('type')?.split(',').filter(Boolean)
+    const project = q.get('project')
+    const keep = (e) => (!project || e.project === project) && (!types || types.includes(e.type))
+    const limit = +(q.get('limit') || 100)
+    if (q.has('after')) {
+      if (Math.random() < 0.3) { // something happens while you watch
+        const n = evLog.length + 4201
+        evLog.push({ seq: n, time: new Date().toISOString(), type: 'audit', user: 'eva', method: 'PATCH', path: '/api/apps/shop--staging--web', status: 200, project: 'shop', name: 'shop--staging--web', detail: 'via token' })
+      }
+      const after = +q.get('after')
+      const evs = evLog.filter((e) => e.seq > after)
+      return { events: evs.filter(keep).slice(0, limit), next: evs.at(-1)?.seq ?? after }
+    }
+    const before = +(q.get('before') || 0)
+    const evs = evLog.filter((e) => !before || e.seq < before).reverse().filter(keep)
+    const page = evs.slice(0, limit)
+    const next = evs.length > limit ? page.at(-1).seq : 0
+    return { events: page, next, ...(before ? {} : { latest: evLog.at(-1).seq }) }
+  }
+  let m
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/webhooks(?:\/([^/]+))?(\/test)?$/))) {
+    const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])
+    if (!name) return structuredClone(hooksMock.filter((h) => h.project === project))
+    let h = hooksMock.find((x) => x.project === project && x.name === name)
+    if (method === 'GET') return h ? structuredClone(h) : fail(404, `webhook "${name}" not found`)
+    if (method === 'DELETE') { if (!h) fail(404, `webhook "${name}" not found`); hooksMock.splice(hooksMock.indexOf(h), 1); return null }
+    if (m[3]) {
+      if (!h) fail(404, `webhook "${name}" not found`)
+      const d = { seq: 0, type: 'test', time: new Date().toISOString(), attempt: 1, status: 200, duration_ms: 112, test: true }
+      h.recent.unshift(d)
+      return d
+    }
+    const secret = () => 'whsec_' + Array.from({ length: 32 }, () => 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 56)]).join('')
+    if (body?.url !== undefined && !/^https?:\/\/\S+$/.test(body.url)) fail(422, 'url: an http(s) URL')
+    let shown
+    if (!h) {
+      if (!body?.url) fail(422, 'url: an http(s) URL')
+      h = { id: `${project}--${name}`, project, name, url: '', events: [], paused: false, created_by: me.name, created: new Date().toISOString(), cursor: evLog.at(-1).seq, failing: false, attempts: 0, recent: [] }
+      hooksMock.push(h); shown = secret()
+    } else if (body?.rotate_secret) shown = secret()
+    if (body?.url !== undefined) h.url = body.url
+    if (body?.events) h.events = body.events
+    if (body?.paused !== undefined) h.paused = body.paused
+    return { ...structuredClone(h), ...(shown ? { secret: shown } : {}) }
+  }
 }

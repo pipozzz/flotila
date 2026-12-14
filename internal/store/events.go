@@ -1,0 +1,382 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+// The event log: what happened (deploys, builds, rollouts, alerts, API
+// writes), in the order it was recorded, in numbered segments of
+// EventsPerSegment events. Event number seq lives in segment
+// (seq-1)/EventsPerSegment, so a cursor finds its segment without an index.
+// Appending is a check-and-set write of the newest segment; the oldest
+// segments are dropped as new ones start.
+const (
+	eventSegPrefix = "flotila/events/seg/"
+	eventHeadPath  = "flotila/events/head"
+
+	// EventsPerSegment keeps a segment well under a variable's 64 KiB.
+	EventsPerSegment = 50
+	// EventSegmentsMax segments are kept (10,000 events).
+	EventSegmentsMax = 200
+)
+
+// Event is one entry of the event log.
+type Event struct {
+	Seq     uint64    `json:"seq"`
+	Time    time.Time `json:"time"`
+	Type    string    `json:"type"`
+	Project string    `json:"project,omitempty"`
+	Name    string    `json:"name,omitempty"`
+	Detail  string    `json:"detail,omitempty"`
+	// Alerts: the rule and whether the condition cleared.
+	Rule     string `json:"rule,omitempty"`
+	Resolved bool   `json:"resolved,omitempty"`
+	// Audit (API writes and sign-ins): who did what and the response code.
+	User   string `json:"user,omitempty"`
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Status int    `json:"status,omitempty"`
+}
+
+func eventSegPath(seg uint64) string { return eventSegPrefix + strconv.FormatUint(seg, 10) }
+
+func eventSeg(seq uint64) uint64 { return (seq - 1) / EventsPerSegment }
+
+func (s *Store) eventHead(q *api.QueryOptions) (uint64, uint64, error) {
+	v, _, err := s.c.Variables().Peek(eventHeadPath, q)
+	if err != nil || v == nil {
+		return 0, 0, err
+	}
+	n, _ := strconv.ParseUint(v.Items["seg"], 10, 64)
+	return n, v.ModifyIndex, nil
+}
+
+func (s *Store) eventSegment(seg uint64, q *api.QueryOptions) ([]Event, uint64, bool, error) {
+	v, _, err := s.c.Variables().Peek(eventSegPath(seg), q)
+	if err != nil || v == nil {
+		return nil, 0, false, err
+	}
+	var evs []Event
+	return evs, v.ModifyIndex, true, json.Unmarshal([]byte(v.Items["events"]), &evs)
+}
+
+// moveEventHead points the head at seg unless it is there or further.
+func (s *Store) moveEventHead(seg uint64) {
+	for range 3 {
+		cur, idx, err := s.eventHead(nil)
+		if err != nil || (idx != 0 && cur >= seg) {
+			return
+		}
+		if s.checkedPut(&api.Variable{Path: eventHeadPath, ModifyIndex: idx,
+			Items: api.VariableItems{"seg": strconv.FormatUint(seg, 10)}}) == nil {
+			return
+		}
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "…"
+}
+
+// AppendEvents records events (their Seq is assigned here) and returns them
+// numbered.
+func (s *Store) AppendEvents(evs []Event) ([]Event, error) {
+	out := make([]Event, 0, len(evs))
+	for i := range evs {
+		evs[i].Detail = clip(evs[i].Detail, 240)
+		evs[i].Path = clip(evs[i].Path, 200)
+		evs[i].Name = clip(evs[i].Name, 128)
+	}
+	seg, _, err := s.eventHead(nil)
+	if err != nil {
+		return nil, err
+	}
+	for tries := 0; len(evs) > 0; tries++ {
+		if tries > 20 {
+			return out, errors.New("events: too many concurrent writers")
+		}
+		cur, idx, _, err := s.eventSegment(seg, nil)
+		if err != nil {
+			return out, err
+		}
+		if len(cur) >= EventsPerSegment {
+			seg++
+			continue
+		}
+		n := min(len(evs), EventsPerSegment-len(cur))
+		batch := make([]Event, n)
+		copy(batch, evs[:n])
+		for i := range batch {
+			batch[i].Seq = seg*EventsPerSegment + uint64(len(cur)+i) + 1
+		}
+		b, _ := json.Marshal(append(cur, batch...))
+		if err := s.checkedPut(&api.Variable{Path: eventSegPath(seg), ModifyIndex: idx,
+			Items: api.VariableItems{"events": string(b)}}); err != nil {
+			continue // another replica appended: read the segment again
+		}
+		if idx == 0 { // a new segment: move the head, drop the oldest
+			s.moveEventHead(seg)
+			if seg >= EventSegmentsMax {
+				s.c.Variables().Delete(eventSegPath(seg-EventSegmentsMax), nil)
+			}
+		}
+		out = append(out, batch...)
+		evs = evs[n:]
+	}
+	return out, nil
+}
+
+// LatestEventSeq is the number of the newest event (0: none yet).
+func (s *Store) LatestEventSeq() (uint64, error) {
+	seg, _, err := s.eventHead(nil)
+	if err != nil {
+		return 0, err
+	}
+	var last uint64
+	for {
+		evs, _, ok, err := s.eventSegment(seg, nil)
+		if err != nil {
+			return 0, err
+		}
+		if !ok {
+			return last, nil
+		}
+		if len(evs) > 0 {
+			last = evs[len(evs)-1].Seq
+		}
+		if len(evs) < EventsPerSegment {
+			return last, nil
+		}
+		seg++
+	}
+}
+
+// EventScan is how far a read of the log may go.
+const eventScanSegs = 20
+
+// EventsAfter returns up to limit events with Seq > after, oldest first,
+// that keep returns true for, and the cursor to continue from: the last
+// event looked at (also when it was filtered out).
+func (s *Store) EventsAfter(after uint64, limit int, keep func(*Event) bool) ([]Event, uint64, error) {
+	out := []Event{}
+	next := after
+	head, _, err := s.eventHead(Stale)
+	if err != nil {
+		return nil, after, err
+	}
+	seg := after / EventsPerSegment
+	if head >= EventSegmentsMax && seg < head-EventSegmentsMax+1 {
+		seg = head - EventSegmentsMax + 1 // older ones were dropped
+	}
+	for range eventScanSegs {
+		evs, _, ok, err := s.eventSegment(seg, Stale)
+		if err != nil {
+			return nil, after, err
+		}
+		if !ok {
+			if seg < head { // a hole (dropped while we read): skip it
+				seg++
+				continue
+			}
+			break
+		}
+		for i := range evs {
+			if evs[i].Seq <= after {
+				continue
+			}
+			if len(out) >= limit {
+				return out, next, nil
+			}
+			next = evs[i].Seq
+			if keep(&evs[i]) {
+				out = append(out, evs[i])
+			}
+		}
+		if len(evs) < EventsPerSegment {
+			break
+		}
+		seg++
+	}
+	return out, next, nil
+}
+
+// EventsBefore returns up to limit events with Seq < before (0 = from the
+// newest), newest first, and the cursor to continue from (0: nothing older).
+func (s *Store) EventsBefore(before uint64, limit int, keep func(*Event) bool) ([]Event, uint64, error) {
+	out := []Event{}
+	head, _, err := s.eventHead(Stale)
+	if err != nil {
+		return nil, 0, err
+	}
+	seg := head
+	if before == 0 {
+		for { // the head may lag behind a new segment
+			if _, _, ok, err := s.eventSegment(seg+1, Stale); err != nil || !ok {
+				break
+			}
+			seg++
+		}
+	} else if before == 1 {
+		return out, 0, nil
+	} else {
+		seg = min(head+1, eventSeg(before-1))
+	}
+	var next uint64
+	for range eventScanSegs {
+		evs, _, ok, err := s.eventSegment(seg, Stale)
+		if err != nil {
+			return nil, 0, err
+		}
+		if ok {
+			for i := len(evs) - 1; i >= 0; i-- {
+				if before != 0 && evs[i].Seq >= before {
+					continue
+				}
+				if len(out) >= limit {
+					return out, next, nil
+				}
+				next = evs[i].Seq
+				if keep(&evs[i]) {
+					out = append(out, evs[i])
+				}
+			}
+		} else if seg+1 < head {
+			break // dropped: nothing older
+		}
+		if seg == 0 {
+			return out, 0, nil
+		}
+		seg--
+	}
+	return out, next, nil
+}
+
+// ---------- webhooks ----------
+
+const (
+	webhookPrefix      = "flotila/webhooks/hooks/"
+	webhookStatePrefix = "flotila/webhooks/state/"
+	webhooksLeasePath  = "flotila/webhooks/lease"
+
+	// WebhookRecentMax deliveries are kept per webhook.
+	WebhookRecentMax = 30
+)
+
+// Webhook sends a project's events, signed with Secret, to URL.
+type Webhook struct {
+	ID      string    `json:"id"` // <project>--<name>
+	Project string    `json:"project"`
+	Name    string    `json:"name"`
+	URL     string    `json:"url"`
+	Secret  string    `json:"secret"`
+	Events  []string  `json:"events,omitempty"` // empty = all
+	Paused  bool      `json:"paused,omitempty"`
+	By      string    `json:"created_by,omitempty"`
+	Created time.Time `json:"created,omitzero"`
+}
+
+// WebhookDelivery is one attempt to send an event.
+type WebhookDelivery struct {
+	Seq     uint64    `json:"seq"`
+	Type    string    `json:"type"`
+	Time    time.Time `json:"time"`
+	Attempt int       `json:"attempt"`
+	Status  int       `json:"status,omitempty"` // HTTP status (0: no response)
+	Error   string    `json:"error,omitempty"`
+	Ms      int64     `json:"duration_ms"`
+	GaveUp  bool      `json:"gave_up,omitempty"`
+	Test    bool      `json:"test,omitempty"` // a test delivery
+}
+
+// WebhookState is where a webhook is in the event log.
+type WebhookState struct {
+	Cursor   uint64            `json:"cursor"`   // the last event handled
+	Attempts int               `json:"attempts"` // failed attempts of event Cursor+...
+	Next     time.Time         `json:"next,omitzero"`
+	Recent   []WebhookDelivery `json:"recent"` // newest first
+}
+
+// Add records a delivery.
+func (st *WebhookState) Add(d WebhookDelivery) {
+	d.Error = clip(d.Error, 200)
+	st.Recent = append([]WebhookDelivery{d}, st.Recent...)
+	if len(st.Recent) > WebhookRecentMax {
+		st.Recent = st.Recent[:WebhookRecentMax]
+	}
+}
+
+func (s *Store) GetWebhook(id string) (*Webhook, error) {
+	v, _, err := s.c.Variables().Peek(webhookPrefix+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var h Webhook
+	return &h, json.Unmarshal([]byte(v.Items["webhook"]), &h)
+}
+
+func (s *Store) PutWebhook(h *Webhook) error {
+	b, _ := json.Marshal(h)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: webhookPrefix + h.ID, Items: api.VariableItems{"webhook": string(b)}}, nil)
+	return err
+}
+
+func (s *Store) DeleteWebhook(id string) error {
+	if _, err := s.c.Variables().Delete(webhookPrefix+id, nil); err != nil {
+		return err
+	}
+	_, err := s.c.Variables().Delete(webhookStatePrefix+id, nil)
+	return err
+}
+
+func (s *Store) ListWebhooks() ([]*Webhook, error) {
+	metas, _, err := s.c.Variables().PrefixList(webhookPrefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []*Webhook{}
+	for _, m := range metas {
+		if h, err := s.GetWebhook(strings.TrimPrefix(m.Path, webhookPrefix)); err == nil {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) WebhookState(id string) (*WebhookState, error) {
+	v, _, err := s.c.Variables().Peek(webhookStatePrefix+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	st := &WebhookState{Recent: []WebhookDelivery{}}
+	if v == nil {
+		return st, nil
+	}
+	if err := json.Unmarshal([]byte(v.Items["state"]), st); err != nil {
+		return nil, fmt.Errorf("webhook state %s: %w", id, err)
+	}
+	return st, nil
+}
+
+func (s *Store) PutWebhookState(id string, st *WebhookState) error {
+	b, _ := json.Marshal(st)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: webhookStatePrefix + id, Items: api.VariableItems{"state": string(b)}}, nil)
+	return err
+}
+
+// TakeWebhooksLease makes owner the replica that delivers webhooks.
+func (s *Store) TakeWebhooksLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease(webhooksLeasePath, owner, now, until)
+}

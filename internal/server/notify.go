@@ -214,6 +214,7 @@ func (s *Server) notifyOnce() {
 	if len(fresh) == 0 {
 		return
 	}
+	s.logNotified(fresh)
 	var recs []store.AlertRecord
 	for _, e := range fresh {
 		if e.alertKey != "" {

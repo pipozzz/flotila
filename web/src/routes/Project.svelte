@@ -3,6 +3,7 @@
   // tear down), PR preview environments, delete the project.
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
+  import Webhooks from '../components/Webhooks.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
@@ -186,6 +187,8 @@
   </section>
 
   <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
+
+  <Webhooks {project} />
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">
