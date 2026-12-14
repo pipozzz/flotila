@@ -1,0 +1,278 @@
+package store
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+const (
+	checkPrefix      = "flotila/uptime/checks/"
+	checkStatePrefix = "flotila/uptime/state/"
+	statusPagePrefix = "flotila/uptime/pages/"
+	uptimeLeasePath  = "flotila/uptime/lease"
+
+	// Kept per check (a variable holds at most 64 KiB).
+	CheckRecentMax = 120 // single results
+	CheckHoursMax  = 48  // hourly sums
+	CheckDaysMax   = 90  // daily sums
+	// IncidentsMax is how many incidents a status page keeps (open ones
+	// are never dropped).
+	IncidentsMax = 30
+)
+
+// Check is an uptime check: an HTTP request or a TCP connection made by
+// the control plane every Interval seconds (server/uptime.go).
+type Check struct {
+	ID       string `json:"id"` // <project>--<name>
+	Project  string `json:"project"`
+	Name     string `json:"name"`
+	Type     string `json:"type"`   // http | tcp
+	Target   string `json:"target"` // URL, or host:port for tcp
+	Interval int    `json:"interval_seconds"`
+	Timeout  int    `json:"timeout_seconds"`
+	// HTTP: the accepted status codes ("200-399", "200,204") and a text the
+	// body must contain.
+	Expect  string    `json:"expect_status,omitempty"`
+	Keyword string    `json:"keyword,omitempty"`
+	Paused  bool      `json:"paused,omitempty"`
+	By      string    `json:"created_by,omitempty"`
+	Created time.Time `json:"created,omitzero"`
+}
+
+// CheckResult is one run of a check.
+type CheckResult struct {
+	Time  time.Time `json:"time"`
+	OK    bool      `json:"ok"`
+	MS    int       `json:"ms"`
+	Code  int       `json:"code,omitempty"` // HTTP status
+	Error string    `json:"error,omitempty"`
+}
+
+// CheckBucket sums the results of an hour or a day (Start is its UTC start).
+type CheckBucket struct {
+	Start time.Time `json:"start"`
+	Up    int       `json:"up"`
+	Total int       `json:"total"`
+	MS    int64     `json:"ms_sum"` // of all results, for the average
+}
+
+// CheckState is what the runs of a check left: the latest results, hourly
+// and daily sums, and since when it is up or down.
+type CheckState struct {
+	Last     *CheckResult  `json:"last,omitempty"`
+	Since    time.Time     `json:"since,omitzero"` // of the current up/down streak
+	Failures int           `json:"failures"`       // consecutive failed runs
+	Recent   []CheckResult `json:"recent"`         // newest last
+	Hours    []CheckBucket `json:"hours"`
+	Days     []CheckBucket `json:"days"`
+}
+
+// Add records a result.
+func (st *CheckState) Add(r CheckResult) {
+	if st.Last == nil || st.Last.OK != r.OK {
+		st.Since = r.Time
+	}
+	if r.OK {
+		st.Failures = 0
+	} else {
+		st.Failures++
+	}
+	st.Last = &r
+	st.Recent = append(st.Recent, r)
+	if n := len(st.Recent) - CheckRecentMax; n > 0 {
+		st.Recent = st.Recent[n:]
+	}
+	st.Hours = addBucket(st.Hours, r, r.Time.UTC().Truncate(time.Hour), CheckHoursMax)
+	y, m, d := r.Time.UTC().Date()
+	st.Days = addBucket(st.Days, r, time.Date(y, m, d, 0, 0, 0, 0, time.UTC), CheckDaysMax)
+}
+
+func addBucket(bs []CheckBucket, r CheckResult, start time.Time, keep int) []CheckBucket {
+	if len(bs) == 0 || bs[len(bs)-1].Start.Before(start) {
+		bs = append(bs, CheckBucket{Start: start})
+	}
+	b := &bs[len(bs)-1]
+	b.Total++
+	b.MS += int64(r.MS)
+	if r.OK {
+		b.Up++
+	}
+	if n := len(bs) - keep; n > 0 {
+		bs = bs[n:]
+	}
+	return bs
+}
+
+func (s *Store) GetCheck(id string) (*Check, error) {
+	v, _, err := s.c.Variables().Peek(checkPrefix+id, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var c Check
+	if err := json.Unmarshal([]byte(v.Items["check"]), &c); err != nil {
+		return nil, fmt.Errorf("decode check %s: %w", id, err)
+	}
+	return &c, nil
+}
+
+func (s *Store) PutCheck(c *Check) error {
+	b, _ := json.Marshal(c)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: checkPrefix + c.ID, Items: api.VariableItems{"check": string(b)}}, nil)
+	return err
+}
+
+// DeleteCheck removes the check and its results.
+func (s *Store) DeleteCheck(id string) error {
+	if _, err := s.c.Variables().Delete(checkStatePrefix+id, nil); err != nil {
+		return err
+	}
+	_, err := s.c.Variables().Delete(checkPrefix+id, nil)
+	return err
+}
+
+func (s *Store) ListChecks() ([]*Check, error) {
+	metas, _, err := s.c.Variables().PrefixList(checkPrefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []*Check{}
+	for _, m := range metas {
+		if c, err := s.GetCheck(strings.TrimPrefix(m.Path, checkPrefix)); err == nil {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// CheckState returns the check's results (empty when it never ran).
+func (s *Store) CheckState(id string) (*CheckState, error) {
+	v, _, err := s.c.Variables().Peek(checkStatePrefix+id, Stale)
+	if err != nil {
+		return nil, err
+	}
+	st := &CheckState{}
+	if v == nil {
+		return st, nil
+	}
+	return st, json.Unmarshal([]byte(v.Items["state"]), st)
+}
+
+// PutCheckState writes the results. Only the replica holding the uptime
+// lease runs checks, so there is no check-and-set.
+func (s *Store) PutCheckState(id string, st *CheckState) error {
+	b, _ := json.Marshal(st)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: checkStatePrefix + id, Items: api.VariableItems{"state": string(b)}}, nil)
+	return err
+}
+
+// TakeUptimeLease makes owner the replica that runs the checks until
+// until, if the lease is free, expired or already its own.
+func (s *Store) TakeUptimeLease(owner string, now, until time.Time) (bool, error) {
+	v, _, err := s.c.Variables().Peek(uptimeLeasePath, nil)
+	if err != nil {
+		return false, err
+	}
+	var idx uint64
+	if v != nil {
+		idx = v.ModifyIndex
+		t, _ := time.Parse(time.RFC3339Nano, v.Items["until"])
+		if v.Items["owner"] != owner && now.Before(t) {
+			return false, nil
+		}
+	}
+	err = s.checkedPut(&api.Variable{Path: uptimeLeasePath, ModifyIndex: idx,
+		Items: api.VariableItems{"owner": owner, "until": until.Format(time.RFC3339Nano)}})
+	return err == nil, nil
+}
+
+// StatusPage is a public page (/status/<name>, or its own domain through
+// the edge) showing the state of chosen checks and the incidents written
+// in the UI.
+type StatusPage struct {
+	Name        string      `json:"name"`
+	Project     string      `json:"project"`
+	Title       string      `json:"title"`
+	Description string      `json:"description,omitempty"`
+	Domain      string      `json:"domain,omitempty"`
+	Components  []Component `json:"components"`
+	Incidents   []Incident  `json:"incidents"` // newest first
+	Index       uint64      `json:"-"`
+}
+
+// Component is a line of the page: a check under a public name.
+type Component struct {
+	Name  string `json:"name"`
+	Check string `json:"check"` // check ID, same project
+}
+
+// Incident is a problem told on the page, with its updates.
+type Incident struct {
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	Impact     string           `json:"impact"` // minor | major | maintenance
+	Components []string         `json:"components,omitempty"`
+	Status     string           `json:"status"` // investigating | identified | monitoring | resolved
+	Created    time.Time        `json:"created"`
+	Resolved   time.Time        `json:"resolved,omitzero"`
+	Updates    []IncidentUpdate `json:"updates"` // newest first
+}
+
+type IncidentUpdate struct {
+	Time    time.Time `json:"time"`
+	Status  string    `json:"status"`
+	Message string    `json:"message"`
+	By      string    `json:"by,omitempty"`
+}
+
+func (s *Store) GetStatusPage(name string) (*StatusPage, error) {
+	v, _, err := s.c.Variables().Peek(statusPagePrefix+name, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var p StatusPage
+	if err := json.Unmarshal([]byte(v.Items["page"]), &p); err != nil {
+		return nil, fmt.Errorf("decode status page %s: %w", name, err)
+	}
+	p.Index = v.ModifyIndex
+	return &p, nil
+}
+
+// PutStatusPage writes with check-and-set on Index (0: create).
+func (s *Store) PutStatusPage(p *StatusPage) error {
+	b, _ := json.Marshal(p)
+	return s.checkedPut(&api.Variable{Path: statusPagePrefix + p.Name, ModifyIndex: p.Index, Items: api.VariableItems{"page": string(b)}})
+}
+
+func (s *Store) DeleteStatusPage(name string) error {
+	_, err := s.c.Variables().Delete(statusPagePrefix+name, nil)
+	return err
+}
+
+func (s *Store) ListStatusPages() ([]*StatusPage, error) {
+	metas, _, err := s.c.Variables().PrefixList(statusPagePrefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []*StatusPage{}
+	for _, m := range metas {
+		p, err := s.GetStatusPage(strings.TrimPrefix(m.Path, statusPagePrefix))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

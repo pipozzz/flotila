@@ -79,6 +79,24 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   (`UNKNOWN_APP_PAGE`, kept out of the edge's env) and goes into a
   Caddyfile heredoc; `{$…}`, `{env.…}`, `{file.…}` and the heredoc marker
   are refused.
+- **Uptime checks and status pages** run in the control plane, not in a
+  job: a check is a small HTTP request or TCP dial, and the control plane
+  already has the lease machinery to run each one exactly once. One lease
+  for all checks (`flotila/uptime/lease`, 30 s) instead of one per check:
+  fewer Raft writes, and the holder keeps the last run times in memory
+  (on takeover it reads them back from the stored results). Results are
+  one variable per check, capped (120 runs, 48 hourly and 90 daily sums)
+  to stay under the 64 KiB variable limit; uptime percentages come from
+  the sums, so 90 days cost the same as one. `check_down` is an ordinary
+  alert kind (consecutive failures, observed from the stored state), so
+  rules, scopes, channels and silences apply unchanged. Status pages are
+  served by the control plane without authentication (only titles,
+  states, uptime and incident text, cached 15 s); a page's own domain is
+  an edge site from the edge variable (`STATUS_DOMAINS`) that rewrites
+  every path to `/status/_domain/…` and proxies to the control plane's
+  Consul service, which picks the page by the Host header, so the admin
+  UI is not reachable on that domain. The edge renders it only when no
+  app serves the domain (two sites for one host would break the reload).
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,

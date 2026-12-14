@@ -66,6 +66,19 @@ mock dátach (dev server nemá restic úložisko).
   službe vo formulári appky (prepínač, správa, IP, ktoré prejdú, správy pre
   502/503/504); v detaile appky čip „maintenance“ a tlačidlo
   **Maintenance** / **End maintenance** pri službe s doménou (deployer).
+- Uptime (`#/uptime`, v navigácii pod Watches): tabuľka kontrol (stav, cieľ,
+  interval, uptime 24 h a 30 dní, priemerná odozva, posledný beh, chyba pri
+  výpadku) a zoznam status stránok s verejnou adresou; **New check** (modál:
+  projekt, názov, HTTP/TCP, URL alebo host:port, interval, timeout,
+  očakávaný status, text v odpovedi, pozastavenie) a **New status page**.
+  Detail kontroly (`#/uptime/checks/<id>`): stav s pruhom pri výpadku,
+  dlaždice uptime 24 h/7/30/90 dní a odozvy, pruhy denného uptime za 90 dní,
+  graf odozvy posledných behov, posledné behy; **Run now**, Pause/Resume,
+  Edit, Delete (deployer). Status stránka (`#/uptime/pages/<name>`): verejný
+  odkaz, incidenty s aktualizáciami (formulár stav + správa pri každom),
+  **Report incident** (názov, dopad, dotknuté komponenty, stav, správa),
+  nastavenia (titulok, vlastná doména, popis, komponenty z kontrol
+  projektu s verejným názvom a poradím). Alert „Check down“ v Notifications.
 - CrowdSec (System, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
   agenti), scenáre za 24 h, zablokované adresy s **Unblock** a ručné
   blokovanie adresy či rozsahu.

@@ -733,6 +733,151 @@ scrape_configs:
 		}
 	})
 
+	t.Run("uptime checks and status pages", func(t *testing.T) {
+		root.t = t
+		up := true
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !up {
+				w.WriteHeader(503)
+			}
+			w.Write([]byte("pong"))
+		}))
+		defer target.Close()
+		web, db := proj+"--it-web", proj+"--it-db"
+		root.must(422, "PUT", "/api/checks/"+web, map[string]any{"target": "ftp://x"})
+		root.must(422, "PUT", "/api/checks/nope--x", map[string]any{"target": target.URL}) // no such project
+		root.must(422, "PUT", "/api/checks/"+proj+"-x", map[string]any{"target": target.URL})
+		root.must(200, "PUT", "/api/checks/"+web, map[string]any{"target": target.URL + "/ping", "keyword": "pong", "interval_seconds": 30})
+		l, _ := net.Listen("tcp", "127.0.0.1:0")
+		closed := l.Addr().String()
+		l.Close()
+		root.must(200, "PUT", "/api/checks/"+db, map[string]any{"type": "tcp", "target": closed, "interval_seconds": 30, "timeout_seconds": 2})
+		defer root.call("DELETE", "/api/checks/"+web, nil)
+		defer root.call("DELETE", "/api/checks/"+db, nil)
+		anon.must(401, "GET", "/api/checks", nil)
+
+		// The loop: one replica holds the lease and runs the due checks.
+		s.uptimeOnce(ctx)
+		if ok, _ := s.store.TakeUptimeLease("other-replica", time.Now(), time.Now().Add(time.Minute)); ok {
+			t.Fatal("lease taken while held")
+		}
+		views := map[string]any{}
+		for _, c := range root.must(200, "GET", "/api/checks", nil).([]any) {
+			views[get(c, "id").(string)] = c
+		}
+		if get(views[web], "status") != "up" || get(views[web], "last", "code") != float64(200) || get(views[web], "uptime", "24h") != float64(100) {
+			t.Fatalf("web check %v", views[web])
+		}
+		if get(views[db], "status") != "down" || get(views[db], "failures") != float64(1) || !strings.Contains(get(views[db], "last", "error").(string), "refused") {
+			t.Fatalf("db check %v", views[db])
+		}
+		// Not due again yet; a run now counts.
+		s.uptimeOnce(ctx)
+		root.must(200, "POST", "/api/checks/"+db+"/run", nil)
+		d := root.must(200, "GET", "/api/checks/"+db, nil)
+		if get(d, "failures") != float64(2) || len(get(d, "recent").([]any)) != 2 || len(get(d, "days").([]any)) != 1 {
+			t.Fatalf("db check detail %v", d)
+		}
+		// Two failures in a row: check_down (built-in threshold 2).
+		obs, err := s.checkObservations()
+		if err != nil || len(obs) != 1 || obs[0].target != db || obs[0].value != 2 || obs[0].project != proj {
+			t.Fatalf("observations %+v %v", obs, err)
+		}
+		conds := conditions(builtinRules(), obs)
+		if len(conds) != 1 || conds[0].Key != "check_down/"+db || !strings.Contains(conds[0].Detail, "failed 2 times in a row") {
+			t.Fatalf("conditions %+v", conds)
+		}
+		// Paused: no runs, no alert.
+		root.must(200, "PUT", "/api/checks/"+db, map[string]any{"type": "tcp", "target": closed, "interval_seconds": 30, "timeout_seconds": 2, "paused": true})
+		if obs, _ := s.checkObservations(); len(obs) != 0 {
+			t.Fatalf("paused check observed %+v", obs)
+		}
+
+		// A status page with both checks, on its own domain.
+		page := "itshop-status"
+		body := map[string]any{"project": proj, "title": "Itshop", "domain": "status.it.localhost",
+			"components": []any{map[string]any{"name": "Website", "check": web}, map[string]any{"name": "Database", "check": db}}}
+		root.must(422, "PUT", "/api/status-pages/"+page, map[string]any{"project": proj, "title": "x", "components": []any{map[string]any{"name": "a", "check": "nope--x"}}})
+		root.must(422, "PUT", "/api/status-pages/_domain", body)
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		defer root.call("DELETE", "/api/status-pages/"+page, nil)
+		root.must(422, "PUT", "/api/status-pages/other", map[string]any{"project": proj, "title": "x", "domain": "status.it.localhost"})
+		root.must(409, "DELETE", "/api/checks/"+web, nil) // shown on the page
+		if v, _ := s.store.EdgeVarItem("STATUS_DOMAINS"); v != "status.it.localhost" {
+			t.Fatalf("edge STATUS_DOMAINS %q", v)
+		}
+
+		// Incidents: opened, updated, resolved.
+		root.must(422, "POST", "/api/status-pages/"+page+"/incidents", map[string]any{"title": "x", "message": "m", "impact": "huge"})
+		root.must(422, "POST", "/api/status-pages/"+page+"/incidents", map[string]any{"title": "x", "message": "m", "components": []string{"Nope"}})
+		p := root.must(200, "POST", "/api/status-pages/"+page+"/incidents", map[string]any{"title": "Slow checkout", "impact": "major",
+			"components": []string{"Website"}, "message": "Looking into it"})
+		inc := get(p, "incidents", 0, "id").(string)
+		root.must(200, "POST", "/api/status-pages/"+page+"/incidents/"+inc, map[string]any{"status": "identified", "message": "A <b>bad</b> deploy"})
+
+		public := func(path, host string) (int, string) {
+			req, _ := http.NewRequest("GET", hs.URL+path, nil)
+			if host != "" {
+				req.Host = host
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		code, html := public("/status/"+page, "")
+		for _, want := range []string{"<title>Itshop status</title>", "Major outage", "Website", "Operational", "Database", "Not monitored",
+			"Slow checkout", "A &lt;b&gt;bad&lt;/b&gt; deploy", "<b>Identified</b>"} {
+			if code != 200 || !strings.Contains(html, want) {
+				t.Fatalf("public page (%d) lacks %q:\n%s", code, want, html)
+			}
+		}
+		if strings.Contains(html, target.URL) || strings.Contains(html, closed) {
+			t.Fatal("public page shows a check target")
+		}
+		// Through the edge: every path of the page's domain is rewritten to
+		// /status/_domain/..., the host picks the page.
+		code, js := public("/status/_domain/status.json", "status.it.localhost")
+		var pub publicStatus
+		if code != 200 || json.Unmarshal([]byte(js), &pub) != nil || pub.Status != "outage" || len(pub.Components) != 2 ||
+			len(pub.Components[0].Days) != 90 || pub.Components[0].Days[89].Uptime == nil || pub.Incidents[0].Status != "identified" {
+			t.Fatalf("status.json (%d): %s", code, js)
+		}
+		if strings.Contains(js, `"by":`) || strings.Contains(js, `"check":`) || strings.Contains(js, "127.0.0.1") {
+			t.Fatalf("status.json leaks authors or checks: %s", js)
+		}
+		if code, _ := public("/status/_domain/", "unknown.it.localhost"); code != 404 {
+			t.Fatalf("unknown domain: %d", code)
+		}
+		if code, _ := public("/status/"+page+"/other", ""); code != 404 {
+			t.Fatalf("other path: %d", code)
+		}
+		root.must(200, "POST", "/api/status-pages/"+page+"/incidents/"+inc, map[string]any{"status": "resolved", "message": "Rolled back"})
+		s.statusPages.forget() // the cache: 15 s
+		if _, js := public("/status/"+page+"/status.json", ""); !strings.Contains(js, `"status":"operational"`) {
+			t.Fatalf("after resolving: %s", js)
+		}
+		got := root.must(200, "GET", "/api/status-pages/"+page, nil)
+		if get(got, "incidents", 0, "resolved") == nil || len(get(got, "incidents", 0, "updates").([]any)) != 3 || get(got, "incidents", 0, "updates", 0, "by") != "root" {
+			t.Fatalf("incident %v", get(got, "incidents", 0))
+		}
+		root.must(200, "DELETE", "/api/status-pages/"+page+"/incidents/"+inc, nil)
+
+		// Without the page, the domain leaves the edge and the checks can go.
+		root.must(204, "DELETE", "/api/status-pages/"+page, nil)
+		if v, _ := s.store.EdgeVarItem("STATUS_DOMAINS"); v != "" {
+			t.Fatalf("edge STATUS_DOMAINS after delete %q", v)
+		}
+		root.must(204, "DELETE", "/api/checks/"+web, nil)
+		root.must(204, "DELETE", "/api/checks/"+db, nil)
+		if st, _ := s.store.CheckState(db); st.Last != nil {
+			t.Fatal("results kept after delete")
+		}
+	})
+
 	t.Run("tcp service", func(t *testing.T) {
 		root.t = t
 		id, other := proj+"--staging--tcp", proj+"--staging--tcp2"

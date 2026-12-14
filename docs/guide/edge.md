@@ -107,6 +107,9 @@ edge's environment or files (`{$…}`, `{env.…}`, `{file.…}`) are refused.
 These pages need the edge job of this release (it renders the new Consul
 meta); an older edge ignores them and keeps proxying.
 
+**Status pages** on their own domain are edge sites too: see
+[Uptime and status pages](/guide/uptime#status-pages).
+
 ## TCP services
 
 A service that does not speak HTTP (SSH for git, MQTT, a database you

@@ -40,6 +40,9 @@ type Server struct {
 	latest    latestCache // newest Nomad, Consul and flotila releases
 	key       []byte      // session signing key, cached
 	logins    limiter
+
+	uptimeState
+	statusPages statusCache
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -178,6 +181,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/autoscaling/{name}", s.need(A, s.putGroup))
 	mux.HandleFunc("DELETE /api/autoscaling/{name}", s.need(A, s.deleteGroup))
 	mux.HandleFunc("POST /api/autoscaling/{name}/check", s.need(A, s.checkGroup))
+	mux.HandleFunc("GET /api/checks", s.need(V, s.listChecks))
+	mux.HandleFunc("GET /api/checks/{id}", s.need(V, s.getCheck))
+	mux.HandleFunc("PUT /api/checks/{id}", s.need(D, s.putCheck))
+	mux.HandleFunc("DELETE /api/checks/{id}", s.need(D, s.deleteCheck))
+	mux.HandleFunc("POST /api/checks/{id}/run", s.need(D, s.runCheckNow))
+	mux.HandleFunc("GET /api/status-pages", s.need(V, s.listStatusPages))
+	mux.HandleFunc("GET /api/status-pages/{name}", s.need(V, s.getStatusPage))
+	mux.HandleFunc("PUT /api/status-pages/{name}", s.need(D, s.putStatusPage))
+	mux.HandleFunc("DELETE /api/status-pages/{name}", s.need(D, s.deleteStatusPage))
+	mux.HandleFunc("POST /api/status-pages/{name}/incidents", s.need(D, s.createIncident))
+	mux.HandleFunc("POST /api/status-pages/{name}/incidents/{id}", s.need(D, s.updateIncident))
+	mux.HandleFunc("DELETE /api/status-pages/{name}/incidents/{id}", s.need(D, s.deleteIncident))
+	// Public status pages (no authentication).
+	mux.HandleFunc("GET /status/{name}", s.publicStatusPage)
+	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
 	mux.HandleFunc("GET /api/watches", s.need(V, s.listWatches))
 	mux.HandleFunc("GET /api/watches/{name}", s.need(V, s.getWatch))
 	mux.HandleFunc("PUT /api/watches/{name}", s.need(D, s.putWatch))

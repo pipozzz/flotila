@@ -36,6 +36,8 @@
 #                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
 #   UNKNOWN_APP_PAGE  HTML the edge answers (404) for a host it has no app
 #                for (plain HTTP and wildcard sites); set from the System page
+#   STATUS_DOMAINS  space-separated domains of status pages; set by the
+#                control plane: sites proxied to its /status/_domain/
 #   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
 #                CrowdSec is on (System page): every site then goes through
 #                the crowdsec handler and writes an access log
@@ -120,7 +122,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -148,7 +150,7 @@ job "flotila-edge" {
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}{{ $status := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -181,7 +183,7 @@ job "flotila-edge" {
             ticker_interval 15s
           }
         {{- end }}{{ end }}{{ end }}
-        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}
+        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}
         {{- end }}{{ end }}
         {{- if $storage }}
           {{ $storage }}
@@ -270,7 +272,7 @@ job "flotila-edge" {
         {{- end }}{{ end }}{{ end }}
         {{ range services }}{{ if .Tags | contains "flotila" }}{{ $svc := .Name }}
         {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}
-        {{ $d := . | regexReplaceAll "^flotila\\.domain=" "" }}{{ $d }} {
+        {{ $d := . | regexReplaceAll "^flotila\\.domain=" "" }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $d }} {
         {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
         {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
         {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
@@ -346,7 +348,7 @@ job "flotila-edge" {
         }
         {{ end }}
         {{- if . | regexMatch "^flotila\\.redirect=[^ ]+ [^ ]+$" }}
-        {{ $r := . | regexReplaceAll "^flotila\\.redirect=" "" | split " " }}{{ $d := index $r 0 }}{{ $d }} {
+        {{ $r := . | regexReplaceAll "^flotila\\.redirect=" "" | split " " }}{{ $d := index $r 0 }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $d }} {
         {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
         {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
         {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
@@ -360,6 +362,38 @@ job "flotila-edge" {
           redir https://{{ index $r 1 }}{uri} 308
         }
         {{ end }}{{ end }}{{ end }}{{ end }}
+        {{- /* Status pages with their own domain (server/statuspages.go): every
+               path goes to the control plane's /status/_domain/..., which
+               picks the page by the host. A domain an app already serves
+               keeps the app. */}}
+        {{- range $status | split " " }}{{ $d := . | trimSpace }}{{ if and $d (not (scratch.Key (printf "site_%s" $d))) }}{{ scratch.Set (printf "site_%s" $d) true }}
+
+        {{ $d }} {
+        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
+        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
+        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
+        {{- end }}{{ end }}
+        {{- with $p }}
+          tls {
+            dns {{ . }}
+          }
+        {{- end }}
+          import flotila_guard
+          encode zstd gzip
+        {{- $cp := "" }}{{ range service "flotila" }}{{ $cp = printf "%s%s:%d " $cp .Address .Port }}{{ end }}
+        {{- if $cp }}
+          rewrite * /status/_domain{path}
+          reverse_proxy {{ $cp }}{
+            lb_try_duration 5s
+            transport http {
+              dial_timeout 1s
+            }
+          }
+        {{- else }}
+          respond "status page unavailable" 503
+        {{- end }}
+        }
+        {{- end }}{{ end }}
         EOT
       }
 

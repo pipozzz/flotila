@@ -50,6 +50,7 @@ var alertKinds = []alertKind{
 	{"disk_high", "Disk high", "percent", 90, 300, false, true, "How full a disk of a node is."},
 	{"error_rate", "Error rate", "percent", 5, 300, true, true, "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)."},
 	{"latency_high", "Latency high", "ms", 2000, 300, true, true, "95th percentile response time of a service at the edge, over 5 minutes."},
+	{"check_down", "Check down", "count", 2, 0, true, false, "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)."},
 }
 
 // alertEvents are the kinds: channels subscribe to them like to events.
@@ -279,6 +280,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 				add("crash_loop", k[0]+"/"+k[1], k[0], float64(c.n), func(float64) string { return d })
 			}
 		}
+	}
+
+	// Uptime checks failing now.
+	if cs, err := s.checkObservations(); err != nil {
+		unknown = append(unknown, "check_down/")
+	} else {
+		out = append(out, cs...)
 	}
 
 	// Memory, disk and the edge from the Prometheus of the autoscaler job.

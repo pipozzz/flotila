@@ -72,7 +72,8 @@ another agent's working tree.
 - **Stateless, off the data path.** If every control-plane replica dies,
   apps, routing, TLS and backups keep working; only changes stop.
 - **Any replica serves any request.** Background loops (rollouts 5 s,
-  watches 1 min, notify 20 s, build reconcile 10 s, autoscaling 30 s) take check-and-set
+  watches 1 min, notify 20 s, build reconcile 10 s, autoscaling 30 s,
+  uptime checks 10 s) take check-and-set
   leases in Nomad Variables, so exactly one replica works on each item.
 - **Reads may be stale** (`store.Stale`, any server) so the UI works without
   quorum; read from the leader (`nil` QueryOptions or `peekFresh`) when a
@@ -113,7 +114,7 @@ test/bootstrap        systemd "VPS" containers to test bootstrap.sh
 Key server files: `server.go` (routes, app PUT/GET/DELETE), `auth.go`
 (`need(role, h)` middleware: auth, roles, project scope, read-only guard,
 audit), `patch.go`, `iac.go` (export/plan/apply), `rollouts.go`,
-`watches.go`, `templates.go`, `cron.go`, `registries.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
+`watches.go`, `uptime.go`, `statuspages.go`, `templates.go`, `cron.go`, `registries.go`, `sso.go`, `twofa.go`, `previews.go`, `builds.go` (git builds,
 webhooks, reconcile), `dbs.go`, `restore.go`, `notify.go`, `migrate.go`.
 `s.internal(...)` calls the API's own handlers in-process (IaC, templates and
 environment copy reuse the normal create/update paths so validation and
@@ -175,8 +176,12 @@ edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`); maintenance mode and error pages per service (meta
 `flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
-the edge's unknown app page (`server/edgepages.go`); alerts (node_down, service_down, crash_loop,
-memory_high, disk_high, error_rate, latency_high: conditions with
+the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
+from the control plane under one lease, 90 days of results, `check_down`
+alert; `server/uptime.go`) and public status pages with incidents and an
+own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,
+docs/guide/uptime.md); alerts (node_down, service_down, crash_loop,
+memory_high, disk_high, error_rate, latency_high, check_down: conditions with
 pending/firing state in the notify variable, `server/alerts.go`; rules
 with thresholds, scope and channels, silences and history,
 `server/alertrules.go`); edge client IP behind a CDN
