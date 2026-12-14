@@ -1147,6 +1147,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     csDecisions = csDecisions.filter((d) => d.value !== v); crowdsec.decisions = csDecisions.length
     return null
   }
+  if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
     if (method === 'PUT') {
       if (/\{(\$|env\.|file\.)/.test(body.unknown_app ?? '')) fail(422, 'unknown_app: {$…}, {env.…} and {file.…} placeholders are not allowed')
@@ -1756,4 +1757,51 @@ function mcpMock(body) {
     ...(me.role !== 'viewer' ? [rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
   if (body?.method === 'tools/list') return { jsonrpc: '2.0', id: body.id, result: { tools } }
   return { jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32601, message: 'mock: tools/list only' } }
+}
+
+// ---- the Edge page ----
+const edgeSettingsMock = { acme_email: 'ops@example.com', acme_staging: false, dns_provider: 'cloudflare', dns_zones: ['firma.sk=route53'],
+  wildcards: ['*.apps.example.com'], trusted_proxies: '', client_ip_headers: '', custom_storage: false, unknown_app_page: true,
+  crowdsec: true, status_domains: ['status.example.com'], secrets: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CF_API_TOKEN', 'CROWDSEC_API_KEY'] }
+function edgeMock(method, p, body) {
+  const now = Date.now()
+  if (p === '/api/edge') {
+    return { installed: true, image: 'ghcr.io/pipozzz/flotila-caddy:2.11-3', image_version: '2.11-3', job_version: 14, status: 'running', https_port: 443,
+      settings: structuredClone(edgeSettingsMock),
+      nodes: [
+        { id: 'n1', name: 'edge-1', address: '10.0.0.11', public_ip: '203.0.113.11', status: 'ready', healthy: true, alloc: '7c1e2f90-aa', alloc_status: 'running', job_version: 14, started: new Date(now - 6 * 864e5).toISOString(), restarts: 0, last_event: 'Task started by client', last_event_at: new Date(now - 6 * 864e5).toISOString() },
+        { id: 'n2', name: 'edge-2', address: '10.0.0.12', public_ip: '203.0.113.12', status: 'ready', healthy: true, alloc: '91b0d4e2-bb', alloc_status: 'running', job_version: 14, started: new Date(now - 2 * 864e5).toISOString(), restarts: 1, last_event: 'Template re-rendered', last_event_at: new Date(now - 40 * 6e4).toISOString() },
+        { id: 'n3', name: 'node-3', address: '10.0.0.13', public_ip: '', status: 'down', healthy: false, reason: 'node down', alloc: '', job_version: 0, restarts: 0 },
+      ] }
+  }
+  if (p === '/api/edge/routes') {
+    const routes = []
+    for (const a of apps) for (const s of a.services) {
+      if (s.tcp_port) continue
+      for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
+        if (routes.some((r) => r.domain === d)) continue
+        routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1 } : {}) })
+      }
+      break
+    }
+    routes.push({ domain: 'shop.example.org', kind: 'redirect', app: 'shop--production--web', project: 'shop', environment: 'production', service: 'web', target: 'shop.example.com', running: 3, count: 3 })
+    routes.push({ domain: 'status.example.com', kind: 'status', project: 'shop', target: 'shop', running: 0, count: 0 })
+    routes.sort((a, b) => a.domain.localeCompare(b.domain))
+    return { routes, tcp: [{ port: 10883, app: 'shop--production--web', project: 'shop', environment: 'production', service: 'mqtt', target_port: 1883, allow_ips: 1, running: 1, count: 1 }] }
+  }
+  if (p === '/api/edge/certificates') {
+    const r = edgeMock('GET', '/api/edge/routes')
+    const day = 864e5
+    return { checked: new Date().toISOString(), node: 'edge-1', certificates: [...new Set(r.routes.map((x) => x.domain))].map((d, i) => {
+      if (d === 'pr-412.shop.example.com') return { domain: d, status: 'missing', days_left: 0, error: 'remote error: tls: internal error', acme_error: 'could not get certificate from issuer: HTTP 400 urn:ietf:params:acme:error:dns - DNS problem: NXDOMAIN looking up A for pr-412.shop.example.com', acme_error_at: new Date(now - 12 * 6e4).toISOString() }
+      const left = d === 'stats.example.com' ? 9 : 30 + ((i * 17) % 55)
+      return { domain: d, status: left < 14 ? 'expiring' : 'ok', issuer: d.endsWith('apps.example.com') ? 'E6' : 'R11', subject: d, not_after: new Date(now + left * day).toISOString(), days_left: left }
+    }) }
+  }
+  if (p === '/api/edge/settings' && method === 'PUT') {
+    for (const k of ['acme_email', 'trusted_proxies', 'client_ip_headers']) if (body?.[k] !== undefined) edgeSettingsMock[k] = body[k].trim()
+    if (/\bcdn\b/.test(edgeSettingsMock.trusted_proxies)) fail(422, 'trusted_proxies: "cdn" is not an IP, CIDR range or private_ranges')
+    return structuredClone(edgeSettingsMock)
+  }
 }

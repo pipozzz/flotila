@@ -45,3 +45,13 @@ func (s *Store) EdgeVarItem(key string) (string, error) {
 	}
 	return v.Items[key], nil
 }
+
+// EdgeVarItems reads the whole edge variable (nil when unset). It holds
+// secrets: callers show only what is safe.
+func (s *Store) EdgeVarItems() (map[string]string, error) {
+	v, _, err := s.c.Variables().Peek(EdgeVarPath, &api.QueryOptions{Namespace: "default"})
+	if err != nil || v == nil {
+		return nil, err
+	}
+	return v.Items, nil
+}

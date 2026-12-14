@@ -35,11 +35,11 @@
 #   CLIENT_IP_HEADERS  headers to read it from, in order (default
 #                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
 #   UNKNOWN_APP_PAGE  HTML the edge answers (404) for a host it has no app
-#                for (plain HTTP and wildcard sites); set from the System page
+#                for (plain HTTP and wildcard sites); set from the Edge page
 #   STATUS_DOMAINS  space-separated domains of status pages; set by the
 #                control plane: sites proxied to its /status/_domain/
 #   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
-#                CrowdSec is on (System page): every site then goes through
+#                CrowdSec is on (Edge page): every site then goes through
 #                the crowdsec handler and writes an access log
 #   any other key (CF_API_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
 #   AWS_REGION, DO_AUTH_TOKEN, ...) is exported to Caddy as an env var, so

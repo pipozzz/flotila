@@ -2107,6 +2107,72 @@ scrape_configs:
 		}
 	})
 
+	t.Run("edge page", func(t *testing.T) {
+		root.t = t
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		node := nodes[0].ID
+		setMeta := func(edge, ip *string) {
+			if _, err := nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node,
+				Meta: map[string]*string{"flotila_edge": edge, "flotila_public_ip": ip}}, nil); err != nil {
+				t.Fatalf("node meta: %v", err)
+			}
+		}
+		yes, ip := "true", "203.0.113.20"
+		setMeta(&yes, &ip)
+		defer setMeta(nil, nil)
+		var e any
+		for i := 0; ; i++ { // dynamic meta reaches the servers in a few seconds
+			e = root.must(200, "GET", "/api/edge", nil)
+			if n, _ := get(e, "nodes").([]any); len(n) == 1 && get(n[0], "public_ip") == ip {
+				break
+			} else if i > 60 {
+				t.Fatalf("edge: %v", e)
+			}
+			time.Sleep(time.Second)
+		}
+		if get(e, "nodes", 0, "healthy") != false || get(e, "nodes", 0, "reason") != "edge not running" ||
+			get(e, "nodes", 0, "address") == "" || get(e, "https_port") != 443.0 || get(e, "settings", "secrets") == nil {
+			t.Fatalf("edge: %v", e)
+		}
+
+		// Routes: what the apps register.
+		rs := root.must(200, "GET", "/api/edge/routes", nil)
+		var found any
+		for _, rt := range get(rs, "routes").([]any) {
+			if get(rt, "domain") == "api.it.localhost" {
+				found = rt
+			}
+		}
+		if found == nil || get(found, "app") != appID || get(found, "kind") != "app" || get(found, "service") != "web" {
+			t.Fatalf("routes: %v", rs)
+		}
+		if get(rs, "tcp") == nil {
+			t.Fatalf("tcp routes: %v", rs)
+		}
+
+		// No edge to ask: certificates say so.
+		if c := root.must(200, "GET", "/api/edge/certificates?refresh=true", nil); get(c, "error") != "no healthy edge node to ask" {
+			t.Fatalf("certificates: %v", c)
+		}
+
+		// Settings in the edge variable.
+		root.must(422, "PUT", "/api/edge/settings", map[string]any{"trusted_proxies": "cdn"})
+		root.must(422, "PUT", "/api/edge/settings", map[string]any{"client_ip_headers": "Bad Header:"})
+		root.must(422, "PUT", "/api/edge/settings", map[string]any{"acme_email": "nope"})
+		st := root.must(200, "PUT", "/api/edge/settings", map[string]any{"trusted_proxies": "173.245.48.0/20, private_ranges",
+			"client_ip_headers": "CF-Connecting-IP X-Forwarded-For", "acme_email": "ops@example.com"})
+		defer root.call("PUT", "/api/edge/settings", map[string]any{"trusted_proxies": "", "client_ip_headers": "", "acme_email": ""})
+		if get(st, "trusted_proxies") != "173.245.48.0/20 private_ranges" || get(st, "acme_email") != "ops@example.com" {
+			t.Fatalf("settings: %v", st)
+		}
+		if v, _ := s.store.EdgeVarItem("CLIENT_IP_HEADERS"); v != "CF-Connecting-IP X-Forwarded-For" {
+			t.Fatalf("edge variable: %q", v)
+		}
+	})
+
 	t.Run("crowdsec", func(t *testing.T) {
 		root.t = t
 		edgeKey := func() string {

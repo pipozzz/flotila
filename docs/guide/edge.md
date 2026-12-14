@@ -17,6 +17,35 @@ example.org=digitalocean {env.DO_AUTH_TOKEN}' \
 Changing the variable restarts the edge allocs (each after a random delay of up to 30 s, so they rarely restart together).
 Without any DNS settings Caddy uses HTTP-01. Details in [Design](/reference/design).
 
+## The Edge page
+
+**Edge** in the UI (admin) shows the edge in one place:
+
+- **Nodes**: the nodes with meta `flotila_edge=true`, their addresses, whether
+  each is healthy (ready, not draining, its https port answers), and its
+  Caddy allocation (state, uptime, restarts, last event).
+- **Certificates**: for every domain the edge serves, what a browser gets:
+  valid, expiring (under 14 days), expired, not trusted (e.g. Let's Encrypt
+  staging), for another name, or none yet. flotila checks this from the
+  outside with a TLS handshake against a healthy edge node (it has no access
+  to Consul, where the certificates are), every 2 minutes at most, or on
+  **Check again**. For a domain without a good certificate it also shows
+  Caddy's last certificate error from that node's log (an ACME challenge
+  that failed, a DNS record that does not point at the edge, a rate limit).
+- **Routes**: every domain and where it goes: an app's service, a redirect
+  (`redirect_from`), or a status page; with maintenance, IP rules, basic
+  auth, error pages and wildcard certificates marked, running instances,
+  and the TCP ports. Two apps claiming one domain are marked as a conflict.
+- **Settings**: the ACME email, the trusted proxies and client IP headers
+  (see [Behind a CDN](#behind-a-cdn-or-load-balancer)) can be changed there;
+  the certificate authority, DNS provider, zones, wildcards and the names of
+  the credentials in the variable are shown (never their values).
+- [Edge DNS](#edge-dns), the [unknown app page](#maintenance-and-error-pages)
+  and [CrowdSec](#crowdsec).
+
+The same through the API: `GET /api/edge`, `GET /api/edge/routes`,
+`GET /api/edge/certificates[?refresh=true]`, `PUT /api/edge/settings`.
+
 ## Access rules: redirects, IP allowlist, basic auth
 
 A web service can ask the edge to do more than proxy to it. In the UI: app →
@@ -98,7 +127,7 @@ and while no instance is healthy (that is when a 503 page matters).
 **Unknown app.** A request for a domain that no app has gets `404 unknown
 app` over plain HTTP and on wildcard domains (`WILDCARDS`; over HTTPS
 without a wildcard there is no certificate for it, so the browser shows a TLS
-error first). An admin can replace it with a whole HTML page: System page →
+error first). An admin can replace it with a whole HTML page: Edge page →
 **Unknown app page**, or `PUT /api/edge/pages {"unknown_app": "<html>…"}`
 (up to 32 KiB). It is stored as `UNKNOWN_APP_PAGE` in the edge's variable;
 Caddy placeholders such as `{http.request.host}` work, those that read the
@@ -141,7 +170,8 @@ Needs edge image 2.11-2 or newer (caddy-l4); `deploy/install.sh` updates it.
 
 With Cloudflare (proxied DNS) or a cloud load balancer in front of the
 edge, every request comes from the proxy's address. Tell the edge which
-proxies to trust, in the same variable as the DNS settings:
+proxies to trust: on the Edge page (Settings), or in the same variable as
+the DNS settings:
 
 ```sh
 nomad var get nomad/jobs/flotila-edge   # keep the existing keys in the put below
@@ -167,7 +197,7 @@ applies to `allow_ips`, and apps get it in `X-Forwarded-For`.
 [CrowdSec](https://www.crowdsec.net/) bans addresses that scan for files,
 probe for known vulnerabilities or brute-force logins, and the edge blocks
 them (403) on every node. It is off by default; turn it on under
-**System → CrowdSec** in the UI, or:
+**Edge → CrowdSec** in the UI, or:
 
 ```sh
 curl -X PUT https://admin.example.com/api/crowdsec -H "Authorization: Bearer $TOKEN" \
@@ -223,7 +253,7 @@ take the traffic. Edge DNS keeps A records with the public addresses of the
 healthy ones, so a node that dies drops out of DNS without a floating IP or
 a load balancer. The provider is Cloudflare.
 
-Set it up under **System → Edge DNS** in the UI, or:
+Set it up under **Edge → Edge DNS** in the UI, or:
 
 ```sh
 curl -X PUT https://admin.example.com/api/edge/dns -H "Authorization: Bearer $TOKEN" \

@@ -56,11 +56,22 @@ mock dátach (dev server nemá restic úložisko).
   Rollouty spustené platformou ukazujú dôvod („env group mail changed“).
   Plán zo súboru (#/plan) ukazuje zmeny skupín ako „env group“
   (`meno (all environments)` alebo `prostredie / meno`, odkaz na projekt).
+- Edge (`#/edge`, admin, v navigácii pod Cluster): dlaždice (zdravé edge
+  uzly, image a verzia jobu, počet domén a TCP portov, súhrn certifikátov),
+  tabuľka uzlov (adresa a verejná IP, stav alebo dôvod, Caddy alokácia,
+  uptime, reštarty, posledná udalosť), certifikáty každej domény (stav,
+  vydavateľ, expirácia, posledná chyba ACME z logu edge; **Check again**),
+  routy s filtrom (doména → appka a služba, presmerovanie alebo status
+  stránka; maintenance, IP pravidlá, basic auth, chybové stránky, wildcard,
+  konflikt; inštancie) a TCP porty, nastavenia (CA, DNS provider, wildcardy,
+  mená credentials; upraviteľné ACME email, trusted proxies, client IP
+  hlavičky), pod tým Edge DNS, unknown app page a CrowdSec (presunuté zo
+  System, kde ostal odkaz).
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
-- Edge DNS (System, admin): A záznamy zdravých edge uzlov v Cloudflare; stav
+- Edge DNS (Edge, admin): A záznamy zdravých edge uzlov v Cloudflare; stav
   uzlov, **Sync now**, úprava a odobratie (záznamy ostávajú).
-- Unknown app page (System, admin): HTML stránka edge pre domény bez appky,
+- Unknown app page (Edge, admin): HTML stránka edge pre domény bez appky,
   náhľad zdroja a úprava v modáli (prázdne = predvolené „unknown app“).
 - Údržba a chybové stránky: sekcia „Maintenance & error pages“ pri webovej
   službe vo formulári appky (prepínač, správa, IP, ktoré prejdú, správy pre
@@ -94,7 +105,7 @@ mock dátach (dev server nemá restic úložisko).
   výsledok, trvanie), **Send test**, Pause/Resume, Edit (URL, typy alebo
   všetky, pozastavenie, nový podpisový kľúč), Delete. Po vytvorení alebo
   rotácii modál s kľúčom na skopírovanie (zobrazí sa iba raz).
-- CrowdSec (System, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
+- CrowdSec (Edge, admin): zapnutie, komunita a enrollment kľúč, stav (LAPI,
   agenti), scenáre za 24 h, zablokované adresy s **Unblock** a ručné
   blokovanie adresy či rozsahu.
 - Notifikácie (`#/notifications`, admin): kanály slack/discord/telegram/webhook,

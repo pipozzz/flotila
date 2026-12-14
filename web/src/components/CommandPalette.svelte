@@ -25,7 +25,7 @@
       { group: 'Navigation', icon: 'list', title: 'Events: deploys, builds, alerts, changes', run: () => go(href.events()) },
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),
       { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
-      ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }, { group: 'Navigation', icon: 'layers', title: 'System: release, schema, backups', run: () => go(href.system()) }] : []),
+      ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }, { group: 'Navigation', icon: 'shield', title: 'Edge: nodes, certificates, routes, CrowdSec', run: () => go(href.edge()) }, { group: 'Navigation', icon: 'layers', title: 'System: release, schema, backups', run: () => go(href.system()) }] : []),
       ...(can.admin() ? fleet.projects.map((p) => ({ group: 'Navigation', icon: 'settings', title: `Project settings: ${p.name}`, run: () => go(href.project(p.name)) })) : []),
       { group: 'Navigation', icon: 'key', title: 'Account and API tokens', run: () => go(href.account()) },
     ]
