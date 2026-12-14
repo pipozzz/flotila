@@ -386,6 +386,12 @@ func (b *backup) finish(path string, keep int) *api.Job {
 // BuildJobID is the per-app build job; each build is a new job version.
 func BuildJobID(appName string) string { return "flotila-build-" + appName }
 
+// BuildPushAuthPath is the build task's own variable: REGISTRY_AUTH for
+// the managed registry.
+func BuildPushAuthPath(appName string) string {
+	return "nomad/jobs/" + BuildJobID(appName) + "/build/build"
+}
+
 // BuildOpts configures where builds push.
 type BuildOpts struct {
 	Registry    string // host[:port][/prefix], e.g. registry.internal:5000
@@ -459,8 +465,10 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		},
 		{
 			// Registry push credentials: REGISTRY_AUTH (base64 user:pass) in
-			// nomad/jobs of the system namespace, rendered as a docker config.
-			EmbeddedTmpl: ptr(fmt.Sprintf(`{"auths":{ {{- if nomadVarExists "nomad/jobs" }}{{ with nomadVar "nomad/jobs" }}{{ range .Tuples }}{{ if eq .K "REGISTRY_AUTH" }}%q:{"auth":{{ .V | toJSON }}}{{ end }}{{ end }}{{ end }}{{ end -}} }}`, registryHost)),
+			// the task's own variable (the managed registry's login, written
+			// by flotila) or else in nomad/jobs of the system namespace,
+			// rendered as a docker config.
+			EmbeddedTmpl: ptr(fmt.Sprintf(`{"auths":{ {{- if nomadVarExists %[2]q }}{{ with nomadVar %[2]q }}{{ range .Tuples }}{{ if eq .K "REGISTRY_AUTH" }}%[1]q:{"auth":{{ .V | toJSON }}}{{ end }}{{ end }}{{ end }}{{ else if nomadVarExists "nomad/jobs" }}{{ with nomadVar "nomad/jobs" }}{{ range .Tuples }}{{ if eq .K "REGISTRY_AUTH" }}%[1]q:{"auth":{{ .V | toJSON }}}{{ end }}{{ end }}{{ end }}{{ end -}} }}`, registryHost, BuildPushAuthPath(a.ID))),
 			DestPath:     ptr("secrets/docker/config.json"),
 		},
 	}

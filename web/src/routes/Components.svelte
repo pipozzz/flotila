@@ -1,11 +1,12 @@
 <script>
-  // flotila's own Nomad jobs (admin): their state, what needs them, and
-  // removing the optional ones. Installing from here comes later; until
-  // then each card shows the job file to run.
+  // flotila's own Nomad jobs (admin): their state, what needs them,
+  // installing, changing and removing the optional ones; the build
+  // registry's storage and login.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
   import ComponentInstall from '../components/ComponentInstall.svelte'
+  import RegistrySettings from '../components/RegistrySettings.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -33,6 +34,9 @@
   let installKey = $state(null)
   let installOpen = $state(false)
   function openInstall(c) { installKey = c.key; installOpen = true }
+  let registryOpen = $state(false)
+  // Saved settings of a registry not installed yet: install it next.
+  function registrySaved(r) { load(); if (!r.component.installed) openInstall({ key: 'registry' }) }
 
   let removeOf = $state(null)
   let removeOpen = $state(false)
@@ -102,6 +106,9 @@
           <p class="mt-3 text-[12px] text-faint">Needed for: {c.needed_for.join(', ')}</p>
 
           <div class="mt-auto flex flex-wrap items-center gap-2 pt-4">
+            {#if c.key === 'registry'}
+              <button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" onclick={() => (registryOpen = true)}><Icon name="key" class="size-3.5" />Storage and login</button>
+            {/if}
             {#if !c.installed && c.managed_on}
               <a class="btn-outline h-8 px-2.5 text-[12.5px]" href={managedLink[c.managed_on]}>Set up on the {c.managed_on} page</a>
             {:else if !c.installed && c.installable}
@@ -119,7 +126,7 @@
         </li>
       {/each}
     </ul>
-    <p class="mt-4 text-[12.5px] text-faint">Install and Settings run the job file of this flotila release with the variables you set, after a preview of what changes. Credentials a component needs (S3 keys, tokens) stay in its variable, set by <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
+    <p class="mt-4 text-[12.5px] text-faint">Install and Settings run the job file of this flotila release with the variables you set, after a preview of what changes. Credentials a component needs stay in its variable: the build registry's from Storage and login (write-only), the others' (S3 keys, tokens) from <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
   {:else if !error}
     <div class="mt-6 grid gap-4 lg:grid-cols-2">{#each [1, 2, 3, 4] as i (i)}<div class="card h-44 animate-pulse"></div>{/each}</div>
   {/if}
@@ -138,3 +145,4 @@
 </Modal>
 
 <ComponentInstall bind:open={installOpen} key={installKey} ondone={load} />
+<RegistrySettings bind:open={registryOpen} ondone={registrySaved} />

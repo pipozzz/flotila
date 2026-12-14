@@ -1,20 +1,37 @@
-# Image registry for git builds. Stateless with S3 storage, so it runs HA.
+# Image registry for git builds: zot (https://zotregistry.dev), one
+# instance. Storage is S3-compatible (AWS S3, Cloudflare R2, Backblaze B2,
+# MinIO, ...) or, without a bucket, the allocation's sticky disk (a single
+# node, tests). Garbage collection and retention run inside zot while it
+# serves. One instance because zot's replicas on one bucket need its
+# scale-out cluster (fixed members, a shared cache); a restart pauses builds
+# and new pulls for a moment, running apps are not affected.
 # Exposed through the edge (TLS) at var.domain, so nodes pull over HTTPS.
 #
-# Variable nomad/jobs/flotila-registry (namespace default):
-#   REGISTRY_HTTP_SECRET            same on all replicas (required for count > 1)
+# Variable nomad/jobs/flotila-registry (namespace default), set by the
+# Components page (Registry storage) or by hand:
 #   REGISTRY_STORAGE_S3_BUCKET / _REGION / _REGIONENDPOINT / _ACCESSKEY / _SECRETKEY
 #   HTPASSWD                        bcrypt htpasswd line(s); enables auth
-# Then set REGISTRY_AUTH (base64 user:pass) in nomad/jobs of flotila-system
-# for pushes, and docker auth on nodes for pulls.
 
 variable "domain" {
-  type = string
+  type        = string
+  description = "Domain the edge serves the registry on (TLS); builds push and nodes pull there."
 }
 
-variable "count" {
+variable "image" {
+  type    = string
+  default = "ghcr.io/project-zot/zot:v2.1.24"
+}
+
+# Retention: tags kept per repository (the most recently pushed) ...
+variable "keep_tags" {
   type    = number
-  default = 2
+  default = 20
+}
+
+# ... plus tags pulled within this many days (images apps still start).
+variable "keep_pulled_days" {
+  type    = number
+  default = 30
 }
 
 job "flotila-registry" {
@@ -22,10 +39,13 @@ job "flotila-registry" {
   meta = { flotila = "registry" }
 
   group "registry" {
-    count = var.count
+    count = 1
 
-    spread {
-      attribute = "${node.unique.id}"
+    # Without S3 the images live here; sticky keeps them across updates.
+    ephemeral_disk {
+      sticky  = true
+      migrate = true
+      size    = 10000
     }
 
     update {
@@ -42,9 +62,9 @@ job "flotila-registry" {
       provider = "consul"
       port     = "http"
       tags     = ["flotila", "flotila.domain=${var.domain}"]
+      # zot has no health endpoint, and /v2/ answers 401 with auth on.
       check {
-        type     = "http"
-        path     = "/"
+        type     = "tcp"
         interval = "10s"
         timeout  = "2s"
       }
@@ -54,37 +74,81 @@ job "flotila-registry" {
       driver = "docker"
 
       config {
-        image = "registry:2.8.3"
+        image = var.image
+        args  = ["serve", "/local/config.json"]
         ports = ["http"]
       }
 
-      env {
-        REGISTRY_STORAGE                 = "s3"
-        REGISTRY_STORAGE_DELETE_ENABLED  = "true"
-      }
-
       template {
-        destination = "secrets/registry.env"
-        env         = true
+        destination = "local/config.json"
+        change_mode = "restart"
         data        = <<-EOT
-        {{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ if ne .K "HTPASSWD" }}{{ .K }}={{ .V | toJSON }}
-        {{ end }}{{ end }}{{ range .Tuples }}{{ if eq .K "HTPASSWD" }}REGISTRY_AUTH=htpasswd
-        REGISTRY_AUTH_HTPASSWD_REALM=flotila
-        REGISTRY_AUTH_HTPASSWD_PATH=/secrets/htpasswd
-        {{ end }}{{ end }}{{ end }}
+        {{- if nomadVarExists "nomad/jobs/flotila-registry" }}{{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ scratch.Set .K .V }}{{ end }}{{ end }}{{ end -}}
+        {
+          "distSpecVersion": "1.1.0",
+          "storage": {
+            "rootDirectory": "/alloc/data/zot",
+            "dedupe": false,
+            "gc": true,
+            "gcDelay": "1h",
+            "gcInterval": "6h",
+            {{- if scratch.Key "REGISTRY_STORAGE_S3_BUCKET" }}
+            "storageDriver": {
+              "name": "s3",
+              "rootdirectory": "/zot",
+              "bucket": {{ scratch.Get "REGISTRY_STORAGE_S3_BUCKET" | toJSON }},
+              "region": {{ if scratch.Key "REGISTRY_STORAGE_S3_REGION" }}{{ scratch.Get "REGISTRY_STORAGE_S3_REGION" | toJSON }}{{ else }}"us-east-1"{{ end }},
+              {{- if scratch.Key "REGISTRY_STORAGE_S3_REGIONENDPOINT" }}
+              "regionendpoint": {{ scratch.Get "REGISTRY_STORAGE_S3_REGIONENDPOINT" | toJSON }},
+              "forcepathstyle": true,
+              {{- end }}
+              {{- if scratch.Key "REGISTRY_STORAGE_S3_ACCESSKEY" }}
+              "accesskey": {{ scratch.Get "REGISTRY_STORAGE_S3_ACCESSKEY" | toJSON }},
+              "secretkey": {{ scratch.Get "REGISTRY_STORAGE_S3_SECRETKEY" | toJSON }},
+              {{- end }}
+              "secure": true
+            },
+            {{- end }}
+            "retention": {
+              "delay": "24h",
+              "policies": [{
+                "repositories": ["**"],
+                "deleteUntagged": true,
+                "keepTags": [{
+                  "patterns": [".*"],
+                  "mostRecentlyPushedCount": ${var.keep_tags},
+                  "pulledWithin": "${var.keep_pulled_days * 24}h"
+                }]
+              }]
+            }
+          },
+          "http": {
+            "address": "0.0.0.0",
+            "port": "5000",
+            "realm": "flotila",
+            {{- if scratch.Key "HTPASSWD" }}
+            "auth": { "htpasswd": { "path": "/secrets/htpasswd" } },
+            "accessControl": { "repositories": { "**": { "defaultPolicy": ["read", "create", "update", "delete"] } } },
+            {{- end }}
+            "compat": ["docker2s2"]
+          },
+          "log": { "level": "info" },
+          "extensions": { "search": { "enable": true }, "ui": { "enable": false } }
+        }
         EOT
       }
 
       template {
         destination = "secrets/htpasswd"
+        change_mode = "restart"
         data        = <<-EOT
-        {{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ if eq .K "HTPASSWD" }}{{ .V }}{{ end }}{{ end }}{{ end }}
+        {{ if nomadVarExists "nomad/jobs/flotila-registry" }}{{ with nomadVar "nomad/jobs/flotila-registry" }}{{ range .Tuples }}{{ if eq .K "HTPASSWD" }}{{ .V }}{{ end }}{{ end }}{{ end }}{{ end }}
         EOT
       }
 
       resources {
-        cpu    = 200
-        memory = 256
+        cpu    = 300
+        memory = 512
       }
     }
   }

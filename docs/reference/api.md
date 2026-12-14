@@ -56,6 +56,11 @@ GET    /api/components/{key}     one of them; DELETE stops and purges an optiona
 GET    /api/components/{key}/install  the job file's variables (defaults, current values)
 POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, changes, failed placements
 PUT    /api/components/{key}     {"variables"}: install or change from the embedded job file
+GET    /api/registry             the managed build registry (zot): domain, login user, S3 endpoint,
+                                 region, bucket, whether keys are set, where builds push (admin)
+PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:
+                                 storage and domain; generates the login once (keys write-only)
+POST   /api/registry/test        same body → write and delete a test object in the bucket
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)

@@ -290,6 +290,10 @@ export const api = {
   componentInstall: (key) => req('GET', `/api/components/${enc(key)}/install`),
   planComponent: (key, variables) => req('POST', `/api/components/${enc(key)}/plan`, { variables }),
   putComponent: (key, variables) => req('PUT', `/api/components/${enc(key)}`, { variables }),
+  // The managed build registry: domain, storage (write-only keys), login.
+  registrySettings: () => req('GET', '/api/registry'),
+  putRegistrySettings: (body) => req('PUT', '/api/registry', body),
+  testRegistryStorage: (body) => req('POST', '/api/registry/test', body),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),

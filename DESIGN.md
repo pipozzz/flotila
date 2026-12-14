@@ -395,7 +395,17 @@ written by the replica that won the state write.
 - Every control-plane replica runs an idempotent reconciler: latest build
   succeeded and differs from the deployed image -> store + register app job.
   No leader election needed; if all replicas are down, the next one catches up.
-- Registry: `registry:2` with S3, count 2, exposed via the edge with TLS.
+- Registry: zot (`flotila-registry`), one instance, S3 (R2) or the
+  allocation's sticky disk, exposed via the edge with TLS. One instance
+  because zot replicas on one bucket need its scale-out cluster (fixed
+  members, a shared cache), which is not self-healing; a restart only
+  pauses builds and new pulls. Retention and GC run inside zot (no
+  periodic job). flotila writes its storage and a generated login (bcrypt
+  htpasswd) into `nomad/jobs/flotila-registry`, adds the login to the
+  registry credentials (pulls), and writes REGISTRY_AUTH into each build
+  task's own variable `nomad/jobs/flotila-build-<app>/build/build` (the
+  control plane cannot write the namespace-wide `nomad/jobs`). Builds push
+  to `FLOTILA_REGISTRY` when set, else to the managed domain.
 
 ### Backups
 - **Cluster**: periodic job `flotila-snapshot` takes `nomad operator snapshot save`

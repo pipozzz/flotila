@@ -94,6 +94,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/components/{key}", s.need(A, s.putComponent))
 	mux.HandleFunc("GET /api/components/{key}/install", s.need(A, s.getComponentInstall))
 	mux.HandleFunc("POST /api/components/{key}/plan", s.need(A, s.planComponent))
+	mux.HandleFunc("GET /api/registry", s.need(A, s.getManagedRegistry))
+	mux.HandleFunc("PUT /api/registry", s.need(A, s.putManagedRegistry))
+	mux.HandleFunc("POST /api/registry/test", s.need(A, s.testRegistryStorage))
 	mux.HandleFunc("PUT /api/scanning", s.need(A, s.putScanning))
 	mux.HandleFunc("POST /api/apps/{name}/cron/{cron}/run", s.need(D, s.runCron))
 	mux.HandleFunc("GET /api/templates", s.need(V, s.listTemplates))
@@ -463,8 +466,8 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Source != nil {
-		if s.build.Registry == "" {
-			httpErr(w, 422, errors.New("builds disabled: FLOTILA_REGISTRY not configured"))
+		if s.buildOpts().Registry == "" {
+			httpErr(w, 422, errors.New("builds disabled: no build registry (FLOTILA_REGISTRY or the managed registry)"))
 			return
 		}
 		if a.Source.GitHub != "" {

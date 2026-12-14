@@ -56,8 +56,10 @@ so.
   when the job is removed).
 - **The edge** runs on nodes with client meta `flotila_edge=true` and,
   with Consul ACLs, reads its token from `nomad/jobs/flotila-edge`.
-- **The build registry** reads its S3 storage settings from
-  `nomad/jobs/flotila-registry`.
+- **The build registry** is set up first with **Storage and login** on its
+  card (domain, S3 bucket or the node's disk, a generated login; see
+  [the build registry](/guide/builds#the-build-registry)); the install form
+  takes the domain from there.
 
 A missing component also shows the `nomad job run` command, for
 installing by hand.
@@ -73,4 +75,10 @@ GET    /api/components/{key}/install  the job file's variables with defaults and
 POST   /api/components/{key}/plan     {"variables":{name: value}} → {"type": Added|Edited|None,
                                  "changes", "failed_placements", "warnings"}
 PUT    /api/components/{key}     {"variables":{…}}: install or change → {"eval_id","component"}
+GET    /api/registry             the build registry's settings: domain, username, endpoint,
+                                 region, bucket, access_key_set, secret_key_set,
+                                 env_registry, active, component
+PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}
+                                 (omitted keys kept; no bucket: the node's disk)
+POST   /api/registry/test        the same body: write and delete an object in the bucket
 ```
