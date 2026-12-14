@@ -34,6 +34,11 @@ client {
   host_volumes_dir = "$RUN/volumes"
   # macOS reports almost no CPU to Nomad; pin it so jobs fit anywhere.
   cpu_total_compute = 8000
+  # No cloud metadata lookups: on CI runners the AWS one can time out,
+  # and Nomad then refuses to start.
+  options {
+    "fingerprint.denylist" = "env_aws,env_gce,env_azure,env_digitalocean"
+  }
 }
 plugin "docker" {
   config {
