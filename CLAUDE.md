@@ -195,7 +195,10 @@ disaster recovery (`bootstrap.sh --restore`, drill
 in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md); edge DNS
 (Cloudflare A records of the healthy edge nodes, node meta
 `flotila_public_ip` from `bootstrap.sh --public-ip`, `internal/edgedns`
-with the fake `cftest`, `server/edgedns.go`, System page in the UI); GitHub App connections (manifest flow,
+with the fake `cftest`, `server/edgedns.go`); Edge page (nodes, certificates checked with a TLS
+handshake per domain plus Caddy's certificate errors from its log, routes
+from the app records, settings, Edge DNS, unknown app page and CrowdSec in
+one place; `server/edge.go`); GitHub App connections (manifest flow,
 repository and branch pickers, short-lived per-repository build tokens,
 one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,

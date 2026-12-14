@@ -45,6 +45,7 @@ type Server struct {
 	statusPages statusCache
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
+	certCache
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -110,6 +111,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sso", s.publicSSO)
 	mux.HandleFunc("GET /api/sso/{name}/login", s.ssoLogin)
 	mux.HandleFunc("GET /api/sso/{name}/callback", s.ssoCallback)
+	mux.HandleFunc("GET /api/edge", s.need(A, s.getEdge))
+	mux.HandleFunc("GET /api/edge/routes", s.need(A, s.getEdgeRoutes))
+	mux.HandleFunc("GET /api/edge/certificates", s.need(A, s.getEdgeCertificates))
+	mux.HandleFunc("PUT /api/edge/settings", s.need(A, s.putEdgeSettings))
 	mux.HandleFunc("GET /api/edge/dns", s.need(A, s.getEdgeDNS))
 	mux.HandleFunc("PUT /api/edge/dns", s.need(A, s.putEdgeDNS))
 	mux.HandleFunc("DELETE /api/edge/dns", s.need(A, s.deleteEdgeDNS))

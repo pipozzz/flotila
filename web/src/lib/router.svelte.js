@@ -17,6 +17,7 @@
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
 //   #/events[?project=…&type=…]  the event log
 //   #/cluster                nodes, servers, drain, add node (admin)
+//   #/edge                   edge nodes, certificates, routes, settings (admin)
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
 //   #/system                 release, data schema, upgrade backups (admin)
 //   #/templates              app templates (admins manage custom ones)
@@ -44,6 +45,7 @@ function parse(h) {
     case 'templates': return { name: 'templates' }
     case 'system': return { name: 'system' }
     case 'cluster': return { name: 'cluster' }
+    case 'edge': return { name: 'edge' }
     case 'autoscaling':
       if (parts[1] === 'new') return { name: 'groupForm' }
       if (parts[2] === 'edit') return { name: 'groupForm', id: parts[1] }
@@ -85,6 +87,7 @@ export const href = {
   templates: () => '#/templates',
   system: () => '#/system',
   cluster: () => '#/cluster',
+  edge: () => '#/edge',
   groups: () => '#/autoscaling',
   group: (n) => `#/autoscaling/${encodeURIComponent(n)}`,
   newGroup: () => '#/autoscaling/new',

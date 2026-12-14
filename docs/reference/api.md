@@ -20,6 +20,16 @@ DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin
 GET    /api/sso                  sign-in buttons (no auth)
 GET|PUT|DELETE /api/sso/providers[/{name}]               (admin), see [Sign-in](/guide/sign-in)
 GET|PUT|DELETE /api/registries[/{host}]                  (admin), see [Private registries](/guide/registries)
+GET    /api/edge                 edge nodes (health, Caddy allocation), image, https port and
+                                 settings (credentials by name only) (admin); see
+                                 [The Edge page](/guide/edge#the-edge-page)
+GET    /api/edge/routes          {"routes":[{domain,kind:app|redirect|status,app,service,…,conflict}],
+                                 "tcp":[…]} (admin)
+GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
+                                 edge node (status ok|expiring|expired|untrusted|mismatch|missing,
+                                 issuer, not_after, acme_error); cached 2 min (admin)
+PUT    /api/edge/settings        {"acme_email","trusted_proxies","client_ip_headers"} (admin;
+                                 omitted = unchanged, "" = removed)
 GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"ttl","enabled"} (admin);
                                  the token is checked against Cloudflare (422) and never
                                  returned (token_set); GET adds status (nodes, records,

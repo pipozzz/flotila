@@ -121,6 +121,16 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   follow the common `t=…,v1=HMAC(t.body)` form so receivers can reject
   replays. Webhooks are admin-only: their URL is where a project's audit
   trail goes.
+- **The Edge page** reads no Consul: the control plane's ACL is Nomad
+  only, and giving it Consul KV access (where the certificates and their
+  private keys live) for a status page is the wrong trade. Routes come
+  from the app records the edge's catalog is built from; certificates are
+  checked from the outside, a TLS handshake per domain against one healthy
+  edge node with the domain as SNI, which is also what a visitor sees (a
+  certificate that is in Consul but not served would not help). Why one is
+  missing comes from Caddy's own log of that node (JSON lines of the `tls`
+  loggers), read through Nomad. Results are cached for 2 minutes and one
+  check runs at a time.
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,

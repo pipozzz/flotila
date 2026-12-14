@@ -257,6 +257,12 @@ export const api = {
   putSsoProvider: (name, body) => req('PUT', `/api/sso/providers/${enc(name)}`, body),
   deleteSsoProvider: (name) => req('DELETE', `/api/sso/providers/${enc(name)}`),
   registries: () => req('GET', '/api/registries'),
+  // The edge (admin): nodes, settings, routes, certificates (checked from
+  // outside; cached 2 min unless refresh).
+  edge: () => req('GET', '/api/edge'),
+  edgeRoutes: () => req('GET', '/api/edge/routes'),
+  edgeCertificates: (refresh) => req('GET', `/api/edge/certificates${refresh ? '?refresh=true' : ''}`),
+  putEdgeSettings: (body) => req('PUT', '/api/edge/settings', body),
   // Edge DNS (admin): A records of the healthy edge nodes.
   edgeDNS: () => req('GET', '/api/edge/dns'),
   edgePages: () => req('GET', '/api/edge/pages'),
