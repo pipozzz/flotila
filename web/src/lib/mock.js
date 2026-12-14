@@ -1147,6 +1147,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     csDecisions = csDecisions.filter((d) => d.value !== v); crowdsec.decisions = csDecisions.length
     return null
   }
+  if (p === '/api/scanning' || p === '/api/scans' || /^\/api\/apps\/[^/]+\/scan$/.test(p)) return scanMock(method, p, body)
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
     if (method === 'PUT') {
@@ -1368,7 +1369,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'vulnerabilities_found', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)
@@ -1675,6 +1676,7 @@ const evLog = (() => {
     audit(b + 300, 'marek', 'DELETE', '/api/apps/blog--production--ghost', 403, 'blog', 'blog--production--ghost')
     add(b + 240, { type: 'rollout_succeeded', project: 'sites', name: 'rollout r-7f3a', detail: '4 apps: ghost 5.116 → 6.0' })
     add(b + 200, { type: 'update_available', project: 'blog', name: 'blog--production--ghost', detail: 'ghost:6-alpine → ghost:6.1-alpine (watch ghost)' })
+    add(b + 260, { type: 'vulnerabilities_found', project: 'shop', name: 'shop--production--web', detail: '1 new critical vulnerabilities in ghcr.io/acme/shop:1.14.2: CVE-2024-45337' })
     add(b + 120, { type: 'backup_failed', project: 'shop', name: 'shop--production--orders', detail: 'the scheduled backup did not finish; see job flotila-backup-shop--production--orders/periodic-1765' })
     audit(b + 60, 'peter', 'LOGIN', '/api/login', 200, '', '', 'password sign-in')
   }
@@ -1804,4 +1806,61 @@ function edgeMock(method, p, body) {
     if (/\bcdn\b/.test(edgeSettingsMock.trusted_proxies)) fail(422, 'trusted_proxies: "cdn" is not an IP, CIDR range or private_ranges')
     return structuredClone(edgeSettingsMock)
   }
+}
+
+// ---- image scanning ----
+let scanSettingsMock = { enabled: true, image: '', rescan_hours: 24, block_severity: 'CRITICAL', ignore_unfixed: false }
+const scanRequested = new Set()
+const vuln = (id, severity, pkg, installed, fixed, title) => ({ id, severity, package: pkg, installed, fixed, target: 'ghcr.io/acme/shop:1.14.2 (debian 12.8)', title })
+const scanResults = {
+  'ghcr.io/acme/shop:1.14.2': { counts: { CRITICAL: 1, HIGH: 3, MEDIUM: 11, LOW: 24 }, hours: 5, vulns: [
+    vuln('CVE-2024-45337', 'CRITICAL', 'golang.org/x/crypto', 'v0.26.0', '0.31.0', 'golang.org/x/crypto/ssh: Misuse of ServerConfig.PublicKeyCallback may cause authorization bypass'),
+    vuln('CVE-2024-6119', 'HIGH', 'openssl', '3.0.13-1~deb12u1', '3.0.14-1~deb12u2', 'openssl: Possible denial of service in X.509 name checks'),
+    vuln('CVE-2024-45491', 'HIGH', 'libexpat1', '2.5.0-1', '2.5.0-1+deb12u1', 'libexpat: Integer Overflow or Wraparound'),
+    vuln('CVE-2023-52425', 'HIGH', 'libexpat1', '2.5.0-1', '', 'expat: parsing large tokens can trigger a denial of service'),
+    vuln('CVE-2024-2511', 'MEDIUM', 'openssl', '3.0.13-1~deb12u1', '3.0.14-1~deb12u1', 'openssl: Unbounded memory growth with session handling in TLSv1.3'),
+    vuln('CVE-2023-50495', 'MEDIUM', 'ncurses-base', '6.4-4', '', 'ncurses: segmentation fault via _nc_wrap_entry()'),
+    vuln('CVE-2011-3374', 'LOW', 'apt', '2.6.1', '', 'It was found that apt-key in apt, all versions, do not correctly validate gpg keys'),
+  ] },
+  'ghcr.io/acme/shop-api:2.3.0': { counts: { HIGH: 1, MEDIUM: 2 }, hours: 7, vulns: [
+    vuln('CVE-2024-24790', 'HIGH', 'stdlib', 'v1.22.3', '1.22.4', 'golang: net/netip: Unexpected behavior from Is methods for IPv4-mapped IPv6 addresses'),
+    vuln('CVE-2024-24789', 'MEDIUM', 'stdlib', 'v1.22.3', '1.22.4', 'golang: archive/zip: Incorrect handling of certain ZIP files'),
+    vuln('CVE-2024-24791', 'MEDIUM', 'stdlib', 'v1.22.3', '1.22.5', 'net/http: Denial of service due to improper 100-continue handling'),
+  ] },
+  'ghost:6-alpine': { counts: {}, hours: 20, vulns: [] },
+  'ghcr.io/acme/shop:pr-412': { error: 'unable to find the specified image in ["remote"]: GET https://ghcr.io/v2/acme/shop/manifests/pr-412: MANIFEST_UNKNOWN', hours: 2, counts: {}, vulns: [] },
+}
+function scanResultMock(image) {
+  const r = scanResults[image]
+  if (!r) return null
+  const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0, ...r.counts }
+  return { image, scanned: new Date(Date.now() - r.hours * 3600000).toISOString(), counts, vulns: structuredClone(r.vulns), ...(r.error ? { error: r.error } : {}) }
+}
+const worstMock = (r) => ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].find((s) => r?.counts?.[s] > 0) ?? ''
+export function scanMock(method, p, body) {
+  if (p === '/api/scanning') {
+    if (method === 'PUT') {
+      const sev = (body.block_severity ?? '').toUpperCase()
+      if (sev && !['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(sev)) fail(422, 'block_severity: one of CRITICAL, HIGH, MEDIUM, LOW, or empty')
+      scanSettingsMock = { ...scanSettingsMock, ...body, block_severity: sev }
+    }
+    return { ...structuredClone(scanSettingsMock), rescan_hours: scanSettingsMock.rescan_hours || 24, default_image: 'aquasec/trivy:0.76.2' }
+  }
+  if (p === '/api/scans') {
+    return apps.filter((a) => a.image).map((a) => {
+      const r = scanResultMock(a.image)
+      return { app: a.id, project: a.project, image: a.image, scanned: r?.scanned ?? null, ...(r ? { counts: r.counts, worst: worstMock(r) } : {}), ...(r?.error ? { error: r.error } : {}) }
+    })
+  }
+  const m = p.match(/^\/api\/apps\/([^/]+)\/scan$/) ?? fail(404, 'not found')
+  const a = apps.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'no such app')
+  if (method === 'POST') {
+    if (!scanSettingsMock.enabled) fail(409, 'image scanning is off')
+    scanRequested.add(a.image)
+    setTimeout(() => { scanRequested.delete(a.image); if (scanResults[a.image]) scanResults[a.image].hours = 0 }, 4000)
+    return { image: a.image, status: 'queued' }
+  }
+  const r = scanResultMock(a.image)
+  return { image: a.image, enabled: scanSettingsMock.enabled, queued: scanRequested.has(a.image), result: r, worst: worstMock(r),
+    ...(scanSettingsMock.block_severity ? { block_severity: scanSettingsMock.block_severity } : {}) }
 }

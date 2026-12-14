@@ -5,6 +5,7 @@ export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
   { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'release_failed'] },
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available'] },
+  { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed'] },
   { label: 'Alerts', types: alertTypes },
 ]
@@ -18,9 +19,10 @@ export function eventTone(t, e) {
   if (alertTypes.includes(t)) return e?.resolved ? 'text-ok bg-ok/10' : 'text-warn bg-warn/10'
   if (t.endsWith('_failed')) return 'text-bad bg-bad/10'
   if (t === 'update_available') return 'text-info bg-info/10'
+  if (t === 'vulnerabilities_found') return 'text-bad bg-bad/10'
   return 'text-ok bg-ok/10'
 }
 
 export const eventIcon = (t) =>
   t === 'audit' ? 'settings' : alertTypes.includes(t) ? 'alert' : t.startsWith('build') ? 'hammer' : t.startsWith('rollout') ? 'rollout'
-    : t.startsWith('deploy') || t === 'release_failed' ? 'rocket' : t === 'update_available' ? 'download' : 'clock'
+    : t.startsWith('deploy') || t === 'release_failed' ? 'rocket' : t === 'update_available' ? 'download' : t === 'vulnerabilities_found' ? 'shield' : 'clock'

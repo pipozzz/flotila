@@ -99,6 +99,18 @@ mock dátach (dev server nemá restic úložisko).
   číslo udalosti), filter projektu a typu (skupiny: zmeny, deploye a buildy,
   rollouty, joby, alerty) v URL, nové udalosti pribúdajú samé (každých 10 s,
   zvýraznené), **Older events** stránkuje späť.
+- Security (`#/security`, v navigácii pod Events, každá rola): dlaždice
+  (počet appiek podľa najhoršej závažnosti, neskenované), tabuľka appiek
+  s obrazom, počtami Critical/High/Medium/Low a časom skenu (najhoršie
+  hore, filter textu a „Critical or high / Not scanned / Scan failed“),
+  odkaz na záložku appky; pod tým **Scanning settings** (admin mení,
+  ostatní vidia): zapnutie, blokovanie deployu od závažnosti, rescan
+  v hodinách, Trivy image, len opraviteľné; bežiaci sken.
+- Záložka Security appky (keď má image): obraz, čas skenu, **Scan now**
+  (deployer), dlaždice podľa závažnosti, chyba skenu, upozornenie keď
+  politika blokuje tento obraz, tabuľka zraniteľností (závažnosť, CVE
+  s odkazom, popis, balík a target, inštalovaná a opravená verzia) s
+  filtrom závažnosti a textu.
 - Webhooky (nastavenia projektu pod env groups, admin): zoznam so stavom
   (doručuje, zlyháva s časom ďalšieho pokusu, pozastavený), URL a typmi
   udalostí; **Deliveries** rozbalí posledných 30 doručení (udalosť, pokus,

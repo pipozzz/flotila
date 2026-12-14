@@ -145,6 +145,13 @@ GET/PUT/DELETE /api/projects/{p}/webhooks/{name}  PUT {"url","events","paused","
                                  to a create or rotate; GET adds cursor, failing, next_attempt
                                  and the recent deliveries
 POST   /api/projects/{p}/webhooks/{name}/test  send a "test" event now → the delivery
+GET    /api/scanning             image scanning settings and the scan job in flight; PUT (admin)
+                                 {"enabled","block_severity","rescan_hours","ignore_unfixed","image"},
+                                 see [Image scanning](/guide/scanning)
+GET    /api/scans                every app's image with its last scan: counts, worst, scanned, error
+GET    /api/apps/{id}/scan       {"image","enabled","queued","result":{counts,vulns,scanned,
+                                 error,new_critical}|null,"worst","block_severity"}
+POST   /api/apps/{id}/scan       scan the app's image on the next round (deployer) → 202
 GET    /api/checks               uptime checks with state and uptime (24h/7d/30d/90d), see
                                  [Uptime and status pages](/guide/uptime)
 GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target","interval_seconds",

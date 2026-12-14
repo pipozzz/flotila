@@ -16,6 +16,7 @@
 //   #/watches[/new|/<n>[/edit]]  image watches
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
 //   #/events[?project=…&type=…]  the event log
+//   #/security               image vulnerabilities of every app, scanning settings
 //   #/cluster                nodes, servers, drain, add node (admin)
 //   #/edge                   edge nodes, certificates, routes, settings (admin)
 //   #/autoscaling[/new|/<n>[/edit]]  cluster autoscaling groups (admin)
@@ -50,6 +51,7 @@ function parse(h) {
       if (parts[1] === 'new') return { name: 'groupForm' }
       if (parts[2] === 'edit') return { name: 'groupForm', id: parts[1] }
       return parts[1] ? { name: 'group', id: parts[1] } : { name: 'groups' }
+    case 'security': return { name: 'security' }
     case 'events': return { name: 'events', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'uptime':
       if (parts[1] === 'checks' && parts[2]) return { name: 'check', id: parts[2] }
@@ -93,6 +95,7 @@ export const href = {
   newGroup: () => '#/autoscaling/new',
   editGroup: (n) => `#/autoscaling/${encodeURIComponent(n)}/edit`,
   uptime: () => '#/uptime',
+  security: () => '#/security',
   events: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/events' + (q ? '?' + q : '') },
   check: (id) => `#/uptime/checks/${encodeURIComponent(id)}`,
   statusPage: (n) => `#/uptime/pages/${encodeURIComponent(n)}`,

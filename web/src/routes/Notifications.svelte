@@ -35,7 +35,7 @@
     disk_high: 'a node disk filling up', error_rate: 'many 5xx answers at the edge', latency_high: 'slow responses at the edge', check_down: 'an uptime check keeps failing',
   }
   const isBad = (e) => e.endsWith('failed') || alerts.includes(e)
-  const evTone = (e) => (e.endsWith('failed') ? 'text-bad bg-bad/10' : alerts.includes(e) ? 'text-warn bg-warn/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
+  const evTone = (e) => (e.endsWith('failed') || e === 'vulnerabilities_found' ? 'text-bad bg-bad/10' : alerts.includes(e) ? 'text-warn bg-warn/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
 
   // ---- add / edit ----
   let open = $state(false)

@@ -263,6 +263,12 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("build %s is %s", id, target.Status))
 		return
 	}
+	if target.Image != a.Image {
+		if err := s.scanBlocked(target.Image); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	a.Image = target.Image
 	// Mark the newest *finished* build as handled, so the reconciler keeps this
 	// choice; a build still running will deploy normally when it succeeds.

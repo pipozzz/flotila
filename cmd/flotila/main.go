@@ -99,6 +99,7 @@ func main() {
 	go srv.Autoscaling(ctx, 30*time.Second)
 	go srv.EdgeDNS(ctx, 30*time.Second)
 	go srv.Upgrades(ctx, 5*time.Second)
+	go srv.Scans(ctx, 30*time.Second)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

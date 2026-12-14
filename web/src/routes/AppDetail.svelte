@@ -10,6 +10,7 @@
   import Cron from '../components/Cron.svelte'
   import Release from '../components/Release.svelte'
   import Runs from '../components/Runs.svelte'
+  import Vulnerabilities from '../components/Vulnerabilities.svelte'
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
   import History from '../components/History.svelte'
@@ -68,6 +69,7 @@
     ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
     { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
     ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
+    ...(app?.image ? [{ key: 'security', label: 'Security', icon: 'alert', href: href.app(id, 'security') }] : []),
     ...(app?.backup ? [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.app(id, 'backups') }] : []),
     { key: 'config', label: 'Settings', icon: 'settings', href: href.app(id, 'config') },
   ])
@@ -196,6 +198,8 @@
       <Cron {id} />
     {:else if tab === 'release'}
       <Release {id} />
+    {:else if tab === 'security' && app?.image}
+      <Vulnerabilities {id} />
     {:else if tab === 'runs'}
       <Runs {id} hasImage={!!app?.image} />
     {:else if tab === 'shell' && can.deploy()}
