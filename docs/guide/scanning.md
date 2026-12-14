@@ -38,7 +38,9 @@ removes the job. Apps that run the same image share its result.
 Trivy pulls the images straight from their registries (no Docker socket),
 with the [registry credentials](/guide/registries) stored in flotila: the
 control plane copies them into the scan job's own variable for the run and
-removes them afterwards. Images of the build registry are pulled over plain
+removes them afterwards. The control plane's ACL policy allows it
+(`nomad/jobs/flotila-scan-*` in `flotila-system`); an upgrade with
+`bootstrap.sh` or **Cluster → Upgrades** applies it. Images of the build registry are pulled over plain
 HTTP when the builds use it that way.
 
 A result keeps the counts of all vulnerabilities and the 150 most severe in
