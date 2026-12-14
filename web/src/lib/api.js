@@ -183,6 +183,9 @@ export const api = {
   putGroup: (n, body) => req('PUT', `/api/autoscaling/${enc(n)}`, body),
   deleteGroup: (n) => req('DELETE', `/api/autoscaling/${enc(n)}`),
   checkGroup: (n, dry) => req('POST', `/api/autoscaling/${enc(n)}/check${dry ? '?dry_run=true' : ''}`),
+  // The MCP endpoint's tools for this user (what an AI agent with the same
+  // role would get).
+  mcpTools: async () => (await req('POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).result.tools,
   // The event log (deploys, builds, rollouts, alerts, API writes). params:
   // { after | before, limit, type, project }; answers { events, next }.
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),

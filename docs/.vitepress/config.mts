@@ -66,6 +66,7 @@ export default defineConfig({
           { text: 'GitHub', link: '/guide/github' },
           { text: 'Private registries', link: '/guide/registries' },
           { text: 'Command line', link: '/guide/cli' },
+          { text: 'AI agents (MCP)', link: '/guide/mcp' },
           { text: 'Projects as code', link: '/guide/as-code' },
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Pull request previews', link: '/guide/previews' },

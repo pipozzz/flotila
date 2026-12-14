@@ -97,6 +97,15 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   Consul service, which picks the page by the Host header, so the admin
   UI is not reachable on that domain. The edge renders it only when no
   app serves the domain (two sites for one host would break the reload).
+- **MCP for AI agents** (`POST /api/mcp`) is a thin layer over the API,
+  not a second one: each tool sends a request through the API's own routes
+  with the caller's Authorization header, so need(...) does the role,
+  project scope, read-only guard and audit, and a tool cannot do what its
+  token could not do with curl. JSON-RPC is implemented in place (a
+  handful of methods) instead of an SDK dependency; answers are plain JSON
+  without the optional event stream or sessions, which keeps any replica
+  able to serve any message. A context value marks tool requests so the
+  audit says `via …+mcp`; it cannot come from outside.
 - **Event log and webhooks**: the log is numbered segments of 50 events
   in Nomad Variables (`flotila/events/seg/<n>`, 200 kept): event `seq`
   lives in segment `(seq-1)/50`, so a cursor needs no index, and an append

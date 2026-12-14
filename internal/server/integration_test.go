@@ -106,24 +106,6 @@ func (c *itClient) must(want int, method, path string, body any) any {
 	return out
 }
 
-// get walks a decoded JSON value: get(v, "app", "services", 0, "count").
-func get(v any, path ...any) any {
-	for _, p := range path {
-		switch k := p.(type) {
-		case string:
-			m, _ := v.(map[string]any)
-			v = m[k]
-		case int:
-			a, _ := v.([]any)
-			if k >= len(a) {
-				return nil
-			}
-			v = a[k]
-		}
-	}
-	return v
-}
-
 func names(v any, key string) []string {
 	var out []string
 	for _, e := range v.([]any) {
@@ -1238,6 +1220,82 @@ scrape_configs:
 		}
 		if len(back) != 150 || back[0].Seq != all[149] || back[149].Seq != all[0] {
 			t.Fatalf("back: %d events", len(back))
+		}
+	})
+
+	t.Run("mcp", func(t *testing.T) {
+		root.t = t
+		rpcN := 0
+		rpc := func(c *itClient, method string, params any) any {
+			t.Helper()
+			rpcN++
+			return c.must(200, "POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "id": rpcN, "method": method, "params": params})
+		}
+		call := func(c *itClient, tool string, args map[string]any) (string, bool) {
+			t.Helper()
+			out := rpc(c, "tools/call", map[string]any{"name": tool, "arguments": args})
+			if get(out, "error") != nil {
+				t.Fatalf("%s: %v", tool, out)
+			}
+			return fmt.Sprint(get(out, "result", "content", 0, "text")), get(out, "result", "isError") == true
+		}
+		toolNames := func(c *itClient) string {
+			var n []string
+			for _, tl := range get(rpc(c, "tools/list", nil), "result", "tools").([]any) {
+				n = append(n, fmt.Sprint(get(tl, "name")))
+			}
+			return strings.Join(n, ",")
+		}
+		anon.must(401, "POST", "/api/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"})
+		root.must(405, "GET", "/api/mcp", nil)
+		if v := get(rpc(root, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{},
+			"clientInfo": map[string]any{"name": "it", "version": "1"}}), "result", "protocolVersion"); v != "2025-06-18" {
+			t.Fatalf("initialize: %v", v)
+		}
+		if n := toolNames(root); !strings.Contains(n, "deploy") || !strings.Contains(n, "list_apps") {
+			t.Fatalf("root tools: %s", n)
+		}
+
+		// A project-limited viewer: read tools only, its project only.
+		root.must(200, "PUT", "/api/users/itmcp", map[string]any{"role": "viewer", "projects": []string{proj}})
+		defer root.call("DELETE", "/api/users/itmcp", nil)
+		tok := root.must(200, "POST", "/api/users/itmcp/tokens", map[string]any{"name": "agent"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		if n := toolNames(viewer); strings.Contains(n, "deploy") || strings.Contains(n, "set_env") || !strings.Contains(n, "app_logs") {
+			t.Fatalf("viewer tools: %s", n)
+		}
+		txt, isErr := call(viewer, "list_apps", nil)
+		var listed []map[string]any
+		if json.Unmarshal([]byte(txt), &listed); isErr || len(listed) == 0 {
+			t.Fatalf("list_apps: %s", txt)
+		}
+		for _, a := range listed {
+			if a["project"] != proj {
+				t.Fatalf("viewer sees %v", a["id"])
+			}
+		}
+		if txt, isErr = call(viewer, "set_env", map[string]any{"app": appID, "set": map[string]any{"X": "1"}}); !isErr || !strings.Contains(txt, "403") {
+			t.Fatalf("viewer set_env: %v %s", isErr, txt)
+		}
+		if txt, isErr = call(viewer, "get_app", map[string]any{"app": appID}); isErr || !strings.Contains(txt, appID) || strings.Contains(txt, "env\":{") {
+			t.Fatalf("get_app: %s", txt)
+		}
+		if txt, isErr = call(viewer, "env_keys", map[string]any{"app": appID}); isErr || !strings.Contains(txt, "env_keys") {
+			t.Fatalf("env_keys: %s", txt)
+		}
+		if txt, isErr = call(viewer, "app_status", map[string]any{"app": appID}); isErr || !strings.Contains(txt, "instances") {
+			t.Fatalf("app_status: %s", txt)
+		}
+
+		// Writes go through the same checks and into the audit log, marked.
+		missing := proj + "--staging--nope"
+		if txt, isErr = call(root, "deploy", map[string]any{"app": missing, "image": "nginx:1"}); !isErr || !strings.Contains(txt, "404") {
+			t.Fatalf("deploy of a missing app: %v %s", isErr, txt)
+		}
+		s.flushEvents()
+		txt, _ = call(root, "list_events", map[string]any{"type": "audit", "project": proj, "limit": 5})
+		if !strings.Contains(txt, "/api/apps/"+missing) || !strings.Contains(txt, "root+mcp") {
+			t.Fatalf("audit of the tool's write: %s", txt)
 		}
 	})
 
