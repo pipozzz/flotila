@@ -286,6 +286,10 @@ export const api = {
   // Platform components (admin): flotila's own jobs; remove optional ones.
   components: () => req('GET', '/api/components'),
   deleteComponent: (key) => req('DELETE', `/api/components/${enc(key)}`),
+  // Install or change one from its job file: the form, a plan, then PUT.
+  componentInstall: (key) => req('GET', `/api/components/${enc(key)}/install`),
+  planComponent: (key, variables) => req('POST', `/api/components/${enc(key)}/plan`, { variables }),
+  putComponent: (key, variables) => req('PUT', `/api/components/${enc(key)}`, { variables }),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),

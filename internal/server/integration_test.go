@@ -3187,6 +3187,52 @@ scrape_configs:
 		root.must(204, "DELETE", "/api/components/snapshots", nil)
 	})
 
+	t.Run("component install", func(t *testing.T) {
+		// Every embedded job file parses and plans; snapshots (periodic: no
+		// image pulled until it runs) is installed and changed.
+		root.t = t
+		sysWr := &api.WriteOptions{Namespace: render.SystemNamespace}
+		defer s.purgeJob("flotila-snapshot", sysWr)
+		defer nc.Variables().Delete("flotila/components/snapshots", nil)
+		for _, key := range []string{"edge", "registry", "logs", "log-collector", "autoscaler", "snapshots"} {
+			vars := map[string]string{}
+			if key == "registry" {
+				vars["domain"] = "registry.it.localhost"
+			}
+			p := root.must(200, "POST", "/api/components/"+key+"/plan", map[string]any{"variables": vars})
+			if get(p, "type") != "Added" && get(p, "type") != "Edited" && get(p, "type") != "None" {
+				t.Fatalf("%s plan: %v", key, p)
+			}
+		}
+		root.must(409, "GET", "/api/components/control-plane/install", nil)
+		root.must(409, "POST", "/api/components/crowdsec/plan", map[string]any{})
+		root.must(422, "POST", "/api/components/registry/plan", map[string]any{"variables": map[string]string{}}) // domain required
+		root.must(422, "POST", "/api/components/logs/plan", map[string]any{"variables": map[string]string{"max_disk_mb": "lots"}})
+		root.must(422, "POST", "/api/components/logs/plan", map[string]any{"variables": map[string]string{"nope": "1"}})
+
+		form := root.must(200, "GET", "/api/components/snapshots/install", nil)
+		if get(form, "file") != "deploy/jobs/snapshot.nomad.hcl" || get(form, "variables", 0, "name") != "schedule" || get(form, "variables", 0, "default") != "15 * * * *" || get(form, "notes", 0) == nil {
+			t.Fatalf("form: %v", form)
+		}
+		if p := root.must(200, "POST", "/api/components/snapshots/plan", map[string]any{"variables": map[string]string{"schedule": "0 3 * * *"}}); get(p, "type") != "Added" || get(p, "changes", 0) != "new job" {
+			t.Fatalf("plan: %v", p)
+		}
+		r := root.must(200, "PUT", "/api/components/snapshots", map[string]any{"variables": map[string]string{"schedule": "0 3 * * *"}})
+		if get(r, "component", "installed") != true || get(r, "component", "periodic") != "0 3 * * *" {
+			t.Fatalf("install: %v", r)
+		}
+		// The form now starts from the stored values; a change is a diff.
+		if f := root.must(200, "GET", "/api/components/snapshots/install", nil); get(f, "variables", 0, "value") != "0 3 * * *" || get(f, "installed") != true {
+			t.Fatalf("form after install: %v", f)
+		}
+		p := root.must(200, "POST", "/api/components/snapshots/plan", map[string]any{"variables": map[string]string{"schedule": "0 4 * * *"}})
+		if get(p, "type") != "Edited" || !strings.Contains(fmt.Sprint(get(p, "changes")), "Periodic.Specs: + 0 4 * * *") ||
+			!strings.Contains(fmt.Sprint(get(p, "changes")), "Periodic.Specs: − 0 3 * * *") {
+			t.Fatalf("change plan: %v", p)
+		}
+		root.must(204, "DELETE", "/api/components/snapshots", nil)
+	})
+
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})

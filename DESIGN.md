@@ -127,8 +127,14 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   counts only allocations of the current job version, so a rollout in
   progress shows as degraded rather than healthy. Removing purges the job
   but keeps its variable, so a reinstall needs no settings again.
-  Installing from the page is the next step (the specs are HCL files with
-  variables today).
+  Installing runs the same HCL files install.sh does, built into the
+  binary (`deploy/embed.go`) and parsed by Nomad with the form's values
+  as a variables file: one spec, not a second copy rendered in Go, and a
+  release's control plane installs that release's components. A Nomad
+  plan before registering shows the diff. Credentials stay in the jobs'
+  variables and out of the form (the snapshot job's management token
+  never passes through flotila); ACL policies of components are not
+  created by the control plane, which cannot write policies.
 - **Image scanning** runs Trivy in a batch job in `flotila-system`, not in
   the control plane: Trivy is a large binary with its own database, and a
   scan pulls whole images, which belongs on a client node with disk. One

@@ -72,22 +72,24 @@ func componentByKey(key string) (componentDef, bool) {
 
 type componentView struct {
 	componentDef
-	Installed  bool     `json:"installed"`
-	Status     string   `json:"status,omitempty"` // Nomad's job status
-	Type       string   `json:"type,omitempty"`   // service, system, batch
-	Image      string   `json:"image,omitempty"`
-	Version    string   `json:"version,omitempty"` // the image's tag
-	JobVersion uint64   `json:"job_version"`
-	Submitted  string   `json:"submitted,omitempty"`
-	Desired    int      `json:"desired"`
-	Running    int      `json:"running"`
-	Failed     int      `json:"failed"` // allocations that failed or were lost in the current version
-	Nodes      []string `json:"nodes,omitempty"`
-	Health     string   `json:"health"` // ok, degraded, down, missing, periodic
-	Periodic   string   `json:"periodic,omitempty"`
-	NextRun    string   `json:"next_run,omitempty"`
-	LastRun    *lastRun `json:"last_run,omitempty"`
-	Error      string   `json:"error,omitempty"`
+	Installed bool `json:"installed"`
+	// Installable from the UI (a job file here; not required, not managed elsewhere).
+	Installable bool     `json:"installable"`
+	Status      string   `json:"status,omitempty"` // Nomad's job status
+	Type        string   `json:"type,omitempty"`   // service, system, batch
+	Image       string   `json:"image,omitempty"`
+	Version     string   `json:"version,omitempty"` // the image's tag
+	JobVersion  uint64   `json:"job_version"`
+	Submitted   string   `json:"submitted,omitempty"`
+	Desired     int      `json:"desired"`
+	Running     int      `json:"running"`
+	Failed      int      `json:"failed"` // allocations that failed or were lost in the current version
+	Nodes       []string `json:"nodes,omitempty"`
+	Health      string   `json:"health"` // ok, degraded, down, missing, periodic
+	Periodic    string   `json:"periodic,omitempty"`
+	NextRun     string   `json:"next_run,omitempty"`
+	LastRun     *lastRun `json:"last_run,omitempty"`
+	Error       string   `json:"error,omitempty"`
 }
 
 type lastRun struct {
@@ -97,7 +99,7 @@ type lastRun struct {
 }
 
 func (s *Server) componentState(c componentDef) componentView {
-	v := componentView{componentDef: c, Health: "missing"}
+	v := componentView{componentDef: c, Health: "missing", Installable: componentFile(c) != ""}
 	q := &api.QueryOptions{Namespace: c.Namespace, AllowStale: true}
 	job, _, err := s.nomad.Jobs().Info(c.Job, q)
 	if isNotFound(err) {
@@ -133,6 +135,9 @@ func (s *Server) componentState(c componentDef) componentView {
 	}
 	if job.IsPeriodic() {
 		v.Periodic = deref(job.Periodic.Spec)
+		if len(job.Periodic.Specs) > 0 {
+			v.Periodic = strings.Join(job.Periodic.Specs, ", ")
+		}
 		if next, err := job.Periodic.Next(time.Now().In(periodicLocation(job.Periodic))); err == nil && !next.IsZero() {
 			v.NextRun = next.UTC().Format(time.RFC3339)
 		}
