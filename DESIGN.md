@@ -135,6 +135,15 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   variables and out of the form (the snapshot job's management token
   never passes through flotila); ACL policies of components are not
   created by the control plane, which cannot write policies.
+  An update is installing this release's file again: a component is
+  behind when its job's images differ from those of the file parsed with
+  its current values (parsing is cached per file and values, the page
+  polls). Image variables move to the new default only when they followed
+  the installing release's default (stored with the values) or, for a
+  hand install, the same repository; values come from the stored ones,
+  else from the job submission Nomad keeps (flotila registers with a
+  submission too). No separate version catalogue: the release is the
+  catalogue.
 - **Image scanning** runs Trivy in a batch job in `flotila-system`, not in
   the control plane: Trivy is a large binary with its own database, and a
   scan pulls whole images, which belongs on a client node with disk. One

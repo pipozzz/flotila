@@ -107,18 +107,23 @@ var componentNotes = map[string][]string{
 
 type componentSettings struct {
 	Values map[string]string `json:"values"`
+	// Defaults: the file's defaults when it was installed, so an update
+	// knows which image values followed the release.
+	Defaults map[string]string `json:"defaults,omitempty"`
 }
 
 func componentSettingsPath(key string) string { return "flotila/components/" + key }
 
-func (s *Server) storedComponentValues(key string) map[string]string {
+func (s *Server) storedComponent(key string) *componentSettings {
 	v, _, err := s.nomad.Variables().Peek(componentSettingsPath(key), nil)
 	if err != nil || v == nil {
 		return nil
 	}
 	var st componentSettings
-	json.Unmarshal([]byte(v.Items["settings"]), &st)
-	return st.Values
+	if json.Unmarshal([]byte(v.Items["settings"]), &st) != nil {
+		return nil
+	}
+	return &st
 }
 
 // installForm is what GET …/install answers.
@@ -129,6 +134,8 @@ type installForm struct {
 	Installed bool           `json:"installed"`
 	Variables []componentVar `json:"variables"`
 	Notes     []string       `json:"notes,omitempty"`
+	// Updates: image variables this release moves (already in the values).
+	Updates []imageUpdate `json:"updates,omitempty"`
 }
 
 func (s *Server) installableComponent(w http.ResponseWriter, r *http.Request) (componentDef, string, bool) {
@@ -149,24 +156,35 @@ func (s *Server) installableComponent(w http.ResponseWriter, r *http.Request) (c
 	return c, src, true
 }
 
-func (s *Server) componentForm(c componentDef, src string) installForm {
+// componentForm is the job file's variables with the values an install
+// or update starts from (job: the installed one, nil if none).
+func (s *Server) componentForm(c componentDef, src string, job *api.Job) installForm {
 	vars := jobVars(src)
-	defs, stored := s.componentDefaults(c), s.storedComponentValues(c.Key)
+	defs := s.componentDefaults(c)
 	for i := range vars {
 		v := &vars[i]
 		if d, ok := defs[v.Name]; ok && v.Required {
 			v.Default, v.Required = d, false
 		}
-		v.Value = v.Default
-		if val, ok := stored[v.Name]; ok {
-			v.Value = val
-		}
+	}
+	current, installDefaults := s.currentValues(c, job)
+	values, updates := releaseValues(vars, current, installDefaults)
+	for i := range vars {
+		v := &vars[i]
+		v.Value = values[v.Name]
 		if c.Key == "registry" && v.Name == "domain" && defs["domain"] != "" {
 			v.Value = defs["domain"] // the registry settings' domain
 		}
 	}
-	_, _, err := s.nomad.Jobs().Info(c.Job, &api.QueryOptions{Namespace: c.Namespace, AllowStale: true})
-	return installForm{Key: c.Key, Title: c.Title, File: c.Spec, Installed: err == nil, Variables: vars, Notes: componentNotes[c.Key]}
+	return installForm{Key: c.Key, Title: c.Title, File: c.Spec, Installed: job != nil, Variables: vars, Notes: componentNotes[c.Key], Updates: updates}
+}
+
+func (s *Server) installedJob(c componentDef) *api.Job {
+	job, _, err := s.nomad.Jobs().Info(c.Job, &api.QueryOptions{Namespace: c.Namespace, AllowStale: true})
+	if err != nil {
+		return nil
+	}
+	return job
 }
 
 // GET /api/components/{key}/install
@@ -175,7 +193,7 @@ func (s *Server) getComponentInstall(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, s.componentForm(c, src))
+	writeJSON(w, s.componentForm(c, src, s.installedJob(c)))
 }
 
 // hclVarFile renders the values as a variables file for the job's
@@ -230,44 +248,60 @@ type installBody struct {
 	Variables map[string]string `json:"variables"`
 }
 
+// parsedComponent is the job to register and what to keep about it.
+type parsedComponent struct {
+	c        componentDef
+	job      *api.Job
+	values   map[string]string // the variables used
+	defaults map[string]string // this release's defaults
+	src      string
+	varFile  string
+}
+
 // parseComponent turns the form into the job to register.
-func (s *Server) parseComponent(w http.ResponseWriter, r *http.Request) (componentDef, *api.Job, map[string]string, bool) {
+func (s *Server) parseComponent(w http.ResponseWriter, r *http.Request) (parsedComponent, bool) {
 	c, src, ok := s.installableComponent(w, r)
+	p := parsedComponent{c: c, src: src}
 	if !ok {
-		return c, nil, nil, false
+		return p, false
 	}
 	var body installBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
-		return c, nil, nil, false
+		return p, false
 	}
-	form := s.componentForm(c, src)
+	form := s.componentForm(c, src, s.installedJob(c))
 	varFile, used, err := hclVarFile(form.Variables, body.Variables)
 	if err != nil {
 		httpErr(w, 422, err)
-		return c, nil, nil, false
+		return p, false
 	}
 	job, err := s.nomad.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: src, Variables: varFile, Canonicalize: true})
 	if err != nil {
 		httpErr(w, 422, fmt.Errorf("parsing %s: %w", c.Spec, err))
-		return c, nil, nil, false
+		return p, false
 	}
 	if job.ID == nil || *job.ID != c.Job {
 		httpErr(w, 500, fmt.Errorf("%s defines job %v, not %s", c.Spec, deref(job.ID), c.Job))
-		return c, nil, nil, false
+		return p, false
 	}
 	job.Namespace = &c.Namespace
-	return c, job, used, true
+	p.job, p.values, p.varFile = job, used, varFile
+	p.defaults = map[string]string{}
+	for _, v := range form.Variables {
+		p.defaults[v.Name] = v.Default
+	}
+	return p, true
 }
 
 // POST /api/components/{key}/plan: what installing with these values
 // would change.
 func (s *Server) planComponent(w http.ResponseWriter, r *http.Request) {
-	c, job, _, ok := s.parseComponent(w, r)
+	p, ok := s.parseComponent(w, r)
 	if !ok {
 		return
 	}
-	plan, _, err := s.nomad.Jobs().Plan(job, true, &api.WriteOptions{Namespace: c.Namespace})
+	plan, _, err := s.nomad.Jobs().Plan(p.job, true, &api.WriteOptions{Namespace: p.c.Namespace})
 	if err != nil {
 		httpErr(w, 502, err)
 		return
@@ -387,18 +421,22 @@ func orDash(s string) string {
 	return s
 }
 
-// PUT /api/components/{key}: install or change the component.
+// PUT /api/components/{key}: install, change or update the component.
+// The job is registered with its source and variables, as nomad job run
+// would, so Nomad keeps what it was installed with.
 func (s *Server) putComponent(w http.ResponseWriter, r *http.Request) {
-	c, job, used, ok := s.parseComponent(w, r)
+	p, ok := s.parseComponent(w, r)
 	if !ok {
 		return
 	}
-	res, _, err := s.nomad.Jobs().Register(job, &api.WriteOptions{Namespace: c.Namespace})
+	c := p.c
+	sub := &api.JobSubmission{Source: p.src, Format: "hcl2", Variables: p.varFile}
+	res, _, err := s.nomad.Jobs().RegisterOpts(p.job, &api.RegisterOptions{Submission: sub}, &api.WriteOptions{Namespace: c.Namespace})
 	if err != nil {
 		httpErr(w, 502, err)
 		return
 	}
-	b, _ := json.Marshal(componentSettings{Values: used})
+	b, _ := json.Marshal(componentSettings{Values: p.values, Defaults: p.defaults})
 	if _, _, err := s.nomad.Variables().Create(&api.Variable{Path: componentSettingsPath(c.Key), Items: api.VariableItems{"settings": string(b)}}, nil); err != nil {
 		slog.Warn("component: store values", "component", c.Key, "err", err)
 	}

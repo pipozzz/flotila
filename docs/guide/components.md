@@ -41,9 +41,31 @@ schedule. **Preview changes** asks Nomad for a plan and lists what would
 change (`schedule: + 0 4 * * *`, an image tag), and groups that cannot be
 placed now (no edge node marked, not enough memory). **Install** or
 **Apply** then registers the job. The values are kept in
-`flotila/components/<key>`, so the next change starts from them; a
-component installed by `install.sh` starts from the file's defaults, and
-the preview shows where they differ from what runs.
+`flotila/components/<key>`, so the next change starts from them. A
+component installed by hand (`install.sh`, `nomad job run -var …`) starts
+from the variables Nomad kept with its job, else from the file's
+defaults; the preview shows where they differ from what runs. flotila
+registers the job with its source and variables too, as `nomad job run`
+does.
+
+## Updates
+
+A new flotila release brings new job files: newer images in their
+defaults (the edge's image follows `deploy/caddy/VERSION`) and fixed images
+such as the snapshot job's restic. A component whose job runs other
+images than this release's file would is marked **Update available**, with
+`running → release` per image. **Update** opens the same form with this
+release's values, and the preview shows the whole change before **Apply**.
+
+An image variable moves to the new default only when it followed the
+default of the release that installed it (for one installed by hand: the
+same repository with another tag). An image you set yourself stays, and
+your other values (ports, retention, schedule) are kept. Updates roll out
+like any job change: the job's `update` block (one at a time, auto revert
+for services).
+
+The control plane itself is upgraded on the [Cluster page](/guide/cluster#upgrades)
+page, node by node.
 
 Credentials stay out of the form: a component that needs them reads its
 variable, which `install.sh` or `nomad var put` writes, and the form says
@@ -65,7 +87,9 @@ A missing component also shows the `nomad job run` command, for
 installing by hand.
 
 ```
-GET    /api/components           every component with its state (admin)
+GET    /api/components           every component with its state (admin); "update":
+                                 {"variables":[{variable,from,to}],"images":["running → release"]}
+                                 when this release's job file runs other images
 GET    /api/components/{key}     one: control-plane, edge, registry, logs,
                                  log-collector, autoscaler, snapshots, crowdsec
 DELETE /api/components/{key}     stop and purge an optional component's job → 204;
@@ -74,7 +98,8 @@ GET    /api/components/{key}/install  the job file's variables with defaults and
                                  current values, notes
 POST   /api/components/{key}/plan     {"variables":{name: value}} → {"type": Added|Edited|None,
                                  "changes", "failed_placements", "warnings"}
-PUT    /api/components/{key}     {"variables":{…}}: install or change → {"eval_id","component"}
+PUT    /api/components/{key}     {"variables":{…}}: install, change or update (omitted values:
+                                 the form's, with this release's images) → {"eval_id","component"}
 GET    /api/registry             the build registry's settings: domain, username, endpoint,
                                  region, bucket, access_key_set, secret_key_set,
                                  env_registry, active, component

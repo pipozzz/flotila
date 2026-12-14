@@ -41,6 +41,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/deploy"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/autoscale"
@@ -3231,6 +3232,49 @@ scrape_configs:
 			t.Fatalf("change plan: %v", p)
 		}
 		root.must(204, "DELETE", "/api/components/snapshots", nil)
+	})
+
+	t.Run("component update", func(t *testing.T) {
+		// A snapshot job from an older release (another restic image,
+		// installed by hand) is behind; installing again updates it and
+		// keeps its schedule from the submission.
+		root.t = t
+		sysWr := &api.WriteOptions{Namespace: render.SystemNamespace}
+		defer s.purgeJob("flotila-snapshot", sysWr)
+		defer nc.Variables().Delete("flotila/components/snapshots", nil)
+		src, err := deploy.Jobs.ReadFile("jobs/snapshot.nomad.hcl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cur := regexp.MustCompile(`restic/restic:[0-9.]+`).FindString(string(src))
+		old := strings.Replace(string(src), cur, "restic/restic:0.16.0", 1)
+		vars := "schedule = \"0 5 * * *\"\n"
+		job, err := nc.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: old, Variables: vars, Canonicalize: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := nc.Jobs().RegisterOpts(job, &api.RegisterOptions{Submission: &api.JobSubmission{Source: old, Format: "hcl2", Variables: vars}}, sysWr); err != nil {
+			t.Fatal(err)
+		}
+		c := root.must(200, "GET", "/api/components/snapshots", nil)
+		if u := fmt.Sprint(get(c, "update", "images")); !strings.Contains(u, "restic/restic:0.16.0 → "+cur) {
+			t.Fatalf("update: %v", c)
+		}
+		if f := root.must(200, "GET", "/api/components/snapshots/install", nil); get(f, "variables", 0, "value") != "0 5 * * *" {
+			t.Fatalf("form keeps the submitted schedule: %v", f)
+		}
+		p := root.must(200, "POST", "/api/components/snapshots/plan", map[string]any{"variables": map[string]string{}})
+		if !strings.Contains(fmt.Sprint(get(p, "changes")), "restic/restic:0.16.0 → "+cur) {
+			t.Fatalf("plan: %v", p)
+		}
+		root.must(200, "PUT", "/api/components/snapshots", map[string]any{"variables": map[string]string{}})
+		c = root.must(200, "GET", "/api/components/snapshots", nil)
+		if get(c, "update") != nil || get(c, "periodic") != "0 5 * * *" {
+			t.Fatalf("after update: %v", c)
+		}
+		if sub, _, err := nc.Jobs().Submission("flotila-snapshot", int(get(c, "job_version").(float64)), &api.QueryOptions{Namespace: render.SystemNamespace}); err != nil || sub == nil || !strings.Contains(sub.Variables, "0 5 * * *") {
+			t.Fatalf("submission: %+v %v", sub, err)
+		}
 	})
 
 	t.Run("managed registry", func(t *testing.T) {
