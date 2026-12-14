@@ -956,7 +956,7 @@ scrape_configs:
 				t.Fatalf("rule %v", r)
 			}
 		}
-		if n := len(get(al, "kinds").([]any)); n != 7 {
+		if n := len(get(al, "kinds").([]any)); n != len(alertKinds) {
 			t.Fatalf("%d kinds", n)
 		}
 		// The built-in crash_loop rule (at the first crash too) is muted:
