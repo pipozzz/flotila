@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>{{ .Title }} status</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1f2328;--muted:#57606a;--line:#d8dee4;--ok:#1a7f37;--warn:#bf8700;--bad:#cf222e;--info:#0969da;--none:#d8dee4}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--muted:#9198a1;--line:#30363d;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#4493f8;--none:#30363d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:52rem;margin:0 auto;padding:2.5rem 1rem 3rem}
+h1{font-size:1.6rem;margin:0 0 .25rem}
+h2{font-size:1.05rem;margin:2rem 0 .75rem}
+.desc{color:var(--muted);margin:0 0 1.5rem;white-space:pre-line}
+.banner{border-radius:10px;padding:1rem 1.25rem;color:#fff;font-weight:600;margin:1.5rem 0}
+.banner.operational{background:var(--ok)}.banner.degraded{background:var(--warn)}.banner.outage{background:var(--bad)}.banner.maintenance{background:var(--info)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.comp{padding:1rem 1.25rem;border-top:1px solid var(--line)}
+.comp:first-child{border-top:0}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+.name{font-weight:600}
+.st{font-size:.85rem;font-weight:600}
+.st.up{color:var(--ok)}.st.down{color:var(--bad)}.st.paused,.st.pending{color:var(--muted)}
+.bars{display:flex;gap:2px;margin:.6rem 0 .3rem;height:30px}
+.bars span{flex:1;border-radius:2px;background:var(--none)}
+.bars .ok{background:var(--ok)}.bars .warn{background:var(--warn)}.bars .bad{background:var(--bad)}
+.axis{display:flex;justify-content:space-between;color:var(--muted);font-size:.75rem}
+.inc{padding:1rem 1.25rem;border-top:1px solid var(--line)}
+.inc:first-child{border-top:0}
+.inc h3{margin:0;font-size:1rem}
+.imp{font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:.03em;margin-left:.4rem}
+.imp.major{color:var(--bad)}.imp.minor{color:var(--warn)}.imp.maintenance{color:var(--info)}
+.upd{margin:.6rem 0 0}
+.upd b{font-weight:600}
+.upd p{margin:.15rem 0 0;white-space:pre-line}
+.time{color:var(--muted);font-size:.8rem}
+.empty{color:var(--muted);padding:1rem 1.25rem;margin:0}
+footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}
+@media (max-width:40rem){.bars{gap:1px}}
+</style>
+</head>
+<body>
+<main>
+<h1>{{ .Title }}</h1>
+{{ with .Description }}<p class="desc">{{ . }}</p>{{ end }}
+<div class="banner {{ .Status }}">{{ if eq .Status "operational" }}All systems operational{{ else if eq .Status "degraded" }}Some systems are having problems{{ else if eq .Status "outage" }}Major outage{{ else }}Maintenance in progress{{ end }}</div>
+
+{{ if .Components }}
+<div class="card">
+{{ range .Components }}
+<div class="comp">
+<div class="row"><span class="name">{{ .Name }}</span><span class="st {{ .Status }}">{{ if eq .Status "up" }}Operational{{ else if eq .Status "down" }}Down{{ else if eq .Status "paused" }}Not monitored{{ else }}No data yet{{ end }}</span></div>
+<div class="bars" role="img" aria-label="Daily uptime over 90 days">{{ range .Days }}<span class="{{ level .Uptime }}" title="{{ .Date }}: {{ pct .Uptime }}"></span>{{ end }}</div>
+<div class="axis"><span>90 days ago</span><span>{{ pct .Uptime }} uptime</span><span>Today</span></div>
+</div>
+{{ end }}
+</div>
+{{ end }}
+
+<h2>Incidents</h2>
+<div class="card">
+{{ range .Incidents }}
+<div class="inc">
+<h3>{{ .Title }}<span class="imp {{ .Impact }}">{{ .Impact }}</span></h3>
+<div class="time">{{ when .Created }}{{ if not .Resolved.IsZero }} · resolved {{ when .Resolved }}{{ end }}{{ with .Components }} · {{ range $i, $c := . }}{{ if $i }}, {{ end }}{{ $c }}{{ end }}{{ end }}</div>
+{{ range .Updates }}
+<div class="upd"><b>{{ title .Status }}</b> <span class="time">{{ when .Time }}</span><p>{{ .Message }}</p></div>
+{{ end }}
+</div>
+{{ else }}
+<p class="empty">No incidents in the last 14 days.</p>
+{{ end }}
+</div>
+
+<footer>Updated {{ when .Updated }}</footer>
+</main>
+</body>
+</html>

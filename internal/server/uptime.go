@@ -1,0 +1,485 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// Uptime checks: an HTTP request or a TCP connection the control plane
+// makes every interval_seconds. One replica at a time runs them (a lease in
+// flotila/uptime/lease); each run is added to the check's state (latest
+// results, hourly and daily sums). The check_down alert kind watches the
+// consecutive failures; status pages (statuspages.go) show them publicly.
+
+const (
+	uptimeLease       = 30 * time.Second
+	uptimeParallel    = 16
+	defaultExpect     = "200-399"
+	checkBodyMax      = 1 << 20 // read for the keyword
+	checkErrMax       = 200
+	checkIntervalMin  = 30
+	checkIntervalMax  = 86400
+	checkTimeoutMax   = 30
+	checkKeywordMax   = 200
+	checkUserAgent    = "flotila-uptime"
+	checkDefaultEvery = 60
+	checkDefaultLimit = 10
+)
+
+// checkView is a check with its state, for the API.
+type checkView struct {
+	*store.Check
+	Status   string             `json:"status"` // up | down | paused | pending
+	Last     *store.CheckResult `json:"last,omitempty"`
+	Since    time.Time          `json:"since,omitzero"`
+	Failures int                `json:"failures"`
+	Uptime   map[string]float64 `json:"uptime"`           // "24h", "7d", "30d" → percent; missing: no data
+	AvgMS    *float64           `json:"avg_ms,omitempty"` // over 24h
+	// Detail only.
+	Recent []store.CheckResult `json:"recent,omitempty"`
+	Hours  []store.CheckBucket `json:"hours,omitempty"`
+	Days   []store.CheckBucket `json:"days,omitempty"`
+}
+
+func newCheckView(c *store.Check, st *store.CheckState, now time.Time, detail bool) *checkView {
+	v := &checkView{Check: c, Status: "pending", Last: st.Last, Since: st.Since, Failures: st.Failures, Uptime: map[string]float64{}}
+	switch {
+	case c.Paused:
+		v.Status = "paused"
+	case st.Last != nil && st.Last.OK:
+		v.Status = "up"
+	case st.Last != nil:
+		v.Status = "down"
+	}
+	sum := func(bs []store.CheckBucket, from time.Time) (up, total int, ms int64) {
+		for _, b := range bs {
+			if !b.Start.Before(from) {
+				up, total, ms = up+b.Up, total+b.Total, ms+b.MS
+			}
+		}
+		return
+	}
+	if up, total, ms := sum(st.Hours, now.Add(-24*time.Hour).Truncate(time.Hour)); total > 0 {
+		v.Uptime["24h"] = 100 * float64(up) / float64(total)
+		avg := float64(ms) / float64(total)
+		v.AvgMS = &avg
+	}
+	day := func(n int) time.Time {
+		y, m, d := now.UTC().AddDate(0, 0, -n+1).Date()
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	for k, n := range map[string]int{"7d": 7, "30d": 30, "90d": 90} {
+		if up, total, _ := sum(st.Days, day(n)); total > 0 {
+			v.Uptime[k] = 100 * float64(up) / float64(total)
+		}
+	}
+	if detail {
+		v.Recent, v.Hours, v.Days = st.Recent, st.Hours, st.Days
+	}
+	return v
+}
+
+func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
+	cs, err := s.store.ListChecks()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	id, now := who(r), time.Now().UTC()
+	out := []*checkView{}
+	for _, c := range cs {
+		if !id.sees(c.Project) {
+			continue
+		}
+		st, err := s.store.CheckState(c.ID)
+		if err != nil {
+			st = &store.CheckState{}
+		}
+		out = append(out, newCheckView(c, st, now, false))
+	}
+	writeJSON(w, out)
+}
+
+func (s *Server) loadCheck(w http.ResponseWriter, r *http.Request) *store.Check {
+	c, err := s.store.GetCheck(r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !who(r).sees(c.Project)) {
+		httpErr(w, 404, store.ErrNotFound)
+		return nil
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return nil
+	}
+	return c
+}
+
+func (s *Server) getCheck(w http.ResponseWriter, r *http.Request) {
+	c := s.loadCheck(w, r)
+	if c == nil {
+		return
+	}
+	st, err := s.store.CheckState(c.ID)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	writeJSON(w, newCheckView(c, st, time.Now().UTC(), true))
+}
+
+// validCheck fills the defaults and checks the fields.
+func validCheck(c *store.Check) error {
+	if c.Type == "" {
+		c.Type = "http"
+	}
+	if c.Interval == 0 {
+		c.Interval = checkDefaultEvery
+	}
+	if c.Timeout == 0 {
+		c.Timeout = min(checkDefaultLimit, c.Interval)
+	}
+	c.Target = strings.TrimSpace(c.Target)
+	switch c.Type {
+	case "http":
+		u, err := url.Parse(c.Target)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("target: an http:// or https:// URL")
+		}
+		if c.Expect == "" {
+			c.Expect = defaultExpect
+		}
+		if _, err := parseExpect(c.Expect); err != nil {
+			return err
+		}
+		if len(c.Keyword) > checkKeywordMax {
+			return fmt.Errorf("keyword: at most %d characters", checkKeywordMax)
+		}
+	case "tcp":
+		host, port, err := net.SplitHostPort(c.Target)
+		if p, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || p < 1 || p > 65535 {
+			return errors.New("target: host:port")
+		}
+		if c.Expect != "" || c.Keyword != "" {
+			return errors.New("expect_status and keyword are for http checks")
+		}
+	default:
+		return errors.New("type: http or tcp")
+	}
+	if len(c.Target) > 500 {
+		return errors.New("target: at most 500 characters")
+	}
+	if c.Interval < checkIntervalMin || c.Interval > checkIntervalMax {
+		return fmt.Errorf("interval_seconds: %d to %d", checkIntervalMin, checkIntervalMax)
+	}
+	if c.Timeout < 1 || c.Timeout > checkTimeoutMax || c.Timeout > c.Interval {
+		return fmt.Errorf("timeout_seconds: 1 to %d, at most the interval", checkTimeoutMax)
+	}
+	return nil
+}
+
+// parseExpect reads "200-399" or "200,204,301-302" into ranges.
+func parseExpect(s string) ([][2]int, error) {
+	var out [][2]int
+	bad := fmt.Errorf("expect_status %q: status codes and ranges, e.g. 200-399 or 200,204", s)
+	for part := range strings.SplitSeq(s, ",") {
+		lo, hi, isRange := strings.Cut(strings.TrimSpace(part), "-")
+		a, err := strconv.Atoi(strings.TrimSpace(lo))
+		if err != nil {
+			return nil, bad
+		}
+		b := a
+		if isRange {
+			if b, err = strconv.Atoi(strings.TrimSpace(hi)); err != nil {
+				return nil, bad
+			}
+		}
+		if a < 100 || b > 599 || a > b {
+			return nil, bad
+		}
+		out = append(out, [2]int{a, b})
+	}
+	return out, nil
+}
+
+// putCheck: PUT /api/checks/{id}, id = <project>--<name>. The results of an
+// existing check are kept.
+func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
+	var c store.Check
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&c); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	cid := r.PathValue("id")
+	project, name, ok := strings.Cut(cid, "--")
+	if !ok {
+		httpErr(w, 422, errors.New("check ID: <project>--<name>"))
+		return
+	}
+	for _, p := range [][2]string{{"project", project}, {"check", name}} {
+		if err := app.ValidSegment(p[0], p[1]); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
+	id := who(r)
+	if !id.sees(project) {
+		httpErr(w, 403, errors.New("not in your projects"))
+		return
+	}
+	if _, err := s.store.GetProject(project); errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 422, fmt.Errorf("project %q does not exist", project))
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if err := validCheck(&c); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	c.ID, c.Project, c.Name, c.By, c.Created = cid, project, name, id.Name, time.Now().UTC()
+	if old, err := s.store.GetCheck(cid); err == nil {
+		c.By, c.Created = old.By, old.Created
+	}
+	if err := s.store.PutCheck(&c); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	s.uptimeMu.Lock()
+	delete(s.uptimeLast, cid) // a changed check runs on the next tick
+	s.uptimeMu.Unlock()
+	writeJSON(w, newCheckView(&c, &store.CheckState{}, time.Now().UTC(), false))
+}
+
+func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
+	c := s.loadCheck(w, r)
+	if c == nil {
+		return
+	}
+	pages, err := s.store.ListStatusPages()
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	for _, p := range pages {
+		for _, comp := range p.Components {
+			if comp.Check == c.ID {
+				httpErr(w, 409, fmt.Errorf("status page %s shows this check; remove it there first", p.Name))
+				return
+			}
+		}
+	}
+	if err := s.store.DeleteCheck(c.ID); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// runCheckNow: POST /api/checks/{id}/run runs the check now and records
+// the result (also for a paused check).
+func (s *Server) runCheckNow(w http.ResponseWriter, r *http.Request) {
+	c := s.loadCheck(w, r)
+	if c == nil {
+		return
+	}
+	res := s.recordCheck(r.Context(), c)
+	writeJSON(w, res)
+}
+
+// recordCheck runs the check and adds the result to its state.
+func (s *Server) recordCheck(ctx context.Context, c *store.Check) store.CheckResult {
+	res := probe(ctx, c)
+	st, err := s.store.CheckState(c.ID)
+	if err != nil {
+		slog.Warn("uptime: state", "check", c.ID, "err", err)
+		return res
+	}
+	st.Add(res)
+	if err := s.store.PutCheckState(c.ID, st); err != nil {
+		slog.Warn("uptime: store result", "check", c.ID, "err", err)
+	}
+	s.uptimeMu.Lock()
+	if s.uptimeLast == nil {
+		s.uptimeLast = map[string]time.Time{}
+	}
+	s.uptimeLast[c.ID] = res.Time
+	s.uptimeMu.Unlock()
+	return res
+}
+
+// probe runs the check once.
+func probe(ctx context.Context, c *store.Check) store.CheckResult {
+	start := time.Now().UTC()
+	res := store.CheckResult{Time: start}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.Timeout)*time.Second)
+	defer cancel()
+	fail := func(err error) store.CheckResult {
+		res.MS = int(time.Since(start).Milliseconds())
+		res.Error = truncate(err.Error(), checkErrMax)
+		return res
+	}
+	if c.Type == "tcp" {
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", c.Target)
+		if err != nil {
+			return fail(err)
+		}
+		conn.Close()
+		res.MS, res.OK = int(time.Since(start).Milliseconds()), true
+		return res
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", c.Target, nil)
+	if err != nil {
+		return fail(err)
+	}
+	req.Header.Set("User-Agent", checkUserAgent)
+	resp, err := checkHTTP.Do(req)
+	if err != nil {
+		return fail(err)
+	}
+	defer resp.Body.Close()
+	res.Code = resp.StatusCode
+	var body []byte
+	if c.Keyword != "" {
+		if body, err = io.ReadAll(io.LimitReader(resp.Body, checkBodyMax)); err != nil {
+			return fail(err)
+		}
+	}
+	res.MS = int(time.Since(start).Milliseconds())
+	expect := c.Expect
+	if expect == "" {
+		expect = defaultExpect
+	}
+	ranges, _ := parseExpect(expect)
+	ok := false
+	for _, rg := range ranges {
+		ok = ok || (res.Code >= rg[0] && res.Code <= rg[1])
+	}
+	switch {
+	case !ok:
+		res.Error = fmt.Sprintf("status %d, expected %s", res.Code, expect)
+	case c.Keyword != "" && !strings.Contains(string(body), c.Keyword):
+		res.Error = fmt.Sprintf("response does not contain %q", truncate(c.Keyword, 60))
+	default:
+		res.OK = true
+	}
+	return res
+}
+
+// checkHTTP keeps no connections: each run measures a fresh request.
+var checkHTTP = &http.Client{Transport: &http.Transport{
+	Proxy:             http.ProxyFromEnvironment,
+	DisableKeepAlives: true,
+	TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
+}}
+
+type uptimeState struct {
+	uptimeMu   sync.Mutex
+	uptimeLast map[string]time.Time // check ID → last run, on the lease holder
+	uptimeHeld bool
+}
+
+// Uptime runs on every replica; the one holding the lease runs the checks
+// that are due.
+func (s *Server) Uptime(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.uptimeOnce(ctx)
+		}
+	}
+}
+
+func (s *Server) uptimeOnce(ctx context.Context) {
+	if s.writable() != nil {
+		return
+	}
+	now := time.Now().UTC()
+	held, err := s.store.TakeUptimeLease(replicaID, now, now.Add(uptimeLease))
+	if err != nil || !held {
+		s.uptimeMu.Lock()
+		if s.uptimeHeld { // another replica took over: its runs are not ours
+			s.uptimeLast, s.uptimeHeld = nil, false
+		}
+		s.uptimeMu.Unlock()
+		return
+	}
+	s.uptimeMu.Lock()
+	s.uptimeHeld = true
+	s.uptimeMu.Unlock()
+	cs, err := s.store.ListChecks()
+	if err != nil {
+		slog.Warn("uptime: list checks", "err", err)
+		return
+	}
+	sem := make(chan struct{}, uptimeParallel)
+	var wg sync.WaitGroup
+	for _, c := range cs {
+		if c.Paused {
+			continue
+		}
+		s.uptimeMu.Lock()
+		last, known := s.uptimeLast[c.ID]
+		s.uptimeMu.Unlock()
+		if !known { // first time on this replica: from the stored state
+			if st, err := s.store.CheckState(c.ID); err == nil && st.Last != nil {
+				last = st.Last.Time
+			}
+		}
+		if now.Sub(last) < time.Duration(c.Interval)*time.Second {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer func() { <-sem; wg.Done() }()
+			s.recordCheck(ctx, c)
+		}()
+	}
+	wg.Wait()
+}
+
+// checkObservations feeds the check_down alerts: checks failing now, with
+// the number of consecutive failures.
+func (s *Server) checkObservations() ([]observation, error) {
+	cs, err := s.store.ListChecks()
+	if err != nil {
+		return nil, err
+	}
+	var out []observation
+	for _, c := range cs {
+		if c.Paused {
+			continue
+		}
+		st, err := s.store.CheckState(c.ID)
+		if err != nil {
+			return nil, err
+		}
+		if st.Failures == 0 || st.Last == nil {
+			continue
+		}
+		n, since, why := st.Failures, st.Since, st.Last.Error
+		out = append(out, observation{kind: "check_down", target: c.ID, name: "check " + c.ID, project: c.Project, ws: c.Name,
+			value: float64(n), detail: func(float64) string {
+				return fmt.Sprintf("check %s (%s) failed %d times in a row since %s: %s", c.Name, c.Target, n, since.Format(time.RFC3339), why)
+			}})
+	}
+	return out, nil
+}

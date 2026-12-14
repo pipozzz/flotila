@@ -123,6 +123,20 @@ POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
 POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
+GET    /api/checks               uptime checks with state and uptime (24h/7d/30d/90d), see
+                                 [Uptime and status pages](/guide/uptime)
+GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target","interval_seconds",
+                                 "timeout_seconds","expect_status","keyword","paused"} (deployer);
+                                 GET adds recent runs, hourly and daily sums; DELETE: 409 while
+                                 a status page shows it
+POST   /api/checks/{id}/run      run now and record the result (deployer)
+GET    /api/status-pages         GET/PUT/DELETE /api/status-pages/{name} (PUT/DELETE: deployer)
+                                 PUT {"project","title","description","domain","components":
+                                 [{"name","check"}]}; incidents are kept
+POST   /api/status-pages/{name}/incidents       {"title","impact","components","status","message"}
+POST   /api/status-pages/{name}/incidents/{id}  {"status","message"}: an update ("resolved" closes it)
+DELETE /api/status-pages/{name}/incidents/{id}
+GET    /status/{name}            the public page (no auth); /status/{name}/status.json as JSON
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
 GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens

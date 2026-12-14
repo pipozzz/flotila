@@ -491,6 +491,7 @@ const alertKinds = [
   { kind: 'disk_high', title: 'Disk high', unit: 'percent', default_threshold: 90, default_for_seconds: 300, scoped: false, metrics: true, help: 'How full a disk of a node is.' },
   { kind: 'error_rate', title: 'Error rate', unit: 'percent', default_threshold: 5, default_for_seconds: 300, scoped: true, metrics: true, help: "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)." },
   { kind: 'latency_high', title: 'Latency high', unit: 'ms', default_threshold: 2000, default_for_seconds: 300, scoped: true, metrics: true, help: '95th percentile response time of a service at the edge, over 5 minutes.' },
+  { kind: 'check_down', title: 'Check down', unit: 'count', default_threshold: 2, default_for_seconds: 0, scoped: true, metrics: false, help: "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)." },
 ]
 const alertRules = [
   { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'] },
@@ -1271,6 +1272,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/import/compose') return importMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
+  if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
@@ -1363,7 +1365,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)
@@ -1471,6 +1473,110 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
 
 // A pretend shell for the demo: same interface as the WebSocket the Shell
 // component opens (binary frames for bytes, JSON text frames for control).
+// ---- uptime checks and status pages ----
+const checkDefs = [
+  { id: 'shop--storefront', project: 'shop', name: 'storefront', type: 'http', target: 'https://shop.example.com/', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', keyword: 'Add to cart', base: 180, flaky: 0.004 },
+  { id: 'shop--api', project: 'shop', name: 'api', type: 'http', target: 'https://api.shop.example.com/health', interval_seconds: 30, timeout_seconds: 5, expect_status: '200', base: 45, flaky: 0.001 },
+  { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true },
+  { id: 'shop--postgres', project: 'shop', name: 'postgres', type: 'tcp', target: 'db.shop.internal:5432', interval_seconds: 60, timeout_seconds: 5, base: 2, flaky: 0 },
+]
+function checkState(d) {
+  const now = Date.now(), step = d.interval_seconds * 1000
+  const recent = []
+  for (let i = 119; i >= 0; i--) {
+    const fail = d.down && i < 4
+    recent.push({ time: new Date(now - i * step).toISOString(), ok: !fail, ms: fail ? d.timeout_seconds * 1000 : Math.round(d.base * (0.8 + Math.random() * 0.5 + (i % 37 === 0 ? 1.5 : 0))),
+      ...(d.type === 'http' && !fail ? { code: 200 } : {}), ...(fail ? { error: 'context deadline exceeded (Client.Timeout exceeded while awaiting headers)' } : {}) })
+  }
+  const perDay = 86400 / d.interval_seconds
+  const days = []
+  for (let i = 89; i >= 0; i--) {
+    const t = new Date(now - i * 864e5)
+    const start = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate())).toISOString()
+    const bad = i === 0 && d.down ? 4 : Math.random() < d.flaky * 30 ? Math.round(Math.random() * perDay * 0.02) : 0
+    if (d.id === 'shop--storefront' && i > 70) continue // added later
+    days.push({ start, up: perDay - bad, total: perDay, ms_sum: perDay * d.base })
+  }
+  const hours = Array.from({ length: 48 }, (_, i) => ({ start: new Date(now - (47 - i) * 36e5).toISOString(), up: 3600 / d.interval_seconds - (d.down && i === 47 ? 4 : 0), total: 3600 / d.interval_seconds, ms_sum: (3600 / d.interval_seconds) * d.base }))
+  return { recent, days, hours }
+}
+const checksMock = checkDefs.map(({ base, flaky, down, ...c }) => ({ ...c, created_by: 'admin', created: mins(60 * 24 * 90), ...checkState({ ...c, base, flaky, down }) }))
+function checkView(c, detail) {
+  const sum = (bs, from) => bs.filter((b) => Date.parse(b.start) >= from).reduce((a, b) => ({ up: a.up + b.up, total: a.total + b.total, ms: a.ms + b.ms_sum }), { up: 0, total: 0, ms: 0 })
+  const last = c.recent.at(-1)
+  let fails = 0
+  for (let i = c.recent.length - 1; i >= 0 && !c.recent[i].ok; i--) fails++
+  const uptime = {}
+  const h = sum(c.hours, Date.now() - 864e5 - 36e5)
+  if (h.total) uptime['24h'] = (100 * h.up) / h.total
+  for (const [k, n] of [['7d', 7], ['30d', 30], ['90d', 90]]) { const x = sum(c.days, Date.now() - n * 864e5); if (x.total) uptime[k] = (100 * x.up) / x.total }
+  const { recent, days, hours, ...rest } = c
+  const v = { ...rest, status: c.paused ? 'paused' : last ? (last.ok ? 'up' : 'down') : 'pending', last, failures: fails,
+    since: c.recent[c.recent.length - Math.max(fails, 1)]?.time, uptime, avg_ms: h.total ? h.ms / h.total : undefined }
+  return detail ? structuredClone({ ...v, recent, days, hours }) : structuredClone(v)
+}
+const statusPagesMock = [{
+  name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
+  components: [{ name: 'Storefront', check: 'shop--storefront' }, { name: 'API', check: 'shop--api' }, { name: 'Payments', check: 'shop--payments' }],
+  incidents: [
+    { id: 'a1b2c3d4e5f6', title: 'Payments time out', impact: 'minor', components: ['Payments'], status: 'identified', created: mins(9),
+      updates: [{ time: mins(3), status: 'identified', message: 'The payment provider has an outage; card payments fail, invoices still work.', by: 'admin' },
+        { time: mins(9), status: 'investigating', message: 'Some payments time out. We are looking into it.', by: 'admin' }] },
+    { id: 'f6e5d4c3b2a1', title: 'Scheduled database upgrade', impact: 'maintenance', components: ['API'], status: 'resolved', created: mins(60 * 24 * 3), resolved: mins(60 * 24 * 3 - 25),
+      updates: [{ time: mins(60 * 24 * 3 - 25), status: 'resolved', message: 'Postgres 17 is live.', by: 'admin' }, { time: mins(60 * 24 * 3), status: 'monitoring', message: 'Upgrading Postgres; the API may answer slowly for a few minutes.', by: 'admin' }] },
+  ],
+}]
+function uptimeMock(method, p, body) {
+  let m
+  if (p === '/api/checks') return checksMock.map((c) => checkView(c))
+  if ((m = p.match(/^\/api\/checks\/([^/]+)(\/run)?$/))) {
+    const id = decodeURIComponent(m[1])
+    let c = checksMock.find((x) => x.id === id)
+    if (m[2]) {
+      if (!c) fail(404, 'not found')
+      const r = c.recent.at(-1).ok ? { time: new Date().toISOString(), ok: true, ms: 120, code: 200 } : { time: new Date().toISOString(), ok: false, ms: 5000, error: c.recent.at(-1).error }
+      c.recent.push(r); c.recent.shift(); return r
+    }
+    if (method === 'GET') { if (!c) fail(404, 'not found'); return checkView(c, true) }
+    if (method === 'DELETE') {
+      if (statusPagesMock.some((sp) => sp.components.some((x) => x.check === id))) fail(409, 'status page shop shows this check; remove it there first')
+      checksMock.splice(checksMock.indexOf(c), 1); return null
+    }
+    const [project, name] = id.split('--')
+    if (!c) { c = { id, project, name, created_by: 'admin', created: new Date().toISOString(), recent: [], days: [], hours: [] }; checksMock.push(c) }
+    Object.assign(c, { type: 'http', ...body })
+    return checkView(c)
+  }
+  if (p === '/api/status-pages') return structuredClone(statusPagesMock)
+  if ((m = p.match(/^\/api\/status-pages\/([^/]+)(?:\/incidents(?:\/([^/]+))?)?$/))) {
+    const name = decodeURIComponent(m[1])
+    let sp = statusPagesMock.find((x) => x.name === name)
+    const now = new Date().toISOString()
+    if (p.includes('/incidents')) {
+      if (!sp) fail(404, 'not found')
+      if (!m[2]) {
+        sp.incidents.unshift({ id: Math.random().toString(16).slice(2, 14), title: body.title, impact: body.impact, components: body.components, status: body.status, created: now,
+          ...(body.status === 'resolved' ? { resolved: now } : {}), updates: [{ time: now, status: body.status, message: body.message, by: 'admin' }] })
+        return structuredClone(sp)
+      }
+      const i = sp.incidents.findIndex((x) => x.id === m[2])
+      if (i < 0) fail(404, 'not found')
+      if (method === 'DELETE') { sp.incidents.splice(i, 1); return structuredClone(sp) }
+      const inc = sp.incidents[i]
+      inc.status = body.status
+      inc.updates.unshift({ time: now, status: body.status, message: body.message, by: 'admin' })
+      if (body.status === 'resolved') inc.resolved = now; else delete inc.resolved
+      return structuredClone(sp)
+    }
+    if (method === 'GET') { if (!sp) fail(404, 'not found'); return structuredClone(sp) }
+    if (method === 'DELETE') { statusPagesMock.splice(statusPagesMock.indexOf(sp), 1); return null }
+    if (!sp) { sp = { name, incidents: [] }; statusPagesMock.push(sp) }
+    Object.assign(sp, body)
+    return structuredClone(sp)
+  }
+  fail(404, 'not found')
+}
+
 export function mockSocket(url) {
   // Parse by hand: in the demo the page origin may be data: or file:.
   const [, kind = 'apps', rawId = 'app'] = url.match(/\/api\/(apps|dbs)\/([^/?]+)\/exec/) ?? []

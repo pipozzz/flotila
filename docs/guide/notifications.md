@@ -7,7 +7,8 @@ webhook that receives the event as JSON. Each channel picks events
 `drill_failed` by default; also `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
 `rollout_failed`, `rollout_succeeded`, `update_available`) and [alerts](#alerts) (`node_down`, `service_down`,
-`crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`), and
+`crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
+`check_down`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -30,6 +31,7 @@ alerts.
 | `disk_high` | how full a disk of a node is | 90% for 5 minutes |
 | `error_rate` | share of requests to a service's domains answered with 5xx at the edge, over 5 minutes (only with at least a request a minute) | 5% for 5 minutes |
 | `latency_high` | 95th percentile response time of a service at the edge, over 5 minutes | 2000 ms for 5 minutes |
+| `check_down` | consecutive failed runs of an [uptime check](/guide/uptime) (scope: its project, the check's name as app) | 2 or more, at once |
 
 ### Rules
 

@@ -21,6 +21,7 @@
       { group: 'Navigation', icon: 'code', title: 'Plan from file (flotila.yaml)', run: () => go(href.plan()) },
       { group: 'Navigation', icon: 'upload', title: 'Import from docker-compose', run: () => go(href.importCompose()) },
       { group: 'Navigation', icon: 'eye', title: 'Image watches', run: () => go(href.watches()) },
+      { group: 'Navigation', icon: 'globe', title: 'Uptime checks and status pages', run: () => go(href.uptime()) },
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),
       { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
       ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }, { group: 'Navigation', icon: 'layers', title: 'System: release, schema, backups', run: () => go(href.system()) }] : []),
