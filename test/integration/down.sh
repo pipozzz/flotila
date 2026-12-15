@@ -12,6 +12,13 @@ if curl -sf $NOMAD_ADDR/v1/status/leader >/dev/null 2>&1; then
   done
   sleep 3
 fi
+# The agent's plugin processes (logmon, docker_logger, executor) are its
+# children; they outlive it, and orphans of earlier runs piled up and
+# spun the CPU. Note them before the agent goes.
+plugins=""
+for a in $(pgrep -f "nomad agent -dev -config $RUN/nomad.hcl"); do
+  plugins="$plugins $(pgrep -P "$a" | tr '\n' ' ')"
+done
 # Only the agents started with this state dir.
 ${SUDO:-} pkill -f "nomad agent -dev -config $RUN/nomad.hcl" 2>/dev/null
 [ -f "$RUN/consul.pid" ] && kill "$(cat "$RUN/consul.pid")" 2>/dev/null
@@ -21,6 +28,8 @@ for i in $(seq 30); do
     { [ -f "$RUN/consul.pid" ] && kill -0 "$(cat "$RUN/consul.pid")" 2>/dev/null; } || break
   sleep 1
 done
+# shellcheck disable=SC2086 # a list of pids
+[ -n "${plugins// /}" ] && ${SUDO:-} kill $plugins 2>/dev/null
 # Containers of allocations the agent had not stopped yet (jobs purged a
 # moment before) outlive it, and dangling-container GC is off (up.sh). Only
 # this agent's containers mount something under its state dir.
@@ -36,4 +45,10 @@ if [ -r /proc/mounts ]; then
   awk -v run="$RUN/" 'index($2, run) == 1 {print $2}' /proc/mounts | sort -r |
     while read -r m; do ${SUDO:-} umount "$m" 2>/dev/null || ${SUDO:-} umount -l "$m"; done
 fi
-${SUDO:-} rm -rf "$RUN"
+${SUDO:-} rm -rf "$RUN" 2>/dev/null
+# Containers write files as root into volumes and alloc dirs; without sudo
+# remove those through a container.
+if [ -d "$RUN" ] && command -v docker >/dev/null 2>&1; then
+  docker run --rm -v "$RUN:/run-state" busybox:1.37 sh -c 'rm -rf /run-state/* /run-state/.[!.]*' >/dev/null 2>&1
+  rm -rf "$RUN"
+fi
