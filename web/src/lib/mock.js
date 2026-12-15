@@ -934,6 +934,9 @@ const gitConns = [
 ]
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
+const secretStores = [
+  { project: 'shop', name: 'vault', kind: 'vault', address: 'https://vault.internal:8200', mount: 'secret', kv_version: 2, refresh_minutes: 15, auth: 'approle' },
+]
 const envGroups = [
   { project: 'shop', name: 'mail', description: 'Outgoing mail (Postmark)', env: { SMTP_HOST: 'smtp.postmarkapp.com', SMTP_USER: 'x', SMTP_PASSWORD: 'x' } },
   { project: 'shop', environment: 'staging', name: 'mail', description: 'Mail catcher', env: { SMTP_HOST: 'mailpit' } },
@@ -1069,6 +1072,25 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) envGroups.push(g); else envGroups[i] = g
     const view = groupView(g)
     return { group: view, rollout: i >= 0 && view.apps.length ? 'mock-redeploy' : '' }
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/secret-stores(?:\/([^/]+))?(\/test)?$/))) {
+    const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])
+    const view = (s) => ({ ...s, used_by: Object.values(apps).filter((a) => a.project === project && Object.values(a.env ?? {}).some((v) => String(v).includes(`secret:${s.name}:`))).map((a) => a.id) })
+    if (!name) return secretStores.filter((s) => s.project === project).map(view)
+    const i = secretStores.findIndex((s) => s.project === project && s.name === name)
+    if (m[3]) { if (i < 0) fail(404, 'secret store not found'); return body?.path ? { ok: true, found: !String(body.key).startsWith('x') } : { ok: true } }
+    if (method === 'GET') { if (i < 0) fail(404, 'secret store not found'); return view(secretStores[i]) }
+    if (method === 'DELETE') {
+      if (i < 0) fail(404, 'secret store not found')
+      if (view(secretStores[i]).used_by.length) fail(409, `secret store "${name}" is used by ${view(secretStores[i]).used_by.join(', ')}`)
+      secretStores.splice(i, 1); return null
+    }
+    const auth = body.client_id ? 'universal_auth' : body.role_id ? 'approle' : body.token ? 'token' : secretStores[i]?.auth ?? 'none'
+    if (auth === 'none') fail(422, 'credentials: required')
+    const s = { project, name, kind: body.kind, address: body.address, ...(body.kind === 'vault' ? { mount: body.mount || 'secret', kv_version: body.kv_version || 2, namespace: body.namespace } : {}),
+      ...(body.kind === 'infisical' ? { infisical_project: body.infisical_project, infisical_env: body.infisical_env } : {}), refresh_minutes: body.refresh_minutes ?? 0, auth }
+    if (i < 0) secretStores.push(s); else secretStores[i] = s
+    return { store: view(s), rollout: '' }
   }
   if (p === '/api/registries') {
     const hosts = Object.values(apps).map((x) => { const f = (x.image ?? '').split('/')[0]; return /[.:]|^localhost$/.test(f) && x.image.includes('/') ? f : 'registry-1.docker.io' })

@@ -95,6 +95,7 @@ func main() {
 	go srv.Rollouts(ctx, 5*time.Second)
 	go srv.Watches(ctx, time.Minute)
 	go srv.Uptime(ctx, 10*time.Second)
+	go srv.SecretRefresh(ctx, time.Minute)
 	go srv.Webhooks(ctx, 5*time.Second)
 	go srv.Autoscaling(ctx, 30*time.Second)
 	go srv.EdgeDNS(ctx, 30*time.Second)

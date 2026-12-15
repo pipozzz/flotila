@@ -138,6 +138,19 @@ PATCH  /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"
                                  (deployer): sets and removes single variables, keeps the
                                  rest; creates the group if missing; → as PUT
 DELETE /api/projects/{project}/env-groups/{name}[?environment=e]  409 while apps take it
+GET    /api/projects/{project}/secret-stores  external secret stores: name, kind (vault |
+                                 onepassword | infisical), address, mount, kv_version, namespace,
+                                 infisical_project, infisical_env, refresh_minutes, auth (token |
+                                 approle | universal_auth), used_by (apps, env groups); never
+                                 credentials
+GET    /api/projects/{project}/secret-stores/{name}  one store
+PUT    /api/projects/{project}/secret-stores/{name}  the fields above plus write-only token,
+                                 role_id + secret_id (Vault AppRole), client_id + client_secret
+                                 (Infisical) (admin); omitted credentials keep the stored ones;
+                                 → {"store", "rollout"}; see [External secrets](/guide/env#external-secrets)
+DELETE /api/projects/{project}/secret-stores/{name}  (admin) 409 while referenced
+POST   /api/projects/{project}/secret-stores/{name}/test  {"path"?,"key"?} (deployer): signs in
+                                 and looks the secret up → {"ok","error"?,"found"?}, never the value
 ```
 
 `{id}` below is `<project>--<environment>--<name>` (older apps: their name).

@@ -168,6 +168,12 @@ export const api = {
   envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
   putEnvGroup: (project, name, env, body) => req('PUT', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`, body),
   deleteEnvGroup: (project, name, env) => req('DELETE', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`),
+  // Secret stores: views carry auth and used_by, never credentials. PUT
+  // without credentials keeps the stored ones. Test: { ok, error?, found? }.
+  secretStores: (project) => req('GET', `/api/projects/${enc(project)}/secret-stores`),
+  putSecretStore: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/secret-stores/${enc(name)}`, body),
+  deleteSecretStore: (project, name) => req('DELETE', `/api/projects/${enc(project)}/secret-stores/${enc(name)}`),
+  testSecretStore: (project, name, body) => req('POST', `/api/projects/${enc(project)}/secret-stores/${enc(name)}/test`, body),
   copyEnv: (project, name, from) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from }),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
 

@@ -9,6 +9,8 @@ their names). Two things save repeating them across apps:
   so one secret (a mail server, a payment key) is set once.
 - **References**: a value that takes another app's or a database's value,
   `${{api.URL}}` or `${{db.DATABASE_URL}}`, resolved at deploy time.
+- **External secrets**: a value taken from Vault, 1Password or Infisical,
+  `${{secret:vault:myapp/db#password}}`, fetched at deploy time.
 
 When a group or a referenced app changes, the apps that take it are
 redeployed (one rollout, one app at a time) with the new values.
@@ -98,6 +100,48 @@ A value may contain `${{name.KEY}}`: `name` is an app or a database of the
 - When the referenced app's values or domains change, the apps referencing
   it are redeployed with the new values (a rollout with the reason
   "app api changed").
+
+## External secrets
+
+Secrets that already live in **HashiCorp Vault** (or OpenBao),
+**1Password** (through a Connect server) or **Infisical** need not be
+copied into flotila. Add the store to the project (project settings →
+Secret stores, admin) and reference its secrets in env values or env
+groups:
+
+```
+DB_PASSWORD=${{secret:vault:myapp/db#password}}
+STRIPE_KEY=${{secret:op:Production/Stripe#credential}}
+SENTRY_DSN=${{secret:infisical:/backend#SENTRY_DSN}}
+```
+
+The form is `${{secret:<store>:<path>#<key>}}`; a reference can be the
+whole value or part of it (`postgres://app:${{secret:vault:myapp/db#password}}@db/app`).
+
+| Store | `path` | `key` | Credentials |
+|---|---|---|---|
+| `vault` | the secret's path under the KV mount (`mount`, default `secret`; `kv_version` 2 or 1; `namespace` for Vault Enterprise/HCP) | a key of the secret | a token, or an AppRole (`role_id` + `secret_id`) |
+| `onepassword` | `<vault>/<item>` (titles) | a field's label or ID | the Connect server's token |
+| `infisical` | the folder (`/`, `/backend`) in `infisical_project` / `infisical_env` | the secret's name | a machine identity with universal auth (`client_id` + `client_secret`) |
+
+- The values are fetched before every deploy (and for cron jobs, runs and
+  the release command) into the same per-service variable as resolved
+  references; flotila does not store them anywhere else, and the API and
+  UI never show them. Credentials are write-only.
+- An unknown store or a missing secret refuses the save (422), like an
+  unknown reference. When the store is down, deploys of apps that use it
+  fail; running apps keep their values.
+- With **Check for changes every** (`refresh_minutes`, 5 or more) one
+  replica re-reads the project's secrets on that interval and redeploys
+  the apps whose values changed (a rollout with the reason "external
+  secrets changed"). With 0 the values change only on the next deploy.
+- **Test** signs in to the store and, given `path#key`, says whether the
+  secret exists, without showing it.
+- A store referenced by apps or env groups cannot be deleted.
+
+Give flotila a read-only identity: in Vault a policy with `read` on the
+paths apps use (`path "secret/data/myapp/*" { capabilities = ["read"] }`)
+and `lookup-self` (part of the default policy).
 
 ## How it works
 

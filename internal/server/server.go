@@ -42,6 +42,7 @@ type Server struct {
 	logins    limiter
 
 	uptimeState
+	secretsState
 	statusPages statusCache
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
@@ -111,6 +112,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}/env-groups/{group}", s.need(D, s.putEnvGroup))
 	mux.HandleFunc("PATCH /api/projects/{project}/env-groups/{group}", s.need(D, s.patchEnvGroup))
 	mux.HandleFunc("DELETE /api/projects/{project}/env-groups/{group}", s.need(D, s.deleteEnvGroup))
+	mux.HandleFunc("GET /api/projects/{project}/secret-stores", s.need(V, s.listSecretStores))
+	mux.HandleFunc("GET /api/projects/{project}/secret-stores/{store}", s.need(V, s.getSecretStore))
+	mux.HandleFunc("PUT /api/projects/{project}/secret-stores/{store}", s.need(A, s.putSecretStore))
+	mux.HandleFunc("DELETE /api/projects/{project}/secret-stores/{store}", s.need(A, s.deleteSecretStore))
+	mux.HandleFunc("POST /api/projects/{project}/secret-stores/{store}/test", s.need(D, s.testSecretStore))
 	mux.HandleFunc("DELETE /api/projects/{project}/environments/{env}", s.need(A, s.deleteEnvironment))
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.need(V, s.me))
