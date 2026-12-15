@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -72,25 +73,31 @@ func (s *Server) getEdgeDNS(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, edgeDNSView(d))
 }
 
-// cloudflareErr: the token refused is the caller's problem (422), a missing
-// zone too, anything else Cloudflare's (502).
-func cloudflareErr(w http.ResponseWriter, err error) {
-	var ae *edgedns.APIError
+// dnsErr: credentials refused are the caller's problem (422), a missing
+// zone too, anything else the provider's (502).
+func dnsErr(w http.ResponseWriter, err error) {
+	var nz *edgedns.NoZoneError
 	switch {
 	case edgedns.Unauthorized(err):
-		httpErr(w, 422, fmt.Errorf("token: Cloudflare did not accept it (%v)", err))
-	case errors.As(err, &ae):
-		httpErr(w, 502, err)
-	case strings.Contains(err.Error(), "no Cloudflare zone"):
+		httpErr(w, 422, fmt.Errorf("token: the provider did not accept the credentials (%v)", err))
+	case errors.As(err, &nz):
 		httpErr(w, 422, err)
 	default:
 		httpErr(w, 502, err)
 	}
 }
 
-// putEdgeDNS: PUT /api/edge/dns {provider, token, names, ttl, enabled}. An
-// empty token keeps the stored one. The token must see a zone for every
-// name.
+// tokenHelp says what credentials each provider needs.
+var tokenHelp = map[string]string{
+	"cloudflare":   "a Cloudflare API token with Zone:Read and DNS:Edit on the names' zones",
+	"route53":      "an AWS secret access key (key_id: its access key ID) allowed route53:ListHostedZonesByName, ListResourceRecordSets and ChangeResourceRecordSets",
+	"hetzner":      "a Hetzner Cloud API token (read and write) of the project with the zones",
+	"digitalocean": "a DigitalOcean API token with domain read and update scopes",
+}
+
+// putEdgeDNS: PUT /api/edge/dns {provider, key_id, token, names, ttl,
+// enabled}. An empty token keeps the stored one (same provider and key).
+// The credentials must see a zone for every name.
 func (s *Server) putEdgeDNS(w http.ResponseWriter, r *http.Request) {
 	var b store.EdgeDNS
 	b.Enabled = true
@@ -101,8 +108,15 @@ func (s *Server) putEdgeDNS(w http.ResponseWriter, r *http.Request) {
 	if b.Provider == "" {
 		b.Provider = "cloudflare"
 	}
-	if b.Provider != "cloudflare" {
-		httpErr(w, 422, errors.New("provider: cloudflare"))
+	if _, ok := edgedns.Providers[b.Provider]; !ok {
+		httpErr(w, 422, errors.New("provider: cloudflare, route53, hetzner or digitalocean"))
+		return
+	}
+	b.KeyID = strings.TrimSpace(b.KeyID)
+	if b.Provider != "route53" {
+		b.KeyID = ""
+	} else if b.KeyID == "" || len(b.KeyID) > 128 || strings.ContainsAny(b.KeyID, " /") {
+		httpErr(w, 422, errors.New("key_id: the AWS access key ID (AKIA…)"))
 		return
 	}
 	if len(b.Token) > 256 {
@@ -138,29 +152,37 @@ func (s *Server) putEdgeDNS(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 	case errors.Is(err, store.ErrNotFound):
-		if b.Token == "" {
-			httpErr(w, 422, errors.New("token: a Cloudflare API token with Zone:Read and DNS:Edit on the names' zones"))
-			return
-		}
 		old = &store.EdgeDNS{}
 	default:
 		httpErr(w, 500, err)
 		return
 	}
-	token := old.Token
+	// The stored token only for the same provider (and key).
+	token := ""
+	if old.Provider == b.Provider && old.KeyID == b.KeyID {
+		token = old.Token
+	}
 	if b.Token != "" {
 		token = b.Token
 	}
+	if token == "" {
+		httpErr(w, 422, errors.New("token: "+tokenHelp[b.Provider]))
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	cf := &edgedns.Cloudflare{Token: token}
+	p, err := edgedns.New(b.Provider, edgedns.Credentials{KeyID: b.KeyID, Token: token})
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	for _, n := range b.Names {
-		if _, _, err := cf.Zone(ctx, n); err != nil {
-			cloudflareErr(w, err)
+		if _, err := p.Zone(ctx, n); err != nil {
+			dnsErr(w, err)
 			return
 		}
 	}
-	old.Provider, old.Token, old.TokenSet = b.Provider, token, true
+	old.Provider, old.KeyID, old.Token, old.TokenSet = b.Provider, b.KeyID, token, true
 	old.Names, old.TTL, old.Enabled = b.Names, b.TTL, b.Enabled
 	old.Updated, old.UpdatedBy = time.Now().UTC(), who(r).Name
 	// Records of names no longer listed stay as they are (they may be in use).
@@ -350,19 +372,23 @@ func (s *Server) syncEdgeDNS(ctx context.Context, d *store.EdgeDNS) {
 			nodes[j].Failures = failures[nodes[j].ID] + 1
 		}
 	}
-	cf := &edgedns.Cloudflare{Token: d.Token}
+	p, err := edgedns.New(cmp.Or(d.Provider, "cloudflare"), edgedns.Credentials{KeyID: d.KeyID, Token: d.Token})
+	if err != nil {
+		st.Error = err.Error()
+		return
+	}
 	if st.Records == nil {
 		st.Records = map[string][]string{}
 	}
 	var errs []string
 	inDNS := map[string]bool{}
 	for _, name := range d.Names {
-		zid, _, err := cf.Zone(ctx, name)
+		zone, err := p.Zone(ctx, name)
 		if err != nil {
 			errs = append(errs, name+": "+err.Error())
 			continue
 		}
-		recs, err := cf.Records(ctx, zid, name)
+		recs, err := p.Records(ctx, zone, name)
 		if err != nil {
 			errs = append(errs, name+": "+err.Error())
 			continue
@@ -378,7 +404,7 @@ func (s *Server) syncEdgeDNS(ctx context.Context, d *store.EdgeDNS) {
 		add, remove := edgedns.Diff(recs, want)
 		changed := false
 		for _, ip := range add {
-			if err := cf.Create(ctx, zid, name, ip, d.TTL); err != nil {
+			if err := p.Create(ctx, zone, name, ip, d.TTL); err != nil {
 				errs = append(errs, name+": add "+ip+": "+err.Error())
 				continue
 			}
@@ -386,7 +412,7 @@ func (s *Server) syncEdgeDNS(ctx context.Context, d *store.EdgeDNS) {
 		}
 		// Add before removing: the name is never left empty.
 		for _, rec := range remove {
-			if err := cf.Delete(ctx, zid, rec.ID); err != nil {
+			if err := p.Delete(ctx, zone, name, rec); err != nil {
 				errs = append(errs, name+": remove "+rec.Content+": "+err.Error())
 				continue
 			}
@@ -396,7 +422,7 @@ func (s *Server) syncEdgeDNS(ctx context.Context, d *store.EdgeDNS) {
 			st.Changed = st.Checked
 			slog.Info("edge dns: records changed", "name", name, "added", add, "removed", edgedns.Addresses(remove))
 		}
-		if recs, err := cf.Records(ctx, zid, name); err == nil {
+		if recs, err := p.Records(ctx, zone, name); err == nil {
 			st.Records[name] = edgedns.Addresses(recs)
 		}
 	}

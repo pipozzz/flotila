@@ -14,8 +14,9 @@ const edgeDNSPath = "flotila/edge/dns"
 // EdgeDNS keeps A records (Names) pointing at the healthy edge nodes'
 // public addresses, through a DNS provider's API. One per cluster.
 type EdgeDNS struct {
-	Provider  string    `json:"provider"`        // cloudflare
-	Token     string    `json:"token,omitempty"` // write-only, in its own item
+	Provider  string    `json:"provider"`         // cloudflare, route53, hetzner, digitalocean
+	KeyID     string    `json:"key_id,omitempty"` // Route 53: the access key ID (not secret)
+	Token     string    `json:"token,omitempty"`  // write-only, in its own item (Route 53: the secret access key)
 	TokenSet  bool      `json:"token_set"`
 	Names     []string  `json:"names"` // e.g. edge.example.com, example.com
 	TTL       int       `json:"ttl"`   // seconds

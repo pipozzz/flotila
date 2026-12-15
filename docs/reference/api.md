@@ -30,8 +30,9 @@ GET    /api/edge/certificates    ?refresh=true: each domain's certificate as ser
                                  issuer, not_after, acme_error); cached 2 min (admin)
 PUT    /api/edge/settings        {"acme_email","trusted_proxies","client_ip_headers"} (admin;
                                  omitted = unchanged, "" = removed)
-GET|PUT|DELETE /api/edge/dns  {"provider":"cloudflare","token","names":[…],"ttl","enabled"} (admin);
-                                 the token is checked against Cloudflare (422) and never
+GET|PUT|DELETE /api/edge/dns  {"provider": cloudflare|route53|hetzner|digitalocean, "key_id"
+                                 (Route 53), "token","names":[…],"ttl","enabled"} (admin);
+                                 the credentials are checked with the provider (422) and never
                                  returned (token_set); GET adds status (nodes, records,
                                  checked, changed, error, kept); DELETE leaves the records,
                                  see [Edge DNS](/guide/edge#edge-dns)

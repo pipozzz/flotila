@@ -251,22 +251,36 @@ stops both jobs; their decisions go with them.
 Every node with meta `flotila_edge=true` runs the edge, so any of them can
 take the traffic. Edge DNS keeps A records with the public addresses of the
 healthy ones, so a node that dies drops out of DNS without a floating IP or
-a load balancer. The provider is Cloudflare.
+a load balancer. The providers are Cloudflare, AWS Route 53, Hetzner DNS
+and DigitalOcean.
 
 Set it up under **Edge → Edge DNS** in the UI, or:
 
 ```sh
 curl -X PUT https://admin.example.com/api/edge/dns -H "Authorization: Bearer $TOKEN" \
-  -d '{"token":"<cloudflare token>","names":["edge.example.com","example.com"],"ttl":60}'
+  -d '{"provider":"cloudflare","token":"<cloudflare token>","names":["edge.example.com","example.com"],"ttl":60}'
 ```
 
+- `provider`: `cloudflare` (default), `route53`, `hetzner` or
+  `digitalocean`.
 - `names` (1-10): host names whose A records flotila owns. Point app
   domains at one with a CNAME (`shop.example.com CNAME edge.example.com`);
   an apex name (`example.com`) can be listed directly. Their zones must be
-  in the Cloudflare account.
-- `token`: a Cloudflare API token with **Zone:Read** and **DNS:Edit** on
-  those zones. flotila checks it can see a zone for every name before
-  saving.
+  at the provider.
+- `token`, and `key_id` for Route 53: the credentials. flotila checks they
+  can see a zone for every name before saving; the token is never shown
+  again, and an empty one keeps the stored one (for the same provider and
+  key).
+
+| Provider | Credentials |
+|---|---|
+| Cloudflare | API token with **Zone:Read** and **DNS:Edit** on the zones |
+| AWS Route 53 | `key_id` (access key ID) and `token` (secret access key) of an IAM user allowed `route53:ListHostedZonesByName`, `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets` on the public hosted zones |
+| Hetzner DNS | Hetzner Cloud API token (read & write) of the project that holds the zones (DNS in the Hetzner Console, not the old dns.hetzner.com) |
+| DigitalOcean | API token with `domain:read` and `domain:update` (or full access) |
+
+Route 53 and Hetzner keep a name's addresses as one record set: flotila
+adds and removes addresses in it.
 - `ttl`: 30-86400 seconds, default 60. Resolvers keep the old answer this
   long, so 60 lets a failed node drop out within about two minutes.
 - `enabled: false` pauses updates; the records stay as they are.
@@ -282,7 +296,8 @@ behind NAT; on other clusters set it in the Nomad client's `meta`).
 - New addresses are added before old ones are removed.
 - When no node is healthy the records are left as they are (never an empty
   answer, which would take every domain down); the status says so.
-- The records are DNS only (not proxied) and carry the comment
+- The records are DNS only (Cloudflare: not proxied) and, where the
+  provider has record comments (Cloudflare, Hetzner), carry
   `managed by flotila (edge DNS)`. Records of the same name that flotila
   did not create are replaced too: the name is flotila's.
 - Removing the edge DNS settings leaves the records in DNS.
