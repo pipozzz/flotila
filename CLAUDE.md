@@ -220,7 +220,10 @@ in the edge image, decisions with unblock and manual bans, community
 blocklist and console enrollment; `server/crowdsec.go`,
 `internal/crowdsec`, `render/crowdsec.go`); rolling upgrades of
 Nomad/Consul and flotila node by node through a node agent bootstrap.sh
-installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`).
+installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`);
+project quotas (CPU, memory, apps, databases, volumes; checked on every
+app/database save, usage per environment with running CPU/memory from
+the metrics; `app/quota.go`, `server/quotas.go`).
 
 What is planned next: the open GitHub issues.
 

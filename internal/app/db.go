@@ -304,6 +304,8 @@ type Project struct {
 	Description  string    `json:"description,omitempty"`
 	Environments []string  `json:"environments"`
 	Previews     *Previews `json:"previews,omitempty"`
+	// Quota limits what the project's apps and databases reserve.
+	Quota *Quota `json:"quota,omitempty"`
 }
 
 // Previews turns pull/merge requests into environments pr-<number>: a copy
@@ -332,6 +334,11 @@ func (p *Project) Validate() error {
 	var errs []error
 	if err := ValidProject(p.Name); err != nil {
 		errs = append(errs, err)
+	}
+	if p.Quota != nil {
+		if err := p.Quota.Validate(); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if len(p.Description) > 200 {
 		errs = append(errs, errors.New("description: at most 200 characters"))

@@ -5,7 +5,7 @@ import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'],
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 } },
   { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
@@ -1312,8 +1312,36 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     for (const e of pr?.environments ?? []) if (!envs.includes(e) && contentsOf(name, e).length) fail(409, `environment ${e} is not empty: ${contentsOf(name, e).join(', ')}`)
     if (body.previews && !envs.includes(body.previews.from)) fail(422, `previews.from: no environment "${body.previews.from}"`)
     if (!pr) { pr = { name }; projects.push(pr) }
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined })
+    if (body.quota && Object.values(body.quota).some((v) => v < 0)) fail(422, 'quota: limits are 0 (none) or more')
+    const quota = body.quota === undefined ? pr?.quota : Object.values(body.quota ?? {}).some(Boolean) ? body.quota : undefined
+    if (!pr) { pr = { name }; projects.push(pr) }
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota })
     return structuredClone(pr)
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const zero = () => ({ cpu: 0, memory_mb: 0, apps: 0, databases: 0, volumes: 0 })
+    const envs = Object.fromEntries(pr.environments.map((e) => [e, { reserved: zero(), running: { cpu: 0, memory_mb: 0 } }]))
+    for (const a of apps.filter((x) => x.project === pr.name)) {
+      const r = envs[a.environment]?.reserved
+      if (!r) continue
+      r.apps++
+      for (const sv of a.services ?? []) {
+        const n = Math.max(sv.count ?? 1, sv.autoscale?.max ?? 0)
+        r.cpu += n * (sv.cpu || 200); r.memory_mb += n * (sv.memory_mb || 256)
+        envs[a.environment].running.cpu += Math.round((sv.running ?? sv.count ?? 1) * (sv.cpu || 200) * 0.35)
+        envs[a.environment].running.memory_mb += Math.round((sv.running ?? sv.count ?? 1) * (sv.memory_mb || 256) * 0.6)
+      }
+    }
+    for (const d of dbs.filter((x) => x.project === pr.name)) {
+      const r = envs[d.environment]?.reserved
+      if (!r) continue
+      r.databases++; r.volumes++; r.cpu += 500; r.memory_mb += 512
+      envs[d.environment].running.cpu += 120; envs[d.environment].running.memory_mb += 300
+    }
+    const sum = (k, f) => Object.values(envs).reduce((t, e) => t + e[f][k], 0)
+    const reserved = Object.fromEntries(Object.keys(zero()).map((k) => [k, sum(k, 'reserved')]))
+    return { project: pr.name, quota: pr.quota, reserved, environments: envs, running: { cpu: sum('cpu', 'running'), memory_mb: sum('memory_mb', 'running') } }
   }
   if (method === 'DELETE' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
     const name = decodeURIComponent(m[1])

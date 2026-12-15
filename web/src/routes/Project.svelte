@@ -4,6 +4,7 @@
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
   import Webhooks from '../components/Webhooks.svelte'
+  import ProjectUsage from '../components/ProjectUsage.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
@@ -187,6 +188,8 @@
   </section>
 
   <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
+
+  <ProjectUsage {project} />
 
   <Webhooks {project} />
 

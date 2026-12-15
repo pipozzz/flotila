@@ -1,0 +1,87 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+)
+
+// Quota limits what a project's apps and databases may reserve (0: no
+// limit). CPU and memory are what Nomad reserves for them: every
+// instance of every service (an autoscaled service at its max) plus
+// every database. Volumes are counted, not sized: flotila's host volumes
+// have no fixed size.
+type Quota struct {
+	CPU       int `json:"cpu,omitempty"` // MHz
+	MemoryMB  int `json:"memory_mb,omitempty"`
+	Apps      int `json:"apps,omitempty"`
+	Databases int `json:"databases,omitempty"`
+	Volumes   int `json:"volumes,omitempty"`
+}
+
+// Usage is what apps and databases reserve, in the quota's units.
+type Usage struct {
+	CPU       int `json:"cpu"`
+	MemoryMB  int `json:"memory_mb"`
+	Apps      int `json:"apps"`
+	Databases int `json:"databases"`
+	Volumes   int `json:"volumes"`
+}
+
+// Empty: no limit at all.
+func (q Quota) Empty() bool { return q == Quota{} }
+
+func (q Quota) Validate() error {
+	if q.CPU < 0 || q.MemoryMB < 0 || q.Apps < 0 || q.Databases < 0 || q.Volumes < 0 {
+		return errors.New("quota: limits are 0 (none) or more")
+	}
+	return nil
+}
+
+func (u Usage) Add(o Usage) Usage {
+	return Usage{u.CPU + o.CPU, u.MemoryMB + o.MemoryMB, u.Apps + o.Apps, u.Databases + o.Databases, u.Volumes + o.Volumes}
+}
+
+// AppUsage is what an app reserves (after Defaults). Cron jobs, release
+// commands and one-off runs are short and not counted.
+func AppUsage(a *App) Usage {
+	u := Usage{Apps: 1}
+	for _, s := range a.Services {
+		n := s.Count
+		if s.Autoscale != nil && s.Autoscale.Max > n {
+			n = s.Autoscale.Max
+		}
+		u.CPU += n * s.CPU
+		u.MemoryMB += n * s.MemoryMB
+		u.Volumes += len(s.Volumes)
+	}
+	return u
+}
+
+// DBUsage is what a database reserves (after Defaults): one instance and
+// its volume.
+func DBUsage(d *Database) Usage {
+	return Usage{CPU: d.CPU, MemoryMB: d.MemoryMB, Databases: 1, Volumes: 1}
+}
+
+// Check refuses a change of one app or database (before → after) that
+// grows something past the limit with total, the project's usage after
+// the change. A change that does not grow a resource passes even when the
+// project is over (a limit lowered below what runs).
+func (q Quota) Check(total, before, after Usage) error {
+	var over []string
+	check := func(name, unit string, limit, total, before, after int) {
+		if limit > 0 && total > limit && after > before {
+			over = append(over, fmt.Sprintf("%s %d%s of %d%s", name, total, unit, limit, unit))
+		}
+	}
+	check("cpu", " MHz", q.CPU, total.CPU, before.CPU, after.CPU)
+	check("memory", " MB", q.MemoryMB, total.MemoryMB, before.MemoryMB, after.MemoryMB)
+	check("apps", "", q.Apps, total.Apps, before.Apps, after.Apps)
+	check("databases", "", q.Databases, total.Databases, before.Databases, after.Databases)
+	check("volumes", "", q.Volumes, total.Volumes, before.Volumes, after.Volumes)
+	if len(over) > 0 {
+		return fmt.Errorf("over the project's quota: %s", strings.Join(over, ", "))
+	}
+	return nil
+}

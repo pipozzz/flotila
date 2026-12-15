@@ -1,0 +1,192 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// Project quotas: a project's limits on what its apps and databases
+// reserve (app.Quota), checked when an app or database is saved, and its
+// usage per environment: what is reserved and, from the autoscaler's
+// Prometheus, what runs.
+
+// projectUsage is what the project's apps and databases reserve, in total
+// and per environment, leaving out the record skip (the one being saved).
+func (s *Server) projectUsage(project, skip string) (total app.Usage, perEnv map[string]app.Usage, err error) {
+	perEnv = map[string]app.Usage{}
+	ids, err := s.store.List()
+	if err != nil {
+		return total, nil, err
+	}
+	for _, id := range ids {
+		if id == skip {
+			continue
+		}
+		if a, err := s.store.Get(id); err == nil && a.Project == project {
+			a.Defaults()
+			u := app.AppUsage(a)
+			total, perEnv[a.Environment] = total.Add(u), perEnv[a.Environment].Add(u)
+		}
+	}
+	if ids, err = s.store.ListDBs(); err != nil {
+		return total, nil, err
+	}
+	for _, id := range ids {
+		if id == skip {
+			continue
+		}
+		if d, err := s.store.GetDB(id); err == nil && d.Project == project {
+			d.Defaults()
+			u := app.DBUsage(d)
+			total, perEnv[d.Environment] = total.Add(u), perEnv[d.Environment].Add(u)
+		}
+	}
+	return total, perEnv, nil
+}
+
+// checkQuota refuses saving record id with usage after (before: what it
+// reserves now, zero when new) when that takes the project past a limit.
+func (s *Server) checkQuota(project, id string, before, after app.Usage) error {
+	if project == "" {
+		return nil
+	}
+	p, err := s.store.GetProject(project)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if p.Quota == nil || p.Quota.Empty() {
+		return nil
+	}
+	others, _, err := s.projectUsage(project, id)
+	if err != nil {
+		return err
+	}
+	return p.Quota.Check(others.Add(after), before, after)
+}
+
+// appQuota checks an app about to be saved (old: its stored record).
+func (s *Server) appQuota(a, old *app.App) error {
+	var before app.Usage
+	if old != nil {
+		o := *old
+		o.Defaults()
+		before = app.AppUsage(&o)
+	}
+	return s.checkQuota(a.Project, a.ID, before, app.AppUsage(a))
+}
+
+// dbQuota checks a database about to be saved (old: its stored record).
+func (s *Server) dbQuota(d, old *app.Database) error {
+	var before app.Usage
+	if old != nil {
+		o := *old
+		o.Defaults()
+		before = app.DBUsage(&o)
+	}
+	return s.checkQuota(d.Project, d.ID, before, app.DBUsage(d))
+}
+
+// runningUsage is what the project's tasks use now (CPU MHz, memory MB)
+// per environment, from the Nomad client metrics in Prometheus.
+type runningUsage struct {
+	CPU      int `json:"cpu"`
+	MemoryMB int `json:"memory_mb"`
+}
+
+func (s *Server) projectRunning(ctx context.Context, project string) (map[string]runningUsage, error) {
+	prom, err := s.prometheus()
+	if err != nil {
+		return nil, err
+	}
+	sel := fmt.Sprintf(`namespace="default",job=~%q`, "^"+regexp.QuoteMeta(project+app.Sep)+".+")
+	out := map[string]runningUsage{}
+	now := time.Now().Truncate(time.Second)
+	for _, q := range []struct {
+		promQL string
+		set    func(*runningUsage, float64)
+	}{
+		{`sum by (job) (nomad_client_allocs_cpu_total_ticks{` + sel + `})`, func(u *runningUsage, v float64) { u.CPU += int(v + 0.5) }},
+		{`sum by (job) (nomad_client_allocs_memory_usage{` + sel + `})`, func(u *runningUsage, v float64) { u.MemoryMB += int(v/(1<<20) + 0.5) }},
+	} {
+		res, err := promRange(ctx, prom, q.promQL, now, now, time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range res {
+			parts := strings.Split(m.Metric["job"], app.Sep)
+			if len(parts) < 3 || len(m.Points) == 0 {
+				continue
+			}
+			u := out[parts[1]]
+			q.set(&u, m.Points[len(m.Points)-1][1])
+			out[parts[1]] = u
+		}
+	}
+	return out, nil
+}
+
+type usageView struct {
+	Project      string                  `json:"project"`
+	Quota        *app.Quota              `json:"quota,omitempty"`
+	Reserved     app.Usage               `json:"reserved"`
+	Environments map[string]envUsageView `json:"environments"`
+	// Running: what runs now, from the metrics (absent without them).
+	Running      *runningUsage `json:"running,omitempty"`
+	RunningError string        `json:"running_error,omitempty"`
+}
+
+type envUsageView struct {
+	Reserved app.Usage     `json:"reserved"`
+	Running  *runningUsage `json:"running,omitempty"`
+}
+
+// GET /api/projects/{project}/usage
+func (s *Server) getProjectUsage(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.GetProject(r.PathValue("project"))
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !who(r).sees(p.Name)) {
+		httpErr(w, 404, errors.New("no such project"))
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	total, perEnv, err := s.projectUsage(p.Name, "")
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	v := usageView{Project: p.Name, Quota: p.Quota, Reserved: total, Environments: map[string]envUsageView{}}
+	for _, e := range p.Environments {
+		v.Environments[e] = envUsageView{Reserved: perEnv[e]}
+	}
+	for e, u := range perEnv { // previews and environments no longer listed
+		if _, ok := v.Environments[e]; !ok {
+			v.Environments[e] = envUsageView{Reserved: u}
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if run, err := s.projectRunning(ctx, p.Name); err != nil {
+		v.RunningError = "metrics: " + err.Error()
+	} else {
+		v.Running = &runningUsage{}
+		for e, u := range run {
+			v.Running.CPU += u.CPU
+			v.Running.MemoryMB += u.MemoryMB
+			ev := v.Environments[e]
+			ev.Running = &u
+			v.Environments[e] = ev
+		}
+	}
+	writeJSON(w, v)
+}

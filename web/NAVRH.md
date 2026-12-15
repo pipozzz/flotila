@@ -135,6 +135,11 @@ mock dátach (dev server nemá restic úložisko).
   politika blokuje tento obraz, tabuľka zraniteľností (závažnosť, CVE
   s odkazom, popis, balík a target, inštalovaná a opravená verzia) s
   filtrom závažnosti a textu.
+- Quota and usage (nastavenia projektu, nad webhookmi): päť dlaždíc (CPU,
+  pamäť, appky, databázy, zväzky) s rezervovaným „X of limit“ a pruhom
+  (oranžový od 90 %, červený nad limitom), „running now“ pri CPU a pamäti
+  z metrík, tabuľka po prostrediach; admin **Set/Edit quota** (modál,
+  prázdne = bez limitu).
 - Webhooky (nastavenia projektu pod env groups, admin): zoznam so stavom
   (doručuje, zlyháva s časom ďalšieho pokusu, pozastavený), URL a typmi
   udalostí; **Deliveries** rozbalí posledných 30 doručení (udalosť, pokus,

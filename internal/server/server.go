@@ -78,6 +78,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
+	mux.HandleFunc("GET /api/projects/{project}/usage", s.need(V, s.getProjectUsage))
 	mux.HandleFunc("DELETE /api/projects/{project}", s.need(A, s.deleteProject))
 	mux.HandleFunc("GET /api/projects/{project}/export", s.need(V, s.exportProject))
 	mux.HandleFunc("POST /api/plan", s.need(V, s.planProject))
@@ -504,6 +505,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.Validate(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if err := s.appQuota(&a, old); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
