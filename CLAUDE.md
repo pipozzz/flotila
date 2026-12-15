@@ -205,7 +205,8 @@ preview comments; `internal/github` with the fake `ghtest`,
 `server/github.go`, docs/guide/github.md); Components page (flotila's own jobs: health,
 version, nodes, what needs them, remove, install and settings from the
 embedded `deploy/jobs` files with a plan preview; `server/components.go`,
-`server/components_install.go`, `deploy/embed.go`; the build registry is
+`server/components_install.go`, `deploy/embed.go`; updates when this
+release's file runs other images, `server/components_update.go`; the build registry is
 zot, its domain, S3/R2 storage and generated login set there,
 `server/registry_managed.go`, `internal/s3check`); image scanning (Trivy batch jobs in flotila-system
 over the apps' images, results per image, `vulnerabilities_found` event,

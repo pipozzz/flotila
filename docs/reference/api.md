@@ -51,11 +51,13 @@ DELETE /api/crowdsec/decisions/{id}  unblock: removes every decision on that
                                  decision's address (admin)
 GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
 GET    /api/components           flotila's own jobs with health, image, instances, nodes,
-                                 schedule and what needs them (admin), see [Components](/guide/components)
+                                 schedule, what needs them and an available update ("update":
+                                 images running → in this release) (admin), see [Components](/guide/components)
 GET    /api/components/{key}     one of them; DELETE stops and purges an optional one → 204
-GET    /api/components/{key}/install  the job file's variables (defaults, current values)
+GET    /api/components/{key}/install  the job file's variables (defaults, current values with this
+                                 release's images) and "updates" [{variable,from,to}]
 POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, changes, failed placements
-PUT    /api/components/{key}     {"variables"}: install or change from the embedded job file
+PUT    /api/components/{key}     {"variables"}: install, change or update from the embedded job file
 GET    /api/registry             the managed build registry (zot): domain, login user, S3 endpoint,
                                  region, bucket, whether keys are set, where builds push (admin)
 PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:

@@ -1876,7 +1876,8 @@ const compDefs = [
   { key: 'registry', title: 'Build registry', job: 'flotila-registry', namespace: 'default', description: 'zot: stores the images of git builds and uploaded directories in S3 (Cloudflare R2, AWS S3) or on its node.', needed_for: ['git builds', 'deploys from a directory', 'pull request previews'], docs: '/guide/builds', spec: 'deploy/jobs/registry.nomad.hcl',
     state: { type: 'service', image: 'ghcr.io/project-zot/zot:v2.1.24', job_version: 3, desired: 1, running: 1, nodes: ['node-3'], health: 'ok' } },
   { key: 'logs', title: 'Central logs', job: 'flotila-logs', namespace: 'flotila-system', description: 'VictoriaLogs: keeps the output of every task for search.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/logs.nomad.hcl',
-    state: { type: 'service', image: 'victoriametrics/victoria-logs:v1.26.0-victorialogs', job_version: 2, desired: 1, running: 1, nodes: ['node-2'], health: 'ok' } },
+    state: { type: 'service', image: 'victoriametrics/victoria-logs:v1.26.0-victorialogs', job_version: 2, desired: 1, running: 1, nodes: ['node-2'], health: 'ok',
+      update: { variables: [{ variable: 'image', from: 'victoriametrics/victoria-logs:v1.26.0-victorialogs', to: 'victoriametrics/victoria-logs:v1.55.0' }], images: ['victoriametrics/victoria-logs:v1.26.0-victorialogs → victoriametrics/victoria-logs:v1.55.0'] } } },
   { key: 'log-collector', title: 'Log collector', job: 'flotila-log-collector', namespace: 'flotila-system', description: 'Vector on every node: ships the tasks\' output to central logs.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/log-collector.nomad.hcl',
     state: { type: 'system', image: 'timberio/vector:0.48.0-alpine', job_version: 2, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
   { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
@@ -1926,7 +1927,8 @@ export function componentsMock(method, p, body) {
     const d = compDefs.find((c) => c.key === k) ?? fail(404, 'no such component')
     if (d.required || d.managed_on) fail(409, `${d.title} cannot be installed from here`)
     const vars = (compVars[k] ?? []).map((v) => ({ ...v, value: compValues[k]?.[v.name] ?? v.default }))
-    if (sub?.[2] === 'install') return { key: k, title: d.title, file: d.spec, installed: !!d.state, variables: vars,
+    if (sub?.[2] === 'install') return { key: k, title: d.title, file: d.spec, installed: !!d.state, updates: d.state?.update?.variables,
+      variables: vars.map((v) => ({ ...v, value: d.state?.update?.variables?.find((u) => u.variable === v.name)?.to ?? v.value })),
       notes: k === 'snapshots' ? ['Needs the variables install.sh writes in flotila-system (RESTIC_REPOSITORY, RESTIC_PASSWORD, S3 keys; a management token).'] : [] }
     const vals = body?.variables ?? {}
     for (const v of vars) {
@@ -1942,6 +1944,7 @@ export function componentsMock(method, p, body) {
     compValues[k] = Object.fromEntries(vars.map((v) => [v.name, String(vals[v.name] ?? v.value)]))
     d.state ??= { type: 'service', image: vars[0]?.value ?? '', job_version: 0, desired: 1, running: 0, health: 'down' }
     d.state.job_version++
+    if (d.state.update) { d.state.image = d.state.update.variables?.[0]?.to ?? d.state.image; delete d.state.update }
     return { eval_id: 'e-mock', component: compView(d) }
   }
   const key = decodeURIComponent(p.split('/').pop())

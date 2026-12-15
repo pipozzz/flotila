@@ -26,6 +26,7 @@
     missing: ['text-faint bg-surface-2', 'Not installed'], periodic: ['text-info bg-info/10', 'Scheduled'], unknown: ['text-warn bg-warn/10', 'Unknown'],
   }
   const installed = $derived((list ?? []).filter((c) => c.installed).length)
+  const updates = $derived((list ?? []).filter((c) => c.update).length)
   const problems = $derived((list ?? []).filter((c) => c.health === 'down' || c.health === 'degraded').length)
   const docs = (p) => 'https://flotila.dev' + p
   const runCmd = (c) => `nomad job run ${c.spec}`
@@ -67,7 +68,7 @@
   {#if list}
     <dl class="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
       <div class="card p-4"><dt class="text-[12px] text-muted">Installed</dt><dd class="mt-1 text-[20px] font-semibold">{installed}<span class="text-[14px] font-normal text-faint"> / {list.length}</span></dd></div>
-      <div class="card p-4"><dt class="text-[12px] text-muted">Need attention</dt><dd class="mt-1 text-[20px] font-semibold {problems ? 'text-bad' : 'text-faint'}">{problems}</dd></div>
+      <div class="card p-4"><dt class="text-[12px] text-muted">Need attention</dt><dd class="mt-1 text-[20px] font-semibold {problems ? 'text-bad' : 'text-faint'}">{problems}{#if updates}<span class="ml-2 text-[13px] font-normal text-info">{updates} {updates === 1 ? 'update' : 'updates'}</span>{/if}</dd></div>
       <div class="card col-span-2 p-4 sm:col-span-1"><dt class="text-[12px] text-muted">Not installed</dt><dd class="mt-1 truncate text-[13.5px]">{list.filter((c) => !c.installed).map((c) => c.title).join(', ') || '—'}</dd></div>
     </dl>
 
@@ -80,6 +81,7 @@
               <h2 class="flex flex-wrap items-center gap-2 text-[15px] font-semibold">{c.title}
                 <span class="rounded-md px-1.5 py-0.5 text-[11.5px] font-semibold {t[0]}">{t[1]}</span>
                 {#if c.required}<span class="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11px] font-medium text-muted">required</span>{/if}
+                {#if c.update}<span class="rounded-md bg-info/10 px-1.5 py-0.5 text-[11.5px] font-semibold text-info">Update available</span>{/if}
               </h2>
               <p class="mt-1 text-[12.5px] text-muted">{c.description}</p>
             </div>
@@ -97,6 +99,7 @@
                 <dt class="text-muted">Instances</dt><dd><span class={c.running < c.desired ? 'text-warn' : ''}>{c.running} / {c.desired} running</span>{#if c.failed}<span class="text-bad"> · {c.failed} failed</span>{/if}</dd>
                 {#if c.nodes?.length}<dt class="text-muted">Nodes</dt><dd class="mono truncate">{c.nodes.join(', ')}</dd>{/if}
               {/if}
+              {#if c.update}<dt class="text-muted">This release</dt><dd class="mono text-[12px]">{#each c.update.images as l, i (i)}<span class="block truncate" title={l}>{l}</span>{/each}</dd>{/if}
               {#if c.submitted}<dt class="text-muted">Changed</dt><dd class="text-faint">{ago(c.submitted)}</dd>{/if}
             </dl>
           {:else if c.error}
@@ -119,6 +122,7 @@
             {:else if c.managed_on}
               <a class="btn-ghost h-8 px-2.5 text-[12.5px]" href={managedLink[c.managed_on]}>Manage on the {c.managed_on} page →</a>
             {:else if c.installable}
+              {#if c.update}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openInstall(c)}><Icon name="download" class="size-3.5" />Update</button>{/if}
               <button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" onclick={() => openInstall(c)}><Icon name="settings" class="size-3.5" />Settings</button>
               <button type="button" class="btn-ghost ml-auto h-8 px-2.5 text-[12.5px] text-bad" onclick={() => askRemove(c)}>Remove</button>
             {/if}
@@ -126,7 +130,7 @@
         </li>
       {/each}
     </ul>
-    <p class="mt-4 text-[12.5px] text-faint">Install and Settings run the job file of this flotila release with the variables you set, after a preview of what changes. Credentials a component needs stay in its variable: the build registry's from Storage and login (write-only), the others' (S3 keys, tokens) from <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
+    <p class="mt-4 text-[12.5px] text-faint">Install, Update and Settings run the job file of this flotila release (an image that followed the previous release's default moves to this one's; one you set stays) with the variables you set, after a preview of what changes. Credentials a component needs stay in its variable: the build registry's from Storage and login (write-only), the others' (S3 keys, tokens) from <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
   {:else if !error}
     <div class="mt-6 grid gap-4 lg:grid-cols-2">{#each [1, 2, 3, 4] as i (i)}<div class="card h-44 animate-pulse"></div>{/each}</div>
   {/if}

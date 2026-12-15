@@ -4,6 +4,7 @@
   // text and time; or follow new lines live. Filters live in the URL
   // (#/logs?project=…), so an app page links here pre-filtered.
   import Icon from '../components/Icon.svelte'
+  import MissingComponent from '../components/MissingComponent.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -15,6 +16,7 @@
   let more = $state(false)
   let loading = $state(false)
   let error = $state('')
+  let missing = $state(false) // central logs not running (503)
   let status = $state(null)
   let live = $state(false)
   let wrap = $state(false)
@@ -31,11 +33,11 @@
     ev?.preventDefault()
     stopLive()
     history.replaceState(null, '', href.logs(params({ range: f.range === '1h' ? '' : f.range })))
-    loading = true; error = ''
+    loading = true; error = ''; missing = false
     try {
       const r = await api.searchLogs(params({ limit: 200 }))
       entries = r.entries; more = r.more
-    } catch (e) { error = e.message; entries = [] } finally { loading = false }
+    } catch (e) { error = e.message; missing = e.status === 503; entries = [] } finally { loading = false }
   }
   async function older() {
     const last = entries.at(-1)
@@ -142,7 +144,7 @@
       </div>
     </form>
 
-    {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{/if}
+    {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="central logs and the log collector" />{/if}{/if}
 
     <div class="card mt-4 overflow-hidden">
       <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-[12px] text-faint">

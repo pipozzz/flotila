@@ -74,22 +74,25 @@ type componentView struct {
 	componentDef
 	Installed bool `json:"installed"`
 	// Installable from the UI (a job file here; not required, not managed elsewhere).
-	Installable bool     `json:"installable"`
-	Status      string   `json:"status,omitempty"` // Nomad's job status
-	Type        string   `json:"type,omitempty"`   // service, system, batch
-	Image       string   `json:"image,omitempty"`
-	Version     string   `json:"version,omitempty"` // the image's tag
-	JobVersion  uint64   `json:"job_version"`
-	Submitted   string   `json:"submitted,omitempty"`
-	Desired     int      `json:"desired"`
-	Running     int      `json:"running"`
-	Failed      int      `json:"failed"` // allocations that failed or were lost in the current version
-	Nodes       []string `json:"nodes,omitempty"`
-	Health      string   `json:"health"` // ok, degraded, down, missing, periodic
-	Periodic    string   `json:"periodic,omitempty"`
-	NextRun     string   `json:"next_run,omitempty"`
-	LastRun     *lastRun `json:"last_run,omitempty"`
-	Error       string   `json:"error,omitempty"`
+	Installable bool `json:"installable"`
+	// Update: what installing this release's job file would change in
+	// the images (nil: up to date or unknown).
+	Update     *componentUpdate `json:"update,omitempty"`
+	Status     string           `json:"status,omitempty"` // Nomad's job status
+	Type       string           `json:"type,omitempty"`   // service, system, batch
+	Image      string           `json:"image,omitempty"`
+	Version    string           `json:"version,omitempty"` // the image's tag
+	JobVersion uint64           `json:"job_version"`
+	Submitted  string           `json:"submitted,omitempty"`
+	Desired    int              `json:"desired"`
+	Running    int              `json:"running"`
+	Failed     int              `json:"failed"` // allocations that failed or were lost in the current version
+	Nodes      []string         `json:"nodes,omitempty"`
+	Health     string           `json:"health"` // ok, degraded, down, missing, periodic
+	Periodic   string           `json:"periodic,omitempty"`
+	NextRun    string           `json:"next_run,omitempty"`
+	LastRun    *lastRun         `json:"last_run,omitempty"`
+	Error      string           `json:"error,omitempty"`
 }
 
 type lastRun struct {
@@ -132,6 +135,9 @@ func (s *Server) componentState(c componentDef) componentView {
 		if i := strings.LastIndex(v.Image, ":"); i > strings.LastIndex(v.Image, "/") {
 			v.Version = v.Image[i+1:]
 		}
+	}
+	if v.Installable {
+		v.Update = s.componentUpdate(c, job)
 	}
 	if job.IsPeriodic() {
 		v.Periodic = deref(job.Periodic.Spec)

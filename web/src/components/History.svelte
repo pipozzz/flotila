@@ -2,6 +2,7 @@
   // Metrics history from the cluster's Prometheus (the app autoscaling
   // job): a range picker and a chart per metric, refreshed every minute.
   import TimeChart from './TimeChart.svelte'
+  import MissingComponent from './MissingComponent.svelte'
   import { api } from '../lib/api.js'
   import { ranges, fmtValue } from '../lib/metrics.js'
 
@@ -9,6 +10,7 @@
   let range = $state(stored() ?? '1h')
   let h = $state(null)
   let error = $state('')
+  let missing = $state(false) // the autoscaler's Prometheus is away (503)
 
   function stored() {
     try { const r = localStorage.getItem('flotila.metricsRange'); return ranges.includes(r) ? r : null } catch { return null }
@@ -24,8 +26,8 @@
     async function load() {
       try {
         const res = await api.metricsHistory(kind, id, r)
-        if (alive) { h = res; error = '' }
-      } catch (e) { if (alive) error = e.message }
+        if (alive) { h = res; error = ''; missing = false }
+      } catch (e) { if (alive) { error = e.message; missing = e.status === 503 } }
     }
     load()
     const t = setInterval(() => !document.hidden && load(), 60000)
@@ -45,7 +47,7 @@
 </div>
 
 {#if error && !h}
-  <div class="card px-4 py-8 text-center text-[13px] text-faint">{error}</div>
+  <div class="card px-4 py-8 text-center text-[13px] text-faint">{error}{#if missing}<div><MissingComponent what="the autoscaler and metrics" /></div>{/if}</div>
 {:else if !h}
   <div class="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
     {#each [1, 2, 3, 4] as i (i)}<div class="card h-52 animate-pulse"></div>{/each}

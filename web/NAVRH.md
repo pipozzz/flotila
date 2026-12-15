@@ -114,6 +114,13 @@ mock dátach (dev server nemá restic úložisko).
   uzla alebo S3 bucket: endpoint, bucket, región, kľúče len na zápis s
   „stored“ v placeholderi), **Test bucket**, upozornenie keď builduje
   FLOTILA_REGISTRY; po uložení nenainštalovanej registry sa otvorí Install.
+  Komponent za vydaním má odznak **Update available**, riadok „This
+  release“ (obraz bežiaci → z vydania), tlačidlo **Update** (ten istý
+  modál, hodnoty s obrazmi vydania, rámik „This release updates“) a
+  dlaždica Need attention ukazuje počet aktualizácií.
+  Log search a grafy histórie pri 503 (chýbajúci komponent) ukážu adminovi
+  odkaz „Install … on the Components page →“, ostatným vetu, že to môže
+  nainštalovať admin.
 - Security (`#/security`, v navigácii pod Events, každá rola): dlaždice
   (počet appiek podľa najhoršej závažnosti, neskenované), tabuľka appiek
   s obrazom, počtami Critical/High/Medium/Low a časom skenu (najhoršie

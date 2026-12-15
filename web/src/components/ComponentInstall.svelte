@@ -46,6 +46,12 @@
     <div class="h-32 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
   {:else if form}
     <p>From <code class="mono">{form.file}</code> of this flotila release, with these variables.</p>
+    {#if form.updates?.length}
+      <div class="mt-2 rounded-lg border border-info/30 bg-info/5 p-2.5 text-[12.5px]">
+        <p class="font-medium text-info">This release updates</p>
+        {#each form.updates as u (u.variable)}<p class="mono mt-0.5 break-all text-[11.5px]">{u.variable}: {u.from} → {u.to}</p>{/each}
+      </div>
+    {/if}
     {#each form.notes ?? [] as n, i (i)}
       <p class="mt-2 flex gap-1.5 text-[12.5px] text-warn"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />{n}</p>
     {/each}
