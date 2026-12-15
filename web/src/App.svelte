@@ -310,7 +310,7 @@
           <Templates />
         {:else if cur.name === 'tplDeploy'}
           {#key cur.project + '/' + cur.env}<TemplateDeploy project={cur.project} env={cur.env} template={cur.template} />{/key}
-        {:else if cur.name === 'rolloutForm' && can.deploy()}
+        {:else if cur.name === 'rolloutForm' && can.deployAny()}
           <RolloutForm />
         {:else if cur.name === 'logs'}
           {#key JSON.stringify(cur.query)}<LogSearch query={cur.query} />{/key}

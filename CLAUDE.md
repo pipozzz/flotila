@@ -226,7 +226,8 @@ app/database save, usage per environment with running CPU/memory from
 the metrics; `app/quota.go`, `server/quotas.go`); roles per project
 (bindings on users and teams raise the account role in one project,
 `need()` checks the role in the request's project, `identity.sees`
-also checks the route's role; teams in `flotila/teams`, `server/teams.go`)
+also checks the route's role, `needAny` for deployer routes with the
+project in the body; teams in `flotila/teams`, `server/teams.go`)
 and API tokens limited to projects and capped by role.
 
 What is planned next: the open GitHub issues.

@@ -47,7 +47,7 @@ func (s *Server) listWatches(w http.ResponseWriter, r *http.Request) {
 }
 
 func seesWatch(id identity, wt *store.Watch) bool {
-	if len(id.Projects) == 0 {
+	if id.everywhere() {
 		return true
 	}
 	return wt.Selector.Project != "" && id.sees(wt.Selector.Project)
@@ -98,7 +98,7 @@ func (s *Server) putWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := who(r)
-	if len(id.Projects) > 0 && (b.Selector.Project == "" || !id.sees(b.Selector.Project)) {
+	if !id.everywhere() && (b.Selector.Project == "" || !id.sees(b.Selector.Project)) {
 		httpErr(w, 422, errors.New("selector.project: one of your projects"))
 		return
 	}
@@ -166,7 +166,7 @@ func (s *Server) checkWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dry := r.URL.Query().Get("dry_run") == "true"
-	if !dry && !who(r).Role.Allows(auth.Deployer) {
+	if id := who(r); !dry && !id.Role.Allows(auth.Deployer) && (wt.Selector.Project == "" || !id.roleIn(wt.Selector.Project).Allows(auth.Deployer)) {
 		httpErr(w, 403, errors.New("checking with action needs the deployer role (dry_run=true does not)"))
 		return
 	}

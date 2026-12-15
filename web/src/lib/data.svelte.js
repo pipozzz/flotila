@@ -46,5 +46,10 @@ export function roleIn(target) {
 
 export const can = {
   deploy: (target) => ['deployer', 'admin'].includes(roleIn(target)),
+  // deployAny: deployer in at least one project (fleet-wide pages:
+  // rollouts, watches, checks, status pages, templates, apply; the server
+  // checks each project).
+  deployAny: () => ['deployer', 'admin'].includes(session.me?.role) ||
+    Object.values(session.me?.project_roles ?? {}).some((r) => r === 'deployer' || r === 'admin'),
   admin: (target) => roleIn(target) === 'admin',
 }

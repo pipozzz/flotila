@@ -92,7 +92,7 @@
   <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${id}` : 'New watch'}</h1>
   <p class="mt-1 max-w-2xl text-muted">Checks the registry for newer tags of each matching app's image. Apps on <span class="mono">latest</span>, a digest or a Git build are skipped.</p>
 
-  {#if !can.deploy()}
+  {#if !can.deployAny()}
     <p class="mt-6 text-muted">Creating and changing watches needs the deployer role.</p>
   {:else if loading}
     <div class="mt-6 h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>

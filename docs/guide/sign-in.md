@@ -72,14 +72,17 @@ A user's role in a project is the highest of their account role (where
 their project limit allows), their own bindings and their teams'.
 Bindings only raise a role, never lower it.
 
-What a role in a project covers: requests about that project's apps and
-databases (`/api/apps/{id}`, `/api/dbs/{id}`, including new ones), and
+What a role in a project covers: everything about that project, its apps
+and databases (`/api/apps/{id}`, `/api/dbs/{id}`, including new ones),
 `/api/projects/{project}/...` (environments, env groups, webhooks, project
-settings). So an admin of a project manages its environments and settings,
-but its **quota** only changes with a global admin. Everything fleet-wide
-uses the account role: users and teams, the cluster, edge, components,
-rollouts, image watches, uptime checks, status pages, templates and
-`flotila apply`.
+settings), and the deployer work that names a project: rollouts (they
+pick only apps in projects where you deploy), image watches (they need a
+project in the selector unless you deploy everywhere), uptime checks,
+status pages and incidents, templates and `flotila apply`. An admin of a
+project manages its environments and settings, but its **quota** only
+changes with a global admin. Admin work about no single project uses the
+account role: users and teams, the cluster, edge, components, registries,
+notifications and alerts.
 
 Existing users need nothing: `role` and `projects` keep their meaning.
 

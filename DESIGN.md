@@ -539,9 +539,12 @@ single project use the account role. Handlers that take a project from the
 body check it with `sees()`, which also requires the route's role in that
 project, so a viewer binding cannot be used to deploy with a deployer role
 from elsewhere. Rollouts and watches store the projects where their creator
-may deploy, not the ones they see. Fleet-wide routes (rollouts, watches,
-checks, status pages, templates, apply) deliberately use the account role:
-each would need its own audit of how it scopes projects. Tokens can be
+may deploy, not the ones they see. Deployer routes whose project is in the
+body or in a stored record (rollouts, watches, checks, status pages,
+templates, apply) use `needAny`: the best role in any project gets the
+request in, and the handler scopes each project with `sees()` (and
+`everywhere()` instead of "no project limit" for the shortcut that skips
+per-project checks). `needAny` refuses admin routes by construction. Tokens can be
 limited to projects (then they see nothing else and are read-only
 outside any project) and capped by role; a quota change needs a global
 admin, since a quota is what limits a project's own admins.

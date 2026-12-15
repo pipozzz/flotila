@@ -257,7 +257,7 @@ func rolloutView(ro *store.Rollout) *store.Rollout {
 
 // seesRollout: a project-limited user sees rollouts of their projects only.
 func seesRollout(id identity, ro *store.Rollout) bool {
-	if len(id.Projects) == 0 {
+	if id.everywhere() {
 		return true
 	}
 	for _, t := range ro.Targets {

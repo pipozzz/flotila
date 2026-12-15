@@ -63,7 +63,7 @@
         </div>
         <p class="mt-1.5 text-[13px] text-muted">Started by {r.created_by} {ago(r.created)} · {ok} of {r.targets.length} apps done{left && active(r) ? ` · ${left} to go` : ''}</p>
       </div>
-      {#if can.deploy() && active(r)}
+      {#if can.deployAny() && active(r)}
         <div class="flex gap-2">
           {#if r.status === 'running'}
             <button type="button" class="btn-outline" disabled={!!busy} onclick={() => act('pause')}><Icon name="pause" class="size-3.5" />{busy === 'pause' ? 'Pausing…' : 'Pause'}</button>

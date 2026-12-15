@@ -71,7 +71,7 @@
       <h1 class="text-[26px] font-semibold tracking-tight">Uptime</h1>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The control plane requests a URL or opens a TCP connection on a schedule and keeps 90 days of results. Failing checks raise the <b class="font-medium">Check down</b> alert; status pages show them to your users.</p>
     </div>
-    {#if can.deploy()}<button type="button" class="btn-primary" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
+    {#if can.deployAny()}<button type="button" class="btn-primary" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
   </div>
 
   {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
@@ -86,7 +86,7 @@
         <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="globe" class="size-5" /></span>
         <h3 class="mt-4 text-[16px] font-semibold">No checks yet</h3>
         <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: request <code class="mono">https://shop.example.com/health</code> every minute and expect a 2xx, or open a connection to a database port.</p>
-        {#if can.deploy()}<button type="button" class="btn-primary mt-5" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
+        {#if can.deployAny()}<button type="button" class="btn-primary mt-5" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
       </div>
     {:else}
       <div class="card mt-3 overflow-x-auto">
@@ -132,7 +132,7 @@
         <h2 id="pages-h" class="text-[15px] font-semibold">Status pages</h2>
         <p class="mt-0.5 text-[13px] text-muted">Public pages with the checks you pick, 90 days of uptime and the incidents you write. Optionally on their own domain.</p>
       </div>
-      {#if can.deploy()}<button type="button" class="btn-outline" onclick={newPage}><Icon name="plus" class="size-3.5" />New status page</button>{/if}
+      {#if can.deployAny()}<button type="button" class="btn-outline" onclick={newPage}><Icon name="plus" class="size-3.5" />New status page</button>{/if}
     </div>
     {#if pages?.length}
       <ul class="card mt-3 divide-y divide-line overflow-hidden">

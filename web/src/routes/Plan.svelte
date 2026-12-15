@@ -26,7 +26,7 @@
   const stale = $derived(!!plan && !applied && planKey !== key)
   const n = $derived(counts(plan?.changes))
   const adminOnly = $derived((plan?.changes ?? []).filter(needsAdmin))
-  const blocked = $derived(!can.deploy() ? 'Applying needs the deployer role.' : adminOnly.length && !can.admin() ? 'Project changes and deleting databases need an admin.' : '')
+  const blocked = $derived(!(plan ? can.deploy(plan.project) : can.deployAny()) ? 'Applying needs the deployer role.' : adminOnly.length && !can.admin(plan?.project) ? 'Project changes and deleting databases need an admin.' : '')
 
   async function doPlan(e) {
     e?.preventDefault()
