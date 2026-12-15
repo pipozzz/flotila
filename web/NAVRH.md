@@ -332,3 +332,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-10: 2FA (Account), SSO tlačidlá na logine a správa providerov (Users), import z docker-compose (#/import).
 - 2026-12-15: roly v projektoch a teams (Users), obmedzené API tokeny.
 - 2026-12-15: rollouty, watches, checks, status pages, šablóny a apply podľa roly v projekte (`can.deployAny()`, `can.deploy(project)`).
+- 2026-12-15: GitLab a Gitea/Forgejo spojenia (System → GitLab and Gitea, výber v AppForm cez `src.conn` = `gh:`/`git:`).

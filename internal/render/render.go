@@ -500,7 +500,7 @@ func buildScript(g *app.GitSource, ref, upload, image, output string) string {
 		ctx += "/" + c
 	}
 	fetch := fmt.Sprintf(`AUTH=""
-[ -n "$GIT_TOKEN" ] && AUTH="Authorization: Basic $(printf 'x-access-token:%%s' "$GIT_TOKEN" | base64 | tr -d '\n')"
+[ -n "$GIT_TOKEN" ] && AUTH="Authorization: Basic $(printf '%%s:%%s' "${GIT_USER:-x-access-token}" "$GIT_TOKEN" | base64 | tr -d '\n')"
 g() { if [ -n "$AUTH" ]; then git -c "http.extraHeader=$AUTH" "$@"; else git "$@"; fi; }
 git init -q "$W/src" && cd "$W/src"
 git remote add origin '%[1]s'

@@ -34,33 +34,51 @@
   let name = $state('')
   let mode = $state('image')
   let image = $state('')
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', token: '', github: '' })
+  // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', token: '', conn: '' })
   let hadSource = $state(false)
 
-  // GitHub App connections: pick a repository and branch from a list.
+  // Connections (GitHub Apps, GitLab/Gitea): pick a repository and branch from a list.
   let ghApps = $state([])
+  let gitConns = $state([])
   let repos = $state(null) // null: not loaded
   let branches = $state(null)
   let repoError = $state('')
   const ghConnected = $derived(ghApps.filter((g) => !g.pending))
+  const forgeTitle = { gitlab: 'GitLab', gitea: 'Gitea' }
+  const connOptions = $derived([
+    ...ghConnected.map((g) => ({ value: 'gh:' + g.name, label: `GitHub · ${g.name}${g.installations.length ? ` (${g.installations.map((i) => i.account).join(', ')})` : ''}` })),
+    ...gitConns.map((c) => ({ value: 'git:' + c.name, label: `${forgeTitle[c.kind] ?? c.kind} · ${c.name} (${c.url.replace(/^https?:\/\//, '')})` })),
+  ])
+  const connKind = $derived(src.conn.split(':')[0])
+  const connName = $derived(src.conn.slice(src.conn.indexOf(':') + 1))
+  const connTitle = $derived(connKind === 'gh' ? 'GitHub' : forgeTitle[gitConns.find((c) => c.name === connName)?.kind] ?? 'the git host')
   const stripGit = (u) => u.replace(/\.git$/, '')
-  api.githubApps().then((gs) => {
-    ghApps = gs
-    const ok = gs.filter((g) => !g.pending && g.installations.length)
-    if (!editing && !src.github && ok.length) src.github = ok[0].name
-  }).catch(() => {})
+  let defaultsSet = false
+  function pickDefaultConn() {
+    if (editing || src.conn || defaultsSet) return
+    const gh = ghApps.find((g) => !g.pending && g.installations.length)
+    if (gh) src.conn = 'gh:' + gh.name
+    else if (gitConns.length) src.conn = 'git:' + gitConns[0].name
+  }
+  Promise.all([
+    api.githubApps().then((gs) => { ghApps = gs }).catch(() => {}),
+    api.gitConnections().then((cs) => { gitConns = cs }).catch(() => {}),
+  ]).then(() => { pickDefaultConn(); defaultsSet = true })
   $effect(() => {
-    const name = src.github
-    if (!name) return
+    const c = src.conn
+    if (!c) return
     repos = null; repoError = ''
-    api.githubRepos(name).then((rs) => { if (src.github === name) repos = rs }).catch((e) => { repoError = e.message; repos = [] })
+    const load = c.startsWith('gh:') ? api.githubRepos(c.slice(3)) : api.gitRepos(c.slice(4))
+    load.then((rs) => { if (src.conn === c) repos = rs }).catch((e) => { repoError = e.message; repos = [] })
   })
   const selRepo = $derived(repos?.find((r) => stripGit(r.clone_url) === src.repo.trim()))
   $effect(() => {
-    const name = src.github, full = selRepo?.full_name
+    const c = src.conn, full = selRepo?.full_name
     branches = null
-    if (!name || !full) return
-    api.githubBranches(name, full).then((bs) => { if (src.github === name && selRepo?.full_name === full) branches = bs }).catch(() => { branches = [] })
+    if (!c || !full) return
+    const load = c.startsWith('gh:') ? api.githubBranches(c.slice(3), full) : api.gitBranches(c.slice(4), full)
+    load.then((bs) => { if (src.conn === c && selRepo?.full_name === full) branches = bs }).catch(() => { branches = [] })
   })
   function pickRepo(url) {
     src.repo = url
@@ -125,7 +143,7 @@
       mode = a.source ? 'git' : 'image'
       hadSource = !!a.source
       image = a.source ? '' : a.image
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', github: a.source.github ?? '' }
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -146,7 +164,7 @@
     const e = {}
     if (!editing) { const n = nameError(name); if (n) e.name = n }
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
-    if (mode === 'git' && src.github && !src.repo.trim()) e.repo = 'Pick a repository.'
+    if (mode === 'git' && src.conn && !src.repo.trim()) e.repo = 'Pick a repository.'
     else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
     if (!services.length) e.services = 'An app needs at least one service.'
     const seen = new Set()
@@ -214,7 +232,8 @@
     if (mode === 'image') b.image = image.trim()
     else {
       b.source = { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim() }
-      if (src.github) b.source.github = src.github
+      if (connKind === 'gh') b.source.github = connName
+      else if (connKind === 'git') b.source.git = connName
       else if (src.token) b.source.token = src.token
     }
     b.services = services.map((s) => {
@@ -363,22 +382,22 @@
             </Field>
           {:else}
             <div class="grid gap-5 sm:grid-cols-2">
-              {#if ghConnected.length}
+              {#if connOptions.length}
                 <div class="sm:col-span-2">
-                  <Field label="Connection" id="f-gh" hint={src.github ? 'Pushes build automatically and GitHub shows the build as a commit status; pull requests get previews when the project has them on.' : 'Any https Git host; set up its webhook yourself (shown on the app after saving).'}>
-                    <select id="f-gh" class="input" bind:value={src.github} onchange={() => { src.repo = ''; src.token = '' }}>
-                      {#each ghConnected as g (g.name)}<option value={g.name}>GitHub · {g.name}{g.installations.length ? ` (${g.installations.map((i) => i.account).join(', ')})` : ''}</option>{/each}
+                  <Field label="Connection" id="f-gh" hint={src.conn ? `Pushes build automatically and ${connTitle} shows the build as a commit status; pull and merge requests get previews when the project has them on.` : 'Any https Git host; set up its webhook yourself (shown on the app after saving).'}>
+                    <select id="f-gh" class="input" bind:value={src.conn} onchange={() => { src.repo = ''; src.token = '' }}>
+                      {#each connOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
                       <option value="">Another Git URL</option>
                     </select>
                   </Field>
                 </div>
               {/if}
-              {#if src.github}
+              {#if src.conn}
                 <div class="sm:col-span-2">
-                  <Field label="Repository" id="f-repo" error={err('repo') || repoError} hint={repos && !repos.length && !repoError ? 'The app sees no repositories: install it on an account under System → GitHub.' : ''}>
+                  <Field label="Repository" id="f-repo" error={err('repo') || repoError} hint={repos && !repos.length && !repoError ? (connKind === 'gh' ? 'The app sees no repositories: install it on an account under System → GitHub.' : 'The connection\'s token sees no repositories.') : connKind === 'git' ? 'Saving adds flotila\'s webhook to the repository.' : ''}>
                     <select id="f-repo" class="input mono" value={src.repo} onchange={(e) => pickRepo(e.currentTarget.value)} disabled={repos === null} aria-invalid={!!err('repo')}>
                       <option value="" disabled>{repos === null ? 'Loading repositories…' : 'Pick a repository'}</option>
-                      {#if src.repo && repos && !selRepo}<option value={src.repo}>{src.repo} (not visible to the app)</option>{/if}
+                      {#if src.repo && repos && !selRepo}<option value={src.repo}>{src.repo} (not visible to the connection)</option>{/if}
                       {#each repos ?? [] as r (r.full_name)}<option value={stripGit(r.clone_url)}>{r.full_name}{r.private ? ' · private' : ''}</option>{/each}
                     </select>
                   </Field>
@@ -409,7 +428,7 @@
                 <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
               {/if}
               <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
-              {#if !src.github}
+              {#if !src.conn}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
                   <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
                 </Field>

@@ -54,6 +54,12 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 			return "", err
 		}
 		ref = sha
+	} else if a.Source.Git != "" {
+		sha, err := s.gitBuild(a, ref)
+		if err != nil {
+			return "", err
+		}
+		ref = sha
 	}
 	id := newBuildID()
 	if err := s.syncBuildPushAuth(a.ID); err != nil {

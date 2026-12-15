@@ -171,6 +171,7 @@ Optional:
 
 - `context` (String) Subdirectory.
 - `dockerfile` (String)
+- `git` (String) Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews.
 - `github` (String) Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app.
 - `ref` (String) Branch, tag or commit (default main).
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.

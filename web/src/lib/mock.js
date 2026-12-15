@@ -928,6 +928,10 @@ function checkBindings(bs) {
   }
   return [...bs].sort((a, b) => a.project.localeCompare(b.project))
 }
+const gitConns = [
+  { name: 'gitlab', kind: 'gitlab', url: 'https://gitlab.example.com', login: 'peter', base: 'https://flotila.example.com', created: daysAgo(20), created_by: 'peter',
+    hook_url: 'https://flotila.example.com/hooks/git/gitlab', apps: [] },
+]
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 const envGroups = [
@@ -1112,6 +1116,33 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (m[2] === '/eligibility') { n.eligible = body.eligible; return { node: n.name, eligible: n.eligible } }
     if (n.status !== 'down') fail(409, `node ${n.name} is ${n.status}: drain it, shut the machine down, then remove it once it is down`)
     cluster.nodes.splice(i, 1); return null
+  }
+  if (p === '/api/git/connections') return structuredClone(gitConns)
+  if ((m = p.match(/^\/api\/git\/connections\/([^/]+)\/repos$/))) {
+    const c = gitConns.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'git connection not found')
+    return ['platform/api', 'platform/web/storefront'].map((f) => ({ full_name: f, private: true, default_branch: 'main', clone_url: `${c.url}/${f}` }))
+  }
+  if ((m = p.match(/^\/api\/git\/connections\/([^/]+)\/branches$/))) return ['main', 'develop']
+  if ((m = p.match(/^\/api\/git\/connections\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1])
+    const i = gitConns.findIndex((c) => c.name === name)
+    if (method === 'DELETE') {
+      if (i < 0) fail(404, 'not found')
+      if (gitConns[i].apps.length) fail(409, `used by ${gitConns[i].apps.join(', ')}`)
+      gitConns.splice(i, 1); return null
+    }
+    if (method === 'PUT') {
+      if (!/^[a-z][a-z0-9-]{0,30}$/.test(name)) fail(422, 'name: lowercase letters, digits and dashes, e.g. gitlab')
+      if (!['gitlab', 'gitea'].includes(body.kind)) fail(422, 'kind: gitlab or gitea (also for Forgejo)')
+      if (i < 0 && !body.token) fail(422, 'token: an access token')
+      if (body.token === 'bad') fail(422, 'token: git forge: 401 Unauthorized (401)')
+      const c = { name, kind: body.kind, url: body.url.replace(/\/+$/, ''), login: 'peter', base: location.origin, created: new Date().toISOString(), created_by: me.name,
+        hook_url: `${location.origin}/hooks/git/${name}`, apps: i < 0 ? [] : gitConns[i].apps }
+      if (i < 0) gitConns.push(c); else gitConns[i] = c
+      return structuredClone(c)
+    }
+    if (i < 0) fail(404, 'not found')
+    return structuredClone(gitConns[i])
   }
   if (p === '/api/github/apps') {
     if (method === 'POST') {

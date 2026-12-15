@@ -45,8 +45,9 @@ apps:
 
 `source.token` is not used with `source.github`. A branch name builds the
 branch's newest commit (resolved when the build starts); pushes build the
-pushed commit. Other git hosts still work with a URL, a token and the
-app's own webhook.
+pushed commit. GitLab and Gitea/Forgejo have [their own
+connections](/guide/gitlab); any other git host still works with a URL, a
+token and the app's own webhook.
 
 ## GitHub Enterprise Server
 
