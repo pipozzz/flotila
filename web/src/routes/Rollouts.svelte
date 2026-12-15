@@ -32,7 +32,7 @@
       <h1 class="text-[26px] font-semibold tracking-tight">Rollouts</h1>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">One change for many apps at once, e.g. a new image for every app labelled <code class="mono">template=ghost</code>. It goes batch by batch and stops at the first failure.</p>
     </div>
-    {#if can.deploy()}
+    {#if can.deployAny()}
       <a class="btn-primary" href={href.newRollout()}><Icon name="plus" class="size-3.5" />New rollout</a>
     {/if}
   </div>
@@ -48,7 +48,7 @@
       <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="rollout" class="size-5" /></span>
       <h2 class="mt-4 text-[16px] font-semibold">No rollouts yet</h2>
       <p class="mt-1 max-w-md text-[13.5px] text-muted">Label apps in their settings (for example <code class="mono">template=ghost</code>), then roll a change out to all of them: a canary first, the rest in batches.</p>
-      {#if can.deploy()}<a class="btn-primary mt-5" href={href.newRollout()}><Icon name="plus" class="size-3.5" />New rollout</a>{/if}
+      {#if can.deployAny()}<a class="btn-primary mt-5" href={href.newRollout()}><Icon name="plus" class="size-3.5" />New rollout</a>{/if}
     </div>
   {:else}
     <ul class="card mt-6 divide-y divide-line overflow-hidden">

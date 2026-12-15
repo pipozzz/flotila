@@ -29,7 +29,7 @@
       <h1 class="text-[26px] font-semibold tracking-tight">Image watches</h1>
       <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Look for newer tags of the images of labelled apps, then tell you or roll them out in batches. Only tags of the same shape count, by the policy you pick.</p>
     </div>
-    {#if can.deploy()}<a class="btn-primary" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}
+    {#if can.deployAny()}<a class="btn-primary" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}
   </div>
 
   {#if error}<p role="alert" class="mt-4 text-[13px] text-bad">{error}</p>{/if}
@@ -43,7 +43,7 @@
       <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="eye" class="size-5" /></span>
       <h2 class="mt-4 text-[16px] font-semibold">No watches yet</h2>
       <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: every 6 hours, look for a newer minor Ghost release for apps labelled <code class="mono">template=ghost</code> and roll it out, a canary first.</p>
-      {#if can.deploy()}<a class="btn-primary mt-5" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}
+      {#if can.deployAny()}<a class="btn-primary mt-5" href={href.newWatch()}><Icon name="plus" class="size-3.5" />New watch</a>{/if}
     </div>
   {:else}
     <ul class="card mt-6 divide-y divide-line overflow-hidden">

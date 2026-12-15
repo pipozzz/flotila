@@ -3922,7 +3922,7 @@ scrape_configs:
 			defer root.call("DELETE", "/api/projects/"+p, nil)
 			defer root.call("DELETE", "/api/apps/"+p+"--prod--w", nil)
 		}
-		w := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		w := map[string]any{"image": "busybox:1.37", "labels": map[string]string{"itrole": "yes"}, "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
 		// A viewer everywhere who deploys in pa.
 		root.must(422, "PUT", "/api/users/itrole", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": pa, "role": "boss"}}})
 		root.must(200, "PUT", "/api/users/itrole", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": pa, "role": "deployer"}}})
@@ -3934,6 +3934,25 @@ scrape_configs:
 		}
 		u.must(200, "PUT", "/api/apps/"+pa+"--prod--w", w)
 		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)
+		root.must(200, "PUT", "/api/apps/"+pb+"--prod--w", w)
+		// Fleet-wide routes take the role of the project they act on (#114):
+		// a rollout picks only apps where they deploy, checks only there.
+		dry := u.must(200, "POST", "/api/rollouts", map[string]any{"selector": map[string]any{"labels": map[string]string{"itrole": "yes"}},
+			"patch": map[string]any{"image": "busybox:1.36"}, "dry_run": true})
+		if ids := fmt.Sprint(names(get(dry, "targets"), "id")); ids != "["+pa+"--prod--w]" {
+			t.Fatalf("rollout targets of a project deployer: %s", ids)
+		}
+		u.must(422, "POST", "/api/rollouts", map[string]any{"selector": map[string]any{"labels": map[string]string{"itrole": "yes"}, "project": pb},
+			"patch": map[string]any{"image": "busybox:1.36"}, "dry_run": true})
+		u.must(200, "PUT", "/api/checks/"+pa+"--itc", map[string]any{"target": "http://127.0.0.1:9", "paused": true})
+		defer root.call("DELETE", "/api/checks/"+pa+"--itc", nil)
+		u.must(403, "PUT", "/api/checks/"+pb+"--itc", map[string]any{"target": "http://127.0.0.1:9", "paused": true})
+		u.must(422, "PUT", "/api/watches/itrolew", map[string]any{"selector": map[string]any{"labels": map[string]string{"itrole": "yes"}}}) // needs a project
+		u.must(200, "PUT", "/api/watches/itrolew", map[string]any{"selector": map[string]any{"labels": map[string]string{"itrole": "yes"}, "project": pa}})
+		defer root.call("DELETE", "/api/watches/itrolew", nil)
+		if wt, err := s.store.GetWatch("itrolew"); err != nil || fmt.Sprint(wt.Projects) != "["+pa+"]" {
+			t.Fatalf("watch runs in %v (%v), want [%s]", wt, err, pa)
+		}
 		u.must(403, "PUT", "/api/projects/"+pa, map[string]any{"environments": []string{"prod"}}) // admin there: no
 		// A team makes them admin in pb; a project admin cannot change its quota.
 		root.must(422, "PUT", "/api/teams/itteam", map[string]any{"members": []string{"nobody-here"}})
@@ -3943,6 +3962,8 @@ scrape_configs:
 			t.Fatalf("users without teams: %s", us)
 		}
 		u.must(200, "PUT", "/api/apps/"+pb+"--prod--w", w)
+		u.must(200, "PUT", "/api/checks/"+pb+"--itc", map[string]any{"target": "http://127.0.0.1:9", "paused": true})
+		u.must(204, "DELETE", "/api/checks/"+pb+"--itc", nil)
 		u.must(200, "PUT", "/api/projects/"+pb, map[string]any{"environments": []string{"prod"}, "description": "by a project admin"})
 		u.must(403, "PUT", "/api/projects/"+pb, map[string]any{"environments": []string{"prod"}, "quota": map[string]int{"apps": 50}})
 		u.must(403, "GET", "/api/users", nil) // global admin only
@@ -3958,6 +3979,7 @@ scrape_configs:
 			}
 		}
 		l.must(403, "POST", "/api/me/tokens", map[string]any{"name": "escalate"})
+		l.must(403, "POST", "/api/rollouts", map[string]any{"selector": map[string]any{"labels": map[string]string{"itrole": "yes"}}, "patch": map[string]any{"image": "busybox:1.36"}, "dry_run": true})
 		// Removing them from the team takes pb away.
 		root.must(200, "PUT", "/api/teams/itteam", map[string]any{"members": []string{}, "bindings": []any{map[string]any{"project": pb, "role": "admin"}}})
 		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)

@@ -162,9 +162,9 @@
         {#if error}<p role="alert" class="rounded-xl border border-bad/40 bg-bad/5 px-4 py-3 text-[13px] text-bad">{error}</p>{/if}
 
         <div class="flex flex-wrap items-center gap-2 border-t border-line pt-5">
-          {#if !can.deploy()}<p class="text-[12.5px] text-faint">Deploying needs the deployer role.</p>{/if}
+          {#if !can.deploy(project)}<p class="text-[12.5px] text-faint">Deploying needs the deployer role.</p>{/if}
           <button type="submit" class="btn-outline ml-auto" disabled={!!busy}><Icon name="eye" class="size-3.5" />{busy === 'preview' ? 'Checking…' : 'Preview'}</button>
-          <button type="button" class="btn-primary" disabled={!!busy || !can.deploy()} onclick={() => run(false)}><Icon name="rocket" class="size-3.5" />{busy === 'deploy' ? 'Deploying…' : 'Deploy'}</button>
+          <button type="button" class="btn-primary" disabled={!!busy || !can.deploy(project)} onclick={() => run(false)}><Icon name="rocket" class="size-3.5" />{busy === 'deploy' ? 'Deploying…' : 'Deploy'}</button>
         </div>
       </form>
 
@@ -218,7 +218,7 @@
         {#if result.dry}
           <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-3">
             <p class="text-[12.5px] text-faint">Secrets left empty get a new random value on deploy, not the one used for this preview.</p>
-            <button type="button" class="btn-primary ml-auto" disabled={stale || !!busy || !can.deploy()} onclick={() => run(false)}><Icon name="rocket" class="size-3.5" />Deploy</button>
+            <button type="button" class="btn-primary ml-auto" disabled={stale || !!busy || !can.deploy(project)} onclick={() => run(false)}><Icon name="rocket" class="size-3.5" />Deploy</button>
           </div>
         {/if}
       </section>

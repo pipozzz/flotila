@@ -87,7 +87,7 @@
         <p class="mono mt-1 break-all text-[12.5px] text-muted">{c.type === 'tcp' ? 'tcp://' : 'GET '}{c.target}</p>
         <p class="mt-1 text-[12.5px] text-faint">{c.project} · {every(c.interval_seconds)} · timeout {c.timeout_seconds} s{c.type === 'http' ? ` · expects ${c.expect_status}` : ''}{c.keyword ? ` · contains “${c.keyword}”` : ''}</p>
       </div>
-      {#if can.deploy()}
+      {#if can.deploy(c?.project)}
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn-outline" onclick={run} disabled={!!busy}><Icon name="play" class="size-3.5" />{busy === 'run' ? 'Running…' : 'Run now'}</button>
           <button type="button" class="btn-outline" onclick={() => setPaused(!c.paused)} disabled={!!busy}><Icon name={c.paused ? 'play' : 'pause'} class="size-3.5" />{c.paused ? 'Resume' : 'Pause'}</button>

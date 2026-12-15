@@ -110,7 +110,7 @@
         <a href={publicURL} target="_blank" rel="noopener" class="mono mt-1 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-accent">{publicURL}<Icon name="external" class="size-3" /></a>
         {#if page.domain}<p class="text-[12px] text-faint">also at <span class="mono">{location.origin}/status/{page.name}</span></p>{/if}
       </div>
-      {#if can.deploy()}
+      {#if can.deploy(page?.project)}
         <button type="button" class="btn-primary" onclick={newIncident}><Icon name="alert" class="size-3.5" />Report incident</button>
         <button type="button" class="btn-ghost text-bad" onclick={() => (delOpen = true)} aria-label="Delete status page"><Icon name="x" class="size-4" /></button>
       {/if}
@@ -120,14 +120,14 @@
       <h2 id="inc-h" class="text-[15px] font-semibold">Incidents</h2>
       <ul class="mt-3 space-y-3">
         {#each page.incidents as i (i.id)}
-          {@const u = can.deploy() ? upd[i.id] : null}
+          {@const u = can.deploy(page?.project) ? upd[i.id] : null}
           <li class="card p-5">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <h3 class="text-[14.5px] font-semibold">{i.title}</h3>
               <span class="text-[11.5px] font-semibold uppercase tracking-wide {impactTone[i.impact]}">{i.impact}</span>
               <span class="rounded-full px-2 py-0.5 text-[11.5px] font-medium {i.status === 'resolved' ? 'bg-ok/10 text-ok' : 'bg-warn/10 text-warn'}">{cap(i.status)}</span>
               {#if i.components?.length}<span class="text-[12px] text-faint">{i.components.join(', ')}</span>{/if}
-              {#if can.deploy()}<button type="button" class="btn-ghost ml-auto h-7 px-2 text-[12px] text-faint" onclick={() => { delInc = i; delIncOpen = true }}>Delete</button>{/if}
+              {#if can.deploy(page?.project)}<button type="button" class="btn-ghost ml-auto h-7 px-2 text-[12px] text-faint" onclick={() => { delInc = i; delIncOpen = true }}>Delete</button>{/if}
             </div>
             <ol class="mt-3 space-y-2 border-l border-line pl-4">
               {#each i.updates as up, k (k)}
@@ -155,7 +155,7 @@
       </ul>
     </section>
 
-    {#if can.deploy()}
+    {#if can.deploy(page?.project)}
       <form class="card mt-8 grid gap-5 p-5" onsubmit={save} aria-labelledby="set-h">
         <h2 id="set-h" class="text-[15px] font-semibold">Page</h2>
         <div class="grid gap-4 sm:grid-cols-2">

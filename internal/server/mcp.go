@@ -507,7 +507,9 @@ func (s *Server) mcpHandle(r *http.Request, id identity, m rpcMsg) (any, *rpcErr
 	case "tools/list":
 		tools := []any{}
 		for _, t := range mcpTools {
-			if id.Role.Allows(t.Role) {
+			// The best role in any project: the API checks each call in
+			// its project (a deployer of one project gets deploy tools).
+			if id.best().Allows(t.Role) {
 				tools = append(tools, t.view())
 			}
 		}

@@ -92,7 +92,7 @@
         {#each list as t (t.name)}
           <li class="flex">
             <TemplateCard {t}>
-              {#if can.deploy()}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openUse(t)}><Icon name="rocket" class="size-3.5" />Use…</button>{/if}
+              {#if can.deployAny()}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openUse(t)}><Icon name="rocket" class="size-3.5" />Use…</button>{/if}
               {#if can.admin() && !t.builtin}
                 <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" onclick={() => openEdit(t)}>Edit</button>
                 <button type="button" class="btn-ghost ml-auto size-8 px-0 text-faint hover:text-bad" aria-label="Delete {t.title}" title="Delete" onclick={() => { delOf = t; delOpen = true }}><Icon name="x" class="size-4" /></button>

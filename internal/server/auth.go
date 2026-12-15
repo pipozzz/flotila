@@ -66,6 +66,24 @@ func (id identity) sees(project string) bool {
 	return id.roleIn(project).Allows(auth.Max(id.need, auth.Viewer))
 }
 
+// everywhere: the identity has the route's role in every project, so a
+// handler need not check projects one by one.
+func (id identity) everywhere() bool {
+	return id.baseAll && id.base.Allows(auth.Max(id.need, auth.Viewer))
+}
+
+// best is the highest role the identity has in any project (or globally).
+func (id identity) best() auth.Role {
+	r := id.global()
+	for _, p := range id.baseIn {
+		r = auth.Max(r, id.roleIn(p))
+	}
+	for p := range id.ProjectRoles {
+		r = auth.Max(r, id.roleIn(p))
+	}
+	return r
+}
+
 // projectsAllowing lists the projects where the identity has at least
 // role (nil = all), for work that runs later in its name (rollouts,
 // watches).
@@ -211,6 +229,22 @@ func who(r *http.Request) identity {
 
 // need wraps a handler: authenticate, require a role, audit-log writes.
 func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
+	return s.needOpt(role, false, h)
+}
+
+// needAny is need for routes about projects named in the body or in a
+// stored record (rollouts, watches, checks, status pages, templates,
+// apply): the role anywhere is enough to get in, and the handler checks
+// each project with sees(), which requires the role there. Never for
+// admin routes.
+func (s *Server) needAny(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
+	if role == auth.Admin {
+		panic("needAny: not for admin routes")
+	}
+	return s.needOpt(role, true, h)
+}
+
+func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := s.authenticate(r)
 		if err != nil {
@@ -225,6 +259,8 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 			eff = id.roleIn(tp)
+		} else if anyProject {
+			eff = id.best()
 		}
 		if !eff.Allows(role) {
 			httpErr(w, http.StatusForbidden, fmt.Errorf("role %q cannot do this (needs %s)", eff, role))

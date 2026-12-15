@@ -73,7 +73,7 @@
       <div class="flex flex-wrap gap-2">
         <button type="button" class="btn-outline" disabled={!!busy} onclick={() => check('dry')} title="What a check would do now; changes nothing">
           <Icon name="eye" class="size-3.5" />{busy === 'dry' ? 'Checking…' : 'Dry run'}</button>
-        {#if can.deploy()}
+        {#if (w?.selector?.project ? can.deploy(w.selector.project) : can.deploy())}
           {#if anyFailed}<button type="button" class="btn-outline" disabled={!!busy} onclick={() => check('retry')}><Icon name="rotate" class="size-3.5" />{busy === 'retry' ? 'Retrying…' : 'Retry failed'}</button>{/if}
           <button type="button" class="btn-primary" disabled={!!busy} onclick={() => check('check')}><Icon name="play" class="size-3.5" />{busy === 'check' ? 'Checking…' : 'Check now'}</button>
           <a class="btn-ghost size-9 px-0" href={href.editWatch(w.name)} aria-label="Edit watch" title="Edit"><Icon name="settings" /></a>

@@ -57,3 +57,22 @@ func TestIdentityRoles(t *testing.T) {
 		t.Fatal("workers")
 	}
 }
+
+func TestIdentityBest(t *testing.T) {
+	v := identity{base: auth.Viewer, baseAll: true, ProjectRoles: map[string]auth.Role{"shop": auth.Deployer}}
+	if v.best() != auth.Deployer {
+		t.Fatalf("best: %s", v.best())
+	}
+	v.need = auth.Deployer
+	if v.everywhere() {
+		t.Fatal("a viewer with one binding is not a deployer everywhere")
+	}
+	v.need = auth.Viewer
+	if !v.everywhere() {
+		t.Fatal("reads: everywhere")
+	}
+	tl := identity{base: auth.Admin, baseIn: []string{"shop"}, tokenLimited: true, need: auth.Viewer}
+	if tl.everywhere() || tl.best() != auth.Admin {
+		t.Fatal("limited token")
+	}
+}
