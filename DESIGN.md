@@ -200,7 +200,10 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
 - Dead upstreams: `dial_timeout 1s` + `lb_try_duration` retries, so a crashed
   node costs at most one slow request per 30 s instead of every Nth request.
 - Frontend failover: edge DNS (`server/edgedns.go`, `internal/edgedns`):
-  the control plane keeps Cloudflare A records with the public addresses
+  the control plane keeps A records (Cloudflare, Route 53, Hetzner,
+  DigitalOcean behind one small interface; Route 53 and Hetzner keep a
+  name's addresses as one record set, rewritten per change; Route 53 is
+  signed with our own SigV4, `internal/sigv4`, no AWS SDK) with the public addresses
   (node meta `flotila_public_ip`) of the healthy edge nodes: ready, a
   running edge alloc, a TCP answer on the https port. Lease-based loop every
   30 s; a node leaves after 2 failed checks; adds before removes; with no

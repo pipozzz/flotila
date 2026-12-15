@@ -1166,10 +1166,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/edge/dns') {
     if (method === 'DELETE') { if (!edgeDNS) fail(404, 'edge DNS is not set up'); edgeDNS = null; return null }
     if (method === 'PUT') {
-      if (!edgeDNS && !body.token) fail(422, 'token: a Cloudflare API token with Zone:Read and DNS:Edit on the names\' zones')
-      if (body.token === 'wrong') fail(422, 'token: Cloudflare did not accept it (cloudflare: Authentication error (403))')
+      const provider = body.provider || 'cloudflare'
+      if (!['cloudflare', 'route53', 'hetzner', 'digitalocean'].includes(provider)) fail(422, 'provider: cloudflare, route53, hetzner or digitalocean')
+      if (provider === 'route53' && !body.key_id) fail(422, 'key_id: the AWS access key ID (AKIA…)')
+      const same = edgeDNS && (edgeDNS.provider || 'cloudflare') === provider && (edgeDNS.key_id ?? '') === (body.key_id ?? '')
+      if (!same && !body.token) fail(422, 'token: the credentials of ' + provider)
+      if (body.token === 'wrong') fail(422, 'token: the provider did not accept the credentials (Cloudflare: Authentication error (403))')
       const st = edgeDNS?.status ?? { nodes: [], records: {} }
-      edgeDNS = { provider: 'cloudflare', token_set: true, names: body.names, ttl: body.ttl || 60, enabled: body.enabled !== false, updated: new Date().toISOString(), updated_by: me.name, status: st }
+      edgeDNS = { provider, ...(provider === 'route53' ? { key_id: body.key_id } : {}), token_set: true, names: body.names, ttl: body.ttl || 60, enabled: body.enabled !== false, updated: new Date().toISOString(), updated_by: me.name, status: st }
       return structuredClone(edgeDNS)
     }
     if (!edgeDNS) fail(404, 'edge DNS is not set up')

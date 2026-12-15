@@ -69,7 +69,9 @@ mock dátach (dev server nemá restic úložisko).
   System, kde ostal odkaz).
 - Registre (System, admin): prihlasovacie údaje k súkromným registrom podľa hostu
   (heslo len na zápis, počet appiek na hoste), pridanie, úprava, odobratie.
-- Edge DNS (Edge, admin): A záznamy zdravých edge uzlov v Cloudflare; stav
+- Edge DNS (Edge, admin): A záznamy zdravých edge uzlov u providera
+  (Cloudflare, Route 53, Hetzner, DigitalOcean: výber vo formulári, pri
+  Route 53 aj Access key ID, token sa pri zmene providera musí zadať); stav
   uzlov, **Sync now**, úprava a odobratie (záznamy ostávajú).
 - Unknown app page (Edge, admin): HTML stránka edge pre domény bez appky,
   náhľad zdroja a úprava v modáli (prázdne = predvolené „unknown app“).

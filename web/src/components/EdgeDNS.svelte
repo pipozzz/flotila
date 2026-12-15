@@ -1,6 +1,7 @@
 <script>
   // Edge DNS (admin): A records that list the healthy edge nodes' public
-  // addresses, kept up to date through Cloudflare. App domains point at one
+  // addresses, kept up to date through the DNS provider's API (Cloudflare,
+  // Route 53, Hetzner, DigitalOcean). App domains point at one
   // of the names (CNAME), so a dead edge node drops out of DNS.
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
@@ -25,6 +26,17 @@
   const nodes = $derived(st?.nodes ?? [])
   const healthy = $derived(nodes.filter((n) => n.healthy).length)
 
+  // Each provider: its name, what its credentials are called and need.
+  const providers = {
+    cloudflare: { title: 'Cloudflare', token: 'Cloudflare API token', hint: 'Permissions Zone:Read and DNS:Edit on the names’ zones.' },
+    route53: { title: 'AWS Route 53', token: 'Secret access key', hint: 'Of an IAM user allowed route53:ListHostedZonesByName, ListResourceRecordSets and ChangeResourceRecordSets on the zones.' },
+    hetzner: { title: 'Hetzner DNS', token: 'Hetzner Cloud API token', hint: 'Read & write, of the Cloud project that holds the zones.' },
+    digitalocean: { title: 'DigitalOcean', token: 'DigitalOcean API token', hint: 'Scopes domain:read and domain:update (or full access).' },
+  }
+  const prov = $derived(providers[d?.provider || 'cloudflare'])
+  // The stored secret applies only to the stored provider and key.
+  const keepsToken = $derived(!!ed && !!d?.token_set && ed.provider === (d.provider || 'cloudflare') && (ed.provider !== 'route53' || ed.key_id === d.key_id))
+
   let open = $state(false)
   let ed = $state(null)
   let tried = $state(false)
@@ -32,13 +44,14 @@
   const hostRe = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
   const errs = $derived(!ed ? {} : {
     ...(!ed.names.length ? { names: 'At least one name, e.g. edge.example.com.' } : {}),
-    ...(!ed.token_set && !ed.token ? { token: 'Required.' } : {}),
+    ...(!keepsToken && !ed.token ? { token: 'Required.' } : {}),
+    ...(ed.provider === 'route53' && !ed.key_id.trim() ? { key_id: 'Required (AKIA…).' } : {}),
     ...(!(ed.ttl >= 30 && ed.ttl <= 86400) ? { ttl: '30 to 86400 seconds.' } : {}),
   })
 
   function openEdit() {
-    ed = d ? { names: [...d.names], ttl: d.ttl, enabled: d.enabled, token: '', token_set: d.token_set }
-      : { names: [], ttl: 60, enabled: true, token: '', token_set: false }
+    ed = d ? { provider: d.provider || 'cloudflare', key_id: d.key_id ?? '', names: [...d.names], ttl: d.ttl, enabled: d.enabled, token: '' }
+      : { provider: 'cloudflare', key_id: '', names: [], ttl: 60, enabled: true, token: '' }
     tried = false; open = true
   }
   async function save(e) {
@@ -46,7 +59,8 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true
-    const body = { provider: 'cloudflare', names: ed.names, ttl: Number(ed.ttl), enabled: ed.enabled }
+    const body = { provider: ed.provider, names: ed.names, ttl: Number(ed.ttl), enabled: ed.enabled }
+    if (ed.provider === 'route53') body.key_id = ed.key_id.trim()
     if (ed.token) body.token = ed.token
     try {
       const fresh = !d
@@ -76,7 +90,7 @@
       <h2 id="h-edns" class="flex items-center gap-2 text-[18px] font-semibold tracking-tight">Edge DNS
         {#if d}<span class="rounded-full px-2 py-0.5 text-[12px] font-medium {d.enabled ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}">{d.enabled ? 'On' : 'Paused'}</span>{/if}
       </h2>
-      <p class="mt-1 max-w-2xl text-[13px] text-muted">A records with the public addresses of the healthy edge nodes, kept up to date in Cloudflare every 30 seconds. Point app domains at a name (CNAME) and a node that fails drops out of DNS; the last address is never removed.</p>
+      <p class="mt-1 max-w-2xl text-[13px] text-muted">A records with the public addresses of the healthy edge nodes, kept up to date in {d ? prov.title : 'your DNS provider (Cloudflare, AWS Route 53, Hetzner, DigitalOcean)'} every 30 seconds. Point app domains at a name (CNAME) and a node that fails drops out of DNS; the last address is never removed.</p>
     </div>
     {#if d}
       <button type="button" class="btn-ghost border border-line" onclick={syncNow} disabled={syncing}><Icon name="rotate" class="size-3.5" />{syncing ? 'Syncing…' : 'Sync now'}</button>
@@ -142,11 +156,21 @@
   {#snippet children()}
     {#if ed}
       <form id="edns-form" class="grid gap-4 text-ink" onsubmit={save} novalidate>
-        <Field label="Names" id="edns-names" error={tried ? errs.names : ''} hint="Host names flotila owns the A records of, e.g. edge.example.com (CNAME app domains to it) or an apex like example.com. Their zones must be in Cloudflare.">
+        <Field label="DNS provider" id="edns-provider">
+          <select id="edns-provider" class="input" bind:value={ed.provider}>
+            {#each Object.entries(providers) as [k, v] (k)}<option value={k}>{v.title}</option>{/each}
+          </select>
+        </Field>
+        <Field label="Names" id="edns-names" error={tried ? errs.names : ''} hint="Host names flotila owns the A records of, e.g. edge.example.com (CNAME app domains to it) or an apex like example.com. Their zones must be in {providers[ed.provider].title}.">
           <TagInput id="edns-names" bind:values={ed.names} placeholder="edge.example.com" mono max={10} validate={(v) => (hostRe.test(v) ? '' : 'Not a host name.')} />
         </Field>
-        <Field label="Cloudflare API token" id="edns-token" error={tried ? errs.token : ''} hint={ed.token_set ? 'Empty = keep the stored one.' : 'Permissions Zone:Read and DNS:Edit on the names’ zones.'}>
-          <input id="edns-token" class="input mono" type="password" bind:value={ed.token} autocomplete="new-password" placeholder={ed.token_set ? '••••••••' : ''} aria-invalid={tried && !!errs.token} />
+        {#if ed.provider === 'route53'}
+          <Field label="Access key ID" id="edns-keyid" error={tried ? errs.key_id : ''}>
+            <input id="edns-keyid" class="input mono" bind:value={ed.key_id} autocomplete="off" placeholder="AKIA…" aria-invalid={tried && !!errs.key_id} />
+          </Field>
+        {/if}
+        <Field label={providers[ed.provider].token} id="edns-token" error={tried ? errs.token : ''} hint={keepsToken ? 'Empty = keep the stored one.' : providers[ed.provider].hint}>
+          <input id="edns-token" class="input mono" type="password" bind:value={ed.token} autocomplete="new-password" placeholder={keepsToken ? '••••••••' : ''} aria-invalid={tried && !!errs.token} />
         </Field>
         <Field label="TTL (seconds)" id="edns-ttl" error={tried ? errs.ttl : ''} hint="How long resolvers keep the answer: 60 lets a failed node drop out within about two minutes.">
           <input id="edns-ttl" class="input mono w-32" type="number" min="30" max="86400" bind:value={ed.ttl} aria-invalid={tried && !!errs.ttl} />
@@ -165,7 +189,7 @@
 </Modal>
 
 <Modal bind:open={delOpen} title="Remove edge DNS?">
-  <p>flotila stops updating the records. They stay in DNS as they are now; remove them in Cloudflare if you no longer need them.</p>
+  <p>flotila stops updating the records. They stay in DNS as they are now; remove them in {prov.title} if you no longer need them.</p>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (delOpen = false)}>Cancel</button>
     <button type="button" class="btn-danger" onclick={doDelete}>Remove</button>

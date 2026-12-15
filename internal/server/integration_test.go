@@ -48,6 +48,7 @@ import (
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/edgedns/cftest"
+	"github.com/pipozzz/flotila/internal/edgedns/dnstest"
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/render"
@@ -2102,6 +2103,33 @@ scrape_configs:
 		if get(d, "status", "nodes", 0, "in_dns") != true || get(d, "status", "kept") != nil {
 			t.Fatalf("status: %v", get(d, "status"))
 		}
+
+		// Another provider: Route 53 (a key pair; the Cloudflare token is
+		// not reused), then back.
+		r53 := dnstest.NewRoute53("AKIDIT", "r53-secret", "example.test")
+		r53srv := httptest.NewServer(r53)
+		defer r53srv.Close()
+		oldR53 := edgedns.Route53Endpoint
+		edgedns.Route53Endpoint = r53srv.URL
+		defer func() { edgedns.Route53Endpoint = oldR53 }()
+		r53cfg := map[string]any{"provider": "route53", "key_id": "AKIDIT", "names": []string{"edge.example.test", "example.test"}}
+		root.must(422, "PUT", "/api/edge/dns", r53cfg) // no secret: the Cloudflare token is not reused
+		r53cfg["token"] = "wrong"
+		root.must(422, "PUT", "/api/edge/dns", r53cfg)
+		root.must(422, "PUT", "/api/edge/dns", map[string]any{"provider": "route53", "token": "r53-secret", "names": []string{"example.test"}}) // no key_id
+		root.must(422, "PUT", "/api/edge/dns", map[string]any{"provider": "bind", "token": "x", "names": []string{"example.test"}})
+		r53cfg["token"] = "r53-secret"
+		if d := root.must(200, "PUT", "/api/edge/dns", r53cfg); get(d, "provider") != "route53" || get(d, "key_id") != "AKIDIT" || get(d, "token") != nil {
+			t.Fatalf("route53: %v", d)
+		}
+		d = root.must(200, "POST", "/api/edge/dns/sync", nil)
+		for _, n := range []string{"edge.example.test", "example.test"} {
+			if a := r53.A(n); !slices.Equal(a, []string{"203.0.113.10"}) || r53.TTL(n) != 60 {
+				t.Fatalf("route53 %s: %v (status %v)", n, a, get(d, "status"))
+			}
+		}
+		cfg["enabled"], cfg["token"] = false, "cf-token"
+		root.must(200, "PUT", "/api/edge/dns", cfg)
 
 		// The edge stops: the only node, so its address stays (never empty).
 		if err := s.purgeJob("flotila-edge", nil); err != nil {

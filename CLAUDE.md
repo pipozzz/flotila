@@ -193,9 +193,10 @@ with thresholds, scope and channels, silences and history,
 `tcp_port`, caddy-l4 `layer4` block, ports 10000-10999, `server/tcp.go`);
 disaster recovery (`bootstrap.sh --restore`, drill
 in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md); edge DNS
-(Cloudflare A records of the healthy edge nodes, node meta
-`flotila_public_ip` from `bootstrap.sh --public-ip`, `internal/edgedns`
-with the fake `cftest`, `server/edgedns.go`); Edge page (nodes, certificates checked with a TLS
+(A records of the healthy edge nodes at Cloudflare, Route 53, Hetzner
+or DigitalOcean, node meta `flotila_public_ip` from
+`bootstrap.sh --public-ip`, `internal/edgedns` with the fakes `cftest`
+and `dnstest`, `server/edgedns.go`); Edge page (nodes, certificates checked with a TLS
 handshake per domain plus Caddy's certificate errors from its log, routes
 from the app records, settings, Edge DNS, unknown app page and CrowdSec in
 one place; `server/edge.go`); GitHub App connections (manifest flow,
