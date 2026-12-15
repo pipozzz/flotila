@@ -171,7 +171,7 @@ func (s *Server) newRollout(id identity, b rolloutBody) (*store.Rollout, []targe
 	rand.Read(rb)
 	ro := &store.Rollout{
 		ID: time.Now().UTC().Format("20060102-150405") + "-" + hex.EncodeToString(rb), Created: time.Now().UTC(),
-		CreatedBy: id.Name, Projects: id.Projects, Status: "running", Selector: b.Selector, Patch: patch,
+		CreatedBy: id.Name, Projects: id.projectsAllowing(auth.Deployer), Status: "running", Selector: b.Selector, Patch: patch,
 		BatchSize: b.BatchSize, First: b.FirstBatch, Wait: wait, Backup: b.Backup, Reason: b.Reason,
 	}
 	for _, t := range preview {
@@ -505,7 +505,7 @@ func (s *Server) stepRollout(ro *store.Rollout) {
 // rolloutRequest carries the identity changes are made as: the creator's
 // project scope, named after the rollout in the audit log.
 func (s *Server) rolloutRequest(ro *store.Rollout) *http.Request {
-	id := identity{Name: "rollout:" + ro.ID + " (" + ro.CreatedBy + ")", Role: auth.Deployer, Via: "rollout", Projects: ro.Projects}
+	id := worker("rollout:"+ro.ID+" ("+ro.CreatedBy+")", "rollout", ro.Projects)
 	return httptest.NewRequest(http.MethodGet, "/", nil).WithContext(context.WithValue(context.Background(), idKey{}, id))
 }
 

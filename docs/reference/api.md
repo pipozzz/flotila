@@ -7,9 +7,12 @@ POST   /api/login                {"username","password","code"} → HttpOnly ses
                                  code: 2FA code or recovery code, needed when the user has 2FA
                                  (401 {"totp_required":true} without it)
 POST   /api/logout
-GET    /api/me                   name, role
+GET    /api/me                   name, role (account-wide), projects (visible; none = all),
+                                 project_roles (the role per project where it differs), teams
 PUT    /api/me/password          {"current","new"}; signs out other sessions
-GET|POST /api/me/tokens          own API tokens ({"name"}); the token is shown once
+GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: optional limits,
+                                 see [limited tokens](/guide/sign-in#limited-api-tokens)); the
+                                 token is shown once
 DELETE /api/me/tokens/{id}
 GET    /api/me/totp              {"enabled","recovery_left"}
 POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
@@ -91,7 +94,11 @@ DELETE /api/github/apps/{name}   (admin); 409 while apps use it
 GET    /api/github/apps/{name}/repos     repositories of every installation (deployer)
 GET    /api/github/apps/{name}/branches?repo=owner/name                  (deployer)
 GET    /api/users                                         (admin)
-PUT    /api/users/{name}         {"role","password"}; no password = tokens only (CI)
+PUT    /api/users/{name}         {"role","password","projects","bindings":[{"project","role"}]};
+                                 no password = tokens only (CI); omitted fields keep
+GET    /api/teams                teams with members and bindings (admin)
+PUT    /api/teams/{team}         {"description","members","bindings"} (admin)
+DELETE /api/teams/{team}         (admin)
 DELETE /api/users/{name}         also revokes their tokens
 GET|POST|DELETE /api/users/{name}/tokens[/{id}]           (admin)
 ```

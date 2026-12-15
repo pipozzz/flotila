@@ -29,7 +29,22 @@ export function startPolling() {
 }
 export function stopPolling() { clearInterval(timer) }
 
+const rank = { viewer: 1, deployer: 2, admin: 3 }
+
+// roleIn: my role in a project (a project name or an app/database id
+// "project--env--name"); without one, my account-wide role. Bindings of
+// mine and of my teams raise it per project (me.project_roles).
+export function roleIn(target) {
+  const me = session.me
+  if (!me) return ''
+  if (!target) return me.role
+  const project = target.split('--')[0]
+  const own = me.projects?.length ? '' : me.role
+  const bound = me.project_roles?.[project] ?? ''
+  return (rank[bound] ?? 0) > (rank[own] ?? 0) ? bound : own
+}
+
 export const can = {
-  deploy: () => ['deployer', 'admin'].includes(session.me?.role),
-  admin: () => session.me?.role === 'admin',
+  deploy: (target) => ['deployer', 'admin'].includes(roleIn(target)),
+  admin: (target) => roleIn(target) === 'admin',
 }

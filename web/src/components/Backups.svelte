@@ -20,7 +20,7 @@
   let logBox = $state()
 
   async function list() {
-    if (!can.deploy() || !o.backup) return
+    if (!can.deploy(o.id) || !o.backup) return
     listing = true; listErr = ''
     try { snaps = await api.backups(o.kind, o.id, from) } catch (e) { listErr = e.message; snaps = null } finally { listing = false }
   }
@@ -82,7 +82,7 @@
           <p class="mt-1 text-[13px] text-muted">Nothing is backed up, so there is nothing to restore. A disk failure would lose the data.</p>
         {/if}
       </div>
-      {#if can.deploy()}<a href={o.editHref} class="btn-outline"><Icon name="settings" class="size-3.5" />{o.backup ? 'Change schedule' : 'Turn on backups'}</a>{/if}
+      {#if can.deploy(o.id)}<a href={o.editHref} class="btn-outline"><Icon name="settings" class="size-3.5" />{o.backup ? 'Change schedule' : 'Turn on backups'}</a>{/if}
     </div>
   </section>
 
@@ -109,14 +109,14 @@
             {#each o.peers as p (p)}<option value={p}>{peerLabel(p)}</option>{/each}
           </select>
         {/if}
-        {#if can.deploy()}
+        {#if can.deploy(o.id)}
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={list} disabled={listing}><Icon name="rotate" class="size-3.5 {listing ? 'animate-spin' : ''}" />Refresh</button>
         {/if}
       </div>
       {#if fromPeer}
         <p class="flex items-center gap-2 border-b border-line bg-info/[.06] px-5 py-2.5 text-[12.5px] text-info"><Icon name="layers" class="size-3.5" />Restoring one of these copies data from {peerLabel(from)} into {o.name}.</p>
       {/if}
-      {#if !can.deploy()}
+      {#if !can.deploy(o.id)}
         <p class="px-5 py-6 text-[13px] text-faint">Only deployers and admins can list snapshots.</p>
       {:else if listErr}
         <p class="px-5 py-6 text-[13px] text-bad">{listErr}</p>
@@ -131,7 +131,7 @@
                 <span class="block text-[13.5px] font-medium">{when(s.time)}{#if i === 0}<span class="ml-2 rounded-md bg-ok/10 px-1.5 py-0.5 text-[11px] font-semibold text-ok">latest</span>{/if}</span>
                 <span class="block text-[12px] text-faint"><span class="mono">{s.short_id}</span> · {since(s.time)}{#if o.showNode}{' '}· node <span class="mono">{s.node || 'unknown'}</span>{/if}</span>
               </span>
-              {#if can.admin()}
+              {#if can.admin(o.id)}
                 <button type="button" class="btn-outline h-8 text-[12.5px]" disabled={active} onclick={() => ask(s)}><Icon name="rotate" class="size-3.5" />Restore</button>
               {/if}
             </li>
@@ -139,7 +139,7 @@
             <li class="px-5 py-8 text-center text-[13px] text-faint">No backups yet. The first one runs at the next scheduled time.</li>
           {/each}
         </ol>
-        {#if !can.admin() && snaps.length}<p class="border-t border-line px-5 py-2.5 text-[12px] text-faint">Only admins can restore.</p>{/if}
+        {#if !can.admin(o.id) && snaps.length}<p class="border-t border-line px-5 py-2.5 text-[12px] text-faint">Only admins can restore.</p>{/if}
       {/if}
     </section>
   {/if}

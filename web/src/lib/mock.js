@@ -897,11 +897,15 @@ function planMock(p, file, url) {
 const fail = (status, msg, body) => { throw Object.assign(new Error(msg), { status, body }) }
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 const users = [
-  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [], totp: false, sso: {} },
-  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, sso: { google: 'eva@firma.sk' } },
-  { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk' } },
-  { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'], totp: false, sso: {} },
+  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [], totp: false, sso: {}, bindings: [] },
+  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, sso: { google: 'eva@firma.sk' }, bindings: [{ project: 'shop', role: 'admin' }] },
+  { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk' }, bindings: [] },
+  { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'], totp: false, sso: {}, bindings: [] },
 ]
+const teams = [
+  { name: 'blog-team', description: 'Editors and developers of the blog', members: ['marek'], bindings: [{ project: 'blog', role: 'deployer' }] },
+]
+const userView = (u) => ({ ...structuredClone(u), bindings: u.bindings ?? [], teams: teams.filter((t) => t.members.includes(u.name)).map((t) => t.name) })
 const tokens = {
   peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40) }],
   'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150) }, { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3) }],
@@ -913,6 +917,16 @@ function renameMe(name) {
   if (users.some((x) => x.name === name)) users.splice(users.findIndex((x) => x.name === name), 1)
   if (u) { tokens[name] = tokens[u.name] ?? []; delete tokens[u.name]; u.name = name }
   me.name = name
+}
+function checkBindings(bs) {
+  const seen = new Set()
+  for (const b of bs) {
+    if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(b.project ?? '')) fail(422, `bindings: invalid project "${b.project}"`)
+    if (!['viewer', 'deployer', 'admin'].includes(b.role)) fail(422, `bindings: role "${b.role}" in ${b.project}: one of admin, deployer, viewer`)
+    if (seen.has(b.project)) fail(422, `bindings: project ${b.project} twice`)
+    seen.add(b.project)
+  }
+  return [...bs].sort((a, b) => a.project.localeCompare(b.project))
 }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -1228,7 +1242,9 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       const name = (body?.name ?? '').trim()
       if (!name || name.length > 60) fail(422, 'name is required (what is this token for?), max 60 characters')
       if (list.length >= 20) fail(422, 'token limit reached (20); revoke one first')
-      const rec = { id: Math.random().toString(16).slice(2, 10), name, created: new Date().toISOString() }
+      if (body?.role && !['viewer', 'deployer', 'admin'].includes(body.role)) fail(422, `role "${body.role}": one of admin, deployer, viewer`)
+      const rec = { id: Math.random().toString(16).slice(2, 10), name, created: new Date().toISOString(),
+        ...(body?.projects?.length ? { projects: [...new Set(body.projects)].sort() } : {}), ...(body?.role ? { role: body.role } : {}) }
       list.push(rec); u.tokens = list.length
       return { ...rec, token: 'flt_' + Array.from({ length: 40 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('') }
     }
@@ -1239,7 +1255,18 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       return null
     }
   }
-  if (p === '/api/users') return structuredClone(users)
+  if (p === '/api/users') return users.map(userView)
+  if (p === '/api/teams') return structuredClone(teams)
+  if ((m = p.match(/^\/api\/teams\/([^/]+)$/))) {
+    const name = decodeURIComponent(m[1])
+    const i = teams.findIndex((t) => t.name === name)
+    if (method === 'DELETE') { if (i < 0) fail(404, 'no such team'); teams.splice(i, 1); return null }
+    if (!/^[a-z][a-z0-9-]{1,30}$/.test(name)) fail(422, `team "${name}": 2-31 lowercase letters, digits, dashes`)
+    for (const mb of body?.members ?? []) if (!users.some((u) => u.name === mb)) fail(422, `members: no user "${mb}"`)
+    const t = { name, description: (body?.description ?? '').trim(), members: [...new Set(body?.members ?? [])].sort(), bindings: checkBindings(body?.bindings ?? []) }
+    if (i < 0) teams.push(t); else teams[i] = t
+    return structuredClone(t)
+  }
   if ((m = p.match(/^\/api\/users\/([^/]+)$/))) {
     const name = decodeURIComponent(m[1])
     let u = users.find((x) => x.name === name)
@@ -1247,6 +1274,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (name === me.name) fail(422, 'you cannot delete yourself')
       if (!u) fail(404, 'no such user')
       users.splice(users.indexOf(u), 1); delete tokens[name]
+      for (const t of teams) t.members = t.members.filter((x) => x !== name)
       return null
     }
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(name)) fail(422, `username "${name}": 2-31 lowercase letters, digits, dashes`)
@@ -1264,12 +1292,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       u.has_password = true
     }
     if (body?.projects) u.projects = body.projects
+    if (body?.bindings) u.bindings = checkBindings(body.bindings)
     for (const [k, v] of Object.entries(body?.sso ?? {})) {
       u.sso ??= {}
       if (v) u.sso[k] = v; else delete u.sso[k]
     }
     if (u.role === 'admin' && u.projects.length) fail(422, 'admins are global: remove the projects or pick deployer/viewer')
-    return structuredClone(u)
+    return userView(u)
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/export$/))) {
     const t = exportDoc(decodeURIComponent(m[1]), url.searchParams.get('format'))

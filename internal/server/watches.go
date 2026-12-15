@@ -138,7 +138,7 @@ func (s *Server) putWatch(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 500, err)
 			return
 		}
-		b.Name, b.CreatedBy, b.Projects = name, id.Name, id.Projects
+		b.Name, b.CreatedBy, b.Projects = name, id.Name, id.projectsAllowing(auth.Deployer)
 		if err := s.store.PutWatch(&b); err == nil {
 			writeJSON(w, watchView(&b))
 			return
@@ -225,7 +225,7 @@ func (s *Server) watchesOnce(ctx context.Context) {
 // runWatch checks the watch's apps and, if act, starts rollouts. It fills
 // wt.Apps, LastCheck and LastError.
 func (s *Server) runWatch(ctx context.Context, wt *store.Watch, act, retry bool) {
-	id := identity{Name: "watch:" + wt.Name + " (" + wt.CreatedBy + ")", Role: auth.Deployer, Via: "watch", Projects: wt.Projects}
+	id := worker("watch:"+wt.Name+" ("+wt.CreatedBy+")", "watch", wt.Projects)
 	prev := map[string]store.WatchApp{}
 	for _, a := range wt.Apps {
 		if retry && a.Status == "failed" {

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
-	"github.com/pipozzz/flotila/internal/auth"
 )
 
 var previewEnvRe = regexp.MustCompile(`^pr-[0-9]+$`)
@@ -128,7 +127,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 	exists := slices.Contains(p.Environments, env)
 	// Act as a deployer of the project: creation runs through the normal
 	// handlers, which read the identity for scoping and the audit log.
-	ctx := context.WithValue(r.Context(), idKey{}, identity{Name: "webhook:" + a.ID, Role: auth.Deployer, Via: "webhook"})
+	ctx := context.WithValue(r.Context(), idKey{}, worker("webhook:"+a.ID, "webhook", nil))
 	r = r.WithContext(ctx)
 
 	if pr.Action == "close" {

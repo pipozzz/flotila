@@ -246,13 +246,18 @@ export const api = {
   // Accounts. Tokens live under /api/me/tokens (own) or /api/users/<name>/tokens (admin).
   changePassword: (current, next) => req('PUT', '/api/me/password', { current, new: next }),
   tokens: (base) => req('GET', base),
-  createToken: (base, name) => req('POST', base, { name }),
+  // opts: { projects, role } limit the token (empty = the user's access).
+  createToken: (base, name, opts = {}) => req('POST', base, { name, ...opts }),
   revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),
   users: () => req('GET', '/api/users'),
   // Omitted fields keep their value; projects [] = every project.
   putUser: (name, body) => req('PUT', `/api/users/${enc(name)}`, body),
   deleteUser: (name) => req('DELETE', `/api/users/${enc(name)}`),
   resetTotp: (name) => req('DELETE', `/api/users/${enc(name)}/totp`),
+  // Teams: members and their roles in projects (bindings).
+  teams: () => req('GET', '/api/teams'),
+  putTeam: (name, body) => req('PUT', `/api/teams/${enc(name)}`, body),
+  deleteTeam: (name) => req('DELETE', `/api/teams/${enc(name)}`),
 
   // Two-factor sign-in (own account, password session only).
   totp: () => req('GET', '/api/me/totp'),                       // {enabled, recovery_left, has_password}

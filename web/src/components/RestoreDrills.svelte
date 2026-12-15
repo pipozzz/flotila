@@ -38,7 +38,7 @@
   <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
     <h2 id="h-drills" class="mr-auto text-[14px] font-semibold">Restore drills</h2>
     <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
-    {#if can.deploy() && v?.schedule}
+    {#if can.deploy(id) && v?.schedule}
       <button type="button" class="btn-outline h-8 text-[12.5px]" onclick={run} disabled={starting || v?.running}><Icon name="play" class="size-3.5" />{v?.running ? 'Running…' : starting ? 'Starting…' : 'Run drill now'}</button>
     {/if}
   </div>
@@ -52,7 +52,7 @@
       {#if v.schedule}
         <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Schedule <code class="chip">{v.schedule}</code> · check <code class="chip max-w-full truncate" title={v.check}>{v.check}</code></p>
       {:else}
-        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />No drill scheduled.{#if can.deploy()}<a class="text-accent hover:underline" href={href.editDB(id)}>{hasBackup ? 'Turn it on in Settings' : 'Set up backups first'}</a>{/if}</p>
+        <p class="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />No drill scheduled.{#if can.deploy(id)}<a class="text-accent hover:underline" href={href.editDB(id)}>{hasBackup ? 'Turn it on in Settings' : 'Set up backups first'}</a>{/if}</p>
       {/if}
       {#if v.running}
         <p class="mt-3 flex items-center gap-2 text-[13px] text-accent"><Icon name="rotate" class="size-3.5 animate-spin" />A drill is running.</p>

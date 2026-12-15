@@ -68,7 +68,7 @@
     <span class="flex size-11 items-center justify-center rounded-xl border border-line bg-surface-2 text-accent"><Icon name="clock" class="size-5" /></span>
     <p class="text-[14px] font-medium">No cron jobs</p>
     <p class="max-w-md text-[13px] text-muted">Run a command on a schedule with this app's image, variables and databases: cleanups, reports, syncs.</p>
-    {#if can.deploy()}<a class="btn-outline mt-1" href={href.editApp(id)}><Icon name="plus" class="size-3.5" />Add a cron job</a>{/if}
+    {#if can.deploy(id)}<a class="btn-outline mt-1" href={href.editApp(id)}><Icon name="plus" class="size-3.5" />Add a cron job</a>{/if}
   </div>
 {:else}
   <div class="grid gap-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)]">
@@ -84,7 +84,7 @@
               <p class="mono truncate text-[12px] text-faint" title={c.command.join(' ')}>$ {c.command.join(' ')}</p>
               {#if c.next}<p class="mt-1 text-[12px] text-muted">Next run {when(c.next)}</p>{/if}
             </div>
-            {#if can.deploy()}
+            {#if can.deploy(id)}
               <button type="button" class="btn-outline h-8 shrink-0 px-2.5 text-[12.5px]" disabled={c.suspended || busy === c.name} onclick={() => runNow(c)}
                 title={c.suspended ? 'Suspended: turn it on in Settings to run it' : 'Start a run now'}><Icon name="play" class="size-3" />{busy === c.name ? 'Starting…' : 'Run now'}</button>
             {/if}

@@ -223,7 +223,11 @@ Nomad/Consul and flotila node by node through a node agent bootstrap.sh
 installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`);
 project quotas (CPU, memory, apps, databases, volumes; checked on every
 app/database save, usage per environment with running CPU/memory from
-the metrics; `app/quota.go`, `server/quotas.go`).
+the metrics; `app/quota.go`, `server/quotas.go`); roles per project
+(bindings on users and teams raise the account role in one project,
+`need()` checks the role in the request's project, `identity.sees`
+also checks the route's role; teams in `flotila/teams`, `server/teams.go`)
+and API tokens limited to projects and capped by role.
 
 What is planned next: the open GitHub issues.
 

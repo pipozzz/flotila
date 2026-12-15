@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -26,37 +27,179 @@ const sessionCookie = "flotila_session"
 
 // identity is who a request acts as.
 type identity struct {
-	Name string    `json:"name"`
+	Name string `json:"name"`
+	// Role: the account's role; in a request need() replaces it with the
+	// role in the project the request targets (see roleIn).
 	Role auth.Role `json:"role"`
 	// Via: "session" (cookie), "token" (user API token), "root"
 	// (FLOTILA_TOKEN, break-glass admin) or "open" (dev: no token, no users).
 	Via string `json:"via"`
-	// Projects: non-empty limits the user to these projects.
+	// Projects: non-empty limits what the identity sees to these projects
+	// (the account's project limit and the projects of its bindings).
 	Projects []string `json:"projects,omitempty"`
+	// ProjectRoles: roles in single projects from the user's bindings and
+	// their teams'; they only raise the role there.
+	ProjectRoles map[string]auth.Role `json:"project_roles,omitempty"`
+	Teams        []string             `json:"teams,omitempty"`
+
+	base    auth.Role // the account's role (Role before need())
+	baseIn  []string  // projects base applies in (nil = all, see baseAll)
+	baseAll bool
+	// tokenLimited: a token limited to projects; elsewhere read-only.
+	tokenLimited bool
+	// need: the role the route requires (set by need()); sees() then
+	// counts only projects where the identity has it.
+	need auth.Role
 }
 
-// sees reports whether the identity may touch a resource of this project.
+// noProjects stands for "sees none" in Projects (an empty list means all).
+const noProjects = "-"
+
+// sees reports whether the identity may touch a resource of this project:
+// the project is visible and the identity's role there is at least what
+// the route requires (a binding as viewer in a project does not let a
+// deployer elsewhere deploy there).
 func (id identity) sees(project string) bool {
-	return len(id.Projects) == 0 || slices.Contains(id.Projects, project)
-}
-
-// outOfScope is true when a project-limited user addresses an existing app
-// or database of another project. New names pass: the handler checks the
-// project in the body.
-func (s *Server) outOfScope(id identity, r *http.Request) bool {
-	name := r.PathValue("name")
-	if len(id.Projects) == 0 || name == "" {
+	if len(id.Projects) > 0 && !slices.Contains(id.Projects, project) {
 		return false
 	}
-	switch {
-	case strings.HasPrefix(r.URL.Path, "/api/apps/"):
-		a, err := s.store.Get(name)
-		return err == nil && !id.sees(a.Project)
-	case strings.HasPrefix(r.URL.Path, "/api/dbs/"):
-		d, err := s.store.GetDB(name)
-		return err == nil && !id.sees(d.Project)
+	return id.roleIn(project).Allows(auth.Max(id.need, auth.Viewer))
+}
+
+// projectsAllowing lists the projects where the identity has at least
+// role (nil = all), for work that runs later in its name (rollouts,
+// watches).
+func (id identity) projectsAllowing(role auth.Role) []string {
+	if id.baseAll && id.base.Allows(role) {
+		return nil
 	}
-	return false
+	var out []string
+	for _, p := range append(slices.Clone(id.baseIn), slices.Collect(maps.Keys(id.ProjectRoles))...) {
+		if id.roleIn(p).Allows(role) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	if len(out) == 0 {
+		out = []string{noProjects}
+	}
+	return out
+}
+
+// worker is the identity of background work acting as deployer in
+// projects (nil = all): rollouts, watches, preview webhooks.
+func worker(name, via string, projects []string) identity {
+	return identity{Name: name, Role: auth.Deployer, Via: via, Projects: projects,
+		base: auth.Deployer, baseIn: projects, baseAll: len(projects) == 0}
+}
+
+// roleIn is the identity's role in a project: the account's role where
+// its project limit allows, raised by bindings ("" = none).
+func (id identity) roleIn(project string) auth.Role {
+	var r auth.Role
+	if id.baseAll || slices.Contains(id.baseIn, project) {
+		r = id.base
+	}
+	return auth.Max(r, id.ProjectRoles[project])
+}
+
+// global is the role for requests that target no single project.
+func (id identity) global() auth.Role {
+	if id.tokenLimited {
+		return auth.Min(id.base, auth.Viewer)
+	}
+	return id.base
+}
+
+// identityFor builds a user's identity: account role and project limit,
+// bindings of the user and of their teams, and a token's limits.
+func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity {
+	id := identity{Name: u.Name, Role: u.Role, Via: via, base: u.Role, baseIn: u.Projects, baseAll: len(u.Projects) == 0}
+	roles := map[string]auth.Role{}
+	for _, b := range u.Bindings {
+		roles[b.Project] = auth.Max(roles[b.Project], b.Role)
+	}
+	if teams, err := s.store.ListTeams(); err == nil {
+		for _, t := range teams {
+			if !slices.Contains(t.Members, u.Name) {
+				continue
+			}
+			id.Teams = append(id.Teams, t.Name)
+			for _, b := range t.Bindings {
+				roles[b.Project] = auth.Max(roles[b.Project], b.Role)
+			}
+		}
+	} else {
+		slog.Warn("auth: teams not read", "err", err)
+	}
+	if tok != nil && len(tok.Projects) > 0 {
+		id.tokenLimited = true
+		var in []string
+		for _, p := range tok.Projects {
+			if id.baseAll || slices.Contains(id.baseIn, p) {
+				in = append(in, p)
+			}
+		}
+		id.baseIn, id.baseAll = in, false
+		for p := range roles {
+			if !slices.Contains(tok.Projects, p) {
+				delete(roles, p)
+			}
+		}
+	}
+	if tok != nil && tok.Role != "" {
+		id.base = auth.Min(id.base, tok.Role)
+		for p, r := range roles {
+			roles[p] = auth.Min(r, tok.Role)
+		}
+	}
+	id.Role = id.base
+	if len(roles) > 0 {
+		id.ProjectRoles = roles
+	}
+	if !id.baseAll {
+		seen := slices.Clone(id.baseIn)
+		for p := range roles {
+			if !slices.Contains(seen, p) {
+				seen = append(seen, p)
+			}
+		}
+		slices.Sort(seen)
+		if len(seen) == 0 {
+			seen = []string{noProjects}
+		}
+		id.Projects = seen
+	}
+	return id
+}
+
+// targetProject is the project a request is about: the app's or
+// database's (stored, or the first part of a new address), or the
+// {project} of /api/projects/... known is false for other requests.
+func (s *Server) targetProject(r *http.Request) (project string, known bool) {
+	p := r.URL.Path
+	switch {
+	case strings.HasPrefix(p, "/api/apps/") || strings.HasPrefix(p, "/api/dbs/"):
+		name := r.PathValue("name")
+		if name == "" {
+			return "", false
+		}
+		if strings.HasPrefix(p, "/api/apps/") {
+			if a, err := s.store.Get(name); err == nil {
+				return a.Project, true
+			}
+		} else if d, err := s.store.GetDB(name); err == nil {
+			return d.Project, true
+		}
+		if parts := strings.Split(name, app.Sep); len(parts) == 3 {
+			return parts[0], true
+		}
+	case strings.HasPrefix(p, "/api/projects/"):
+		if pr := r.PathValue("project"); pr != "" {
+			return pr, true
+		}
+	}
+	return "", false
 }
 
 type idKey struct{}
@@ -74,14 +217,20 @@ func (s *Server) need(role auth.Role, h http.HandlerFunc) http.HandlerFunc {
 			httpErr(w, http.StatusUnauthorized, err)
 			return
 		}
-		if !id.Role.Allows(role) {
-			httpErr(w, http.StatusForbidden, fmt.Errorf("role %q cannot do this (needs %s)", id.Role, role))
+		// The role in the project the request is about, else the global one.
+		eff := id.global()
+		if tp, known := s.targetProject(r); known {
+			if !id.sees(tp) {
+				httpErr(w, http.StatusForbidden, errors.New("not in your projects"))
+				return
+			}
+			eff = id.roleIn(tp)
+		}
+		if !eff.Allows(role) {
+			httpErr(w, http.StatusForbidden, fmt.Errorf("role %q cannot do this (needs %s)", eff, role))
 			return
 		}
-		if s.outOfScope(id, r) {
-			httpErr(w, http.StatusForbidden, errors.New("not in your projects"))
-			return
-		}
+		id.Role, id.need = eff, role
 		if r.Method != http.MethodGet && !readOnlyAllowed(r) {
 			if err := s.writable(); err != nil {
 				w.Header().Set("Retry-After", "30")
@@ -118,7 +267,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 	if h != "" {
 		tok := strings.TrimPrefix(h, "Bearer ")
 		if s.token != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
-			return identity{Name: "root", Role: auth.Admin, Via: "root"}, nil
+			return identity{Name: "root", Role: auth.Admin, Via: "root", base: auth.Admin, baseAll: true}, nil
 		}
 		user, id, secret, ok := auth.ParseToken(tok)
 		if !ok {
@@ -132,7 +281,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil {
 			return identity{}, errUnauth
 		}
-		return identity{Name: u.Name, Role: u.Role, Via: "token", Projects: u.Projects}, nil
+		return s.identityFor(u, "token", rec), nil
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		key, err := s.sessionKey()
@@ -152,12 +301,12 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil || u.Gen != sess.Gen {
 			return identity{}, errUnauth
 		}
-		return identity{Name: u.Name, Role: u.Role, Via: "session", Projects: u.Projects}, nil
+		return s.identityFor(u, "session", nil), nil
 	}
 	// Dev mode: no root token and no users yet.
 	if s.token == "" {
 		if has, err := s.store.HasUsers(); err == nil && !has {
-			return identity{Name: "dev", Role: auth.Admin, Via: "open"}, nil
+			return identity{Name: "dev", Role: auth.Admin, Via: "open", base: auth.Admin, baseAll: true}, nil
 		}
 	}
 	return identity{}, errUnauth
@@ -300,7 +449,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip)
 	s.audit(u.Name, "LOGIN", r, http.StatusOK, "password sign-in")
-	writeJSON(w, identity{Name: u.Name, Role: u.Role, Via: "session", Projects: u.Projects})
+	writeJSON(w, s.identityFor(u, "session", nil).view())
 }
 
 func isHTTPS(r *http.Request) bool {
@@ -312,7 +461,28 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *Server) me(w http.ResponseWriter, r *http.Request) { writeJSON(w, who(r)) }
+func (s *Server) me(w http.ResponseWriter, r *http.Request) { writeJSON(w, who(r).view()) }
+
+// view is the identity as /api/me shows it: role is the global one, and
+// project_roles the effective role per project (with a project limit:
+// for every visible project; without one: where bindings raise it).
+func (id identity) view() identity {
+	v := id
+	v.Role = id.global()
+	v.ProjectRoles = map[string]auth.Role{}
+	for p := range id.ProjectRoles {
+		v.ProjectRoles[p] = id.roleIn(p)
+	}
+	for _, p := range id.Projects {
+		if p != noProjects {
+			v.ProjectRoles[p] = id.roleIn(p)
+		}
+	}
+	if len(v.ProjectRoles) == 0 {
+		v.ProjectRoles = nil
+	}
+	return v
+}
 
 // changePassword: the signed-in user changes their own password. Bumping Gen
 // signs out every other session of theirs; this one gets a fresh cookie.
@@ -384,14 +554,49 @@ type userView struct {
 	TOTP        bool      `json:"totp"`
 	// SSO: provider → linked email or login.
 	SSO map[string]string `json:"sso"`
+	// Bindings: the user's own roles in single projects.
+	Bindings []auth.Binding `json:"bindings"`
+	// Teams the user is a member of.
+	Teams []string `json:"teams"`
 }
 
-func viewUser(u *auth.User, tokens int) userView {
+func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
 	sso := u.SSO
 	if sso == nil {
 		sso = map[string]string{}
 	}
-	return userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso}
+	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}}
+	if v.Bindings == nil {
+		v.Bindings = []auth.Binding{}
+	}
+	for _, t := range teams {
+		if slices.Contains(t.Members, u.Name) {
+			v.Teams = append(v.Teams, t.Name)
+		}
+	}
+	return v
+}
+
+// validBindings checks and normalizes role bindings (one per project,
+// sorted by project).
+func validBindings(bs []auth.Binding) ([]auth.Binding, error) {
+	seen := map[string]bool{}
+	out := []auth.Binding{}
+	for _, b := range bs {
+		if err := app.ValidProject(b.Project); err != nil {
+			return nil, fmt.Errorf("bindings: %w", err)
+		}
+		if !b.Role.Valid() {
+			return nil, fmt.Errorf("bindings: role %q in %s: one of admin, deployer, viewer", b.Role, b.Project)
+		}
+		if seen[b.Project] {
+			return nil, fmt.Errorf("bindings: project %s twice", b.Project)
+		}
+		seen[b.Project] = true
+		out = append(out, b)
+	}
+	slices.SortFunc(out, func(a, b auth.Binding) int { return strings.Compare(a.Project, b.Project) })
+	return out, nil
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
@@ -400,10 +605,11 @@ func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	teams, _ := s.store.ListTeams()
 	out := []userView{}
 	for _, u := range us {
 		toks, _ := s.store.ListTokens(u.Name)
-		out = append(out, viewUser(u, len(toks)))
+		out = append(out, viewUser(u, len(toks), teams))
 	}
 	writeJSON(w, out)
 }
@@ -416,11 +622,13 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		Role     auth.Role `json:"role"`
 		Password *string   `json:"password"`
 		Projects *[]string `json:"projects"` // omitted = keep, [] = everything
+		// Bindings: roles in single projects; omitted = keep, [] = none.
+		Bindings *[]auth.Binding `json:"bindings"`
 		// SSO links per provider: {"google":"jane@firma.sk","github":"jane"};
 		// omitted = keep, a provider with "" (or null) = unlink.
 		SSO map[string]*string `json:"sso"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
@@ -477,6 +685,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		}
 		u.Projects = ps
 	}
+	if body.Bindings != nil {
+		bs, err := validBindings(*body.Bindings)
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		u.Bindings = bs
+	}
 	for prov, v := range body.SSO {
 		if !ssoNameRe.MatchString(prov) {
 			httpErr(w, 422, fmt.Errorf("sso: invalid provider name %q", prov))
@@ -516,7 +732,8 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	toks, _ := s.store.ListTokens(u.Name)
-	writeJSON(w, viewUser(u, len(toks)))
+	teams, _ := s.store.ListTeams()
+	writeJSON(w, viewUser(u, len(toks), teams))
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
@@ -532,6 +749,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteUser(name); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if err := s.dropMember(name); err != nil {
+		slog.Warn("users: not removed from teams", "user", name, "err", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -578,9 +798,30 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Name string `json:"name"`
+		// Projects limits the token to these projects (elsewhere it can
+		// only read what the user sees); empty = the user's full access.
+		Projects []string `json:"projects"`
+		// Role caps the token's role; empty = the user's role.
+		Role auth.Role `json:"role"`
 	}
-	json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
+	json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body)
 	body.Name = strings.TrimSpace(body.Name)
+	if body.Role != "" && !body.Role.Valid() {
+		httpErr(w, 422, fmt.Errorf("role %q: one of admin, deployer, viewer (or empty for the user's own)", body.Role))
+		return
+	}
+	body.Projects = slices.Compact(slices.Sorted(slices.Values(body.Projects)))
+	for _, p := range body.Projects {
+		if err := app.ValidProject(p); err != nil {
+			httpErr(w, 422, fmt.Errorf("projects: %w", err))
+			return
+		}
+	}
+	// A limited token cannot mint a token with more access than itself.
+	if r.PathValue("name") == "" && who(r).tokenLimited {
+		httpErr(w, 403, errors.New("a token limited to projects or a role cannot create tokens"))
+		return
+	}
 	if body.Name == "" || len(body.Name) > 60 {
 		httpErr(w, 422, errors.New("name is required (what is this token for?), max 60 characters"))
 		return
@@ -590,12 +831,13 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret, rec := auth.NewToken(user, body.Name)
+	rec.Projects, rec.Role = body.Projects, body.Role
 	if err := s.store.PutToken(user, rec); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
 	// The only time the token is ever returned.
-	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created})
+	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role})
 }
 
 func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {

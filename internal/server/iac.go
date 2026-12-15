@@ -453,7 +453,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	if !id.sees(d.Project) {
 		return nil, fmt.Errorf("project %s: not allowed", d.Project)
 	}
-	admin := id.Role.Allows(auth.Admin)
+	admin := id.roleIn(d.Project).Allows(auth.Admin)
 	pl := &plan{Project: d.Project, Changes: []change{}}
 	old, err := s.store.GetProject(d.Project)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {

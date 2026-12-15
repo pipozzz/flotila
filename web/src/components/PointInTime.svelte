@@ -20,7 +20,7 @@
     loading = true; winErr = ''
     try { win = await api.pitrWindow(id) } catch (e) { winErr = e.message } finally { loading = false }
   }
-  $effect(() => { if (can.deploy()) load() })
+  $effect(() => { if (can.deploy(id)) load() })
 
   // datetime-local works in the browser's time zone, without seconds by
   // default; the API takes RFC 3339.
@@ -65,13 +65,13 @@
 <section class="card overflow-hidden" aria-labelledby="h-pitr">
   <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
     <h2 id="h-pitr" class="mr-auto text-[14px] font-semibold">Point-in-time recovery</h2>
-    {#if can.deploy()}
+    {#if can.deploy(id)}
       <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
     {/if}
   </div>
   <div class="p-5">
     <p class="text-[13px] text-muted">The WAL streams to the backup repository continuously. A restore creates a <b class="text-ink">new database</b> in {env.project} / {env.environment} as {name} was at the chosen moment; {name} keeps running. Point the apps at the new one from its page when it is ready.</p>
-    {#if !can.deploy()}
+    {#if !can.deploy(id)}
       <p class="mt-4 text-[13px] text-faint">Only deployers and admins can see the recovery window.</p>
     {:else if winErr}
       <p class="mt-4 text-[13px] text-bad">{winErr}</p>
@@ -85,7 +85,7 @@
         <div class="rounded-xl border border-line bg-surface-2 px-3 py-2"><dt class="label">Latest</dt><dd class="mt-0.5 font-medium">{when(win.to)}</dd></div>
         <div class="rounded-xl border border-line bg-surface-2 px-3 py-2"><dt class="label">Archive</dt><dd class="mt-0.5 text-muted">{win.base_backups} base backup{win.base_backups === 1 ? '' : 's'}{#if win.wal_at} · WAL {since(win.wal_at)}{:else} · <span class="text-warn">no WAL yet</span>{/if}</dd></div>
       </dl>
-      {#if can.admin()}
+      {#if can.admin(id)}
         <form class="mt-5 grid gap-4 border-t border-line pt-5" onsubmit={restore} novalidate>
           {#if err}<p role="alert" class="flex items-start gap-2 rounded-xl border border-bad/30 bg-bad/10 px-3 py-2 text-[13px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />{err}</p>{/if}
           <fieldset class="flex flex-wrap gap-4 text-[13px]">

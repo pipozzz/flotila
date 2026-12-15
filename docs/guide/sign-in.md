@@ -47,4 +47,54 @@ PUT /api/sso/providers/github
 
 ## Project limits
 
-**Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. A limited user sees and changes only apps and databases of those projects and cannot link or clone databases of others. Admins are always global; only they create projects and environments.
+**Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. A limited user sees and changes only apps and databases of those projects and cannot link or clone databases of others. Admins are always global.
+
+## Roles in projects and teams
+
+The account role applies everywhere the user may go. A **binding** gives a
+higher role in one project, and makes that project visible to a limited
+user:
+
+```sh
+# a viewer everywhere who deploys in shop and runs the blog
+curl -X PUT $FLOTILA/api/users/eva -H "Authorization: Bearer $TOKEN" \
+  -d '{"role":"viewer","bindings":[{"project":"shop","role":"deployer"},{"project":"blog","role":"admin"}]}'
+```
+
+A **team** gives its members bindings together (Users page, Teams):
+
+```sh
+curl -X PUT $FLOTILA/api/teams/shop-devs -H "Authorization: Bearer $TOKEN" \
+  -d '{"description":"Shop developers","members":["eva","jan"],"bindings":[{"project":"shop","role":"deployer"}]}'
+```
+
+A user's role in a project is the highest of their account role (where
+their project limit allows), their own bindings and their teams'.
+Bindings only raise a role, never lower it.
+
+What a role in a project covers: requests about that project's apps and
+databases (`/api/apps/{id}`, `/api/dbs/{id}`, including new ones), and
+`/api/projects/{project}/...` (environments, env groups, webhooks, project
+settings). So an admin of a project manages its environments and settings,
+but its **quota** only changes with a global admin. Everything fleet-wide
+uses the account role: users and teams, the cluster, edge, components,
+rollouts, image watches, uptime checks, status pages, templates and
+`flotila apply`.
+
+Existing users need nothing: `role` and `projects` keep their meaning.
+
+## Limited API tokens
+
+A token can be narrower than its user, e.g. for a CI job that should only
+deploy one project:
+
+```sh
+curl -X POST $FLOTILA/api/me/tokens -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"CI: shop","projects":["shop"],"role":"deployer"}'
+```
+
+`projects` limits it to those projects (it sees nothing else, and outside
+any project it can only read); `role` caps it below the user's role in
+every project. Neither can give more than the user has, and a limited token
+cannot create tokens. In the UI: **Limit to projects or a lower role** under
+the token name (Account, or a user's Tokens).

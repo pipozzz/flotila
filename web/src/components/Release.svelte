@@ -62,7 +62,7 @@
           {#if rel.started}<p class="text-[12px] text-faint">{ago(rel.started)}{rel.finished ? ` · took ${took(rel.started, rel.finished)}` : ''}</p>{/if}
           {#if rel.error}<p class="mt-1 text-[12.5px] text-bad">{rel.error}</p>{/if}
         </div>
-        {#if can.deploy() && rel.pending && rel.status === 'failed'}
+        {#if can.deploy(id) && rel.pending && rel.status === 'failed'}
           <button type="button" class="btn-outline h-8 shrink-0 px-2.5 text-[12.5px]" disabled={busy} onclick={retry}><Icon name="rotate" class="size-3" />{busy ? 'Starting…' : 'Retry'}</button>
         {/if}
       </div>

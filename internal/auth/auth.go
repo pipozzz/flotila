@@ -35,6 +35,45 @@ func (r Role) Valid() bool { return rank[r] > 0 }
 // Allows reports whether a user with role r may do what needs `need`.
 func (r Role) Allows(need Role) bool { return rank[r] >= rank[need] && rank[need] > 0 }
 
+// Max is the higher of two roles ("" is below viewer).
+func Max(a, b Role) Role {
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
+}
+
+// Min is the lower of two roles ("" is below viewer).
+func Min(a, b Role) Role {
+	if rank[b] < rank[a] {
+		return b
+	}
+	return a
+}
+
+// Binding gives a role in one project (to a user, or to a team's members).
+type Binding struct {
+	Project string `json:"project"`
+	Role    Role   `json:"role"`
+}
+
+// Team is a group of users with role bindings (all teams are kept in one
+// variable, flotila/teams).
+type Team struct {
+	Name        string    `json:"name"`
+	Description string    `json:"description,omitempty"`
+	Members     []string  `json:"members"`
+	Bindings    []Binding `json:"bindings"`
+}
+
+// ValidTeamName: like user names.
+func ValidTeamName(n string) error {
+	if !userRe.MatchString(n) {
+		return fmt.Errorf("team %q: 2-31 lowercase letters, digits, dashes", n)
+	}
+	return nil
+}
+
 var userRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
 
 // User is stored (without tokens) in flotila/users/<name>.
@@ -65,6 +104,10 @@ type User struct {
 	// with the same email or a renamed GitHub login cannot take it over.
 	SSO        map[string]string `json:"sso,omitempty"`
 	SSOSubject map[string]string `json:"sso_subject,omitempty"`
+
+	// Bindings raise the user's role in single projects (above Role, and
+	// beyond Projects).
+	Bindings []Binding `json:"bindings,omitempty"`
 }
 
 // Token is an API token's record (flotila/tokens/<user>/<id>); the secret
@@ -74,6 +117,10 @@ type Token struct {
 	Name    string    `json:"name"`
 	Hash    string    `json:"hash,omitempty"`
 	Created time.Time `json:"created"`
+	// Projects limits the token to these projects (empty: all the user
+	// has); Role caps what it may do (empty: the user's roles).
+	Projects []string `json:"projects,omitempty"`
+	Role     Role     `json:"role,omitempty"`
 }
 
 func ValidUsername(n string) error {
