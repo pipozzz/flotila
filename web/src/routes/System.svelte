@@ -6,6 +6,7 @@
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
+  import GitConnections from '../components/GitConnections.svelte'
   import { api } from '../lib/api.js'
   import { refresh } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -131,6 +132,7 @@
   {/if}
 
   <GitHubApps />
+  <GitConnections />
   <Registries />
   <a href={href.edge()} class="card mt-6 flex items-center gap-3 p-4 text-[13px] hover:border-line-strong">
     <span class="flex size-9 items-center justify-center rounded-lg bg-accent/10 text-accent"><Icon name="shield" class="size-4" /></span>

@@ -27,6 +27,7 @@ type sourceModel struct {
 	Context    types.String `tfsdk:"context"`
 	Token      types.String `tfsdk:"token"`
 	GitHub     types.String `tfsdk:"github"`
+	Git        types.String `tfsdk:"git"`
 }
 
 type linkModel struct {
@@ -112,6 +113,7 @@ type apiApp struct {
 		Dockerfile string `json:"dockerfile,omitempty"`
 		Context    string `json:"context,omitempty"`
 		GitHub     string `json:"github,omitempty"`
+		Git        string `json:"git,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
@@ -176,6 +178,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"context":    schema.StringAttribute{Optional: true, Description: "Subdirectory."},
 			"token":      schema.StringAttribute{Optional: true, Sensitive: true, Description: "For private repositories; write-only. Not with github."},
 			"github":     schema.StringAttribute{Optional: true, Description: "Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app."},
+			"git":        schema.StringAttribute{Optional: true, Description: "Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews."},
 		}}
 	attrs["env"] = schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
 		Description: "Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values."}
@@ -251,7 +254,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	}
 	if m.Source != nil {
 		src := map[string]any{"repo": m.Source.Repo.ValueString()}
-		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "token": m.Source.Token, "github": m.Source.GitHub} {
+		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
 			if p := strPtr(v); p != nil && *p != "" {
 				src[k] = *p
 			}
@@ -398,9 +401,10 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), GitHub: types.StringNull()}
+			pr = sourceModel{Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull()}
 		}
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
+		m.Source.Git = optString(a.Source.Git, pr.Git)
 		m.Source.Ref = optString(a.Source.Ref, pr.Ref)
 		m.Source.Dockerfile = optString(a.Source.Dockerfile, pr.Dockerfile)
 		m.Source.Context = optString(a.Source.Context, pr.Context)

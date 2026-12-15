@@ -358,25 +358,35 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 			apps = append(apps, a)
 		}
 	}
+	s.repoEvent(w, r, body, kind, ev.Ref, ev.After, ev.Deleted, apps, func(project string, number int) {
+		s.commentPreview(g, ev.Repository.FullName, number, project, app.PreviewEnv(number))
+	})
+}
+
+// repoEvent acts on a push or pull/merge request event of a repository
+// for the apps that build it (any connection kind): pushes build the apps
+// following the pushed branch or tag, requests open, update and close
+// previews (once per project); comment is told about new previews.
+func (s *Server) repoEvent(w http.ResponseWriter, r *http.Request, body []byte, kind, ref, after string, deleted bool, apps []*app.App, comment func(project string, number int)) {
 	switch kind {
 	case "push":
-		if ev.Deleted {
+		if deleted {
 			writeJSON(w, map[string]string{"status": "ignored", "reason": "branch deleted"})
 			return
 		}
 		builds := map[string]string{}
 		for _, a := range apps {
 			if previewEnvRe.MatchString(a.Environment) {
-				continue // previews rebuild on pull_request events
+				continue // previews rebuild on pull request events
 			}
-			if ev.Ref != "refs/heads/"+a.Source.Ref && ev.Ref != "refs/tags/"+a.Source.Ref {
+			if ref != "refs/heads/"+a.Source.Ref && ref != "refs/tags/"+a.Source.Ref {
 				continue
 			}
-			ref := a.Source.Ref
-			if shaRe.MatchString(ev.After) {
-				ref = ev.After
+			bref := a.Source.Ref
+			if shaRe.MatchString(after) {
+				bref = after
 			}
-			if id, err := s.startBuild(a, ref); err != nil {
+			if id, err := s.startBuild(a, bref); err != nil {
 				builds[a.ID] = "error: " + err.Error()
 			} else {
 				builds[a.ID] = id
@@ -404,7 +414,7 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 			json.Unmarshal(rec.Body.Bytes(), &res)
 			results[a.Project] = res
 			if res["status"] == "created" {
-				s.commentPreview(g, ev.Repository.FullName, pr.Number, a.Project, app.PreviewEnv(pr.Number))
+				comment(a.Project, pr.Number)
 			}
 		}
 		writeJSON(w, map[string]any{"status": "ok", "previews": results})
@@ -415,29 +425,7 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 
 // commentPreview tells the pull request where its preview is.
 func (s *Server) commentPreview(g *store.GitHubApp, fullName string, number int, project, env string) {
-	apps, _, err := s.contents(project)
-	if err != nil {
-		return
-	}
-	var lines []string
-	for _, id := range apps[env] {
-		a, err := s.store.Get(id)
-		if err != nil {
-			continue
-		}
-		for _, sv := range a.Services {
-			for _, d := range sv.Domains {
-				lines = append(lines, fmt.Sprintf("| %s | https://%s |", a.Name, d))
-			}
-		}
-	}
-	body := fmt.Sprintf("**flotila** is building a preview of this pull request: environment `%s` in project `%s`.\n", env, project)
-	if len(lines) > 0 {
-		body += "\n| App | URL |\n|---|---|\n" + strings.Join(lines, "\n") + "\n"
-	}
-	if g.Base != "" {
-		body += fmt.Sprintf("\n[Open in flotila](%s/#/p/%s/%s) · build progress shows as commit statuses. The environment is deleted when the pull request is closed.\n", g.Base, url.PathEscape(project), url.PathEscape(env))
-	}
+	body := s.previewComment(g.Base, project, env)
 	owner, repo, _ := strings.Cut(fullName, "/")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -450,12 +438,38 @@ func (s *Server) commentPreview(g *store.GitHubApp, fullName string, number int,
 	}
 }
 
-// reportGitHub sends the state of an app's newest build to GitHub as a
-// commit status (pending while building or deploying, success when
-// deployed, failure). Runs in the reconciler; a check-and-set record keeps
-// replicas from repeating it.
+// previewComment is the text of a preview's comment: its environment and
+// the URLs of its apps.
+func (s *Server) previewComment(base, project, env string) string {
+	apps, _, _ := s.contents(project)
+	var lines []string
+	for _, id := range apps[env] {
+		a, err := s.store.Get(id)
+		if err != nil {
+			continue
+		}
+		for _, sv := range a.Services {
+			for _, d := range sv.Domains {
+				lines = append(lines, fmt.Sprintf("| %s | https://%s |", a.Name, d))
+			}
+		}
+	}
+	body := fmt.Sprintf("**flotila** is building a preview of this request: environment `%s` in project `%s`.\n", env, project)
+	if len(lines) > 0 {
+		body += "\n| App | URL |\n|---|---|\n" + strings.Join(lines, "\n") + "\n"
+	}
+	if base != "" {
+		body += fmt.Sprintf("\n[Open in flotila](%s/#/p/%s/%s) · build progress shows as commit statuses. The environment is deleted when the request is closed.\n", base, url.PathEscape(project), url.PathEscape(env))
+	}
+	return body
+}
+
+// reportGitHub sends the state of an app's newest build to its git host
+// (a GitHub App or a git connection) as a commit status: pending while
+// building or deploying, success when deployed, failure. Runs in the
+// reconciler; a check-and-set record keeps replicas from repeating it.
 func (s *Server) reportGitHub(a *app.App) {
-	if a.Source == nil || a.Source.GitHub == "" {
+	if a.Source == nil || (a.Source.GitHub == "" && a.Source.Git == "") {
 		return
 	}
 	bs, err := s.builds(a.ID)
@@ -477,20 +491,47 @@ func (s *Server) reportGitHub(a *app.App) {
 	if last == key {
 		return
 	}
-	g, err := s.connected(a.Source.GitHub)
-	if err != nil {
-		return
-	}
-	owner, repo, ok := github.ParseRepo(a.Source.Repo)
-	if !ok {
-		return
+	// send is set once the host and repository are known.
+	var send func(ctx context.Context, target string) error
+	var base string
+	if a.Source.GitHub != "" {
+		g, err := s.connected(a.Source.GitHub)
+		if err != nil {
+			return
+		}
+		owner, repo, ok := github.ParseRepo(a.Source.Repo)
+		if !ok {
+			return
+		}
+		base = g.Base
+		send = func(ctx context.Context, target string) error {
+			t, err := ghApp(g).RepoToken(ctx, owner, repo, map[string]string{"statuses": "write"})
+			if err != nil {
+				return err
+			}
+			return github.Status(ctx, ghClient(), t.Token, owner, repo, b.Ref, state, "flotila/"+a.Environment+"/"+a.Name, desc, target)
+		}
+	} else {
+		g, err := s.gitConn(a.Source.Git)
+		if err != nil {
+			return
+		}
+		f := forgeOf(g)
+		full, ok := f.ParseRepo(a.Source.Repo)
+		if !ok {
+			return
+		}
+		base = g.Base
+		send = func(ctx context.Context, target string) error {
+			return f.Status(ctx, full, b.Ref, state, "flotila/"+a.Environment+"/"+a.Name, desc, target)
+		}
 	}
 	if !s.store.SetGitHubReported(a.ID, key, index) {
 		return // another replica reports it
 	}
 	target := ""
-	if g.Base != "" {
-		target = g.Base + "/" + "#/apps/" + url.PathEscape(a.ID) + "/builds"
+	if base != "" {
+		target = base + "/" + "#/apps/" + url.PathEscape(a.ID) + "/builds"
 	}
 	if state == "success" {
 		for _, sv := range a.Services {
@@ -502,11 +543,7 @@ func (s *Server) reportGitHub(a *app.App) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	t, err := ghApp(g).RepoToken(ctx, owner, repo, map[string]string{"statuses": "write"})
-	if err == nil {
-		err = github.Status(ctx, ghClient(), t.Token, owner, repo, b.Ref, state, "flotila/"+a.Environment+"/"+a.Name, desc, target)
-	}
-	if err != nil {
-		slog.Warn("github: commit status", "app", a.ID, "err", err)
+	if err := send(ctx, target); err != nil {
+		slog.Warn("git: commit status", "app", a.ID, "err", err)
 	}
 }

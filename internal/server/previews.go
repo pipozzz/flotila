@@ -63,6 +63,40 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 			pr.Action = "close"
 		}
 		return pr, true, nil
+	case r.Header.Get("X-Gitea-Event") == "pull_request" || r.Header.Get("X-Forgejo-Event") == "pull_request":
+		var e struct {
+			Action      string `json:"action"`
+			Number      int    `json:"number"`
+			PullRequest struct {
+				Head struct {
+					Ref  string `json:"ref"`
+					SHA  string `json:"sha"`
+					Repo struct {
+						FullName string `json:"full_name"`
+					} `json:"repo"`
+				} `json:"head"`
+				Base struct {
+					Repo struct {
+						FullName string `json:"full_name"`
+					} `json:"repo"`
+				} `json:"base"`
+			} `json:"pull_request"`
+		}
+		if err := json.Unmarshal(body, &e); err != nil {
+			return pr, true, err
+		}
+		h := e.PullRequest.Head
+		pr = pullRequest{Number: e.Number, Branch: h.Ref, SHA: h.SHA,
+			SameRepo: h.Repo.FullName != "" && h.Repo.FullName == e.PullRequest.Base.Repo.FullName}
+		switch e.Action {
+		case "opened", "reopened":
+			pr.Action = "open"
+		case "synchronized":
+			pr.Action = "update"
+		case "closed":
+			pr.Action = "close"
+		}
+		return pr, true, nil
 	case r.Header.Get("X-Gitlab-Event") == "Merge Request Hook":
 		var e struct {
 			Attrs struct {

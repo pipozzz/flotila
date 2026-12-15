@@ -49,6 +49,8 @@ import (
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/edgedns/cftest"
 	"github.com/pipozzz/flotila/internal/edgedns/dnstest"
+	"github.com/pipozzz/flotila/internal/gitforge"
+	"github.com/pipozzz/flotila/internal/gitforge/forgetest"
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/render"
@@ -3672,6 +3674,159 @@ scrape_configs:
 		root.must(204, "DELETE", "/api/apps/"+shop, nil)
 		root.must(204, "DELETE", "/api/projects/"+ghProj, nil)
 		root.must(204, "DELETE", "/api/github/apps/gh", nil)
+	})
+
+	t.Run("git connections", func(t *testing.T) {
+		root.t = t
+		gl := forgetest.New("gitlab", "glpat-good", "ann")
+		gl.Repo("acme/web/shop", "main", "feature")
+		gls := httptest.NewTLSServer(gl) // source.repo must be https
+		defer gls.Close()
+		oldClient := gitforge.Client
+		gitforge.Client = gls.Client() // trusts the test certificate (the same for every test server)
+		defer func() { gitforge.Client = oldClient }()
+		gt := forgetest.New("gitea", "gitea-good", "bob")
+		gt.Repo("acme/api", "main")
+		gts := httptest.NewTLSServer(gt)
+		defer gts.Close()
+		const glProj, shop, api = "itgl", "itgl--staging--shop", "itgl--staging--api"
+		for _, id := range []string{shop, api} {
+			root.call("DELETE", "/api/apps/"+id, nil)
+		}
+		root.call("DELETE", "/api/projects/"+glProj+"/environments/pr-3?purge_data=true", nil)
+		root.call("DELETE", "/api/projects/"+glProj, nil)
+		root.call("DELETE", "/api/git/connections/gl", nil)
+		root.call("DELETE", "/api/git/connections/gt", nil)
+
+		// Connections: the token is checked against the instance.
+		root.must(422, "PUT", "/api/git/connections/gl", map[string]any{"kind": "bitbucket", "url": gls.URL, "token": "glpat-good"})
+		root.must(422, "PUT", "/api/git/connections/gl", map[string]any{"kind": "gitlab", "url": gls.URL, "token": "wrong"})
+		c := root.must(200, "PUT", "/api/git/connections/gl", map[string]any{"kind": "gitlab", "url": gls.URL + "/", "token": "glpat-good"})
+		if get(c, "login") != "ann" || get(c, "token") != nil || get(c, "hook_url") != hs.URL+"/hooks/git/gl" {
+			t.Fatalf("connection: %v", c)
+		}
+		root.must(200, "PUT", "/api/git/connections/gl", map[string]any{"kind": "gitlab", "url": gls.URL}) // token kept
+		root.must(200, "PUT", "/api/git/connections/gt", map[string]any{"kind": "gitea", "url": gts.URL, "token": "gitea-good"})
+		if r := root.must(200, "GET", "/api/git/connections/gl/repos", nil); fmt.Sprint(names(r, "full_name")) != "[acme/web/shop]" || get(r, 0, "clone_url") != gls.URL+"/acme/web/shop" {
+			t.Fatalf("repos: %v", r)
+		}
+		if b := root.must(200, "GET", "/api/git/connections/gl/branches?repo=acme/web/shop", nil); fmt.Sprint(b) != "[main feature]" {
+			t.Fatalf("branches: %v", b)
+		}
+		root.must(422, "GET", "/api/git/connections/gl/branches?repo=acme/nope", nil)
+
+		// An app from the repository: the webhook is added once, builds use
+		// the connection's token and the branch's head commit.
+		root.must(200, "PUT", "/api/projects/"+glProj, map[string]any{"environments": []string{"staging"},
+			"previews": map[string]any{"from": "staging", "domain": "pv.it.localhost", "max": 2}})
+		body := func(conn, repo, token string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": repo, "git": conn, "token": token},
+				"services": []any{map[string]any{"name": "web", "port": 80, "domains": []string{"shop.gl.it.localhost"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+shop, body("gl", gls.URL+"/acme/web/nope", ""))
+		root.must(422, "PUT", "/api/apps/"+shop, body("gl", "https://elsewhere.example/acme/web/shop", ""))
+		root.must(422, "PUT", "/api/apps/"+shop, body("gl", gls.URL+"/acme/web/shop", "glpat-x"))
+		root.must(200, "PUT", "/api/apps/"+shop, body("gl", gls.URL+"/acme/web/shop", ""))
+		root.must(200, "PUT", "/api/apps/"+shop, body("gl", gls.URL+"/acme/web/shop", ""))
+		g, _ := s.store.GetGitConn("gl")
+		if _, _, hooks := gl.Snapshot(); len(hooks) != 1 || hooks[0].URL != hs.URL+"/hooks/git/gl" || hooks[0].Secret != g.WebhookSecret {
+			t.Fatalf("hooks: %+v", hooks)
+		}
+		mainSHA := forgetest.SHA("acme/web/shop@main")
+		if b := root.must(200, "GET", "/api/apps/"+shop+"/builds", nil); get(b, 0, "ref") != mainSHA {
+			t.Fatalf("first build: %v", b)
+		}
+		if tok, _ := s.store.GitToken(render.SystemNamespace, render.BuildJobID(shop)); tok != "glpat-good" {
+			t.Fatalf("build token %q", tok)
+		}
+		root.must(409, "DELETE", "/api/git/connections/gl", nil) // in use
+
+		// Commit statuses, once per state.
+		a, _ := s.store.Get(shop)
+		s.reportGitHub(a)
+		s.reportGitHub(a)
+		if sts, _, _ := gl.Snapshot(); len(sts) != 1 || sts[0].SHA != mainSHA || sts[0].State != "running" || sts[0].Context != "flotila/staging/shop" {
+			t.Fatalf("statuses: %+v", sts)
+		}
+
+		// GitLab's webhook: the token header, pushes and merge requests.
+		glHook := func(event, token string, payload any) (int, map[string]any) {
+			b, _ := json.Marshal(payload)
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/git/gl", bytes.NewReader(b))
+			req.Header.Set("X-Gitlab-Event", event)
+			req.Header.Set("X-Gitlab-Token", token)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var out map[string]any
+			json.NewDecoder(resp.Body).Decode(&out)
+			return resp.StatusCode, out
+		}
+		proj := map[string]any{"path_with_namespace": "acme/web/shop"}
+		if code, _ := glHook("Push Hook", "wrong", map[string]any{}); code != 401 {
+			t.Fatalf("bad token: %d", code)
+		}
+		if code, out := glHook("Push Hook", g.WebhookSecret, map[string]any{"ref": "refs/heads/feature", "after": forgetest.SHA("x"), "project": proj}); code != 200 || len(get(out, "builds").(map[string]any)) != 0 {
+			t.Fatalf("push to another branch: %d %v", code, out)
+		}
+		pushed := forgetest.SHA("pushed")
+		if code, out := glHook("Push Hook", g.WebhookSecret, map[string]any{"ref": "refs/heads/main", "after": pushed, "project": proj}); code != 200 || get(out, "builds", shop) == nil {
+			t.Fatalf("push: %d %v", code, out)
+		}
+		if b := root.must(200, "GET", "/api/apps/"+shop+"/builds", nil); get(b, 0, "ref") != pushed {
+			t.Fatalf("pushed build: %v", b)
+		}
+		mr := func(action string) map[string]any {
+			return map[string]any{"project": proj, "object_attributes": map[string]any{"iid": 3, "action": action, "source_branch": "feature",
+				"source_project_id": 9, "target_project_id": 9, "last_commit": map[string]any{"id": forgetest.SHA("acme/web/shop@feature")}}}
+		}
+		if code, out := glHook("Merge Request Hook", g.WebhookSecret, mr("open")); code != 200 || get(out, "previews", glProj, "status") != "created" {
+			t.Fatalf("merge request opened: %d %v", code, out)
+		}
+		if _, cs, _ := gl.Snapshot(); len(cs) != 1 || cs[0].Number != 3 || !strings.Contains(cs[0].Body, "https://pr-3-shop.pv.it.localhost") {
+			t.Fatalf("comments: %+v", cs)
+		}
+		if b := root.must(200, "GET", "/api/apps/itgl--pr-3--shop/builds", nil); get(b, 0, "ref") != forgetest.SHA("acme/web/shop@feature") {
+			t.Fatalf("preview build: %v", b)
+		}
+		if code, out := glHook("Merge Request Hook", g.WebhookSecret, mr("merge")); code != 200 || get(out, "previews", glProj, "status") != "deleted" {
+			t.Fatalf("merge request merged: %d %v", code, out)
+		}
+
+		// Gitea: an HMAC-signed push.
+		root.must(200, "PUT", "/api/apps/"+api, body("gt", gts.URL+"/acme/api", ""))
+		gtc, _ := s.store.GetGitConn("gt")
+		push, _ := json.Marshal(map[string]any{"ref": "refs/heads/main", "after": forgetest.SHA("gt"), "repository": map[string]any{"full_name": "acme/api"}})
+		send := func(sig string) int {
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/git/gt", bytes.NewReader(push))
+			req.Header.Set("X-Gitea-Event", "push")
+			req.Header.Set("X-Gitea-Signature", sig)
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		if code := send("00"); code != 401 {
+			t.Fatalf("gitea bad signature: %d", code)
+		}
+		m := hmac.New(sha256.New, []byte(gtc.WebhookSecret))
+		m.Write(push)
+		if code := send(hex.EncodeToString(m.Sum(nil))); code != 200 {
+			t.Fatalf("gitea push: %d", code)
+		}
+		if b := root.must(200, "GET", "/api/apps/"+api+"/builds", nil); get(b, 0, "ref") != forgetest.SHA("gt") {
+			t.Fatalf("gitea build: %v", b)
+		}
+
+		root.must(204, "DELETE", "/api/apps/"+shop, nil)
+		root.must(204, "DELETE", "/api/apps/"+api, nil)
+		root.must(204, "DELETE", "/api/projects/"+glProj, nil)
+		root.must(204, "DELETE", "/api/git/connections/gl", nil)
+		root.must(204, "DELETE", "/api/git/connections/gt", nil)
 	})
 
 	t.Run("cluster", func(t *testing.T) {

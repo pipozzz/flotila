@@ -163,6 +163,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/github/apps/{name}/created", s.githubAppCreated)
 	mux.HandleFunc("GET /api/github/apps/{name}/repos", s.need(D, s.githubRepos))
 	mux.HandleFunc("GET /api/github/apps/{name}/branches", s.need(D, s.githubBranches))
+	mux.HandleFunc("GET /api/git/connections", s.need(D, s.listGitConns))
+	mux.HandleFunc("GET /api/git/connections/{name}", s.need(D, s.getGitConn))
+	mux.HandleFunc("PUT /api/git/connections/{name}", s.need(A, s.putGitConn))
+	mux.HandleFunc("DELETE /api/git/connections/{name}", s.need(A, s.deleteGitConn))
+	mux.HandleFunc("GET /api/git/connections/{name}/repos", s.need(D, s.gitConnRepos))
+	mux.HandleFunc("GET /api/git/connections/{name}/branches", s.need(D, s.gitConnBranches))
 	mux.HandleFunc("GET /api/registries", s.need(A, s.listRegistries))
 	mux.HandleFunc("PUT /api/registries/{host}", s.need(A, s.putRegistry))
 	mux.HandleFunc("DELETE /api/registries/{host}", s.need(A, s.deleteRegistry))
@@ -285,6 +291,7 @@ func (s *Server) Handler() http.Handler {
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
 	mux.HandleFunc("POST /hooks/github/{name}", s.githubWebhook) // HMAC with the GitHub App's secret
+	mux.HandleFunc("POST /hooks/git/{name}", s.gitWebhook)       // GitLab token or Gitea HMAC
 	// MCP for AI agents: authenticates itself, its tools go through need(...).
 	mux.HandleFunc("POST /api/mcp", s.mcp)
 	mux.HandleFunc("GET /api/mcp", func(w http.ResponseWriter, _ *http.Request) {
@@ -476,6 +483,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		}
 		if a.Source.GitHub != "" {
 			if err := s.checkGitHubSource(r.Context(), a.Source); err != nil {
+				httpErr(w, 422, err)
+				return
+			}
+		}
+		if a.Source.Git != "" {
+			if err := s.checkGitSource(r.Context(), a.Source); err != nil {
 				httpErr(w, 422, err)
 				return
 			}

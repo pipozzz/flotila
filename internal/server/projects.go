@@ -370,7 +370,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		}
 		if a.Source != nil {
 			src := *a.Source
-			if src.GitHub == "" { // GitHub App sources get a fresh token per build
+			if src.GitHub == "" && src.Git == "" { // connection sources get their token per build
 				src.Token, _ = s.store.GitToken(render.SystemNamespace, render.BuildJobID(a.ID))
 			}
 			if ref, ok := opts.Refs[src.Repo]; ok {

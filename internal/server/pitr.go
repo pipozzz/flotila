@@ -432,7 +432,7 @@ func (s *Server) switchApps(r *http.Request, src, dst *app.Database) (*switchRes
 		if !mod {
 			continue
 		}
-		if a.Source != nil && a.Source.GitHub == "" { // the PUT writes the token back
+		if a.Source != nil && a.Source.GitHub == "" && a.Source.Git == "" { // the PUT writes the token back
 			a.Source.Token, _ = s.store.GitToken(render.SystemNamespace, render.BuildJobID(a.ID))
 		}
 		if e := s.internal(r, http.MethodPut, s.putApp, "/api/apps/", a.ID, "", a); e != "" {

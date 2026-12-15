@@ -93,6 +93,14 @@ POST   /api/github/apps          {"name","org"} (admin) → {"post_url","manifes
 DELETE /api/github/apps/{name}   (admin); 409 while apps use it
 GET    /api/github/apps/{name}/repos     repositories of every installation (deployer)
 GET    /api/github/apps/{name}/branches?repo=owner/name                  (deployer)
+GET    /api/git/connections[/{name}] GitLab and Gitea/Forgejo connections with the apps using
+                                 them and the webhook URL (deployer); a single one also
+                                 checks the token ("error"); see [GitLab and Gitea](/guide/gitlab)
+PUT    /api/git/connections/{name}  {"kind":"gitlab|gitea","url","token"} (admin); the token
+                                 is checked; omitted, the stored one stays
+DELETE /api/git/connections/{name}  (admin); 409 while apps use it
+GET    /api/git/connections/{name}/repos[?search=]      repositories the token reads (deployer)
+GET    /api/git/connections/{name}/branches?repo=owner/name             (deployer)
 GET    /api/users                                         (admin)
 PUT    /api/users/{name}         {"role","password","projects","bindings":[{"project","role"}]};
                                  no password = tokens only (CI); omitted fields keep
@@ -339,6 +347,8 @@ POST   /api/dbs/{id}/switch    {"from":"<db id>"} (deployer): the environment's 
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{id}
 POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)
+POST   /hooks/git/{name}         a git connection's webhook (GitLab: push, tag push, merge
+                                 request; Gitea/Forgejo: push, pull_request)
 ```
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the

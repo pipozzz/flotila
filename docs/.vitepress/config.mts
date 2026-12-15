@@ -64,6 +64,7 @@ export default defineConfig({
           { text: 'Env groups and references', link: '/guide/env' },
           { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'GitHub', link: '/guide/github' },
+          { text: 'GitLab and Gitea', link: '/guide/gitlab' },
           { text: 'Private registries', link: '/guide/registries' },
           { text: 'Command line', link: '/guide/cli' },
           { text: 'AI agents (MCP)', link: '/guide/mcp' },

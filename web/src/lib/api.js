@@ -318,6 +318,13 @@ export const api = {
   deleteGitHubApp: (name) => req('DELETE', `/api/github/apps/${enc(name)}`),
   githubRepos: (name) => req('GET', `/api/github/apps/${enc(name)}/repos`),
   githubBranches: (name, repo) => req('GET', `/api/github/apps/${enc(name)}/branches?repo=${encodeURIComponent(repo)}`),
+  // Git connections: GitLab or Gitea/Forgejo with an access token.
+  gitConnections: () => req('GET', '/api/git/connections'),
+  gitConnection: (name) => req('GET', `/api/git/connections/${enc(name)}`),
+  putGitConnection: (name, body) => req('PUT', `/api/git/connections/${enc(name)}`, body),
+  deleteGitConnection: (name) => req('DELETE', `/api/git/connections/${enc(name)}`),
+  gitRepos: (name) => req('GET', `/api/git/connections/${enc(name)}/repos`),
+  gitBranches: (name, repo) => req('GET', `/api/git/connections/${enc(name)}/branches?repo=${encodeURIComponent(repo)}`),
   putRegistry: (host, body) => req('PUT', `/api/registries/${enc(host)}`, body),
   deleteRegistry: (host) => req('DELETE', `/api/registries/${enc(host)}`),
 }

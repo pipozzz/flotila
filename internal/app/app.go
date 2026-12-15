@@ -429,6 +429,10 @@ type GitSource struct {
 	// token for the repository, pushes and pull requests arrive through the
 	// app's webhook, and commit statuses go back to GitHub. No Token then.
 	GitHub string `json:"github,omitempty"`
+	// Git is the name of a GitLab or Gitea/Forgejo connection: builds clone
+	// with its token, flotila adds the repository's webhook, and commit
+	// statuses go back to the forge. No Token then.
+	Git string `json:"git,omitempty"`
 }
 
 // Builders of a git source.
@@ -572,6 +576,12 @@ func (a *App) Validate() error {
 		}
 		if g.GitHub != "" && g.Token != "" {
 			errs = append(errs, errors.New("source.token: not with source.github (the GitHub App gives builds their token)"))
+		}
+		if g.Git != "" && g.Token != "" {
+			errs = append(errs, errors.New("source.token: not with source.git (the connection's token is used)"))
+		}
+		if g.Git != "" && g.GitHub != "" {
+			errs = append(errs, errors.New("source: github or git, not both"))
 		}
 		for _, p := range []string{g.Dockerfile, g.Context} {
 			if p != "" && (!pathRe.MatchString(p) || strings.Contains(p, "..")) {

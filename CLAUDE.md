@@ -203,7 +203,11 @@ one place; `server/edge.go`); GitHub App connections (manifest flow,
 repository and branch pickers, short-lived per-repository build tokens,
 one webhook per connection for pushes and PR previews, commit statuses,
 preview comments; `internal/github` with the fake `ghtest`,
-`server/github.go`, docs/guide/github.md); Components page (flotila's own jobs: health,
+`server/github.go`, docs/guide/github.md); GitLab and Gitea/Forgejo
+connections (access token per instance, repository webhook added when an
+app is saved, pushes, merge/pull request previews, commit statuses;
+`internal/gitforge` with the fake `forgetest`, `server/gitconns.go`,
+docs/guide/gitlab.md); Components page (flotila's own jobs: health,
 version, nodes, what needs them, remove, install and settings from the
 embedded `deploy/jobs` files with a plan preview; `server/components.go`,
 `server/components_install.go`, `deploy/embed.go`; updates when this

@@ -245,6 +245,22 @@ and pull_request events to previews (once per project). The reconciler
 reports each app's newest build as a commit status; a check-and-set record
 in `flotila/github/reports/<app>` keeps replicas from repeating it.
 
+### Git connections (GitLab, Gitea/Forgejo)
+`server/gitconns.go`, `internal/gitforge` (fake: `gitforge/forgetest`). An
+access token per instance in `flotila/git/connections/<name>` (with a
+generated webhook secret), checked on save. Neither forge has GitHub's
+app model with per-repository short-lived tokens, so builds clone with the
+connection's token (`GIT_USER`/`GIT_TOKEN` in the build job's variable:
+`oauth2` for GitLab, the token owner's login for Gitea) and the docs say to
+use a token of a user that sees only what flotila builds. There is no
+installation to receive events, so saving a `source.git` app adds a
+repository webhook (`/hooks/git/<name>`, idempotent by URL); the token
+therefore needs maintainer rights. Pushes, merge/pull requests, preview
+comments and commit statuses share the GitHub code paths (`repoEvent`,
+`previewComment`, `reportGitHub` with a sender per host); GitLab
+authenticates hooks with `X-Gitlab-Token`, Gitea/Forgejo with an HMAC of
+the body.
+
 ### Apps
 `App` → one Nomad service job (ID `<project>--<environment>--<name>`), one
 task group per `Service`: docker task running the app image (the service's
