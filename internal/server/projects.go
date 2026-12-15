@@ -123,6 +123,15 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			p.Environments = old.Environments // omitted: keep
 		}
 	}
+	// Quota: omitted keeps it (IaC and Terraform do not send one), all
+	// zero removes it.
+	if p.Quota == nil {
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			p.Quota = old.Quota
+		}
+	} else if p.Quota.Empty() {
+		p.Quota = nil
+	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}

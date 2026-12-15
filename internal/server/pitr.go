@@ -171,6 +171,10 @@ func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.dbQuota(d, nil); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.store.PutDB(d); err != nil {
 		httpErr(w, 500, err)
 		return

@@ -528,6 +528,19 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+Quotas (`quota` on the project) are checked by flotila on every save of
+an app or database, not by Nomad: Nomad's resource quotas are an
+Enterprise feature and per namespace, and every project shares
+`default`. Reserved = instances × resources (an autoscaled service at its
+max, since the autoscaler may get there without a save) plus databases;
+short jobs (cron, release, runs) are left out. A save is refused only when
+it grows a resource past the limit, so lowering a limit never blocks
+unrelated changes or stops anything. Two saves at the same moment can both
+pass (no lock across records); the limit is a guard rail, not
+accounting. Volumes are counted, not sized: dynamic host volumes have no
+size flotila controls. Running usage comes from the autoscaler's
+Prometheus when it is there.
+
 ### Image watches
 Every replica looks every minute; a due watch is taken with a lease
 (check-and-set) like a rollout. A check lists tags once per repository,

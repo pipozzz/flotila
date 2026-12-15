@@ -32,6 +32,36 @@ An app's address is `<project>--<environment>--<name>`, e.g.
 keep their old address and appear in `default/production` (or in the project
 their label named); their jobs, routes and volumes stay as they were.
 
+## Quotas and usage
+
+An admin can limit what a project's apps and databases reserve in Nomad
+(project page → **Quota and usage**, or the API):
+
+```sh
+curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Bearer $TOKEN" \
+  -d '{"environments":["production","staging"],"quota":{"cpu":8000,"memory_mb":16384,"apps":20,"databases":5,"volumes":10}}'
+```
+
+| Limit | Counts |
+|---|---|
+| `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted |
+| `apps`, `databases` | apps and databases in all environments, previews included |
+| `volumes` | service volumes and one per database; counted, not sized (flotila's volumes have no fixed size) |
+
+0 or a missing limit means none. A save of an app or database (create,
+update, scale, PATCH, templates, `flotila.yaml`, environment copies,
+previews, point-in-time restores) that grows a resource past its limit is
+refused with 422 and says which. A change that does not grow anything still
+passes when a lower limit was set later: nothing that runs is stopped.
+
+A `PUT` of the project without `quota` keeps it (so `flotila.yaml` and
+Terraform do not remove it); `"quota": {}` removes it.
+
+`GET /api/projects/{project}/usage` (and the project page) shows what is
+reserved against the limits, per environment, and what runs now (CPU and
+memory from the metrics of the [autoscaler component](/guide/components),
+when it is installed).
+
 ## Release command
 
 An app's `release` runs once for every new image before that image is

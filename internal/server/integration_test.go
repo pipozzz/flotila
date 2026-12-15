@@ -3870,6 +3870,50 @@ scrape_configs:
 		}
 	})
 
+	t.Run("project quota", func(t *testing.T) {
+		root.t = t
+		const qp = "itquota"
+		id := qp + "--prod--web"
+		defer root.call("DELETE", "/api/projects/"+qp, nil)
+		defer root.call("DELETE", "/api/apps/"+qp+"--prod--api", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(422, "PUT", "/api/projects/"+qp, map[string]any{"environments": []string{"prod"}, "quota": map[string]int{"cpu": -1}})
+		root.must(200, "PUT", "/api/projects/"+qp, map[string]any{"environments": []string{"prod"}, "quota": map[string]int{"cpu": 500, "apps": 1, "memory_mb": 1000}})
+		web := func(count int, cmd string) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": count, "cpu": 300, "memory_mb": 32, "command": []string{"sleep", cmd}}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, web(1, "3600"))
+		if code, out := root.call("PUT", "/api/apps/"+id, web(2, "3600")); code != 422 || !strings.Contains(fmt.Sprint(out), "cpu 600 MHz of 500 MHz") {
+			t.Fatalf("scale past cpu: %d %s", code, out)
+		}
+		if code, out := root.call("PUT", "/api/apps/"+qp+"--prod--api", web(0, "1")); code != 422 || !strings.Contains(fmt.Sprint(out), "apps 2 of 1") {
+			t.Fatalf("second app: %d %s", code, out)
+		}
+		if code, out := root.call("PUT", "/api/dbs/"+qp+"--prod--pg", map[string]any{"kind": "postgres", "memory_mb": 2000}); code != 422 || !strings.Contains(fmt.Sprint(out), "memory") {
+			t.Fatalf("database past memory: %d %s", code, out)
+		}
+		// A project PUT without quota keeps it; usage per environment.
+		root.must(200, "PUT", "/api/projects/"+qp, map[string]any{"environments": []string{"prod"}, "description": "quota test"})
+		u := root.must(200, "GET", "/api/projects/"+qp+"/usage", nil)
+		if get(u, "quota", "cpu") != 500.0 || get(u, "reserved", "cpu") != 300.0 || get(u, "reserved", "apps") != 1.0 ||
+			get(u, "environments", "prod", "reserved", "memory_mb") != 32.0 {
+			t.Fatalf("usage: %v", u)
+		}
+		if get(u, "running") == nil && get(u, "running_error") == nil {
+			t.Fatalf("usage without running or its error: %v", u)
+		}
+		// A limit lowered below what runs: changes that do not grow pass.
+		root.must(200, "PUT", "/api/projects/"+qp, map[string]any{"quota": map[string]int{"cpu": 100}})
+		root.must(200, "PUT", "/api/apps/"+id, web(1, "3601"))
+		root.must(422, "PUT", "/api/apps/"+id, web(2, "3601"))
+		// All zero removes the quota.
+		root.must(200, "PUT", "/api/projects/"+qp, map[string]any{"quota": map[string]int{}})
+		if p := root.must(200, "GET", "/api/projects/"+qp+"/usage", nil); get(p, "quota") != nil {
+			t.Fatalf("quota kept: %v", p)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, web(2, "3601"))
+	})
+
 	t.Run("clone environment", func(t *testing.T) {
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})

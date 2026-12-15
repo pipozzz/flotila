@@ -101,8 +101,13 @@ GET    /api/system               build version, data schema (known/stored), read
                                  migration history, backups (admin)
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
 GET    /api/projects             with environments and app/database counts
-PUT    /api/projects/{project}   {"description","environments":[…]} (admin); only empty
-                                 environments can be removed
+PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
+                                 "apps","databases","volumes"}} (admin); only empty
+                                 environments can be removed; omitted quota is kept, {} removes it
+GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
+                                 the quota, per environment, and running CPU/memory from
+                                 the metrics ("running" or "running_error"),
+                                 see [Quotas](/guide/concepts#quotas-and-usage)
 DELETE /api/projects/{project}   only when empty (admin)
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
 DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases

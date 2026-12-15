@@ -224,6 +224,14 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	var oldDB *app.Database
+	if old != nil && old.ID == d.ID {
+		oldDB = old
+	}
+	if err := s.dbQuota(&d, oldDB); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.store.PutDB(&d); err != nil {
 		httpErr(w, 500, err)
 		return
