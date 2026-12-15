@@ -107,7 +107,7 @@ func (a *App) HasEnvRefs() bool {
 // DerivedEnv is true when the env the app runs with is not just its own:
 // it takes env groups or references values. The control plane then
 // resolves it (Resolved) before each deploy.
-func (a *App) DerivedEnv() bool { return len(a.EnvGroups) > 0 || a.HasEnvRefs() }
+func (a *App) DerivedEnv() bool { return len(a.EnvGroups) > 0 || a.HasEnvRefs() || a.HasSecretRefs() }
 
 // ResolvedEnv is an app's env with its groups merged in and its
 // references replaced, as of one deploy. Set by the control plane, never

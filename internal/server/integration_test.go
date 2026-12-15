@@ -54,6 +54,7 @@ import (
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/secretstore/storetest"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -2707,6 +2708,78 @@ scrape_configs:
 		}
 		root.must(422, "PATCH", groups+"cli", map[string]any{"env": map[string]any{"1X": "y"}})
 		root.must(404, "PATCH", groups+"cli?environment=nope", map[string]any{"env": map[string]any{}})
+	})
+
+	t.Run("external secrets", func(t *testing.T) {
+		// Secret stores per project and ${{secret:store:path#key}}: values
+		// fetched into the resolved env before each deploy, never shown by
+		// the API; the refresh loop redeploys when a secret changes.
+		root.t = t
+		vault := storetest.New()
+		vs := httptest.NewServer(vault)
+		defer vs.Close()
+		vault.Set("secret/shop/db", map[string]string{"password": "pw-1"})
+		p := "itsec"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		web := p + "--prod--web"
+		stores := "/api/projects/" + p + "/secret-stores/"
+		defer func() {
+			root.call("DELETE", "/api/apps/"+web, nil)
+			root.call("DELETE", stores+"vault", nil)
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		spec := map[string]any{"kind": "vault", "address": vs.URL, "refresh_minutes": 5}
+		root.must(422, "PUT", stores+"vault", spec) // no credentials
+		spec["token"] = storetest.VaultToken
+		root.must(200, "PUT", stores+"vault", spec)
+		delete(spec, "token")
+		st := root.must(200, "PUT", stores+"vault", spec) // keeps the token
+		if get(st, "store", "auth") != "token" || get(st, "store", "mount") != "secret" || fmt.Sprint(get(st, "store", "kv_version")) != "2" ||
+			strings.Contains(fmt.Sprint(root.must(200, "GET", stores+"vault", nil)), storetest.VaultToken) {
+			t.Fatalf("store view: %v", st)
+		}
+		if r := root.must(200, "POST", stores+"vault/test", map[string]string{"path": "shop/db", "key": "password"}); get(r, "ok") != true || get(r, "found") != true {
+			t.Fatalf("test: %v", r)
+		}
+		if r := root.must(200, "POST", stores+"vault/test", map[string]string{"path": "shop/db", "key": "nope"}); get(r, "found") != false {
+			t.Fatalf("test of a missing key: %v", r)
+		}
+
+		svc := []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "echo pw=$DB_PASSWORD; sleep 3600"}}}
+		for _, ref := range []string{"${{secret:nope:shop/db#password}}", "${{secret:vault:shop/db#nope}}", "${{secret:vault:shop/none#password}}"} {
+			root.must(422, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "env": map[string]string{"DB_PASSWORD": ref}, "services": svc})
+		}
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "env": map[string]string{"DB_PASSWORD": "${{secret:vault:shop/db#password}}"}, "services": svc})
+		resolved := func() string {
+			vars, _ := s.store.GetVar("default", render.LinkPath(web, "worker"))
+			return vars[render.ResolvedEnvKey]
+		}
+		if !strings.Contains(resolved(), `"DB_PASSWORD":"pw-1"`) {
+			t.Fatalf("resolved env: %s", resolved())
+		}
+		if a := root.must(200, "GET", "/api/apps/"+web, nil); strings.Contains(fmt.Sprint(a), "pw-1") {
+			t.Fatalf("the API shows a secret: %v", a)
+		}
+		if v := root.must(200, "GET", stores+"vault", nil); fmt.Sprint(get(v, "used_by")) != "["+web+"]" {
+			t.Fatalf("used_by: %v", v)
+		}
+		root.must(409, "DELETE", stores+"vault", nil)
+
+		// The secret changes: the refresh redeploys the app.
+		vault.Set("secret/shop/db", map[string]string{"password": "pw-2"})
+		s.secretRefreshOnce(time.Now().UTC())
+		for deadline := time.Now().Add(3 * time.Minute); !strings.Contains(resolved(), `"DB_PASSWORD":"pw-2"`); time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatalf("not redeployed with the new secret: %s", resolved())
+			}
+		}
+		found := false
+		for _, x := range root.must(200, "GET", "/api/rollouts", nil).([]any) {
+			found = found || get(x, "reason") == "external secrets changed"
+		}
+		if !found {
+			t.Fatal("no rollout for the changed secret")
+		}
 	})
 
 	t.Run("point-in-time recovery", func(t *testing.T) {

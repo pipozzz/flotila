@@ -733,7 +733,7 @@
       <!-- Env -->
       <section id="sec-env" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-env">
         <h2 id="h-env" class="text-[16px] font-semibold">Environment variables</h2>
-        <p class="mt-1 text-[13px] text-muted">Stored in Nomad Variables, never in the job spec. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>.</p>
+        <p class="mt-1 text-[13px] text-muted">Stored in Nomad Variables, never in the job spec. Values are not shown again after saving. A value can take another app's or a database's value from this environment: <code class="mono">{'${{api.URL}}'}</code>, <code class="mono">{'${{db.DATABASE_URL}}'}</code>, or a secret from the project's secret stores: <code class="mono">{'${{secret:vault:myapp/db#password}}'}</code>.</p>
         {#if groupsAvail.length || envGroups.length}
           <div class="mt-4">
             <p class="text-[13px] font-medium">Env groups</p>

@@ -59,6 +59,12 @@ mock dátach (dev server nemá restic úložisko).
   Rollouty spustené platformou ukazujú dôvod („env group mail changed“).
   Plán zo súboru (#/plan) ukazuje zmeny skupín ako „env group“
   (`meno (all environments)` alebo `prostredie / meno`, odkaz na projekt).
+- Secret stores (nastavenia projektu pod env groups): Vault, 1Password Connect,
+  Infisical; zoznam s adresou, typom prihlásenia, intervalom kontroly a appkami
+  či skupinami, ktoré store používajú. Pridanie a úprava len admin (prihlasovacie
+  údaje len na zápis, prázdne = ponechať), Test (deployer) overí prihlásenie a
+  voliteľne `path#key` bez ukázania hodnoty. Nápoveda v env editore appky
+  ukazuje `${{secret:vault:myapp/db#password}}`.
 - Edge (`#/edge`, admin, v navigácii pod Cluster): dlaždice (zdravé edge
   uzly, image a verzia jobu, počet domén a TCP portov, súhrn certifikátov),
   tabuľka uzlov (adresa a verejná IP, stav alebo dôvod, Caddy alokácia,

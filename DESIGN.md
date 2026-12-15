@@ -319,6 +319,23 @@ it gets batching, health gating, notifications and the UI for free.
 References resolve strictly on save (422) but leniently when refreshing
 (an app that cannot resolve any more keeps running what it has).
 
+### External secrets
+Secret stores are project records (`flotila/secretstores/<project>/<name>`,
+spec plus one item per credential). `${{secret:store:path#key}}` is a third
+kind of reference in the same resolver: the control plane fetches the value
+while resolving and it lands only in the resolved env (`_env` in the link
+variable, readable by the service's tasks), never in the app record or the
+API. The alternative, tasks fetching secrets themselves (Nomad's Vault
+integration or a sidecar), would need per-store setup on every node and
+would not cover 1Password or Infisical; fetching in the control plane keeps
+it to one HTTP client per kind and reuses the digest: a changed secret
+changes `flotila.envref`, so the refresh loop (lease
+`flotila/secretrefresh/lease`, every minute, a project at most every
+`refresh_minutes` of its shortest store) is just `refreshEnv`. A session
+caches logins and secret documents during one resolve, so an app with many
+keys from one path costs one read. Errors never carry response bodies
+(which could hold secrets), only status codes.
+
 ### Cron jobs
 Each cron entry of an app is its own periodic batch job `<app id>--cron-<name>`
 (app IDs have exactly two separators, legacy ones none, so it collides with

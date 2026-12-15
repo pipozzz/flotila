@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,9 +11,11 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/secretstore"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -35,6 +38,8 @@ type envResolver struct {
 	dbs    map[string]*app.Database // name -> database, nil = none
 	merged map[string]map[string]string
 	stack  []string
+	stores map[string]*app.SecretStore // name -> project's secret store, nil = none
+	sess   *secretstore.Session
 }
 
 // resolveEnv sets a.Resolved for an app with derived env (a no-op for
@@ -47,7 +52,8 @@ func (s *Server) resolveEnv(a *app.App) error {
 		return errors.New("env groups and references need an app in a project")
 	}
 	r := &envResolver{s: s, top: a, groups: map[string]*app.EnvGroup{}, apps: map[string]*app.App{a.Name: a},
-		dbs: map[string]*app.Database{}, merged: map[string]map[string]string{}}
+		dbs: map[string]*app.Database{}, merged: map[string]map[string]string{},
+		stores: map[string]*app.SecretStore{}, sess: secretstore.NewSession()}
 	m, err := r.mergedEnv(a)
 	if err != nil {
 		return err
@@ -82,7 +88,10 @@ func (s *Server) resolveEnv(a *app.App) error {
 			}
 		}
 		r.stack = []string{a.Name + "." + k}
-		if out.Env[k], err = r.expand(v); err != nil {
+		if v, err = r.expand(v); err != nil {
+			return fmt.Errorf("env %s: %w", k, err)
+		}
+		if out.Env[k], err = r.secrets(v); err != nil {
 			return fmt.Errorf("env %s: %w", k, err)
 		}
 	}
@@ -221,6 +230,35 @@ func (r *envResolver) expand(v string) (string, error) {
 			return tv, nil
 		}
 		return "", fmt.Errorf("${{%s}}: app %q has no env %s (nor %s)", at, ref.Name, ref.Key, strings.Join(app.AppRefKeys, ", "))
+	})
+}
+
+// secrets replaces the ${{secret:store:path#key}} references in v with
+// values from the project's secret stores.
+func (r *envResolver) secrets(v string) (string, error) {
+	return app.ReplaceSecretRefs(v, func(ref app.SecretRef) (string, error) {
+		st, seen := r.stores[ref.Store]
+		if !seen {
+			var err error
+			st, err = r.s.store.GetSecretStore(r.top.Project, ref.Store)
+			if errors.Is(err, store.ErrNotFound) {
+				st, err = nil, nil
+			}
+			if err != nil {
+				return "", err
+			}
+			r.stores[ref.Store] = st
+		}
+		if st == nil {
+			return "", fmt.Errorf("no secret store %q in project %s", ref.Store, r.top.Project)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		val, err := r.sess.Get(ctx, st, ref.Path, ref.Key)
+		if errors.Is(err, secretstore.ErrNotFound) {
+			return "", errors.New("not found in the store")
+		}
+		return val, err
 	})
 }
 

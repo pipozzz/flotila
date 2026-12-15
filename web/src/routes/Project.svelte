@@ -3,6 +3,7 @@
   // tear down), PR preview environments, delete the project.
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
+  import SecretStores from '../components/SecretStores.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ExportCode from '../components/ExportCode.svelte'
@@ -188,6 +189,8 @@
   </section>
 
   <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
+
+  <SecretStores {project} />
 
   <ProjectUsage {project} />
 
