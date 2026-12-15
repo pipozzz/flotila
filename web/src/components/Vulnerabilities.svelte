@@ -52,13 +52,13 @@
         <p class="text-[12px] text-muted">Image</p>
         <p class="mono break-all text-[13.5px] font-medium">{scan.image}</p>
         <p class="mt-1 text-[12px] text-faint">
-          {#if !scan.enabled}Image scanning is off.{#if can.admin()} Turn it on in <a class="text-accent hover:underline" href={href.security()}>Security</a>.{/if}
+          {#if !scan.enabled}Image scanning is off.{#if can.admin(id)} Turn it on in <a class="text-accent hover:underline" href={href.security()}>Security</a>.{/if}
           {:else if scan.queued}Scan queued or running…
           {:else if res}Scanned {ago(res.scanned)} with Trivy
           {:else}Not scanned yet: new images are scanned within a few minutes.{/if}
         </p>
       </div>
-      {#if can.deploy() && scan.enabled}
+      {#if can.deploy(id) && scan.enabled}
         <button type="button" class="btn-outline h-8 shrink-0 px-2.5 text-[12.5px]" disabled={busy || scan.queued} onclick={rescan}><Icon name="rotate" class="size-3" />{scan.queued ? 'Queued' : busy ? 'Queueing…' : 'Scan now'}</button>
       {/if}
     </div>

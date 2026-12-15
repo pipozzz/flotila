@@ -528,6 +528,24 @@ network): they limit who can operate what through flotila. Environments
 are not Nomad namespaces either; that would isolate them better but move
 variables, volumes and ACL policies per namespace.
 
+**Roles in projects** (bindings on the user and on teams) only raise the
+account role in one project, so the old `role` + `projects` records keep
+their meaning and no migration was needed. Teams live in one variable
+(`flotila/teams`, an item per team) so authenticating a user costs one
+more stale read, not one per team. `need()` works out the project a request
+is about from its path (the stored app or database, the first part of a
+new ID, or `{project}`) and checks the role there; requests about no
+single project use the account role. Handlers that take a project from the
+body check it with `sees()`, which also requires the route's role in that
+project, so a viewer binding cannot be used to deploy with a deployer role
+from elsewhere. Rollouts and watches store the projects where their creator
+may deploy, not the ones they see. Fleet-wide routes (rollouts, watches,
+checks, status pages, templates, apply) deliberately use the account role:
+each would need its own audit of how it scopes projects. Tokens can be
+limited to projects (then they see nothing else and are read-only
+outside any project) and capped by role; a quota change needs a global
+admin, since a quota is what limits a project's own admins.
+
 Quotas (`quota` on the project) are checked by flotila on every save of
 an app or database, not by Nomad: Nomad's resource quotas are an
 Enterprise feature and per namespace, and every project shares

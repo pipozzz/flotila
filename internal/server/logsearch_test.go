@@ -9,8 +9,8 @@ import (
 )
 
 func TestLogFilter(t *testing.T) {
-	admin := identity{Name: "a", Role: auth.Admin}
-	shopOnly := identity{Name: "v", Role: auth.Viewer, Projects: []string{"shop", "blog"}}
+	admin := identity{Name: "a", Role: auth.Admin, base: auth.Admin, baseAll: true}
+	shopOnly := identity{Name: "v", Role: auth.Viewer, Projects: []string{"shop", "blog"}, base: auth.Viewer, baseIn: []string{"shop", "blog"}}
 	for _, c := range []struct {
 		id   identity
 		q    string

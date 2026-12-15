@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -131,6 +132,18 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if p.Quota.Empty() {
 		p.Quota = nil
+	}
+	// Quotas bound what a project's admins may use: only a global admin
+	// sets them.
+	if !who(r).global().Allows(auth.Admin) {
+		var oldQ *app.Quota
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldQ = old.Quota
+		}
+		if (oldQ == nil) != (p.Quota == nil) || (oldQ != nil && *oldQ != *p.Quota) {
+			httpErr(w, 403, errors.New("quota: only a global admin can change it"))
+			return
+		}
 	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5

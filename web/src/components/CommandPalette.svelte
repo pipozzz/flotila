@@ -27,7 +27,7 @@
       ...(can.deploy() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),
       { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
       ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }, { group: 'Navigation', icon: 'shield', title: 'Edge: nodes, certificates, routes, CrowdSec', run: () => go(href.edge()) }, { group: 'Navigation', icon: 'box', title: 'Components: edge, logs, autoscaler, registry, snapshots', run: () => go(href.components()) }, { group: 'Navigation', icon: 'layers', title: 'System: release, schema, backups', run: () => go(href.system()) }] : []),
-      ...(can.admin() ? fleet.projects.map((p) => ({ group: 'Navigation', icon: 'settings', title: `Project settings: ${p.name}`, run: () => go(href.project(p.name)) })) : []),
+      ...(fleet.projects.filter((p) => can.admin(p.name)).map((p) => ({ group: 'Navigation', icon: 'settings', title: `Project settings: ${p.name}`, run: () => go(href.project(p.name)) }))),
       { group: 'Navigation', icon: 'key', title: 'Account and API tokens', run: () => go(href.account()) },
     ]
     for (const p of fleet.projects)
@@ -45,7 +45,7 @@
       }
     for (const a of fleet.apps)
       out.push({ group: 'Logs', icon: 'logs', title: `Logs: ${a.name}`, sub: `${a.project} / ${a.environment}`, run: () => go(href.app(a.id, 'logs')) })
-      if (can.deploy()) out.push({ group: 'Logs', icon: 'terminal', title: `Shell: ${a.name}`, sub: `${a.project} / ${a.environment}`, run: () => go(href.app(a.id, 'shell')) })
+      if (can.deploy(a.id)) out.push({ group: 'Logs', icon: 'terminal', title: `Shell: ${a.name}`, sub: `${a.project} / ${a.environment}`, run: () => go(href.app(a.id, 'shell')) })
     out.push(
       { group: 'Actions', icon: 'sun', title: 'Light theme', run: () => setTheme('light') },
       { group: 'Actions', icon: 'moon', title: 'Dark theme', run: () => setTheme('dark') },

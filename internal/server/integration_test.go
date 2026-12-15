@@ -1352,7 +1352,7 @@ scrape_configs:
 		}
 		dep.must(200, "GET", "/api/apps/"+appID, nil)
 		dep.must(403, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"production", "staging"}})
-		dep.must(422, "PUT", "/api/apps/itother--production--x", map[string]any{"image": "nginx", "port": 80})
+		dep.must(403, "PUT", "/api/apps/itother--production--x", map[string]any{"image": "nginx", "port": 80})
 		dep.must(403, "DELETE", "/api/dbs/"+cache, nil) // admin only
 		viewer := root.must(200, "PUT", "/api/users/itviewer", map[string]any{"role": "viewer"})
 		_ = viewer
@@ -3912,6 +3912,55 @@ scrape_configs:
 			t.Fatalf("quota kept: %v", p)
 		}
 		root.must(200, "PUT", "/api/apps/"+id, web(2, "3601"))
+	})
+
+	t.Run("project roles", func(t *testing.T) {
+		root.t = t
+		const pa, pb = "itrolea", "itroleb"
+		for _, p := range []string{pa, pb} {
+			root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "quota": map[string]int{"apps": 5}})
+			defer root.call("DELETE", "/api/projects/"+p, nil)
+			defer root.call("DELETE", "/api/apps/"+p+"--prod--w", nil)
+		}
+		w := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		// A viewer everywhere who deploys in pa.
+		root.must(422, "PUT", "/api/users/itrole", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": pa, "role": "boss"}}})
+		root.must(200, "PUT", "/api/users/itrole", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": pa, "role": "deployer"}}})
+		defer root.call("DELETE", "/api/users/itrole", nil)
+		tok := root.must(200, "POST", "/api/users/itrole/tokens", map[string]any{"name": "all"})
+		u := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		if me := u.must(200, "GET", "/api/me", nil); get(me, "role") != "viewer" || get(me, "project_roles", pa) != "deployer" {
+			t.Fatalf("me: %v", me)
+		}
+		u.must(200, "PUT", "/api/apps/"+pa+"--prod--w", w)
+		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)
+		u.must(403, "PUT", "/api/projects/"+pa, map[string]any{"environments": []string{"prod"}}) // admin there: no
+		// A team makes them admin in pb; a project admin cannot change its quota.
+		root.must(422, "PUT", "/api/teams/itteam", map[string]any{"members": []string{"nobody-here"}})
+		root.must(200, "PUT", "/api/teams/itteam", map[string]any{"members": []string{"itrole"}, "bindings": []any{map[string]any{"project": pb, "role": "admin"}}})
+		defer root.call("DELETE", "/api/teams/itteam", nil)
+		if us := fmt.Sprint(root.must(200, "GET", "/api/users", nil)); !strings.Contains(us, "teams:[itteam]") {
+			t.Fatalf("users without teams: %s", us)
+		}
+		u.must(200, "PUT", "/api/apps/"+pb+"--prod--w", w)
+		u.must(200, "PUT", "/api/projects/"+pb, map[string]any{"environments": []string{"prod"}, "description": "by a project admin"})
+		u.must(403, "PUT", "/api/projects/"+pb, map[string]any{"environments": []string{"prod"}, "quota": map[string]int{"apps": 50}})
+		u.must(403, "GET", "/api/users", nil) // global admin only
+		// A token limited to pa and capped at viewer.
+		lt := root.must(200, "POST", "/api/users/itrole/tokens", map[string]any{"name": "ro", "projects": []string{pa}, "role": "viewer"})
+		l := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(lt, "token"))}
+		l.must(200, "GET", "/api/apps/"+pa+"--prod--w", nil)
+		l.must(403, "PATCH", "/api/apps/"+pa+"--prod--w", map[string]any{"labels": map[string]string{"x": "y"}})
+		l.must(403, "GET", "/api/apps/"+pb+"--prod--w", nil)
+		for _, n := range names(l.must(200, "GET", "/api/apps", nil), "id") {
+			if !strings.HasPrefix(n, pa+"--") {
+				t.Fatalf("limited token sees %s", n)
+			}
+		}
+		l.must(403, "POST", "/api/me/tokens", map[string]any{"name": "escalate"})
+		// Removing them from the team takes pb away.
+		root.must(200, "PUT", "/api/teams/itteam", map[string]any{"members": []string{}, "bindings": []any{map[string]any{"project": pb, "role": "admin"}}})
+		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)
 	})
 
 	t.Run("clone environment", func(t *testing.T) {

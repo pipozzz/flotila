@@ -41,7 +41,7 @@
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
     { key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') },
-    ...(can.admin() ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
+    ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
   async function loadCreds() {
     try { creds = await api.dbCredentials(id) } catch (e) { toast(e.message, 'bad') }
@@ -93,7 +93,7 @@
         </div>
         <p class="mt-1 text-[13px] text-muted">{k.label} {sum?.version}{#if sum?.node}{' '}· node <span class="mono">{sum.node}</span>{/if}</p>
       </div>
-      {#if can.deploy()}<a class="btn-outline ml-auto" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
+      {#if can.deploy(id)}<a class="btn-outline ml-auto" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
     </div>
   </div>
 
@@ -122,7 +122,7 @@
       {@const sid = splitId(id)}
       <p class="mb-2 text-[12.5px] text-muted">Live output of the running instances. Older lines, all instances and search: <a class="text-accent hover:underline" href={href.logs({ project: sid.project, environment: sid.environment, app: sid.name })}>central logs</a>.</p>
       <Logs kind="dbs" {id} {allocs} />
-    {:else if tab === 'shell' && can.admin()}
+    {:else if tab === 'shell' && can.admin(id)}
       <Shell kind="dbs" {id} {allocs} />
     {:else if tab === 'backups'}
       {#if detail}
@@ -187,7 +187,7 @@
               {#if creds.token}<div class="flex items-center gap-3"><dt class="w-24 text-muted">Auth token</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds.token : '••••••••••••'}<Copy text={creds.token} label="Copy auth token" /></dd></div>{/if}
               {#if !creds.address}<p class="text-[12px] text-faint">No address while the database is not running.</p>{/if}
             </dl>
-          {:else if can.deploy()}
+          {:else if can.deploy(id)}
             <p class="mt-2 text-[13px] text-muted">Credentials are only loaded on request.</p>
             <button type="button" class="btn-outline mt-3" onclick={loadCreds}><Icon name="key" class="size-3.5" />Show credentials</button>
           {:else}
@@ -203,7 +203,7 @@
           {:else}
             <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This database is not backed up.</p>
           {/if}
-          <div class="mt-4 flex flex-wrap gap-2">{#if can.deploy()}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a></div>
+          <div class="mt-4 flex flex-wrap gap-2">{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a></div>
         </section>
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
           <h2 id="h-la" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Linked apps</h2>
@@ -221,12 +221,12 @@
             {/each}
           </ul>
         </section>
-        {#if can.deploy() && detail && (!origin || origin.status === 'ready')}
+        {#if can.deploy(id) && detail && (!origin || origin.status === 'ready')}
           <div class="lg:col-span-2"><SwitchApps {id} name={detail.db.name} peers={detail.peers ?? []} from={origin?.db ?? ''} done={load} /></div>
         {/if}
-        {#if can.admin() && detail && detail.linked_apps?.length}
+        {#if can.admin(id) && detail && detail.linked_apps?.length}
           <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this database, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Databases).</p>
-        {:else if can.admin() && detail}
+        {:else if can.admin(id) && detail}
           <div class="lg:col-span-2">
             <DangerZone what="database" name={detail.db.name} dataLabel="Also delete the data (the database volume)"
               ondelete={async (purge) => { await api.deleteDB(id, purge); toast(`Database ${detail.db.name} deleted`); await refresh(); go(href.env(ids.project, ids.environment)) }} />

@@ -64,7 +64,7 @@
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.app(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.app(id, 'logs') },
-    ...(can.deploy() ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
+    ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
     ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
     { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
@@ -160,8 +160,8 @@
         {#each (sum?.domains ?? []).slice(0, 1) as d}
           <a class="btn-outline" href="https://{d}" target="_blank" rel="noopener"><Icon name="external" class="size-3.5" />Open</a>
         {/each}
-        {#if can.deploy()}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
-        {#if hasSource && can.deploy()}
+        {#if can.deploy(id)}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
+        {#if hasSource && can.deploy(id)}
           <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
         {/if}
       </div>
@@ -174,7 +174,7 @@
       <span class="min-w-0 flex-1">Newer image: <span class="mono font-medium">{withTag(u.image, u.newest)}</span>
         <span class="text-muted">(watch <a class="text-accent hover:underline" href={href.watch(u.watch)}>{u.watch}</a>)</span></span>
       {#if u.status === 'rollout' && u.rollout}<a class="inline-flex items-center gap-1 text-[12.5px] text-accent hover:underline" href={href.rollout(u.rollout)}><Icon name="rollout" class="size-3" />rolling out</a>
-      {:else if can.deploy()}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.editApp(id)}>Edit image</a>{/if}
+      {:else if can.deploy(id)}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.editApp(id)}>Edit image</a>{/if}
     </div>
   {/each}
 
@@ -202,7 +202,7 @@
       <Vulnerabilities {id} />
     {:else if tab === 'runs'}
       <Runs {id} hasImage={!!app?.image} />
-    {:else if tab === 'shell' && can.deploy()}
+    {:else if tab === 'shell' && can.deploy(id)}
       <Shell kind="apps" {id} {allocs} />
     {:else if tab === 'backups' && app?.backup}
       <Backups o={{ kind: 'apps', id, name: app.name, backup: app.backup, editHref: href.editApp(id), showNode: app.backup.kind === 'volume',
@@ -226,7 +226,7 @@
                     <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
                   </span>
                 </button>
-                {#if b.status === 'succeeded' && !b.deployed && can.deploy()}
+                {#if b.status === 'succeeded' && !b.deployed && can.deploy(id)}
                   <button type="button" class="btn-outline h-7 px-2 text-[12px]" onclick={() => { deployB = b; deployOpen = true }}><Icon name="rotate" class="size-3" />Deploy</button>
                 {/if}
               </div>
@@ -280,7 +280,7 @@
             </div>
             <pre class="mono max-h-[50vh] overflow-auto p-5 text-[12.5px] leading-relaxed">{JSON.stringify(app, null, 2)}</pre>
           </section>
-          {#if can.deploy()}
+          {#if can.deploy(id)}
             <div class="lg:col-span-2">
               <DangerZone what="app" name={app.name} dataLabel={app.services.some((s) => s.volumes?.length) ? 'Also delete the data on volumes' : ''}
                 ondelete={async (purge) => { await api.deleteApp(id, purge); toast(`App ${app.name} deleted`); await refresh(); go(href.env(app.project, app.environment)) }} />
@@ -313,7 +313,7 @@
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
                   {#if s.maintenance?.enabled}<span class="chip !border-warn/40 !text-warn" title={s.maintenance.allow_ips?.length ? `Still reachable from ${s.maintenance.allow_ips.join(', ')}` : 'The edge answers with the maintenance page'}><Icon name="alert" class="size-3" />maintenance</span>{/if}
                   <span class="ml-auto flex items-center gap-3">
-                    {#if s.domains?.length && !s.tcp_port && can.deploy()}
+                    {#if s.domains?.length && !s.tcp_port && can.deploy(id)}
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => setMaint(s, !s.maintenance?.enabled)}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance'}</button>
                     {/if}
                     {#if live}<Pips running={live.running} count={live.count} />{/if}
@@ -321,7 +321,7 @@
                       <span class="chip" title="Set by the Nomad Autoscaler">
                         <Icon name="chart" class="size-3" />autoscaled {s.autoscale.min}–{s.autoscale.max}
                       </span>
-                    {:else if can.deploy()}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
+                    {:else if can.deploy(id)}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
                 {#if s.domains?.length || s.command || s.volumes?.length || s.health_path || s.redirect_from?.length || s.tcp_port}

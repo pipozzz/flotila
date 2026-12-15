@@ -1,10 +1,13 @@
 <script>
-  // Users (admin): role, project scope, password, API tokens, delete.
+  // Users (admin): role, project scope, roles in single projects
+  // (bindings), password, API tokens, delete; teams below.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
   import TagInput from '../components/form/TagInput.svelte'
+  import Bindings from '../components/form/Bindings.svelte'
+  import Teams from '../components/Teams.svelte'
   import TokenList from '../components/TokenList.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
   import { api } from '../lib/api.js'
@@ -41,14 +44,16 @@
     ...(ed.isNew && !userRe.test(ed.name) ? { name: '2–31 lowercase letters, digits and dashes; starts with a letter.' } : {}),
     ...(ed.isNew && users?.some((u) => u.name === ed.name) ? { name: 'This user already exists.' } : {}),
     ...(ed.password && ed.password.length < 10 ? { password: 'At least 10 characters.' } : {}),
+    ...(bindErr ? { bindings: bindErr } : {}),
   })
+  let bindErr = $state('')
   function openNew() {
-    ed = { isNew: true, name: '', role: 'deployer', projects: [], password: '', self: false, sso: {}, sso0: {} }
+    ed = { isNew: true, name: '', role: 'deployer', projects: [], password: '', self: false, sso: {}, sso0: {}, bindings: [] }
     tried = false; edOpen = true
   }
   function openEdit(u) {
     ed = { isNew: false, name: u.name, role: u.role, projects: [...(u.projects ?? [])], password: '', self: u.name === session.me.name, hadPassword: u.has_password,
-      totp: u.totp, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) } }
+      totp: u.totp, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) }, bindings: (u.bindings ?? []).map((b) => ({ ...b })), teams: u.teams ?? [] }
     tried = false; edOpen = true
   }
   async function saveUser(e) {
@@ -56,7 +61,7 @@
     tried = true
     if (Object.keys(edErr).length) return
     saving = true
-    const body = { projects: ed.role === 'admin' ? [] : ed.projects }
+    const body = { projects: ed.role === 'admin' ? [] : ed.projects, bindings: ed.bindings }
     if (!ed.self) body.role = ed.role
     if (ed.password) body.password = ed.password
     // Only changed links; "" unlinks.
@@ -151,6 +156,8 @@
               {:else}
                 {#each u.projects as p (p)}<span class="chip mono !text-[11.5px]">{p}</span>{/each}
               {/if}
+              {#each u.bindings ?? [] as b (b.project)}<span class="chip mono !text-[11.5px]" title="{roleOf(b.role).title} in {b.project}">{b.project}<span class="text-faint">: {b.role}</span></span>{/each}
+              {#each u.teams ?? [] as t (t)}<span class="chip !text-[11.5px]" title="Member of team {t}"><Icon name="users" class="size-3" />{t}</span>{/each}
             </div>
             <div class="ml-auto flex items-center gap-1">
               <button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={tokensOf === u.name} onclick={() => (tokensOf = tokensOf === u.name ? null : u.name)}>
@@ -184,6 +191,8 @@
     {/if}
   </ul>
 
+  <Teams users={users ?? []} onchange={load} />
+
   <SsoProviders bind:providers onchange={loadProviders} />
 </div>
 
@@ -215,6 +224,12 @@
             {/if}
           {/if}
         </Field>
+        {#if ed.role !== 'admin'}
+          <Field label="Roles in single projects" id="u-bind" optional error={tried ? edErr.bindings : ''}
+            hint="A higher role in single projects, e.g. a viewer who deploys in one. Those projects become visible to them.{ed.teams?.length ? ` Their teams (${ed.teams.join(', ')}) add their own.` : ''}">
+            <Bindings id="u-bind" bind:values={ed.bindings} bind:error={bindErr} />
+          </Field>
+        {/if}
         <Field label={ed.isNew ? 'Password' : 'New password'} id="u-pw" optional error={tried ? edErr.password : ''}
           hint={ed.isNew ? 'Empty = API tokens only, e.g. for CI.' : ed.hadPassword ? 'Empty = keep the current one. A new one signs them out everywhere.' : 'This user signs in with tokens only. Set one to allow sign-in.'}>
           <input id="u-pw" class="input" type="password" autocomplete="new-password" bind:value={ed.password} placeholder="10+ characters" aria-invalid={tried && !!edErr.password} />

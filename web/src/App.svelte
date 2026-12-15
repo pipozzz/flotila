@@ -316,7 +316,7 @@
           {#key JSON.stringify(cur.query)}<LogSearch query={cur.query} />{/key}
         {:else if cur.name === 'notifications' && can.admin()}
           <Notifications />
-        {:else if cur.name === 'project' && can.admin()}
+        {:else if cur.name === 'project' && can.admin(cur.project)}
           {#key cur.project}<Project project={cur.project} />{/key}
         {:else if cur.name === 'account'}
           <Account />

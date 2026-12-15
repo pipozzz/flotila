@@ -78,7 +78,7 @@
 
 <div class="grid gap-4 lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
   <div class="space-y-4">
-    {#if can.deploy()}
+    {#if can.deploy(id)}
       <form class="card space-y-3 p-4" onsubmit={start}>
         <div>
           <label for="run-cmd" class="text-[13px] font-medium">Run a command</label>
@@ -118,7 +118,7 @@
                 <span class="mono block truncate text-[12.5px]" title={r.command.join(' ')}>{r.interactive ? '⌨ ' : ''}{r.command.join(' ')}</span>
                 <span class="block text-[11.5px] text-faint">{st[2]}{r.exit_code != null && !r.interactive ? ` (exit ${r.exit_code})` : ''} · {r.user || '—'} · {ago(r.created)}{r.finished && r.started ? ` · took ${took(r.started, r.finished)}` : ''}</span>
               </button>
-              {#if can.deploy()}
+              {#if can.deploy(id)}
                 <button type="button" class="btn-ghost h-7 shrink-0 px-2 text-[12px]" disabled={busy === r.id} onclick={() => stop(r)}
                   aria-label="{active(r) ? 'Stop' : 'Remove'} run {r.id}">{active(r) ? 'Stop' : 'Remove'}</button>
               {/if}
@@ -130,7 +130,7 @@
   </div>
 
   {#if open?.interactive}
-    {#if open.status === 'running' && can.deploy()}
+    {#if open.status === 'running' && can.deploy(id)}
       {#key open.id}<Shell kind="apps" {id} run={open} onended={load} />{/key}
     {:else}
       <div class="card flex h-[60vh] items-center justify-center p-6 text-center text-[13.5px] text-muted">

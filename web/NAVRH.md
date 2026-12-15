@@ -16,8 +16,11 @@ mock dátach (dev server nemá restic úložisko).
   databázy; mazanie s potvrdením názvom a voľbou zmazania dát.
 - Shell: záložka Shell v detaile appky (deployer) a databázy (admin), xterm.js
   cez `/api/{apps|dbs}/{id}/exec`; xterm sa načíta až pri otvorení (vlastný chunk).
-- Používatelia (`#/users`, admin): pridanie, rola, obmedzenie na projekty, heslo,
-  tokeny, zmazanie. Účet (`#/account`): zmena hesla a vlastné API tokeny
+- Používatelia (`#/users`, admin): pridanie, rola, obmedzenie na projekty, roly
+  v jednotlivých projektoch (bindings), heslo, tokeny (aj obmedzené na projekty
+  a rolu), zmazanie; sekcia Teams (členovia a ich roly v projektoch). Tlačidlá
+  v detaile appky/DB a prostredia sa riadia rolou v danom projekte
+  (`can.deploy(id)`, `me.project_roles`). Účet (`#/account`): zmena hesla a vlastné API tokeny
   (s príkazom `flotila login <url>` na skopírovanie pre CLI).
 - Zálohy: záložka Backups v detaile databázy aj appky (ak má zálohu): plán,
   snapshoty (pri DB aj z iných databáz rovnakého typu), obnova s potvrdením
@@ -327,3 +330,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-09: image watches (zoznam, detail, formulár, hint na appke) — hotové, v `main`.
 - 2026-12-10: verzia/schéma, read-only banner, stránka System s obnovou zálohy — hotové, v `main`.
 - 2026-12-10: 2FA (Account), SSO tlačidlá na logine a správa providerov (Users), import z docker-compose (#/import).
+- 2026-12-15: roly v projektoch a teams (Users), obmedzené API tokeny.
