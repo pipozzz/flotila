@@ -12,6 +12,7 @@
   import Account from './routes/Account.svelte'
   import Notifications from './routes/Notifications.svelte'
   import LogSearch from './routes/LogSearch.svelte'
+  import Traces from './routes/Traces.svelte'
   import Rollouts from './routes/Rollouts.svelte'
   import Rollout from './routes/Rollout.svelte'
   import RolloutForm from './routes/RolloutForm.svelte'
@@ -127,6 +128,10 @@
         <a href={href.logs()} aria-current={cur.name === 'logs' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'logs' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="logs" /> Logs
+        </a>
+        <a href={href.traces()} aria-current={cur.name === 'traces' ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'traces' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="trace" /> Traces
         </a>
         <a href={href.templates()} aria-current={cur.name === 'templates' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'templates' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -314,6 +319,8 @@
           <RolloutForm />
         {:else if cur.name === 'logs'}
           {#key JSON.stringify(cur.query)}<LogSearch query={cur.query} />{/key}
+        {:else if cur.name === 'traces'}
+          {#key JSON.stringify(cur.query)}<Traces query={cur.query} />{/key}
         {:else if cur.name === 'notifications' && can.admin()}
           <Notifications />
         {:else if cur.name === 'project' && can.admin(cur.project)}

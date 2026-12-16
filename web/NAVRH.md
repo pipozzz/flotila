@@ -339,4 +339,5 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-15: roly v projektoch a teams (Users), obmedzené API tokeny.
 - 2026-12-15: rollouty, watches, checks, status pages, šablóny a apply podľa roly v projekte (`can.deployAny()`, `can.deploy(project)`).
 - 2026-12-15: GitLab a Gitea/Forgejo spojenia (System → GitLab and Gitea, výber v AppForm cez `src.conn` = `gh:`/`git:`).
+- 2026-12-16: Traces (#/traces): hľadanie traces (projekt, prostredie, app, service, názov spanu, chyby, dĺžka, čas), detail ako waterfall (strom spanov, rozbalenie atribútov), odkazy logy ↔ trace (v Logs odkaz *trace* pri riadkoch s `trace_id` a filter `trace`). Komponenty Tracing a Trace collector.
 - 2026-12-16: secret stores v nastaveniach projektu; SAML providery a SCIM v Single sign-on (Users): ACS a entity ID na skopírovanie, metadata URL/XML, atribúty; Enable SCIM ukáže URL a token raz. Používatelia: odznaky `disabled` a `SCIM`, prepínač Disabled v úprave. Tímy zo SCIM majú odznak a členov len na čítanie, admin im dáva roly.

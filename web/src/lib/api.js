@@ -152,6 +152,11 @@ export const api = {
   logsStatus: () => req('GET', '/api/logs/status'),
   searchLogs: (params) => req('GET', `/api/logs?${params}`),
   tailLogs: (params, signal) => req('GET', `/api/logs/tail?${params}`, undefined, { raw: true, signal }),
+  // Traces: params = URLSearchParams of the filters; one trace by ID
+  // (start: its summary's start narrows the search).
+  tracesStatus: () => req('GET', '/api/traces/status'),
+  searchTraces: (params) => req('GET', `/api/traces?${params}`),
+  trace: (id, start) => req('GET', `/api/traces/${enc(id)}${start ? `?start=${enc(start)}` : ''}`),
   // Alert rules (admin): { kinds, rules, firing, pending, silences }
   alerts: () => req('GET', '/api/alerts'),
   alertHistory: () => req('GET', '/api/alerts/history'),

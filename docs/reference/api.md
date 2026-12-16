@@ -334,12 +334,29 @@ GET    /api/logs                central logs, newest first: ?project, environmen
                                  that and worse), q (text, any case), range (15m 1h 6h 24h
                                  7d), limit (1-1000, 200), before (RFC 3339: the page
                                  before), scope (apps | platform | all; the last two
-                                 admin) → {"entries":[{time,message,level,stream,project,
-                                 environment,app,service,task,job,namespace,alloc,node}],
-                                 "more"}; a project-limited user gets their projects only.
-                                 See [Central logs](/guide/logs)
+                                 admin), trace (a trace ID: the lines that carry it) →
+                                 {"entries":[{time,message,level,stream,project,
+                                 environment,app,service,task,job,namespace,alloc,node,
+                                 trace_id}],"more"}; a project-limited user gets their
+                                 projects only. See [Central logs](/guide/logs)
 GET    /api/logs/tail           the same filters (no range): new lines as NDJSON entries
 GET    /api/logs/status         {"available","reason"}: whether the log store runs
+GET    /api/traces              traces with a matching span, newest first: ?project,
+                                 environment, app, service, name (span name, words, any
+                                 case), errors=true, min_ms (a span at least this long),
+                                 range (15m 1h 6h 24h 7d), limit (1-200, 50), before
+                                 (RFC 3339) → {"traces":[{trace_id,start,duration_ms,
+                                 spans,errors,services,root,root_service,project,
+                                 environment,app}],"more"}; a project-limited user gets
+                                 spans of their projects only. See [Tracing](/guide/tracing)
+GET    /api/traces/{id}         one trace (?start=<its start> narrows the search, else
+                                 the last 7 days) → {"trace_id","start","duration_ms",
+                                 "spans":[{span_id,parent_id,name,service,kind,start,
+                                 offset_ms,duration_ms,error,status_message,project,app,
+                                 attributes,resource}],"truncated"}; 404 when none of its
+                                 spans are the caller's
+GET    /api/traces/status       {"available","collector","reason"}: whether the trace
+                                 store and the collectors run
 GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
                                  (libsql: token instead of user and password)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another

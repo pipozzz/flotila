@@ -1,7 +1,8 @@
 <script>
   // Central logs: search every app's and database's output (and, for
   // admins, the platform's) by project, environment, app, service, level,
-  // text and time; or follow new lines live. Filters live in the URL
+  // text, time and trace ID; or follow new lines live. Lines that carry a
+  // trace ID link to that trace. Filters live in the URL
   // (#/logs?project=…), so an app page links here pre-filtered.
   import Icon from '../components/Icon.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
@@ -149,6 +150,10 @@
     <div class="card mt-4 overflow-hidden">
       <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-[12px] text-faint">
         <span>{entries.length} line{entries.length === 1 ? '' : 's'}{more ? ' (more below)' : ''}</span>
+        {#if f.trace}
+          <span class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-muted">trace <a class="mono text-info hover:underline" href={href.traces({ trace: f.trace })}>{f.trace.slice(0, 16)}…</a>
+            <button type="button" class="text-faint hover:text-ink" aria-label="Clear the trace filter" onclick={() => { f.trace = ''; search() }}>×</button></span>
+        {/if}
         {#if live}<span class="inline-flex items-center gap-1.5 text-ok"><span class="size-1.5 animate-pulse rounded-full bg-ok"></span>live</span>{/if}
         <label class="ml-auto inline-flex items-center gap-1.5"><input type="checkbox" bind:checked={wrap} />Wrap</label>
       </div>
@@ -159,6 +164,7 @@
             <span class="w-11 shrink-0 uppercase {tone[e.level] ?? 'text-faint'}">{e.level || '·'}</span>
             <button type="button" class="shrink-0 text-left text-info hover:underline" title="Only this {e.app ? 'app' : 'job'}"
               onclick={() => e.app ? (f.project = e.project, f.environment = e.environment, only('app', e.app)) : null}>{where(e)}{e.service && e.service !== e.app ? `·${e.service}` : ''}</button>
+            {#if e.trace_id}<a class="shrink-0 font-sans text-[11.5px] text-info hover:underline" href={href.traces({ trace: e.trace_id })} title="Trace {e.trace_id}">trace</a>{/if}
             <span class="min-w-0 {wrap ? 'break-all whitespace-pre-wrap' : ''} {e.stream === 'stderr' && !e.level ? 'text-warn' : ''}">{e.message}</span>
           </div>
         {:else}

@@ -50,6 +50,9 @@ func main() {
 	if v := os.Getenv("FLOTILA_LOGS"); v != "" { // a VictoriaLogs of your own (host:port)
 		server.LogsAddr = v
 	}
+	if v := os.Getenv("FLOTILA_TRACES"); v != "" { // a VictoriaTraces of your own (host:port)
+		server.TracesAddr = v
+	}
 	if token == "" {
 		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
 	}

@@ -4,6 +4,7 @@ package render
 import (
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -123,10 +124,17 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 	}
 	task.Resources = &api.Resources{CPU: ptr(sv.CPU), MemoryMB: ptr(sv.MemoryMB)}
+	task.Env = map[string]string{}
 	if a.Source != nil && sv.Port > 0 {
 		// Apps built from source (Railpack images) listen on $PORT; the
 		// app's own env (a template) wins when it sets PORT.
-		task.Env = map[string]string{"PORT": strconv.Itoa(sv.Port)}
+		task.Env["PORT"] = strconv.Itoa(sv.Port)
+	}
+	if a.Tracing {
+		maps.Copy(task.Env, OTelEnv(a, sv.Name))
+	}
+	if len(task.Env) == 0 {
+		task.Env = nil
 	}
 
 	if sv.Port > 0 {
@@ -586,4 +594,23 @@ func edgeMeta(sv *app.Service) map[string]string {
 		m[fmt.Sprintf("flotila_auth_%d", i)] = u.User + " " + base64.StdEncoding.EncodeToString([]byte(u.PasswordHash))
 	}
 	return m
+}
+
+// OTelEnv is the OpenTelemetry env of a service while the cluster runs
+// the trace collector (deploy/jobs/trace-collector.nomad.hcl, listening on
+// each node's Docker bridge address). The app's own env wins (a template
+// overrides the task's env): an app can send elsewhere, rename itself or
+// turn the SDK off (OTEL_SDK_DISABLED=true).
+func OTelEnv(a *app.App, service string) map[string]string {
+	name := a.Name
+	if service != "web" {
+		name += "-" + service
+	}
+	return map[string]string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT": "http://${attr.driver.docker.bridge_ip}:4318",
+		"OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+		"OTEL_SERVICE_NAME":           name,
+		"OTEL_RESOURCE_ATTRIBUTES": fmt.Sprintf("flotila.project=%s,flotila.environment=%s,flotila.app=%s,flotila.service=%s,deployment.environment.name=%s",
+			a.Project, a.Environment, a.Name, service, a.Environment),
+	}
 }

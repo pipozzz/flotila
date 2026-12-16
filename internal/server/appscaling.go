@@ -29,6 +29,7 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 	if a.NeedsRelease() {
 		return nil, s.startRelease(a, false)
 	}
+	a.Tracing = s.tracingOn()
 	for range 5 {
 		job := render.AppJob(a)
 		scaled := false

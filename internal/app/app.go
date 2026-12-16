@@ -46,7 +46,10 @@ type App struct {
 	EnvGroups []string `json:"env_groups,omitempty"`
 	// Resolved is the env as of this deploy, set by the control plane.
 	Resolved *ResolvedEnv `json:"-"`
-	Backup   *Backup      `json:"backup,omitempty"`
+	// Tracing: the cluster runs the trace collector, so the services get
+	// the OpenTelemetry env (set by the control plane for each deploy).
+	Tracing bool    `json:"-"`
+	Backup  *Backup `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every service.
 	Databases []DBLink  `json:"databases,omitempty"`
 	Services  []Service `json:"services"`
