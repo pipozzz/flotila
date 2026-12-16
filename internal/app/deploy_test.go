@@ -44,3 +44,42 @@ func TestDeployStrategy(t *testing.T) {
 		t.Error("Staged")
 	}
 }
+
+func TestServiceKindModel(t *testing.T) {
+	if len(KindNames) != len(Kinds) {
+		t.Fatalf("KindNames %v vs Kinds", KindNames)
+	}
+	for _, k := range KindNames {
+		if _, ok := Kinds[k]; !ok {
+			t.Fatalf("no kind %s", k)
+		}
+	}
+	d := &Database{ID: "p--e--ab", Project: "p", Environment: "e", Name: "ab", Kind: "s3", Backup: &DBBackup{Schedule: "@daily"}}
+	d.Defaults()
+	err := d.Validate()
+	if err == nil || !strings.Contains(err.Error(), "backup: not available for s3") || !strings.Contains(err.Error(), "at least 3 characters") {
+		t.Fatalf("s3 validate: %v", err)
+	}
+	if id, secret := S3Key(strings.Repeat("a", 24) + strings.Repeat("b", 64)); id != "GK"+strings.Repeat("a", 24) || secret != strings.Repeat("b", 64) {
+		t.Fatalf("S3Key %s %s", id, secret)
+	}
+	for _, c := range []struct {
+		l    DBLink
+		want string
+	}{
+		{DBLink{Kind: "libsql", Env: "LIBSQL_URL"}, "LIBSQL_AUTH_TOKEN"},
+		{DBLink{Kind: "meilisearch", Env: "MEILI_URL"}, "MEILI_MASTER_KEY"},
+		{DBLink{Kind: "s3", Env: "S3_ENDPOINT"}, "S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_BUCKET S3_REGION"},
+		{DBLink{Kind: "s3", Env: "AWS_ENDPOINT_URL"}, "AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_BUCKET AWS_REGION"},
+		{DBLink{Kind: "postgres", Env: "DATABASE_URL"}, ""},
+		{DBLink{Kind: "s3"}, ""},
+	} {
+		var got []string
+		for _, e := range c.l.Companions() {
+			got = append(got, e[0])
+		}
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%v: %v", c.l, got)
+		}
+	}
+}

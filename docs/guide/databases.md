@@ -1,8 +1,10 @@
 # Databases
 
-A database is one instance of postgres, mysql, mariadb, mongodb, libsql or
-redis on a persistent volume, in one environment. flotila generates its password, and apps that
-link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
+A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
+redis or clickhouse on a persistent volume, in one environment. The same
+model runs [services](#services-s3-storage-search-and-messaging): S3 object
+storage, Meilisearch and NATS. flotila generates the password, and apps
+that link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
 ```
@@ -28,6 +30,13 @@ restored to any second of its retention: see
 | `mongodb` | `8.2` | `mongo` | `MONGODB_URL` (`mongodb://…?authSource=admin`) |
 | `libsql` | `v0.24.33` | `ghcr.io/tursodatabase/libsql-server` | `LIBSQL_URL` (`http://`) + `LIBSQL_AUTH_TOKEN` |
 | `redis` | `7.4-alpine` | `redis` | `REDIS_URL` |
+| `clickhouse` | `26.8-alpine` | `clickhouse/clickhouse-server` | `CLICKHOUSE_URL` (`http://`) |
+| `s3` | `v2.6.0` | `dxflrs/garage` | `S3_ENDPOINT` (`http://`) + keys, bucket, region |
+| `meilisearch` | `v1.60` | `getmeili/meilisearch` | `MEILI_URL` (`http://`) + `MEILI_MASTER_KEY` |
+| `nats` | `2.15-alpine` | `nats` | `NATS_URL` (`nats://`) |
+
+ClickHouse, S3 storage, Meilisearch and NATS have no backups in flotila
+(`backup` is refused), so no restore, clone or drills either.
 
 ## MariaDB or MySQL
 
@@ -83,6 +92,69 @@ const db = createClient({ url: process.env.LIBSQL_URL, authToken: process.env.LI
   it, as with SQLite's `quote()`.
 - sqld (`libsql-server`) gets few releases now that Turso works on its
   successor; flotila pins `v0.24.33`.
+
+## ClickHouse
+
+[ClickHouse](https://clickhouse.com/) for analytics, over its HTTP
+interface: `CLICKHOUSE_URL` is `http://app:<password>@<address>/<database>`.
+The database inside ClickHouse is the flotila name with dashes as
+underscores (`events-db` → `events_db`; ClickHouse's entrypoint does not
+quote names), and `app` may create more. The default memory is 1536 MB:
+ClickHouse starts with less but runs out on larger queries.
+
+No backups yet: keep the source of the events (or use ClickHouse's own
+`BACKUP … TO S3`). The [Plausible template](/guide/templates) uses it.
+
+## Services: S3 storage, search and messaging
+
+These run like a database (one instance on a volume, generated secrets, a
+link per app) and are listed with the databases. Like databases they are
+private to the cluster: the edge does not route them, so browsers cannot
+reach them; an app in front can.
+
+### S3 storage
+
+[Garage](https://garagehq.deuxfleurs.fr/) on one node: one bucket named
+like the service (at least 3 characters) and one access key with read,
+write and owner rights. A setup task next to Garage lays out the node,
+imports the key and creates the bucket on every start (idempotent). A link
+sets five variables; their prefix follows the link's variable
+(`S3_ENDPOINT` or `S3_URL` → `S3_…`, `AWS_ENDPOINT_URL` → `AWS_…`):
+
+| variable | value |
+| --- | --- |
+| `S3_ENDPOINT` | `http://<address>` |
+| `S3_ACCESS_KEY_ID` | `GK…` |
+| `S3_SECRET_ACCESS_KEY` | the secret key |
+| `S3_BUCKET` | the bucket |
+| `S3_REGION` | `garage` |
+
+With `"env": "AWS_ENDPOINT_URL"` the AWS SDKs and CLI pick the endpoint and
+keys up by themselves. Use path-style requests (`forcePathStyle: true` in
+the JavaScript SDK, `s3.addressing_style = path` in boto3): bucket names as
+host names need DNS that a cluster address does not have.
+
+```js
+import { S3Client } from "@aws-sdk/client-s3";
+const s3 = new S3Client({ forcePathStyle: true }); // endpoint, region and keys from AWS_*
+```
+
+No backups yet: mirror the bucket to another store (`rclone sync`,
+`aws s3 sync`) if it holds files you cannot recreate.
+
+### Meilisearch
+
+[Meilisearch](https://www.meilisearch.com/) in production mode:
+`MEILI_URL` (`http://<address>`) and `MEILI_MASTER_KEY` (for a link with
+`"env": "SEARCH_URL"`: `SEARCH_MASTER_KEY`). The app can create API keys
+with less access through the master key. A search index is rebuilt from
+the app's data, so it has no backups.
+
+### NATS
+
+[NATS](https://nats.io/) with JetStream, streams and key-value buckets
+stored on the volume: `NATS_URL` is `nats://app:<password>@<address>`.
+Streams are not backed up.
 
 ## pgvector
 

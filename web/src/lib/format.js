@@ -37,14 +37,34 @@ export function bytes(n) {
 
 export const pct = (v, max) => (max ? Math.min(100, (v / max) * 100) : 0)
 
+// env: the link variable by default (app.Kinds EnvVar).
 export const dbKind = {
-  postgres: { label: 'PostgreSQL', short: 'PG', color: '#336791' },
-  mysql: { label: 'MySQL', short: 'My', color: '#00758f' },
-  mariadb: { label: 'MariaDB', short: 'Ma', color: '#a46b42' },
-  mongodb: { label: 'MongoDB', short: 'Mg', color: '#13aa52' },
-  libsql: { label: 'libSQL', short: 'Ls', color: '#1a9e84' },
-  redis: { label: 'Redis', short: 'Rd', color: '#d82c20' },
+  postgres: { env: 'DATABASE_URL', label: 'PostgreSQL', short: 'PG', color: '#336791' },
+  mysql: { env: 'DATABASE_URL', label: 'MySQL', short: 'My', color: '#00758f' },
+  mariadb: { env: 'DATABASE_URL', label: 'MariaDB', short: 'Ma', color: '#a46b42' },
+  mongodb: { env: 'MONGODB_URL', label: 'MongoDB', short: 'Mg', color: '#13aa52' },
+  libsql: { env: 'LIBSQL_URL', label: 'libSQL', short: 'Ls', color: '#1a9e84' },
+  redis: { env: 'REDIS_URL', label: 'Redis', short: 'Rd', color: '#d82c20' },
+  clickhouse: { env: 'CLICKHOUSE_URL', label: 'ClickHouse', short: 'CH', color: '#b08800', noBackup: 'flotila does not back up ClickHouse yet: use its own BACKUP … TO S3, or keep the source data to load it again.' },
+  s3: { env: 'S3_ENDPOINT', label: 'S3 storage', short: 'S3', color: '#c2410c', service: true, noBackup: 'flotila does not back up the bucket yet: mirror it to another store (rclone, aws s3 sync) if it holds files you cannot recreate.' },
+  meilisearch: { env: 'MEILI_URL', label: 'Meilisearch', short: 'Me', color: '#d6338a', service: true, noBackup: 'A search index has no backups: rebuild it from your app\'s data.' },
+  nats: { env: 'NATS_URL', label: 'NATS', short: 'Na', color: '#2a8fbd', service: true, noBackup: 'Streams and messages are not backed up.' },
 }
+
+// Credential keys of GET /api/dbs/{id}/credentials, in display order;
+// secret ones are masked until revealed.
+export const credFields = [
+  { key: 'address', label: 'Address' },
+  { key: 'user', label: 'User' },
+  { key: 'database', label: 'Database' },
+  { key: 'bucket', label: 'Bucket' },
+  { key: 'region', label: 'Region' },
+  { key: 'access_key_id', label: 'Access key ID' },
+  { key: 'password', label: 'Password', secret: true },
+  { key: 'token', label: 'Auth token', secret: true },
+  { key: 'master_key', label: 'Master key', secret: true },
+  { key: 'secret_access_key', label: 'Secret key', secret: true },
+]
 
 export function splitId(id) {
   const p = id.split('--')
@@ -77,4 +97,16 @@ export function took(a, b) {
   const s = Math.max(0, Math.round((new Date(b || Date.now()) - new Date(a)) / 1000))
   if (!a || isNaN(s)) return ''
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+}
+
+// The variables a link sets next to its URL variable (app.DBLink.Companions).
+export function linkCompanions(kind, env) {
+  if (!env) return []
+  if (kind === 'libsql') return [env.replace(/_URL$/, '') + '_AUTH_TOKEN']
+  if (kind === 'meilisearch') return [env.replace(/_URL$/, '') + '_MASTER_KEY']
+  if (kind === 's3') {
+    const p = env.replace(/(_ENDPOINT_URL|_ENDPOINT|_URL)$/, '')
+    return ['_ACCESS_KEY_ID', '_SECRET_ACCESS_KEY', '_BUCKET', '_REGION'].map((x) => p + x)
+  }
+  return []
 }

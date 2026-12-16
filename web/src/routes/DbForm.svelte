@@ -22,7 +22,12 @@
   }))
   const editing = !!id
   // Mirrors app.Kinds (internal/app/db.go).
-  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 } }
+  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 },
+    clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 } }
+  const subs = { redis: 'Cache and queues', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
+    s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)' }
+  const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.' }
+  const noBackup = $derived(!!dbKind[kind]?.noBackup)
 
   let loading = $state(editing)
   let loadError = $state('')
@@ -67,7 +72,7 @@
 
   const errors = $derived.by(() => {
     const e = {}
-    if (!editing) { const n = nameError(name); if (n) e.name = n }
+    if (!editing) { const n = nameError(name); if (n) e.name = n; else if (kind === 's3' && name.length < 3) e.name = 'A bucket name needs at least 3 characters.' }
     if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
     if (backupOn && drillOn && !drillSchedule.trim()) e.drill = 'Enter a drill schedule.'
     if (backupOn && drillOn && drillCheck.length > 2000) e.check = 'At most 2000 characters.'
@@ -87,7 +92,7 @@
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
-    if (backupOn) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
+    if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
@@ -114,8 +119,8 @@
       <a href={href.env(where.project, where.environment)} class="hover:text-ink">{where.environment}</a><Icon name="chevron" class="size-3 text-faint" />
       <span aria-current="page" class="text-ink">{editing ? `${name} · edit` : 'new database'}</span>
     </nav>
-    <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database'}</h1>
-    <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password; linked apps get it automatically.</p>
+    <h1 class="mt-2 text-[28px] font-semibold leading-tight tracking-tight">{editing ? `Edit ${name}` : 'New database or service'}</h1>
+    <p class="mt-1 text-muted">One instance on a persistent volume. flotila generates the password (or keys); linked apps get them automatically.</p>
   </div>
 
   {#if serverError}
@@ -126,12 +131,12 @@
     <h2 id="h-eng" class="text-[16px] font-semibold">Engine</h2>
     <div class="mt-4">
       <Choice label="Engine" bind:value={kind} disabled={editing} options={Object.entries(dbKind).map(([k, v]) => ({
-        value: k, title: v.label, sub: k === 'redis' ? 'Cache and queues' : k === 'mongodb' ? 'Document database' : k === 'libsql' ? 'SQLite over HTTP' : 'Relational database', swatch: v.color, short: v.short,
+        value: k, title: v.label, sub: subs[k] ?? 'Relational database', swatch: v.color, short: v.short,
       }))} />
       {#if editing}<p class="mt-2 text-[12px] text-faint">The engine cannot change after creation.</p>{/if}
     </div>
     <div class="mt-5 grid gap-5 sm:grid-cols-2">
-      <Field label="Name" id="d-name" error={err('name')} hint={editing ? 'Cannot be changed.' : 'Also the database name inside the engine.'}>
+      <Field label="Name" id="d-name" error={err('name')} hint={editing ? 'Cannot be changed.' : nameHints[kind] ?? 'Also the database name inside the engine.'}>
         <input id="d-name" class="input mono" bind:value={name} readonly={editing} maxlength="30" placeholder="main" autocomplete="off" aria-invalid={!!err('name')} />
       </Field>
       <Field label="Version (image tag)" id="d-ver" optional error={err('version')} hint="Defaults to {defaults[kind].version}. A major version change needs a dump and restore.">
@@ -152,6 +157,12 @@
     {/if}
   </section>
 
+  {#if noBackup}
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">
+    <h2 id="h-bk" class="text-[16px] font-semibold">Backups</h2>
+    <p class="mt-1 text-[13px] text-muted">{dbKind[kind].noBackup}</p>
+  </section>
+  {:else}
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">
     <div class="flex items-start justify-between gap-4">
       <div>
@@ -203,10 +214,11 @@
       <p class="mt-4 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" class="size-3.5" />Without backups a disk failure loses the data.</p>
     {/if}
   </section>
+  {/if}
 
   <div class="mt-6 flex items-center justify-end gap-2">
     <a href={back} class="btn-ghost">Cancel</a>
-    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : 'Create database'}</button>
+    <button type="submit" class="btn-primary h-9 px-4" disabled={saving}><Icon name="db" class="size-3.5" />{saving ? 'Saving…' : editing ? 'Save' : dbKind[kind]?.service ? 'Create service' : 'Create database'}</button>
   </div>
 </form>
 {/if}

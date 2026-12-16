@@ -331,6 +331,9 @@ GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
+                                 | clickhouse | s3 | meilisearch | nats (the last four
+                                 without backups: "backup" is 422; s3: name ≥ 3 characters,
+                                 it is the bucket)
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":
@@ -370,11 +373,14 @@ GET    /api/traces/{id}         one trace (?start=<its start> narrows the search
                                  spans are the caller's
 GET    /api/traces/status       {"available","collector","reason"}: whether the trace
                                  store and the collectors run
-GET    /api/dbs/{id}/credentials   user, password, cluster-internal address and URL
-                                 (libsql: token instead of user and password)
+GET    /api/dbs/{id}/credentials   user, password, database, cluster-internal address and URL
+                                 (redis: password; nats: user, password; libsql: token;
+                                 meilisearch: master_key; s3: access_key_id,
+                                 secret_access_key, bucket, region)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here)
 POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the running db
+                                 (422 for kinds without backups)
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{id}/restore   last restore: status + logs

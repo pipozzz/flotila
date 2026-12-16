@@ -22,6 +22,12 @@ type Kind struct {
 	EnvVar   string // default env name for a link
 	MemoryMB int
 	URLQuery string // appended to a link's URL, e.g. ?authSource=admin
+	// NoBackup: the kind has no backups (a search index rebuilt from the
+	// app's data, a message queue), so no restore, clone or drills either.
+	NoBackup bool
+	// Service kinds are not databases (object storage, search, queues);
+	// the UI lists them as services. They share the database model.
+	Service bool
 }
 
 var Kinds = map[string]Kind{
@@ -31,6 +37,39 @@ var Kinds = map[string]Kind{
 	"mongodb":  {Image: "mongo", Version: "8.2", Port: 27017, DataDir: "/data/db", Scheme: "mongodb", EnvVar: "MONGODB_URL", MemoryMB: 1024, URLQuery: "?authSource=admin"},
 	"libsql":   {Image: "ghcr.io/tursodatabase/libsql-server", Version: "v0.24.33", Port: 8080, DataDir: "/var/lib/sqld", Scheme: "http", EnvVar: "LIBSQL_URL", MemoryMB: 256},
 	"redis":    {Image: "redis", Version: "7.4-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
+	// ClickHouse over its HTTP interface: http://app:<password>@host:port/<name>.
+	"clickhouse": {Image: "clickhouse/clickhouse-server", Version: "26.8-alpine", Port: 8123, DataDir: "/var/lib/clickhouse", Scheme: "http", EnvVar: "CLICKHOUSE_URL", MemoryMB: 1536, NoBackup: true},
+	// S3-compatible object storage (Garage, one node): one bucket named like
+	// the service and one access key.
+	"s3":          {Image: "dxflrs/garage", Version: "v2.6.0", Port: 3900, DataDir: "/var/lib/garage", Scheme: "http", EnvVar: "S3_ENDPOINT", MemoryMB: 256, NoBackup: true, Service: true},
+	"meilisearch": {Image: "getmeili/meilisearch", Version: "v1.60", Port: 7700, DataDir: "/meili_data", Scheme: "http", EnvVar: "MEILI_URL", MemoryMB: 512, NoBackup: true, Service: true},
+	// NATS with JetStream (streams and key-value stored on the volume).
+	"nats": {Image: "nats", Version: "2.15-alpine", Port: 4222, DataDir: "/data", Scheme: "nats", EnvVar: "NATS_URL", MemoryMB: 256, NoBackup: true, Service: true},
+}
+
+// KindNames lists the kinds in the order the docs and errors give them.
+var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3", "meilisearch", "nats"}
+
+// EngineDB is the name of the database inside the engine: the service's
+// name, except ClickHouse, whose entrypoint does not quote it (dashes
+// become underscores).
+func EngineDB(kind, name string) string {
+	if kind == "clickhouse" {
+		return strings.ReplaceAll(name, "-", "_")
+	}
+	return name
+}
+
+// S3Region is the region the object storage answers for.
+const S3Region = "garage"
+
+// S3Key splits an s3 service's generated secret into its access key ID
+// (Garage's format: GK and 24 hex digits) and secret key (64 hex digits).
+func S3Key(pw string) (id, secret string) {
+	if len(pw) < 24 {
+		return "", pw
+	}
+	return "GK" + pw[:24], pw[24:]
 }
 
 // DBUser is the application user created in SQL databases.
@@ -45,7 +84,7 @@ type Database struct {
 	ID          string    `json:"id"`
 	Environment string    `json:"environment"`
 	Name        string    `json:"name"`
-	Kind        string    `json:"kind"`              // postgres | mysql | mariadb | mongodb | libsql | redis
+	Kind        string    `json:"kind"`              // one of KindNames
 	Version     string    `json:"version,omitempty"` // image tag
 	CPU         int       `json:"cpu,omitempty"`
 	MemoryMB    int       `json:"memory_mb,omitempty"`
@@ -146,9 +185,33 @@ type DBLink struct {
 	EnvParts map[string]string `json:"env_parts,omitempty"`
 }
 
-// TokenEnv is the env variable a libsql link puts its auth token in:
-// LIBSQL_URL → LIBSQL_AUTH_TOKEN, DB → DB_AUTH_TOKEN.
-func (l DBLink) TokenEnv() string { return strings.TrimSuffix(l.Env, "_URL") + "_AUTH_TOKEN" }
+// Companions are the env variables a link sets next to Env for kinds whose
+// URL carries no secret, as env name → part (a LinkParts key, or "region"):
+//   - libsql: LIBSQL_URL → LIBSQL_AUTH_TOKEN
+//   - meilisearch: MEILI_URL → MEILI_MASTER_KEY
+//   - s3: S3_ENDPOINT (or AWS_ENDPOINT_URL) → S3_ACCESS_KEY_ID,
+//     S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_REGION
+func (l DBLink) Companions() [][2]string {
+	if l.Env == "" {
+		return nil
+	}
+	switch l.Kind {
+	case "libsql":
+		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_AUTH_TOKEN", "password"}}
+	case "meilisearch":
+		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_MASTER_KEY", "password"}}
+	case "s3":
+		p := l.Env
+		for _, suf := range []string{"_ENDPOINT_URL", "_ENDPOINT", "_URL"} {
+			if t, ok := strings.CutSuffix(p, suf); ok {
+				p = t
+				break
+			}
+		}
+		return [][2]string{{p + "_ACCESS_KEY_ID", "user"}, {p + "_SECRET_ACCESS_KEY", "password"}, {p + "_BUCKET", "database"}, {p + "_REGION", "region"}}
+	}
+	return nil
+}
 
 // LinkParts are the keys of DBLink.EnvParts.
 var LinkParts = []string{"host", "port", "hostport", "user", "password", "database"}
@@ -189,8 +252,15 @@ func (d *Database) Validate() error {
 	if err := validIDs(d.ID, d.Project, d.Environment, d.Name); err != nil {
 		errs = append(errs, err)
 	}
-	if _, ok := Kinds[d.Kind]; !ok {
-		errs = append(errs, fmt.Errorf("kind %q: one of postgres, mysql, mariadb, mongodb, libsql, redis", d.Kind))
+	k, ok := Kinds[d.Kind]
+	if !ok {
+		errs = append(errs, fmt.Errorf("kind %q: one of %s", d.Kind, strings.Join(KindNames, ", ")))
+	}
+	if ok && k.NoBackup && d.Backup != nil {
+		errs = append(errs, fmt.Errorf("backup: not available for %s", d.Kind))
+	}
+	if d.Kind == "s3" && len(d.Name) < 3 {
+		errs = append(errs, fmt.Errorf("name %q: the bucket name needs at least 3 characters", d.Name))
 	}
 	if !tagRe.MatchString(d.Version) {
 		errs = append(errs, fmt.Errorf("invalid version %q", d.Version))

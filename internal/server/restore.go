@@ -139,6 +139,10 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if app.Kinds[d.Kind].NoBackup {
+		httpErr(w, 422, fmt.Errorf("%s has no backups to restore", d.Kind))
+		return
+	}
 	body, ok := s.restoreBody(w, r, name)
 	if !ok {
 		return

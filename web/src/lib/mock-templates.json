@@ -159,6 +159,82 @@
   "builtin": true
  },
  {
+  "name": "plausible",
+  "title": "Plausible Analytics",
+  "description": "Privacy-friendly web analytics (Community Edition) with PostgreSQL for accounts, backed up daily, and ClickHouse for the events.",
+  "notes": "Open https://${domain} to register the first account. The events live in ClickHouse, which flotila does not back up.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. plausible.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the plausible/community-edition image",
+    "default": "v3.2"
+   },
+   {
+    "name": "secret_key_base",
+    "title": "Secret key base",
+    "description": "Signs sessions; generated if empty",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   },
+   "${name}-events": {
+    "kind": "clickhouse"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db"
+     },
+     {
+      "db": "${name}-events",
+      "env": "CLICKHOUSE_DATABASE_URL"
+     }
+    ],
+    "env": {
+     "BASE_URL": "https://${domain}",
+     "DISABLE_REGISTRATION": "invite_only",
+     "SECRET_KEY_BASE": "${secret_key_base}"
+    },
+    "image": "ghcr.io/plausible/community-edition:${version}",
+    "labels": {
+     "template": "plausible"
+    },
+    "release": [
+     "/bin/sh",
+     "-c",
+     "/entrypoint.sh db createdb && /entrypoint.sh db migrate"
+    ],
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/health",
+      "memory_mb": 1024,
+      "name": "web",
+      "port": 8000
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "umami",
   "title": "Umami",
   "description": "Privacy-friendly web analytics with a PostgreSQL database backed up daily.",

@@ -117,25 +117,43 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	out := map[string]string{"user": app.DBUser, "password": pw, "database": d.Name}
+	writeJSON(w, credentialsOf(d, pw, s.dbAddress(name)))
+}
+
+// credentialsOf is what a client needs, per kind; addr (ip:port) may be "".
+func credentialsOf(d *app.Database, pw, addr string) map[string]string {
+	k := app.Kinds[d.Kind]
+	dbName := app.EngineDB(d.Kind, d.Name)
+	out := map[string]string{"user": app.DBUser, "password": pw, "database": dbName}
 	switch d.Kind {
-	case "redis":
+	case "redis", "nats":
 		out = map[string]string{"password": pw}
+		if d.Kind == "nats" {
+			out["user"] = app.DBUser
+		}
 	case "libsql":
 		out = map[string]string{"token": pw}
+	case "meilisearch":
+		out = map[string]string{"master_key": pw}
+	case "s3":
+		id, secret := app.S3Key(pw)
+		out = map[string]string{"access_key_id": id, "secret_access_key": secret, "bucket": d.Name, "region": app.S3Region}
 	}
-	if addr := s.dbAddress(name); addr != "" {
-		out["address"] = addr
-		k := app.Kinds[d.Kind]
-		if d.Kind == "redis" {
-			out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
-		} else if d.Kind == "libsql" {
-			out["url"] = "http://" + addr
-		} else {
-			out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s%s", k.Scheme, app.DBUser, pw, addr, d.Name, k.URLQuery)
-		}
+	if addr == "" {
+		return out
 	}
-	writeJSON(w, out)
+	out["address"] = addr
+	switch d.Kind {
+	case "redis":
+		out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
+	case "nats":
+		out["url"] = fmt.Sprintf("nats://%s:%s@%s", app.DBUser, pw, addr)
+	case "libsql", "meilisearch", "s3":
+		out["url"] = "http://" + addr
+	default:
+		out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s%s", k.Scheme, app.DBUser, pw, addr, dbName, k.URLQuery)
+	}
+	return out
 }
 
 // dbAddress is ip:port of the running instance (cluster-internal).

@@ -12,7 +12,7 @@
   import { fleet, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { dbKind, splitId } from '../lib/format.js'
+  import { dbKind, linkCompanions, splitId } from '../lib/format.js'
   import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, volNameRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
@@ -140,7 +140,7 @@
 
   const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
   $effect(() => {
-    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: d.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL', parts: noParts(), adv: false }
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
   })
 
   if (editing) {
@@ -156,7 +156,7 @@
       release = formatCommand(a.release)
       for (const l of a.databases ?? []) {
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
-        links[l.db] = { on: true, env: l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
+        links[l.db] = { on: true, env: l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
@@ -727,7 +727,7 @@
 
       <!-- Databases -->
       <section id="sec-dbs" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-dbs">
-        <h2 id="h-dbs" class="text-[16px] font-semibold">Databases</h2>
+        <h2 id="h-dbs" class="text-[16px] font-semibold">Databases and services</h2>
         <p class="mt-1 text-[13px] text-muted">The URL with the password is injected as a variable into every service. Only databases from this environment.</p>
         <div class="mt-4 space-y-2">
           {#each envDbs as d (d.id)}
@@ -744,6 +744,8 @@
                   <button type="button" class="btn-ghost h-9 px-2 text-[12.5px]" aria-expanded={l.adv} aria-controls="dbparts-{d.id}" onclick={() => (l.adv = !l.adv)}>
                     Parts{#if Object.values(l.parts).some((v) => v.trim())}{' '}<span class="rounded-full bg-accent/15 px-1.5 text-[11px] text-accent">{Object.values(l.parts).filter((v) => v.trim()).length}</span>{/if}
                     <Icon name="down" class="size-3.5 transition-transform {l.adv ? 'rotate-180' : ''}" /></button>
+                  {@const comp = linkCompanions(d.kind, l.env.trim())}
+                  {#if comp.length}<p class="basis-full text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
                   {#if l.adv}
                     <div id="dbparts-{d.id}" class="basis-full border-t border-line pt-3">
                       <p class="text-[12.5px] text-muted">For apps that do not read a URL: put parts of the connection into their own variables, next to <span class="mono">{l.env || 'the URL'}</span>. Leave empty what the app does not need.</p>

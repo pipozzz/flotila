@@ -42,12 +42,15 @@ func (s *Store) PutDB(d *app.Database) error {
 		return err
 	}
 	if _, err := s.DBPassword(d.ID); err == ErrNotFound {
-		buf := make([]byte, 20)
-		rand.Read(buf)
 		// hex: safe inside URLs and shell without escaping
-		items := api.VariableItems{"PASSWORD": hex.EncodeToString(buf)}
-		if d.Kind == "libsql" {
+		items := api.VariableItems{"PASSWORD": randHex(20)}
+		switch d.Kind {
+		case "libsql":
 			items = libsqlAuth()
+		case "s3":
+			// The access key ID and the secret key in one (app.S3Key), so a
+			// link carries both; Garage's own secrets next to it.
+			items = api.VariableItems{"PASSWORD": randHex(44), "RPC_SECRET": randHex(32), "ADMIN_TOKEN": randHex(32)}
 		}
 		if _, _, err := s.c.Variables().Create(&api.Variable{
 			Path: EnvPath(d.ID), Items: items,
@@ -124,6 +127,12 @@ func (s *Store) PutVar(ns, path string, items map[string]string) error {
 // libsqlAuth mints a libsql database's credentials: sqld verifies Ed25519
 // JWTs with the public key (JWT_KEY), and PASSWORD is a token with full
 // access. The private key is not kept: a new token means a new key pair.
+func randHex(n int) string {
+	buf := make([]byte, n)
+	rand.Read(buf)
+	return hex.EncodeToString(buf)
+}
+
 func libsqlAuth() api.VariableItems {
 	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
 	b := base64.RawURLEncoding

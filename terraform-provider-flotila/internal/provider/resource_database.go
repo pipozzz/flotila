@@ -82,7 +82,7 @@ func idAttrs(what string) map[string]schema.Attribute {
 func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attrs := idAttrs("Database")
 	keepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}
-	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql or redis.", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
+	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql, mariadb, mongodb, libsql, redis or clickhouse; services: s3, meilisearch or nats (these four without backups).", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
 	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
 	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
 	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}

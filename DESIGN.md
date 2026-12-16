@@ -918,7 +918,8 @@ still reads old records).
 - Verified by `test/ha` (see its README for numbers).
 
 ### Databases (one-click templates)
-- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis
+- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis |
+  clickhouse | s3 | meilisearch | nats
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
   move freely between the two; mongodb: `app` is a root user in `admin`,
@@ -931,6 +932,23 @@ still reads old records).
   `/dump` truncates silently at quoted table names). Record in
   `flotila/dbs/<name>`; a generated password in `nomad/jobs/<name>`, readable
   only by the database job (workload identity).
+- **Services on the same model**: `clickhouse` (HTTP interface; the
+  database inside is the name with `_` for `-`, because the image's
+  entrypoint does not quote it), `s3` (Garage, one node), `meilisearch`,
+  `nats` (JetStream). They reuse the record, volume, secret variable, link
+  template and quotas instead of a second resource type, so links, env
+  references (`${{db.URL}}`), IaC and Terraform need nothing new. Kinds
+  without a sensible dump set `NoBackup` (backup is refused, so restore,
+  clone and drills are too). For s3 the generated secret is 88 hex digits:
+  the first 24 make the access key ID (`GK…`, Garage's format) and the rest
+  the 64-digit secret key. A link variable carries one value, so the key ID
+  is derived rather than stored. Garage's RPC secret and admin token sit
+  next to it in the job's variable. A poststart task
+  (`render/garage_setup.sh`, curl against Garage's admin API in its network
+  namespace) assigns the layout once, imports the key and creates the
+  bucket on every start. Links set companion variables next to the URL
+  where the URL carries no secret (`app.DBLink.Companions`: libsql's token,
+  Meilisearch's master key, the S3 keys, bucket and region).
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
   created once by the control plane; Nomad picks the node. Single writer: no
   canary, the old alloc stops before the new one starts.

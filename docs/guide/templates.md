@@ -2,7 +2,8 @@
 
 A template deploys an app with its database in one step, already labelled
 for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
-(PostgreSQL), **Umami** (PostgreSQL), **Uptime Kuma**; each database gets a
+(PostgreSQL), **Plausible Analytics** (PostgreSQL and ClickHouse), **Umami**
+(PostgreSQL), **Uptime Kuma**; each database that can be backed up gets a
 daily backup.
 
 ```
