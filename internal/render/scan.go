@@ -89,6 +89,9 @@ func ScanJob(id string, images []string, o ScanOpts) *api.Job {
     echo "@@error $img $(tail -c 400 /tmp/err | tr '\n\t' '  ')"
   fi
 done
+# The vulnerability DB (about 2 GB) is this run's own: drop it now, as
+# root in the container, so a non-root Nomad client can GC the alloc.
+rm -rf /alloc/data/trivy
 exit 0`, scanner, ScanLinesMax)
 	t := api.NewTask("scan", "docker").
 		SetConfig("image", image).
