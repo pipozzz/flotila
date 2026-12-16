@@ -23,7 +23,10 @@ POST /api/rollouts
   stops the rollout before anything changes. Ghost and most CMSs migrate the
   database on start, so keep this on for upgrades.
 - After a change flotila waits for the app's Nomad deployment to be
-  healthy; after a batch it waits `wait_seconds` (default 60).
+  healthy; after a batch it waits `wait_seconds` (default 60). A service
+  with a [canary or blue-green](/guide/canary) strategy is healthy only
+  once its new version is promoted (by hand or by `auto_promote_seconds`);
+  a step that waits longer than 30 minutes fails the rollout.
 - The first failure stops the rollout. Nomad has already put the failed
   app's instances back; flotila also puts back the values the patch
   changed, so the app's config matches what runs. Nomad declares a

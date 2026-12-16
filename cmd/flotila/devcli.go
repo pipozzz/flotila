@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -32,7 +33,7 @@ var devCommands = map[string]func(args []string) error{
 	"login": cmdLogin, "logout": cmdLogout, "whoami": cmdWhoami,
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
-	"run": cmdRun, "maintenance": cmdMaintenance,
+	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 }
 
 const devUsage = `
@@ -57,6 +58,10 @@ const devUsage = `
                                                env and databases (-i: a terminal,
                                                default when stdin is one; -d: start
                                                and print its ID)
+  flotila canary -a APP [promote|abort|weight N] [-s service]
+                                               a canary or blue-green version waiting
+                                               for promotion: show, promote, abort, or
+                                               the % of traffic it gets
   flotila maintenance -a APP [on|off] [-s service] [-m MESSAGE] [-allow IPS]
                                                the edge answers with a maintenance
                                                page (all services with a domain;
@@ -787,11 +792,105 @@ func (c *client) waitDeployment(id string, before int64) error {
 				return nil
 			case "failed", "cancelled":
 				return fmt.Errorf("deployment %s: %s", d.Deployment.Status, d.Deployment.Description)
+			case "running":
+				// A canary or blue-green version waiting for promotion: done
+				// waiting once every new instance is healthy.
+				var cv canaryState
+				if c.getJSON(appPath(id, "/canary"), &cv) == nil && cv.Active && cv.Ready && cv.Version == *d.Version {
+					fmt.Fprintf(os.Stderr, ": version %d is healthy and waits for promotion (%s)", *d.Version, cv.next(id))
+					return nil
+				}
 			}
 		}
 		fmt.Fprint(os.Stderr, ".")
 	}
 	return errors.New("the deployment did not finish in 30 minutes")
+}
+
+type canaryState struct {
+	Active   bool  `json:"active"`
+	Ready    bool  `json:"ready"`
+	Version  int64 `json:"version"`
+	Services []struct {
+		Service     string `json:"service"`
+		Strategy    string `json:"strategy"`
+		Weight      int    `json:"weight"`
+		Desired     int    `json:"desired"`
+		Healthy     int    `json:"healthy"`
+		Unhealthy   int    `json:"unhealthy"`
+		PromoteAt   string `json:"auto_promote_at"`
+		AutoPromote int    `json:"auto_promote_seconds"`
+	} `json:"services"`
+}
+
+func (cv canaryState) next(id string) string {
+	for _, s := range cv.Services {
+		if s.AutoPromote > 0 {
+			return "promoted automatically at " + s.PromoteAt + " unless an alert fires"
+		}
+	}
+	return fmt.Sprintf("flotila canary -a %s promote | abort", id)
+}
+
+// cmdCanary shows, promotes or aborts a canary / blue-green deployment, or
+// sets the share of traffic its new instances get.
+func cmdCanary(args []string) error {
+	a := newAppFlags("canary", true)
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var cv canaryState
+	switch {
+	case len(pos) == 0:
+		err = c.getJSON(appPath(id, "/canary"), &cv)
+	case len(pos) == 1 && (pos[0] == "promote" || pos[0] == "abort"):
+		err = c.doJSON("POST", appPath(id, "/canary/"+pos[0]), nil, &cv)
+	case len(pos) == 2 && pos[0] == "weight":
+		n, perr := strconv.Atoi(strings.TrimSuffix(pos[1], "%"))
+		if perr != nil {
+			return errors.New("canary weight: a percentage, 0-100")
+		}
+		svc := *a.service
+		if svc == "" {
+			svc = "web"
+		}
+		err = c.doJSON("PUT", appPath(id, "/canary/weight"), map[string]any{"service": svc, "weight": n}, &cv)
+	default:
+		return errors.New("canary: want nothing (show), promote, abort or weight N")
+	}
+	if err != nil {
+		return err
+	}
+	if !cv.Active {
+		fmt.Println("no new version waits for promotion")
+		return nil
+	}
+	fmt.Printf("version %d waits for promotion", cv.Version)
+	if !cv.Ready {
+		fmt.Print(" (not all new instances are healthy yet)")
+	}
+	fmt.Println()
+	for _, s := range cv.Services {
+		fmt.Printf("  %s: %s, %d/%d new healthy", s.Service, s.Strategy, s.Healthy, s.Desired)
+		if s.Unhealthy > 0 {
+			fmt.Printf(", %d unhealthy", s.Unhealthy)
+		}
+		fmt.Printf(", %d%% of the traffic", s.Weight)
+		if s.PromoteAt != "" {
+			fmt.Printf(", auto promote at %s", s.PromoteAt)
+		}
+		fmt.Println()
+	}
+	return nil
 }
 
 func cmdRollback(args []string) error {

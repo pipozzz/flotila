@@ -148,6 +148,12 @@ export const api = {
   putChannel: (name, body) => req('PUT', `/api/notifications/${enc(name)}`, body),
   deleteChannel: (name) => req('DELETE', `/api/notifications/${enc(name)}`),
   testChannel: (name) => req('POST', `/api/notifications/${enc(name)}/test`),
+  // Canary / blue-green: the version waiting for promotion, promote, abort,
+  // its live share of the traffic.
+  canary: (id) => req('GET', `/api/apps/${enc(id)}/canary`),
+  promoteCanary: (id) => req('POST', `/api/apps/${enc(id)}/canary/promote`),
+  abortCanary: (id) => req('POST', `/api/apps/${enc(id)}/canary/abort`),
+  canaryWeight: (id, service, weight) => req('PUT', `/api/apps/${enc(id)}/canary/weight`, { service, weight }),
   // Central logs: params = URLSearchParams of the filters (see docs/reference/api.md)
   logsStatus: () => req('GET', '/api/logs/status'),
   searchLogs: (params) => req('GET', `/api/logs?${params}`),

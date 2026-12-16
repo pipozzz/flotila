@@ -294,6 +294,7 @@ function appDetail(id) {
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale,
+        ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -312,6 +313,32 @@ function appDetail(id) {
     webhook_url_path: `/hooks/${id}`,
     ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
   }
+}
+
+// ---- canary: shop production web holds version 42 for promotion ----
+const canaries = { 'shop--production--web': { version: 42, healthy: new Date(Date.now() - 3 * 60e3), weight: 10 } }
+function canaryMock(method, id, action, body) {
+  const a = appDetail(id).app, c = canaries[id]
+  const view = () => {
+    const cur = canaries[id]
+    if (!cur) return { active: false, ready: false, services: [], header: 'X-Flotila-Canary: 1', cookie: 'flotila_canary=1' }
+    return { active: true, deployment: 'f1e2d3c4-mock', version: cur.version, status: 'Deployment is running but requires manual promotion', started: new Date(cur.healthy - 50e3).toISOString(), ready: true,
+      header: 'X-Flotila-Canary: 1', cookie: 'flotila_canary=1',
+      services: a.services.filter((s) => s.deploy?.strategy === 'canary' || s.deploy?.strategy === 'blue_green').map((s) => {
+        const n = s.deploy.strategy === 'blue_green' ? s.count : 1, auto = s.deploy.auto_promote_seconds ?? 0
+        return { service: s.name, strategy: s.deploy.strategy, weight: cur.weight, desired: n, placed: n, healthy: n, unhealthy: 0, promoted: false,
+          healthy_since: cur.healthy.toISOString(), ...(auto ? { auto_promote_seconds: auto, auto_promote_at: new Date(+cur.healthy + auto * 1000).toISOString() } : {}) }
+      }) }
+  }
+  if (method === 'GET') return view()
+  if (!c) fail(409, 'no deployment waits for promotion')
+  if (action === 'weight') {
+    if (!(body.weight >= 0 && body.weight <= 100)) fail(422, 'weight: a percentage, 0-100')
+    c.weight = body.weight
+    return view()
+  }
+  delete canaries[id]
+  return view()
 }
 
 // ---- cron: runs every 15 min / weekly; "Run now" adds a run that ends 6 s later ----
@@ -1589,6 +1616,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if (p === '/api/cluster/metrics') return history('cluster', '', url.searchParams.get('range'))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/canary(?:\/(promote|abort|weight))?$/))) return canaryMock(method, decodeURIComponent(m[1]), m[2], body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scaling$/))) {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
     const now = Date.now() * 1e6, min = 60e9 * 1e3 / 1e3

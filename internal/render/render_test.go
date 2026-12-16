@@ -1,6 +1,7 @@
 package render
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -298,5 +299,26 @@ func TestAppJobTracing(t *testing.T) {
 	}
 	if worker["OTEL_SERVICE_NAME"] != "api-worker" || !strings.Contains(worker["OTEL_RESOURCE_ATTRIBUTES"], "flotila.service=worker") {
 		t.Fatalf("worker env %v", worker)
+	}
+}
+
+func TestAppJobStaged(t *testing.T) {
+	w := 25
+	a := &app.App{ID: "shop--prod--api", Name: "api", Project: "shop", Environment: "prod", Image: "x", Services: []app.Service{
+		{Name: "web", Count: 3, CPU: 100, MemoryMB: 64, Port: 8080, Health: "/", Domains: []string{"api.example.com"}, Deploy: &app.DeployStrategy{Strategy: app.StrategyCanary, Weight: &w}},
+		{Name: "green", Count: 3, CPU: 100, MemoryMB: 64, Port: 8080, Health: "/", Deploy: &app.DeployStrategy{Strategy: app.StrategyBlueGreen}},
+		{Name: "plain", Count: 2, CPU: 100, MemoryMB: 64, Port: 8080, Health: "/"},
+	}}
+	job := AppJob(a)
+	web, green, plain := job.TaskGroups[0], job.TaskGroups[1], job.TaskGroups[2]
+	if *web.Update.Canary != 1 || *web.Update.AutoPromote || web.Services[0].Meta["flotila_weight"] != "25" ||
+		!slices.Contains(web.Services[0].CanaryTags, CanaryTag) || !slices.Contains(web.Services[0].CanaryTags, DomainTag+"api.example.com") {
+		t.Fatalf("canary: %+v %v %v", web.Update, web.Services[0].Meta, web.Services[0].CanaryTags)
+	}
+	if *green.Update.Canary != 3 || *green.Update.AutoPromote || green.Services[0].Meta["flotila_weight"] != "0" {
+		t.Fatalf("blue-green: %+v %v", green.Update, green.Services[0].Meta)
+	}
+	if *plain.Update.Canary != 1 || !*plain.Update.AutoPromote || plain.Services[0].CanaryTags != nil || plain.Services[0].Meta != nil {
+		t.Fatalf("rolling: %+v %v", plain.Update, plain.Services[0])
 	}
 }

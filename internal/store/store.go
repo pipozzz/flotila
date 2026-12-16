@@ -56,6 +56,28 @@ func (s *Store) Get(id string) (*app.App, error) {
 	return &a, nil
 }
 
+// PreviousSpec is the app's spec before its last change (nil if none),
+// without env.
+func (s *Store) PreviousSpec(id string) (*app.App, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+id, nil)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	if v.Items["previous"] == "" {
+		return nil, nil
+	}
+	var a app.App
+	if err := json.Unmarshal([]byte(v.Items["previous"]), &a); err != nil {
+		return nil, fmt.Errorf("decode previous %s: %w", id, err)
+	}
+	a.ID = id
+	a.Normalize()
+	return &a, nil
+}
+
 // Put stores the app spec and its env. Env goes to nomad/jobs/<id>, which
 // Nomad workload identity lets the app's own tasks read — and nobody else.
 func (s *Store) Put(a *app.App) error {
@@ -72,10 +94,19 @@ func (s *Store) Put(a *app.App) error {
 		return err
 	}
 	items := api.VariableItems{"spec": string(b)}
-	// Keep (or mint) the per-app webhook secret alongside the spec.
-	if old, _, err := s.c.Variables().Peek(appPrefix+a.ID, nil); err != nil {
+	old, _, err := s.c.Variables().Peek(appPrefix+a.ID, nil)
+	if err != nil {
 		return err
-	} else if old != nil && old.Items["webhook_secret"] != "" {
+	}
+	// The spec this one replaces (PreviousSpec): what aborting a canary
+	// deployment puts back.
+	if old != nil && old.Items["spec"] != "" && old.Items["spec"] != string(b) {
+		items["previous"] = old.Items["spec"]
+	} else if old != nil && old.Items["previous"] != "" {
+		items["previous"] = old.Items["previous"]
+	}
+	// Keep (or mint) the per-app webhook secret alongside the spec.
+	if old != nil && old.Items["webhook_secret"] != "" {
 		items["webhook_secret"] = old.Items["webhook_secret"]
 	} else if a.Source != nil {
 		buf := make([]byte, 24)

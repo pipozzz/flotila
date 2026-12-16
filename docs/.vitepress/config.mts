@@ -73,6 +73,7 @@ export default defineConfig({
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Pull request previews', link: '/guide/previews' },
           { text: 'Rollouts and image watches', link: '/guide/rollouts' },
+          { text: 'Canary and blue-green', link: '/guide/canary' },
           { text: 'App autoscaling', link: '/guide/app-autoscaling' },
         ],
       },

@@ -112,6 +112,8 @@ type Service struct {
 	// HTTP (SSH, MQTT, a database): TCPPortMin-TCPPortMax, unique in the
 	// cluster. allow_ips applies; domains and basic auth do not.
 	TCPPort int `json:"tcp_port,omitempty"`
+	// Deploy: rolling (default), canary or blue_green (deploy.go).
+	Deploy *DeployStrategy `json:"deploy,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -410,6 +412,7 @@ func (sv *Service) validate() []error {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
 	errs = append(errs, sv.validateEdge(pre)...)
+	errs = append(errs, sv.validateDeploy(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

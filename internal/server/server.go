@@ -43,6 +43,7 @@ type Server struct {
 
 	uptimeState
 	secretsState
+	canaryLoopState
 	statusPages statusCache
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
@@ -260,6 +261,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/apps/{name}", s.need(D, s.deleteApp))
 	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
 	mux.HandleFunc("GET /api/apps/{name}/deployment", s.need(V, s.deployment))
+	mux.HandleFunc("GET /api/apps/{name}/canary", s.need(V, s.getCanary))
+	mux.HandleFunc("POST /api/apps/{name}/canary/promote", s.need(D, s.promoteCanary))
+	mux.HandleFunc("POST /api/apps/{name}/canary/abort", s.need(D, s.abortCanary))
+	mux.HandleFunc("PUT /api/apps/{name}/canary/weight", s.need(D, s.putCanaryWeight))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
 	mux.HandleFunc("POST /api/apps/{name}/release", s.need(D, s.retryRelease))
@@ -663,6 +668,9 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	if err := s.purgeJob(name, nil); err != nil {
 		httpErr(w, 502, err)
 		return
+	}
+	if rec != nil {
+		s.clearWeights(rec)
 	}
 	if err := s.syncBackup(&app.App{ID: name}); err != nil {
 		httpErr(w, 502, err)

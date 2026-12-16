@@ -100,3 +100,9 @@ func (s *Store) ListSecretStores(project string) ([]*app.SecretStore, error) {
 func (s *Store) TakeSecretsLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease("flotila/secretrefresh/lease", owner, now, until)
 }
+
+// TakeCanaryLease: one replica at a time auto-promotes and auto-aborts
+// canary deployments.
+func (s *Store) TakeCanaryLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/canary/lease", owner, now, until)
+}

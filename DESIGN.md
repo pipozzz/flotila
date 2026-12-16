@@ -34,7 +34,10 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
 
 ### Edge / load balancer
 - Caddy runs as a `system` job on nodes with `meta.flotila_edge = "true"`,
-  ports 80/443 on the host network.
+  ports 80/443 on the host network. Its admin API is a unix socket inside
+  the container, not the default `localhost:2019`: in host networking that
+  port is shared with any other Caddy on the node, and a template reload
+  could load the edge's config into it.
 - **Consul is required** (service discovery + cert storage). App services
   register with `provider = "consul"`; the Caddyfile is a Nomad `template`
   over the Consul catalog: every service tagged `flotila` with
@@ -779,6 +782,33 @@ version), which is why the version is matched and not "the latest". Before
 a change the target stores the old values of the keys the patch touches;
 on failure they are applied back, so the stored app matches the reverted
 instances.
+
+### Canary and blue-green deploys
+A service's `deploy.strategy` maps onto Nomad's own canaries: `update {
+canary = 1 }` (canary) or `canary = count` (blue_green) with
+`auto_promote = false`, and `canary_tags` that add `flotila.canary`. The
+edge template splits a service's passing instances by that tag. The new
+version's share comes from the service meta `flotila_weight`, which the
+job sets. A live change is written to the edge variable's `CANARY_WEIGHTS`
+item instead (`consul-name=NN`). Changing the job would create a new
+version, and that cancels the deployment being watched. Caddy's
+`weighted_round_robin` serves each upstream its weight's count of requests
+in a row, so the template reduces the weights by their greatest common
+divisor; 10 % to one canary next to one stable instance becomes 9:1, not
+90:10. A request with the `X-Flotila-Canary: 1` header or the
+`flotila_canary=1` cookie always goes to the new version.
+
+Promotion is `PromoteAll` on the deployment. Abort is `Fail`, and the job's
+`auto_revert` then restores the previous version. The store keeps the
+previous spec beside the current one (item `previous`, env values
+included), so an abort also puts the stored app back and the record
+matches what runs. The weights item for the service is cleared either way.
+Auto-promotion (`auto_promote_seconds`) is a 10 s loop under one lease.
+It counts from the newest healthy timestamp of the placed canaries and
+aborts instead of promoting while a non-silenced alert names the app.
+A rollout that deploys a staged service waits for promotion like any
+deployment, within its 30 min step timeout. Services with volumes cannot
+use either strategy: two instances cannot share a single-writer volume.
 
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC

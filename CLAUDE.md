@@ -243,7 +243,12 @@ the metrics; `app/quota.go`, `server/quotas.go`); roles per project
 `need()` checks the role in the request's project, `identity.sees`
 also checks the route's role, `needAny` for deployer routes with the
 project in the body; teams in `flotila/teams`, `server/teams.go`)
-and API tokens limited to projects and capped by role.
+and API tokens limited to projects and capped by role; canary and blue-green deploys per service
+(`deploy.strategy`: Nomad canaries with the `flotila.canary` tag, edge
+weights from service meta `flotila_weight` or the edge variable's
+`CANARY_WEIGHTS`, header/cookie routing, promote/abort/weight, auto-promote
+loop that aborts on a firing alert; `app/deploy.go`, `server/canary.go`,
+`flotila canary`, docs/guide/canary.md).
 
 What is planned next: the open GitHub issues.
 
