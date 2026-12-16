@@ -82,7 +82,8 @@ func logQuote(s string) string {
 //
 //	scope=apps (default: apps and databases) | platform (admins) | all (admins)
 //	project, environment, app (app or database name), service (task group),
-//	level (error | warn | info: that level and worse), q (text, any case)
+//	level (error | warn | info: that level and worse), q (text, any case),
+//	trace (a trace ID: the lines that carry it)
 func logFilter(id identity, q url.Values) (string, error) {
 	var parts []string
 	switch scope := q.Get("scope"); scope {
@@ -118,6 +119,12 @@ func logFilter(id identity, q url.Values) (string, error) {
 			}
 			parts = append(parts, f.field+":="+logQuote(v))
 		}
+	}
+	if t := strings.ToLower(q.Get("trace")); t != "" {
+		if !traceIDRe.MatchString(t) {
+			return "", errors.New("trace: 32 hex digits")
+		}
+		parts = append(parts, "trace_id:="+logQuote(t))
 	}
 	if lv := q.Get("level"); lv != "" {
 		ls, ok := logLevels[lv]
@@ -156,15 +163,16 @@ type logEntry struct {
 	Namespace   string `json:"namespace,omitempty"`
 	Alloc       string `json:"alloc,omitempty"`
 	Node        string `json:"node,omitempty"`
+	TraceID     string `json:"trace_id,omitempty"`
 }
 
 func toEntry(m map[string]string) logEntry {
 	return logEntry{Time: m["_time"], Message: m["_msg"], Level: m["level"], Stream: m["stream"], Project: m["project"],
 		Environment: m["environment"], App: m["app"], Service: m["group"], Task: m["task"], Job: m["job"],
-		Namespace: m["namespace"], Alloc: m["alloc"], Node: m["node"]}
+		Namespace: m["namespace"], Alloc: m["alloc"], Node: m["node"], TraceID: m["trace_id"]}
 }
 
-const logFields = "_time, _msg, level, stream, project, environment, app, group, task, job, namespace, alloc, node"
+const logFields = "_time, _msg, level, stream, project, environment, app, group, task, job, namespace, alloc, node, trace_id"
 
 // searchLogs: GET /api/logs?range=1h&limit=200&... (filters: logFilter),
 // newest first; or with before=<RFC 3339 time> the page before it.

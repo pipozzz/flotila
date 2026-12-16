@@ -449,13 +449,68 @@ function mockLine(a, t, i) {
   const msg = logLines[(i * 7 + a.name.length) % logLines.length]
   const level = /^ERROR/.test(msg) ? 'error' : /^WARN/.test(msg) ? 'warn' : 'info'
   return { time: new Date(t).toISOString(), message: msg.replace(/^(ERROR|WARN) /, ''), level, stream: level === 'info' ? 'stdout' : 'stderr',
-    project: a.project, environment: a.environment, app: a.name, service: sv, task: 'app', job: a.id, namespace: 'default', alloc: 'a1b2c3d4', node: 'fsn1-1' }
+    project: a.project, environment: a.environment, app: a.name, service: sv, task: 'app', job: a.id, namespace: 'default', alloc: 'a1b2c3d4', node: 'fsn1-1',
+    ...(sv === 'web' && i % 3 === 0 ? { trace_id: mockTraceId(Math.floor(t / 4000)) } : {}) }
+}
+
+// ---- traces: generated from the trace ID, so a list row and its detail agree ----
+function mockHex(seed, len) {
+  let s = '', x = (seed >>> 0) || 1
+  while (s.length < len) { x = (Math.imul(x, 1103515245) + 12345) >>> 0; s += (x >>> 8).toString(16).padStart(6, '0') }
+  return s.slice(0, len)
+}
+const mockTraceId = (n) => mockHex(n * 7919 + 17, 8) + mockHex(n, 24)
+function mockTrace(id, startMs) {
+  let x = parseInt(id.slice(0, 8), 16) || 1
+  const rnd = () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) % 10000) / 10000
+  const web = apps.filter((a) => a.services?.some((s) => s.name === 'web'))
+  const a = web[Math.floor(rnd() * web.length)] ?? apps[0]
+  const route = ['GET /api/orders', 'POST /api/checkout', 'GET /products/:id', 'GET /', 'POST /api/login'][Math.floor(rnd() * 5)]
+  const fail = rnd() < 0.15
+  const res = (name, svc = 'web') => ({ 'service.name': svc === 'web' ? name : `${name}-${svc}`, 'flotila.project': a.project, 'flotila.environment': a.environment, 'flotila.app': name, 'flotila.service': svc, 'deployment.environment.name': a.environment, 'telemetry.sdk.language': 'nodejs' })
+  const spans = []
+  const add = (name, parent, off, dur, extra = {}) => {
+    const s = { span_id: mockHex(x + spans.length * 31, 16), parent_id: parent?.span_id, name, service: res(a.name)['service.name'], kind: 'internal', offset_ms: +off.toFixed(2), duration_ms: +dur.toFixed(2),
+      start: new Date(startMs + off).toISOString(), project: a.project, app: a.name, resource: res(a.name), ...extra }
+    spans.push(s); return s
+  }
+  const total = 20 + rnd() * 380
+  const root = add(route, null, 0, total, { kind: 'server', attributes: { 'http.request.method': route.split(' ')[0], 'http.route': route.split(' ')[1], 'http.response.status_code': fail ? '500' : '200', 'url.scheme': 'https' }, error: fail, status_message: fail ? 'upstream payments timed out' : undefined })
+  const mw = add('middleware - auth', root, 0.4, 1.5 + rnd() * 3)
+  add('redis GET session', mw, 0.8, 0.6 + rnd(), { kind: 'client', attributes: { 'db.system': 'redis', 'db.operation': 'GET' } })
+  let off = 6
+  for (let k = 0, n = 1 + Math.floor(rnd() * 4); k < n; k++) {
+    const d = 2 + rnd() * (total / 6)
+    add(['SELECT orders', 'SELECT products', 'UPDATE carts', 'INSERT events'][k % 4], root, off, d, { kind: 'client', attributes: { 'db.system': 'postgresql', 'db.statement': 'SELECT * FROM orders WHERE customer_id = $1 LIMIT 50', 'server.address': 'db.internal' } })
+    off += d + 1
+  }
+  if (route.startsWith('POST')) {
+    const call = add('POST payments/charge', root, off, Math.min(total - off - 2, 60 + rnd() * 120), { kind: 'client', error: fail, attributes: { 'http.request.method': 'POST', 'url.full': 'http://payments.internal/charge' } })
+    const srv = add('POST /charge', call, off + 2, Math.max(call.duration_ms - 4, 1), { kind: 'server', service: res('payments')['service.name'], app: 'payments', resource: res('payments'), error: fail, status_message: fail ? 'context deadline exceeded' : undefined })
+    add('stripe.charges.create', srv, off + 5, Math.max(srv.duration_ms - 8, 1), { kind: 'client', service: srv.service, app: 'payments', resource: srv.resource, error: fail })
+  }
+  return { trace_id: id, start: new Date(startMs).toISOString(), duration_ms: +total.toFixed(2), spans, truncated: false, app: a }
+}
+function searchTracesMock(q) {
+  const ranges = { '15m': 900e3, '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3 }
+  const end = q.get('before') ? Date.parse(q.get('before')) : Date.now(), start = end - (ranges[q.get('range') ?? '1h'] ?? 3600e3)
+  const limit = +(q.get('limit') ?? 50), out = []
+  for (let n = Math.floor((end - 1) / 4000); n * 4000 > start && out.length < limit && out.length < 400; n--) {
+    const t = mockTrace(mockTraceId(n), n * 4000), a = t.app, r = t.spans[0]
+    if ((q.get('project') && a.project !== q.get('project')) || (q.get('environment') && a.environment !== q.get('environment')) || (q.get('app') && a.name !== q.get('app'))) continue
+    if (q.get('errors') === 'true' && !t.spans.some((s) => s.error)) continue
+    if (q.get('min_ms') && !t.spans.some((s) => s.duration_ms >= +q.get('min_ms'))) continue
+    if (q.get('name') && !t.spans.some((s) => s.name.toLowerCase().includes(q.get('name').toLowerCase()))) continue
+    out.push({ trace_id: t.trace_id, start: t.start, duration_ms: t.duration_ms, spans: t.spans.length, errors: t.spans.filter((s) => s.error).length,
+      services: new Set(t.spans.map((s) => s.service)).size, root: r.name, root_service: r.service, project: a.project, environment: a.environment, app: a.name })
+  }
+  return { traces: out, more: out.length === limit }
 }
 function logMatch(e, q) {
   const lv = { error: ['error'], warn: ['warn', 'error'], info: ['info', 'warn', 'error'] }[q.get('level')]
   return (!q.get('project') || e.project === q.get('project')) && (!q.get('environment') || e.environment === q.get('environment')) &&
     (!q.get('app') || e.app === q.get('app')) && (!q.get('service') || e.service === q.get('service')) && (!lv || lv.includes(e.level)) &&
-    (!q.get('q') || e.message.toLowerCase().includes(q.get('q').toLowerCase()))
+    (!q.get('q') || e.message.toLowerCase().includes(q.get('q').toLowerCase())) && (!q.get('trace') || e.trace_id === q.get('trace'))
 }
 function searchLogsMock(q) {
   const ranges = { '15m': 900e3, '1h': 3600e3, '6h': 21600e3, '24h': 86400e3, '7d': 604800e3 }
@@ -1482,6 +1537,17 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/logs/status') return { available: true }
   if (p === '/api/logs') return searchLogsMock(url.searchParams)
   if (p === '/api/logs/tail') return tailLogsMock(url.searchParams, signal)
+  // ---- traces ----
+  if (p === '/api/traces/status') return { available: true, collector: true }
+  if (p === '/api/traces') return searchTracesMock(url.searchParams)
+  if (p.startsWith('/api/traces/')) {
+    const id = decodeURIComponent(p.split('/')[3])
+    if (!/^[0-9a-f]{32}$/.test(id)) fail(422, 'a trace ID is 32 hex digits')
+    for (let n = Math.floor(Date.now() / 4000); n > Math.floor(Date.now() / 4000) - 2000; n--) {
+      if (mockTraceId(n) === id) { const { app, ...t } = mockTrace(id, n * 4000); return t }
+    }
+    fail(404, 'no such trace (or none of its spans are yours)')
+  }
   // ---- alerts ----
   if (p === '/api/alerts') return alertsView()
   if (p === '/api/alerts/history') return structuredClone(alertHist)
@@ -2007,6 +2073,10 @@ const compDefs = [
       update: { variables: [{ variable: 'image', from: 'victoriametrics/victoria-logs:v1.26.0-victorialogs', to: 'victoriametrics/victoria-logs:v1.55.0' }], images: ['victoriametrics/victoria-logs:v1.26.0-victorialogs → victoriametrics/victoria-logs:v1.55.0'] } } },
   { key: 'log-collector', title: 'Log collector', job: 'flotila-log-collector', namespace: 'flotila-system', description: 'Vector on every node: ships the tasks\' output to central logs.', needed_for: ['log search and live tail across apps'], docs: '/guide/logs', spec: 'deploy/jobs/log-collector.nomad.hcl',
     state: { type: 'system', image: 'timberio/vector:0.48.0-alpine', job_version: 2, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
+  { key: 'traces', title: 'Tracing', job: 'flotila-traces', namespace: 'flotila-system', description: "VictoriaTraces: keeps the apps' OpenTelemetry spans for search.", needed_for: ['trace search and the waterfall view'], docs: '/guide/tracing', spec: 'deploy/jobs/traces.nomad.hcl',
+    state: { type: 'service', image: 'victoriametrics/victoria-traces:v0.13.0', job_version: 1, desired: 1, running: 1, nodes: ['node-3'], health: 'ok' } },
+  { key: 'trace-collector', title: 'Trace collector', job: 'flotila-trace-collector', namespace: 'flotila-system', description: "OpenTelemetry Collector on every node: receives the apps' spans (OTLP) and sends them to tracing. While it runs, deploys set OTEL_EXPORTER_OTLP_ENDPOINT in every service.", needed_for: ['traces from apps (the OTEL_* env)'], docs: '/guide/tracing', spec: 'deploy/jobs/trace-collector.nomad.hcl',
+    state: { type: 'system', image: 'otel/opentelemetry-collector:0.167.0', job_version: 1, desired: 3, running: 3, nodes: ['node-1', 'node-2', 'node-3'], health: 'ok' } },
   { key: 'autoscaler', title: 'Autoscaler and metrics', job: 'flotila-autoscaler', namespace: 'flotila-system', description: 'Nomad Autoscaler with a small Prometheus that scrapes the nodes and the edge.', needed_for: ['app autoscaling', 'metrics history', 'error_rate and latency_high alerts'], docs: '/guide/app-autoscaling', spec: 'deploy/jobs/autoscaler.nomad.hcl', state: null },
   { key: 'snapshots', title: 'Raft snapshots', job: 'flotila-snapshot', namespace: 'flotila-system', description: 'Periodic snapshots of Nomad\'s state (all of flotila\'s data) to S3 with restic.', needed_for: ['disaster recovery'], docs: '/guide/disaster-recovery', spec: 'deploy/jobs/snapshot.nomad.hcl',
     state: { type: 'batch', image: 'restic/restic:0.17.3', job_version: 1, desired: 1, running: 0, health: 'periodic', periodic: '0 */6 * * *', next_run: new Date(Date.now() + 2.5 * 3600000).toISOString(), last_run: { job: 'flotila-snapshot/periodic-1765700000', status: 'succeeded', time: new Date(Date.now() - 3.5 * 3600000).toISOString() } } },
@@ -2025,6 +2095,8 @@ const compVars = {
     { name: 'keep_tags', type: 'number', default: '20' }, { name: 'keep_pulled_days', type: 'number', default: '30' }],
   logs: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-logs:v1.55.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '8000', description: 'Oldest days are dropped beyond this much disk.' }],
   'log-collector': [{ name: 'image', type: 'string', default: 'timberio/vector:0.63.0-alpine' }],
+  traces: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-traces:v0.13.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '4000', description: 'Oldest days are dropped beyond this much disk.' }],
+  'trace-collector': [{ name: 'image', type: 'string', default: 'otel/opentelemetry-collector:0.167.0' }],
   autoscaler: [{ name: 'autoscaler_image', type: 'string', default: 'hashicorp/nomad-autoscaler:0.6.0' }, { name: 'retention', type: 'string', default: '15d' }, { name: 'retention_size', type: 'string', default: '1GB' }, { name: 'prometheus_image', type: 'string', default: 'prom/prometheus:v3.16.0' }],
   snapshots: [{ name: 'schedule', type: 'string', default: '15 * * * *' }],
 }

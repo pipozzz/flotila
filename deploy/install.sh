@@ -17,6 +17,10 @@
 # Central logs (VictoriaLogs + a Vector collector on every node, jobs/logs.nomad.hcl
 #           and jobs/log-collector.nomad.hcl): on by default; CENTRAL_LOGS=false
 #           leaves them out. LOGS_RETENTION (default 7d), LOGS_MAX_DISK_MB (8000).
+# Tracing (VictoriaTraces + an OpenTelemetry Collector on every node,
+#           jobs/traces.nomad.hcl and jobs/trace-collector.nomad.hcl): off by
+#           default; TRACING=true installs them (or the Components page later).
+#           TRACES_RETENTION (default 7d), TRACES_MAX_DISK_MB (4000).
 set -eu
 cd "$(dirname "$0")"
 
@@ -72,6 +76,11 @@ fi
 if [ "${CENTRAL_LOGS:-true}" != false ]; then
   nomad job run -detach -var "retention=${LOGS_RETENTION:-7d}" -var "max_disk_mb=${LOGS_MAX_DISK_MB:-8000}" jobs/logs.nomad.hcl >/dev/null
   nomad job run -detach jobs/log-collector.nomad.hcl >/dev/null
+fi
+
+if [ "${TRACING:-false}" = true ]; then
+  nomad job run -detach -var "retention=${TRACES_RETENTION:-7d}" -var "max_disk_mb=${TRACES_MAX_DISK_MB:-4000}" jobs/traces.nomad.hcl >/dev/null
+  nomad job run -detach jobs/trace-collector.nomad.hcl >/dev/null
 fi
 
 # The edge image has its own version (caddy/VERSION), released when it changes.

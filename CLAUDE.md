@@ -177,7 +177,11 @@ with a fake Hetzner API (`internal/autoscale/hcloudtest`,
 `render/scaling.go`, `server/appscaling.go`; deploys keep its counts);
 central logs (VictoriaLogs + Vector collector,
 `deploy/jobs/logs.nomad.hcl`, `log-collector.nomad.hcl`, search and tail
-with project scoping, `server/logsearch.go`); metrics history (charts over 1h-15d per app,
+with project scoping, `server/logsearch.go`); tracing (VictoriaTraces +
+an OpenTelemetry Collector per node on the Docker bridge, opt-in
+components; deploys set `OTEL_*` env while the collector runs,
+`render.OTelEnv`; trace search and waterfall with project scoping, log
+lines link by `trace_id`; `server/traces.go`, docs/guide/tracing.md); metrics history (charts over 1h-15d per app,
 database and node from the autoscaler's Prometheus, `server/history.go`);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,

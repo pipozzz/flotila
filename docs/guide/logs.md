@@ -26,6 +26,10 @@ Each line gets `namespace`, `job`, `group` (service), `task`, `alloc`
 info, debug (and their usual spellings: fatal, panic, warning, …) in its
 first 120 characters, mapped to `error`, `warn`, `info`, `debug`;
 empty when there is none. Level filters mean "this level and worse".
+JSON lines with a trace ID (`trace_id`, `traceId`, `traceID`,
+`otelTraceID` or `trace.id`) also get `trace_id`, linking them to their
+trace on the Traces page ([Tracing](/guide/tracing)); `trace=<id>` finds
+the lines of one trace.
 
 The collector needs the Nomad clients to label containers with their job,
 group and task (bootstrap.sh sets it; on your own cluster add it to the

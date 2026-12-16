@@ -282,3 +282,21 @@ func TestResolvedEnv(t *testing.T) {
 		t.Fatal("release takes env and links")
 	}
 }
+
+func TestAppJobTracing(t *testing.T) {
+	a := &app.App{ID: "shop--prod--api", Name: "api", Project: "shop", Environment: "prod", Image: "x",
+		Services: []app.Service{{Name: "web", Count: 1, CPU: 100, MemoryMB: 64, Port: 8080}, {Name: "worker", Count: 1, CPU: 100, MemoryMB: 64}}}
+	if env := AppJob(a).TaskGroups[0].Tasks[0].Env; env != nil {
+		t.Fatalf("tracing off: %v", env)
+	}
+	a.Tracing = true
+	job := AppJob(a)
+	web, worker := job.TaskGroups[0].Tasks[0].Env, job.TaskGroups[1].Tasks[0].Env
+	if web["OTEL_EXPORTER_OTLP_ENDPOINT"] != "http://${attr.driver.docker.bridge_ip}:4318" || web["OTEL_SERVICE_NAME"] != "api" ||
+		web["OTEL_RESOURCE_ATTRIBUTES"] != "flotila.project=shop,flotila.environment=prod,flotila.app=api,flotila.service=web,deployment.environment.name=prod" {
+		t.Fatalf("web env %v", web)
+	}
+	if worker["OTEL_SERVICE_NAME"] != "api-worker" || !strings.Contains(worker["OTEL_RESOURCE_ATTRIBUTES"], "flotila.service=worker") {
+		t.Fatalf("worker env %v", worker)
+	}
+}

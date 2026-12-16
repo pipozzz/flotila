@@ -11,6 +11,8 @@ working without it.
 | Build registry | `flotila-registry` (default) | git builds, deploys from a directory, previews |
 | Central logs | `flotila-logs` (flotila-system) | log search and live tail across apps |
 | Log collector | `flotila-log-collector` (flotila-system) | the same: ships every task's output |
+| Tracing | `flotila-traces` (flotila-system) | [trace search](/guide/tracing) and the waterfall view |
+| Trace collector | `flotila-trace-collector` (flotila-system) | apps' spans; while it runs, deploys set the `OTEL_*` env |
 | Autoscaler and metrics | `flotila-autoscaler` (flotila-system) | app autoscaling, metrics history, `error_rate` and `latency_high` alerts |
 | Raft snapshots | `flotila-snapshot` (flotila-system) | [disaster recovery](/guide/disaster-recovery) |
 | CrowdSec | `flotila-crowdsec` (flotila-system) | blocking attackers at the edge (managed on the Edge page) |
@@ -91,7 +93,8 @@ GET    /api/components           every component with its state (admin); "update
                                  {"variables":[{variable,from,to}],"images":["running → release"]}
                                  when this release's job file runs other images
 GET    /api/components/{key}     one: control-plane, edge, registry, logs,
-                                 log-collector, autoscaler, snapshots, crowdsec
+                                 log-collector, traces, trace-collector, autoscaler,
+                                 snapshots, crowdsec
 DELETE /api/components/{key}     stop and purge an optional component's job → 204;
                                  409 for the control plane and CrowdSec
 GET    /api/components/{key}/install  the job file's variables with defaults and

@@ -1,0 +1,243 @@
+<script>
+  // Traces: the apps' OpenTelemetry spans (tracing component). The list
+  // finds traces with a matching span by project, environment, app,
+  // service, span name, errors, duration and time; ?trace=<id> shows one
+  // trace as a waterfall, linked both ways with the log lines that carry
+  // its trace ID. Filters live in the URL, like the Logs page.
+  import { untrack } from 'svelte'
+  import Icon from '../components/Icon.svelte'
+  import MissingComponent from '../components/MissingComponent.svelte'
+  import { api } from '../lib/api.js'
+  import { fleet } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let { query = {} } = $props()
+  // The page is keyed by its query (App.svelte): read it once.
+  const { trace: traceId = '', start: traceStart = '', ...filters } = untrack(() => query)
+  let f = $state({ project: '', environment: '', app: '', service: '', name: '', errors: '', min_ms: '', range: '1h', ...filters })
+  let traces = $state([])
+  let more = $state(false)
+  let loading = $state(false)
+  let error = $state('')
+  let missing = $state(false)
+  let status = $state(null)
+  let detail = $state(null)
+  let open = $state({})
+
+  api.tracesStatus().then((s) => (status = s)).catch(() => (status = { available: false }))
+
+  const params = (extra = {}) => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries({ ...f, ...extra })) if (v) p.set(k, v)
+    return p
+  }
+  async function search(ev) {
+    ev?.preventDefault()
+    history.replaceState(null, '', href.traces(params({ range: f.range === '1h' ? '' : f.range })))
+    loading = true; error = ''; missing = false
+    try {
+      const r = await api.searchTraces(params({ limit: 50 }))
+      traces = r.traces; more = r.more
+    } catch (e) { error = e.message; missing = e.status === 503; traces = [] } finally { loading = false }
+  }
+  async function older() {
+    const last = traces.at(-1)
+    if (!last) return
+    loading = true
+    try {
+      const r = await api.searchTraces(params({ limit: 50, before: last.start }))
+      traces = [...traces, ...r.traces]; more = r.more
+    } catch (e) { toast(e.message, 'bad') } finally { loading = false }
+  }
+  async function load() {
+    loading = true; error = ''; missing = false
+    try { detail = await api.trace(traceId, traceStart) } catch (e) { error = e.message; missing = e.status === 503 } finally { loading = false }
+  }
+  if (traceId) load()
+  else search()
+
+  const projects = $derived(fleet.projects.map((p) => p.name))
+  const envs = $derived(fleet.projects.find((p) => p.name === f.project)?.environments ?? [])
+  const apps = $derived(f.project && f.environment
+    ? fleet.apps.filter((a) => a.project === f.project && a.environment === f.environment).map((a) => a.name)
+    : [])
+  const time = (t) => {
+    const d = new Date(t)
+    return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  }
+  const ms = (v) => v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 1 : 2)} s` : v >= 10 ? `${Math.round(v)} ms` : `${v.toFixed(v >= 1 ? 1 : 2)} ms`
+  const filtered = (t) => ({ ...Object.fromEntries(Object.entries(f).filter(([, v]) => v)), trace: t.trace_id, start: t.start })
+  const back = () => href.traces(Object.fromEntries(Object.entries(f).filter(([k, v]) => v && !(k === 'range' && v === '1h'))))
+
+  // The spans in tree order (children under their parent, by start), with
+  // their depth; spans whose parent the caller cannot see start a tree.
+  const rows = $derived.by(() => {
+    if (!detail) return []
+    const ids = new Set(detail.spans.map((s) => s.span_id))
+    const kids = {}
+    for (const s of detail.spans) {
+      const p = s.parent_id && ids.has(s.parent_id) ? s.parent_id : ''
+      ;(kids[p] ??= []).push(s)
+    }
+    const out = []
+    const walk = (p, depth) => {
+      for (const s of (kids[p] ?? []).toSorted((a, b) => a.offset_ms - b.offset_ms)) {
+        out.push({ s, depth })
+        if (depth < 40) walk(s.span_id, depth + 1)
+      }
+    }
+    walk('', 0)
+    return out
+  })
+  const total = $derived(Math.max(detail?.duration_ms ?? 0, 0.001))
+  const services = $derived([...new Set((detail?.spans ?? []).map((s) => s.service).filter(Boolean))])
+</script>
+
+<div class="mx-auto max-w-7xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
+    {#if traceId}
+      <a href={back()} class="hover:text-ink">Traces</a><Icon name="chevron" class="size-3 text-faint" /><span class="mono text-ink">{traceId.slice(0, 16)}…</span>
+    {:else}
+      <span class="text-ink">Traces</span>
+    {/if}
+  </nav>
+  <div class="mt-3">
+    <h1 class="text-[26px] font-semibold tracking-tight">{traceId ? 'Trace' : 'Traces'}</h1>
+    <p class="mt-1 text-[13.5px] text-muted">
+      {#if traceId}<span class="mono">{traceId}</span>{:else}Requests through your apps, from the OpenTelemetry spans they send. Newest first.{/if}
+    </p>
+  </div>
+
+  {#if status && !status.available}
+    <div class="card mt-6 px-5 py-6 text-[13px] text-muted">
+      <p class="font-medium text-ink">Tracing is not running.</p>
+      <p class="mt-1">{status.reason} With it, every service gets <span class="mono">OTEL_EXPORTER_OTLP_ENDPOINT</span> and its spans show up here.</p>
+      <MissingComponent what="tracing and the trace collector" />
+    </div>
+  {:else}
+    {#if status && !status.collector}
+      <p class="mt-4 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2.5 text-[12.5px] text-warn">The trace collector is not running: apps do not get the OpenTelemetry env and send no new spans.</p>
+    {/if}
+
+    {#if traceId}
+      {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="tracing and the trace collector" />{/if}{/if}
+      {#if detail}
+        <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-muted">
+          <span><span class="text-ink tabular-nums">{ms(detail.duration_ms)}</span> total</span>
+          <span><span class="text-ink tabular-nums">{detail.spans.length}</span> span{detail.spans.length === 1 ? '' : 's'}{detail.truncated ? ' (first 5000)' : ''}</span>
+          <span>{services.join(', ')}</span>
+          <span>{time(detail.start)}</span>
+          <a class="btn-outline ml-auto h-8 px-3 text-[12.5px]" href={href.logs({ trace: traceId, range: '7d' })}><Icon name="logs" class="size-3.5" />Log lines of this trace</a>
+        </div>
+        <div class="card mt-4 overflow-hidden">
+          <div class="grid grid-cols-[minmax(220px,2fr)_3fr_80px] border-b border-line px-4 py-2 text-[12px] text-faint">
+            <span>Span</span>
+            <span class="flex justify-between"><span>0</span><span>{ms(total / 2)}</span><span>{ms(total)}</span></span>
+            <span class="text-right">Duration</span>
+          </div>
+          {#each rows as { s, depth } (s.span_id)}
+            <button type="button" class="grid w-full grid-cols-[minmax(220px,2fr)_3fr_80px] items-center gap-0 border-b border-line/60 px-4 py-1.5 text-left text-[12.5px] hover:bg-surface-2"
+              aria-expanded={!!open[s.span_id]} onclick={() => (open[s.span_id] = !open[s.span_id])}>
+              <span class="flex min-w-0 items-center gap-1.5" style="padding-left: {depth * 14}px">
+                {#if s.error}<Icon name="alert" class="size-3 shrink-0 text-bad" />{/if}
+                <span class="truncate text-ink" title={s.name}>{s.name}</span>
+                <span class="shrink-0 truncate text-[11.5px] text-faint">{s.service}</span>
+              </span>
+              <span class="relative h-3.5">
+                <span class="absolute top-0 h-full min-w-[2px] rounded-[3px] {s.error ? 'bg-bad' : 'bg-info'}"
+                  style="left: {Math.min(s.offset_ms / total, 1) * 100}%; width: {Math.max(Math.min(s.duration_ms / total, 1 - s.offset_ms / total), 0) * 100}%"
+                  title="{s.name}: {ms(s.duration_ms)} at +{ms(s.offset_ms)}"></span>
+              </span>
+              <span class="text-right tabular-nums text-muted">{ms(s.duration_ms)}</span>
+            </button>
+            {#if open[s.span_id]}
+              <div class="border-b border-line/60 bg-surface-2/60 px-4 py-3 text-[12px]" style="padding-left: {16 + depth * 14}px">
+                <dl class="mono grid grid-cols-[max-content_1fr] gap-x-4 gap-y-0.5">
+                  <dt class="text-faint">span</dt><dd>{s.span_id}{s.kind ? ` · ${s.kind}` : ''}{s.parent_id ? ` · parent ${s.parent_id}` : ''}</dd>
+                  <dt class="text-faint">start</dt><dd>{s.start} (+{ms(s.offset_ms)})</dd>
+                  {#if s.error}<dt class="text-bad">error</dt><dd class="text-bad">{s.status_message || 'status error'}</dd>{/if}
+                  {#each Object.entries(s.attributes ?? {}).toSorted() as [k, v] (k)}<dt class="text-faint">{k}</dt><dd class="break-all">{v}</dd>{/each}
+                  {#each Object.entries(s.resource ?? {}).toSorted() as [k, v] (k)}<dt class="text-faint">resource {k}</dt><dd class="break-all">{v}</dd>{/each}
+                </dl>
+                {#if s.app && s.project}
+                  <a class="mt-2 inline-block font-sans text-info hover:underline" href={href.logs({ project: s.project, app: s.app, range: '1h' })}>Logs of {s.app}</a>
+                {/if}
+              </div>
+            {/if}
+          {:else}
+            <p class="px-4 py-10 text-center text-[13px] text-faint">{loading ? 'Loading…' : 'No spans.'}</p>
+          {/each}
+        </div>
+      {:else if loading}
+        <p class="mt-6 text-[13px] text-faint">Loading…</p>
+      {/if}
+    {:else}
+      <form class="card mt-6 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]" onsubmit={search}>
+        <label class="grid gap-1 text-[12px] text-muted">Project
+          <select class="input" bind:value={f.project} onchange={() => { f.environment = ''; f.app = ''; f.service = '' }}>
+            <option value="">All</option>{#each projects as p (p)}<option value={p}>{p}</option>{/each}
+          </select>
+        </label>
+        <label class="grid gap-1 text-[12px] text-muted">Environment
+          <select class="input" bind:value={f.environment} onchange={() => { f.app = ''; f.service = '' }} disabled={!f.project}>
+            <option value="">All</option>{#each envs as e (e)}<option value={e}>{e}</option>{/each}
+          </select>
+        </label>
+        <label class="grid gap-1 text-[12px] text-muted">App
+          <select class="input" bind:value={f.app} disabled={!f.environment}>
+            <option value="">All</option>{#each apps as a (a)}<option value={a}>{a}</option>{/each}
+          </select>
+        </label>
+        <label class="grid gap-1 text-[12px] text-muted">Service
+          <input class="input mono" bind:value={f.service} placeholder="all" disabled={!f.app} />
+        </label>
+        <label class="grid gap-1 text-[12px] text-muted sm:col-span-2">Span name
+          <input class="input" bind:value={f.name} placeholder="words, any case: GET /api" maxlength="200" />
+        </label>
+        <label class="grid gap-1 text-[12px] text-muted">Slower than (ms)
+          <input class="input" type="number" min="0" bind:value={f.min_ms} placeholder="any" />
+        </label>
+        <label class="grid gap-1 text-[12px] text-muted">Time
+          <select class="input" bind:value={f.range}>
+            {#each [['15m', 'Last 15 min'], ['1h', 'Last hour'], ['6h', 'Last 6 hours'], ['24h', 'Last day'], ['7d', 'Last 7 days']] as [v, l] (v)}<option value={v}>{l}</option>{/each}
+          </select>
+        </label>
+        <div class="flex items-end gap-3">
+          <label class="inline-flex h-9 items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" checked={f.errors === 'true'} onchange={(e) => (f.errors = e.currentTarget.checked ? 'true' : '')} />Errors</label>
+          <button type="submit" class="btn-primary" disabled={loading}><Icon name="search" class="size-3.5" />Search</button>
+        </div>
+      </form>
+
+      {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="tracing and the trace collector" />{/if}{/if}
+
+      <div class="card mt-4 overflow-x-auto">
+        <table class="w-full text-[13px]">
+          <thead class="border-b border-line text-left text-[12px] text-faint">
+            <tr><th class="px-4 py-2 font-normal">Started</th><th class="px-2 py-2 font-normal">Root span</th><th class="px-2 py-2 font-normal">App</th>
+              <th class="px-2 py-2 text-right font-normal">Duration</th><th class="px-2 py-2 text-right font-normal">Spans</th><th class="px-4 py-2 text-right font-normal">Errors</th></tr>
+          </thead>
+          <tbody aria-busy={loading}>
+            {#each traces as t (t.trace_id)}
+              <tr class="border-b border-line/60 hover:bg-surface-2">
+                <td class="whitespace-nowrap px-4 py-2 text-muted tabular-nums">{time(t.start)}</td>
+                <td class="max-w-[28rem] px-2 py-2"><a class="block truncate text-ink hover:underline" href={href.traces(filtered(t))} title={t.root}>{t.root || '(unnamed)'}</a>
+                  <span class="mono text-[11px] text-faint">{t.trace_id.slice(0, 16)}</span></td>
+                <td class="px-2 py-2 text-muted">{t.app ? `${t.project}/${t.environment}/${t.app}` : t.root_service || '·'}{t.services > 1 ? ` +${t.services - 1}` : ''}</td>
+                <td class="px-2 py-2 text-right tabular-nums">{ms(t.duration_ms)}</td>
+                <td class="px-2 py-2 text-right tabular-nums text-muted">{t.spans}</td>
+                <td class="px-4 py-2 text-right tabular-nums {t.errors ? 'text-bad' : 'text-faint'}">{t.errors || '·'}</td>
+              </tr>
+            {:else}
+              <tr><td colspan="6" class="px-4 py-10 text-center text-[13px] text-faint">{loading ? 'Searching…' : 'No traces match.'}</td></tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if more}
+          <div class="border-t border-line px-4 py-2 text-center"><button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={older} disabled={loading}>Older traces</button></div>
+        {/if}
+      </div>
+    {/if}
+  {/if}
+</div>

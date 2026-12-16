@@ -820,6 +820,27 @@ plane never takes LogsQL from a caller: it builds the query from the
 filters, adds the project list of a limited user and keeps the platform's
 namespace to admins, so scoping cannot be escaped with a query.
 
+Tracing follows the same shape with VictoriaTraces as the store (the
+VictoriaLogs engine: spans are rows queried with LogsQL, so the scoping
+code and its rules carry over) and the OpenTelemetry Collector as a
+system job, because apps speak OTLP and a node-local endpoint needs no
+address that changes when the store moves. The collector listens on the
+Docker bridge address of its node, reachable from the containers there but
+not from the network (an OTLP endpoint has no authentication). Apps learn
+it from the env, not from settings: while the collector job exists, each
+deploy adds `OTEL_EXPORTER_OTLP_ENDPOINT` (with Nomad's
+`${attr.driver.docker.bridge_ip}`, so it is right on whichever node the
+instance lands), the service name and resource attributes naming the
+project, environment, app and service; as task env they lose to the app's
+own env. Those attributes are how a limited user's view is scoped, and
+they are only as true as the app that sends them: an app can label spans
+with another project, so traces, like logs, are treated as written by the
+apps (an app can add spans to another project's list, never read one).
+Logs link to traces through a `trace_id` the log collector takes from JSON
+lines, so neither store depends on the other. Tracing is opt-in (unlike
+logs): it costs a collector per node and does nothing until apps are
+instrumented.
+
 The metrics history reuses the Prometheus the app autoscaling job already
 runs rather than adding a metrics stack: it scrapes the Nomad agents and the
 edge anyway, so keeping a few more series (node CPU/memory/disk, allocation

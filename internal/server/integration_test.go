@@ -458,7 +458,7 @@ scrape_configs:
 		id := proj + "--staging--logger"
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
 			map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c",
-				"i=0; while true; do i=$((i+1)); echo \"it-logline $i\"; echo \"ERROR it-boom $i\" >&2; sleep 1; done"}}}})
+				"i=0; while true; do i=$((i+1)); echo \"it-logline $i\"; echo \"ERROR it-boom $i\" >&2; echo '{\"msg\":\"it-traced\",\"traceId\":\"0AF7651916CD43DD8448EB211C80319C\"}'; sleep 1; done"}}}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 
 		var res any
@@ -493,6 +493,12 @@ scrape_configs:
 		if n := len(get(errs, "entries").([]any)); n == 0 || get(errs, "more") != true && n == 5 {
 			t.Fatalf("errors %v", errs)
 		}
+		// Lines that carry a trace ID: the trace filter.
+		tl := root.must(200, "GET", "/api/logs?project="+proj+"&app=logger&trace=0af7651916cd43dd8448eb211c80319c&limit=3", nil)
+		if es := get(tl, "entries").([]any); len(es) == 0 || get(es[0], "trace_id") != "0af7651916cd43dd8448eb211c80319c" || !strings.Contains(fmt.Sprint(get(es[0], "message")), "it-traced") {
+			t.Fatalf("trace filter: %v", tl)
+		}
+		root.must(422, "GET", "/api/logs?trace=xyz", nil)
 		root.must(422, "GET", "/api/logs?range=1y", nil)
 		root.must(422, "GET", "/api/logs?app=Bad%20Name", nil)
 		// The platform's own jobs: admins.
@@ -526,6 +532,111 @@ scrape_configs:
 		st := root.must(200, "GET", "/api/logs/status", nil)
 		if get(st, "available") != true {
 			t.Fatalf("status %v", st)
+		}
+	})
+
+	t.Run("tracing", func(t *testing.T) {
+		root.t = t
+		// The real jobs: VictoriaTraces and the OpenTelemetry Collector
+		// (system job, on this node's Docker bridge address).
+		for _, f := range []string{"traces", "trace-collector"} {
+			src, err := os.ReadFile("../../deploy/jobs/" + f + ".nomad.hcl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			vars := ""
+			if f == "traces" {
+				vars = "max_disk_mb = 500\n"
+			}
+			job, err := nc.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: string(src), Canonicalize: true, Variables: vars})
+			if err != nil {
+				t.Fatal(f, err)
+			}
+			if _, _, err := nc.Jobs().Register(job, nil); err != nil {
+				t.Fatal(f, err)
+			}
+			defer s.purgeJob(*job.ID, &api.WriteOptions{Namespace: render.SystemNamespace})
+		}
+		// An app that speaks OTLP/JSON to the endpoint flotila gives it, with
+		// the resource attributes from OTEL_RESOURCE_ATTRIBUTES (as an SDK
+		// would): a server span and a failing client span under it.
+		script := `while true; do
+  tid=$(head -c16 /dev/urandom | od -An -tx1 | tr -d ' \n'); r=$(head -c8 /dev/urandom | od -An -tx1 | tr -d ' \n'); c=$(head -c8 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  now=$(date +%s)
+  attrs="{\"key\":\"service.name\",\"value\":{\"stringValue\":\"$OTEL_SERVICE_NAME\"}}"
+  IFS=,; for kv in $OTEL_RESOURCE_ATTRIBUTES; do attrs="$attrs,{\"key\":\"${kv%%=*}\",\"value\":{\"stringValue\":\"${kv#*=}\"}}"; done; unset IFS
+  body="{\"resourceSpans\":[{\"resource\":{\"attributes\":[$attrs]},\"scopeSpans\":[{\"spans\":[{\"traceId\":\"$tid\",\"spanId\":\"$r\",\"name\":\"GET /it-trace\",\"kind\":2,\"startTimeUnixNano\":\"${now}000000000\",\"endTimeUnixNano\":\"${now}300000000\",\"attributes\":[{\"key\":\"http.route\",\"value\":{\"stringValue\":\"/it-trace\"}}]},{\"traceId\":\"$tid\",\"spanId\":\"$c\",\"parentSpanId\":\"$r\",\"name\":\"db query\",\"kind\":3,\"startTimeUnixNano\":\"${now}100000000\",\"endTimeUnixNano\":\"${now}200000000\",\"status\":{\"code\":2,\"message\":\"it-fail\"}}]}]}]}"
+  wget -q -O /dev/null --header 'Content-Type: application/json' --post-data "$body" "$OTEL_EXPORTER_OTLP_ENDPOINT/v1/traces" || echo "post to $OTEL_EXPORTER_OTLP_ENDPOINT failed"
+  sleep 2
+done`
+		id := proj + "--staging--tracer"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", script}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if env := job.TaskGroups[0].Tasks[0].Env; env["OTEL_SERVICE_NAME"] != "tracer-worker" || !strings.Contains(env["OTEL_RESOURCE_ATTRIBUTES"], "flotila.project="+proj) {
+			t.Fatalf("env %v", env)
+		}
+
+		// A whole trace: the store may have one span of the newest so far.
+		var tr any
+		for deadline := time.Now().Add(3 * time.Minute); tr == nil; time.Sleep(3 * time.Second) {
+			code, body := root.call("GET", "/api/traces?project="+proj+"&environment=staging&app=tracer&range=15m", nil)
+			if code == 200 {
+				for _, x := range get(body, "traces").([]any) {
+					if get(x, "spans") == 2.0 {
+						tr = x
+						break
+					}
+				}
+			}
+			if tr == nil && time.Now().After(deadline) {
+				t.Fatalf("no whole trace: %d %v", code, body)
+			}
+		}
+		if get(tr, "root") != "GET /it-trace" || get(tr, "root_service") != "tracer-worker" || get(tr, "spans") != 2.0 || get(tr, "errors") != 1.0 ||
+			get(tr, "app") != "tracer" || get(tr, "project") != proj || get(tr, "duration_ms") != 300.0 {
+			t.Fatalf("trace %v", tr)
+		}
+		tid := fmt.Sprint(get(tr, "trace_id"))
+		// Filters: a span's name, errors, duration.
+		if n := len(get(root.must(200, "GET", "/api/traces?app=tracer&errors=true&name=db%20query&min_ms=50", nil), "traces").([]any)); n == 0 {
+			t.Fatal("filters found nothing")
+		}
+		if n := len(get(root.must(200, "GET", "/api/traces?app=tracer&min_ms=1000", nil), "traces").([]any)); n != 0 {
+			t.Fatalf("min_ms=1000 found %d", n)
+		}
+		d := root.must(200, "GET", "/api/traces/"+tid+"?start="+url.QueryEscape(fmt.Sprint(get(tr, "start"))), nil)
+		sp := get(d, "spans").([]any)
+		if len(sp) != 2 || get(sp[0], "name") != "GET /it-trace" || get(sp[0], "kind") != "server" || get(sp[0], "attributes", "http.route") != "/it-trace" ||
+			get(sp[1], "parent_id") != get(sp[0], "span_id") || get(sp[1], "error") != true || get(sp[1], "offset_ms") != 100.0 || get(sp[1], "duration_ms") != 100.0 {
+			t.Fatalf("spans %v", sp)
+		}
+		root.must(200, "GET", "/api/traces/"+tid, nil) // without start: the last days
+		root.must(422, "GET", "/api/traces/nothex", nil)
+		root.must(422, "GET", "/api/traces?min_ms=x", nil)
+		root.must(404, "GET", "/api/traces/0123456789abcdef0123456789abcdef", nil)
+
+		// A project-limited user: none of these spans.
+		root.must(200, "PUT", "/api/users/ittraces", map[string]any{"role": "viewer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/ittraces", nil)
+		tok := root.must(200, "POST", "/api/users/ittraces/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		lim.must(422, "GET", "/api/traces?project="+proj, nil)
+		if n := len(get(lim.must(200, "GET", "/api/traces?app=tracer", nil), "traces").([]any)); n != 0 {
+			t.Fatalf("limited user sees %d traces of another project", n)
+		}
+		lim.must(404, "GET", "/api/traces/"+tid, nil)
+
+		st := root.must(200, "GET", "/api/traces/status", nil)
+		if get(st, "available") != true || get(st, "collector") != true {
+			t.Fatalf("status %v", st)
+		}
+		if c := root.must(200, "GET", "/api/components/trace-collector", nil); get(c, "installed") != true {
+			t.Fatalf("component %v", c)
 		}
 	})
 
@@ -3425,7 +3536,7 @@ scrape_configs:
 		sysWr := &api.WriteOptions{Namespace: render.SystemNamespace}
 		defer s.purgeJob("flotila-snapshot", sysWr)
 		defer nc.Variables().Delete("flotila/components/snapshots", nil)
-		for _, key := range []string{"edge", "registry", "logs", "log-collector", "autoscaler", "snapshots"} {
+		for _, key := range []string{"edge", "registry", "logs", "log-collector", "traces", "trace-collector", "autoscaler", "snapshots"} {
 			vars := map[string]string{}
 			if key == "registry" {
 				vars["domain"] = "registry.it.localhost"

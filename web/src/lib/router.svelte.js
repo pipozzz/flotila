@@ -9,6 +9,7 @@
 //   #/account                own password and API tokens
 //   #/notifications          channels (admin)
 //   #/logs[?project=…&…]     central logs: search and live tail
+//   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
@@ -41,6 +42,7 @@ function parse(h) {
     case 'account': return { name: 'account' }
     case 'notifications': return { name: 'notifications' }
     case 'logs': return { name: 'logs', query: Object.fromEntries(new URLSearchParams(qs)) }
+    case 'traces': return { name: 'traces', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
     case 'import': return { name: 'importCompose', project: parts[1], env: parts[2] }
@@ -83,6 +85,7 @@ export const href = {
   notifications: () => '#/notifications',
   // params: URLSearchParams or an object of filters
   logs: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/logs' + (q ? '?' + q : '') },
+  traces: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/traces' + (q ? '?' + q : '') },
   rollouts: () => '#/rollouts',
   rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
   newRollout: () => '#/rollouts/new',

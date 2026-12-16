@@ -2,7 +2,9 @@
 # output of the containers Nomad runs from the Docker API and sends it to
 # the store (jobs/logs.nomad.hcl, Nomad service flotila-logs), with fields
 # for searching: namespace, job, group, task, alloc, node, stream, level,
-# and project / environment / app from the job ID (<project>--<env>--<name>).
+# project / environment / app from the job ID (<project>--<env>--<name>),
+# and trace_id from JSON lines that carry one (trace_id, traceId, traceID,
+# otelTraceID or trace.id: 32 hex digits), linking a line to its trace.
 #
 # The job, group and task names come from the containers' labels: Nomad
 # clients need them in their docker plugin config (bootstrap.sh sets it):
@@ -72,12 +74,20 @@ job "flotila-log-collector" {
               if job == "" || starts_with(job, "flotila-log") { abort }
               msg = string(.message) ?? ""
               lvl = ""
+              tid = ""
               parsed, err = parse_json(msg)
               if err == null && is_object(parsed) {
                 v = parsed.level
                 if v == null { v = parsed.lvl }
                 if v == null { v = parsed.severity }
                 lvl = downcase(string(v) ?? "")
+                t = parsed.trace_id
+                if t == null { t = parsed.traceId }
+                if t == null { t = parsed.traceID }
+                if t == null { t = parsed.otelTraceID }
+                if t == null { t = get(parsed, ["trace", "id"]) ?? null }
+                tid = downcase(string(t) ?? "")
+                if !match(tid, r'^[0-9a-f]{32}$') { tid = "" }
               }
               if lvl == "" {
                 head = slice(msg, 0, 120) ?? msg
@@ -102,6 +112,7 @@ job "flotila-log-collector" {
                 "stream": .stream,
                 "level": lvl,
               }
+              if tid != "" { out.trace_id = tid }
               if length(parts) == 3 {
                 out.project = parts[0]
                 out.environment = parts[1]
