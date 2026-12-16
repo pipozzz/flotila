@@ -543,6 +543,28 @@ written by the replica that won the state write.
   (`sso` on the user) and the provider's subject is pinned on first use;
   `auto_create` makes accounts only when the provider is limited by domain,
   org or group. SSO leaves 2FA to the provider and ends in a normal session.
+- **SAML** providers keep the IdP's metadata in the provider record
+  (fetched from `metadata_url` on save, so a rotated certificate needs a
+  save). Signature checking (goxmldsig, through gosaml2) is the one part of
+  sign-in flotila does not write itself: XML signatures are easy to get
+  wrong (wrapping, canonicalization). Only SP-initiated sign-in: the
+  AuthnRequest ID goes into the signed state cookie, and the assertion's
+  `InResponseTo` must match it. The IdP posts the response cross-site,
+  where a SameSite=Lax cookie is not sent, so the ACS validates the
+  response, puts the identity into a signed 2-minute blob and redirects
+  (303) to a GET of the callback, a top-level navigation that carries the
+  cookie; only there are the two compared and the session issued.
+- **SCIM** per provider at `/api/scim/<name>/v2`, outside `need()` (the
+  caller is the IdP, with the provider's token, stored as SHA-256 in the
+  provider record), but with the same read-only guard and audit
+  (`scim:<name>`). Users are flotila accounts (`scim` = the provider,
+  `disabled`), groups are teams marked with the provider: SCIM owns their
+  name and members and `PUT /api/teams` keeps those, while bindings stay
+  the admins'. SCIM never sets roles, so a compromised IdP token can
+  create viewers (or the provider's `auto_create` role) and lock people
+  out, but not raise anyone's role. `disabled` is checked wherever a user
+  is loaded for a request (session, token, password and SSO sign-in) and
+  bumps `gen`.
 
 ### Projects
 

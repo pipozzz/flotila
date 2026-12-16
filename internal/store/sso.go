@@ -11,7 +11,8 @@ import (
 const ssoPrefix = "flotila/sso/"
 
 // SSOProvider is a single sign-on provider: any OpenID Connect issuer
-// (Google, Microsoft, GitLab, Keycloak, Authentik, …) or GitHub (OAuth).
+// (Google, Microsoft, GitLab, Keycloak, Authentik, …), GitHub (OAuth) or a
+// SAML 2.0 identity provider (Okta, Entra ID, ADFS, …).
 // ClientSecret is write-only in the API.
 type SSOProvider struct {
 	Name         string `json:"name"`
@@ -31,6 +32,20 @@ type SSOProvider struct {
 	// AutoCreate: a role ("viewer", …) gives people the provider lets in an
 	// account on first sign-in. Empty: only users an admin linked can sign in.
 	AutoCreate string `json:"auto_create,omitempty"`
+
+	// SAML 2.0: the identity provider's metadata XML (fetched from
+	// MetadataURL when that is set) and the attributes with the email,
+	// display name and groups (defaults: the NameID for email, then
+	// common names; see samlAttr).
+	MetadataURL string `json:"metadata_url,omitempty"`
+	Metadata    string `json:"metadata,omitempty"`
+	EmailAttr   string `json:"email_attribute,omitempty"`
+	NameAttr    string `json:"name_attribute,omitempty"`
+	GroupsAttr  string `json:"groups_attribute,omitempty"`
+
+	// SCIMHash is the SHA-256 (hex) of the SCIM provisioning token; empty =
+	// SCIM off. Never in the API.
+	SCIMHash string `json:"scim_hash,omitempty"`
 }
 
 func (s *Store) GetSSO(name string) (*SSOProvider, error) {

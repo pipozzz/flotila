@@ -40,7 +40,8 @@ func teamView(t auth.Team) auth.Team {
 }
 
 // putTeam creates or replaces a team (admin): members must be existing
-// users, bindings name projects and roles.
+// users, bindings name projects and roles. Teams from SCIM keep their
+// description and members.
 func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("team")
 	var t auth.Team
@@ -79,8 +80,15 @@ func (s *Server) putTeam(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	err = s.store.UpdateTeams(func(m map[string]auth.Team) error {
-		if _, ok := m[name]; !ok && len(m) >= 200 {
+		old, ok := m[name]
+		if !ok && len(m) >= 200 {
 			return errTooManyTeams
+		}
+		// A team from SCIM keeps what the identity provider sets (name,
+		// members); admins give it bindings.
+		t.SCIM, t.SCIMExternal = old.SCIM, old.SCIMExternal
+		if old.SCIM != "" {
+			t.Description, t.Members = old.Description, old.Members
 		}
 		m[name] = t
 		return nil

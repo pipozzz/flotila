@@ -53,7 +53,8 @@
   }
   function openEdit(u) {
     ed = { isNew: false, name: u.name, role: u.role, projects: [...(u.projects ?? [])], password: '', self: u.name === session.me.name, hadPassword: u.has_password,
-      totp: u.totp, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) }, bindings: (u.bindings ?? []).map((b) => ({ ...b })), teams: u.teams ?? [] }
+      totp: u.totp, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) }, bindings: (u.bindings ?? []).map((b) => ({ ...b })), teams: u.teams ?? [],
+      disabled: !!u.disabled, disabled0: !!u.disabled, scim: u.scim ?? '' }
     tried = false; edOpen = true
   }
   async function saveUser(e) {
@@ -71,6 +72,7 @@
       if (v !== (ed.sso0[k] ?? '')) sso[k] = v
     }
     if (Object.keys(sso).length) body.sso = sso
+    if (!ed.isNew && ed.disabled !== ed.disabled0) body.disabled = ed.disabled
     try {
       await api.putUser(ed.name, body)
       toast(ed.isNew ? `Added ${ed.name}` : `Saved ${ed.name}`)
@@ -142,7 +144,9 @@
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5 md:grid md:grid-cols-[2.25rem_minmax(0,1fr)_7.5rem_minmax(0,11rem)_auto]">
             <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent/80 to-info/80 text-[14px] font-semibold text-accent-ink">{u.name[0]?.toUpperCase()}</span>
             <div class="min-w-0 flex-1 basis-48 md:basis-auto">
-              <p class="flex items-center gap-2 text-[14px] font-medium">{u.name}{#if self}<span class="chip !text-[10.5px]">you</span>{/if}</p>
+              <p class="flex items-center gap-2 text-[14px] font-medium {u.disabled ? 'text-faint line-through' : ''}">{u.name}{#if self}<span class="chip !text-[10.5px] no-underline">you</span>{/if}
+                {#if u.disabled}<span class="chip !text-[10.5px] text-bad">disabled</span>{/if}
+                {#if u.scim}<span class="chip !text-[10.5px]" title="Managed by SCIM from {provOf(u.scim)?.title || u.scim}">SCIM</span>{/if}</p>
               <p class="mt-0.5 text-[12px] text-faint">
                 {[u.has_password ? (u.totp ? 'Password + 2FA' : 'Password') : Object.keys(u.sso ?? {}).length ? 'Single sign-on' : 'API tokens only',
                   ...Object.entries(u.sso ?? {}).map(([p, v]) => `${provOf(p)?.title || p}: ${v}`),
@@ -249,6 +253,12 @@
               {/each}
             </div>
           </div>
+        {/if}
+        {#if !ed.isNew && !ed.self}
+          <label class="flex flex-wrap items-center gap-3 rounded-lg border border-line px-3 py-2.5">
+            <input type="checkbox" class="size-4 accent-[var(--color-bad)]" bind:checked={ed.disabled} />
+            <span class="min-w-0 flex-1 text-[13px]">Disabled<span class="block text-[12px] text-faint">Cannot sign in; sessions and API tokens stop working.{ed.scim ? ` The account is managed by SCIM from ${provOf(ed.scim)?.title || ed.scim}, which may change this again.` : ''}</span></span>
+          </label>
         {/if}
         {#if !ed.isNew && ed.totp}
           <div class="flex flex-wrap items-center gap-3 rounded-lg border border-line px-3 py-2.5">

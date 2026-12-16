@@ -22,7 +22,8 @@ single sign-on do not ask for it.
 
 **Single sign-on.** Admins add providers under Users (or
 `PUT /api/sso/providers/{name}`): any OpenID Connect issuer (Google,
-Microsoft, GitLab, Keycloak, Authentik, …) or GitHub. Register
+Microsoft, GitLab, Keycloak, Authentik, …), GitHub, or a SAML 2.0
+identity provider (below). Register
 `https://<admin host>/api/sso/<name>/callback` at the provider
 (`FLOTILA_PUBLIC_URL` overrides the host the request came in on).
 
@@ -44,6 +45,61 @@ PUT /api/sso/providers/github
   a renamed GitHub login cannot take the account over.
 - SSO users need no password; roles, projects and tokens work as for anyone.
   `client_secret` is write-only. Sign-ins are in the audit log as `sso:<name>`.
+
+### SAML
+
+For Okta, Microsoft Entra ID, ADFS, JumpCloud, Google Workspace and other
+SAML 2.0 identity providers, add a provider of kind `saml`. At the identity
+provider, create a SAML app with:
+
+- **ACS (reply) URL**: `https://<admin host>/api/sso/<name>/callback`
+- **Entity ID (audience)**: `https://<admin host>/api/sso/<name>/metadata`
+  (flotila's metadata is served there too, for IdPs that import it)
+- **NameID**: a stable id (persistent) or the email; attributes `email`,
+  `displayName` and `groups` if you limit by groups
+
+Then give flotila the IdP's metadata, by URL (read on every save) or as XML:
+
+```
+PUT /api/sso/providers/okta
+{"kind":"saml","title":"Okta","metadata_url":"https://acme.okta.com/app/…/sso/saml/metadata",
+ "domains":["firma.sk"],"groups":["flotila"],"auto_create":"viewer"}
+```
+
+The email comes from `email_attribute` (default: `email`, `mail`, the
+Entra ID email claim, or the NameID when it is an email), the name from
+`name_attribute`, groups from `groups_attribute` (default `groups`, or the
+Entra ID groups claim). flotila checks the signature against the
+certificate in the metadata, the issuer, audience, recipient and validity,
+and that the response answers the sign-in this browser started; sign-ins
+started at the identity provider (IdP-initiated) are refused. Users are
+linked by the email as for OpenID Connect, and the NameID is pinned.
+
+## SCIM provisioning
+
+With SCIM the identity provider creates, updates and deactivates flotila
+accounts itself, and syncs its groups into teams. Turn it on for a
+provider under Users (**Enable SCIM**) or with
+`POST /api/sso/providers/{name}/scim`, which returns the token once; give
+the identity provider the base URL `https://<admin host>/api/scim/<name>/v2`
+and the token (Bearer). A new token replaces the old one;
+`DELETE /api/sso/providers/{name}/scim` turns SCIM off and keeps the accounts.
+
+- **Users** are the accounts linked to the provider and those SCIM made.
+  `userName` is the linked email; new accounts get the provider's
+  `auto_create` role (viewer when unset), and a username made from the
+  email. `active: false` disables the account: it cannot sign in and its
+  sessions and API tokens stop working (admins can also disable a user,
+  `PUT /api/users/{name} {"disabled":true}`). `DELETE` removes it. SCIM
+  never changes roles.
+- **Groups** become teams marked as the provider's: SCIM sets their name
+  and members, admins give them roles in projects (bindings). The team's
+  name is made from the group's display name (`Platform Ops` →
+  `platform-ops`).
+- Supported: `GET/POST /Users`, `GET/PUT/PATCH/DELETE /Users/{id}`, the
+  same for `/Groups`, filters `userName eq "…"`, `externalId eq "…"` and
+  `displayName eq "…"`, paging, `/ServiceProviderConfig` and
+  `/ResourceTypes`. Changes are in the audit log as `scim:<name>`.
 
 ## Project limits
 
