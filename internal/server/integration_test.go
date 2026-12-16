@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -753,6 +754,183 @@ done`
 			t.Fatalf("hash changed: %q → %q", s1.Meta["flotila_auth_0"], s2.Meta["flotila_auth_0"])
 		}
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
+	t.Run("canary deploys", func(t *testing.T) {
+		root.t = t
+		// The real edge (Caddy and its template) on this node, on ports of
+		// its own, keeping certificates on disk (not in a Consul on 8500).
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		node := nodes[0].ID
+		yes := "true"
+		if _, err := nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node, Meta: map[string]*string{"flotila_edge": &yes}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node, Meta: map[string]*string{"flotila_edge": nil}}, nil)
+		if err := s.store.SetEdgeVar("STORAGE", "storage file_system /tmp/flotila-it-caddy"); err != nil {
+			t.Fatal(err)
+		}
+		defer s.store.SetEdgeVar("STORAGE", "")
+		src, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ver, _ := os.ReadFile("../../deploy/caddy/VERSION")
+		vars := fmt.Sprintf("caddy_image = %q\nhttp_port = 18081\nhttps_port = 18444\n", "ghcr.io/pipozzz/flotila-caddy:"+strings.TrimSpace(string(ver)))
+		for i := 0; ; i++ { // dynamic node meta reaches the scheduler in a few seconds
+			job, err := nc.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: string(src), Canonicalize: true, Variables: vars})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := nc.Jobs().Register(job, nil); err != nil {
+				t.Fatal(err)
+			}
+			if n, _, err := nc.Nodes().Info(node, nil); err == nil && n.Meta["flotila_edge"] == "true" || i > 30 {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		defer s.purgeJob("flotila-edge", nil)
+
+		host := "canary.it.localhost"
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+		defer tr.CloseIdleConnections()
+		hit := func(canary bool) string {
+			req, _ := http.NewRequest("GET", "https://"+host+"/", nil)
+			if canary {
+				req.Header.Set("X-Flotila-Canary", "1")
+			}
+			resp, err := hc.Do(req)
+			if err != nil {
+				return "error: " + err.Error()
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			for _, l := range strings.Split(string(b), "\n") {
+				if n, ok := strings.CutPrefix(l, "Name: "); ok {
+					return strings.TrimSpace(n)
+				}
+			}
+			return fmt.Sprintf("%d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		}
+		// counts of the versions answering n requests
+		spread := func(n int) map[string]int {
+			out := map[string]int{}
+			for range n {
+				out[hit(false)]++
+			}
+			return out
+		}
+		until := func(what string, ok func() bool) {
+			for deadline := time.Now().Add(3 * time.Minute); !ok(); time.Sleep(2 * time.Second) {
+				if time.Now().After(deadline) {
+					t.Fatalf("waited for %s", what)
+				}
+			}
+		}
+
+		id := proj + "--staging--canary"
+		spec := func(name string, deploy map[string]any) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web", "port": 80, "count": 2, "cpu": 50, "memory_mb": 32,
+				"domains": []string{host}, "command": []string{"--name", name}, "deploy": deploy}}}
+		}
+		canary := map[string]any{"strategy": "canary", "weight": 50}
+		root.must(422, "PUT", "/api/apps/"+id, spec("v1", map[string]any{"strategy": "canary", "weight": 120}))
+		root.must(422, "PUT", "/api/apps/"+id, spec("v1", map[string]any{"strategy": "red_black"}))
+		root.must(422, "PUT", "/api/apps/"+id, spec("v1", map[string]any{"strategy": "canary", "auto_promote_seconds": 5}))
+		root.must(200, "PUT", "/api/apps/"+id, spec("v1", canary))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitHealthy(t, root, "apps", id, 0)
+		until("the edge to serve v1", func() bool { return hit(false) == "v1" })
+		if c := root.must(200, "GET", "/api/apps/"+id+"/canary", nil); get(c, "active") != false {
+			t.Fatalf("first version: %v", c)
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/canary/promote", nil)
+
+		// v2: one new instance next to the two old ones, half the traffic.
+		root.must(200, "PUT", "/api/apps/"+id, spec("v2", canary))
+		var c any
+		until("the canary to be healthy", func() bool {
+			c = root.must(200, "GET", "/api/apps/"+id+"/canary", nil)
+			return get(c, "ready") == true
+		})
+		cs := get(c, "services", 0)
+		if get(c, "active") != true || get(cs, "service") != "web" || get(cs, "strategy") != "canary" || get(cs, "weight") != 50.0 ||
+			get(cs, "desired") != 1.0 || get(cs, "healthy") != 1.0 || get(cs, "healthy_since") == nil {
+			t.Fatalf("canary %v", c)
+		}
+		until("both versions at the edge", func() bool { sp := spread(40); return sp["v1"] > 5 && sp["v2"] > 5 && sp["v1"]+sp["v2"] == 40 })
+		for range 5 {
+			if v := hit(true); v != "v2" {
+				t.Fatalf("canary header got %s", v)
+			}
+		}
+		// A live weight: none to the new version, then all of it.
+		root.must(422, "PUT", "/api/apps/"+id+"/canary/weight", map[string]any{"service": "web", "weight": 101})
+		root.must(404, "PUT", "/api/apps/"+id+"/canary/weight", map[string]any{"service": "nope", "weight": 1})
+		if c := root.must(200, "PUT", "/api/apps/"+id+"/canary/weight", map[string]any{"service": "web", "weight": 0}); get(c, "services", 0, "weight") != 0.0 {
+			t.Fatalf("weight 0: %v", c)
+		}
+		until("only v1", func() bool { sp := spread(20); return sp["v1"] == 20 })
+		root.must(200, "PUT", "/api/apps/"+id+"/canary/weight", map[string]any{"service": "web", "weight": 100})
+		until("only v2", func() bool { sp := spread(20); return sp["v2"] == 20 })
+
+		// Promote: v2 everywhere, the weight override gone.
+		root.must(200, "POST", "/api/apps/"+id+"/canary/promote", nil)
+		waitHealthy(t, root, "apps", id, 0)
+		until("v2 promoted", func() bool {
+			c := root.must(200, "GET", "/api/apps/"+id+"/canary", nil)
+			return get(c, "active") == false && spread(10)["v2"] == 10
+		})
+		if w, _ := s.store.EdgeVarItem("CANARY_WEIGHTS"); w != "" {
+			t.Fatalf("weights after promote: %q", w)
+		}
+
+		// v3, then abort: the new instance goes, v2 stays, and so does the
+		// app's record.
+		root.must(200, "PUT", "/api/apps/"+id, spec("v3", canary))
+		until("the v3 canary", func() bool { return get(root.must(200, "GET", "/api/apps/"+id+"/canary", nil), "ready") == true })
+		until("v3 at the edge", func() bool { return spread(20)["v3"] > 0 })
+		root.must(200, "POST", "/api/apps/"+id+"/canary/abort", nil)
+		if cmd := fmt.Sprint(get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0, "command")); cmd != "[--name v2]" {
+			t.Fatalf("record after abort: %s", cmd)
+		}
+		until("only v2 again", func() bool {
+			c := root.must(200, "GET", "/api/apps/"+id+"/canary", nil)
+			return get(c, "active") == false && spread(20)["v2"] == 20
+		})
+		root.must(409, "POST", "/api/apps/"+id+"/canary/abort", nil)
+
+		// Blue-green with an automatic promote: two new instances, no
+		// traffic but the header's, promoted by the loop after 30 s.
+		bg := map[string]any{"strategy": "blue_green", "auto_promote_seconds": 30}
+		root.must(200, "PUT", "/api/apps/"+id, spec("v2", bg)) // the strategy alone: no new instances
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(200, "PUT", "/api/apps/"+id, spec("v4", bg))
+		until("the green instances", func() bool {
+			c = root.must(200, "GET", "/api/apps/"+id+"/canary", nil)
+			return get(c, "ready") == true
+		})
+		if cs := get(c, "services", 0); get(cs, "desired") != 2.0 || get(cs, "weight") != 0.0 || get(cs, "auto_promote_at") == nil {
+			t.Fatalf("blue-green %v", c)
+		}
+		until("green behind the header only", func() bool { return hit(true) == "v4" && spread(10)["v2"] == 10 })
+		s.canaryOnce(time.Now().UTC()) // not yet due
+		if get(root.must(200, "GET", "/api/apps/"+id+"/canary", nil), "active") != true {
+			t.Fatal("promoted before its time")
+		}
+		until("the automatic promote", func() bool {
+			s.canaryOnce(time.Now().UTC())
+			return get(root.must(200, "GET", "/api/apps/"+id+"/canary", nil), "active") == false
+		})
+		until("v4 everywhere", func() bool { return spread(10)["v4"] == 10 })
 	})
 
 	t.Run("maintenance and error pages", func(t *testing.T) {

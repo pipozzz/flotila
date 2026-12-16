@@ -101,7 +101,14 @@
     auto: !!s.autoscale,
     as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
       mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120 },
+    dep: { strategy: s.deploy?.strategy || 'rolling', weight: s.deploy?.weight ?? (s.deploy?.strategy === 'blue_green' ? 0 : 10),
+      auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
   })
+  const strategies = [
+    { key: 'rolling', label: 'Rolling', help: 'One new instance at a time; each one takes over once healthy.' },
+    { key: 'canary', label: 'Canary', help: 'One new instance next to the old ones gets a share of the traffic until you promote or abort it.' },
+    { key: 'blue_green', label: 'Blue-green', help: 'A full set of new instances, reachable with the canary header or cookie; promote switches all traffic at once.' },
+  ]
   let services = $state([svc({ name: 'web', port: 8080, count: 2 })])
   const cronRow = (c = {}) => ({
     key: ++seq, name: c.name ?? '', schedule: c.schedule ?? '0 3 * * *', time_zone: c.time_zone ?? '',
@@ -174,6 +181,8 @@
       else if (seen.has(s.name)) e[`s${i}.name`] = 'This service name is already used.'
       seen.add(s.name)
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
+      if (s.dep.strategy !== 'rolling' && !s.volumes.length && (+s.dep.weight < 0 || +s.dep.weight > 100)) e[`s${i}.dep`] = 'Traffic share: 0–100 %.'
+      else if (s.dep.strategy !== 'rolling' && !s.volumes.length && s.dep.auto && !(+s.dep.after >= 30 && +s.dep.after <= 86400)) e[`s${i}.dep`] = 'Promote after 30 s to 1 day.'
       if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
@@ -254,6 +263,9 @@
         if (m.on || m.message.trim() || m.allow_ips.length) o.maintenance = { enabled: m.on, ...(m.message.trim() ? { message: m.message.trim() } : {}), ...(m.allow_ips.length ? { allow_ips: m.allow_ips } : {}) }
         const pages = Object.fromEntries(pageCodes.filter((c) => s.pages[c].trim()).map((c) => [c, s.pages[c].trim()]))
         if (Object.keys(pages).length) o.error_pages = pages
+      }
+      if (!s.volumes.length && s.dep.strategy !== 'rolling') {
+        o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
       }
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
@@ -589,6 +601,37 @@
                               <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
                             </Field>
                           {/if}
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                      <p class="text-[13.5px] font-medium">New versions</p>
+                      <div class="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Deploy strategy of {s.name || 'the service'}">
+                        {#each strategies as st (st.key)}
+                          <button type="button" role="radio" aria-checked={s.dep.strategy === st.key}
+                            onclick={() => { if (s.dep.strategy !== st.key) s.dep.weight = st.key === 'blue_green' ? 0 : 10; s.dep.strategy = st.key }}
+                            class="h-8 rounded-lg border px-3 text-[12.5px] font-medium transition-colors {s.dep.strategy === st.key ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong hover:text-ink'}">{st.label}</button>
+                        {/each}
+                      </div>
+                      <p class="mt-1.5 text-[12.5px] text-muted">{strategies.find((x) => x.key === s.dep.strategy)?.help}</p>
+                      {#if s.dep.strategy !== 'rolling'}
+                        {#if err(`s${i}.dep`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.dep`)}</p>{/if}
+                        <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                          {#if s.web && !s.tcp}
+                            <Field label="Traffic to the new version" id="s{s.key}-dw" hint="Until promoted; change it live on the app's page.">
+                              <Stepper id="s{s.key}-dw" bind:value={s.dep.weight} min={0} max={100} step={5} suffix="%" />
+                            </Field>
+                          {/if}
+                          <div class="sm:col-span-2">
+                            <div class="flex items-start gap-3">
+                              <Toggle id="s{s.key}-da" bind:checked={s.dep.auto} label="Promote automatically" />
+                              <div class="min-w-0">
+                                <label for="s{s.key}-da" class="text-[13px] font-medium">Promote automatically</label>
+                                <p class="mt-0.5 text-[12px] text-muted">After the new instances have been healthy this long with no alert of the app firing; an alert meanwhile aborts.</p>
+                                {#if s.dep.auto}<div class="mt-2 max-w-48"><Stepper id="s{s.key}-dafter" bind:value={s.dep.after} min={30} max={86400} step={60} suffix="s" /></div>{/if}
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       {/if}
                     </div>

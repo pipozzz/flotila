@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,11 @@ const (
 	RedirectTag = "flotila.redirect="
 	// TCPTag: "flotila.tcp=<port>", a TCP service the edge listens for.
 	TCPTag = "flotila.tcp="
+	// CanaryTag marks the new instances of a canary or blue-green service
+	// while they wait for promotion (Nomad's canary_tags); the edge gives
+	// them the service's canary weight (meta flotila_weight, or the edge
+	// variable's CANARY_WEIGHTS) and the canary header or cookie.
+	CanaryTag = "flotila.canary"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -160,10 +166,20 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort))
 			check = api.ServiceCheck{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second}
 		}
+		meta := edgeMeta(&sv)
+		var canaryTags []string
+		if sv.Staged() {
+			if meta == nil {
+				meta = map[string]string{}
+			}
+			meta["flotila_weight"] = strconv.Itoa(sv.CanaryWeight())
+			canaryTags = append(slices.Clone(tags), CanaryTag)
+		}
 		tg.Services = []*api.Service{{
-			Meta:      edgeMeta(&sv),
-			Name:      a.ConsulName(sv.Name),
-			PortLabel: "http",
+			Meta:       meta,
+			CanaryTags: canaryTags,
+			Name:       a.ConsulName(sv.Name),
+			PortLabel:  "http",
 			// Consul only returns instances whose checks pass, so the edge never
 			// routes to an unhealthy instance (Nomad service discovery would).
 			Provider: "consul",
@@ -214,6 +230,15 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			}
 			task.VolumeMounts = append(task.VolumeMounts, &api.VolumeMount{Volume: ptr(v.Name), Destination: ptr(v.Path)})
 		}
+	}
+	if sv.Staged() && len(sv.Volumes) == 0 {
+		// New instances wait for a promote (by hand or server/canary.go):
+		// one (canary) or as many as run (blue_green).
+		n := 1
+		if sv.Deploy.Strategy == app.StrategyBlueGreen {
+			n = max(sv.Count, 1)
+		}
+		tg.Update.Canary, tg.Update.AutoPromote = ptr(n), ptr(false)
 	}
 	if sv.Autoscale != nil && len(sv.Volumes) == 0 {
 		tg.Scaling = scaling(a, &sv)

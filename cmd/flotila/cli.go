@@ -385,3 +385,19 @@ func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
 	}
 	return b, resp.StatusCode, nil
 }
+
+// doJSON sends body (nil: none) as JSON and decodes the answer into v.
+func (c *client) doJSON(method, path string, body, v any) error {
+	var b []byte
+	if body != nil {
+		var err error
+		if b, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
+	out, _, err := c.do(method, path, b)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(out, v)
+}

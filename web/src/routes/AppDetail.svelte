@@ -17,6 +17,7 @@
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
   import DangerZone from '../components/DangerZone.svelte'
+  import Canary from '../components/Canary.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -177,6 +178,10 @@
       {:else if can.deploy(id)}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.editApp(id)}>Edit image</a>{/if}
     </div>
   {/each}
+
+  {#if app?.services?.some((s) => s.deploy?.strategy === 'canary' || s.deploy?.strategy === 'blue_green')}
+    {#key id}<Canary {id} onchange={reload} />{/key}
+  {/if}
 
   {#if note}
     <div role="status" class="animate-rise mt-5 flex items-start gap-3 rounded-xl border border-accent/40 bg-accent/[.05] px-4 py-3 text-[13.5px]">

@@ -181,6 +181,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  [Edge](/guide/edge#maintenance-and-error-pages)
                                  TCP services: "port" + "tcp_port" (10000-10999, unique in the
                                  cluster: 409 if taken), "allow_ips"; see [Edge](/guide/edge#tcp-services)
+                                 every service: "deploy":{"strategy":"rolling"|"canary"|
+                                 "blue_green","weight":0-100,"auto_promote_seconds":30-86400};
+                                 see [Canary and blue-green deploys](/guide/canary)
                                  "env_groups":["mail"] shared env groups; env values may
                                  reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
                                  resolve); see [Env groups and references](/guide/env)
@@ -232,6 +235,16 @@ GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluste
 GET/PUT/DELETE /api/autoscaling/{name}  PUT: checked against the cloud project when "cloud"/"hetzner" change (422); DELETE: 409 while it has servers
 POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
+GET    /api/apps/{id}/canary     the version waiting for promotion → {"active","ready","version",
+                                 "deployment","started","header","cookie","services":[{service,
+                                 strategy,weight,desired,placed,healthy,unhealthy,healthy_since,
+                                 auto_promote_seconds,auto_promote_at}]}; see [Canary and blue-green deploys](/guide/canary)
+POST   /api/apps/{id}/canary/promote  the new instances become the version (deployer; 409 when
+                                 none waits or they are not all healthy)
+POST   /api/apps/{id}/canary/abort    the new instances go, the previous version and settings
+                                 stay (env as it is) (deployer; 409 when none waits)
+PUT    /api/apps/{id}/canary/weight   {"service","weight":0-100}: its share of the traffic until
+                                 promote or abort, no new version (deployer)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see [Rollouts](/guide/rollouts)

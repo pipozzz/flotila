@@ -96,6 +96,16 @@ builder and its settings (see [Git builds](/guide/builds#from-a-local-directory)
 and the deployment, and fails when one of them fails. `rollback` is for git
 apps; an image app rolls back with `deploy -image` of the earlier tag.
 
+With a [canary or blue-green](/guide/canary) service, `-wait` returns
+once the new instances are healthy and wait for promotion:
+
+```sh
+flotila canary               # the version waiting for promotion, per service
+flotila canary weight 25     # 25 % of the web service's traffic to it (-s for another service)
+flotila canary promote       # it becomes the version
+flotila canary abort         # it goes; the previous version and settings stay
+```
+
 ```sh
 flotila release              # the release command's last run
 flotila release retry        # run it again after fixing the cause

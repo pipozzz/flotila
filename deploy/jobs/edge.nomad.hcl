@@ -7,7 +7,11 @@
 # flotila_maint + flotila_maint_allow (maintenance page instead of the
 # proxy), flotila_page_<502|503|504> (error page messages, already HTML
 # escaped by the control plane);
-# a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>. Nomad re-renders on any
+# a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
+# Canary and blue-green deploys: instances tagged "flotila.canary" (a new
+# version waiting for promotion) get flotila_weight % of the traffic (or
+# the service's entry in CANARY_WEIGHTS), and every request with the header
+# X-Flotila-Canary: 1 or the cookie flotila_canary=1. Nomad re-renders on any
 # change and Caddy reloads gracefully; the flotila control plane is not involved.
 #
 # TLS: certificates live in Consul KV (shared by all edge nodes, so only one
@@ -38,6 +42,8 @@
 #                for (plain HTTP and wildcard sites); set from the Edge page
 #   STATUS_DOMAINS  space-separated domains of status pages; set by the
 #                control plane: sites proxied to its /status/_domain/
+#   CANARY_WEIGHTS  "<service>=<percent> ..."; set by the control plane while
+#                a canary deployment's weight differs from its spec
 #   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
 #                CrowdSec is on (Edge page): every site then goes through
 #                the crowdsec handler and writes an access log
@@ -122,7 +128,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -145,12 +151,15 @@ job "flotila-edge" {
         {{- define "flotila_maint_page" }}<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Down for maintenance</title>{{ template "flotila_style" }}<main><h1>Down for maintenance</h1><p>{{ . }}</p></main></html>{{ end }}
         {{- define "flotila_error_page" }}<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Service unavailable</title>{{ template "flotila_style" }}<main><h1>Service unavailable</h1><p>{{ . }}</p></main></html>{{ end }}
         {
+          # The admin API on a socket inside the container: with host
+          # networking, localhost:2019 may belong to another Caddy on the node.
+          admin unix//tmp/caddy-admin.sock
           http_port {{ env "NOMAD_PORT_http" }}
           https_port {{ env "NOMAD_PORT_https" }}
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}{{ $status := "" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -183,7 +192,7 @@ job "flotila-edge" {
             ticker_interval 15s
           }
         {{- end }}{{ end }}{{ end }}
-        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}
+        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}
         {{- end }}{{ end }}
         {{- if $storage }}
           {{ $storage }}
@@ -287,7 +296,24 @@ job "flotila-edge" {
         {{- /* Every instance (|any) for the meta, so the rules and pages
                hold while none is healthy; only passing ones get traffic. */}}
         {{- with service (printf "%s|any" $svc) }}{{ $m := (index . 0).ServiceMeta }}
-        {{- $up := "" }}{{ range . }}{{ if eq .Status "passing" }}{{ $up = printf "%s%s:%d " $up .Address .Port }}{{ end }}{{ end }}
+        {{- /* Passing instances: the version ($up) and the new one waiting
+               for promotion ($can, tag flotila.canary) with its weight. */}}
+        {{- $up := "" }}{{ $can := "" }}{{ $nup := 0 }}{{ $ncan := 0 }}{{ $w := "0" }}
+        {{- range . }}{{ if eq .Status "passing" }}{{ if .Tags | contains "flotila.canary" }}{{ $can = printf "%s%s:%d " $can .Address .Port }}{{ $ncan = add $ncan 1 }}{{ with .ServiceMeta.flotila_weight }}{{ $w = . }}{{ end }}
+        {{- else }}{{ $up = printf "%s%s:%d " $up .Address .Port }}{{ $nup = add $nup 1 }}{{ end }}{{ end }}{{ end }}
+        {{- range $weights | split " " }}{{ if . | regexMatch (printf "^%s=[0-9]+$" $svc) }}{{ $w = . | regexReplaceAll "^.*=" "" }}{{ end }}{{ end }}
+        {{- $wn := $w | parseInt }}{{ $lb := "round_robin" }}
+        {{- if and $ncan (or (eq $nup 0) (ge $wn 100)) }}{{ $up = $can }}
+        {{- else if and $ncan (gt $wn 0) }}
+        {{- /* Each old instance weighs (100-w)*ncan, each new one w*nup: the
+               new version gets w % of the requests. Caddy serves an upstream
+               its weight's worth of requests in a row, so both are divided
+               by their greatest common divisor (Euclid) to interleave them. */}}
+        {{- $a := multiply (subtract $wn 100) $ncan }}{{ $b := multiply $wn $nup }}{{ $x := $a }}{{ $y := $b }}
+        {{- range $i := loop 40 }}{{ if gt $y 0 }}{{ $r := modulo $y $x }}{{ $x = $y }}{{ $y = $r }}{{ end }}{{ end }}
+        {{- $lb = "weighted_round_robin" }}{{ range $i := loop $nup }}{{ $lb = printf "%s %d" $lb (divide $x $a) }}{{ end }}
+        {{- range $i := loop $ncan }}{{ $lb = printf "%s %d" $lb (divide $x $b) }}{{ end }}{{ $up = printf "%s%s" $up $can }}
+        {{- end }}
         {{- range "502 503 504" | split " " }}{{ $code := . }}{{ with index $m (printf "flotila_page_%s" $code) }}
           handle_errors {{ $code }} {
             header Content-Type "text/html; charset=utf-8"
@@ -319,9 +345,23 @@ job "flotila-edge" {
         {{- end }}{{ end }}
             }
         {{- end }}
+        {{- if $can }}
+            # The new version on request (canary header or cookie).
+            @flotila_canary expression `{http.request.header.X-Flotila-Canary} == "1" || {http.request.cookie.flotila_canary} == "1"`
+            reverse_proxy @flotila_canary {{ $can }}{
+              lb_policy round_robin
+              fail_duration 30s
+              lb_try_duration 5s
+              lb_try_interval 100ms
+              flush_interval -1
+              transport http {
+                dial_timeout 1s
+              }
+            }
+        {{- end }}
         {{- if $up }}
             reverse_proxy {{ $up }}{
-              lb_policy round_robin
+              lb_policy {{ $lb }}
               # A dead node black-holes TCP; fail the dial fast, retry on another
               # upstream within the same request and sideline the dead one for 30s.
               # (Retries happen only for GETs or when the dial itself failed.)

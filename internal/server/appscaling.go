@@ -30,6 +30,15 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 		return nil, s.startRelease(a, false)
 	}
 	a.Tracing = s.tracingOn()
+	resp, err := s.registerApp(a)
+	if err == nil {
+		s.clearWeights(a) // a new version starts at its own weight
+	}
+	return resp, err
+}
+
+// registerApp registers the app's job, keeping autoscaled counts.
+func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 	for range 5 {
 		job := render.AppJob(a)
 		scaled := false
