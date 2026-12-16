@@ -1,0 +1,34 @@
+name: plausible
+title: Plausible Analytics
+description: Privacy-friendly web analytics (Community Edition) with PostgreSQL for accounts, backed up daily, and ClickHouse for the events.
+notes: "Open https://${domain} to register the first account. The events live in ClickHouse, which flotila does not back up."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. plausible.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the plausible/community-edition image", default: v3.2}
+  - {name: secret_key_base, title: Secret key base, description: "Signs sessions; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+  "${name}-events":
+    kind: clickhouse
+apps:
+  "${name}":
+    image: "ghcr.io/plausible/community-edition:${version}"
+    labels: {template: plausible}
+    env:
+      BASE_URL: "https://${domain}"
+      SECRET_KEY_BASE: "${secret_key_base}"
+      DISABLE_REGISTRATION: invite_only
+    databases:
+      - db: "${name}-db"
+      - db: "${name}-events"
+        env: CLICKHOUSE_DATABASE_URL
+    # Creates and migrates both databases before each new image starts.
+    release: ["/bin/sh", "-c", "/entrypoint.sh db createdb && /entrypoint.sh db migrate"]
+    services:
+      - name: web
+        port: 8000
+        domains: ["${domain}"]
+        health_path: /api/health
+        memory_mb: 1024

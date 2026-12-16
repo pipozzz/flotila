@@ -68,6 +68,9 @@ func DBJob(d *app.Database) *api.Job {
 	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil) {
 		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
 	}
+	if d.Kind == "s3" {
+		tg.Tasks = append(tg.Tasks, s3SetupTask(d))
+	}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
 }
@@ -99,6 +102,39 @@ func dbTask(d *app.Database, varID string) *api.Task {
 		env = "REDIS_PASSWORD"
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
 		task.SetConfig("args", []string{`exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`})
+	case "clickhouse":
+		task.Env = map[string]string{"CLICKHOUSE_USER": app.DBUser, "CLICKHOUSE_DB": app.EngineDB(d.Kind, d.Name), "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1"}
+		env = "CLICKHOUSE_PASSWORD"
+	case "meilisearch":
+		task.Env = map[string]string{"MEILI_ENV": "production", "MEILI_NO_ANALYTICS": "true", "MEILI_DB_PATH": k.DataDir + "/data.ms"}
+		env = "MEILI_MASTER_KEY"
+	case "nats":
+		env = "NATS_PASSWORD"
+		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+		task.SetConfig("args", []string{fmt.Sprintf(`exec nats-server --jetstream --store_dir %s --port %d --user %s --pass "$NATS_PASSWORD"`, k.DataDir, k.Port, app.DBUser)})
+	case "s3":
+		// Garage reads /etc/garage.toml; its secrets make it a secret file.
+		task.SetConfig("volumes", []string{"secrets/garage.toml:/etc/garage.toml"})
+		task.Templates = []*api.Template{{
+			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}metadata_dir = "%[2]s/meta"
+data_dir = "%[2]s/data"
+db_engine = "lmdb"
+replication_factor = 1
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+rpc_secret = "{{ .RPC_SECRET.Value }}"
+
+[s3_api]
+s3_region = "%[3]s"
+api_bind_addr = "[::]:%[4]d"
+
+[admin]
+api_bind_addr = "[::]:3903"
+admin_token = "{{ .ADMIN_TOKEN.Value }}"
+{{ end }}`, varID, k.DataDir, app.S3Region, k.Port)),
+			DestPath: ptr("secrets/garage.toml"),
+		}}
+		return task
 	}
 	tmpl := fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ $p := .PASSWORD.Value | toJSON }}%s={{ $p }}
 {{ end }}`, varID, env)
@@ -181,6 +217,31 @@ echo "flotila: extensions ready: %[4]s"`, d.Name, shellQuote(sql.String()), pgId
 	return t
 }
 
+//go:embed garage_setup.sh
+var garageSetup string
+
+// s3SetupTask runs after Garage starts, on every start: it assigns the
+// node's layout once, imports the access key and creates the bucket.
+func s3SetupTask(d *app.Database) *api.Task {
+	t := api.NewTask("setup", "docker").
+		SetConfig("image", curlImage).
+		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}").
+		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
+		SetConfig("args", []string{literal(garageSetup)})
+	t.Lifecycle = &api.TaskLifecycle{Hook: api.TaskLifecycleHookPoststart}
+	t.Resources = &api.Resources{CPU: ptr(50), MemoryMB: ptr(32)}
+	t.Env = map[string]string{"BUCKET": d.Name}
+	t.Templates = []*api.Template{{
+		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}ADMIN_TOKEN={{ .ADMIN_TOKEN.Value | toJSON }}
+KEY_ID="GK{{ slice .PASSWORD.Value 0 24 }}"
+SECRET="{{ slice .PASSWORD.Value 24 }}"
+{{ end }}`, d.ID)),
+		DestPath: ptr("secrets/setup.env"),
+		Envvars:  ptr(true),
+	}}
+	return t
+}
+
 // shellQuote quotes s for a POSIX shell.
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
@@ -250,46 +311,49 @@ func linkTemplate(a *app.App, path string) *api.Template {
 	var b strings.Builder
 	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, path)
 	for _, l := range a.Links() {
-		var url string
-		switch l.Kind {
-		case "redis":
-			url = `printf "redis://default:%s@%s:%d/0" (index $v ` + fmt.Sprintf("%q", l.DB) + `).Value .Address .Port`
-		case "libsql":
-			// The URL carries no secret; the token goes next to it.
-			url = `printf "http://%s:%d" .Address .Port`
-			if l.Env != "" {
-				fmt.Fprintf(&b, "{{ range service %q }}%s={{ (index $v %q).Value | toJSON }}\n{{ end }}", l.DB, l.TokenEnv(), l.DB)
-			}
-		default:
-			dbName := l.Name // the database inside the engine
-			if dbName == "" {
-				dbName = l.DB
-			}
-			k := app.Kinds[l.Kind]
-			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" (index $v %q).Value .Address .Port`, k.Scheme, app.DBUser, dbName, k.URLQuery, l.DB)
-		}
-		fmt.Fprintf(&b, "{{ range service %q }}", l.DB)
-		if l.Env != "" { // a database reference may take only parts
-			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
-		}
-		dbName := l.Name
+		dbName := l.Name // the database inside the engine
 		if dbName == "" {
 			dbName = l.DB
 		}
-		user := app.DBUser
-		if l.Kind == "redis" {
-			user, dbName = "default", "0"
+		dbName = app.EngineDB(l.Kind, dbName)
+		pw := fmt.Sprintf(`(index $v %q).Value`, l.DB)
+		user := fmt.Sprintf("%q", app.DBUser)
+		k := app.Kinds[l.Kind]
+		var url string
+		switch l.Kind {
+		case "redis":
+			url = `printf "redis://default:%s@%s:%d/0" ` + pw + ` .Address .Port`
+			user, dbName = `"default"`, "0"
+		case "nats":
+			url = fmt.Sprintf(`printf "nats://%s:%%s@%%s:%%d" %s .Address .Port`, app.DBUser, pw)
+		case "libsql", "meilisearch", "s3":
+			// The URL carries no secret; it goes next to it (Companions).
+			url = `printf "http://%s:%d" .Address .Port`
+			if l.Kind == "s3" {
+				user = fmt.Sprintf(`(printf "GK%%s" (slice %s 0 24))`, pw)
+				pw = fmt.Sprintf(`(slice %s 24)`, pw)
+			}
+		default:
+			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, app.DBUser, dbName, k.URLQuery, pw)
 		}
 		parts := map[string]string{
 			"host":     `.Address`,
 			"port":     `.Port`,
 			"hostport": `printf "%s:%d" .Address .Port`,
-			"user":     fmt.Sprintf("%q", user),
-			"password": fmt.Sprintf(`(index $v %q).Value`, l.DB),
+			"user":     user,
+			"password": pw,
 			"database": fmt.Sprintf("%q", dbName),
+			"region":   fmt.Sprintf("%q", app.S3Region),
+		}
+		fmt.Fprintf(&b, "{{ range service %q }}", l.DB)
+		if l.Env != "" { // a database reference may take only parts
+			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
+		}
+		for _, c := range l.Companions() {
+			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", c[0], parts[c[1]])
 		}
 		for _, part := range slices.Sorted(maps.Keys(l.EnvParts)) {
-			if expr, ok := parts[part]; ok {
+			if expr, ok := parts[part]; ok && part != "region" {
 				fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.EnvParts[part], expr)
 			}
 		}

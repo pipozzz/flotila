@@ -322,3 +322,56 @@ func TestAppJobStaged(t *testing.T) {
 		t.Fatalf("rolling: %+v %v", plain.Update, plain.Services[0])
 	}
 }
+
+func TestServiceKinds(t *testing.T) {
+	db := func(kind, name string) *app.Database {
+		d := &app.Database{ID: "shop--prod--" + name, Name: name, Kind: kind}
+		d.Defaults()
+		return d
+	}
+	ch := DBJob(db("clickhouse", "olap")).TaskGroups[0].Tasks[0]
+	if ch.Config["image"] != "clickhouse/clickhouse-server:26.8-alpine" || ch.Env["CLICKHOUSE_USER"] != "app" || ch.Env["CLICKHOUSE_DB"] != "olap" ||
+		!strings.Contains(*ch.Templates[0].EmbeddedTmpl, "CLICKHOUSE_PASSWORD=") {
+		t.Fatalf("clickhouse %v %v", ch.Config, ch.Env)
+	}
+	ms := DBJob(db("meilisearch", "search")).TaskGroups[0].Tasks[0]
+	if ms.Env["MEILI_ENV"] != "production" || !strings.Contains(*ms.Templates[0].EmbeddedTmpl, "MEILI_MASTER_KEY=") {
+		t.Fatalf("meilisearch %v", ms.Env)
+	}
+	nt := DBJob(db("nats", "events")).TaskGroups[0].Tasks[0]
+	if a := nt.Config["args"].([]string)[0]; !strings.Contains(a, "--jetstream --store_dir /data") || !strings.Contains(a, `--pass "$NATS_PASSWORD"`) {
+		t.Fatalf("nats %q", a)
+	}
+	s3 := DBJob(db("s3", "uploads")).TaskGroups[0]
+	if len(s3.Tasks) != 2 || s3.Tasks[1].Lifecycle == nil || s3.Tasks[1].Env["BUCKET"] != "uploads" ||
+		!strings.Contains(*s3.Tasks[1].Templates[0].EmbeddedTmpl, `KEY_ID="GK{{ slice .PASSWORD.Value 0 24 }}"`) {
+		t.Fatalf("s3 setup %+v", s3.Tasks)
+	}
+	if g := *s3.Tasks[0].Templates[0].EmbeddedTmpl; !strings.Contains(g, `rpc_secret = "{{ .RPC_SECRET.Value }}"`) || !strings.Contains(g, "replication_factor = 1") ||
+		*s3.Tasks[0].Templates[0].DestPath != "secrets/garage.toml" {
+		t.Fatalf("garage.toml %s", g)
+	}
+
+	a := &app.App{ID: "shop--prod--web", Databases: []app.DBLink{
+		{DB: "shop--prod--olap", Name: "olap", Kind: "clickhouse", Env: "CLICKHOUSE_URL"},
+		{DB: "shop--prod--search", Name: "search", Kind: "meilisearch", Env: "MEILI_URL"},
+		{DB: "shop--prod--events", Name: "events", Kind: "nats", Env: "NATS_URL"},
+		{DB: "shop--prod--uploads", Name: "uploads", Kind: "s3", Env: "AWS_ENDPOINT_URL", EnvParts: map[string]string{"database": "BUCKET"}},
+	}}
+	tmpl := *linkTemplate(a, "p").EmbeddedTmpl
+	for _, want := range []string{
+		`CLICKHOUSE_URL={{ printf "http://app:%s@%s:%d/olap" (index $v "shop--prod--olap").Value .Address .Port | toJSON }}`,
+		`MEILI_MASTER_KEY={{ (index $v "shop--prod--search").Value | toJSON }}`,
+		`NATS_URL={{ printf "nats://app:%s@%s:%d" (index $v "shop--prod--events").Value .Address .Port | toJSON }}`,
+		`AWS_ENDPOINT_URL={{ printf "http://%s:%d" .Address .Port | toJSON }}`,
+		`AWS_ACCESS_KEY_ID={{ (printf "GK%s" (slice (index $v "shop--prod--uploads").Value 0 24)) | toJSON }}`,
+		`AWS_SECRET_ACCESS_KEY={{ (slice (index $v "shop--prod--uploads").Value 24) | toJSON }}`,
+		`AWS_BUCKET={{ "uploads" | toJSON }}`,
+		`AWS_REGION={{ "garage" | toJSON }}`,
+		`BUCKET={{ "uploads" | toJSON }}`,
+	} {
+		if !strings.Contains(tmpl, want) {
+			t.Errorf("link template lacks %s\n%s", want, tmpl)
+		}
+	}
+}

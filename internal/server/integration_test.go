@@ -2288,6 +2288,149 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("services", func(t *testing.T) {
+		// ClickHouse, S3 storage (Garage), Meilisearch and NATS: the database
+		// model without backups, reached directly and through an app's links.
+		root.t = t
+		pre := proj + "--staging--"
+		root.must(422, "PUT", "/api/dbs/"+pre+"up", map[string]any{"kind": "s3"}) // bucket names need 3 characters
+		root.must(422, "PUT", "/api/dbs/"+pre+"files", map[string]any{"kind": "s3", "backup": map[string]any{"schedule": "0 3 * * *"}})
+		kinds := map[string]string{"olap-db": "clickhouse", "files": "s3", "search": "meilisearch", "events": "nats"}
+		for name, kind := range kinds {
+			root.must(200, "PUT", "/api/dbs/"+pre+name, map[string]any{"kind": kind})
+			defer root.call("DELETE", "/api/dbs/"+pre+name+"?purge_data=true", nil)
+		}
+		creds := map[string]any{}
+		for name := range kinds {
+			waitHealthy(t, root, "dbs", pre+name, 0)
+			creds[name] = root.must(200, "GET", "/api/dbs/"+pre+name+"/credentials", nil)
+		}
+		root.must(422, "POST", "/api/dbs/"+pre+"search/restore", map[string]any{"snapshot": "x"})
+		retry := func(what string, ok func() error) {
+			t.Helper()
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+				err := ok()
+				if err == nil {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: %v", what, err)
+				}
+			}
+		}
+		httpGet := func(u string, hdr ...string) (int, string, error) {
+			req, _ := http.NewRequest("GET", u, nil)
+			for i := 0; i+1 < len(hdr); i += 2 {
+				req.Header.Set(hdr[i], hdr[i+1])
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0, "", err
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, strings.TrimSpace(string(b)), nil
+		}
+
+		// ClickHouse: the database is the name with an underscore.
+		ch := creds["olap-db"]
+		if get(ch, "database") != "olap_db" || !strings.HasSuffix(fmt.Sprint(get(ch, "url")), "/olap_db") {
+			t.Fatalf("clickhouse credentials %v", ch)
+		}
+		retry("clickhouse query", func() error {
+			q := url.Values{"database": {"olap_db"}, "query": {"SELECT currentDatabase()"}}
+			code, body, err := httpGet("http://"+fmt.Sprint(get(ch, "address"))+"/?"+q.Encode(),
+				"X-ClickHouse-User", "app", "X-ClickHouse-Key", fmt.Sprint(get(ch, "password")))
+			if err == nil && (code != 200 || body != "olap_db") {
+				err = fmt.Errorf("HTTP %d %s", code, body)
+			}
+			return err
+		})
+
+		// Meilisearch: the master key is required.
+		ms := creds["search"]
+		retry("meilisearch keys", func() error {
+			code, body, err := httpGet(fmt.Sprint(get(ms, "url"))+"/keys", "Authorization", "Bearer "+fmt.Sprint(get(ms, "master_key")))
+			if err == nil && code != 200 {
+				err = fmt.Errorf("HTTP %d %s", code, body)
+			}
+			return err
+		})
+		if code, _, _ := httpGet(fmt.Sprint(get(ms, "url")) + "/keys"); code != 401 {
+			t.Fatalf("meilisearch without the key: HTTP %d", code)
+		}
+
+		// NATS: the protocol by hand, with and without the password.
+		nt := creds["events"]
+		natsTry := func(pass string) string {
+			c, err := net.DialTimeout("tcp", fmt.Sprint(get(nt, "address")), 5*time.Second)
+			if err != nil {
+				return err.Error()
+			}
+			defer c.Close()
+			c.SetDeadline(time.Now().Add(5 * time.Second))
+			r := bufio.NewReader(c)
+			r.ReadString('\n') // INFO
+			fmt.Fprintf(c, "CONNECT {\"user\":\"app\",\"pass\":%q,\"verbose\":false}\r\nPING\r\n", pass)
+			line, _ := r.ReadString('\n')
+			return strings.TrimSpace(line)
+		}
+		if got := natsTry(fmt.Sprint(get(nt, "password"))); got != "PONG" {
+			t.Fatalf("nats: %q", got)
+		}
+		if got := natsTry("wrong"); !strings.HasPrefix(got, "-ERR") {
+			t.Fatalf("nats with a wrong password: %q", got)
+		}
+
+		// S3: the setup task made the bucket and the key; put and list.
+		s3 := creds["files"]
+		if !strings.HasPrefix(fmt.Sprint(get(s3, "access_key_id")), "GK") || get(s3, "bucket") != "files" || get(s3, "region") != "garage" {
+			t.Fatalf("s3 credentials %v", s3)
+		}
+		dir := t.TempDir()
+		os.WriteFile(dir+"/hello.txt", []byte("ahoj"), 0o644)
+		aws := func(args ...string) error {
+			out, err := exec.Command("docker", append([]string{"run", "--rm", "--network", "host", "-v", dir + ":/w",
+				"-e", "AWS_ACCESS_KEY_ID=" + fmt.Sprint(get(s3, "access_key_id")), "-e", "AWS_SECRET_ACCESS_KEY=" + fmt.Sprint(get(s3, "secret_access_key")),
+				"-e", "AWS_REGION=garage", "-e", "AWS_ENDPOINT_URL=" + fmt.Sprint(get(s3, "url")), "amazon/aws-cli:2.44.1"}, args...)...).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%v %s", err, out)
+			}
+			if len(args) > 1 && args[1] == "ls" && !strings.Contains(string(out), "hello.txt") {
+				return fmt.Errorf("ls: %s", out)
+			}
+			return nil
+		}
+		retry("s3 put", func() error { return aws("s3", "cp", "/w/hello.txt", "s3://files/hello.txt") })
+		if err := aws("s3", "ls", "s3://files/"); err != nil {
+			t.Fatal(err)
+		}
+
+		// An app's links: every variable, rendered by Nomad's template.
+		appID := pre + "svcuser"
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37",
+			"databases": []any{map[string]any{"db": pre + "olap-db"}, map[string]any{"db": pre + "search"}, map[string]any{"db": pre + "events"},
+				map[string]any{"db": pre + "files", "env": "AWS_ENDPOINT_URL", "env_parts": map[string]string{"database": "BUCKET_NAME"}}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		defer root.call("DELETE", "/api/apps/"+appID, nil)
+		waitHealthy(t, root, "apps", appID, 0)
+		run := root.must(200, "POST", "/api/apps/"+appID+"/runs", map[string]any{"command": []string{"sh", "-c",
+			`echo "ch=$CLICKHOUSE_URL ms=$MEILI_URL/$MEILI_MASTER_KEY nats=$NATS_URL s3=$AWS_ENDPOINT_URL/$AWS_ACCESS_KEY_ID/$AWS_SECRET_ACCESS_KEY/$AWS_BUCKET/$AWS_REGION/$BUCKET_NAME"`}})
+		want := fmt.Sprintf("ch=%s ms=%s/%s nats=%s s3=%s/%s/%s/files/garage/files", get(ch, "url"), get(ms, "url"), get(ms, "master_key"), get(nt, "url"),
+			get(s3, "url"), get(s3, "access_key_id"), get(s3, "secret_access_key"))
+		var done any
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			done = root.must(200, "GET", "/api/apps/"+appID+"/runs/"+fmt.Sprint(get(run, "id")), nil)
+			if st := get(done, "status"); st == "succeeded" || st == "failed" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("run %v", done)
+			}
+		}
+		root.logsContaining("/api/apps/"+appID+"/logs?run="+fmt.Sprint(get(done, "job")), want)
+	})
+
 	t.Run("templates", func(t *testing.T) {
 		root.t = t
 		ts := root.must(200, "GET", "/api/templates", nil)

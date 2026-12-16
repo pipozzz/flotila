@@ -15,7 +15,7 @@
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
-  import { dbHealth, dbKind, splitId } from '../lib/format.js'
+  import { credFields, dbHealth, dbKind, splitId } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let { id, tab } = $props()
@@ -40,7 +40,7 @@
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
-    { key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') },
+    ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
     ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
   async function loadCreds() {
@@ -124,7 +124,7 @@
       <Logs kind="dbs" {id} {allocs} />
     {:else if tab === 'shell' && can.admin(id)}
       <Shell kind="dbs" {id} {allocs} />
-    {:else if tab === 'backups'}
+    {:else if tab === 'backups' && !k.noBackup}
       {#if detail}
         <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
           target: `${detail.db.name} (${ids.project} / ${ids.environment})`,
@@ -180,11 +180,13 @@
           {#if creds}
             <dl class="mt-3 space-y-2 text-[13px]">
               {#if creds.url}<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pl-3 pr-1"><code class="min-w-0 flex-1 truncate">{mask(creds.url)}</code><Copy text={creds.url} label="Copy URL" /></div>{/if}
-              {#if creds.address}<div class="flex gap-3"><dt class="w-24 text-muted">Address</dt><dd class="mono">{creds.address}</dd></div>{/if}
-              {#if creds.user}<div class="flex gap-3"><dt class="w-24 text-muted">User</dt><dd class="mono">{creds.user}</dd></div>{/if}
-              {#if creds.database}<div class="flex gap-3"><dt class="w-24 text-muted">Database</dt><dd class="mono">{creds.database}</dd></div>{/if}
-              {#if creds.password}<div class="flex items-center gap-3"><dt class="w-24 text-muted">Password</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds.password : '••••••••••••'}<Copy text={creds.password} label="Copy password" /></dd></div>{/if}
-              {#if creds.token}<div class="flex items-center gap-3"><dt class="w-24 text-muted">Auth token</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds.token : '••••••••••••'}<Copy text={creds.token} label="Copy auth token" /></dd></div>{/if}
+              {#each credFields.filter((f) => creds[f.key]) as f (f.key)}
+                {#if f.secret}
+                  <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">{f.label}</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds[f.key] : '••••••••••••'}<Copy text={creds[f.key]} label="Copy {f.label.toLowerCase()}" /></dd></div>
+                {:else}
+                  <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">{f.label}</dt><dd class="mono break-all">{creds[f.key]}</dd></div>
+                {/if}
+              {/each}
               {#if !creds.address}<p class="text-[12px] text-faint">No address while the database is not running.</p>{/if}
             </dl>
           {:else if can.deploy(id)}
@@ -196,14 +198,16 @@
         </section>
         <section class="card p-5" aria-labelledby="h-bk">
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
-          {#if detail?.db?.backup}
+          {#if k.noBackup}
+            <p class="mt-3 text-[13px] text-muted">{k.noBackup}</p>
+          {:else if detail?.db?.backup}
             <p class="mt-3 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>Schedule <code class="chip">{detail.db.backup.schedule}</code>{#if detail.db.backup.keep_daily}, keeps {detail.db.backup.keep_daily} days{/if}</p>
             {#if detail.db.backup.pitr}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="clock" /></span>Point-in-time recovery: WAL streams continuously</p>{/if}
             {#if detail.db.backup.drill}<p class="mt-2 flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="check" /></span>Restore drill <code class="chip">{detail.db.backup.drill.schedule}</code></p>{/if}
           {:else}
             <p class="mt-3 flex items-center gap-2 text-[13px] text-warn"><Icon name="alert" />This database is not backed up.</p>
           {/if}
-          <div class="mt-4 flex flex-wrap gap-2">{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a></div>
+          <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
         </section>
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
           <h2 id="h-la" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Linked apps</h2>

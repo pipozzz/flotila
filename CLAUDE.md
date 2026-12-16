@@ -126,7 +126,10 @@ Projects → environments → apps (image or git build via BuildKit: Dockerfile 
 without one, `source.builder`, docs/guide/builds.md; or an uploaded local
 directory, `flotila deploy -dir`, `server/uploads.go`) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
-redis on dynamic host volumes, restic backups, restore and clone; postgres
+redis, clickhouse on dynamic host volumes, restic backups, restore and clone;
+services on the same model without backups: s3 object storage via Garage
+with a setup task, meilisearch, nats with JetStream, `app.Kinds` `NoBackup`,
+link companions in `app.DBLink.Companions`; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new
 database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 restore drills per database: latest backup into a throwaway database,
@@ -138,7 +141,7 @@ viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
 webhook); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
-templates (Ghost, WordPress, n8n, Umami, Uptime Kuma, custom); `flotila.yaml`
+templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, custom); `flotila.yaml`
 export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`,
 `env set`, `deploy -wait`, `rollback`, `release`; docs/guide/cli.md); Terraform provider (released for the Registry by
 `terraform-provider.yml` on `terraform-provider/v*` tags: mirror repo

@@ -387,7 +387,7 @@
                 {@const k = dbKind[l.kind] ?? { short: '?', color: '#64748b', label: l.kind }}
                 <li><a href={href.db(l.db)} class="flex items-center gap-3 px-4 py-3 hover:bg-surface-2/60">
                   <span class="mono flex size-8 items-center justify-center rounded-lg text-[11px] font-bold text-white" style="background:{k.color}">{k.short}</span>
-                  <span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium">{l.name}</span><span class="mono block text-[11.5px] text-faint">{l.env || (l.kind === 'redis' ? 'REDIS_URL' : 'DATABASE_URL')}{#if l.env_parts && Object.keys(l.env_parts).length}{@const ps = Object.entries(l.env_parts)}<span title={ps.map(([k, v]) => `${v} = ${k}`).join('\n')}>{' · '}+{ps.length} part{ps.length === 1 ? '' : 's'}</span>{/if}</span></span>
+                  <span class="min-w-0 flex-1"><span class="block text-[13.5px] font-medium">{l.name}</span><span class="mono block text-[11.5px] text-faint">{l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL')}{#if l.env_parts && Object.keys(l.env_parts).length}{@const ps = Object.entries(l.env_parts)}<span title={ps.map(([k, v]) => `${v} = ${k}`).join('\n')}>{' · '}+{ps.length} part{ps.length === 1 ? '' : 's'}</span>{/if}</span></span>
                   <span class="text-faint"><Icon name="chevron" /></span>
                 </a></li>
               {:else}

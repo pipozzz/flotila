@@ -20,7 +20,7 @@ func TestBuiltin(t *testing.T) {
 			t.Fatalf("%s: notes %q apps %v", tp.Name, notes, apps)
 		}
 		for n := range dbs {
-			if n != "blog-db" {
+			if n != "blog-db" && !(tp.Name == "plausible" && n == "blog-events") {
 				t.Fatalf("%s: database %s", tp.Name, n)
 			}
 		}

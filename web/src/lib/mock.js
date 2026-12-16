@@ -57,6 +57,10 @@ const dbs = [
   { id: 'analytics--production--docs', name: 'docs', kind: 'mongodb', version: '8.2', status: 'running', running: 1, node: 'node-3', backup: true, project: 'analytics', environment: 'production' },
   { id: 'shop--staging--edge', name: 'edge', kind: 'libsql', version: 'v0.24.33', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'staging' },
   { id: 'analytics--production--clickhouse', name: 'cache', kind: 'redis', version: '7', status: 'pending', running: 0, node: '', backup: false, project: 'analytics', environment: 'production' },
+  { id: 'analytics--production--olap', name: 'olap', kind: 'clickhouse', version: '26.8-alpine', status: 'running', running: 1, node: 'node-2', backup: false, project: 'analytics', environment: 'production' },
+  { id: 'shop--production--uploads', name: 'uploads', kind: 's3', version: 'v2.6.0', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'production' },
+  { id: 'shop--production--search', name: 'search', kind: 'meilisearch', version: 'v1.60', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
+  { id: 'shop--production--events', name: 'events', kind: 'nats', version: '2.15-alpine', status: 'running', running: 1, node: 'node-2', backup: false, project: 'shop', environment: 'production' },
 ]
 
 const links = {
@@ -212,7 +216,7 @@ function putDB(id, b) {
   const gone = ext0.find((e) => !ext.includes(e))
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
-    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine' }[b.kind], backup: !!b.backup,
+    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine' }[b.kind], backup: !!b.backup,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1; d.node ||= 'node-2' }, 3000)
@@ -1656,8 +1660,11 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)$/))) return appDetail(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
-    const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080 }[d.kind] ?? 5432}`
-    const scheme = { mariadb: 'mysql' }[d.kind] ?? d.kind
+    const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222 }[d.kind] ?? 5432}`
+    const scheme = { mariadb: 'mysql', clickhouse: 'http' }[d.kind] ?? d.kind
+    if (d.kind === 's3') return { access_key_id: 'GK0123456789abcdef01234567', secret_access_key: 'demo-not-a-secret', bucket: d.name, region: 'garage', address, url: `http://${address}` }
+    if (d.kind === 'meilisearch') return { master_key: 'demo-not-a-secret', address, url: `http://${address}` }
+    if (d.kind === 'nats') return { user: 'app', password: 'demo-not-a-secret', address, url: `nats://app:demo-not-a-secret@${address}` }
     if (d.kind === 'libsql') return { token: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.e30.demo-not-a-secret', address, url: `http://${address}` }
     return d.kind === 'redis'
       ? { password: 'demo-not-a-secret', address, url: `redis://default:demo-not-a-secret@${address}/0` }
