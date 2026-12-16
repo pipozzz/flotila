@@ -904,6 +904,7 @@ const users = [
 ]
 const teams = [
   { name: 'blog-team', description: 'Editors and developers of the blog', members: ['marek'], bindings: [{ project: 'blog', role: 'deployer' }] },
+  { name: 'platform-ops', description: 'Platform Ops', members: ['marek'], bindings: [], scim: 'okta' },
 ]
 const userView = (u) => ({ ...structuredClone(u), bindings: u.bindings ?? [], teams: teams.filter((t) => t.members.includes(u.name)).map((t) => t.name) })
 const tokens = {
@@ -1034,6 +1035,7 @@ function tickUpgrade() {
 }
 const ssoProviders = [
   { name: 'google', kind: 'oidc', title: 'Google', issuer: 'https://accounts.google.com', client_id: '1234-abc.apps.googleusercontent.com', has_secret: true, domains: ['firma.sk'], auto_create: 'viewer' },
+  { name: 'okta', kind: 'saml', title: 'Okta', metadata_url: 'https://firma.okta.com/app/exk1/sso/saml/metadata', metadata: '<EntityDescriptor/>', groups: ['flotila'], auto_create: 'viewer', scim: true },
 ]
 const totp = { enabled: false, recovery_left: 0, has_password: true, pending: false }
 const mockCodes = () => Array.from({ length: 10 }, () => [5, 5].map((n) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('')).join('-'))
@@ -1247,17 +1249,27 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return structuredClone(edgeDNS)
   }
   if (p === '/api/sso') return ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind }))
-  if (p === '/api/sso/providers') return ssoProviders.map((x) => ({ ...structuredClone(x), callback: `${location.origin}/api/sso/${x.name}/callback` }))
+  const ssoView = (x) => ({ ...structuredClone(x), callback: `${location.origin}/api/sso/${x.name}/callback`, scim_url: `${location.origin}/api/scim/${x.name}/v2`,
+    ...(x.kind === 'saml' ? { entity_id: `${location.origin}/api/sso/${x.name}/metadata` } : {}) })
+  if (p === '/api/sso/providers') return ssoProviders.map(ssoView)
+  if ((m = p.match(/^\/api\/sso\/providers\/([^/]+)\/scim$/))) {
+    const x = ssoProviders.find((y) => y.name === decodeURIComponent(m[1]))
+    if (!x) fail(404, 'not found')
+    x.scim = method === 'POST'
+    return method === 'POST' ? { token: 'scim_' + Math.random().toString(36).slice(2), url: ssoView(x).scim_url } : null
+  }
   if ((m = p.match(/^\/api\/sso\/providers\/([^/]+)$/))) {
     const name = decodeURIComponent(m[1])
     const i = ssoProviders.findIndex((x) => x.name === name)
     if (method === 'DELETE') { if (i < 0) fail(404, 'not found'); ssoProviders.splice(i, 1); return null }
     if (body.kind === 'oidc' && !/^https:\/\//.test(body.issuer ?? '')) fail(422, 'issuer: an https URL, e.g. https://accounts.google.com')
-    if (i < 0 && !body.client_secret) fail(422, 'client_id and client_secret are required')
-    const rec = { ...(ssoProviders[i] ?? {}), ...body, name, has_secret: true }
+    if (body.kind !== 'saml' && i < 0 && !body.client_secret) fail(422, 'client_id and client_secret are required')
+    if (body.kind === 'saml' && !body.metadata_url && !body.metadata && !ssoProviders[i]?.metadata) fail(422, 'metadata: the identity provider\'s metadata (XML or metadata_url) is required')
+    const rec = { ...(ssoProviders[i] ?? {}), ...body, name, has_secret: body.kind !== 'saml' }
+    if (body.kind === 'saml' && body.metadata_url) rec.metadata = '<EntityDescriptor/>'
     delete rec.client_secret
     if (i < 0) ssoProviders.push(rec); else ssoProviders[i] = rec
-    return { ...rec, callback: `${location.origin}/api/sso/${name}/callback` }
+    return ssoView(rec)
   }
   if (p === '/api/me/totp' && method === 'GET') return { enabled: totp.enabled, recovery_left: totp.recovery_left, has_password: true }
   if (p === '/api/me/totp' && method === 'POST') {
@@ -1316,7 +1328,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (method === 'DELETE') { if (i < 0) fail(404, 'no such team'); teams.splice(i, 1); return null }
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(name)) fail(422, `team "${name}": 2-31 lowercase letters, digits, dashes`)
     for (const mb of body?.members ?? []) if (!users.some((u) => u.name === mb)) fail(422, `members: no user "${mb}"`)
-    const t = { name, description: (body?.description ?? '').trim(), members: [...new Set(body?.members ?? [])].sort(), bindings: checkBindings(body?.bindings ?? []) }
+    let t = { name, description: (body?.description ?? '').trim(), members: [...new Set(body?.members ?? [])].sort(), bindings: checkBindings(body?.bindings ?? []) }
+    if (teams[i]?.scim) t = { ...teams[i], bindings: t.bindings } // SCIM sets the rest
     if (i < 0) teams.push(t); else teams[i] = t
     return structuredClone(t)
   }

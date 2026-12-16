@@ -145,7 +145,10 @@ export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`,
 `pipozzz/terraform-provider-flotila`, GoReleaser, docs from `go generate`); schema versions + migrations +
 read-only mode + backup restore for safe control-plane upgrades;
 `deploy/bootstrap.sh` builds a whole cluster on bare Linux machines;
-sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub);
+sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub,
+SAML 2.0 via gosaml2 with the fake IdP `internal/samltest`, `server/saml.go`);
+SCIM 2.0 provisioning per provider (users with `disabled`, groups as teams
+owned by the IdP; `server/scim.go`);
 cron jobs per app (periodic jobs with the app's image, env and links);
 release command per app (runs once per new image before the deploy,
 `server/release.go`, `render/release.go`; rollouts wait for it);

@@ -37,7 +37,7 @@
     tried = false; open = true
   }
   function openEdit(t) {
-    ed = { isNew: false, name: t.name, description: t.description ?? '', members: [...t.members], bindings: t.bindings.map((b) => ({ ...b })) }
+    ed = { isNew: false, name: t.name, description: t.description ?? '', members: [...t.members], bindings: t.bindings.map((b) => ({ ...b })), scim: t.scim ?? '' }
     tried = false; open = true
   }
   async function save(e) {
@@ -84,7 +84,7 @@
         <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
           <span class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-surface-2"><Icon name="users" class="size-4" /></span>
           <div class="min-w-0 flex-1 basis-56">
-            <p class="text-[14px] font-medium">{t.name}</p>
+            <p class="flex items-center gap-2 text-[14px] font-medium">{t.name}{#if t.scim}<span class="chip !text-[10.5px]" title="A group from {t.scim}: its members come from there">SCIM</span>{/if}</p>
             <p class="mt-0.5 truncate text-[12px] text-faint">{[t.description, `${t.members.length} ${t.members.length === 1 ? 'member' : 'members'}`, t.members.join(', ')].filter(Boolean).join(' · ')}</p>
           </div>
           <div class="flex min-w-0 flex-wrap gap-1">
@@ -112,6 +112,9 @@
             <input id="t-name" class="input mono" bind:value={ed.name} placeholder="shop-devs" autocomplete="off" autofocus aria-invalid={tried && !!errs.name} />
           </Field>
         {/if}
+        {#if ed.scim}
+          <p class="rounded-lg bg-surface-2 px-3 py-2.5 text-[12.5px] text-muted">A group from <b>{ed.scim}</b> (SCIM): its name and members ({ed.members.join(', ') || 'none'}) come from the identity provider. Give it roles in projects here.</p>
+        {:else}
         <Field label="Description" id="t-desc" optional>
           <input id="t-desc" class="input" bind:value={ed.description} maxlength="200" placeholder="Developers of the shop" />
         </Field>
@@ -124,6 +127,7 @@
             </div>
           {/if}
         </Field>
+        {/if}
         <Field label="Roles in projects" id="t-bind" error={tried ? errs.bindings : ''} hint="What members may do in each project, on top of their own role.">
           <Bindings id="t-bind" bind:values={ed.bindings} bind:error={bindErr} />
         </Field>

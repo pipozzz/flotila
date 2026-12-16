@@ -54,6 +54,7 @@ import (
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
 	"github.com/pipozzz/flotila/internal/render"
+	"github.com/pipozzz/flotila/internal/samltest"
 	"github.com/pipozzz/flotila/internal/secretstore/storetest"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -1452,6 +1453,132 @@ scrape_configs:
 		if n := get(b2.must(200, "GET", "/api/me", nil), "name"); n != name {
 			t.Fatalf("second sign-in: %v, want %s", n, name)
 		}
+	})
+
+	t.Run("saml and scim", func(t *testing.T) {
+		// SAML sign-in through a fake IdP (signed responses), then SCIM
+		// provisioning: users, deactivation, groups as teams.
+		root.t = t
+		idp := samltest.New("https://idp.example")
+		root.must(422, "PUT", "/api/sso/providers/itsaml", map[string]any{"kind": "saml", "metadata": "<nope/>"})
+		root.must(200, "PUT", "/api/sso/providers/itsaml", map[string]any{"kind": "saml", "title": "Okta", "metadata": idp.Metadata(),
+			"domains": []string{"it.example"}, "auto_create": "viewer"})
+		defer root.call("DELETE", "/api/sso/providers/itsaml", nil)
+		pv := root.must(200, "GET", "/api/sso/providers", nil)
+		if !strings.Contains(fmt.Sprint(pv), "/api/sso/itsaml/metadata") || !strings.Contains(fmt.Sprint(pv), "/api/sso/itsaml/callback") {
+			t.Fatalf("provider view: %v", pv)
+		}
+		if _, md := anon.call("GET", "/api/sso/itsaml/metadata", nil); !strings.Contains(fmt.Sprint(md), "AssertionConsumerService") {
+			t.Fatalf("SP metadata: %v", md)
+		}
+
+		// signIn runs the browser's round trip; returns the browser and the
+		// URL it ended on.
+		stop := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		signIn := func(u samltest.User) (*browser, string) {
+			t.Helper()
+			b := sessionClient(t, hs.URL)
+			hc := &http.Client{Jar: b.http.Jar, CheckRedirect: stop}
+			res, err := hc.Get(hs.URL + "/api/sso/itsaml/login")
+			if err != nil || res.StatusCode != 302 {
+				t.Fatalf("login: %v %v", res, err)
+			}
+			res.Body.Close()
+			acs, resp, err := idp.Respond(res.Header.Get("Location"), u, samltest.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err = hc.PostForm(acs, url.Values{"SAMLResponse": {resp}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			next := res.Header.Get("Location")
+			if res.StatusCode != 303 || !strings.Contains(next, "saml=") {
+				t.Fatalf("acs: %d %s", res.StatusCode, next)
+			}
+			// Another browser cannot finish this sign-in (no state cookie).
+			if res, err := (&http.Client{CheckRedirect: stop}).Get(next); err != nil || !strings.Contains(res.Header.Get("Location"), "sso_error") {
+				t.Fatalf("handoff without the cookie: %v %v", res, err)
+			}
+			res, err = hc.Get(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			return b, res.Header.Get("Location")
+		}
+		ann := samltest.User{NameID: "00u-ann", Email: "ann@it.example", Name: "Ann Saml"}
+		b, loc := signIn(ann)
+		if loc != "/" {
+			t.Fatalf("sign-in ended at %s", loc)
+		}
+		me := b.must(200, "GET", "/api/me", nil)
+		annName := fmt.Sprint(get(me, "name"))
+		if get(me, "role") != "viewer" {
+			t.Fatalf("me: %v", me)
+		}
+		defer root.call("DELETE", "/api/users/"+annName, nil)
+		if _, loc := signIn(samltest.User{NameID: "00u-eve", Email: "eve@else.example"}); !strings.Contains(loc, "sso_error") {
+			t.Fatalf("a foreign domain signed in: %s", loc)
+		}
+
+		// SCIM.
+		tok := root.must(200, "POST", "/api/sso/providers/itsaml/scim", nil)
+		scim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		base := "/api/scim/itsaml/v2"
+		(&itClient{t: t, base: hs.URL, token: "scim_wrong"}).must(401, "GET", base+"/Users", nil)
+		scim.must(200, "GET", base+"/ServiceProviderConfig", nil)
+		carl := scim.must(201, "POST", base+"/Users", map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:User"},
+			"userName": "carl@it.example", "externalId": "ext-carl", "active": true, "name": map[string]string{"givenName": "Carl"}})
+		carlID := fmt.Sprint(get(carl, "id"))
+		defer root.call("DELETE", "/api/users/"+carlID, nil)
+		scim.must(409, "POST", base+"/Users", map[string]any{"userName": "CARL@it.example"})
+		if l := scim.must(200, "GET", base+"/Users?filter="+url.QueryEscape(`userName eq "carl@it.example"`), nil); fmt.Sprint(get(l, "totalResults")) != "1" {
+			t.Fatalf("filter: %v", l)
+		}
+		if l := scim.must(200, "GET", base+"/Users", nil); fmt.Sprint(get(l, "totalResults")) != "2" { // ann (linked by sign-in) and carl
+			t.Fatalf("users: %v", l)
+		}
+		if u := root.must(200, "GET", "/api/users", nil); !strings.Contains(fmt.Sprint(u), "scim:itsaml") {
+			t.Fatalf("users view: %v", u)
+		}
+
+		g := scim.must(201, "POST", base+"/Groups", map[string]any{"displayName": "Platform Ops", "members": []any{map[string]string{"value": carlID}}})
+		gid := fmt.Sprint(get(g, "id"))
+		if gid != "platform-ops" {
+			t.Fatalf("group: %v", g)
+		}
+		defer root.call("DELETE", "/api/teams/"+gid, nil)
+		scim.must(200, "PATCH", base+"/Groups/"+gid, map[string]any{"Operations": []any{
+			map[string]any{"op": "add", "path": "members", "value": []any{map[string]string{"value": annName}}},
+			map[string]any{"op": "remove", "path": `members[value eq "` + carlID + `"]`}}})
+		// Admins give the team roles; its members stay the IdP's.
+		root.must(200, "PUT", "/api/teams/"+gid, map[string]any{"members": []string{}, "bindings": []any{map[string]string{"project": proj, "role": "deployer"}}})
+		g = scim.must(200, "GET", base+"/Groups/"+gid, nil)
+		if fmt.Sprint(get(g, "members")) != "[map[value:"+annName+"]]" {
+			t.Fatalf("group members: %v", g)
+		}
+		if me := b.must(200, "GET", "/api/me", nil); fmt.Sprint(get(me, "project_roles", proj)) != "deployer" {
+			t.Fatalf("team binding: %v", me)
+		}
+
+		// Deactivated: the session ends, sign-in is refused.
+		scim.must(200, "PATCH", base+"/Users/"+annName, map[string]any{"Operations": []any{map[string]any{"op": "Replace", "path": "active", "value": "False"}}})
+		b.must(401, "GET", "/api/me", nil)
+		if _, loc := signIn(ann); !strings.Contains(loc, "sso_error") {
+			t.Fatalf("a disabled user signed in: %s", loc)
+		}
+		scim.must(200, "PATCH", base+"/Users/"+annName, map[string]any{"Operations": []any{map[string]any{"op": "replace", "value": map[string]any{"active": true}}}})
+		if b, _ := signIn(ann); get(b.must(200, "GET", "/api/me", nil), "name") != annName {
+			t.Fatal("re-activated user cannot sign in")
+		}
+
+		scim.must(204, "DELETE", base+"/Users/"+carlID, nil)
+		root.must(404, "GET", "/api/users/"+carlID+"/tokens", nil)
+		scim.must(204, "DELETE", base+"/Groups/"+gid, nil)
+		root.must(204, "DELETE", "/api/sso/providers/itsaml/scim", nil)
+		scim.must(401, "GET", base+"/Users", nil)
 	})
 
 	t.Run("import compose", func(t *testing.T) {

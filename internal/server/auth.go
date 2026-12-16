@@ -314,7 +314,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 			return identity{}, errUnauth
 		}
 		u, err := s.store.GetUser(user)
-		if err != nil {
+		if err != nil || u.Disabled {
 			return identity{}, errUnauth
 		}
 		return s.identityFor(u, "token", rec), nil
@@ -334,7 +334,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 			return identity{}, errors.New("cross-origin request refused")
 		}
 		u, err := s.store.GetUser(sess.User)
-		if err != nil || u.Gen != sess.Gen {
+		if err != nil || u.Gen != sess.Gen || u.Disabled {
 			return identity{}, errUnauth
 		}
 		return s.identityFor(u, "session", nil), nil
@@ -454,6 +454,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.logins.failed("ip:" + ip)
 		slog.Warn("login failed", "user", name, "ip", ip)
 		httpErr(w, http.StatusUnauthorized, errors.New("wrong username or password"))
+		return
+	}
+	if u.Disabled {
+		slog.Warn("login refused: disabled", "user", name, "ip", ip)
+		httpErr(w, http.StatusForbidden, errors.New("this account is disabled"))
 		return
 	}
 	if u.TOTP != "" {
@@ -594,6 +599,9 @@ type userView struct {
 	Bindings []auth.Binding `json:"bindings"`
 	// Teams the user is a member of.
 	Teams []string `json:"teams"`
+	// Disabled: cannot sign in; SCIM: the provider managing the account.
+	Disabled bool   `json:"disabled"`
+	SCIM     string `json:"scim,omitempty"`
 }
 
 func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
@@ -601,7 +609,7 @@ func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
 	if sso == nil {
 		sso = map[string]string{}
 	}
-	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}}
+	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM}
 	if v.Bindings == nil {
 		v.Bindings = []auth.Binding{}
 	}
@@ -663,6 +671,8 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 		// SSO links per provider: {"google":"jane@firma.sk","github":"jane"};
 		// omitted = keep, a provider with "" (or null) = unlink.
 		SSO map[string]*string `json:"sso"`
+		// Disabled: the account cannot sign in or use its tokens.
+		Disabled *bool `json:"disabled"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -758,6 +768,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) {
 			u.SSO[prov] = key
 			delete(u.SSOSubject, prov) // pinned again at the next sign-in
 		}
+	}
+	if body.Disabled != nil && *body.Disabled != u.Disabled {
+		if *body.Disabled && who(r).Name == name && who(r).Via != "root" {
+			httpErr(w, 422, errors.New("you cannot disable yourself"))
+			return
+		}
+		u.Disabled = *body.Disabled
+		u.Gen++ // ends the sessions
 	}
 	if u.Role == auth.Admin && len(u.Projects) > 0 {
 		httpErr(w, 422, errors.New("admins are global: remove the projects or pick deployer/viewer"))

@@ -21,7 +21,17 @@ POST   /api/me/totp/recovery     {"code"} new recovery codes
 DELETE /api/me/totp              {"code"} turns it off
 DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin)
 GET    /api/sso                  sign-in buttons (no auth)
-GET|PUT|DELETE /api/sso/providers[/{name}]               (admin), see [Sign-in](/guide/sign-in)
+GET|PUT|DELETE /api/sso/providers[/{name}]               (admin); kind oidc, github or saml
+                                 (metadata_url or metadata, email/name/groups_attribute); views
+                                 carry callback (SAML: the ACS URL), entity_id, scim, scim_url;
+                                 see [Sign-in](/guide/sign-in)
+GET    /api/sso/{name}/metadata  the SAML service provider's metadata (no auth)
+POST   /api/sso/{name}/callback  SAML ACS (the IdP posts SAMLResponse here)
+POST   /api/sso/providers/{name}/scim  turn SCIM on / new token → {"token","url"}, shown once (admin)
+DELETE /api/sso/providers/{name}/scim  turn SCIM off (admin)
+GET|POST /api/scim/{name}/v2/Users, GET|PUT|PATCH|DELETE …/Users/{id}, the same for
+                                 …/Groups, GET …/ServiceProviderConfig, …/ResourceTypes: SCIM 2.0
+                                 with the provider's SCIM token; see [SCIM](/guide/sign-in#scim-provisioning)
 GET|PUT|DELETE /api/registries[/{host}]                  (admin), see [Private registries](/guide/registries)
 GET    /api/edge                 edge nodes (health, Caddy allocation), image, https port and
                                  settings (credentials by name only) (admin); see

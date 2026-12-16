@@ -56,7 +56,22 @@ var ssoNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
 type ssoView struct {
 	store.SSOProvider
 	HasSecret bool   `json:"has_secret"`
-	Callback  string `json:"callback"` // the redirect URI to register at the provider
+	Callback  string `json:"callback"` // the redirect URI (SAML: the ACS URL) to register at the provider
+	// SAML: the service provider's entity ID, which is also its metadata URL.
+	EntityID string `json:"entity_id,omitempty"`
+	// SCIM: provisioning is on; its base URL for the identity provider.
+	SCIM    bool   `json:"scim"`
+	SCIMURL string `json:"scim_url"`
+}
+
+func viewSSO(r *http.Request, p *store.SSOProvider) ssoView {
+	v := ssoView{SSOProvider: *p, HasSecret: p.ClientSecret != "", Callback: callbackURL(r, p.Name),
+		SCIM: p.SCIMHash != "", SCIMURL: publicBase(r) + "/api/scim/" + p.Name + "/v2"}
+	if p.Kind == "saml" {
+		v.EntityID = samlEntityID(r, p.Name)
+	}
+	v.ClientSecret, v.SCIMHash = "", ""
+	return v
 }
 
 func (s *Server) listSSOProviders(w http.ResponseWriter, r *http.Request) {
@@ -67,9 +82,7 @@ func (s *Server) listSSOProviders(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []ssoView{}
 	for _, p := range ps {
-		v := ssoView{SSOProvider: *p, HasSecret: p.ClientSecret != "", Callback: callbackURL(r, p.Name)}
-		v.ClientSecret = ""
-		out = append(out, v)
+		out = append(out, viewSSO(r, p))
 	}
 	writeJSON(w, out)
 }
@@ -90,6 +103,22 @@ func (s *Server) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 	if p.ClientSecret == "" && old != nil {
 		p.ClientSecret = old.ClientSecret // write-only: omitted keeps
 	}
+	p.SCIMHash = ""
+	if old != nil {
+		p.SCIMHash = old.SCIMHash // set by its own endpoint
+	}
+	if p.Kind == "saml" {
+		if p.MetadataURL != "" {
+			md, err := fetchMetadata(r.Context(), p.MetadataURL)
+			if err != nil {
+				httpErr(w, 422, fmt.Errorf("metadata_url: %w", err))
+				return
+			}
+			p.Metadata = md
+		} else if p.Metadata == "" && old != nil {
+			p.Metadata = old.Metadata
+		}
+	}
 	if err := validSSO(&p); err != nil {
 		httpErr(w, 422, err)
 		return
@@ -104,9 +133,7 @@ func (s *Server) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	v := ssoView{SSOProvider: p, HasSecret: true, Callback: callbackURL(r, p.Name)}
-	v.ClientSecret = ""
-	writeJSON(w, v)
+	writeJSON(w, viewSSO(r, &p))
 }
 
 func validSSO(p *store.SSOProvider) error {
@@ -128,10 +155,18 @@ func validSSO(p *store.SSOProvider) error {
 		if len(p.Groups) > 0 {
 			return errors.New("groups: only for kind oidc (github: use orgs)")
 		}
+	case "saml":
+		p.Issuer, p.ClientID, p.ClientSecret, p.Scopes = "", "", "", nil
+		if len(p.Orgs) > 0 {
+			return errors.New("orgs: only for kind github (saml: use groups)")
+		}
+		if _, err := parseIdPMetadata(p.Metadata); err != nil {
+			return fmt.Errorf("metadata: %w", err)
+		}
 	default:
-		return fmt.Errorf("kind %q: oidc or github", p.Kind)
+		return fmt.Errorf("kind %q: oidc, github or saml", p.Kind)
 	}
-	if strings.TrimSpace(p.ClientID) == "" || p.ClientSecret == "" {
+	if p.Kind != "saml" && (strings.TrimSpace(p.ClientID) == "" || p.ClientSecret == "") {
 		return errors.New("client_id and client_secret are required")
 	}
 	if p.AutoCreate != "" && !auth.Role(p.AutoCreate).Valid() {
@@ -258,6 +293,10 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	if p.Kind == "saml" {
+		s.samlLogin(w, r, p, key)
+		return
+	}
 	st := ssoState{Provider: p.Name, State: randToken(), Nonce: randToken(), Verifier: randToken(), Expires: time.Now().Add(ssoTTL).Unix()}
 	sum := sha256.Sum256([]byte(st.Verifier))
 	q := url.Values{
@@ -328,6 +367,10 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, "the provider refused: "+e)
 		return
 	}
+	if p.Kind == "saml" {
+		s.samlFinish(w, r, p)
+		return
+	}
 	key, err := s.sessionKey()
 	if err != nil {
 		httpErr(w, 500, err)
@@ -364,6 +407,13 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, "sign-in failed at the provider")
 		return
 	}
+	s.finishSSO(w, r, p, id)
+}
+
+// finishSSO signs in the identity a provider vouched for: limits, the
+// linked (or a new) account, the session.
+func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, id *ssoIdentity) {
+	name, ip := p.Name, clientIP(r)
 	if msg := ssoAllowed(p, id); msg != "" {
 		s.logins.failed("ip:" + ip)
 		slog.Warn("sso refused", "provider", name, "who", id.Key, "ip", ip, "why", msg)
@@ -437,6 +487,9 @@ func (s *Server) ssoUser(p *store.SSOProvider, id *ssoIdentity) (*auth.User, err
 			}
 		}
 	}
+	if match != nil && match.Disabled {
+		return nil, errors.New("this account is disabled")
+	}
 	if match != nil {
 		if match.SSOSubject[p.Name] != id.Subject || !strings.EqualFold(match.SSO[p.Name], id.Key) {
 			if match.SSOSubject == nil {
@@ -458,15 +511,7 @@ func (s *Server) ssoUser(p *store.SSOProvider, id *ssoIdentity) (*auth.User, err
 	if p.AutoCreate == "" {
 		return nil, fmt.Errorf("no flotila account is linked to %s; ask an admin to add you", id.Key)
 	}
-	base := usernameFrom(id.Name)
-	name := base
-	for i := 2; ; i++ {
-		if !slices.ContainsFunc(us, func(u *auth.User) bool { return u.Name == name }) && name != "root" && name != "dev" {
-			break
-		}
-		suffix := fmt.Sprintf("-%d", i)
-		name = base[:min(len(base), 31-len(suffix))] + suffix
-	}
+	name := freeUsername(us, usernameFrom(id.Name))
 	u := &auth.User{
 		Name: name, Role: auth.Role(p.AutoCreate), Created: time.Now().UTC(),
 		SSO: map[string]string{p.Name: id.Key}, SSOSubject: map[string]string{p.Name: id.Subject},

@@ -64,6 +64,10 @@ type Team struct {
 	Description string    `json:"description,omitempty"`
 	Members     []string  `json:"members"`
 	Bindings    []Binding `json:"bindings"`
+	// SCIM: the SSO provider whose SCIM client manages the team (a group
+	// at the identity provider): it sets the members; admins the bindings.
+	SCIM         string `json:"scim,omitempty"`
+	SCIMExternal string `json:"scim_external,omitempty"`
 }
 
 // ValidTeamName: like user names.
@@ -108,6 +112,14 @@ type User struct {
 	// Bindings raise the user's role in single projects (above Role, and
 	// beyond Projects).
 	Bindings []Binding `json:"bindings,omitempty"`
+
+	// Disabled accounts cannot sign in or use their tokens (SCIM
+	// active=false, or an admin).
+	Disabled bool `json:"disabled,omitempty"`
+	// SCIM is the SSO provider whose SCIM client manages the account;
+	// SCIMExternal the client's externalId.
+	SCIM         string `json:"scim,omitempty"`
+	SCIMExternal string `json:"scim_external,omitempty"`
 }
 
 // Token is an API token's record (flotila/tokens/<user>/<id>); the secret
