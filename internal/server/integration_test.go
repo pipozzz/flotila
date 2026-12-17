@@ -2084,6 +2084,113 @@ done`
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
 	})
 
+	t.Run("postgres replicas", func(t *testing.T) {
+		root.t = t
+		db := proj + "--staging--ha"
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 3})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mysql", "replicas": 1})
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+		waitHealthy(t, root, "dbs", db, 0)
+		root.must(422, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+		psql := func(group, sql string) string {
+			t.Helper()
+			return groupExec(t, nc, db, group, "postgres", "psql", "-U", "app", "-d", "ha", "-v", "ON_ERROR_STOP=1", "-tAc", sql)
+		}
+		psql("db", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
+
+		// A replica: on the same node here (one node), which the API says.
+		res := root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1})
+		if w := fmt.Sprint(get(res, "warning")); !strings.Contains(w, "share a node") {
+			t.Fatalf("no warning about the shared node: %v", res)
+		}
+		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 2 || *j.TaskGroups[1].Name != "db-1" {
+			t.Fatalf("job: %v", err)
+		}
+		if os.Getenv("FLOTILA_IT_IFACE") == "" {
+			// Allocations on 127.0.0.1 cannot reach each other: the replica
+			// never copies the data. The primary still runs and says so.
+			for i := 0; ; i++ {
+				m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+				if fmt.Sprint(get(m, "members", 0, "role")) == "primary" {
+					break
+				}
+				if i == 60 {
+					t.Fatalf("members: %v", m)
+				}
+				time.Sleep(2 * time.Second)
+			}
+			t.Log("replication not tested: set FLOTILA_IT_IFACE=docker0")
+			return
+		}
+		waitHealthy(t, root, "dbs", db, 1)
+		// waitRoles waits until member primary is the primary and every
+		// other member a streaming replica.
+		waitRoles := func(primary int) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Minute)
+			for {
+				m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+				ok := true
+				for _, x := range get(m, "members").([]any) {
+					x := x.(map[string]any)
+					want := "replica"
+					if int(x["member"].(float64)) == primary {
+						want = "primary"
+					}
+					if x["role"] != want || want == "replica" && x["streaming"] != true {
+						ok = false
+					}
+				}
+				if ok {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("roles (primary %d): %v", primary, m)
+				}
+				time.Sleep(3 * time.Second)
+			}
+		}
+		waitRoles(0)
+		waitRows := func(group, want string) {
+			t.Helper()
+			for i := 0; ; i++ {
+				got := psql(group, "SELECT string_agg(n::text, ',' ORDER BY n) FROM t")
+				if got == want {
+					return
+				}
+				if i == 60 {
+					t.Fatalf("%s rows: %q, want %q", group, got, want)
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}
+		waitRows("db-1", "1")
+		psql("db", "INSERT INTO t VALUES (2)")
+		waitRows("db-1", "1,2")
+		if ro := psql("db-1", "SHOW transaction_read_only"); ro != "on" {
+			t.Fatalf("the replica is not read-only: %q", ro)
+		}
+
+		// Promote the replica: the old primary follows it.
+		root.must(200, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+		root.must(409, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+		waitRoles(1)
+		psql("db-1", "INSERT INTO t VALUES (3)")
+		waitRows("db", "1,2,3")
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "primary") != 1.0 {
+			t.Fatalf("primary not recorded: %v", d)
+		}
+		// The primary member cannot go away, a replica can copy again.
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(409, "POST", "/api/dbs/"+db+"/resync", map[string]any{"member": 1})
+		root.must(200, "POST", "/api/dbs/"+db+"/resync", map[string]any{"member": 0})
+		time.Sleep(10 * time.Second)
+		waitRoles(1)
+		psql("db-1", "INSERT INTO t VALUES (4)")
+		waitRows("db", "1,2,3,4")
+	})
+
 	t.Run("mariadb", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--maria"
@@ -4942,13 +5049,19 @@ func asList(v any) []any { l, _ := v.([]any); return l }
 
 func allocExec(t *testing.T, nc *api.Client, job, task string, cmd ...string) string {
 	t.Helper()
+	return groupExec(t, nc, job, "", task, cmd...)
+}
+
+// groupExec runs a command in a task of the job's group ("": any group).
+func groupExec(t *testing.T, nc *api.Client, job, group, task string, cmd ...string) string {
+	t.Helper()
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		stubs, _, err := nc.Jobs().Allocations(job, false, nil)
 		var out, errb bytes.Buffer
 		code := -1
 		for _, st := range stubs {
-			if st.ClientStatus != "running" || st.DesiredStatus != "run" {
+			if st.ClientStatus != "running" || st.DesiredStatus != "run" || group != "" && st.TaskGroup != group {
 				continue
 			}
 			al, _, err2 := nc.Allocations().Info(st.ID, nil)

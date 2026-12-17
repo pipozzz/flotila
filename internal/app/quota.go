@@ -58,10 +58,14 @@ func AppUsage(a *App) Usage {
 	return u
 }
 
-// DBUsage is what a database reserves (after Defaults): one instance and
-// its volume.
+// DBUsage is what a database reserves (after Defaults): each server (the
+// primary and its replicas) with its volume.
 func DBUsage(d *Database) Usage {
-	return Usage{CPU: d.CPU, MemoryMB: d.MemoryMB, Databases: 1, Volumes: 1}
+	n := 1
+	if d.HA() {
+		n = d.Members()
+	}
+	return Usage{CPU: n * d.CPU, MemoryMB: n * d.MemoryMB, Databases: 1, Volumes: n}
 }
 
 // Check refuses a change of one app or database (before → after) that

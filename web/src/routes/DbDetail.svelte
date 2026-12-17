@@ -12,6 +12,7 @@
   import PointInTime from '../components/PointInTime.svelte'
   import RestoreDrills from '../components/RestoreDrills.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
+  import Replicas from '../components/Replicas.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -151,7 +152,7 @@
             <h2 id="h-inst" class="text-[14px] font-semibold">Instance</h2>
             {#if detail?.db}
               <span class="text-[12.5px] text-muted">{detail.db.cpu ? `${detail.db.cpu} MHz` : 'default CPU'} · {detail.db.memory_mb ? `${detail.db.memory_mb} MB` : 'default memory'}</span>
-              <span class="text-[12.5px] text-muted">data on volume <span class="mono">{id}-data</span>{#if sum?.node}{' '}on <span class="mono">{sum.node}</span>{/if}</span>
+              <span class="text-[12.5px] text-muted">{#if detail.db.replicas}{detail.db.replicas + 1} servers (primary and {detail.db.replicas === 1 ? 'a replica' : `${detail.db.replicas} replicas`}), each on its own volume <span class="mono">{id}-data[-n]</span>{:else}data on volume <span class="mono">{id}-data</span>{#if sum?.node}{' '}on <span class="mono">{sum.node}</span>{/if}{/if}</span>
             {/if}
           </div>
           {#if allocs.filter((a) => a.status !== 'complete').length}
@@ -160,7 +161,7 @@
               <tbody class="divide-y divide-line">
                 {#each allocs.filter((a) => a.status !== 'complete') as a (a.id)}
                   <tr>
-                    <td class="mono px-5 py-2">{a.id}</td>
+                    <td class="mono px-5 py-2">{a.id}{#if detail?.db?.replicas}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
                     <td class="mono px-5 py-2 text-muted">{a.node}</td>
                     <td class="px-5 py-2"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} /></td>
                     <td class="mono px-5 py-2 text-muted">v{a.version}</td>
@@ -172,6 +173,7 @@
             <p class="px-5 py-4 text-[13px] text-faint">Not running.</p>
           {/if}
         </section>
+        {#if detail?.db?.replicas}<Replicas {id} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">
             <h2 id="h-conn" class="text-[14px] font-semibold">Connection</h2>

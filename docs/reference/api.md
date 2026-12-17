@@ -337,7 +337,11 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":
-                                 "0 5 * * 0","check":"<optional>"}} (restore drills), see
+                                 "0 5 * * 0","check":"<optional>"}} (restore drills),
+                                 "replicas":1 (0-2 streaming replicas, Postgres 13+; 422
+                                 when it would remove the primary member, 409 while apps
+                                 link to the replicas and it goes to 0) → {"db","eval_id",
+                                 "warning" (replicas that share a node)}, see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -399,6 +403,15 @@ POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, opti
                                  name is taken (also by a kept volume), 422 outside the window
 GET    /api/dbs/{id}/origin    a restored database: {"origin":{"db","time","status":
                                  "restoring|ready|failed","error",…},"logs"}
+GET    /api/dbs/{id}/members   a database with replicas: {"primary":<member>,"members":
+                                 [{member,group,role (primary | replica | "" while not
+                                 running),primary (the one that should be),node,alloc,
+                                 status,streaming,lag_bytes,lag_seconds,error}]}
+POST   /api/dbs/{id}/promote   {"member":1} (admin): that member becomes the primary; the
+                                 old one restarts as its replica → {"primary","previous"};
+                                 409 when it is the primary already
+POST   /api/dbs/{id}/resync    {"member":1} (admin): the replica copies the data from the
+                                 primary again; 409 for the primary
 POST   /api/dbs/{id}/switch    {"from":"<db id>"} (deployer): the environment's apps that
                                  use "from" (links, ${{from.KEY}} in env and in the
                                  environment's env groups) use this database instead, and
@@ -439,6 +452,9 @@ PUT /api/apps/web
 
 Link a database: the app gets the connection URL as env (password never in
 the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
+`"replica": true` connects to a postgres database's streaming replicas
+(read-only) instead; link it twice for both
+(`{"db": "maindb", "env": "DATABASE_REPLICA_URL", "replica": true}`).
 
 ```json
 PUT /api/apps/web

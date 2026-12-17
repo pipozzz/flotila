@@ -60,6 +60,9 @@
   const checkEmpty = { s3: 'Empty: count all objects.', redis: 'Empty: count the keys.', mongodb: 'Empty: count the collections.' }
   let vector = $state(false)
   let vector0 = $state(false) // stored: cannot be switched off
+  let replicas = $state(0)
+  let replicas0 = $state(0)
+  let primary = $state(0) // the member that is the primary (a promote sets it)
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
 
@@ -67,6 +70,7 @@
     api.db(id).then(({ db }) => {
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       vector0 = vector = (db.extensions ?? []).includes('vector')
+      replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       loading = false
@@ -81,6 +85,8 @@
     if (backupOn && drillOn && drillCheck.length > 2000) e.check = 'At most 2000 characters.'
     if (kind === 'postgres' && vector && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'pgvector needs a tag starting with the Postgres major, 13 or newer.'
     if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
+    if (kind === 'postgres' && replicas > 0 && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Replicas need a tag starting with the Postgres major, 13 or newer.'
+    if (kind === 'postgres' && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
   })
   const err = (k) => (tried ? errors[k] ?? '' : '')
@@ -95,13 +101,15 @@
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
+    if (kind === 'postgres' && replicas) b.replicas = replicas
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
     try {
-      await api.putDB(target, b)
+      const res = await api.putDB(target, b)
       toast(editing ? 'Saved' : 'Creating database…')
+      if (res?.warning) toast(res.warning, 'bad', 8000)
       await refresh()
       go(href.db(target))
     } catch (e) { serverError = e.message } finally { saving = false }
@@ -156,6 +164,17 @@
           {:else if editing && vector}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
         </div>
         <Toggle bind:checked={vector} label="pgvector" disabled={vector0} />
+      </div>
+      <div class="mt-6 grid gap-5 border-t border-line pt-5 sm:grid-cols-2">
+        <div>
+          <p class="text-[14px] font-medium">Replicas</p>
+          <p class="mt-0.5 text-[12.5px] text-muted">Streaming standbys, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page.</p>
+          {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
+          {#if replicas0 === 0 && replicas > 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
+        </div>
+        <Field label="Replicas" id="d-rep" error={err('replicas')} hint="Each takes the memory and CPU above.">
+          <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
+        </Field>
       </div>
     {/if}
   </section>

@@ -26,7 +26,8 @@ export function appHealth(a) {
   return health(a.status, running, count)
 }
 
-export const dbHealth = (d) => health(d.status, d.running, 1)
+// A database with replicas runs one server per member.
+export const dbHealth = (d) => health(d.status, d.running, 1 + (d.replicas ?? 0))
 
 export function bytes(n) {
   if (!n) return '0 B'

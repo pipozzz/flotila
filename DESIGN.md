@@ -998,13 +998,36 @@ still reads old records).
   they differ, runs `REINDEX DATABASE` once and records the new version
   (written to `pg_database` directly: `REFRESH COLLATION VERSION` refuses
   musl's empty version). Extensions cannot be removed: tables may use them.
-- **Not HA**: losing the node with the volume means the database is down until
-  the node returns or you restore. v2: Patroni template (Nomad Variables or
-  Consul as DCS), or CSI volumes that can move.
+- **Postgres replicas** (`replicas` 1-2, `render/ha.go`): every member is
+  a task group with its own volume (another node when there is one) and the
+  same start script (`render/pg_ha_start.sh`); the member named by
+  `PRIMARY` in the database's variable runs as the primary, every other one
+  copies it with `pg_basebackup` and streams with a slot. The role is in the
+  variable, not in the job: a promote writes it, the members' templates
+  re-render and their change script (`render/pg_ha_role.sh`) promotes the
+  named member (after the old primary's stream ends and the replay caught
+  up) or makes the old primary restart and copy the data again. No job
+  update, so no deployment that could auto-revert in the middle and no
+  restart of a healthy replica. Routing follows Consul checks, not tags:
+  every member registers `<id>` with a script check that passes on the
+  primary named in its `role.env` (so a returning old primary does not
+  attract connections) and `<id>--ro` that passes on a streaming replica;
+  both checks are `on_update = ignore`, so a replica is not an unhealthy
+  deployment. Links, backups and the WAL stream follow those services.
+  A replica records `<primary> <resync token>` (a marker file in
+  the data directory); any mismatch copies the data again, which keeps
+  the rules few (promote, resync, a returning old primary) at the price of
+  a full copy where `pg_rewind` could have been faster. Failover is manual:
+  Patroni-style automatic failover needs a DCS quorum and fencing, and a
+  wrong automatic promote loses writes; the API makes the manual one a
+  single call. Members on a single node are allowed (with a warning), so
+  the integration test and small clusters work.
+- **Without replicas**: losing the node with the volume means the database
+  is down until the node returns or you restore.
 
 ## Milestones
 - **v0 (MVP)**: apps from image, domains + auto TLS, env, HA edge, cluster
   snapshots, app DB backups, minimal UI, logs via Nomad API.
 - **v1**: build from git (BuildKit/Railpack batch job → registry with S3 backend),
   webhooks, one-click DB templates (done), database restore (done), users and roles (done).
-- **v2**: preview deploys, metrics, Patroni template, multi-cluster.
+- **v2**: preview deploys, metrics, Postgres replicas with manual failover (done), multi-cluster.

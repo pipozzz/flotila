@@ -88,3 +88,29 @@ func TestServiceKindModel(t *testing.T) {
 		}
 	}
 }
+
+func TestDBReplicasValidate(t *testing.T) {
+	base := func() Database {
+		d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: "postgres", Replicas: 1}
+		d.Defaults()
+		return d
+	}
+	if d := base(); d.Validate() != nil || !d.HA() || d.Members() != 2 || d.MemberVolume(1) != "p--e--main-data-1" {
+		t.Fatalf("valid: %v", d.Validate())
+	}
+	for name, f := range map[string]func(*Database){
+		"too many":     func(d *Database) { d.Replicas = MaxReplicas + 1 },
+		"not postgres": func(d *Database) { d.Kind, d.Version = "mysql", "8.4" },
+		"old postgres": func(d *Database) { d.Version = "12-alpine" },
+		"no primary":   func(d *Database) { d.Primary = 2 },
+	} {
+		d := base()
+		f(&d)
+		if d.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if u := DBUsage(&Database{Kind: "postgres", Replicas: 2, CPU: 500, MemoryMB: 256}); u.CPU != 1500 || u.MemoryMB != 768 || u.Volumes != 3 {
+		t.Fatalf("usage: %+v", u)
+	}
+}

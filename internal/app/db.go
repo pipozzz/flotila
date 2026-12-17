@@ -96,7 +96,44 @@ type Database struct {
 	// Origin: the database was created by a point-in-time restore of
 	// another one (set by the platform, never by a PUT).
 	Origin *DBOrigin `json:"origin,omitempty"`
+	// Replicas (postgres): streaming standbys, each on its own volume
+	// (another node when there is one). They serve the read-only endpoint
+	// (service <id>--ro) and the backups; one can be promoted.
+	Replicas int `json:"replicas,omitempty"`
+	// Primary is the member that runs as the primary (0: the first, set by
+	// a promote, never by a PUT).
+	Primary int `json:"primary,omitempty"`
 }
+
+// MaxReplicas caps a database's standbys.
+const MaxReplicas = 2
+
+// HA reports whether the database runs streaming replicas.
+func (d *Database) HA() bool { return d.Kind == "postgres" && d.Replicas > 0 }
+
+// Members is the number of Postgres servers (the primary and its replicas).
+func (d *Database) Members() int { return 1 + d.Replicas }
+
+// MemberGroup is member i's task group: "db" for the first (the group of a
+// database without replicas), then "db-1", "db-2".
+func MemberGroup(i int) string {
+	if i == 0 {
+		return "db"
+	}
+	return fmt.Sprintf("db-%d", i)
+}
+
+// MemberVolume is member i's data volume.
+func (d *Database) MemberVolume(i int) string {
+	if i == 0 {
+		return d.VolumeName()
+	}
+	return fmt.Sprintf("%s-%d", d.VolumeName(), i)
+}
+
+// ReplicaService is the Consul service of the replicas that are streaming
+// (the read-only endpoint).
+func ReplicaService(id string) string { return id + "--ro" }
 
 // DBOrigin records a point-in-time restore into a new database. While
 // Status is "restoring", the restore job fills the volume and the database
@@ -180,6 +217,9 @@ type DBLink struct {
 	Name string `json:"name,omitempty"` // its name, filled in by the platform
 	Env  string `json:"env,omitempty"`  // default by kind: DATABASE_URL / REDIS_URL
 	Kind string `json:"kind,omitempty"` // filled in by the platform
+	// Replica: connect to the read-only endpoint (a postgres database's
+	// streaming replicas) instead of the primary.
+	Replica bool `json:"replica,omitempty"`
 	// EnvParts also injects parts of the connection, for apps that do not
 	// read a URL: {"host": "DB_HOST", "password": "DB_PASSWORD"}.
 	EnvParts map[string]string `json:"env_parts,omitempty"`
@@ -296,6 +336,18 @@ func (d *Database) Validate() error {
 		} else if slices.Contains(d.Extensions[:i], e) {
 			errs = append(errs, fmt.Errorf("extension %q twice", e))
 		}
+	}
+	if d.Replicas != 0 {
+		if d.Kind != "postgres" {
+			errs = append(errs, errors.New("replicas: only for postgres"))
+		} else if d.Replicas < 0 || d.Replicas > MaxReplicas {
+			errs = append(errs, fmt.Errorf("replicas: 0-%d", MaxReplicas))
+		} else if m := PostgresMajor(d.Version); m < 13 {
+			errs = append(errs, fmt.Errorf("replicas: need a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))
+		}
+	}
+	if d.Primary < 0 || d.Primary > max(d.Replicas, 0) {
+		errs = append(errs, fmt.Errorf("primary: member %d does not exist (replicas: %d); promote another member before removing replicas", d.Primary, d.Replicas))
 	}
 	if d.HasExtension("vector") && PostgresMajor(d.Version) < 13 {
 		errs = append(errs, fmt.Errorf("extension vector: needs a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))

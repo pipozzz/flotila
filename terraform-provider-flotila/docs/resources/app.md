@@ -158,6 +158,7 @@ Optional:
 
 - `env` (String) URL variable (default DATABASE_URL / REDIS_URL).
 - `env_parts` (Map of String) Parts as variables: host, port, hostport, user, password, database → name.
+- `replica` (Boolean) Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL.
 
 
 <a id="nestedatt--source"></a>

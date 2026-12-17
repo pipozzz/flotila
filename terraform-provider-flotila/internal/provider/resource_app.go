@@ -10,6 +10,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -34,6 +35,7 @@ type linkModel struct {
 	DB       types.String `tfsdk:"db"`
 	Env      types.String `tfsdk:"env"`
 	EnvParts types.Map    `tfsdk:"env_parts"`
+	Replica  types.Bool   `tfsdk:"replica"`
 }
 
 type volumeModel struct {
@@ -121,6 +123,7 @@ type apiApp struct {
 		DB       string            `json:"db"`
 		Env      string            `json:"env,omitempty"`
 		EnvParts map[string]string `json:"env_parts,omitempty"`
+		Replica  bool              `json:"replica,omitempty"`
 	} `json:"databases,omitempty"`
 	Services []struct {
 		Name     string   `json:"name"`
@@ -190,6 +193,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"db":        schema.StringAttribute{Required: true, Description: "Database ID (flotila_database.x.id)."},
 			"env":       schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "URL variable (default DATABASE_URL / REDIS_URL)."},
 			"env_parts": schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Parts as variables: host, port, hostport, user, password, database → name."},
+			"replica": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL."},
 		}}}
 	attrs["services"] = schema.ListNestedAttribute{Required: true, Description: "One Nomad task group each: web with a port, or workers without.",
 		NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -271,6 +276,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if parts := strMap(ctx, l.EnvParts); len(parts) > 0 {
 			lm["env_parts"] = parts
+		}
+		if l.Replica.ValueBool() {
+			lm["replica"] = true
 		}
 		links = append(links, lm)
 	}
@@ -429,7 +437,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		} else {
 			p = linkModel{EnvParts: types.MapNull(types.StringType)}
 		}
-		links = append(links, linkModel{DB: types.StringValue(l.DB), Env: types.StringValue(l.Env), EnvParts: mapOf(l.EnvParts, p.EnvParts)})
+		links = append(links, linkModel{DB: types.StringValue(l.DB), Env: types.StringValue(l.Env), EnvParts: mapOf(l.EnvParts, p.EnvParts), Replica: types.BoolValue(l.Replica)})
 	}
 	if len(links) == 0 && m.Databases == nil {
 		links = nil

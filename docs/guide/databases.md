@@ -19,7 +19,8 @@ PUT /api/apps/shop--production--web
 Backups, restore and cloning another database's backup live on the database
 page (API: `/api/dbs/{id}/backups`, `/restore`). Postgres can also be
 restored to any second of its retention: see
-[point-in-time recovery](#point-in-time-recovery). A major version change
+[point-in-time recovery](#point-in-time-recovery), and run
+[replicas](#postgres-replicas) on other nodes. A major version change
 (`16` → `17`) needs a dump and restore; minor ones are a new image tag.
 
 | `kind` | default `version` | image | link env |
@@ -204,6 +205,75 @@ SELECT id FROM items ORDER BY embedding <=> $1 LIMIT 10;
   without `extensions` keeps it.
 - Backups and restore work as before. To restore a backup of a pgvector
   database into another database, turn pgvector on there first.
+
+## Postgres replicas
+
+A database's volume lives on one node: if that node is gone, the data is
+too until you restore a backup. With `replicas`, a postgres database also
+runs one or two streaming replicas, each on its own volume on another node,
+and one of them can take over:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "memory_mb": 1024, "replicas": 1,
+ "backup": {"schedule": "0 3 * * *"}}
+```
+
+- **Members.** The primary and the replicas are members `0`, `1`, `2` (task
+  groups `db`, `db-1`, `db-2`, volumes `<id>-data`, `<id>-data-1`, ...).
+  Each takes the database's CPU and memory, and counts against the
+  project's quota. A new replica's volume goes to the node with the most
+  room that has no other member; on a single node they share it, and the
+  response's `warning` says so (no protection against losing the node).
+- **Replication.** A replica copies the database from the primary
+  (`pg_basebackup`), then streams the WAL with a replication slot on the
+  primary (`max_slot_wal_keep_size` 2 GB: a replica that falls further
+  behind loses its slot and stops streaming; **Resync** copies it again).
+  Replication is asynchronous: a commit does not wait for the replicas.
+- **Links follow the primary.** A link's URL is the address of the member
+  that is the primary now (Consul service `<id>`), as before. A link with
+  `"replica": true` reads from a streaming replica instead (service
+  `<id>--ro`), for reports and heavy reads; it is read-only. Link the same
+  database twice for both:
+
+  ```json
+  "databases": [{"db": "shop--production--main"},
+                {"db": "shop--production--main", "env": "DATABASE_REPLICA_URL", "replica": true}]
+  ```
+- **Backups** (dumps, base backups for point-in-time recovery) are taken
+  from a streaming replica, so they do not load the primary; from the
+  primary while none streams. The WAL stream stays on the primary.
+- **Status.** The database page lists the members with their role, node
+  and lag (`GET /api/dbs/{id}/members`).
+
+### Promote
+
+**Promote** on the database page (`POST /api/dbs/{id}/promote
+{"member": 1}`, admin) makes another member the primary:
+
+1. The member waits until the old primary has stopped streaming to it (it
+   shuts down and sends its last WAL, at most a minute), and until it has
+   applied what it received, then promotes itself. Apps reconnect to it
+   within seconds; a planned switch loses no committed write.
+2. The old primary restarts as a replica of the new one: it drops its data
+   and copies it again.
+
+When the primary's node is down, promote a replica the same way. Writes
+the old primary committed after the replica's last received WAL (its lag)
+are lost. When the node comes back, Nomad replaces the old primary's
+allocation and it starts as a replica; for the few seconds before its
+Nomad client learns the new role, a client that still holds a connection
+to it can write there, and those writes are lost too.
+
+The role is not part of the job: the database's variable names the
+primary, and the members' templates react to it, so a promote does not
+redeploy anything. Failover is manual: flotila does not promote on its own
+(an automatic failover needs a quorum to tell a dead primary from a
+partitioned one).
+
+To remove replicas, set a lower `replicas`; the member that is the primary
+must stay (promote member 0 first). Their volumes are kept until the
+database is deleted with `purge_data`.
 
 ## Point-in-time recovery
 
