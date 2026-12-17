@@ -19,6 +19,8 @@ for i in $(seq 30); do
   sleep 1
 done
 
+IFACE_LINE=
+[ -z "${FLOTILA_IT_IFACE:-}" ] || IFACE_LINE="network_interface = \"$FLOTILA_IT_IFACE\""
 cat >"$RUN/nomad.hcl" <<HCL
 data_dir  = "$RUN/nomad"
 bind_addr = "127.0.0.1"
@@ -32,6 +34,10 @@ consul {
 }
 client {
   host_volumes_dir = "$RUN/volumes"
+  # Allocations get 127.0.0.1, which one container cannot reach in another;
+  # FLOTILA_IT_IFACE=docker0 gives them the bridge's address instead (the
+  # Postgres replicas and the restic drills need that).
+  $IFACE_LINE
   # macOS reports almost no CPU to Nomad; pin it so jobs fit anywhere.
   cpu_total_compute = 8000
   # No cloud metadata lookups: on CI runners the AWS one can time out,

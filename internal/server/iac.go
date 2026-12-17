@@ -264,6 +264,9 @@ func canonApp(a *app.App, token string) map[string]any {
 		if len(l.EnvParts) > 0 {
 			m["env_parts"] = l.EnvParts
 		}
+		if l.Replica {
+			m["replica"] = true
+		}
 		links = append(links, m)
 	}
 	if len(links) > 0 {
@@ -298,6 +301,9 @@ func canonDB(d *app.Database) map[string]any {
 	}
 	if len(d.Extensions) > 0 {
 		c["extensions"] = d.Extensions
+	}
+	if d.Replicas > 0 {
+		c["replicas"] = d.Replicas
 	}
 	return c
 }

@@ -29,6 +29,7 @@ type dbSummary struct {
 	ID          string `json:"id"`
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
+	Replicas    int    `json:"replicas,omitempty"`
 }
 
 func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
@@ -50,7 +51,7 @@ func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) dbSummary(d *app.Database) dbSummary {
 	sum := dbSummary{ID: d.ID, Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil,
-		Project: d.Project, Environment: d.Environment}
+		Project: d.Project, Environment: d.Environment, Replicas: d.Replicas}
 	if job, _, err := s.nomad.Jobs().Info(d.ID, store.Stale); err == nil && job.Status != nil {
 		sum.Status = *job.Status
 	} else if d.Origin != nil && d.Origin.Status != "ready" {
@@ -117,7 +118,7 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, credentialsOf(d, pw, s.dbAddress(name)))
+	writeJSON(w, credentialsOf(d, pw, s.dbAddress(name, app.MemberGroup(d.Primary))))
 }
 
 // credentialsOf is what a client needs, per kind; addr (ip:port) may be "".
@@ -156,14 +157,15 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 	return out
 }
 
-// dbAddress is ip:port of the running instance (cluster-internal).
-func (s *Server) dbAddress(name string) string {
+// dbAddress is ip:port of the running instance (cluster-internal) of the
+// task group (the primary's, for a database with replicas).
+func (s *Server) dbAddress(name, group string) string {
 	allocs, _, err := s.nomad.Jobs().Allocations(name, false, store.Stale)
 	if err != nil {
 		return ""
 	}
 	for _, stub := range allocs {
-		if stub.ClientStatus != "running" {
+		if stub.ClientStatus != "running" || stub.TaskGroup != group {
 			continue
 		}
 		al, _, err := s.nomad.Allocations().Info(stub.ID, store.Stale)
@@ -194,6 +196,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	}
 	d.ID = r.PathValue("name")
 	d.Origin = nil // set by a point-in-time restore only
+	d.Primary = 0  // set by a promote only
 	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
@@ -201,7 +204,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("the database is a point-in-time restore that is %s; wait for it, or delete it", old.Origin.Status))
 			return
 		}
-		d.Origin = old.Origin
+		d.Origin, d.Primary = old.Origin, old.Primary
 		d.Name, d.Project, d.Environment = old.Name, old.Project, old.Environment // part of the ID
 		if d.Kind == "" {
 			d.Kind = old.Kind
@@ -250,12 +253,26 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if oldDB != nil && oldDB.HA() && !d.HA() {
+		if apps, err := s.replicaLinks(d.ID); err != nil {
+			httpErr(w, 500, err)
+			return
+		} else if len(apps) > 0 {
+			httpErr(w, 409, fmt.Errorf("apps link to the replicas: %s", strings.Join(apps, ", ")))
+			return
+		}
+	}
 	if err := s.store.PutDB(&d); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	if err := s.ensureVolume(&d); err != nil {
+	warning, err := s.ensureDBVolumes(&d)
+	if err != nil {
 		httpErr(w, 502, fmt.Errorf("volume: %w", err))
+		return
+	}
+	if err := s.syncDBRole(&d); err != nil {
+		httpErr(w, 502, err)
 		return
 	}
 	if err := s.syncDBBackup(&d); err != nil {
@@ -268,7 +285,11 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("db deployed", "db", d.ID, "kind", d.Kind, "eval", resp.EvalID)
-	writeJSON(w, map[string]string{"db": d.ID, "eval_id": resp.EvalID})
+	out := map[string]string{"db": d.ID, "eval_id": resp.EvalID}
+	if warning != "" {
+		out["warning"] = warning
+	}
+	writeJSON(w, out)
 }
 
 func (s *Server) findVolume(name string) (*api.HostVolumeStub, error) {
@@ -304,7 +325,7 @@ func (s *Server) ensureVol(name, node string, uid int) (string, error) {
 	if node == "" {
 		// The job follows its volume, so put the volume where the job fits:
 		// left alone, Nomad may pick a node with no CPU or memory left.
-		node = s.roomiestNode()
+		node = s.roomiestNode(nil)
 	}
 	var params map[string]string
 	if uid > 0 {
@@ -484,9 +505,16 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	}
 	purge := r.URL.Query().Get("purge_data") == "true"
 	if purge {
-		if err := s.deleteVolume(name + "-data"); err != nil {
-			httpErr(w, 502, fmt.Errorf("volume: %w", err))
-			return
+		// The replicas' volumes too (also of members since removed).
+		vols := []string{name + "-data"}
+		for i := 1; i <= app.MaxReplicas; i++ {
+			vols = append(vols, fmt.Sprintf("%s-data-%d", name, i))
+		}
+		for _, v := range vols {
+			if err := s.deleteVolume(v); err != nil {
+				httpErr(w, 502, fmt.Errorf("volume: %w", err))
+				return
+			}
 		}
 	}
 	if err := s.store.DeleteDB(name, purge); err != nil {
@@ -538,6 +566,9 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 		if !who(r).sees(d.Project) && !had[l.DB] {
 			return nil, fmt.Errorf("database %q is not in your projects", l.DB)
 		}
+		if l.Replica && !d.HA() {
+			return nil, fmt.Errorf("database %q has no replicas (replica: true links to them)", l.DB)
+		}
 		l.Kind, l.Name = d.Kind, d.Name
 		if l.Env == "" {
 			l.Env = app.Kinds[d.Kind].EnvVar
@@ -550,8 +581,9 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 }
 
 // roomiestNode returns the ready, eligible node with the most free CPU and
-// memory (the smaller share of the two), or "" to let Nomad choose.
-func (s *Server) roomiestNode() string {
+// memory (the smaller share of the two), or "" to let Nomad choose; ok,
+// if set, limits the candidates.
+func (s *Server) roomiestNode(ok func(nodeID string) bool) string {
 	nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{Params: map[string]string{"resources": "true"}})
 	if err != nil {
 		return ""
@@ -572,7 +604,7 @@ func (s *Server) roomiestNode() string {
 	}
 	best, bestFree := "", -1.0
 	for _, n := range nodes {
-		if n.Status != "ready" || n.SchedulingEligibility != "eligible" || n.Drain || n.NodeResources == nil {
+		if n.Status != "ready" || n.SchedulingEligibility != "eligible" || n.Drain || n.NodeResources == nil || ok != nil && !ok(n.ID) {
 			continue
 		}
 		if d, ok := n.Drivers["docker"]; !ok || !d.Healthy {

@@ -20,22 +20,34 @@ func LinkPath(appID, service string) string { return "nomad/jobs/" + appID + "/"
 // DBTag marks database services (the edge ignores them: no "flotila" tag).
 const DBTag = "flotila-db"
 
-// DBJob renders a single-instance database on a dynamic host volume. The
-// volume pins it to one node: losing that node means restoring from backup
-// (HA Postgres via Patroni is a later milestone).
+// DBJob renders a database on a dynamic host volume. The volume pins it to
+// one node: losing that node means restoring from backup, unless the
+// database (postgres) has replicas: then each member is a task group on its
+// own volume (haMember) and another member can be promoted.
 func DBJob(d *app.Database) *api.Job {
-	k := app.Kinds[d.Kind]
 	job := api.NewServiceJob(d.ID, d.ID, "", 60)
 	job.Datacenters = []string{"*"}
 	job.Meta = map[string]string{"flotila": "db", "flotila.kind": d.Kind,
 		"flotila.project": d.Project, "flotila.environment": d.Environment, "flotila.name": d.Name}
+	if d.HA() {
+		for i := range d.Members() {
+			job.TaskGroups = append(job.TaskGroups, haMember(d, i))
+		}
+		return job
+	}
+	job.TaskGroups = []*api.TaskGroup{dbGroup(d, "db", d.VolumeName())}
+	return job
+}
 
-	tg := api.NewTaskGroup("db", 1)
+// dbGroup is one database server on the volume vol.
+func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
+	k := app.Kinds[d.Kind]
+	tg := api.NewTaskGroup(name, 1)
 	tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "db", To: k.Port}}}}
 	tg.Volumes = map[string]*api.VolumeRequest{"data": {
 		Name:           "data",
 		Type:           "host",
-		Source:         d.VolumeName(),
+		Source:         vol,
 		AccessMode:     "single-node-single-writer",
 		AttachmentMode: "file-system",
 	}}
@@ -65,14 +77,13 @@ func DBJob(d *app.Database) *api.Job {
 	task.SetConfig("ports", []string{"db"})
 	task.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(k.DataDir)}}
 	tg.Tasks = []*api.Task{task}
-	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil) {
+	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil || d.HA()) {
 		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
 	}
 	if d.Kind == "s3" {
 		tg.Tasks = append(tg.Tasks, s3SetupTask(d, d.ID))
 	}
-	job.TaskGroups = []*api.TaskGroup{tg}
-	return job
+	return tg
 }
 
 // dbTask is the database server; its secrets come from nomad/jobs/<varID>
@@ -173,14 +184,20 @@ func pgSetupTask(d *app.Database) *api.Task {
 	if d.Origin != nil {
 		wait = 3600
 	}
+	if d.HA() { // a new replica copies the whole database first
+		wait = 1 << 30
+	}
 	fmt.Fprintf(&script, `set -e
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=%[1]s PGDATABASE=postgres PGPASSWORD="$POSTGRES_PASSWORD"
 i=0; until pg_isready -q; do i=$((i+1)); [ $i -lt %[2]d ] || { echo "postgres not ready"; exit 1; }; sleep 2; done
 `, app.DBUser, wait)
+	if d.HA() {
+		script.WriteString(pgSetupHA)
+	}
 	if d.Origin != nil {
 		script.WriteString(pgSetupOrigin(d, dataDir))
 	}
-	if d.PITR() {
+	if d.PITR() || d.HA() { // the WAL stream, the replicas
 		script.WriteString(pgSetupPITR(dataDir))
 	}
 	if len(d.Extensions) > 0 {
@@ -203,7 +220,7 @@ echo "flotila: extensions ready: %[4]s"`, d.Name, shellQuote(sql.String()), pgId
 		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}").
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
 		SetConfig("args", []string{literal(script.String())})
-	if d.PITR() || d.Origin != nil { // edits pg_hba.conf, removes the restored WAL
+	if d.PITR() || d.Origin != nil || d.HA() { // edits pg_hba.conf, removes the restored WAL
 		t.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(dataDir)}}
 	}
 	t.Lifecycle = &api.TaskLifecycle{Hook: api.TaskLifecycleHookPoststart}
@@ -256,6 +273,15 @@ func DBBackupJob(d *app.Database) *api.Job {
 	addr := fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
 {{ end }}`, d.ID)
+	if d.HA() {
+		// From a streaming replica, so the dump does not load the primary;
+		// from the primary while none streams.
+		addr = fmt.Sprintf(`{{ $ro := service %q }}{{ if $ro }}{{ with index $ro 0 }}DBHOST={{ .Address }}
+DBPORT={{ .Port }}
+{{ end }}{{ else }}{{ range service %q }}DBHOST={{ .Address }}
+DBPORT={{ .Port }}
+{{ end }}{{ end }}`, app.ReplicaService(d.ID), d.ID)
+	}
 	var script string
 	switch d.Kind {
 	case "postgres":
@@ -375,7 +401,11 @@ func linkTemplate(a *app.App, path string) *api.Template {
 			"database": fmt.Sprintf("%q", dbName),
 			"region":   fmt.Sprintf("%q", app.S3Region),
 		}
-		fmt.Fprintf(&b, "{{ range service %q }}", l.DB)
+		svc := l.DB
+		if l.Replica { // the read-only endpoint: one of the streaming replicas
+			svc = app.ReplicaService(l.DB)
+		}
+		fmt.Fprintf(&b, "{{ range service %q }}", svc)
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
 		}

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -139,4 +140,31 @@ func libsqlAuth() api.VariableItems {
 	signed := b.EncodeToString([]byte(`{"alg":"EdDSA","typ":"JWT"}`)) + "." + b.EncodeToString([]byte(`{}`))
 	token := signed + "." + b.EncodeToString(ed25519.Sign(priv, []byte(signed)))
 	return api.VariableItems{"PASSWORD": token, "JWT_KEY": b.EncodeToString(pub)}
+}
+
+// SetDBVars sets items in a database's own variable (nomad/jobs/<id>),
+// keeping the others: the role of a postgres member with replicas
+// (render.PrimaryKey, render.ResyncKey). Check-and-set, retried.
+func (s *Store) SetDBVars(id string, items map[string]string) error {
+	for range 5 {
+		v, _, err := s.c.Variables().Read(EnvPath(id), nil)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for k, val := range items {
+			if v.Items[k] != val {
+				v.Items[k], changed = val, true
+			}
+		}
+		if !changed {
+			return nil
+		}
+		if _, _, err = s.c.Variables().CheckedUpdate(v, nil); err == nil {
+			return nil
+		} else if !errors.As(err, new(api.ErrCASConflict)) {
+			return err
+		}
+	}
+	return errors.New("the database's variable keeps changing; try again")
 }

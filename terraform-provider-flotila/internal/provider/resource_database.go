@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
@@ -38,6 +39,7 @@ type databaseModel struct {
 	Version        types.String   `tfsdk:"version"`
 	CPU            types.Int64    `tfsdk:"cpu"`
 	MemoryMB       types.Int64    `tfsdk:"memory_mb"`
+	Replicas       types.Int64    `tfsdk:"replicas"`
 	Backup         *dbBackupModel `tfsdk:"backup"`
 	PurgeOnDestroy types.Bool     `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
@@ -52,6 +54,7 @@ type apiDB struct {
 	Version     string `json:"version,omitempty"`
 	CPU         int64  `json:"cpu,omitempty"`
 	MemoryMB    int64  `json:"memory_mb,omitempty"`
+	Replicas    int64  `json:"replicas,omitempty"`
 	Backup      *struct {
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily,omitempty"`
@@ -86,6 +89,8 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
 	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
 	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}
+	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
+		Description: "Postgres: streaming replicas (0-2), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote."}
 	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Daily (or cron) restic backups.",
 		Attributes: map[string]schema.Attribute{
 			"schedule":   schema.StringAttribute{Required: true, Description: "Cron, e.g. \"0 3 * * *\"."},
@@ -124,6 +129,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if v := intPtr(m.MemoryMB); v != nil {
 		b["memory_mb"] = *v
+	}
+	if v := intPtr(m.Replicas); v != nil && *v > 0 {
+		b["replicas"] = *v
 	}
 	if m.Backup != nil {
 		bk := map[string]any{"schedule": m.Backup.Schedule.ValueString()}
@@ -166,7 +174,7 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	d := out.DB
 	m.ID, m.Project, m.Environment, m.Name = types.StringValue(d.ID), types.StringValue(d.Project), types.StringValue(d.Environment), types.StringValue(d.Name)
 	m.Kind, m.Version = types.StringValue(d.Kind), types.StringValue(d.Version)
-	m.CPU, m.MemoryMB = types.Int64Value(d.CPU), types.Int64Value(d.MemoryMB)
+	m.CPU, m.MemoryMB, m.Replicas = types.Int64Value(d.CPU), types.Int64Value(d.MemoryMB), types.Int64Value(d.Replicas)
 	if d.Backup == nil {
 		m.Backup = nil
 	} else {

@@ -46,7 +46,7 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-2', backup: true, project: 'shop', environment: 'production' },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1 },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-3', backup: true, project: 'blog', environment: 'production' },
@@ -206,6 +206,30 @@ setInterval(stepRollouts, 1500)
   void r
 }
 
+// Postgres replicas: the primary member per database (a promote changes it).
+const primaries = { 'shop--production--main': 0 }
+const replicasOf = (d) => d?.replicas ?? 0
+
+function dbMembers(id) {
+  const d = dbs.find((x) => x.id === id)
+  const n = replicasOf(d)
+  if (!n) fail(422, 'the database has no replicas')
+  const primary = primaries[id] ?? 0
+  return { primary, members: Array.from({ length: n + 1 }, (_, i) => ({
+    member: i, group: i ? `db-${i}` : 'db', primary: i === primary, role: i === primary ? 'primary' : 'replica',
+    node: `node-${((i + 1) % 3) + 1}`, alloc: (0x5e1a0b2c + i * 0x1111).toString(16), status: 'running',
+    ...(i === primary ? {} : { streaming: true, lag_bytes: i * 4096, lag_seconds: 0.4 + i }),
+  })) }
+}
+
+function promoteDB(id, member) {
+  const { primary, members } = dbMembers(id)
+  if (member == null || member < 0 || member >= members.length) fail(422, `member ${member} does not exist (0-${members.length - 1})`)
+  if (member === primary) fail(409, `member ${member} is the primary already`)
+  primaries[id] = member
+  return { primary: member, previous: primary }
+}
+
 function putDB(id, b) {
   const [project, environment, name] = id.split('--')
   const i = dbs.findIndex((d) => d.id === id)
@@ -215,11 +239,14 @@ function putDB(id, b) {
   if (b.extensions && b.kind !== 'postgres') fail(422, `extension "${b.extensions[0]}": not available for ${b.kind}`)
   const gone = ext0.find((e) => !ext.includes(e))
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
+  if (b.replicas && b.kind !== 'postgres') fail(422, 'replicas: only for postgres')
+  if ((primaries[id] ?? 0) > (b.replicas ?? 0)) fail(422, `primary: member ${primaries[id]} does not exist (replicas: ${b.replicas ?? 0}); promote another member before removing replicas`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine' }[b.kind], backup: !!b.backup,
+    replicas: b.replicas || undefined,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
-  setTimeout(() => { d.status = 'running'; d.running = 1; d.node ||= 'node-2' }, 3000)
+  setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
   return null
 }
 
@@ -1675,7 +1702,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const d = dbs.find((x) => x.id === id)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions },
+    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
+      ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}) },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
@@ -1689,6 +1717,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       (o.status === 'ready' ? `restoring <Snapshot ${o.base.slice(0, 8)}> to /pgdata/flotila-wal/in\nflotila: 214 WAL files, 1.4G restored; Postgres replays to ${o.time || 'the end of the archived WAL'} on its first start\n` : '') }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/switch$/))) return switchDB(decodeURIComponent(m[1]), body.from)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/resync$/))) {
+    const id = decodeURIComponent(m[1])
+    if (body?.member === (primaries[id] ?? 0)) fail(409, `member ${body.member} is the primary; only a replica can copy the data again`)
+    dbMembers(id)
+    return { member: body?.member }
+  }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
     const from = url.searchParams.get('from') || decodeURIComponent(m[2])
     await wait(700) // listing asks restic, which is slow

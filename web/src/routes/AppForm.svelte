@@ -123,6 +123,8 @@
     { k: 'user', hint: 'DB_USER' }, { k: 'password', hint: 'DB_PASSWORD' }, { k: 'database', hint: 'DB_NAME' },
   ]
   const noParts = () => Object.fromEntries(linkParts.map((p) => [p.k, '']))
+  // DATABASE_URL → DATABASE_REPLICA_URL: the read-only link's default name.
+  const replicaEnv = (env) => (env.endsWith('_URL') ? env.slice(0, -4) : env) + '_REPLICA_URL'
   let envKeys = $state([])
   let envMode = $state('replace') // keep | replace | clear
   let envRows = $state([{ k: '', v: '' }])
@@ -140,7 +142,7 @@
 
   const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
   $effect(() => {
-    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
 
   if (editing) {
@@ -155,8 +157,14 @@
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
       for (const l of a.databases ?? []) {
+        const env = l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL')
+        if (l.replica) { // the read-only endpoint, next to (or without) the primary's link
+          links[l.db] ??= { on: false, env: dbKind[l.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
+          links[l.db].ro = { on: true, env }
+          continue
+        }
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
-        links[l.db] = { on: true, env: l.env || (dbKind[l.kind]?.env ?? 'DATABASE_URL'), parts, adv: Object.values(parts).some(Boolean) }
+        links[l.db] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), ro: links[l.db]?.ro ?? { on: false, env: replicaEnv(env) } }
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
@@ -285,6 +293,9 @@
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
       return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}) }
     })
+    for (const [db, l] of Object.entries(links)) {
+      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.databases.push({ db, env: l.ro.env.trim(), replica: true })
+    }
     b.env_groups = envGroups
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
@@ -746,6 +757,18 @@
                     <Icon name="down" class="size-3.5 transition-transform {l.adv ? 'rotate-180' : ''}" /></button>
                   {@const comp = linkCompanions(d.kind, l.env.trim())}
                   {#if comp.length}<p class="basis-full text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
+                {/if}
+                {#if d.replicas && (l.on || l.ro?.on)}
+                  <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
+                    <Toggle bind:checked={l.ro.on} label="Read-only URL of {d.name}" />
+                    <span class="min-w-0 flex-1 text-[12.5px] text-muted">Read-only URL: a streaming replica, for reports and heavy reads.</span>
+                    {#if l.ro.on}
+                      <label class="sr-only" for="dbro-{d.id}">Variable for the replicas of {d.name}</label>
+                      <input id="dbro-{d.id}" class="input mono h-9 w-48 text-[13px]" bind:value={l.ro.env} />
+                    {/if}
+                  </div>
+                {/if}
+                {#if l.on}
                   {#if l.adv}
                     <div id="dbparts-{d.id}" class="basis-full border-t border-line pt-3">
                       <p class="text-[12.5px] text-muted">For apps that do not read a URL: put parts of the connection into their own variables, next to <span class="mono">{l.env || 'the URL'}</span>. Leave empty what the app does not need.</p>
