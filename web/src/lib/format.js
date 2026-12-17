@@ -45,8 +45,8 @@ export const dbKind = {
   mongodb: { env: 'MONGODB_URL', label: 'MongoDB', short: 'Mg', color: '#13aa52' },
   libsql: { env: 'LIBSQL_URL', label: 'libSQL', short: 'Ls', color: '#1a9e84' },
   redis: { env: 'REDIS_URL', label: 'Redis', short: 'Rd', color: '#d82c20' },
-  clickhouse: { env: 'CLICKHOUSE_URL', label: 'ClickHouse', short: 'CH', color: '#b08800', noBackup: 'flotila does not back up ClickHouse yet: use its own BACKUP … TO S3, or keep the source data to load it again.' },
-  s3: { env: 'S3_ENDPOINT', label: 'S3 storage', short: 'S3', color: '#c2410c', service: true, noBackup: 'flotila does not back up the bucket yet: mirror it to another store (rclone, aws s3 sync) if it holds files you cannot recreate.' },
+  clickhouse: { env: 'CLICKHOUSE_URL', label: 'ClickHouse', short: 'CH', color: '#b08800', backupNote: 'Each table is dumped over HTTP in turn (ClickHouse has no snapshot across tables). Views and dictionaries keep their definition; Kafka, URL and similar tables have no rows of their own.' },
+  s3: { env: 'S3_ENDPOINT', label: 'S3 storage', short: 'S3', color: '#c2410c', service: true, backupNote: 'A copy of the bucket\'s objects; restic stores each unchanged object once. A restore makes the bucket match the backup (newer objects are deleted).' },
   meilisearch: { env: 'MEILI_URL', label: 'Meilisearch', short: 'Me', color: '#d6338a', service: true, noBackup: 'A search index has no backups: rebuild it from your app\'s data.' },
   nats: { env: 'NATS_URL', label: 'NATS', short: 'Na', color: '#2a8fbd', service: true, noBackup: 'Streams and messages are not backed up.' },
 }
@@ -103,7 +103,7 @@ export function took(a, b) {
 export function linkCompanions(kind, env) {
   if (!env) return []
   if (kind === 'libsql') return [env.replace(/_URL$/, '') + '_AUTH_TOKEN']
-  if (kind === 'meilisearch') return [env.replace(/_URL$/, '') + '_MASTER_KEY']
+  if (kind === 'meilisearch') return [env.replace(/(_URL|_HOST)$/, '') + '_MASTER_KEY']
   if (kind === 's3') {
     const p = env.replace(/(_ENDPOINT_URL|_ENDPOINT|_URL)$/, '')
     return ['_ACCESS_KEY_ID', '_SECRET_ACCESS_KEY', '_BUCKET', '_REGION'].map((x) => p + x)

@@ -35,8 +35,9 @@ restored to any second of its retention: see
 | `meilisearch` | `v1.60` | `getmeili/meilisearch` | `MEILI_URL` (`http://`) + `MEILI_MASTER_KEY` |
 | `nats` | `2.15-alpine` | `nats` | `NATS_URL` (`nats://`) |
 
-ClickHouse, S3 storage, Meilisearch and NATS have no backups in flotila
-(`backup` is refused), so no restore, clone or drills either.
+Meilisearch and NATS have no backups in flotila (`backup` is refused), so
+no restore, clone or drills either. ClickHouse and S3 storage are backed up
+like the databases.
 
 ## MariaDB or MySQL
 
@@ -102,8 +103,20 @@ underscores (`events-db` → `events_db`; ClickHouse's entrypoint does not
 quote names), and `app` may create more. The default memory is 1536 MB:
 ClickHouse starts with less but runs out on larger queries.
 
-No backups yet: keep the source of the events (or use ClickHouse's own
-`BACKUP … TO S3`). The [Plausible template](/guide/templates) uses it.
+Backups dump each table over HTTP: its `CREATE` statement and its rows in
+ClickHouse's `Native` format, one file per table in the restic snapshot
+(unchanged tables are stored once). Views and materialized views keep their
+definition; a materialized view without a `TO` table keeps its rows too.
+Dictionaries are skipped, and tables of other engines (Kafka, URL,
+Distributed and so on) keep only their definition. ClickHouse has no
+snapshot across tables, so rows written during the backup may be in one
+table and missing from another.
+
+A restore drops the tables of the backup (views first) and creates them
+again with their rows; tables that are not in the backup stay. A clone from
+another ClickHouse database gets its database name replaced in the
+statements (`olap_db.events` → `copy_db.events`). The
+[Plausible template](/guide/templates) uses ClickHouse.
 
 ## Services: S3 storage, search and messaging
 
@@ -139,8 +152,14 @@ import { S3Client } from "@aws-sdk/client-s3";
 const s3 = new S3Client({ forcePathStyle: true }); // endpoint, region and keys from AWS_*
 ```
 
-No backups yet: mirror the bucket to another store (`rclone sync`,
-`aws s3 sync`) if it holds files you cannot recreate.
+Backups copy the bucket's objects with `rclone` into the backup job and
+store them with restic, so each object is stored once until it changes.
+A restore makes the bucket match the backup: objects added since are
+deleted (`rclone sync`). Object metadata other than the content type
+(guessed from the name again) is not kept. The backup job copies the whole
+bucket to its own disk first, so it needs that much room on the node.
+A drill's check is a prefix in the bucket (empty: all of it); the result
+is the count and size of the objects under it.
 
 ### Meilisearch
 
@@ -270,11 +289,12 @@ PUT /api/dbs/shop--production--main
   "drill": {"schedule": "0 5 * * 0", "check": "SELECT 1/count(*) FROM orders"}}}
 ```
 
-(UI: the database form, Backups → Restore drill.) Every kind takes one.
-Without `check` the drill counts the tables (collections in MongoDB, keys
-in Redis), so its result shows what came back. A check of your own runs
-against the restored database: SQL for Postgres, MySQL, MariaDB and
-libSQL, a `mongosh` expression for MongoDB, a command for Redis. If it
+(UI: the database form, Backups → Restore drill.) Every kind with backups
+takes one. Without `check` the drill counts the tables (collections in
+MongoDB, keys in Redis, objects in S3 storage), so its result shows what
+came back. A check of your own runs against the restored database: SQL for
+Postgres, MySQL, MariaDB, libSQL and ClickHouse, a `mongosh` expression for
+MongoDB, a command for Redis, a prefix for S3 storage. If it
 errors, the drill fails: `SELECT 1/count(*) FROM orders` fails when the
 backup has no orders (division by zero).
 

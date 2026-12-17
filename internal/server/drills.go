@@ -45,8 +45,10 @@ func (s *Server) syncDrill(d *app.Database) error {
 		return err
 	}
 	copied := map[string]string{"PASSWORD": secrets["PASSWORD"]}
-	if k, ok := secrets["JWT_KEY"]; ok {
-		copied["JWT_KEY"] = k
+	for _, k := range []string{"JWT_KEY", "RPC_SECRET", "ADMIN_TOKEN"} { // libsql, s3
+		if v, ok := secrets[k]; ok {
+			copied[k] = v
+		}
 	}
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), copied); err != nil {
 		return err

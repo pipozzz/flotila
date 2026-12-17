@@ -331,9 +331,9 @@ GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
-                                 | clickhouse | s3 | meilisearch | nats (the last four
-                                 without backups: "backup" is 422; s3: name ≥ 3 characters,
-                                 it is the bucket)
+                                 | clickhouse | s3 | meilisearch | nats (meilisearch and
+                                 nats have no backups: "backup" is 422; s3: name ≥ 3
+                                 characters, it is the bucket)
                                  postgres: "extensions":["vector"] (pgvector; cannot be removed,
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":

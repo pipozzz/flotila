@@ -69,7 +69,7 @@ func DBJob(d *app.Database) *api.Job {
 		tg.Tasks = append(tg.Tasks, pgSetupTask(d))
 	}
 	if d.Kind == "s3" {
-		tg.Tasks = append(tg.Tasks, s3SetupTask(d))
+		tg.Tasks = append(tg.Tasks, s3SetupTask(d, d.ID))
 	}
 	job.TaskGroups = []*api.TaskGroup{tg}
 	return job
@@ -222,7 +222,8 @@ var garageSetup string
 
 // s3SetupTask runs after Garage starts, on every start: it assigns the
 // node's layout once, imports the access key and creates the bucket.
-func s3SetupTask(d *app.Database) *api.Task {
+// varID is the job whose variable holds the secrets (a drill has its own).
+func s3SetupTask(d *app.Database, varID string) *api.Task {
 	t := api.NewTask("setup", "docker").
 		SetConfig("image", curlImage).
 		SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}").
@@ -235,7 +236,7 @@ func s3SetupTask(d *app.Database) *api.Task {
 		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}ADMIN_TOKEN={{ .ADMIN_TOKEN.Value | toJSON }}
 KEY_ID="GK{{ slice .PASSWORD.Value 0 24 }}"
 SECRET="{{ slice .PASSWORD.Value 24 }}"
-{{ end }}`, d.ID)),
+{{ end }}`, varID)),
 		DestPath: ptr("secrets/setup.env"),
 		Envvars:  ptr(true),
 	}}
@@ -279,13 +280,42 @@ DBPORT={{ .Port }}
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb-dump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
 	case "redis":
 		script = `redis-cli -h "$DBHOST" -p "$DBPORT" -a "$PASSWORD" --no-auth-warning --rdb /alloc/data/dump.rdb`
+	case "clickhouse":
+		bj.dump(curlImage, "DB="+app.EngineDB(d.Kind, d.Name)+"\n"+strings.TrimSpace(clickhouseDump), addr)
+		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
+		return bj.finish("/alloc/data", d.Backup.KeepDaily)
+	case "s3":
+		// A copy of the bucket as files: restic keeps the unchanged ones
+		// once, so each backup stores only what changed.
+		bj.dump(rcloneImage, "BUCKET="+shellQuote(d.Name)+"\n"+rcloneEnv+`mkdir -p /alloc/data/s3
+rclone sync "s3:$BUCKET" /alloc/data/s3
+echo "flotila: copied $(find /alloc/data/s3 -type f | wc -l) objects of $BUCKET"`, addr)
+		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
+		return bj.finish("/alloc/data", d.Backup.KeepDaily)
 	}
 	bj.dump(d.Image(), script, addr)
 	return bj.finish("/alloc/data", d.Backup.KeepDaily)
 }
 
-// libsql dump and restore run in a curl image (sqld's has no client).
+// libsql dump and restore run in a curl image (sqld's has no client);
+// so do ClickHouse's (over its HTTP interface).
 const curlImage = "curlimages/curl:8.11.1"
+
+// rcloneImage copies an s3 service's bucket to and from files.
+const rcloneImage = "rclone/rclone:1.71.2"
+
+// rcloneEnv configures the remote "s3:" for the s3 service at
+// $DBHOST:$DBPORT; the access key comes from $PASSWORD (app.S3Key).
+const rcloneEnv = `touch /tmp/rclone.conf
+export RCLONE_CONFIG=/tmp/rclone.conf RCLONE_CONFIG_S3_TYPE=s3 RCLONE_CONFIG_S3_PROVIDER=Other RCLONE_CONFIG_S3_ENDPOINT="http://$DBHOST:$DBPORT" RCLONE_CONFIG_S3_REGION=` + app.S3Region + ` RCLONE_CONFIG_S3_FORCE_PATH_STYLE=true
+export RCLONE_CONFIG_S3_ACCESS_KEY_ID="GK$(printf %s "$PASSWORD" | cut -c1-24)" RCLONE_CONFIG_S3_SECRET_ACCESS_KEY="$(printf %s "$PASSWORD" | cut -c25-)"
+`
+
+//go:embed clickhouse_dump.sh
+var clickhouseDump string
+
+//go:embed clickhouse_restore.sh
+var clickhouseRestore string
 
 //go:embed libsql_dump.sh
 var libsqlDumpScript string
