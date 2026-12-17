@@ -3,6 +3,7 @@
 # order and inserts their rows. Tables that are not in the dump stay. A dump
 # of another database (a clone) has its name replaced by $DB in the
 # statements.
+# shellcheck disable=SC2016 # backticks quote ClickHouse identifiers
 set -e
 D=/alloc/data/clickhouse
 q() { curl -sS --fail-with-body -H "X-ClickHouse-User: app" -H "X-ClickHouse-Key: $PASSWORD" "http://$DBHOST:$DBPORT/" --url-query "database=$DB" "$@"; }
