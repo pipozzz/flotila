@@ -127,9 +127,10 @@ without one, `source.builder`, docs/guide/builds.md; or an uploaded local
 directory, `flotila deploy -dir`, `server/uploads.go`) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
 redis, clickhouse on dynamic host volumes, restic backups, restore and clone;
-services on the same model without backups: s3 object storage via Garage
-with a setup task, meilisearch, nats with JetStream, `app.Kinds` `NoBackup`,
-link companions in `app.DBLink.Companions`; postgres
+services on the same model: s3 object storage via Garage with a setup task
+(backed up with rclone), meilisearch and nats with JetStream (no backups,
+`app.Kinds` `NoBackup`), link companions in `app.DBLink.Companions`;
+ClickHouse and s3 backups are directories, `render/clickhouse_*.sh`; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new
 database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 restore drills per database: latest backup into a throwaway database,

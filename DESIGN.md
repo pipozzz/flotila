@@ -938,8 +938,21 @@ still reads old records).
   `nats` (JetStream). They reuse the record, volume, secret variable, link
   template and quotas instead of a second resource type, so links, env
   references (`${{db.URL}}`), IaC and Terraform need nothing new. Kinds
-  without a sensible dump set `NoBackup` (backup is refused, so restore,
-  clone and drills are too). For s3 the generated secret is 88 hex digits:
+  without a sensible dump (meilisearch, nats) set `NoBackup` (backup is
+  refused, so restore, clone and drills are too). ClickHouse and s3 back
+  up into a directory under `/alloc/data` instead of one dump file
+  (`render.dumpDir`), so restic deduplicates per table or object and a
+  restore fetches it with `restic restore <snap>:/alloc/data/<kind>`.
+  ClickHouse: `render/clickhouse_dump.sh` over HTTP in the curl image,
+  `SHOW CREATE` plus `SELECT … FORMAT Native` per table, views after
+  tables; not `BACKUP … TO`, which writes on the server's own disk or needs
+  an S3 target and server config. s3: `rclone sync` of the bucket to files
+  (keys derived from the password like the link does). The ClickHouse
+  drill drops `CLICKHOUSE_DB` from the throwaway server: with it the
+  entrypoint runs a temporary server on 127.0.0.1, where the drill would
+  load the backup; the restore script creates the database instead. The
+  s3 drill runs the setup task next to its throwaway Garage, reading the
+  drill's own copy of the secrets. For s3 the generated secret is 88 hex digits:
   the first 24 make the access key ID (`GK…`, Garage's format) and the rest
   the 64-digit secret key. A link variable carries one value, so the key ID
   is derived rather than stored. Garage's RPC secret and admin token sit

@@ -57,8 +57,13 @@ func TestServiceKindModel(t *testing.T) {
 	d := &Database{ID: "p--e--ab", Project: "p", Environment: "e", Name: "ab", Kind: "s3", Backup: &DBBackup{Schedule: "@daily"}}
 	d.Defaults()
 	err := d.Validate()
-	if err == nil || !strings.Contains(err.Error(), "backup: not available for s3") || !strings.Contains(err.Error(), "at least 3 characters") {
+	if err == nil || strings.Contains(err.Error(), "backup") || !strings.Contains(err.Error(), "at least 3 characters") {
 		t.Fatalf("s3 validate: %v", err)
+	}
+	d = &Database{ID: "p--e--search", Project: "p", Environment: "e", Name: "search", Kind: "meilisearch", Backup: &DBBackup{Schedule: "@daily"}}
+	d.Defaults()
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "backup: not available for meilisearch") {
+		t.Fatalf("meilisearch validate: %v", err)
 	}
 	if id, secret := S3Key(strings.Repeat("a", 24) + strings.Repeat("b", 64)); id != "GK"+strings.Repeat("a", 24) || secret != strings.Repeat("b", 64) {
 		t.Fatalf("S3Key %s %s", id, secret)

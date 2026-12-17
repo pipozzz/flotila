@@ -128,6 +128,26 @@ func TestConvert(t *testing.T) {
 			"apps.chat.services.0.port": 8080.0,
 		}, warn: []string{`database "mongo"`, "mongo-data is not migrated"}},
 
+		{file: "services.yml", want: map[string]any{
+			"databases.s3-bucket.kind":                "s3",
+			"databases.s3-bucket.version":             nil, // MinIO's tag does not apply
+			"databases.meilisearch.kind":              "meilisearch",
+			"databases.meilisearch.version":           "v1.60",
+			"databases.nats.kind":                     "nats",
+			"databases.clickhouse.kind":               "clickhouse",
+			"apps.app.env":                            nil, // every value came from a link
+			"apps.app.databases.0.db":                 "clickhouse",
+			"apps.app.databases.0.env":                nil, // CLICKHOUSE_URL is the default
+			"apps.app.databases.0.env_parts.password": "CLICKHOUSE_PASSWORD",
+			"apps.app.databases.1.env":                "MEILI_HOST",
+			"apps.app.databases.1.env_parts":          nil, // MEILI_MASTER_KEY comes with the link
+			"apps.app.databases.2.db":                 "nats",
+			"apps.app.databases.3.db":                 "s3-bucket",
+			"apps.app.databases.3.env":                nil, // S3_ENDPOINT is the default
+			"apps.app.databases.3.env_parts.user":     "AWS_ACCESS_KEY_ID",
+			"apps.app.databases.3.env_parts.password": "AWS_SECRET_ACCESS_KEY",
+		}, warn: []string{"Garage instead of MinIO", "named s3-bucket", `S3_BUCKET="uploads" became "s3-bucket"`, "rclone sync"}},
+
 		{file: "listenv.yml", want: map[string]any{
 			"apps.kuma.env.TZ": "Europe/Bratislava",
 			"apps.kuma.env.UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN": "true",

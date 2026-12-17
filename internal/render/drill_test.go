@@ -92,3 +92,59 @@ func TestDrillKinds(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceBackups(t *testing.T) {
+	ch := drillDB("clickhouse", "")
+	ch.Name = "olap-db"
+	s3 := drillDB("s3", "uploads/")
+
+	b := DBBackupJob(ch)
+	dump := taskNamed(t, b.TaskGroups[0].Tasks, "dump")
+	ds := dump.Config["args"].([]string)[0]
+	if dump.Config["image"] != curlImage || !strings.Contains(ds, "DB=olap_db\n") || !strings.Contains(ds, "SHOW CREATE TABLE") || *b.TaskGroups[0].EphemeralDisk.SizeMB != 2048 {
+		t.Fatalf("clickhouse dump:\n%s", ds)
+	}
+	r := RestoreJob(ch, "r1", "abcd1234")
+	fs := taskNamed(t, r.TaskGroups[0].Tasks, "fetch").Config["args"].([]string)[0]
+	if !strings.Contains(fs, "restic restore abcd1234:/alloc/data/clickhouse --target /alloc/data/clickhouse") {
+		t.Fatalf("clickhouse fetch: %s", fs)
+	}
+	rs := taskNamed(t, r.TaskGroups[0].Tasks, "restore")
+	if rs.Config["image"] != curlImage || !strings.Contains(rs.Config["args"].([]string)[0], "INSERT INTO") {
+		t.Fatalf("clickhouse restore: %v", rs.Config)
+	}
+	j := DrillJob(ch)
+	db := taskNamed(t, j.TaskGroups[0].Tasks, "clickhouse")
+	if _, ok := db.Env["CLICKHOUSE_DB"]; ok {
+		t.Fatal("the throwaway ClickHouse must not run the entrypoint's temporary server")
+	}
+	drill := taskNamed(t, j.TaskGroups[0].Tasks, "drill")
+	if drill.Env["DB"] != "olap_db" || !strings.Contains(drill.Config["args"].([]string)[0], "X-ClickHouse-Key") {
+		t.Fatalf("clickhouse drill: %v", drill.Env)
+	}
+
+	b = DBBackupJob(s3)
+	dump = taskNamed(t, b.TaskGroups[0].Tasks, "dump")
+	ds = dump.Config["args"].([]string)[0]
+	if dump.Config["image"] != rcloneImage || !strings.Contains(ds, `rclone sync "s3:$BUCKET" /alloc/data/s3`) || !strings.Contains(ds, "BUCKET='main'") {
+		t.Fatalf("s3 dump:\n%s", ds)
+	}
+	r = RestoreJob(s3, "r1", "abcd1234")
+	if s := taskNamed(t, r.TaskGroups[0].Tasks, "restore").Config["args"].([]string)[0]; !strings.Contains(s, `rclone sync /alloc/data/s3 "s3:$BUCKET"`) {
+		t.Fatalf("s3 restore:\n%s", s)
+	}
+	j = DrillJob(s3)
+	tasks := j.TaskGroups[0].Tasks
+	garage := taskNamed(t, tasks, "s3")
+	if v := garage.Config["volumes"].([]string); len(v) != 2 || !strings.HasPrefix(v[0], "secrets/garage.toml") || !strings.Contains(*garage.Templates[0].EmbeddedTmpl, "flotila-drill-") {
+		t.Fatalf("throwaway garage: %v", v)
+	}
+	setup := taskNamed(t, tasks, "setup")
+	if !strings.Contains(*setup.Templates[0].EmbeddedTmpl, `nomadVar "nomad/jobs/flotila-drill-shop--production--main"`) {
+		t.Fatal("the drill's setup reads the drill's own variable")
+	}
+	s := taskNamed(t, tasks, "drill").Config["args"].([]string)[0]
+	if !strings.Contains(s, `rclone size "s3:$BUCKET/$CHECK" --json`) || !strings.Contains(s, "CHECK='uploads/'") {
+		t.Fatalf("s3 drill:\n%s", s)
+	}
+}

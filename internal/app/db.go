@@ -38,10 +38,10 @@ var Kinds = map[string]Kind{
 	"libsql":   {Image: "ghcr.io/tursodatabase/libsql-server", Version: "v0.24.33", Port: 8080, DataDir: "/var/lib/sqld", Scheme: "http", EnvVar: "LIBSQL_URL", MemoryMB: 256},
 	"redis":    {Image: "redis", Version: "7.4-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
 	// ClickHouse over its HTTP interface: http://app:<password>@host:port/<name>.
-	"clickhouse": {Image: "clickhouse/clickhouse-server", Version: "26.8-alpine", Port: 8123, DataDir: "/var/lib/clickhouse", Scheme: "http", EnvVar: "CLICKHOUSE_URL", MemoryMB: 1536, NoBackup: true},
+	"clickhouse": {Image: "clickhouse/clickhouse-server", Version: "26.8-alpine", Port: 8123, DataDir: "/var/lib/clickhouse", Scheme: "http", EnvVar: "CLICKHOUSE_URL", MemoryMB: 1536},
 	// S3-compatible object storage (Garage, one node): one bucket named like
 	// the service and one access key.
-	"s3":          {Image: "dxflrs/garage", Version: "v2.6.0", Port: 3900, DataDir: "/var/lib/garage", Scheme: "http", EnvVar: "S3_ENDPOINT", MemoryMB: 256, NoBackup: true, Service: true},
+	"s3":          {Image: "dxflrs/garage", Version: "v2.6.0", Port: 3900, DataDir: "/var/lib/garage", Scheme: "http", EnvVar: "S3_ENDPOINT", MemoryMB: 256, Service: true},
 	"meilisearch": {Image: "getmeili/meilisearch", Version: "v1.60", Port: 7700, DataDir: "/meili_data", Scheme: "http", EnvVar: "MEILI_URL", MemoryMB: 512, NoBackup: true, Service: true},
 	// NATS with JetStream (streams and key-value stored on the volume).
 	"nats": {Image: "nats", Version: "2.15-alpine", Port: 4222, DataDir: "/data", Scheme: "nats", EnvVar: "NATS_URL", MemoryMB: 256, NoBackup: true, Service: true},
@@ -188,7 +188,7 @@ type DBLink struct {
 // Companions are the env variables a link sets next to Env for kinds whose
 // URL carries no secret, as env name → part (a LinkParts key, or "region"):
 //   - libsql: LIBSQL_URL → LIBSQL_AUTH_TOKEN
-//   - meilisearch: MEILI_URL → MEILI_MASTER_KEY
+//   - meilisearch: MEILI_URL (or MEILI_HOST) → MEILI_MASTER_KEY
 //   - s3: S3_ENDPOINT (or AWS_ENDPOINT_URL) → S3_ACCESS_KEY_ID,
 //     S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_REGION
 func (l DBLink) Companions() [][2]string {
@@ -199,7 +199,11 @@ func (l DBLink) Companions() [][2]string {
 	case "libsql":
 		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_AUTH_TOKEN", "password"}}
 	case "meilisearch":
-		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_MASTER_KEY", "password"}}
+		p, ok := strings.CutSuffix(l.Env, "_URL")
+		if !ok {
+			p = strings.TrimSuffix(l.Env, "_HOST")
+		}
+		return [][2]string{{p + "_MASTER_KEY", "password"}}
 	case "s3":
 		p := l.Env
 		for _, suf := range []string{"_ENDPOINT_URL", "_ENDPOINT", "_URL"} {

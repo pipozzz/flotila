@@ -244,7 +244,7 @@ function pitr(id, method, b) {
 
 // Restore drills: shop--production--main has a weekly drill with a few
 // recorded runs (one failed); a started drill succeeds after a few seconds.
-const drillChecks = { postgres: "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')", mysql: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mariadb: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mongodb: 'db.getCollectionNames().length', libsql: "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'", redis: 'DBSIZE' }
+const drillChecks = { postgres: "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')", mysql: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mariadb: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mongodb: 'db.getCollectionNames().length', libsql: "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'", redis: 'DBSIZE', clickhouse: 'SELECT count() FROM system.tables WHERE database = currentDatabase()', s3: '' }
 const drillRuns = {}
 const drillRunning = {}
 function drillState(id) {

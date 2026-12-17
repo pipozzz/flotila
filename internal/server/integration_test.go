@@ -2289,12 +2289,14 @@ done`
 	})
 
 	t.Run("services", func(t *testing.T) {
-		// ClickHouse, S3 storage (Garage), Meilisearch and NATS: the database
-		// model without backups, reached directly and through an app's links.
+		// ClickHouse, S3 storage (Garage), Meilisearch and NATS on the
+		// database model, reached directly and through an app's links;
+		// ClickHouse and S3 backups (the rendered dump and restore scripts
+		// against the running services).
 		root.t = t
 		pre := proj + "--staging--"
 		root.must(422, "PUT", "/api/dbs/"+pre+"up", map[string]any{"kind": "s3"}) // bucket names need 3 characters
-		root.must(422, "PUT", "/api/dbs/"+pre+"files", map[string]any{"kind": "s3", "backup": map[string]any{"schedule": "0 3 * * *"}})
+		root.must(422, "PUT", "/api/dbs/"+pre+"search", map[string]any{"kind": "meilisearch", "backup": map[string]any{"schedule": "0 3 * * *"}})
 		kinds := map[string]string{"olap-db": "clickhouse", "files": "s3", "search": "meilisearch", "events": "nats"}
 		for name, kind := range kinds {
 			root.must(200, "PUT", "/api/dbs/"+pre+name, map[string]any{"kind": kind})
@@ -2404,6 +2406,107 @@ done`
 		retry("s3 put", func() error { return aws("s3", "cp", "/w/hello.txt", "s3://files/hello.txt") })
 		if err := aws("s3", "ls", "s3://files/"); err != nil {
 			t.Fatal(err)
+		}
+
+		// Backups: the dump and restore scripts as rendered, in their
+		// images, against the running services (the restic part is the
+		// same as for every kind).
+		root.must(200, "PUT", "/api/dbs/"+pre+"files", map[string]any{"kind": "s3", "backup": map[string]any{"schedule": "0 3 * * *"}})
+		if _, _, err := nc.Jobs().Info(render.BackupJobID(pre+"files"), sysQ); err != nil {
+			t.Fatalf("s3 backup job: %v", err)
+		}
+		script := func(j *api.Job, task string) string {
+			for _, tk := range j.TaskGroups[0].Tasks {
+				if tk.Name == task {
+					return tk.Config["args"].([]string)[0]
+				}
+			}
+			t.Fatalf("no task %s", task)
+			return ""
+		}
+		dump := t.TempDir()
+		os.Chmod(dump, 0o777)
+		runScript := func(image, addr, pw, sc string) string {
+			t.Helper()
+			host, port, _ := strings.Cut(addr, ":")
+			// As this user: the test removes the files afterwards.
+			out, err := exec.Command("docker", "run", "--rm", "--network", "host", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+				"-v", dump+":/alloc/data", "-e", "DBHOST="+host, "-e", "DBPORT="+port,
+				"-e", "PASSWORD="+pw, "--entrypoint", "/bin/sh", image, "-c", sc).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			return string(out)
+		}
+		s3db := &app.Database{ID: pre + "files", Name: "files", Kind: "s3", Version: "v2.6.0", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
+		s3pw := strings.TrimPrefix(fmt.Sprint(get(s3, "access_key_id")), "GK") + fmt.Sprint(get(s3, "secret_access_key"))
+		if out := runScript("rclone/rclone:1.71.2", fmt.Sprint(get(s3, "address")), s3pw, script(render.DBBackupJob(s3db), "dump")); !strings.Contains(out, "copied 1 objects of files") {
+			t.Fatalf("s3 dump: %s", out)
+		}
+		os.WriteFile(dir+"/stale.txt", []byte("x"), 0o644)
+		if err := aws("s3", "cp", "/w/stale.txt", "s3://files/stale.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if err := aws("s3", "rm", "s3://files/hello.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if out := runScript("rclone/rclone:1.71.2", fmt.Sprint(get(s3, "address")), s3pw, script(render.RestoreJob(s3db, "r1", "abcd1234"), "restore")); !strings.Contains(out, `"count":1`) {
+			t.Fatalf("s3 restore: %s", out)
+		}
+		if out, _ := exec.Command("docker", "run", "--rm", "--network", "host",
+			"-e", "AWS_ACCESS_KEY_ID="+fmt.Sprint(get(s3, "access_key_id")), "-e", "AWS_SECRET_ACCESS_KEY="+fmt.Sprint(get(s3, "secret_access_key")),
+			"-e", "AWS_REGION=garage", "-e", "AWS_ENDPOINT_URL="+fmt.Sprint(get(s3, "url")), "amazon/aws-cli:2.44.1", "s3", "ls", "s3://files/").CombinedOutput(); !strings.Contains(string(out), "hello.txt") || strings.Contains(string(out), "stale.txt") {
+			t.Fatalf("after the s3 restore: %s", out)
+		}
+
+		// ClickHouse: tables, a materialized view and a view; restored in
+		// place and cloned into another database.
+		chq := func(db, q string) string {
+			t.Helper()
+			req, _ := http.NewRequest("POST", "http://"+fmt.Sprint(get(ch, "address"))+"/?database="+db, strings.NewReader(q))
+			req.Header.Set("X-ClickHouse-User", "app")
+			req.Header.Set("X-ClickHouse-Key", fmt.Sprint(get(ch, "password")))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != 200 {
+				t.Fatalf("%s: HTTP %d %s", q, resp.StatusCode, b)
+			}
+			return strings.TrimSpace(string(b))
+		}
+		for _, q := range []string{
+			"CREATE TABLE events (t DateTime, name String, n UInt32) ENGINE = MergeTree ORDER BY t",
+			"CREATE TABLE agg (name String, c UInt64) ENGINE = SummingMergeTree ORDER BY name",
+			"CREATE MATERIALIZED VIEW agg_mv TO agg AS SELECT name, count() AS c FROM events GROUP BY name",
+			"CREATE VIEW recent AS SELECT name FROM olap_db.events WHERE n < 10",
+			"CREATE TABLE `odd name` (s String) ENGINE = Log",
+			"INSERT INTO events SELECT now() - number, concat('e', toString(number % 3)), number FROM numbers(1000)",
+			"INSERT INTO `odd name` VALUES ('ahoj ''svet''\n')",
+		} {
+			chq("olap_db", q)
+		}
+		chState := func(db string) string {
+			return chq(db, "SELECT (SELECT count() FROM events), (SELECT sum(c) FROM agg), (SELECT count() FROM recent), (SELECT any(s) FROM `odd name`) FORMAT TSV")
+		}
+		before := chState("olap_db")
+		chdb := &app.Database{ID: pre + "olap-db", Name: "olap-db", Kind: "clickhouse", Version: "26.8-alpine", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
+		if out := runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.DBBackupJob(chdb), "dump")); !strings.Contains(out, "dumped 5 tables of olap_db") {
+			t.Fatalf("clickhouse dump: %s", out)
+		}
+		chq("olap_db", "DROP VIEW recent")
+		chq("olap_db", "INSERT INTO events VALUES (now(), 'late', 5)")
+		chq("olap_db", "TRUNCATE TABLE `odd name`")
+		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(chdb, "r1", "abcd1234"), "restore"))
+		if after := chState("olap_db"); after != before {
+			t.Fatalf("after the clickhouse restore: %q, want %q", after, before)
+		}
+		clone := &app.Database{ID: pre + "olap-copy", Name: "olap-copy", Kind: "clickhouse", Version: "26.8-alpine"}
+		runScript("curlimages/curl:8.11.1", fmt.Sprint(get(ch, "address")), fmt.Sprint(get(ch, "password")), script(render.RestoreJob(clone, "r2", "abcd1234"), "restore"))
+		if got := chState("olap_copy"); got != before || !strings.Contains(chq("olap_copy", "SHOW CREATE TABLE recent"), "olap_copy.events") {
+			t.Fatalf("clickhouse clone: %q, want %q", got, before)
 		}
 
 		// An app's links: every variable, rendered by Nomad's template.
@@ -3609,19 +3712,19 @@ done`
 				t.Fatalf("no drill_succeeded event: %v", evs)
 			}
 			// Every other kind: back up an empty database, drill it.
-			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
-				other := p + "--staging--" + kind
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
+				other := p + "--staging--" + kind + "-db"
 				defer root.call("DELETE", "/api/dbs/"+other+"?purge_data=true", nil)
 				root.must(200, "PUT", "/api/dbs/"+other, map[string]any{"kind": kind, "backup": map[string]any{"schedule": "0 3 * * *",
 					"drill": map[string]any{"schedule": "0 5 * * 0"}}})
 			}
-			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
-				other := p + "--staging--" + kind
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
+				other := p + "--staging--" + kind + "-db"
 				waitHealthy(t, root, "dbs", other, 0)
 				root.must(200, "POST", "/api/dbs/"+other+"/backups", nil)
 			}
-			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
-				other := p + "--staging--" + kind
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
+				other := p + "--staging--" + kind + "-db"
 				for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
 					if _, v := root.call("GET", "/api/dbs/"+other+"/backups", nil); len(asList(v)) > 0 {
 						break
@@ -3632,8 +3735,8 @@ done`
 				}
 				root.must(200, "POST", "/api/dbs/"+other+"/drills", nil)
 			}
-			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis"} {
-				other := p + "--staging--" + kind
+			for _, kind := range []string{"mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3"} {
+				other := p + "--staging--" + kind + "-db"
 				for deadline := time.Now().Add(8 * time.Minute); ; time.Sleep(5 * time.Second) {
 					s.reconcileDrills()
 					runs := root.must(200, "GET", "/api/dbs/"+other+"/drills", nil).(map[string]any)["runs"].([]any)

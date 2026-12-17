@@ -9,7 +9,31 @@ import (
 )
 
 // DumpFile is the file a database backup stores (under /alloc/data).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb"}
+// ClickHouse and s3 store a directory of files (dumpDir).
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3"}
+
+// dumpDir: the kind's backup is a directory under /alloc/data.
+var dumpDir = map[string]bool{"clickhouse": true, "s3": true}
+
+// fetchBackup puts a database backup from the snapshot under /alloc/data.
+func fetchBackup(snapshot, kind string) string {
+	if dumpDir[kind] {
+		return fmt.Sprintf(`restic restore %[1]s:/alloc/data/%[2]s --target /alloc/data/%[2]s && echo "fetched $(find /alloc/data/%[2]s -type f | wc -l) files"`, snapshot, DumpFile[kind])
+	}
+	return fetchDump(snapshot, DumpFile[kind])
+}
+
+// toolImage is the image restoring (and drilling) a kind's backup, when it
+// is not the database's own.
+func toolImage(d *app.Database) string {
+	switch d.Kind {
+	case "libsql", "clickhouse":
+		return curlImage
+	case "s3":
+		return rcloneImage
+	}
+	return d.Image()
+}
 
 // SnapshotsJobID lists the restic snapshots of one database/app.
 func SnapshotsJobID(name string) string { return "flotila-snapshots-" + name }
@@ -103,13 +127,8 @@ echo "database now holds $($T dbsize) keys"`
 // it into the running database over the network. The snapshot may come from
 // another database of the same kind (clone production into staging).
 func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
-	file := DumpFile[d.Kind]
 	script := restoreScript(d)
-	image := d.Image()
-	if d.Kind == "libsql" {
-		image = curlImage
-	}
-	restore := shTask(image, snapshot+" into "+d.ID, script)
+	restore := shTask(toolImage(d), snapshot+" into "+d.ID, script)
 	restore.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(ownVar(RestoreJobID(d.ID)) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
@@ -118,7 +137,7 @@ DBPORT={{ .Port }}
 		Envvars:  ptr(true),
 	}}
 	consulReader(restore)
-	job, tg := restoreJob(d.ID, restoreID, snapshot, fetchDump(snapshot, file), restore)
+	job, tg := restoreJob(d.ID, restoreID, snapshot, fetchBackup(snapshot, d.Kind), restore)
 	if d.Kind == "redis" {
 		// The database connects back to the throwaway redis on this port.
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "src", To: 6379}}}}
@@ -150,6 +169,13 @@ func restoreScript(d *app.Database) string {
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
 	case "redis":
 		script = redisRestore
+	case "clickhouse":
+		script = "DB=" + app.EngineDB(d.Kind, d.Name) + "\n" + strings.TrimSpace(clickhouseRestore)
+	case "s3":
+		// sync: the bucket ends up as in the backup (objects added since
+		// are deleted).
+		script = "BUCKET=" + shellQuote(d.Name) + "\n" + rcloneEnv + `rclone sync /alloc/data/s3 "s3:$BUCKET"
+echo "bucket $BUCKET holds $(rclone size "s3:$BUCKET" --json)"`
 	}
 	return script
 }

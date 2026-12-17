@@ -25,12 +25,16 @@ const DrillLine = "flotila: "
 // DefaultCheck is the check a drill runs without one of its own: it counts
 // the tables (collections, keys), so the output shows what came back.
 var DefaultCheck = map[string]string{
-	"postgres": `SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
-	"mysql":    `SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()`,
-	"mariadb":  `SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()`,
-	"mongodb":  `db.getCollectionNames().length`,
-	"libsql":   `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'`,
-	"redis":    `DBSIZE`,
+	"postgres":   `SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
+	"mysql":      `SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()`,
+	"mariadb":    `SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()`,
+	"mongodb":    `db.getCollectionNames().length`,
+	"libsql":     `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'`,
+	"redis":      `DBSIZE`,
+	"clickhouse": `SELECT count() FROM system.tables WHERE database = currentDatabase()`,
+	// s3: the check is a prefix in the bucket (empty: all of it); the
+	// drill prints the count and size of the objects under it.
+	"s3": ``,
 }
 
 // drillPort is where the throwaway database listens. MongoDB's entrypoint
@@ -45,12 +49,15 @@ func drillPort(kind string) int {
 
 // drillReady waits until the throwaway database accepts connections.
 var drillReady = map[string]string{
-	"postgres": `pg_isready -q -h "$DBHOST" -p "$DBPORT"`,
-	"mysql":    `mysqladmin ping -h "$DBHOST" -P "$DBPORT" -u ` + app.DBUser + ` --silent`,
-	"mariadb":  `mariadb-admin ping -h "$DBHOST" -P "$DBPORT" -u ` + app.DBUser + ` --silent`,
-	"mongodb":  `mongosh --host "$DBHOST" --port "$DBPORT" --quiet --eval 'db.runCommand({ping: 1}).ok'`,
-	"libsql":   `curl -fsS "http://$DBHOST:$DBPORT/health"`,
-	"redis":    `[ "$(redis-cli -h "$DBHOST" -p "$DBPORT" ping 2>/dev/null)" = PONG ]`,
+	"postgres":   `pg_isready -q -h "$DBHOST" -p "$DBPORT"`,
+	"mysql":      `mysqladmin ping -h "$DBHOST" -P "$DBPORT" -u ` + app.DBUser + ` --silent`,
+	"mariadb":    `mariadb-admin ping -h "$DBHOST" -P "$DBPORT" -u ` + app.DBUser + ` --silent`,
+	"mongodb":    `mongosh --host "$DBHOST" --port "$DBPORT" --quiet --eval 'db.runCommand({ping: 1}).ok'`,
+	"libsql":     `curl -fsS "http://$DBHOST:$DBPORT/health"`,
+	"redis":      `[ "$(redis-cli -h "$DBHOST" -p "$DBPORT" ping 2>/dev/null)" = PONG ]`,
+	"clickhouse": `curl -fsS "http://$DBHOST:$DBPORT/ping"`,
+	// The setup task has made the bucket and given the key access to it.
+	"s3": `rclone lsf "s3:$BUCKET" --max-depth 1`,
 }
 
 // drillCheck runs $CHECK and prints its result; an error fails the drill.
@@ -73,6 +80,10 @@ out=$(curl -fsS -H "Authorization: Bearer $PASSWORD" -H 'content-type: applicati
 case "$out" in *'"type":"error"'*) echo "check failed: $out" >&2; exit 1 ;; esac
 vals=$(printf '%s' "$out" | grep -o '"value":"\([^"\\]\|\\.\)*"' | sed 's/^"value":"//; s/"$//' || true)
 [ -z "$vals" ] || out=$vals`
+	case "clickhouse":
+		return `out=$(curl -sS --fail-with-body -H "X-ClickHouse-User: ` + app.DBUser + `" -H "X-ClickHouse-Key: $PASSWORD" "http://$DBHOST:$DBPORT/" --url-query "database=$DB" --data-binary "$CHECK") || { echo "check failed: $out" >&2; exit 1; }`
+	case "s3":
+		return `out=$(rclone size "s3:$BUCKET/$CHECK" --json)`
 	case "redis":
 		return `out=$(redis-cli -h "$DBHOST" -p "$DBPORT" $CHECK)
 case "$out" in ERR*|WRONGTYPE*|NOAUTH*|"(error)"*) echo "check failed: $out" >&2; exit 1 ;; esac`
@@ -102,35 +113,44 @@ func DrillJob(d *app.Database) *api.Job {
 
 	// The latest snapshot of the database's own tag, by ID: a backup
 	// finishing meanwhile does not change what is restored.
-	file := DumpFile[d.Kind]
 	fetch := resticTask("fetch", fmt.Sprintf(`snap=$(restic snapshots --json --host flotila --tag %[1]s --latest 1)
 id=$(printf '%%s' "$snap" | sed -n 's/.*"short_id":"\([0-9a-f]*\)".*/\1/p')
 [ -n "$id" ] || { echo "flotila: no backup of %[1]s yet"; exit 1; }
 echo "%[2]ssnapshot $snap"
-%[3]s`, d.ID, DrillLine, fetchDump("$id", file)), repoCreds)
+%[3]s`, d.ID, DrillLine, fetchBackup("$id", d.Kind)), repoCreds)
 	// A backup's prune holds the repository lock exclusively for a while;
 	// -q keeps restic's "waiting for the lock" off stdout (the dump).
 	fetch.Config["args"] = []string{strings.ReplaceAll(fetch.Config["args"].([]string)[0], "restic ", "restic -q --retry-lock 5m ")}
 	fetch.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
 	tg.Tasks = []*api.Task{fetch}
 
-	image := d.Image()
-	if d.Kind == "libsql" {
-		image = curlImage
-	}
+	image := toolImage(d)
 	var load string
 	if d.Kind == "redis" {
 		// The RDB file is the database: a redis started on it is the restore.
-		load = `redis-server --bind 127.0.0.1 --port "$DBPORT" --dir /alloc/data --dbfilename ` + file + ` --appendonly no --save "" --daemonize yes --logfile /alloc/data/redis.log`
+		load = `redis-server --bind 127.0.0.1 --port "$DBPORT" --dir /alloc/data --dbfilename ` + DumpFile[d.Kind] + ` --appendonly no --save "" --daemonize yes --logfile /alloc/data/redis.log`
 	} else {
 		db := dbTask(d, id)
 		db.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: true})
 		// The data lives in the allocation and goes away with it.
-		db.SetConfig("volumes", []string{"local/data:" + app.Kinds[d.Kind].DataDir})
-		if d.Kind == "mongodb" {
+		vols := []string{"local/data:" + app.Kinds[d.Kind].DataDir}
+		if v, ok := db.Config["volumes"].([]string); ok {
+			vols = append(v, vols...) // garage.toml
+		}
+		db.SetConfig("volumes", vols)
+		switch d.Kind {
+		case "mongodb":
 			db.SetConfig("args", []string{"mongod", "--port", fmt.Sprint(drillPort(d.Kind))})
+		case "clickhouse":
+			// Without CLICKHOUSE_DB the entrypoint starts no temporary
+			// server on 127.0.0.1 (the drill could load into that one);
+			// the restore creates the database.
+			delete(db.Env, "CLICKHOUSE_DB")
 		}
 		tg.Tasks = append(tg.Tasks, db)
+		if d.Kind == "s3" {
+			tg.Tasks = append(tg.Tasks, s3SetupTask(d, id))
+		}
 		load = restoreScript(d)
 	}
 	check := d.Backup.Drill.Check
@@ -138,8 +158,11 @@ echo "%[2]ssnapshot $snap"
 		check = DefaultCheck[d.Kind]
 	}
 	pre, post := "", load
-	if d.Kind == "redis" {
+	switch d.Kind {
+	case "redis":
 		pre, post = load, ""
+	case "s3":
+		pre = rcloneEnv
 	}
 	script := fmt.Sprintf(`set -e
 echo "flotila: restore drill of %[1]s"
@@ -159,6 +182,12 @@ echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
 		drill.SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}")
 	}
 	drill.Env = map[string]string{"DBHOST": "127.0.0.1", "DBPORT": fmt.Sprint(drillPort(d.Kind))}
+	switch d.Kind {
+	case "clickhouse":
+		drill.Env["DB"] = app.EngineDB(d.Kind, d.Name)
+	case "s3":
+		drill.Env["BUCKET"] = d.Name
+	}
 	drill.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
 	drill.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
 	if d.Kind == "redis" {

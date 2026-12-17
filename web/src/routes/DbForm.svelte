@@ -54,7 +54,10 @@
     libsql: 'SQL, e.g. SELECT count(*) FROM orders',
     mongodb: 'mongosh, e.g. db.orders.countDocuments()',
     redis: 'A command, e.g. EXISTS config',
+    clickhouse: 'SQL, e.g. SELECT 1/count() FROM events',
+    s3: 'A prefix in the bucket, e.g. uploads/',
   }
+  const checkEmpty = { s3: 'Empty: count all objects.', redis: 'Empty: count the keys.', mongodb: 'Empty: count the collections.' }
   let vector = $state(false)
   let vector0 = $state(false) // stored: cannot be switched off
 
@@ -168,6 +171,7 @@
       <div>
         <h2 id="h-bk" class="text-[16px] font-semibold">Backups</h2>
         <p class="mt-1 text-[13px] text-muted">A dump into the restic repository. Restore lives on the database page.</p>
+        {#if dbKind[kind]?.backupNote}<p class="mt-1 max-w-xl text-[12.5px] text-muted">{dbKind[kind].backupNote}</p>{/if}
       </div>
       <Toggle bind:checked={backupOn} label="Back up" />
     </div>
@@ -205,7 +209,7 @@
               {#each [{ label: 'Weekly (Sunday 5:00)', cron: '0 5 * * 0' }, { label: 'Daily at 5:00', cron: '0 5 * * *' }] as sc}<button type="button" class="chip hover:text-ink {drillSchedule === sc.cron ? '!border-accent !text-accent' : ''}" onclick={() => (drillSchedule = sc.cron)}>{sc.label}</button>{/each}
             </div>
           </Field>
-          <Field label="Check" id="d-check" error={err('check')} hint="Runs against the restored data; an error fails the drill. Empty: count the tables.">
+          <Field label="Check" id="d-check" error={err('check')} hint={kind === 's3' ? 'The drill prints the count and size of the objects under the prefix. ' + checkEmpty.s3 : 'Runs against the restored data; an error fails the drill. ' + (checkEmpty[kind] ?? 'Empty: count the tables.')}>
             <input id="d-check" class="input mono" bind:value={drillCheck} placeholder={checkHint[kind]} aria-invalid={!!err('check')} />
           </Field>
         </div>

@@ -2,8 +2,9 @@
 // one project environment, best effort: whatever has no flotila equivalent
 // is dropped with a warning.
 //
-//   - postgres/postgis, mysql/mariadb and redis/valkey services become
-//     databases; env values of the apps that point at them (URLs, host,
+//   - postgres/postgis, mysql/mariadb, mongo, redis/valkey and clickhouse
+//     services become databases, and minio/garage, meilisearch and nats
+//     services become flotila's services of those kinds; env values of the apps that point at them (URLs, host,
 //     host:port, the user/password/database the database service set)
 //     become database links, so no credentials are copied.
 //   - Every other service becomes an app; services with the same image and
@@ -244,8 +245,11 @@ func Name(s string) string {
 
 // unique gives each compose service a free flotila name (apps and databases
 // share one namespace per environment).
-func (c *conv) unique(svc string) string {
-	n := Name(svc)
+func (c *conv) unique(svc string) string { return c.uniqueAs(svc, svc) }
+
+// uniqueAs names the compose service svc after want in flotila.
+func (c *conv) uniqueAs(svc, want string) string {
+	n := Name(want)
 	if n == "" {
 		n = "app"
 	}
@@ -364,6 +368,16 @@ func dbKind(repo string) (dbInfo, bool) {
 		return dbInfo{"redis", repo == "redis", ""}, true
 	case "valkey":
 		return dbInfo{"redis", false, "flotila runs Redis instead of Valkey (same protocol)"}, true
+	case "clickhouse-server":
+		return dbInfo{"clickhouse", repo == "clickhouse/clickhouse-server", ""}, true
+	case "meilisearch":
+		return dbInfo{"meilisearch", repo == "getmeili/meilisearch", ""}, true
+	case "nats":
+		return dbInfo{"nats", repo == "nats", ""}, true
+	case "garage":
+		return dbInfo{"s3", repo == "dxflrs/garage", ""}, true
+	case "minio":
+		return dbInfo{"s3", false, "flotila runs Garage instead of MinIO (S3 API, one bucket named like the service, path-style addressing)"}, true
 	}
 	return dbInfo{}, false
 }
@@ -416,9 +430,33 @@ func (d *dbSvc) creds() map[string][]string {
 			"password": get("MONGO_INITDB_ROOT_PASSWORD", "MONGO_INITDB_ROOT_PASSWORD_FILE")}
 	case "redis":
 		return map[string][]string{"password": get("REDIS_PASSWORD", "requirepass")}
+	case "clickhouse":
+		return map[string][]string{"user": get("CLICKHOUSE_USER"), "database": get("CLICKHOUSE_DB"), "password": get("CLICKHOUSE_PASSWORD")}
+	case "meilisearch":
+		return map[string][]string{"password": get("MEILI_MASTER_KEY")}
+	case "s3":
+		return map[string][]string{"user": get("MINIO_ROOT_USER", "MINIO_ACCESS_KEY"), "password": get("MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY")}
 	}
 	return nil
 }
+
+// kindWords are words in an env name that point at a service kind whose
+// env names do not say "DB" (AWS_SECRET_ACCESS_KEY, MEILI_MASTER_KEY).
+var kindWords = map[string][]string{
+	"clickhouse":  {"CLICKHOUSE"},
+	"meilisearch": {"MEILI", "SEARCH"},
+	"s3":          {"S3", "AWS", "MINIO", "STORAGE", "BUCKET"},
+	"nats":        {"NATS"},
+}
+
+func kindish(key, kind string) bool {
+	k := strings.ToUpper(key)
+	return slices.ContainsFunc(kindWords[kind], func(w string) bool { return strings.Contains(k, w) })
+}
+
+// sqlKinds create the database an app names (the fallback for a database
+// name nobody set on the database service).
+var sqlKinds = map[string]bool{"postgres": true, "mysql": true, "mariadb": true, "mongodb": true, "clickhouse": true}
 
 // appSvc is one compose service converted to an app service, before
 // services sharing an image are grouped into one app.
@@ -450,7 +488,13 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		if !ok || s["image"] == nil {
 			continue
 		}
-		d := &dbSvc{compose: n, name: c.unique(n), kind: info.kind, env: c.kvMap(s["environment"]),
+		name := c.unique(n)
+		if info.kind == "s3" && len(name) < 3 {
+			// The bucket is named like the service: 3+ characters.
+			delete(c.used, name)
+			name = c.uniqueAs(n, name+"-bucket")
+		}
+		d := &dbSvc{compose: n, name: name, kind: info.kind, env: c.kvMap(s["environment"]),
 			port: strconv.Itoa(app.Kinds[info.kind].Port)}
 		dbs[n] = d
 		entry := map[string]any{"kind": info.kind}
@@ -505,7 +549,18 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 			}
 		}
 		if len(vols) > 0 {
-			c.warn(n, "data in %s is not migrated: the flotila database starts empty (dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell)", strings.Join(vols, ", "))
+			how := "dump the old one and restore it, e.g. psql, mysql or mongorestore through the database's shell"
+			switch info.kind {
+			case "s3":
+				how = "copy the objects over, e.g. rclone sync from the old store to the new bucket"
+			case "meilisearch":
+				how = "index the documents again from the app"
+			case "nats":
+				how = "streams start empty"
+			case "clickhouse":
+				how = "export the tables (SELECT … FORMAT Native) and insert them into the new database"
+			}
+			c.warn(n, "data in %s is not migrated: the flotila %s starts empty (%s)", strings.Join(vols, ", "), info.kind, how)
 		}
 		if len(strList(s["ports"])) > 0 {
 			c.warn(n, "ports not published: flotila databases are reachable only from linked apps")
@@ -556,6 +611,9 @@ var knownDBEnv = map[string]bool{
 	"MARIADB_USER": true, "MARIADB_PASSWORD": true, "MARIADB_DATABASE": true, "MARIADB_ROOT_PASSWORD": true,
 	"MARIADB_PASSWORD_FILE": true, "MARIADB_ROOT_PASSWORD_FILE": true, "MARIADB_RANDOM_ROOT_PASSWORD": true, "MARIADB_ALLOW_EMPTY_ROOT_PASSWORD": true,
 	"MARIADB_AUTO_UPGRADE": true, "REDIS_PASSWORD": true, "requirepass": true, "ALLOW_EMPTY_PASSWORD": true, "TZ": true,
+	"CLICKHOUSE_USER": true, "CLICKHOUSE_PASSWORD": true, "CLICKHOUSE_DB": true, "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": true,
+	"MEILI_MASTER_KEY": true, "MEILI_ENV": true, "MEILI_NO_ANALYTICS": true,
+	"MINIO_ROOT_USER": true, "MINIO_ROOT_PASSWORD": true, "MINIO_ACCESS_KEY": true, "MINIO_SECRET_KEY": true,
 }
 
 // command reads compose's command: a list, or a string split like a shell
@@ -1052,8 +1110,10 @@ func partHint(key, db string) (part string, dbish bool) {
 		(db != "" && has(strings.ToUpper(strings.ReplaceAll(db, "-", "_"))))
 	switch {
 	case has("CLIENT", "TYPE", "DRIVER", "ENGINE", "DIALECT", "ADAPTER", "SSL", "POOL", "TIMEOUT", "PREFIX"):
-	case has("PASS", "PWD"):
+	case has("PASS", "PWD", "SECRET", "MASTER_KEY"):
 		part = "password"
+	case has("ACCESS_KEY", "KEY_ID"):
+		part = "user"
 	case has("USER", "LOGIN"):
 		part = "user"
 	case has("PORT"):
@@ -1098,7 +1158,7 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 		v := a.env[k]
 		for _, dn := range order {
 			d := dbs[dn]
-			if urlRe(dn).MatchString(v) && !strings.HasPrefix(v, "http") {
+			if urlRe(dn).MatchString(v) && (!strings.HasPrefix(v, "http") || app.Kinds[d.kind].Scheme == "http") {
 				l := link(d)
 				if l.Env == "" {
 					l.Env = k
@@ -1141,7 +1201,7 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 				continue
 			}
 			for p, vals := range d.creds() {
-				if slices.Contains(vals, v) && hint == p && dbish {
+				if slices.Contains(vals, v) && hint == p && (dbish || kindish(key, d.kind)) {
 					hits, part = append(hits, d), p
 				}
 			}
@@ -1151,7 +1211,7 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 			// creates it as root): the one SQL database the app links.
 			var sql []*dbSvc
 			for _, dn := range order {
-				if d := dbs[dn]; links[d.name] != nil && d.kind != "redis" {
+				if d := dbs[dn]; links[d.name] != nil && sqlKinds[d.kind] {
 					sql = append(sql, d)
 				}
 			}
@@ -1263,6 +1323,29 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 			taken[l.Env] = true
 		case l.Env == "":
 			taken[def] = true
+		}
+		// Companion env (S3 keys and bucket, Meilisearch key) comes with
+		// the link: drop the same names from env and env_parts.
+		full := *l
+		full.Kind = d.kind
+		if full.Env == "" {
+			full.Env = def
+		}
+		for _, comp := range full.Companions() {
+			for part, k := range l.EnvParts {
+				if k == comp[0] {
+					delete(l.EnvParts, part)
+				}
+			}
+			if v, ok := a.env[comp[0]]; ok {
+				delete(a.env, comp[0])
+				if comp[1] == "database" && v != d.name {
+					c.warn(n, "%s=%q became %q: flotila's %s service has one bucket, named like the service", comp[0], v, d.name, d.compose)
+				}
+			}
+		}
+		if len(l.EnvParts) == 0 {
+			l.EnvParts = nil
 		}
 		a.links = append(a.links, *l)
 	}

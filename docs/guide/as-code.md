@@ -65,16 +65,25 @@ Offline, best effort; every dropped or changed thing is a warning (stderr;
 `POST /api/import/compose?project=P&environment=E` and *Import from
 docker-compose* in the UI return them too).
 
-- `postgres`/`postgis`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` services become
-  databases (the official image's tag is kept, other images take flotila's
-  default). Their data is not migrated.
+- `postgres`/`postgis`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` and
+  `clickhouse/clickhouse-server` services become databases, and
+  `minio/minio` or `dxflrs/garage`, `getmeili/meilisearch` and `nats`
+  become [services](/guide/databases#services-s3-storage-search-and-messaging)
+  of the kinds `s3`, `meilisearch` and `nats` (the official image's tag is
+  kept, other images take flotila's default; MinIO becomes Garage). Their
+  data is not migrated. An `s3` service is the bucket's name, so a
+  service called `s3` becomes `s3-bucket`.
 - App env values that point at a database become links: a URL with
   `@db:` or `//db` → `env`; `db` (in a `*HOST*` variable) and `db:5432` →
   `env_parts` host / hostport (a host alone also gets the port next to it,
   `DB_HOST` → `DB_PORT`: database ports are dynamic); values equal to the
-  database's `POSTGRES_*` / `MYSQL_*` user, password or database (also
-  `MYSQL_ROOT_PASSWORD`, `*_FILE`) → user / password / database. Those
-  values leave `env`: no credentials are copied.
+  database's `POSTGRES_*` / `MYSQL_*` / `CLICKHOUSE_*` user, password or
+  database (also `MYSQL_ROOT_PASSWORD`, `*_FILE`), MinIO's root user and
+  password (in `*ACCESS_KEY*` / `*SECRET*` variables) or Meilisearch's
+  master key → user / password / database. An `http://` URL counts for
+  ClickHouse, S3 and Meilisearch. Those values leave `env`: no credentials
+  are copied. Variables the link sets anyway (`S3_BUCKET`,
+  `MEILI_MASTER_KEY` next to `MEILI_HOST` or `MEILI_URL`) leave `env` too.
 - Other services become apps: image, command (a string is split into words;
   one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
   port, `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
