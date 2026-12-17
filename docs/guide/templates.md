@@ -54,9 +54,16 @@ template needs no new flotila release. Admins add one on the Templates page
 
 ```
 PUT /api/template-registries/official
-{"url": "https://github.com/owner/flotila-templates", "ref": "main",
- "public_key": "EAVHBomviRwZoRKAYubvAC9UJHOqp2aBlVo5rXQ9+TM=", "refresh_hours": 24}
+{"url": "https://github.com/pipozzz/flotila-templates", "ref": "main",
+ "public_key": "qhGru9XXLsTEfC0nfHoO2oM6Dyjyk4pvogNY3nQ5iTc=", "refresh_hours": 24}
 ```
+
+That one is the official registry,
+[pipozzz/flotila-templates](https://github.com/pipozzz/flotila-templates):
+the built-in templates plus new ones and updates between flotila releases,
+with an index signed by its CI. The Templates page offers it with
+*Add the official registry*. The built-in templates stay in flotila as the
+offline fallback.
 
 - `url`: a GitHub repository (read at `ref`: a branch, tag or commit;
   default `main`), or any http(s) URL of a folder that serves

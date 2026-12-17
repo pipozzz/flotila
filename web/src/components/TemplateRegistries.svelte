@@ -33,6 +33,13 @@
     ...(!(ed.refresh_hours >= 0 && ed.refresh_hours <= 720) ? { refresh_hours: '0 (only on demand) to 720.' } : {}),
   })
 
+  const short = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+
+  // The official registry: the built-in templates and new ones between
+  // releases, signed by flotila's CI (github.com/pipozzz/flotila-templates).
+  const OFFICIAL = { name: 'official', url: 'https://github.com/pipozzz/flotila-templates', ref: 'main', public_key: 'qhGru9XXLsTEfC0nfHoO2oM6Dyjyk4pvogNY3nQ5iTc=', refresh_hours: 24 }
+  const hasOfficial = $derived((regs ?? []).some((r) => r.name === OFFICIAL.name || short(r.url) === short(OFFICIAL.url)))
+  function openOfficial() { ed = { isNew: true, ...OFFICIAL }; tried = false; open = true }
   function openNew() { ed = { isNew: true, name: '', url: '', ref: '', public_key: '', refresh_hours: 24 }; tried = false; open = true }
   function openEdit(r) { ed = { isNew: false, name: r.name, url: r.url, ref: r.ref ?? '', public_key: r.public_key ?? '', refresh_hours: r.refresh_hours }; tried = false; open = true }
 
@@ -68,7 +75,6 @@
     try { await api.deleteTemplateRegistry(del.name); toast(`Removed ${del.name}`); delOpen = false; load(); onchange() }
     catch (e) { toast(e.message, 'bad') }
   }
-  const short = (u) => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
 </script>
 
 <section class="mt-10" aria-labelledby="h-treg">
@@ -77,6 +83,7 @@
       <h2 id="h-treg" class="text-[18px] font-semibold tracking-tight">Registries</h2>
       <p class="mt-1 max-w-2xl text-[13px] text-muted">Repositories of templates. flotila keeps a copy of each and refreshes it; a registry template replaces a built-in one of the same name.</p>
     </div>
+    {#if can.admin() && regs !== null && !hasOfficial}<button type="button" class="btn-ghost border border-line" onclick={openOfficial}><Icon name="shield" class="size-3.5" />Add the official registry</button>{/if}
     {#if can.admin()}<button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Add registry</button>{/if}
   </div>
   {#if loadError}<p role="alert" class="mt-3 text-[13px] text-bad">{loadError}</p>{/if}
