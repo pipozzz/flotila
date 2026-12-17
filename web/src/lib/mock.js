@@ -657,16 +657,53 @@ function exportDoc(name, format) {
 }
 // ---- templates ----
 const customTemplates = [{
-  name: 'whoami', title: 'Whoami', description: 'Test service that echoes the request.', builtin: false,
+  name: 'whoami', title: 'Whoami', description: 'Test service that echoes the request.', builtin: false, source: 'custom', ref: 'whoami',
   params: [{ name: 'domain', title: 'Domain', required: true }, { name: 'version', default: 'v1.11' }, { name: 'token', secret: true }],
   apps: { '${name}': { image: 'traefik/whoami:${version}', env: { TOKEN: '${token}' }, services: [{ name: 'web', port: 80, domains: ['${domain}'] }] } },
 }]
-const allTemplates = () => [...builtinTemplates, ...customTemplates]
+// A registry with a newer Ghost (it replaces the built-in one) and Gitea.
+const templateRegistries = [{
+  name: 'official', url: 'https://github.com/example/flotila-templates', ref: 'main', public_key: 'Lr3b0mA1sQ2Jc1x8v6Hk0sRZbq3T0p7m3m4bJt9Yx1o=', refresh_hours: 24,
+  revision: 'a3f1c9', signed: true, refreshed_at: new Date(Date.now() - 3 * 3600e3).toISOString(), checked_at: new Date(Date.now() - 3 * 3600e3).toISOString(), templates: 2,
+}]
+const registryTemplates = () => templateRegistries.some((r) => r.name === 'official') ? [
+  { ...structuredClone(builtinTemplates.find((x) => x.name === 'ghost')), version: '1.1.0', builtin: false, source: 'official', ref: 'official:ghost' },
+  { name: 'gitea', title: 'Gitea', version: '1.0.0', description: 'Self-hosted Git service with a PostgreSQL database backed up daily.', builtin: false, source: 'official', ref: 'official:gitea',
+    params: [{ name: 'domain', title: 'Domain', required: true }, { name: 'version', default: '1.22' }],
+    databases: { '${name}-db': { kind: 'postgres', backup: { schedule: '0 3 * * *' } } },
+    apps: { '${name}': { image: 'gitea/gitea:${version}', databases: [{ db: '${name}-db' }], services: [{ name: 'web', port: 3000, domains: ['${domain}'] }] } } },
+] : []
+const allTemplates = () => {
+  const reg = registryTemplates()
+  const builtin = builtinTemplates.map((x) => ({ ...x, version: '1.0.0', source: 'builtin', ref: x.name, shadowed_by: reg.find((r) => r.name === x.name)?.source }))
+  return [...customTemplates, ...reg, ...builtin]
+}
+function templateRegistriesMock(method, p, body) {
+  if (p === '/api/template-registries') return structuredClone(templateRegistries)
+  const m = p.match(/^\/api\/template-registries\/([^/]+)(\/refresh)?$/) ?? fail(404, 'not found')
+  const name = decodeURIComponent(m[1])
+  const i = templateRegistries.findIndex((r) => r.name === name)
+  if (method === 'DELETE') { if (i < 0) fail(404, 'no such registry'); templateRegistries.splice(i, 1); return null }
+  if (m[2]) {
+    if (i < 0) fail(404, 'no such registry')
+    Object.assign(templateRegistries[i], { checked_at: new Date().toISOString(), refreshed_at: new Date().toISOString(), error: undefined })
+    return structuredClone(templateRegistries[i])
+  }
+  if (method === 'GET') return structuredClone(templateRegistries[i] ?? fail(404, 'no such registry'))
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, 'registry name: lowercase letters, digits and dashes')
+  if (!/^https?:\/\//.test(body?.url ?? '')) fail(422, `url "${body?.url ?? ''}": an http(s) URL`)
+  // A demo cannot fetch: a new registry reports what a real one would.
+  const r = { name, url: body.url, ref: body.ref || undefined, public_key: body.public_key || undefined, refresh_hours: body.refresh_hours ?? 24,
+    checked_at: new Date().toISOString(), templates: 0, error: 'GET ' + body.url.replace(/\/$/, '') + '/index.json: 404 Not Found (the demo has no network)' }
+  if (i >= 0) templateRegistries[i] = { ...templateRegistries[i], ...r, error: templateRegistries[i].url === r.url ? undefined : r.error, templates: templateRegistries[i].url === r.url ? templateRegistries[i].templates : 0 }
+  else templateRegistries.push(r)
+  return structuredClone(templateRegistries.find((x) => x.name === name))
+}
 function templatesMock(method, p, body) {
   if (p === '/api/templates') return structuredClone(allTemplates())
   const m = p.match(/^\/api\/templates\/([^/]+)(\/deploy)?$/) ?? fail(404, 'not found')
   const name = decodeURIComponent(m[1])
-  const t = allTemplates().find((x) => x.name === name)
+  const t = allTemplates().find((x) => x.ref === name && !x.shadowed_by) ?? allTemplates().find((x) => x.name === name && !x.shadowed_by)
   if (m[2]) return deployMock(t ?? fail(404, 'no such template'), body)
   if (method === 'GET') return structuredClone(t ?? fail(404, 'no such template'))
   if (method === 'DELETE') {
@@ -685,7 +722,7 @@ function templatesMock(method, p, body) {
   if (doc.name !== name) fail(422, `name in the template (${doc.name}) differs from the URL`)
   if (builtinTemplates.some((x) => x.name === name)) fail(409, `${name} is a built-in template; pick another name`)
   if (!doc.apps || !Object.keys(doc.apps).length) fail(422, 'apps: at least one')
-  const t2 = { ...doc, title: doc.title || doc.name, builtin: false }
+  const t2 = { ...doc, title: doc.title || doc.name, builtin: false, source: 'custom', ref: doc.name }
   const i = customTemplates.findIndex((x) => x.name === name)
   if (i >= 0) customTemplates[i] = t2; else customTemplates.push(t2)
   return structuredClone(t2)
@@ -716,7 +753,7 @@ function deployMock(t, b) {
     }
     changes.forEach((c) => (c.done = true))
   }
-  return { plan: { project, changes }, notes }
+  return { plan: { project, changes }, notes, template: { ref: t.ref, source: t.source, version: t.version } }
 }
 
 // ---- cluster autoscaling ----
@@ -1487,6 +1524,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p === '/api/import/compose') return importMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
+  if (p.startsWith('/api/template-registries')) return templateRegistriesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
   if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
   if (p === '/api/mcp') return mcpMock(body)

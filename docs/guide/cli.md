@@ -129,3 +129,10 @@ before stays (or a generic one). See
 
 `flotila export`, `plan` and `apply` work on a whole project in a file:
 see [Projects as code](/guide/as-code). They use the same sign-in.
+
+## Template registries
+
+`flotila templates index [-dir .] [-key FILE]` and `flotila templates
+keygen [-o FILE]` build and sign the `index.json` of a template registry.
+They work offline, without a server: see
+[Making a registry](/guide/templates#making-a-registry).

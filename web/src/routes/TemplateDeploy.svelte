@@ -10,12 +10,14 @@
   import { toast } from '../lib/toast.svelte.js'
   import { nameError } from '../lib/forms.js'
   import { actionLook } from '../lib/plan.js'
-  import { tpl, loadTemplates, setNote, linkify, tint } from '../lib/templates.svelte.js'
+  import { tpl, loadTemplates, setNote, linkify, tint, refOf, usable, sourceLabel } from '../lib/templates.svelte.js'
 
   let { project, env, template: tname } = $props()
 
   loadTemplates(true)
-  const t = $derived(tname ? tpl.list?.find((x) => x.name === tname) : null)
+  // By ref ("registry:name" or a name); a bare name prefers what the server
+  // would deploy: custom, a registry, then built in.
+  const t = $derived(tname ? tpl.list?.find((x) => refOf(x) === tname && !x.shadowed_by) ?? usable(tpl.list).find((x) => x.name === tname) : null)
   const proj = $derived(fleet.projects.find((p) => p.name === project))
 
   // Names already used in this environment (apps and databases share them).
@@ -33,8 +35,8 @@
   // Reset the form when another template is picked.
   let formFor = ''
   $effect(() => {
-    if (!t || formFor === t.name) return
-    formFor = t.name
+    if (!t || formFor === refOf(t)) return
+    formFor = refOf(t)
     values = Object.fromEntries((t.params ?? []).map((p) => [p.name, '']))
     name = taken.has(t.name) || taken.has(`${t.name}-db`) ? '' : t.name
     result = null; error = ''; nameTaken = ''; tried = false
@@ -64,7 +66,7 @@
     busy = dry ? 'preview' : 'deploy'; error = ''
     const k = key
     try {
-      const r = await api.deployTemplate(t.name, body(dry))
+      const r = await api.deployTemplate(refOf(t), body(dry))
       if (dry) { result = { ...r, dry: true, key: k }; return }
       await refresh()
       const changes = r.plan?.changes ?? []
@@ -113,8 +115,8 @@
       <p class="mt-6 text-muted">Loading templates…</p>
     {:else}
       <ul class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {#each tpl.list as x, i (x.name)}
-          <li class="animate-rise" style="animation-delay:{i * 40}ms"><TemplateCard t={x} href={href.fromTemplate(project, env, x.name)} /></li>
+        {#each usable(tpl.list) as x, i (refOf(x))}
+          <li class="animate-rise" style="animation-delay:{i * 40}ms"><TemplateCard t={x} href={href.fromTemplate(project, env, refOf(x))} /></li>
         {/each}
       </ul>
     {/if}
@@ -129,7 +131,7 @@
         style="background:linear-gradient(135deg, {tint(t.name)}, color-mix(in oklab, {tint(t.name)} 55%, black))" aria-hidden="true">{t.title.slice(0, 1)}</span>
       <div class="min-w-0">
         <h1 class="text-[26px] font-semibold leading-tight tracking-tight">New {t.title}</h1>
-        <p class="text-muted">into <span class="mono">{project}/{env}</span></p>
+        <p class="text-muted">into <span class="mono">{project}/{env}</span> · {sourceLabel(t) === 'built-in' ? 'built in' : sourceLabel(t) === 'custom' ? 'custom template' : `from ${t.source}`}{t.version ? ` · v${t.version.replace(/^v/, '')}` : ''}</p>
       </div>
     </div>
     {#if t.description}<p class="mt-3 max-w-2xl text-[14px] text-muted">{t.description}</p>{/if}
@@ -176,7 +178,7 @@
               <li class="flex items-center gap-2"><span class="text-ok" aria-hidden="true">+</span><Icon name={c.kind === 'app' ? 'box' : 'db'} class="size-3.5 text-faint" /><span class="mono min-w-0 truncate {clash.includes(c.n) ? 'text-bad' : ''}">{c.n}</span><span class="ml-auto text-[11.5px] text-faint">{c.kind}</span></li>
             {/each}
           </ul>
-          <p class="mt-3 text-[12px] text-faint">Label <span class="mono">template={t.name}</span> on the app, so a rollout can upgrade every {t.title} at once.</p>
+          <p class="mt-3 text-[12px] text-faint">Label <span class="mono">template={t.name}</span>{#if t.version} (and <span class="mono">template-version</span>){/if} on the app, so a rollout can upgrade every {t.title} at once.</p>
         </section>
         {#if t.notes}
           <section class="card p-4 text-[12.5px] text-muted" aria-labelledby="h-after">

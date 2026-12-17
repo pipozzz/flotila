@@ -191,8 +191,17 @@ GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
-GET    /api/templates            built-in and custom; GET/PUT/DELETE /api/templates/{name} (PUT/DELETE: admin)
-POST   /api/templates/{name}/deploy  {"project","environment","name","params","dry_run"} (deployer)
+GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
+                                 (shadowed_by on a built-in one a registry replaces);
+                                 GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)
+POST   /api/templates/{ref}/deploy  {"project","environment","name","params","dry_run"} (deployer);
+                                 ref: "registry:name", or a name (custom, then registries, then built in)
+GET    /api/template-registries  registries with their last refresh; GET /api/template-registries/{name}
+PUT    /api/template-registries/{name}  {"url","ref","public_key","refresh_hours"} (admin): saves and
+                                 fetches at once (the result's error says if that failed)
+DELETE /api/template-registries/{name}  (admin) drops it and its cached templates
+POST   /api/template-registries/{name}/refresh  (admin) 502 {error, registry} when the fetch fails;
+                                 see [Template registries](/guide/templates#registries)
 POST   /api/mcp                  MCP for AI agents (JSON-RPC 2.0, streamable HTTP, JSON answers):
                                  initialize, tools/list (by role), tools/call; tools call this
                                  API with the caller's token; see [AI agents (MCP)](/guide/mcp)

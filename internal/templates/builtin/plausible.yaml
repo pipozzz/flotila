@@ -1,5 +1,6 @@
 name: plausible
 title: Plausible Analytics
+version: "1.0.0"
 description: Privacy-friendly web analytics (Community Edition) with PostgreSQL for accounts, backed up daily, and ClickHouse for the events.
 notes: "Open https://${domain} to register the first account. The events live in ClickHouse, which flotila does not back up."
 params:

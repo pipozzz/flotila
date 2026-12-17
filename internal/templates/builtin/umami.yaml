@@ -1,5 +1,6 @@
 name: umami
 title: Umami
+version: "1.0.0"
 description: Privacy-friendly web analytics with a PostgreSQL database backed up daily.
 notes: "Open https://${domain} and sign in as admin / umami, then change the password."
 params:
