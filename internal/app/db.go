@@ -96,9 +96,11 @@ type Database struct {
 	// Origin: the database was created by a point-in-time restore of
 	// another one (set by the platform, never by a PUT).
 	Origin *DBOrigin `json:"origin,omitempty"`
-	// Replicas (postgres): streaming standbys, each on its own volume
-	// (another node when there is one). They serve the read-only endpoint
-	// (service <id>--ro) and the backups; one can be promoted.
+	// Replicas (postgres, mysql, mariadb): standbys that replicate from
+	// the primary (Postgres streaming, MySQL/MariaDB GTID replication),
+	// each on its own volume (another node when there is one). They serve
+	// the read-only endpoint (service <id>--ro) and the backups; one can
+	// be promoted.
 	Replicas int `json:"replicas,omitempty"`
 	// Primary is the member that runs as the primary (0: the first, set by
 	// a promote, never by a PUT).
@@ -164,10 +166,13 @@ const PoolerPort = 6432
 // MaxReplicas caps a database's standbys.
 const MaxReplicas = 2
 
-// HA reports whether the database runs streaming replicas.
-func (d *Database) HA() bool { return d.Kind == "postgres" && d.Replicas > 0 }
+// ReplicaKinds are the kinds that can run replicas.
+var ReplicaKinds = []string{"postgres", "mysql", "mariadb"}
 
-// Members is the number of Postgres servers (the primary and its replicas).
+// HA reports whether the database runs replicas.
+func (d *Database) HA() bool { return d.Replicas > 0 && slices.Contains(ReplicaKinds, d.Kind) }
+
+// Members is the number of database servers (the primary and its replicas).
 func (d *Database) Members() int { return 1 + d.Replicas }
 
 // MemberGroup is member i's task group: "db" for the first (the group of a
@@ -219,15 +224,51 @@ func (d *Database) HasExtension(e string) bool { return slices.Contains(d.Extens
 
 // PostgresMajor is the major version in a postgres tag: 17 for 17-alpine,
 // 16.4 or 16; 0 if the tag does not start with one.
-func PostgresMajor(tag string) int {
-	n := 0
+func PostgresMajor(tag string) int { return versionParts(tag)[0] }
+
+// versionParts reads the dotted numbers a tag starts with: [8 4] for
+// "8.4", [11 4 5] for "11.4.5-noble", [0] for "lts".
+func versionParts(tag string) []int {
+	out := []int{0}
 	for _, c := range tag {
-		if c < '0' || c > '9' {
-			break
+		switch {
+		case c >= '0' && c <= '9':
+			out[len(out)-1] = out[len(out)-1]*10 + int(c-'0')
+		case c == '.':
+			out = append(out, 0)
+		default:
+			return out
 		}
-		n = n*10 + int(c-'0')
 	}
-	return n
+	return out
+}
+
+// replicaVersionErr says why the version tag cannot run replicas: they
+// need Postgres 13+, MySQL 8.0.26+ (the replica statements and options
+// without "master"/"slave") and MariaDB 10.5+ (SHOW/STOP REPLICA).
+func (d *Database) replicaVersionErr() error {
+	v := versionParts(d.Version)
+	at := func(i int) int {
+		if i < len(v) {
+			return v[i]
+		}
+		return -1 // not in the tag: the image's newest
+	}
+	switch d.Kind {
+	case "postgres":
+		if v[0] < 13 {
+			return fmt.Errorf("replicas: need a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version)
+		}
+	case "mysql":
+		if v[0] < 8 || v[0] == 8 && at(1) == 0 && at(2) >= 0 && at(2) < 26 {
+			return fmt.Errorf("replicas: need a version tag starting with the MySQL version, 8.0.26 or newer (got %q)", d.Version)
+		}
+	case "mariadb":
+		if v[0] < 10 || v[0] == 10 && at(1) >= 0 && at(1) < 5 {
+			return fmt.Errorf("replicas: need a version tag starting with the MariaDB version, 10.5 or newer (got %q)", d.Version)
+		}
+	}
+	return nil
 }
 
 // Normalize upgrades older records (see App.Normalize).
@@ -410,16 +451,16 @@ func (d *Database) Validate() error {
 		}
 	}
 	if d.Replicas != 0 {
-		if d.Kind != "postgres" {
-			errs = append(errs, errors.New("replicas: only for postgres"))
+		if !slices.Contains(ReplicaKinds, d.Kind) {
+			errs = append(errs, fmt.Errorf("replicas: only for %s", strings.Join(ReplicaKinds, ", ")))
 		} else if d.Replicas < 0 || d.Replicas > MaxReplicas {
 			errs = append(errs, fmt.Errorf("replicas: 0-%d", MaxReplicas))
-		} else if m := PostgresMajor(d.Version); m < 13 {
-			errs = append(errs, fmt.Errorf("replicas: need a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))
+		} else if err := d.replicaVersionErr(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	if f := d.Failover; f != nil {
-		if !d.HA() {
+		if d.Kind != "postgres" || !d.HA() {
 			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))
 		}
 		if f.AfterSeconds < MinFailoverSeconds || f.AfterSeconds > 3600 {

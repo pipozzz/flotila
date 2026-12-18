@@ -20,7 +20,8 @@ Backups, restore and cloning another database's backup live on the database
 page (API: `/api/dbs/{id}/backups`, `/restore`). Postgres can also be
 restored to any second of its retention: see
 [point-in-time recovery](#point-in-time-recovery), and run
-[replicas](#postgres-replicas) on other nodes. A major version change
+[replicas](#postgres-replicas) on other nodes (also MySQL and MariaDB:
+[their replicas](#mysql-and-mariadb-replicas)). A major version change
 (`16` → `17`) needs a dump and restore; minor ones are a new image tag.
 
 | `kind` | default `version` | image | link env |
@@ -315,6 +316,53 @@ there; those writes are lost when the old primary rejoins.
 To remove replicas, set a lower `replicas`; the member that is the primary
 must stay (promote member 0 first). Their volumes are kept until the
 database is deleted with `purge_data`.
+
+## MySQL and MariaDB replicas
+
+`replicas` works for `mysql` (8.0.26 or newer) and `mariadb` (10.5 or
+newer) too, on the same model as Postgres: members `0`-`2` as task groups
+on their own volumes, the primary named in the database's variable, links
+that follow the primary, `"replica": true` links to the read-only service
+`<id>--ro`, backups from a replica, the members on the database page, and
+**Promote** and **Resync** there and in the API.
+
+```
+PUT /api/dbs/shop--production--shop
+{"kind": "mysql", "memory_mb": 1024, "replicas": 1,
+ "backup": {"schedule": "0 3 * * *"}}
+```
+
+What differs:
+
+- **Replication.** Every member writes a binary log with GTIDs and has its
+  own server ID; a replica replicates from the primary with GTID
+  auto-positioning (MySQL `SOURCE_AUTO_POSITION`, MariaDB
+  `MASTER_USE_GTID=slave_pos`), MySQL over TLS. The login is
+  `flotila_repl` (replication only), which each member creates for
+  itself. Replication is
+  asynchronous. The members page shows each replica's lag in seconds
+  (`Seconds_Behind_Source`).
+- **The copy is a dump.** A new replica, a former primary and a resync
+  start the server empty, then load a dump of the primary's databases (all
+  but `mysql`, `sys` and the schemas MySQL computes) with the GTID position
+  it was taken at, and replicate from there. The dump goes to the
+  member's own volume first. Users and grants come from the image's
+  setup, the same on every member (the app's user and `root`, one
+  password per database, and `flotila_repl`); users you create yourself replicate once a
+  replica runs, but a replica copied later does not get them.
+- **Read-only.** A replica runs with `read_only` (MySQL also
+  `super_read_only`): the app's user cannot write there. On MariaDB,
+  `root` still can (it has `READ ONLY ADMIN`); do not.
+- **Promote.** The member stops reading from the old primary once that one
+  has shut down (at most a minute), applies what it received (at most two
+  minutes), stops replicating and turns writable. The old primary restarts
+  and copies the data from the new one, and so does every other replica:
+  a replica's data is only reused with the primary it was copied from.
+- **Binary logs** are kept for 7 days: a replica that was down longer
+  stops replicating (the primary no longer has what it needs); **Resync**
+  copies it again.
+- **No automatic failover** and no pooler: `failover` and `pooler` are
+  Postgres only.
 
 ## Connection pooler
 

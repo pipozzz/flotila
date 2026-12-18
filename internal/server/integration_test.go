@@ -2148,7 +2148,7 @@ done`
 		root.t = t
 		db := proj + "--staging--ha"
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 3})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mysql", "replicas": 1})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mongodb", "replicas": 1})
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "failover": map[string]any{}})
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 1, "failover": map[string]any{"after_seconds": 10}})
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
@@ -2271,6 +2271,106 @@ done`
 		waitRoles(1)
 		psql("db-1", "INSERT INTO t VALUES (4)")
 		waitRows("db", "1,2,3,4")
+	})
+
+	t.Run("mysql and mariadb replicas", func(t *testing.T) {
+		root.t = t
+		for _, kind := range []string{"mysql", "mariadb"} {
+			db := proj + "--staging--" + kind + "ha"
+			name := kind + "ha"
+			root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "version": "5.7", "replicas": 1})
+			root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "replicas": 1, "failover": map[string]any{}})
+			root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "memory_mb": 512})
+			defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+			waitHealthy(t, root, "dbs", db, 0)
+			client := kind
+			// sql runs as root in a member (the login its start script
+			// writes; before replicas, the image's root password).
+			sql := func(group, q string) string {
+				t.Helper()
+				return groupExec(t, nc, db, group, kind, "sh", "-c",
+					`q=$1 c=
+if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf; else export MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}"; fi
+`+client+` $c -uroot -h127.0.0.1 -NBe "$q" `+name, "sh", q)
+			}
+			sql("db", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
+
+			root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": kind, "memory_mb": 512, "replicas": 1})
+			if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 2 || *j.TaskGroups[1].Name != "db-1" {
+				t.Fatalf("%s job: %v", kind, err)
+			}
+			if os.Getenv("FLOTILA_IT_IFACE") == "" {
+				for i := 0; ; i++ {
+					m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+					if fmt.Sprint(get(m, "members", 0, "role")) == "primary" {
+						break
+					}
+					if i == 90 {
+						t.Fatalf("%s members: %v", kind, m)
+					}
+					time.Sleep(2 * time.Second)
+				}
+				t.Logf("%s replication not tested: set FLOTILA_IT_IFACE=docker0", kind)
+				continue
+			}
+			waitHealthy(t, root, "dbs", db, 1)
+			waitRoles := func(primary int) {
+				t.Helper()
+				deadline := time.Now().Add(5 * time.Minute)
+				for {
+					m := root.must(200, "GET", "/api/dbs/"+db+"/members", nil)
+					ok := true
+					for _, x := range get(m, "members").([]any) {
+						x := x.(map[string]any)
+						want := "replica"
+						if int(x["member"].(float64)) == primary {
+							want = "primary"
+						}
+						if x["role"] != want || want == "replica" && x["streaming"] != true {
+							ok = false
+						}
+					}
+					if ok {
+						return
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("%s roles (primary %d): %v", kind, primary, m)
+					}
+					time.Sleep(3 * time.Second)
+				}
+			}
+			waitRows := func(group, want string) {
+				t.Helper()
+				for i := 0; ; i++ {
+					got := sql(group, "SELECT group_concat(n ORDER BY n) FROM t")
+					if got == want {
+						return
+					}
+					if i == 60 {
+						t.Fatalf("%s %s rows: %q, want %q", kind, group, got, want)
+					}
+					time.Sleep(2 * time.Second)
+				}
+			}
+			waitRoles(0)
+			waitRows("db-1", "1")
+			sql("db", "INSERT INTO t VALUES (2)")
+			waitRows("db-1", "1,2")
+			// The app's login cannot write on a replica.
+			if _, err := groupExecErr(nc, db, "db-1", kind, "sh", "-c", `MYSQL_PWD="${MYSQL_PASSWORD:-$MARIADB_PASSWORD}" `+client+` -uapp -h127.0.0.1 -e "INSERT INTO t VALUES (9)" `+name); err == nil {
+				t.Fatalf("%s: the replica took a write", kind)
+			}
+
+			root.must(200, "POST", "/api/dbs/"+db+"/promote", map[string]any{"member": 1})
+			waitRoles(1)
+			sql("db-1", "INSERT INTO t VALUES (3)")
+			waitRows("db", "1,2,3")
+			root.must(200, "POST", "/api/dbs/"+db+"/resync", map[string]any{"member": 0})
+			time.Sleep(10 * time.Second)
+			waitRoles(1)
+			sql("db-1", "INSERT INTO t VALUES (4)")
+			waitRows("db", "1,2,3,4")
+		}
 	})
 
 	t.Run("mariadb", func(t *testing.T) {

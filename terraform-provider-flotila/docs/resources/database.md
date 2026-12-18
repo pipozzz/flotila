@@ -40,7 +40,7 @@ resource "flotila_database" "db" {
 - `memory_mb` (Number)
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
-- `replicas` (Number) Postgres: streaming replicas (0-2), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
+- `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
 - `version` (String) Image tag (default per kind).
 - `wait_for_healthy` (Boolean) Wait until the deployment of a change is healthy (up to 15 min).
 

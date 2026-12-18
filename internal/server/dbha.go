@@ -20,7 +20,7 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Postgres with replicas (render/ha.go): each member has its own volume,
+// Databases with replicas (render/ha.go): each member has its own volume,
 // the variable's PRIMARY names the primary, and a promote only changes it.
 
 // ensureDBVolumes creates each member's data volume. A replica's volume
@@ -93,7 +93,7 @@ func (s *Server) linksTo(db string, match func(app.DBLink) bool) ([]string, erro
 	return out, nil
 }
 
-// dbMember is one Postgres server of a database with replicas.
+// dbMember is one server of a database with replicas.
 type dbMember struct {
 	Member int    `json:"member"`
 	Group  string `json:"group"`
@@ -105,8 +105,9 @@ type dbMember struct {
 	Alloc   string `json:"alloc,omitempty"`
 	Status  string `json:"status"` // the allocation's: running, pending, ...
 	// Replicas: streaming from the primary, and how far behind the replay
-	// is (bytes of WAL received but not applied; seconds since the last
-	// applied transaction, which grows while the primary is idle).
+	// is (postgres: bytes of WAL received but not applied, seconds since
+	// the last applied transaction, which grows while the primary is idle;
+	// mysql, mariadb: replicating, and the seconds behind it reports).
 	Streaming  bool    `json:"streaming,omitempty"`
 	LagBytes   int64   `json:"lag_bytes,omitempty"`
 	LagSeconds float64 `json:"lag_seconds,omitempty"`
@@ -154,17 +155,25 @@ func (s *Server) dbMembers(ctx context.Context, d *app.Database) []dbMember {
 			m.Error = err.Error()
 			continue
 		}
-		res, err := s.execOut(ctx, al, d.Kind, []string{"psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "postgres", "-qAtc", memberQuery})
+		cmd, fields := []string{"psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "postgres", "-qAtc", memberQuery}, 4
+		if d.Kind != "postgres" {
+			cmd, fields = []string{"sh", "-c", render.MyMemberStatus(d.Kind)}, 3
+		}
+		res, err := s.execOut(ctx, al, d.Kind, cmd)
 		if err != nil {
 			m.Error = err.Error()
 			continue
 		}
 		f := strings.Split(strings.TrimSpace(res), "|")
-		if len(f) != 4 {
+		if len(f) != fields {
 			m.Error = "unexpected answer: " + res
 			continue
 		}
 		m.Role, m.Streaming = f[0], f[1] == "true"
+		if fields == 3 {
+			m.LagSeconds, _ = strconv.ParseFloat(f[2], 64)
+			continue
+		}
 		m.LagBytes, _ = strconv.ParseInt(f[2], 10, 64)
 		m.LagSeconds, _ = strconv.ParseFloat(f[3], 64)
 	}

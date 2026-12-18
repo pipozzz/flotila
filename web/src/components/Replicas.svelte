@@ -1,5 +1,5 @@
 <script>
-  // Postgres with replicas (GET /api/dbs/{id}/members): each member's role,
+  // A database with replicas (GET /api/dbs/{id}/members): each member's role,
   // node and replication lag; promote a replica to primary, or make one
   // copy the data again (resync).
   import Icon from './Icon.svelte'
@@ -10,8 +10,12 @@
   import { ago } from '../lib/format.js'
 
   // failover: the database's automatic failover settings (null: manual);
-  // failovers: the latest automatic promotes, newest last.
-  let { id, failover = null, failovers = [], onchange = () => {} } = $props()
+  // failovers: the latest automatic promotes, newest last. kind: postgres
+  // streams WAL (lag in bytes and seconds); mysql and mariadb replicate
+  // transactions (lag in seconds).
+  let { id, kind = 'postgres', failover = null, failovers = [], onchange = () => {} } = $props()
+  const pg = $derived(kind === 'postgres')
+  const flowing = $derived(pg ? 'streaming' : 'replicating')
   let m = $state(null)
   let error = $state('')
   let busy = $state(false)
@@ -44,13 +48,13 @@
   const roleOf = (x) => !x.role ? { h: 'stopped', t: x.status === 'pending' ? 'starting' : x.status }
     : x.role === 'primary' ? { h: 'ok', t: x.primary ? 'primary' : 'primary (being replaced)' }
     : x.primary ? { h: 'warn', t: 'becoming the primary' }
-    : x.streaming ? { h: 'ok', t: 'replica, streaming' } : { h: 'warn', t: 'replica, not streaming' }
+    : x.streaming ? { h: 'ok', t: `replica, ${flowing}` } : { h: 'warn', t: `replica, not ${flowing}` }
 </script>
 
 <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-rep">
   <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-5 py-3">
     <h2 id="h-rep" class="text-[14px] font-semibold">Replicas</h2>
-    <span class="text-[12.5px] text-muted">Links follow the primary; a link with <span class="mono">replica</span> reads from a streaming replica. Backups are taken from a replica.</span>
+    <span class="text-[12.5px] text-muted">Links follow the primary; a link with <span class="mono">replica</span> reads from a {flowing} replica. Backups are taken from a replica.</span>
     <span class="inline-flex items-center gap-1.5 text-[12.5px] {failover ? 'text-ok' : 'text-muted'}"><Icon name={failover ? 'check' : 'shield'} class="size-3.5" />{failover ? `Automatic failover after ${failover.after_seconds} s with the primary's node down` : 'Manual failover: promote a replica when the primary is lost'}</span>
   </div>
   {#if failovers.length}
@@ -75,7 +79,7 @@
             <td class="mono px-5 py-2 text-muted">{x.node || '–'}</td>
             <td class="px-5 py-2"><span class="inline-flex items-center gap-1.5 {s.h === 'ok' ? 'text-ok' : s.h === 'warn' ? 'text-warn' : 'text-faint'}"><Icon name={x.role === 'primary' ? 'db' : s.h === 'warn' ? 'alert' : s.h === 'ok' ? 'check' : 'clock'} class="size-3.5" />{s.t}</span>
               {#if x.error}<span class="block text-[11.5px] text-faint">{x.error}</span>{/if}</td>
-            <td class="mono px-5 py-2 text-muted">{x.role === 'replica' ? `${bytes(x.lag_bytes ?? 0)} · ${(x.lag_seconds ?? 0).toFixed(1)} s` : ''}</td>
+            <td class="mono px-5 py-2 text-muted">{x.role === 'replica' ? `${pg ? `${bytes(x.lag_bytes ?? 0)} · ` : ''}${(x.lag_seconds ?? 0).toFixed(1)} s` : ''}</td>
             <td class="px-5 py-2 text-right">
               {#if can.admin(id) && !x.primary}
                 <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} onclick={() => { pick = { what: 'resync', member: x.member }; open = true }}><Icon name="rotate" class="size-3.5" />Resync</button>
@@ -91,10 +95,10 @@
 
 <Modal bind:open title={pick?.what === 'promote' ? `Make member ${pick?.member} the primary?` : `Copy member ${pick?.member}'s data again?`}>
   {#if pick?.what === 'promote'}
-    <p>Apps reconnect to it within seconds. The current primary, if it runs, hands over its last WAL first, then restarts as a replica and copies the data from the new primary.</p>
-    <p class="mt-2">If the current primary is down, writes it made after this member's last received WAL are lost (the lag above), and its data is replaced when its node comes back.</p>
+    <p>Apps reconnect to it within seconds. The current primary, if it runs, hands over its last {pg ? 'WAL' : 'transactions'} first, then restarts as a replica and copies the data from the new primary.</p>
+    <p class="mt-2">If the current primary is down, writes it made after this member's last received {pg ? 'WAL' : 'transaction'} are lost (the lag above), and its data is replaced when its node comes back.</p>
   {:else}
-    <p>The replica drops its data and copies the whole database from the primary again. Use it when the replica stopped streaming (it fell too far behind).</p>
+    <p>The replica drops its data and copies the whole database from the primary again. Use it when the replica stopped {flowing} (it fell too far behind{pg ? '' : ', or the primary no longer has the binary logs it needs'}).</p>
   {/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>

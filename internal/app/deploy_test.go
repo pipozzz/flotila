@@ -100,7 +100,7 @@ func TestDBReplicasValidate(t *testing.T) {
 	}
 	for name, f := range map[string]func(*Database){
 		"too many":     func(d *Database) { d.Replicas = MaxReplicas + 1 },
-		"not postgres": func(d *Database) { d.Kind, d.Version = "mysql", "8.4" },
+		"not a kind":   func(d *Database) { d.Kind, d.Version = "mongodb", "8.2" },
 		"old postgres": func(d *Database) { d.Version = "12-alpine" },
 		"no primary":   func(d *Database) { d.Primary = 2 },
 	} {
@@ -154,5 +154,29 @@ func TestDBFailoverValidate(t *testing.T) {
 	d.Failover.AfterSeconds, d.Replicas = 60, 0
 	if d.Validate() == nil {
 		t.Error("failover without replicas accepted")
+	}
+}
+
+func TestDBReplicaVersions(t *testing.T) {
+	for _, c := range []struct {
+		kind, version string
+		ok            bool
+	}{
+		{"postgres", "17-alpine", true}, {"postgres", "12", false},
+		{"mysql", "8.4", true}, {"mysql", "8.0", true}, {"mysql", "8.0.26", true}, {"mysql", "9.1", true},
+		{"mysql", "8.0.25", false}, {"mysql", "5.7", false}, {"mysql", "lts", false},
+		{"mariadb", "11.4", true}, {"mariadb", "10.5", true}, {"mariadb", "10", true},
+		{"mariadb", "10.4", false}, {"mongodb", "8.2", false}, {"redis", "7.4-alpine", false},
+	} {
+		d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: c.kind, Version: c.version, Replicas: 1}
+		d.Defaults()
+		if err := d.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s %s: %v", c.kind, c.version, err)
+		}
+	}
+	d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: "mysql", Replicas: 1, Failover: &DBFailover{}}
+	d.Defaults()
+	if d.Validate() == nil {
+		t.Error("failover for mysql accepted")
 	}
 }
