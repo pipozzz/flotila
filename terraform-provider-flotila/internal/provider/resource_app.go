@@ -64,6 +64,16 @@ type serviceModel struct {
 	ErrorPages   types.Map         `tfsdk:"error_pages"`
 	SleepAfter   types.String      `tfsdk:"sleep_after"`
 	StartTimeout types.String      `tfsdk:"start_timeout"`
+	Schedule     []scheduleModel   `tfsdk:"schedule"`
+	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
+}
+
+// scheduleModel: an entry of a service's scaling schedule.
+type scheduleModel struct {
+	Cron  types.String `tfsdk:"cron"`
+	Count types.Int64  `tfsdk:"count"`
+	Min   types.Int64  `tfsdk:"min"`
+	Max   types.Int64  `tfsdk:"max"`
 }
 
 // maintenanceModel: the edge answers with a maintenance page while enabled.
@@ -152,7 +162,14 @@ type apiApp struct {
 		TCPPort      int64    `json:"tcp_port,omitempty"`
 		SleepAfter   string   `json:"sleep_after,omitempty"`
 		StartTimeout string   `json:"start_timeout,omitempty"`
-		Maintenance  *struct {
+		Schedule     []struct {
+			Cron  string `json:"cron"`
+			Count *int64 `json:"count,omitempty"`
+			Min   int64  `json:"min,omitempty"`
+			Max   int64  `json:"max,omitempty"`
+		} `json:"schedule,omitempty"`
+		ScheduleTZ  string `json:"schedule_time_zone,omitempty"`
+		Maintenance *struct {
 			Enabled  bool     `json:"enabled"`
 			Message  string   `json:"message"`
 			AllowIPs []string `json:"allow_ips"`
@@ -216,7 +233,16 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed)."},
 			"sleep_after":   schema.StringAttribute{Optional: true, Description: "Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains."},
 			"start_timeout": schema.StringAttribute{Optional: true, Description: "How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m)."},
-			"tcp_port":      schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
+			"schedule": schema.ListNestedAttribute{Optional: true,
+				Description: "Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"cron":  schema.StringAttribute{Required: true, Description: "When the entry starts, e.g. \"0 20 * * 1-5\"."},
+					"count": schema.Int64Attribute{Optional: true, Description: "Instances (without autoscale); with autoscale only 0."},
+					"min":   schema.Int64Attribute{Optional: true, Description: "Autoscale minimum while the entry is in force."},
+					"max":   schema.Int64Attribute{Optional: true, Description: "Autoscale maximum while the entry is in force."},
+				}}},
+			"schedule_time_zone": schema.StringAttribute{Optional: true, Description: "IANA time zone of the schedule (default UTC)."},
+			"tcp_port":           schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
 			"maintenance": schema.SingleNestedAttribute{Optional: true,
 				Description: "While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running.",
 				Attributes: map[string]schema.Attribute{
@@ -320,6 +346,22 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(s.StartTimeout); p != nil && *p != "" {
 			sm["start_timeout"] = *p
+		}
+		if len(s.Schedule) > 0 {
+			var entries []map[string]any
+			for _, en := range s.Schedule {
+				em := map[string]any{"cron": en.Cron.ValueString()}
+				for k, v := range map[string]types.Int64{"count": en.Count, "min": en.Min, "max": en.Max} {
+					if p := intPtr(v); p != nil {
+						em[k] = *p
+					}
+				}
+				entries = append(entries, em)
+			}
+			sm["schedule"] = entries
+		}
+		if p := strPtr(s.ScheduleTZ); p != nil && *p != "" {
+			sm["schedule_time_zone"] = *p
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -469,7 +511,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
@@ -477,6 +519,23 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
 			StartTimeout: optString(s.StartTimeout, p.StartTimeout),
+			ScheduleTZ:   optString(s.ScheduleTZ, p.ScheduleTZ),
+		}
+		for _, en := range s.Schedule {
+			em := scheduleModel{Cron: types.StringValue(en.Cron), Count: types.Int64Null(), Min: types.Int64Null(), Max: types.Int64Null()}
+			if en.Count != nil {
+				em.Count = types.Int64Value(*en.Count)
+			}
+			if en.Min != 0 {
+				em.Min = types.Int64Value(en.Min)
+			}
+			if en.Max != 0 {
+				em.Max = types.Int64Value(en.Max)
+			}
+			sm.Schedule = append(sm.Schedule, em)
+		}
+		if len(sm.Schedule) == 0 && p.Schedule != nil {
+			sm.Schedule = []scheduleModel{}
 		}
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()

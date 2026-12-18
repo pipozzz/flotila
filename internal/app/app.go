@@ -75,6 +75,9 @@ type App struct {
 	// Slept is when each service last fell asleep, kept after it wakes
 	// (the app_sleep event must survive a quick wake).
 	Slept map[string]time.Time `json:"slept,omitempty"`
+	// Scheduled is the schedule entry in force per service (schedule.go),
+	// set by the control plane.
+	Scheduled map[string]Scheduled `json:"scheduled,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -131,6 +134,10 @@ type Service struct {
 	// StartTimeout is how long an instance may take to become healthy
 	// ("5m", 1m-30m; default 3m, at least 10m for a job's first version).
 	StartTimeout string `json:"start_timeout,omitempty"`
+	// Schedule changes the instance count (or the autoscale bounds) at
+	// times given as cron expressions in ScheduleTZ (default UTC).
+	Schedule   []ScaleEntry `json:"schedule,omitempty"`
+	ScheduleTZ string       `json:"schedule_time_zone,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -432,6 +439,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)
 	errs = append(errs, sv.validateStart(pre)...)
+	errs = append(errs, sv.validateSchedule(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

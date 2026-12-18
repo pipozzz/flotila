@@ -393,6 +393,9 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
 		for _, sv := range a.Services {
 			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count, Sleeping: a.Asleep(sv.Name)}
+			if sc, ok := a.Scheduled[sv.Name]; ok && (sv.Autoscale == nil || sc.Off()) {
+				ss.Count = sc.Count // the schedule's entry in force
+			}
 			if c, ok := live[sv.Name]; ok && sv.Autoscale != nil {
 				ss.Count = c
 			}
@@ -431,6 +434,9 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 		a.Backup.Source = "(hidden)"
 	}
 	out := map[string]any{"app": a, "env_keys": keys}
+	if next := a.NextScheduled(time.Now().UTC()); next != nil {
+		out["schedule_next"] = next
+	}
 	if a.Source != nil {
 		out["webhook_url_path"] = "/hooks/" + a.ID
 		if who(r).Role.Allows(auth.Deployer) { // a secret: not for viewers
@@ -554,7 +560,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		a.Released = old.Released
 	}
-	a.KeepSleep(old) // the sleep state too
+	a.KeepSleep(old)  // the sleep state too
+	a.Scheduled = nil // owned by the platform: the entries in force
+	if old != nil {
+		a.Scheduled = old.Scheduled
+	}
+	a.ApplySchedule(time.Now().UTC()) // the schedule entry in force
 	for i := range a.Services {
 		var prev *app.Service
 		if old != nil {

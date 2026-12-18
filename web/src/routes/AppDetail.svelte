@@ -327,6 +327,12 @@
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
                   {#if app.sleeping?.[s.name]}<span class="chip !border-info/40 !text-info" title="Asleep since {new Date(app.sleeping[s.name]).toLocaleString()}: the next request to its domains wakes it"><Icon name="pause" class="size-3" />asleep {ago(app.sleeping[s.name])}</span>
                   {:else if s.sleep_after}<span class="chip" title="Scales to 0 after {s.sleep_after} without requests"><Icon name="clock" class="size-3" />sleeps after {s.sleep_after}</span>{/if}
+                  {#if app.scheduled?.[s.name]}
+                    {@const sc = app.scheduled[s.name]}
+                    {@const nx = detail?.schedule_next?.[s.name]}
+                    {@const what = (e) => (e.count === 0 && !e.max ? 'none' : e.max ? `${e.min}–${e.max}` : `${e.count}`)}
+                    <span class="chip" title="Schedule{s.schedule_time_zone ? ` (${s.schedule_time_zone})` : ' (UTC)'}: {sc.cron} → {what(sc)} since {new Date(sc.since).toLocaleString()}{nx ? `; next ${nx.cron} → ${what(nx)} at ${new Date(nx.since).toLocaleString()}` : ''}"><Icon name="clock" class="size-3" />scheduled {what(sc)}{nx ? ` · ${what(nx)} at ${new Date(nx.since).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+                  {/if}
                   {#if s.maintenance?.enabled}<span class="chip !border-warn/40 !text-warn" title={s.maintenance.allow_ips?.length ? `Still reachable from ${s.maintenance.allow_ips.join(', ')}` : 'The edge answers with the maintenance page'}><Icon name="alert" class="size-3" />maintenance</span>{/if}
                   <span class="ml-auto flex items-center gap-3">
                     {#if s.sleep_after && can.deploy(id)}

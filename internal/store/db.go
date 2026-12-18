@@ -180,3 +180,9 @@ func (s *Store) TakeFailoverLease(owner string, now, until time.Time) (bool, err
 func (s *Store) TakeSleepLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease("flotila/sleep/lease", owner, now, until)
 }
+
+// TakeScheduleLease is the lease of the loop that applies services'
+// scaling schedules.
+func (s *Store) TakeScheduleLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/schedule/lease", owner, now, until)
+}

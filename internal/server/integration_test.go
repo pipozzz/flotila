@@ -947,6 +947,108 @@ done`
 		until("v4 everywhere", func() bool { return spread(10)["v4"] == 10 })
 	})
 
+	t.Run("scheduled scaling", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--sched"
+		counts := func() map[string]int {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := map[string]int{}
+			for _, tg := range job.TaskGroups {
+				m[*tg.Name] = *tg.Count
+			}
+			return m
+		}
+		worker := func(schedule any) map[string]any {
+			w := map[string]any{"name": "worker", "count": 2, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "sleep 3600"}}
+			if schedule != nil {
+				w["schedule"], w["schedule_time_zone"] = schedule, "Europe/Bratislava"
+			}
+			return w
+		}
+		// The first of this month (in force now) and of six months later.
+		loc, _ := time.LoadLocation("Europe/Bratislava")
+		now := time.Now().In(loc)
+		later := time.Date(now.Year(), now.Month()+6, 1, 0, 0, 30, 0, loc)
+		cronNow, cronLater := fmt.Sprintf("0 0 1 %d *", int(now.Month())), fmt.Sprintf("0 0 1 %d *", int(later.Month()))
+		sched := []any{map[string]any{"cron": cronLater, "count": 1}, map[string]any{"cron": cronNow, "count": 0}}
+		spec := map[string]any{"image": "busybox:1.36", "services": []any{worker(sched),
+			map[string]any{"name": "peak", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "sleep 3600"},
+				"autoscale":          map[string]any{"min": 1, "max": 4, "cpu_percent": 80},
+				"schedule":           []any{map[string]any{"cron": cronLater, "min": 2, "max": 3}, map[string]any{"cron": cronNow, "count": 0}},
+				"schedule_time_zone": "Europe/Bratislava"}}}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.36", "services": []any{worker([]any{map[string]any{"cron": "@daily", "count": 1}})}})
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.36", "services": []any{worker([]any{map[string]any{"cron": cronNow}})}})
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "scheduled", "worker", "cron") != cronNow || get(a, "app", "scheduled", "worker", "count") != 0.0 ||
+			get(a, "schedule_next", "worker", "cron") != cronLater || get(a, "schedule_next", "worker", "count") != 1.0 {
+			t.Fatalf("GET: %v", a)
+		}
+		if c := counts(); c["worker"] != 0 || c["peak"] != 0 {
+			t.Fatalf("in this month's entry: %v", c)
+		}
+		var sum any
+		for _, x := range root.must(200, "GET", "/api/apps", nil).([]any) {
+			if get(x, "id") == id {
+				sum = x
+			}
+		}
+		if get(sum, "services", 0, "count") != 0.0 {
+			t.Fatalf("summary: %v", sum)
+		}
+		// Six months later: the loop's step applies that entry and deploys.
+		ny := later
+		if err := s.applySchedule(id, ny); err != nil {
+			t.Fatal(err)
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tg := range job.TaskGroups {
+			switch *tg.Name {
+			case "worker":
+				if *tg.Count != 1 {
+					t.Fatalf("worker later: %d", *tg.Count)
+				}
+			case "peak":
+				if *tg.Count != 2 || *tg.Scaling.Min != 2 || *tg.Scaling.Max != 3 || !*tg.Scaling.Enabled {
+					t.Fatalf("peak later: %d %d-%d", *tg.Count, *tg.Scaling.Min, *tg.Scaling.Max)
+				}
+			}
+		}
+		rec, _ := s.store.Get(id)
+		if rec.Scheduled["worker"].Cron != cronLater {
+			t.Fatalf("record: %+v", rec.Scheduled)
+		}
+		// Applying the same entry again changes nothing; a deploy keeps it.
+		v := *job.Version
+		if err := s.applySchedule(id, ny.Add(time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.deployApp(rec); err != nil {
+			t.Fatal(err)
+		}
+		if c := counts(); c["worker"] != 1 || c["peak"] != 2 {
+			t.Fatalf("after a deploy: %v (version %d)", c, v)
+		}
+		// The loop itself (now) goes back to this month's entry.
+		s.scheduleOnce(time.Now().UTC())
+		if c := counts(); c["worker"] != 0 || c["peak"] != 0 {
+			t.Fatalf("after the loop: %v", c)
+		}
+		// Without a schedule the record forgets it and count applies.
+		spec["services"] = []any{worker(nil)}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "scheduled") != nil || counts()["worker"] != 2 {
+			t.Fatalf("without a schedule: %v %v", a, counts())
+		}
+	})
+
 	t.Run("sleeping apps", func(t *testing.T) {
 		root.t = t
 		defer runEdge(t)()
