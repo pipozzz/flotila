@@ -454,8 +454,11 @@ POST   /hooks/git/{name}         a git connection's webhook (GitLab: push, tag p
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the
 app is deployed when it succeeds. `builder`: `auto` (default: the Dockerfile
-when the context has one, Railpack otherwise), `dockerfile` or `railpack`
-([git builds](../guide/builds.md)). Later pushes build the pushed commit.
+when the context has one, Railpack otherwise), `dockerfile`, `railpack` or
+`static` with `"static":{"dir","command","image","spa","redirects":[{"from","to","code"}]}`
+(files served by Caddy, services without a command; see
+[static sites](../guide/builds.md#static-sites)) ([git builds](../guide/builds.md)).
+Later pushes build the pushed commit.
 
 ```json
 PUT /api/apps/api

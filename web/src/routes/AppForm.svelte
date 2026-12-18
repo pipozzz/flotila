@@ -36,6 +36,12 @@
   let image = $state('')
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
   let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', token: '', conn: '' })
+  // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
+  let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
+  const redirectLine = (l) => l.trim().split(/\s+/)
+  function parseRedirects(text) {
+    return text.split('\n').filter((l) => l.trim()).map((l) => { const [from, to, code] = redirectLine(l); return { from, to, ...(code ? { code: +code } : {}) } })
+  }
   let hadSource = $state(false)
 
   // Connections (GitHub Apps, GitLab/Gitea): pick a repository and branch from a list.
@@ -153,6 +159,7 @@
       mode = a.source ? 'git' : 'image'
       hadSource = !!a.source
       image = a.source ? '' : a.image
+      if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
       if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
@@ -182,6 +189,15 @@
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
     if (mode === 'git' && src.conn && !src.repo.trim()) e.repo = 'Pick a repository.'
     else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
+    if (mode === 'git' && src.builder === 'static') {
+      const bad = site.redirects.split('\n').findIndex((l) => {
+        if (!l.trim()) return false
+        const [from, to, code, extra] = redirectLine(l)
+        return extra !== undefined || !/^\/\S*$/.test(from) || !to || !/^(\/|https?:\/\/)\S*$/.test(to) || (code && !['301', '302', '307', '308'].includes(code))
+      })
+      if (bad >= 0) e.site = `Redirect line ${bad + 1}: "/from /to" or "/from https://… 302" (codes 301, 302, 307, 308).`
+      if (site.dir.includes('..')) e.siteDir = 'A directory inside the repository.'
+    }
     if (!services.length) e.services = 'An app needs at least one service.'
     const seen = new Set()
     services.forEach((s, i) => {
@@ -251,6 +267,10 @@
     if (mode === 'image') b.image = image.trim()
     else {
       b.source = { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim() }
+      if (src.builder === 'static') {
+        b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
+        if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
+      }
       if (connKind === 'gh') b.source.github = connName
       else if (connKind === 'git') b.source.git = connName
       else if (src.token) b.source.token = src.token
@@ -445,14 +465,35 @@
                 </div>
                 <Field label="Branch or tag" id="f-ref" optional hint="Defaults to main."><input id="f-ref" class="input mono" bind:value={src.ref} placeholder="main" /></Field>
               {/if}
-              <Field label="Builder" id="f-builder" hint={src.builder === 'auto' ? 'The Dockerfile if the repository has one, Railpack otherwise.' : src.builder === 'railpack' ? 'Detects the language; the app listens on $PORT.' : ''}>
+              <Field label="Builder" id="f-builder" hint={src.builder === 'auto' ? 'The Dockerfile if the repository has one, Railpack otherwise.' : src.builder === 'railpack' ? 'Detects the language; the app listens on $PORT.' : src.builder === 'static' ? 'Files served by Caddy: compressed, hashed assets cached, no server code.' : ''}>
                 <select id="f-builder" class="input" bind:value={src.builder}>
                   <option value="auto">Auto</option>
                   <option value="dockerfile">Dockerfile</option>
                   <option value="railpack">Railpack (no Dockerfile)</option>
+                  <option value="static">Static site</option>
                 </select>
               </Field>
-              {#if src.builder !== 'railpack'}
+              {#if src.builder === 'static'}
+                <Field label="Build command" id="f-scmd" optional hint="Runs in the repository before the files are copied, e.g. npm ci && npm run build. Empty: serve the files as they are.">
+                  <input id="f-scmd" class="input mono" bind:value={site.command} placeholder="npm ci && npm run build" autocomplete="off" />
+                </Field>
+                <Field label="Output directory" id="f-sdir" optional error={err('siteDir')} hint="The files to serve, e.g. dist, build or public.">
+                  <input id="f-sdir" class="input mono" bind:value={site.dir} placeholder="dist" autocomplete="off" />
+                </Field>
+                {#if site.command.trim()}
+                  <Field label="Build image" id="f-simg" optional hint="The image the command runs in.">
+                    <input id="f-simg" class="input mono" bind:value={site.image} placeholder="node:22-alpine" autocomplete="off" />
+                  </Field>
+                {/if}
+                <div class="flex items-center sm:col-span-2">
+                  <Toggle id="f-spa" bind:checked={site.spa} label="Single-page app: unknown paths get index.html (client-side routing); otherwise 404.html" />
+                </div>
+                <div class="sm:col-span-2">
+                  <Field label="Redirects" id="f-sred" optional error={err('site')} hint="One per line: /from /to, or /prefix/* https://example.com/ 302. Default code 301.">
+                    <textarea id="f-sred" class="input mono min-h-16 py-2" rows="3" bind:value={site.redirects} placeholder="/old-page /new-page"></textarea>
+                  </Field>
+                </div>
+              {:else if src.builder !== 'railpack'}
                 <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
               {/if}
               <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>

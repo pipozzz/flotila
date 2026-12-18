@@ -4777,6 +4777,99 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("static sites", func(t *testing.T) {
+		// source.static: the build job gets the generated Dockerfile; the
+		// image it describes (built here with docker) serves the files with
+		// the SPA fallback, cache headers and redirects.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itstatic", map[string]any{"environments": []string{"prod"}})
+		id, img := "itstatic--prod--site", "itstatic--prod--img"
+		defer root.call("DELETE", "/api/projects/itstatic", nil)
+		defer root.call("DELETE", "/api/apps/"+img, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		site := map[string]any{"dir": "dist", "command": "mkdir -p dist/assets && cp index.html dist/ && echo 'console.log(1)' > dist/assets/app.1a2b3c4d.js",
+			"image": "busybox:1.37", "spa": true, "redirects": []any{map[string]any{"from": "/old", "to": "/new"}}}
+		body := func(static map[string]any, svc map[string]any) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": "https://github.com/acme/site", "static": static}, "services": []any{svc}}
+		}
+		web := map[string]any{"name": "web", "port": 8080, "count": 1}
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"dir": "../up"}, web))
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"redirects": []any{map[string]any{"from": "old", "to": "/new"}}}, web))
+		root.must(422, "PUT", "/api/apps/"+id, body(site, map[string]any{"name": "web", "port": 8080, "count": 1, "command": []string{"caddy", "run"}}))
+		root.must(200, "PUT", "/api/apps/"+id, body(site, web))
+		src := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "source")
+		if get(src, "builder") != "static" || get(src, "static", "redirects", 0, "code") != 301.0 {
+			t.Fatalf("source %v", src)
+		}
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+		m := regexp.MustCompile(`echo '([A-Za-z0-9+/=]+)' \| base64 -d`).FindStringSubmatch(script)
+		if !strings.Contains(script, "B='static'") || m == nil {
+			t.Fatalf("build script:\n%s", script)
+		}
+		dockerfile, _ := base64.StdEncoding.DecodeString(m[1])
+		root.call("DELETE", "/api/apps/"+id, nil)
+
+		// The image that Dockerfile builds, run as an app.
+		dir := t.TempDir()
+		os.WriteFile(filepath.Join(dir, "index.html"), []byte("<h1>static home</h1>"), 0o644)
+		os.WriteFile(filepath.Join(dir, "Dockerfile.static"), dockerfile, 0o644)
+		const tag = "flotila-it-static:1"
+		if out, err := exec.Command("docker", "build", "-q", "-t", tag, "-f", filepath.Join(dir, "Dockerfile.static"), dir).CombinedOutput(); err != nil {
+			t.Fatalf("docker build: %v\n%s\n%s", err, out, dockerfile)
+		}
+		defer exec.Command("docker", "rmi", "-f", tag).Run()
+		root.must(200, "PUT", "/api/apps/"+img, map[string]any{"image": tag,
+			"services": []any{map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 64}}})
+		var addr string
+		for deadline := time.Now().Add(3 * time.Minute); addr == ""; time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatal("static site not running")
+			}
+			allocs, _, _ := nc.Jobs().Allocations(img, false, nil)
+			for _, a := range allocs {
+				if a.ClientStatus != "running" {
+					continue
+				}
+				if al, _, err := nc.Allocations().Info(a.ID, nil); err == nil && al.AllocatedResources != nil {
+					for _, n := range al.AllocatedResources.Shared.Networks {
+						for _, p := range n.DynamicPorts {
+							if p.Label == "http" {
+								addr = fmt.Sprintf("http://%s:%d", n.IP, p.Value)
+							}
+						}
+					}
+				}
+			}
+		}
+		noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 5 * time.Second}
+		fetch := func(path string) (*http.Response, string) {
+			for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+				res, err := noRedirect.Get(addr + path)
+				if err == nil {
+					b, _ := io.ReadAll(res.Body)
+					res.Body.Close()
+					return res, string(b)
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("GET %s: %v", path, err)
+				}
+			}
+		}
+		if res, b := fetch("/deep/link"); res.StatusCode != 200 || !strings.Contains(b, "static home") || res.Header.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("SPA fallback: %d %q %v", res.StatusCode, b, res.Header)
+		}
+		if res, _ := fetch("/assets/app.1a2b3c4d.js"); res.StatusCode != 200 || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+			t.Fatalf("hashed asset: %d %v", res.StatusCode, res.Header)
+		}
+		if res, _ := fetch("/old"); res.StatusCode != 301 || res.Header.Get("Location") != "/new" {
+			t.Fatalf("redirect: %d %v", res.StatusCode, res.Header)
+		}
+	})
+
 	t.Run("deploy from a directory", func(t *testing.T) {
 		// flotila deploy -dir: an uploaded tar.gz, built like the app's
 		// repository; the build job downloads it once from this replica.

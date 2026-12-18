@@ -862,6 +862,19 @@ during the start see the page instead of a 502. The edge variable is
 written before the job, so a domain is never missing from both. Events
 `app_sleep`/`app_wake` are derived from the records' timestamps like the
 other record-backed events, so no extra writes happen.
+### Static sites
+
+`source.static` (builder `static`) is a generated Dockerfile, not a new
+build path: the build job writes it (base64 in the script) next to the
+context and runs the same BuildKit dockerfile frontend. Heredocs keep the
+build command and the Caddyfile inside that one file, so nothing else is
+added to the context and the user's repository is not touched. The image
+is `caddy:<version>-alpine` with the files in `/srv`: hashed asset names
+get `immutable`, the rest `no-cache`, `try_files` gives the SPA fallback
+or `404.html`, redirects are `redir` lines (validated so they cannot add
+Caddyfile syntax). It listens on `$PORT` like Railpack images, so a static
+site is an ordinary service to the rest of flotila (domains, previews,
+sleeping, edge rules).
 
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
