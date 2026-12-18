@@ -159,7 +159,7 @@ job "flotila-edge" {
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}{{ $sleeping := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -192,8 +192,11 @@ job "flotila-edge" {
             ticker_interval 15s
           }
         {{- end }}{{ end }}{{ end }}
-        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}
+        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}{{ $sleeping = .SLEEPING.Value }}
         {{- end }}{{ end }}
+        {{- /* The control plane: status pages with their own domain, and the
+               waking page of sleeping services (server/sleep.go). */}}
+        {{- $cpw := "" }}{{ range service "flotila" }}{{ $cpw = printf "%s%s:%d " $cpw .Address .Port }}{{ end }}
         {{- if $storage }}
           {{ $storage }}
         {{- else }}
@@ -374,6 +377,15 @@ job "flotila-edge" {
                 dial_timeout 1s
               }
             }
+        {{- else if and $m.flotila_sleep $cpw }}
+            # Waking up (no instance passes yet): the control plane's page.
+            rewrite * /wake/_domain{path}
+            reverse_proxy {{ $cpw }}{
+              lb_try_duration 5s
+              transport http {
+                dial_timeout 1s
+              }
+            }
         {{- else if $m.flotila_page_503 }}
             header Content-Type "text/html; charset=utf-8"
             header Cache-Control no-store
@@ -402,6 +414,37 @@ job "flotila-edge" {
           redir https://{{ index $r 1 }}{uri} 308
         }
         {{ end }}{{ end }}{{ end }}{{ end }}
+        {{- /* Sleeping services (server/sleep.go, SLEEPING: domain=app/service):
+               their domains keep a site that sends every request to the
+               control plane, which wakes the service and answers with a page
+               that reloads itself. Once the service registers again, its own
+               site above wins. */}}
+        {{- range $sleeping | split " " }}{{ $d := . | regexReplaceAll "=.*$" "" | trimSpace }}{{ if and $d (not (scratch.Key (printf "site_%s" $d))) }}{{ scratch.Set (printf "site_%s" $d) true }}
+
+        {{ $d }} {
+        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
+        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
+        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
+        {{- end }}{{ end }}
+        {{- with $p }}
+          tls {
+            dns {{ . }}
+          }
+        {{- end }}
+          import flotila_guard
+        {{- if $cpw }}
+          rewrite * /wake/_domain{path}
+          reverse_proxy {{ $cpw }}{
+            lb_try_duration 5s
+            transport http {
+              dial_timeout 1s
+            }
+          }
+        {{- else }}
+          respond "asleep; the control plane is not running" 503
+        {{- end }}
+        }
+        {{- end }}{{ end }}
         {{- /* Status pages with their own domain (server/statuspages.go): every
                path goes to the control plane's /status/_domain/..., which
                picks the page by the host. A domain an app already serves

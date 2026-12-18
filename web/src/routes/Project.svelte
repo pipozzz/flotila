@@ -98,6 +98,7 @@
   let pvFrom = $state('')
   let pvDomain = $state('')
   let pvMax = $state(5)
+  let pvSleep = $state('') // '' = previews do not sleep
   let pvTried = $state(false)
   let pvBusy = $state(false)
   let pvLoadedFor = ''
@@ -108,9 +109,10 @@
     pvFrom = p.previews?.from ?? (p.environments.includes('staging') ? 'staging' : p.environments[0])
     pvDomain = p.previews?.domain ?? ''
     pvMax = p.previews?.max ?? 5
+    pvSleep = p.previews?.sleep_after ?? ''
   })
   const pvErr = $derived(pvOn && !domainRe.test(pvDomain.trim()) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
-  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max))))
+  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '')))))
   const previewEnvs = $derived((p?.environments ?? []).filter(isPreview))
   async function savePreviews(e) {
     e.preventDefault()
@@ -118,7 +120,7 @@
     if (pvErr) return
     pvBusy = true
     try {
-      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
+      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
       pvTried = false
     } catch (e) { toast(e.message, 'bad') } finally { pvBusy = false }
   }
@@ -207,7 +209,7 @@
       <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
     </div>
     {#if pvOn}
-      <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-[1fr_1.4fr_auto]">
+      <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_auto_auto]">
         <Field label="Copy of" id="pv-from" hint="Databases start empty; no backups.">
           <select id="pv-from" class="input" bind:value={pvFrom}>
             {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
@@ -218,6 +220,11 @@
         </Field>
         <Field label="At most" id="pv-max" hint="Running at once.">
           <Stepper id="pv-max" bind:value={pvMax} min={1} max={50} />
+        </Field>
+        <Field label="Sleep when idle" id="pv-sleep" hint="Web services of a preview scale to 0 after this long without requests; the next visit wakes them.">
+          <select id="pv-sleep" class="input" bind:value={pvSleep}>
+            {#each [['', 'Never'], ['15m', 'after 15 minutes'], ['30m', 'after 30 minutes'], ['1h', 'after 1 hour'], ['6h', 'after 6 hours'], ['24h', 'after 24 hours']] as [v, l] (v)}<option value={v}>{l}</option>{/each}
+          </select>
         </Field>
       </div>
       <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>

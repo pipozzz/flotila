@@ -575,6 +575,9 @@ type Previews struct {
 	From   string `json:"from"`   // environment to copy, e.g. "staging"
 	Domain string `json:"domain"` // services get pr-<n>-<app>[-<service>].<domain>
 	Max    int    `json:"max,omitempty"`
+	// SleepAfter: the previews' web services sleep after this long
+	// without requests (Service.SleepAfter), unless they set their own.
+	SleepAfter string `json:"sleep_after,omitempty"`
 }
 
 // PreviewEnv is the environment of pull request n.
@@ -621,6 +624,11 @@ func (p *Project) Validate() error {
 		}
 		if pv.Max < 0 || pv.Max > 50 {
 			errs = append(errs, errors.New("previews.max: 0-50"))
+		}
+		if pv.SleepAfter != "" {
+			if _, err := ParseSleepAfter(pv.SleepAfter); err != nil {
+				errs = append(errs, errors.New("previews."+err.Error()))
+			}
 		}
 	}
 	return errors.Join(errs...)

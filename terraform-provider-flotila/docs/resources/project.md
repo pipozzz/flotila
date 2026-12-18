@@ -48,6 +48,7 @@ Required:
 Optional:
 
 - `max` (Number) Open previews at most (default 5).
+- `sleep_after` (String) The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after.
 
 ## Import
 

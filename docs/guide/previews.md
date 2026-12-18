@@ -5,7 +5,8 @@ temporary environments:
 
 ```
 PUT /api/projects/shop {"environments":["production","staging"],
-                        "previews":{"from":"staging","domain":"preview.example.com","max":5}}
+                        "previews":{"from":"staging","domain":"preview.example.com","max":5,
+                        "sleep_after":"30m"}}
 ```
 
 Apps from a [GitHub connection](/guide/github) get pull request events
@@ -22,6 +23,10 @@ and secret are on the app page) at pull request events too. Then:
   every preview gets TLS immediately.
 - **new commits**: those apps rebuild at the pushed commit and redeploy.
 - **closed or merged**: the environment is deleted with its data.
+
+With `"sleep_after": "30m"` in `previews`, the previews' web services
+[sleep](/guide/sleeping) after 30 minutes without requests and wake on the
+next one (unless a service sets its own `sleep_after`).
 
 Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews

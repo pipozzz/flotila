@@ -88,6 +88,7 @@ Optional:
 - `memory_mb` (Number)
 - `port` (Number) Container port; none for a worker.
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
+- `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))
 

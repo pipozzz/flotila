@@ -62,6 +62,7 @@ type serviceModel struct {
 	TCPPort      types.Int64       `tfsdk:"tcp_port"`
 	Maintenance  *maintenanceModel `tfsdk:"maintenance"`
 	ErrorPages   types.Map         `tfsdk:"error_pages"`
+	SleepAfter   types.String      `tfsdk:"sleep_after"`
 }
 
 // maintenanceModel: the edge answers with a maintenance page while enabled.
@@ -148,6 +149,7 @@ type apiApp struct {
 		AllowIPs     []string `json:"allow_ips,omitempty"`
 		RedirectFrom []string `json:"redirect_from,omitempty"`
 		TCPPort      int64    `json:"tcp_port,omitempty"`
+		SleepAfter   string   `json:"sleep_after,omitempty"`
 		Maintenance  *struct {
 			Enabled  bool     `json:"enabled"`
 			Message  string   `json:"message"`
@@ -210,6 +212,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"count":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
 			"redirect_from": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains that redirect (308) to the first domain."},
 			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed)."},
+			"sleep_after":   schema.StringAttribute{Optional: true, Description: "Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains."},
 			"tcp_port":      schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
 			"maintenance": schema.SingleNestedAttribute{Optional: true,
 				Description: "While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running.",
@@ -308,6 +311,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(s.HealthPath); p != nil {
 			sm["health_path"] = *p
+		}
+		if p := strPtr(s.SleepAfter); p != nil && *p != "" {
+			sm["sleep_after"] = *p
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -457,12 +463,13 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType)}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort),
+			SleepAfter: optString(s.SleepAfter, p.SleepAfter),
 		}
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()

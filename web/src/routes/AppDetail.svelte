@@ -120,6 +120,15 @@
     busy = true
     try { await api.deploy(id, b.id); toast(`Deploying build #${b.id}`); deployOpen = false; loadBuilds(); refresh() } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
+  // Sleeping services (sleep_after): wake one now, or put it to sleep.
+  async function setSleep(s, sleep) {
+    busy = true
+    try {
+      if (sleep) await api.sleepApp(id, s.name); else await api.wakeApp(id, s.name)
+      toast(sleep ? `${s.name} is asleep: the next request wakes it` : `Waking ${s.name}`)
+      reload()
+    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
   // The maintenance page of a service (edge only: instances keep running).
   async function setMaint(s, on) {
     busy = true
@@ -316,8 +325,13 @@
                   <h3 class="text-[15px] font-semibold">{s.name}</h3>
                   <span class="chip mono">{s.port ? ':' + s.port : 'worker'}</span>
                   {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
+                  {#if app.sleeping?.[s.name]}<span class="chip !border-info/40 !text-info" title="Asleep since {new Date(app.sleeping[s.name]).toLocaleString()}: the next request to its domains wakes it"><Icon name="pause" class="size-3" />asleep {ago(app.sleeping[s.name])}</span>
+                  {:else if s.sleep_after}<span class="chip" title="Scales to 0 after {s.sleep_after} without requests"><Icon name="clock" class="size-3" />sleeps after {s.sleep_after}</span>{/if}
                   {#if s.maintenance?.enabled}<span class="chip !border-warn/40 !text-warn" title={s.maintenance.allow_ips?.length ? `Still reachable from ${s.maintenance.allow_ips.join(', ')}` : 'The edge answers with the maintenance page'}><Icon name="alert" class="size-3" />maintenance</span>{/if}
                   <span class="ml-auto flex items-center gap-3">
+                    {#if s.sleep_after && can.deploy(id)}
+                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={app.sleeping?.[s.name] ? 'Start its instances now' : 'Scale it to 0 now; the next request wakes it'} onclick={() => setSleep(s, !app.sleeping?.[s.name])}>{app.sleeping?.[s.name] ? 'Wake' : 'Sleep now'}</button>
+                    {/if}
                     {#if s.domains?.length && !s.tcp_port && can.deploy(id)}
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => setMaint(s, !s.maintenance?.enabled)}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance'}</button>
                     {/if}

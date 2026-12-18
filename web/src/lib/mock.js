@@ -29,7 +29,7 @@ const apps = [
   { id: 'shop--staging--api', name: 'api', project: 'shop', environment: 'staging', image: '',
     domains: ['api.staging.shop.example.com'], status: 'awaiting build', services: [svc('api', 3000, 1, 0)] },
   { id: 'shop--preview--web', name: 'web', project: 'shop', environment: 'preview', image: 'ghcr.io/acme/shop:pr-412',
-    domains: ['pr-412.shop.example.com'], status: 'pending', services: [svc('web', 8080, 1, 0)] },
+    domains: ['pr-412.shop.example.com'], status: 'running', services: [svc('web', 8080, 0, 0, { sleeping: true, sleep_after: '30m' })] },
   { id: 'blog--production--ghost', name: 'ghost', project: 'blog', environment: 'production', image: 'ghost:6-alpine',
     domains: ['blog.example.com'], status: 'running', services: [svc('ghost', 2368, 1, 1)] },
   { id: 'analytics--production--plausible', name: 'plausible', project: 'analytics', environment: 'production',
@@ -331,7 +331,7 @@ function appDetail(id) {
         tcp_port: v.tcp_port, allow_ips: v.allow_ips,
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
-        autoscale: v.autoscale,
+        autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
@@ -339,6 +339,7 @@ function appDetail(id) {
           error_pages: { 503: 'Staging is starting up. Try again in a minute.' } } : {}),
       })),
       backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+      sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
       released: s.id === 'shop--production--web' ? s.image : undefined,
       cron: s.id === 'shop--production--web' ? [
@@ -1720,6 +1721,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/runs(?:\/([^/]+))?$/))) return runsMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/(sleep|wake)$/)) && method === 'POST') {
+    const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
+    const v = a?.services.find((x) => x.name === (body?.service || (m[2] === 'sleep' ? 'web' : x.name)) && (m[2] === 'wake' ? x.sleeping : true))
+    if (!v) fail(m[2] === 'wake' ? 409 : 404, m[2] === 'wake' ? 'nothing is asleep' : 'no such service')
+    if (m[2] === 'sleep') {
+      if (!v.sleep_after) fail(422, `service ${v.name} has no sleep_after (a request to its domains wakes it)`)
+      if (v.sleeping) fail(409, `service ${v.name} is asleep already`)
+      Object.assign(v, { sleeping: true, slept: new Date().toISOString(), count: 0, running: 0 })
+      return { app: a.id, service: v.name, sleeping: true }
+    }
+    Object.assign(v, { sleeping: false, count: 1 })
+    setTimeout(() => { v.running = 1 }, 3000)
+    return { app: a.id, woken: [v.name] }
+  }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {

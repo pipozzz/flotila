@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -45,6 +46,7 @@ type Server struct {
 	secretsState
 	canaryLoopState
 	failoverLoopState
+	sleepLoopState
 	statusPages statusCache
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
@@ -255,6 +257,9 @@ func (s *Server) Handler() http.Handler {
 	// Public status pages (no authentication).
 	mux.HandleFunc("GET /status/{name}", s.publicStatusPage)
 	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
+	// A sleeping service's domain, through the edge (sleep.go).
+	mux.HandleFunc("GET /wake/_domain/{rest...}", s.wakePage)
+	mux.HandleFunc("POST /wake/_domain/{rest...}", s.wakePage)
 	mux.HandleFunc("GET /api/watches", s.need(V, s.listWatches))
 	mux.HandleFunc("GET /api/watches/{name}", s.need(V, s.getWatch))
 	mux.HandleFunc("PUT /api/watches/{name}", s.needAny(D, s.putWatch))
@@ -269,6 +274,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/deployment", s.need(V, s.deployment))
 	mux.HandleFunc("GET /api/apps/{name}/canary", s.need(V, s.getCanary))
 	mux.HandleFunc("POST /api/apps/{name}/canary/promote", s.need(D, s.promoteCanary))
+	mux.HandleFunc("POST /api/apps/{name}/sleep", s.need(D, s.sleepApp))
+	mux.HandleFunc("POST /api/apps/{name}/wake", s.need(D, s.wakeApp))
 	mux.HandleFunc("POST /api/apps/{name}/canary/abort", s.need(D, s.abortCanary))
 	mux.HandleFunc("PUT /api/apps/{name}/canary/weight", s.need(D, s.putCanaryWeight))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
@@ -345,10 +352,11 @@ type appSummary struct {
 }
 
 type svcSummary struct {
-	Name    string `json:"name"`
-	Port    int    `json:"port,omitempty"`
-	Count   int    `json:"count"`
-	Running int    `json:"running"`
+	Name     string `json:"name"`
+	Port     int    `json:"port,omitempty"`
+	Count    int    `json:"count"`
+	Running  int    `json:"running"`
+	Sleeping bool   `json:"sleeping,omitempty"`
 }
 
 func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
@@ -379,9 +387,12 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		}
 		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
 		for _, sv := range a.Services {
-			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count}
+			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count, Sleeping: a.Asleep(sv.Name)}
 			if c, ok := live[sv.Name]; ok && sv.Autoscale != nil {
 				ss.Count = c
+			}
+			if ss.Sleeping {
+				ss.Count = 0 // no instance is expected
 			}
 			if js != nil {
 				ss.Running = js.Summary[sv.Name].Running
@@ -538,6 +549,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		a.Released = old.Released
 	}
+	a.KeepSleep(old) // the sleep state too
 	for i := range a.Services {
 		var prev *app.Service
 		if old != nil {
@@ -569,6 +581,13 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.Put(&a); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 {
+		// A sleeping service's domains may have changed, or it woke
+		// (sleep_after removed): the edge's list follows.
+		if err := s.syncSleepEdge(time.Now().UTC()); err != nil {
+			slog.Warn("sleep: edge", "err", err)
+		}
 	}
 	if id := who(r); id.Via != "rollout" && a.Project != "" {
 		// Apps referencing this one may resolve to new values now.
@@ -681,6 +700,11 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	if rec != nil {
 		s.clearWeights(rec)
 	}
+	defer func() {
+		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0) {
+			s.syncSleepEdge(time.Now().UTC()) // its domains leave the edge's list
+		}
+	}()
 	if err := s.syncBackup(&app.App{ID: name}); err != nil {
 		httpErr(w, 502, err)
 		return

@@ -175,3 +175,8 @@ func (s *Store) SetDBVars(id string, items map[string]string) error {
 func (s *Store) TakeFailoverLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease("flotila/dbfailover/lease", owner, now, until)
 }
+
+// TakeSleepLease is the lease of the loop that puts idle services to sleep.
+func (s *Store) TakeSleepLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/sleep/lease", owner, now, until)
+}

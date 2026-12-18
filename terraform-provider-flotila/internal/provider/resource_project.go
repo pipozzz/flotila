@@ -21,6 +21,8 @@ type previewsModel struct {
 	From   types.String `tfsdk:"from"`
 	Domain types.String `tfsdk:"domain"`
 	Max    types.Int64  `tfsdk:"max"`
+	// SleepAfter: the previews' web services sleep when idle this long.
+	SleepAfter types.String `tfsdk:"sleep_after"`
 }
 
 type projectModel struct {
@@ -36,9 +38,10 @@ type apiProject struct {
 	Description  string   `json:"description,omitempty"`
 	Environments []string `json:"environments"`
 	Previews     *struct {
-		From   string `json:"from"`
-		Domain string `json:"domain"`
-		Max    int64  `json:"max,omitempty"`
+		From       string `json:"from"`
+		Domain     string `json:"domain"`
+		Max        int64  `json:"max,omitempty"`
+		SleepAfter string `json:"sleep_after,omitempty"`
 	} `json:"previews,omitempty"`
 }
 
@@ -57,9 +60,10 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"environments": schema.ListAttribute{Required: true, ElementType: types.StringType, Description: "e.g. [\"production\", \"staging\"]"},
 			"previews": schema.SingleNestedAttribute{Optional: true, Description: "PR previews: copy an environment per pull request.",
 				Attributes: map[string]schema.Attribute{
-					"from":   schema.StringAttribute{Required: true, Description: "Environment to copy, e.g. staging."},
-					"domain": schema.StringAttribute{Required: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>."},
-					"max":    schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
+					"from":        schema.StringAttribute{Required: true, Description: "Environment to copy, e.g. staging."},
+					"domain":      schema.StringAttribute{Required: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>."},
+					"max":         schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
+					"sleep_after": schema.StringAttribute{Optional: true, Description: "The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after."},
 				}},
 		},
 	}
@@ -75,6 +79,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		p := map[string]any{"from": m.Previews.From.ValueString(), "domain": m.Previews.Domain.ValueString()}
 		if v := intPtr(m.Previews.Max); v != nil {
 			p["max"] = *v
+		}
+		if v := strPtr(m.Previews.SleepAfter); v != nil && *v != "" {
+			p["sleep_after"] = *v
 		}
 		b["previews"] = p
 	}
@@ -101,7 +108,12 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	if p.Previews == nil {
 		m.Previews = nil
 	} else {
-		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: types.StringValue(p.Previews.Domain), Max: types.Int64Value(p.Previews.Max)}
+		sleep := types.StringNull()
+		if m.Previews != nil {
+			sleep = m.Previews.SleepAfter
+		}
+		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: types.StringValue(p.Previews.Domain), Max: types.Int64Value(p.Previews.Max),
+			SleepAfter: optString(p.Previews.SleepAfter, sleep)}
 	}
 }
 

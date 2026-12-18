@@ -828,6 +828,29 @@ A rollout that deploys a staged service waits for promotion like any
 deployment, within its 30 min step timeout. Services with volumes cannot
 use either strategy: two instances cannot share a single-writer volume.
 
+### Sleeping idle apps
+
+A web service with `sleep_after` scales to 0 when the edge saw no request
+for its domains in that time, and wakes on the next request. The decision
+uses the request counter the edge already exports to the autoscaler's
+Prometheus (`caddy_http_requests_total` per host), so there is no new
+agent; without those metrics nothing sleeps (an empty answer must not read
+as "idle"). One replica decides, under the lease `flotila/sleep/lease`.
+
+The sleep state is platform-owned (`App.Sleeping`, `App.Woken`) and kept
+across PUTs, so a deploy of a sleeping service renders it with count 0
+(also canary 0 and its scaling policy off) instead of waking it. A sleeping
+service has no healthy instance, so the edge's catalog template would drop
+its domains; the edge variable's `SLEEPING` item keeps them as sites that
+proxy to the control plane's `/wake/_domain/...`, which wakes the service
+and answers a self-refreshing 503 page. Woken services stay in the list for
+a grace period (and the service meta `flotila_sleep` makes the app site
+fall back to the control plane while no instance passes), so the requests
+during the start see the page instead of a 502. The edge variable is
+written before the job, so a domain is never missing from both. Events
+`app_sleep`/`app_wake` are derived from the records' timestamps like the
+other record-backed events, so no extra writes happen.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the
