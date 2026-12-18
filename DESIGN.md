@@ -375,6 +375,16 @@ in `flotila/notify-state` are added with a check-and-set write; only the
 replica whose write succeeds delivers them. So delivery is at most once: a
 replica dying between the write and the send loses those messages.
 
+Channel kinds are small senders in the control plane, no library each:
+email is `net/smtp` (STARTTLS by default and required when chosen, so a
+downgrade fails instead of sending the password in clear; 5xx replies are
+not retried), ntfy a JSON publish with a priority from the event, Teams an
+Adaptive Card for a workflow webhook (the old Office 365 connectors are
+retired), PagerDuty the Events API v2: an alert's condition key is the
+dedup key, so its resolution closes the incident it opened, and events
+that are not failures go to the change events endpoint instead of paging
+someone. A PagerDuty test triggers and resolves at once.
+
 Alerts are conditions, not events, and use the same variable: `pending`
 (condition key → first seen) and `firing` (sent, kept to send the end).
 Each check lists the conditions (nodes, job summaries, allocations, and

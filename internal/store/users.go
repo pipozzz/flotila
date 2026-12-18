@@ -159,14 +159,24 @@ const (
 	notifyStatePath = "flotila/notify-state"
 )
 
-// Channel is where notifications go. URL (slack, discord, webhook) and
-// Token (telegram) are secrets.
+// Channel is where notifications go. URL (slack, discord, teams, webhook),
+// Token (telegram, ntfy, pagerduty's routing key) and Password (email)
+// are secrets; ntfy's URL is its server, not a secret.
 type Channel struct {
-	Name     string   `json:"name"`
-	Kind     string   `json:"kind"` // slack | discord | telegram | webhook
-	URL      string   `json:"url,omitempty"`
-	Token    string   `json:"token,omitempty"`
-	Chat     string   `json:"chat,omitempty"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"` // slack | discord | telegram | webhook | email | ntfy | teams | pagerduty
+	URL   string `json:"url,omitempty"`
+	Token string `json:"token,omitempty"`
+	Chat  string `json:"chat,omitempty"`
+	Topic string `json:"topic,omitempty"` // ntfy
+	// email: SMTP server, TLS "starttls" (default), "tls" or "none".
+	Host     string   `json:"host,omitempty"`
+	Port     int      `json:"port,omitempty"`
+	TLS      string   `json:"tls,omitempty"`
+	User     string   `json:"user,omitempty"`
+	Password string   `json:"password,omitempty"`
+	From     string   `json:"from,omitempty"`
+	To       []string `json:"to,omitempty"`
 	Events   []string `json:"events"`
 	Projects []string `json:"projects,omitempty"` // empty = all
 }

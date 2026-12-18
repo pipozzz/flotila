@@ -156,7 +156,8 @@ service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
 PR previews (GitHub/GitLab); environment copy; users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
-webhook); labels + batched rollouts with rollback and pre-change backups;
+webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that
+resolve; `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, custom) and
 template registries (index.json at a URL or a GitHub repository at a ref,

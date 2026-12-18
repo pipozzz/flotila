@@ -1338,6 +1338,69 @@ done`
 		}
 	})
 
+	t.Run("notification channels", func(t *testing.T) {
+		root.t = t
+		f := newFakeSMTP(t, "127.0.0.1:0")
+		var mu sync.Mutex
+		var got []string // path + body
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			got = append(got, r.URL.Path+" "+r.Header.Get("Authorization")+" "+string(b))
+			mu.Unlock()
+			w.WriteHeader(202)
+		}))
+		defer hook.Close()
+		old := pagerDutyURL
+		pagerDutyURL = hook.URL
+		defer func() { pagerDutyURL = old }()
+
+		// Validation.
+		root.must(422, "PUT", "/api/notifications/it-mail", map[string]any{"kind": "email", "host": "127.0.0.1", "from": "flotila@example.com"})
+		root.must(422, "PUT", "/api/notifications/it-pd", map[string]any{"kind": "pagerduty", "token": "short"})
+		root.must(422, "PUT", "/api/notifications/it-teams", map[string]any{"kind": "teams", "url": "http://insecure.example/hook"})
+
+		mail := map[string]any{"kind": "email", "host": "127.0.0.1", "port": f.Port(), "tls": "none", "user": "bot", "password": "s3cret",
+			"from": "flotila@example.com", "to": []string{"ops@example.com"}}
+		v := root.must(200, "PUT", "/api/notifications/it-mail", mail)
+		if get(v, "host") != "127.0.0.1" || get(v, "password") != nil || get(v, "to", 0) != "ops@example.com" {
+			t.Fatalf("email channel: %v", v)
+		}
+		defer root.must(204, "DELETE", "/api/notifications/it-mail", nil)
+		// The password is write-only and kept when omitted.
+		delete(mail, "password")
+		mail["to"] = []string{"ops@example.com", "dev@example.com"}
+		root.must(200, "PUT", "/api/notifications/it-mail", mail)
+		root.must(200, "POST", "/api/notifications/it-mail/test", nil)
+		if ms := f.Messages(); len(ms) != 1 || ms[0].Auth != "|bot|s3cret" || len(ms[0].To) != 2 || !strings.Contains(ms[0].Data, "this channel works") {
+			t.Fatalf("mail: %+v", ms)
+		}
+
+		root.must(200, "PUT", "/api/notifications/it-ntfy", map[string]any{"kind": "ntfy", "url": hook.URL, "topic": "ops", "token": "tk_it"})
+		defer root.must(204, "DELETE", "/api/notifications/it-ntfy", nil)
+		root.must(200, "PUT", "/api/notifications/it-teams", map[string]any{"kind": "teams", "url": strings.Replace(hook.URL, "http://", "https://", 1) + "/wf"})
+		defer root.must(204, "DELETE", "/api/notifications/it-teams", nil)
+		root.must(200, "PUT", "/api/notifications/it-pd", map[string]any{"kind": "pagerduty", "token": strings.Repeat("b", 32)})
+		defer root.must(204, "DELETE", "/api/notifications/it-pd", nil)
+		root.must(200, "POST", "/api/notifications/it-ntfy/test", nil)
+		root.must(200, "POST", "/api/notifications/it-pd/test", nil)
+		// Teams needs https: the fake is plain http, so the test fails
+		// with a delivery error (502), not a validation error.
+		root.must(502, "POST", "/api/notifications/it-teams/test", nil)
+		mu.Lock()
+		defer mu.Unlock()
+		if len(got) != 3 || !strings.HasPrefix(got[0], "/ Bearer tk_it ") || !strings.Contains(got[0], `"topic":"ops"`) ||
+			!strings.Contains(got[1], `"event_action":"trigger"`) || !strings.Contains(got[2], `"event_action":"resolve"`) {
+			t.Fatalf("http deliveries: %q", got)
+		}
+		l := root.must(200, "GET", "/api/notifications", nil)
+		for _, c := range get(l, "channels").([]any) {
+			if b, _ := json.Marshal(c); strings.Contains(string(b), "s3cret") || strings.Contains(string(b), "tk_it") || strings.Contains(string(b), "bbbb") {
+				t.Fatalf("secret in the list: %s", b)
+			}
+		}
+	})
+
 	t.Run("alerts", func(t *testing.T) {
 		root.t = t
 		var mu sync.Mutex

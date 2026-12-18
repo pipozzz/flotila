@@ -1,8 +1,9 @@
 # Notifications
 
 Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
-Slack or Discord webhook, Telegram bot (`token` + `chat`), or a generic
-webhook that receives the event as JSON. Each channel picks events
+Slack, Discord or Microsoft Teams webhook, Telegram bot (`token` + `chat`),
+email over SMTP, ntfy, PagerDuty, or a generic webhook that receives the
+event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)) and `db_failover` ([automatic failover](/guide/databases#automatic-failover)) by default; also `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
@@ -14,6 +15,46 @@ optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
 sent once per channel (and is not retried after three failed attempts).
+
+## Channel kinds
+
+| Kind | Settings | Notes |
+|---|---|---|
+| `slack`, `discord` | `url`: the incoming webhook | text message |
+| `teams` | `url`: the webhook of a Teams workflow | an Adaptive Card; in Teams: Workflows → "Send webhook alerts to a channel" (or to a chat) |
+| `telegram` | `token` (from @BotFather), `chat` | text message |
+| `email` | `host`, `port`, `tls`, `user`, `password`, `from`, `to` | plain text; the subject is the first line |
+| `ntfy` | `url` (the server, default `https://ntfy.sh`), `topic`, optional `token` | priority from the event |
+| `pagerduty` | `token`: an Events API v2 integration key | alerts open and resolve incidents |
+| `webhook` | `url` | the event as JSON with a `text` |
+
+**Email** uses your SMTP server. `tls` is `starttls` (the default, port
+587: the connection must be upgraded, or nothing is sent), `tls` (port 465)
+or `none` (port 25; logging in then fails, as the password would go in
+clear, except to a server on localhost). Without `user` it sends without logging in. `to` takes up to 20
+addresses.
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/ops-mail -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"email","host":"smtp.example.com","user":"flotila","password":"…",
+       "from":"flotila@example.com","to":["ops@example.com"]}'
+```
+
+**ntfy** publishes to a topic on ntfy.sh or your own server, with an
+access token for protected topics. On ntfy.sh anyone who knows a topic can
+read it: pick a long, random name. Priority: `node_down`, `service_down`,
+`check_down` and `db_failover` are urgent (5); other alerts, failures and
+`vulnerabilities_found` high (4); successes, sleep and wake low (2).
+
+**PagerDuty** sends to the Events API v2 with the integration key of a
+service. An alert opens an incident (severity critical for nodes, services
+and checks down, warning for the others) and resolves it when its
+condition clears: the dedup key is the condition, so the same alert firing
+again while the incident is open does not open another. Failure events
+(`deploy_failed`, `backup_failed`, …) open one incident each, which you
+resolve in PagerDuty. Successes, `update_available`, sleep and wake are
+sent as change events, which appear on the service without paging anyone.
+Send test opens an incident and resolves it right away.
 
 ## Alerts
 
