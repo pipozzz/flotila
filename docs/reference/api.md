@@ -276,9 +276,11 @@ GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)
 GET    /api/apps/{id}/release  the release command's latest run: {"command","image","released",
                                  "status":"none|running|succeeded|failed","pending","attempt",
-                                 "alloc","started","finished","error"}; see
+                                 "alloc","started","finished","error","waiting"} ("waiting":
+                                 linked databases not up yet; the release starts after them); see
                                  [Release command](/guide/concepts#release-command)
-POST   /api/apps/{id}/release  run the failed release of the current image again (deployer)
+POST   /api/apps/{id}/release  run the failed release of the current image again (deployer);
+                                 409 while it runs or waits for its databases
 GET    /api/apps/{id}/runs     one-off runs, newest first: [{"id","job","command","interactive",
                                  "user","image","status":"pending|running|succeeded|failed|stopped",
                                  "exit_code","error","alloc","created","started","finished",

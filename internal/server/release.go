@@ -2,9 +2,12 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/nomad/api"
@@ -33,11 +36,22 @@ type releaseView struct {
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
 	Error    string    `json:"error,omitempty"`
+	// Waiting are the linked databases the release waits for (no healthy
+	// instance yet): a release started before a new database registers
+	// would get empty links and fail.
+	Waiting []string `json:"waiting,omitempty"`
 }
 
 // startRelease registers the release job for a's image: the same spec
 // (a no-op) while that image's release exists, a new attempt on retry.
+// While a linked database has no healthy instance (created together with
+// the app) it registers nothing: the reconciler starts the release once
+// the databases are up.
 func (s *Server) startRelease(a *app.App, retry bool) error {
+	if w := s.linksWaiting(a); len(w) > 0 {
+		slog.Info("release waits for databases", "app", a.ID, "image", a.Image, "databases", w)
+		return nil
+	}
 	id := app.ReleaseJobID(a.ID)
 	attempt := 1
 	if cur, _, err := s.nomad.Jobs().Info(id, nil); err == nil && cur.Meta["flotila.image"] == a.Image {
@@ -79,10 +93,16 @@ func (s *Server) release(a *app.App) (*releaseView, error) {
 	}
 	id := app.ReleaseJobID(a.ID)
 	job, _, err := s.nomad.Jobs().Info(id, store.Stale)
-	if isNotFound(err) {
-		return v, nil
-	} else if err != nil {
+	if err != nil && !isNotFound(err) {
 		return nil, err
+	}
+	if job == nil || job.Meta["flotila.image"] != a.Image {
+		if v.Pending {
+			v.Waiting = s.linksWaiting(a)
+		}
+		if job == nil {
+			return v, nil
+		}
 	}
 	v.Image = job.Meta["flotila.image"]
 	v.Attempt, _ = strconv.Atoi(job.Meta["flotila.attempt"])
@@ -137,7 +157,18 @@ func (s *Server) reconcileReleases() {
 			continue
 		}
 		v, err := s.release(a)
-		if err != nil || v.Image != a.Image || v.Status != "succeeded" {
+		if err != nil {
+			continue
+		}
+		if v.Image != a.Image && len(v.Waiting) == 0 {
+			// Not started yet (it waited for a database): deployApp
+			// resolves the env and starts it.
+			if _, err := s.deployApp(a); err != nil {
+				slog.Warn("release: start", "app", n, "err", err)
+			}
+			continue
+		}
+		if v.Image != a.Image || v.Status != "succeeded" {
 			continue
 		}
 		a.Released = a.Image
@@ -151,6 +182,45 @@ func (s *Server) reconcileReleases() {
 		}
 		slog.Info("released and deployed", "app", n, "image", a.Image)
 	}
+}
+
+// linksWaiting lists the app's linked databases whose service has no
+// healthy instance yet (the pool group for a pooled link).
+func (s *Server) linksWaiting(a *app.App) []string {
+	var out []string
+	for _, l := range a.Links() {
+		group := ""
+		if l.Pooled {
+			group = render.PoolGroup
+		}
+		if !slices.Contains(out, l.DB) && !s.dbReady(l.DB, group) {
+			out = append(out, l.DB)
+		}
+	}
+	return out
+}
+
+// dbReady: a running allocation of the database's job (of the group, if
+// given) passed its health check. A job that does not exist is not waited
+// for: the release reports what it finds.
+func (s *Server) dbReady(id, group string) bool {
+	allocs, _, err := s.nomad.Jobs().Allocations(id, false, nil)
+	if err != nil {
+		return isNotFound(err)
+	}
+	for _, al := range allocs {
+		if (group == "" || al.TaskGroup == group) && al.ClientStatus == api.AllocClientStatusRunning &&
+			al.DesiredStatus == api.AllocDesiredStatusRun && al.DeploymentStatus != nil &&
+			al.DeploymentStatus.Healthy != nil && *al.DeploymentStatus.Healthy {
+			return true
+		}
+	}
+	if len(allocs) == 0 {
+		if _, _, err := s.nomad.Jobs().Info(id, nil); isNotFound(err) {
+			return true
+		}
+	}
+	return false
 }
 
 // removeRelease deletes an app's release job and its variables.
@@ -205,6 +275,10 @@ func (s *Server) retryRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, err := s.release(a); err == nil && v.Image == a.Image && v.Status == "running" {
 		httpErr(w, 409, errors.New("the release is running"))
+		return
+	}
+	if wt := s.linksWaiting(a); len(wt) > 0 {
+		httpErr(w, 409, fmt.Errorf("the release waits for its databases to be up: %s", strings.Join(wt, ", ")))
 		return
 	}
 	if err := s.startRelease(a, true); err != nil {

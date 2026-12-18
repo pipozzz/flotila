@@ -18,9 +18,12 @@ const pgbouncerImage = "edoburu/pgbouncer:v1.26.1-p1"
 // server connections go to the new primary. Clients log in as the app user
 // with the database's password, which PgBouncer also uses upstream; the
 // app user may read the pooler's stats (SHOW POOLS on database pgbouncer).
+// PoolGroup is the task group of a database's PgBouncer.
+const PoolGroup = "pool"
+
 func poolerGroup(d *app.Database) *api.TaskGroup {
 	p := d.Pooler
-	tg := api.NewTaskGroup("pool", 1)
+	tg := api.NewTaskGroup(PoolGroup, 1)
 	tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "pool", To: app.PoolerPort}}}}
 	tg.Services = []*api.Service{{
 		Name:      app.PoolService(d.ID),

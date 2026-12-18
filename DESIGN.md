@@ -431,6 +431,13 @@ written by the replica that won the state write.
   app record (not only in Nomad, which garbage-collects dead batch jobs),
   so a later env change does not re-run it. Retry = a new attempt number,
   i.e. a new job version.
+  The release is registered only once every linked database has a healthy
+  allocation (the pool group for a pooled link): its link template renders
+  once, from the Consul catalog at that moment, and a database created in
+  the same apply is not registered yet, so the command would start with an
+  empty address and, with no restarts, fail for good. Until then the
+  reconciler finds no release for the image and starts it (`deployApp`)
+  when the databases are up.
 - One-off runs (`server/runs.go`, `render/run.go`): each run is its own batch
   job `<app>--run-<id>` with the release job's setup; its state lives only
   in Nomad (job meta: command, user, deadline; the allocation: status and

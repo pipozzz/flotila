@@ -3546,6 +3546,35 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if _, _, err := nc.Jobs().Info(app.ReleaseJobID(id), nil); err == nil {
 			t.Fatal("release job left after delete")
 		}
+
+		// An app created together with its database: the release waits
+		// until the database is up, then gets its link (not an empty one).
+		db, id2 := "itrel--staging--cache", "itrel--staging--rel2"
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/apps/"+id2, nil)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/apps/"+id2, map[string]any{"image": "busybox:1.37",
+			"release":   []string{"sh", "-c", `case "$CACHE_URL" in redis://*@*:[0-9]*) echo linked ;; *) echo "no link: $CACHE_URL"; exit 4 ;; esac`},
+			"databases": []any{map[string]any{"db": db, "env": "CACHE_URL"}},
+			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		if v := root.must(200, "GET", "/api/apps/"+id2+"/release", nil); fmt.Sprint(get(v, "waiting")) != "["+db+"]" || get(v, "status") != "none" {
+			t.Fatalf("release before the database is up: %v", v)
+		}
+		root.must(409, "POST", "/api/apps/"+id2+"/release", nil) // waits
+		waitHealthy(t, root, "dbs", db, 0)
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.reconcileReleases()
+			v := root.must(200, "GET", "/api/apps/"+id2+"/release", nil)
+			if get(v, "status") == "failed" {
+				t.Fatalf("release with a new database failed: %v", v)
+			}
+			if job, _, err := nc.Jobs().Info(id2, nil); err == nil && job.TaskGroups[0].Tasks[0].Config["image"] == "busybox:1.37" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("not released and deployed: %v", v)
+			}
+		}
 	})
 
 	t.Run("one-off runs", func(t *testing.T) {
