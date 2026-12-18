@@ -267,9 +267,50 @@ to it can write there, and those writes are lost too.
 
 The role is not part of the job: the database's variable names the
 primary, and the members' templates react to it, so a promote does not
-redeploy anything. Failover is manual: flotila does not promote on its own
-(an automatic failover needs a quorum to tell a dead primary from a
-partitioned one).
+redeploy anything. Without `failover`, flotila does not promote on its
+own.
+
+### Automatic failover
+
+With `failover`, a replica is promoted without anyone pressing a button
+when the primary's node is gone:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "memory_mb": 1024, "replicas": 1,
+ "failover": {"after_seconds": 60}}
+```
+
+- **Who decides.** Nomad's servers mark a node down when it stops sending
+  heartbeats. That takes their Raft quorum, so a node cut off from the
+  majority cannot make the others fail over, and neither can a single
+  control-plane replica: a replica of the control plane that holds a lease
+  checks the databases every 10 s.
+- **When.** After the primary's node has been down for `after_seconds`
+  (30-3600, default 60). A crashed Postgres or a restarted allocation is
+  not a failover: Nomad restarts it on the same node.
+- **Which replica.** Of the replicas running on live nodes, the one that
+  received the most WAL. It promotes itself as after a manual promote.
+- **Fencing.** Every member's allocation has
+  `disconnect { stop_on_client_after = "20s" }`: a Nomad client that has
+  lost the servers for 20 s stops the old primary itself, so it takes no
+  more writes before the failover. Its Consul check also stops passing,
+  so links move off it.
+- **Lost writes.** Commits the replica had not received when the primary
+  went away (its lag) are lost, as with a manual promote of a dead
+  primary.
+- **The old primary** comes back as a replica when its node returns and
+  copies the data from the new primary.
+- **Record.** The database keeps its latest automatic failovers
+  (`failovers`: time, from, to, reason), the database page shows them, and
+  the `db_failover` [notification](/guide/notifications) and event say
+  what happened.
+
+One case fencing does not cover: if only the Nomad agent of the primary's
+node dies while Docker keeps Postgres running, nothing stops Postgres.
+Its Consul check stops passing and apps' links move to the new primary,
+but a client that keeps an open connection to the old one can still write
+there; those writes are lost when the old primary rejoins.
 
 To remove replicas, set a lower `replicas`; the member that is the primary
 must stay (promote member 0 first). Their volumes are kept until the

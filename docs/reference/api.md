@@ -353,7 +353,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "warning" (replicas that share a node)},
                                  "pooler":{"mode":"transaction","pool_size":20,
                                  "max_clients":1000} (PgBouncer, service <id>--pool; 409
-                                 when removed while apps link with "pooled"), see
+                                 when removed while apps link with "pooled"),
+                                 "failover":{"after_seconds":60} (with replicas: promote
+                                 a replica when the primary's node is down that long,
+                                 30-3600; GET also has "failovers", the latest ones), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)

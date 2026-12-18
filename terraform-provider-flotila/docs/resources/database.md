@@ -36,6 +36,7 @@ resource "flotila_database" "db" {
 
 - `backup` (Attributes) Daily (or cron) restic backups. (see [below for nested schema](#nestedatt--backup))
 - `cpu` (Number) MHz.
+- `failover` (Attributes) Postgres with replicas: automatic failover. When Nomad's servers have had the primary's node down for after_seconds, the replica with the most WAL is promoted; the old primary stops on its own after 20 s without the servers. (see [below for nested schema](#nestedatt--failover))
 - `memory_mb` (Number)
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
@@ -60,6 +61,14 @@ Optional:
 - `drill_schedule` (String) Cron for restore drills: restore the latest backup into a throwaway database and run drill_check.
 - `keep_daily` (Number)
 - `pitr` (Boolean) Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup).
+
+
+<a id="nestedatt--failover"></a>
+### Nested Schema for `failover`
+
+Optional:
+
+- `after_seconds` (Number) Seconds with the primary's node down before a replica is promoted (30-3600).
 
 
 <a id="nestedatt--pooler"></a>

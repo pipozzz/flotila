@@ -137,7 +137,9 @@ primary named in the database's variable, promote and resync, links with
 `render/pg_ha_*.sh`, `server/dbha.go`, replication tested with
 `FLOTILA_IT_IFACE=docker0`; postgres connection pooler: PgBouncer as
 the task group `pool`, links with `pooled` to `<id>--pool`,
-`render/pooler.go`; postgres
+`render/pooler.go`; opt-in automatic failover when Nomad marks
+the primary's node down, fenced by `disconnect.stop_on_client_after`,
+`server/dbfailover.go`; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new
 database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 restore drills per database: latest backup into a throwaway database,

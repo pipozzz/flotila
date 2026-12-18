@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -167,4 +168,10 @@ func (s *Store) SetDBVars(id string, items map[string]string) error {
 		}
 	}
 	return errors.New("the database's variable keeps changing; try again")
+}
+
+// TakeFailoverLease: one replica at a time checks the databases with
+// automatic failover.
+func (s *Store) TakeFailoverLease(owner string, now, until time.Time) (bool, error) {
+	return s.takeLease("flotila/dbfailover/lease", owner, now, until)
 }

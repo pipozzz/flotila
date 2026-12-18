@@ -200,6 +200,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	d.ID = r.PathValue("name")
 	d.Origin = nil // set by a point-in-time restore only
 	d.Primary = 0  // set by a promote only
+	d.Failovers = nil
 	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
@@ -207,7 +208,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("the database is a point-in-time restore that is %s; wait for it, or delete it", old.Origin.Status))
 			return
 		}
-		d.Origin, d.Primary = old.Origin, old.Primary
+		d.Origin, d.Primary, d.Failovers = old.Origin, old.Primary, old.Failovers
 		d.Name, d.Project, d.Environment = old.Name, old.Project, old.Environment // part of the ID
 		if d.Kind == "" {
 			d.Kind = old.Kind

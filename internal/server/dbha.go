@@ -251,12 +251,7 @@ func (s *Server) promoteDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	old := d.Primary
-	d.Primary = n
-	if err := s.store.PutDB(d); err != nil {
-		httpErr(w, 500, err)
-		return
-	}
-	if err := s.syncDBRole(d); err != nil {
+	if err := s.setPrimary(d, n); err != nil {
 		httpErr(w, 502, err)
 		return
 	}

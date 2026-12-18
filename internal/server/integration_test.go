@@ -2149,6 +2149,8 @@ done`
 		db := proj + "--staging--ha"
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 3})
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mysql", "replicas": 1})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "failover": map[string]any{}})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 1, "failover": map[string]any{"after_seconds": 10}})
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
 		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
 		waitHealthy(t, root, "dbs", db, 0)
@@ -2160,12 +2162,17 @@ done`
 		psql("db", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
 
 		// A replica: on the same node here (one node), which the API says.
-		res := root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1, "pooler": map[string]any{}})
+		res := root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1, "pooler": map[string]any{}, "failover": map[string]any{}})
 		if w := fmt.Sprint(get(res, "warning")); !strings.Contains(w, "share a node") {
 			t.Fatalf("no warning about the shared node: %v", res)
 		}
 		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 3 || *j.TaskGroups[1].Name != "db-1" {
 			t.Fatalf("job: %v", err)
+		} else if dc := j.TaskGroups[1].Disconnect; dc == nil || dc.StopOnClientAfter == nil || *dc.StopOnClientAfter != app.FenceSeconds*time.Second {
+			t.Fatalf("members not fenced for automatic failover: %+v", dc)
+		}
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "failover", "after_seconds") != 60.0 {
+			t.Fatalf("failover: %v", d)
 		}
 		if os.Getenv("FLOTILA_IT_IFACE") == "" {
 			// Allocations on 127.0.0.1 cannot reach each other: the replica

@@ -3,6 +3,7 @@ package render
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -99,4 +100,17 @@ func allTemplates(j *api.Job) string {
 		}
 	}
 	return b.String()
+}
+
+func TestHAFencing(t *testing.T) {
+	d := &app.Database{ID: "p--e--main", Name: "main", Kind: "postgres", Version: "17-alpine", CPU: 500, MemoryMB: 512, Replicas: 1}
+	if DBJob(d).TaskGroups[0].Disconnect != nil {
+		t.Fatal("fenced without automatic failover")
+	}
+	d.Failover = &app.DBFailover{AfterSeconds: 60}
+	for _, tg := range DBJob(d).TaskGroups {
+		if tg.Disconnect == nil || *tg.Disconnect.StopOnClientAfter != app.FenceSeconds*time.Second {
+			t.Fatalf("%s: no fencing", *tg.Name)
+		}
+	}
 }

@@ -174,7 +174,7 @@
             <p class="px-5 py-4 text-[13px] text-faint">Not running.</p>
           {/if}
         </section>
-        {#if detail?.db?.replicas}<Replicas {id} onchange={load} />{/if}
+        {#if detail?.db?.replicas}<Replicas {id} failover={detail.db.failover} failovers={detail.db.failovers ?? []} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">
             <h2 id="h-conn" class="text-[14px] font-semibold">Connection</h2>

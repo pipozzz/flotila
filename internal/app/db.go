@@ -106,7 +106,38 @@ type Database struct {
 	// Pooler (postgres): PgBouncer in front of the primary (service
 	// <id>--pool), for links with "pooled".
 	Pooler *DBPooler `json:"pooler,omitempty"`
+	// Failover (postgres with replicas): promote a replica on its own when
+	// the primary's node is down (see DBFailover).
+	Failover *DBFailover `json:"failover,omitempty"`
+	// Failovers are the latest automatic promotes (set by the platform,
+	// never by a PUT; newest last, at most MaxFailoverRecords).
+	Failovers []DBFailoverRecord `json:"failovers,omitempty"`
 }
+
+// DBFailover: when Nomad's servers have had the primary's node down for
+// AfterSeconds, the replica that received the most WAL is promoted. The
+// old primary stops on its own when its Nomad client has lost the servers
+// for FenceSeconds, so it accepts no writes by then.
+type DBFailover struct {
+	AfterSeconds int `json:"after_seconds,omitempty"` // default 60
+}
+
+// DBFailoverRecord is one automatic promote.
+type DBFailoverRecord struct {
+	Time   time.Time `json:"time"`
+	From   int       `json:"from"` // the member that was the primary
+	To     int       `json:"to"`
+	Reason string    `json:"reason"`
+}
+
+// FenceSeconds: a member's Nomad client stops it after this long without
+// the servers. Failover waits longer (MinFailoverSeconds), so the old
+// primary has stopped before another member is promoted.
+const (
+	FenceSeconds       = 20
+	MinFailoverSeconds = 30
+	MaxFailoverRecords = 10
+)
 
 // DBPooler configures a database's PgBouncer.
 type DBPooler struct {
@@ -316,6 +347,9 @@ func (d *Database) Defaults() {
 	if d.Backup != nil && d.Backup.KeepDaily == 0 {
 		d.Backup.KeepDaily = 14
 	}
+	if f := d.Failover; f != nil && f.AfterSeconds == 0 {
+		f.AfterSeconds = 60
+	}
 	if p := d.Pooler; p != nil {
 		if p.Mode == "" {
 			p.Mode = "transaction"
@@ -382,6 +416,14 @@ func (d *Database) Validate() error {
 			errs = append(errs, fmt.Errorf("replicas: 0-%d", MaxReplicas))
 		} else if m := PostgresMajor(d.Version); m < 13 {
 			errs = append(errs, fmt.Errorf("replicas: need a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))
+		}
+	}
+	if f := d.Failover; f != nil {
+		if !d.HA() {
+			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))
+		}
+		if f.AfterSeconds < MinFailoverSeconds || f.AfterSeconds > 3600 {
+			errs = append(errs, fmt.Errorf("failover.after_seconds: %d-3600", MinFailoverSeconds))
 		}
 	}
 	if d.Primary < 0 || d.Primary > max(d.Replicas, 0) {

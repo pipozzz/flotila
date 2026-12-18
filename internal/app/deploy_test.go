@@ -140,3 +140,19 @@ func TestDBPoolerValidate(t *testing.T) {
 		t.Fatalf("usage: %+v", u)
 	}
 }
+
+func TestDBFailoverValidate(t *testing.T) {
+	d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: "postgres", Replicas: 1, Failover: &DBFailover{}}
+	d.Defaults()
+	if err := d.Validate(); err != nil || d.Failover.AfterSeconds != 60 {
+		t.Fatalf("valid: %v %+v", err, d.Failover)
+	}
+	d.Failover.AfterSeconds = MinFailoverSeconds - 1
+	if d.Validate() == nil {
+		t.Error("too short accepted")
+	}
+	d.Failover.AfterSeconds, d.Replicas = 60, 0
+	if d.Validate() == nil {
+		t.Error("failover without replicas accepted")
+	}
+}

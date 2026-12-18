@@ -7,8 +7,11 @@
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { ago } from '../lib/format.js'
 
-  let { id, onchange = () => {} } = $props()
+  // failover: the database's automatic failover settings (null: manual);
+  // failovers: the latest automatic promotes, newest last.
+  let { id, failover = null, failovers = [], onchange = () => {} } = $props()
   let m = $state(null)
   let error = $state('')
   let busy = $state(false)
@@ -48,7 +51,15 @@
   <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-5 py-3">
     <h2 id="h-rep" class="text-[14px] font-semibold">Replicas</h2>
     <span class="text-[12.5px] text-muted">Links follow the primary; a link with <span class="mono">replica</span> reads from a streaming replica. Backups are taken from a replica.</span>
+    <span class="inline-flex items-center gap-1.5 text-[12.5px] {failover ? 'text-ok' : 'text-muted'}"><Icon name={failover ? 'check' : 'shield'} class="size-3.5" />{failover ? `Automatic failover after ${failover.after_seconds} s with the primary's node down` : 'Manual failover: promote a replica when the primary is lost'}</span>
   </div>
+  {#if failovers.length}
+    <ul class="border-b border-line px-5 py-2 text-[12.5px]" aria-label="Automatic failovers">
+      {#each failovers.toReversed().slice(0, 3) as f (f.time)}
+        <li class="flex flex-wrap gap-x-2 py-0.5"><Icon name="alert" class="size-3.5 self-center text-warn" /><span>Failover {ago(f.time)}: member {f.to} promoted (was {f.from})</span><span class="text-faint">{f.reason}</span></li>
+      {/each}
+    </ul>
+  {/if}
   {#if error}
     <p class="px-5 py-4 text-[13px] text-bad">{error}</p>
   {:else if !m}

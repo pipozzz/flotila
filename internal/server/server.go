@@ -44,6 +44,7 @@ type Server struct {
 	uptimeState
 	secretsState
 	canaryLoopState
+	failoverLoopState
 	statusPages statusCache
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
