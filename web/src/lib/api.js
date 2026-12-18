@@ -127,6 +127,10 @@ export const api = {
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
   dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),
+  // Postgres insights: query statistics, tables, indexes, connections.
+  dbInsights: (id) => req('GET', `/api/dbs/${enc(id)}/insights`),
+  resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),
+  stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),
   // Sleeping services: put one to sleep now, wake one (or all).
   sleepApp: (id, service) => req('POST', `/api/apps/${enc(id)}/sleep`, { service }),
   wakeApp: (id, service) => req('POST', `/api/apps/${enc(id)}/wake`, service ? { service } : {}),

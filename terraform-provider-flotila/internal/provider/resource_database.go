@@ -51,6 +51,7 @@ type databaseModel struct {
 	CPU            types.Int64      `tfsdk:"cpu"`
 	MemoryMB       types.Int64      `tfsdk:"memory_mb"`
 	Replicas       types.Int64      `tfsdk:"replicas"`
+	Insights       types.Bool       `tfsdk:"insights"`
 	Backup         *dbBackupModel   `tfsdk:"backup"`
 	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
 	Failover       *dbFailoverModel `tfsdk:"failover"`
@@ -68,6 +69,7 @@ type apiDB struct {
 	CPU         int64  `json:"cpu,omitempty"`
 	MemoryMB    int64  `json:"memory_mb,omitempty"`
 	Replicas    int64  `json:"replicas,omitempty"`
+	Insights    *bool  `json:"insights,omitempty"`
 	Backup      *struct {
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily,omitempty"`
@@ -110,6 +112,8 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
 	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
 	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}
+	attrs["insights"] = schema.BoolAttribute{Optional: true, Computed: true,
+		Description: "Postgres: preload pg_stat_statements for query insights (on by default for new databases); changing it restarts postgres."}
 	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
 		Description: "Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote."}
 	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Daily (or cron) restic backups.",
@@ -169,6 +173,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if v := intPtr(m.Replicas); v != nil && *v > 0 {
 		b["replicas"] = *v
+	}
+	if !m.Insights.IsNull() && !m.Insights.IsUnknown() {
+		b["insights"] = m.Insights.ValueBool()
 	}
 	if f := m.Failover; f != nil {
 		fo := map[string]any{}
@@ -232,6 +239,7 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	m.ID, m.Project, m.Environment, m.Name = types.StringValue(d.ID), types.StringValue(d.Project), types.StringValue(d.Environment), types.StringValue(d.Name)
 	m.Kind, m.Version = types.StringValue(d.Kind), types.StringValue(d.Version)
 	m.CPU, m.MemoryMB, m.Replicas = types.Int64Value(d.CPU), types.Int64Value(d.MemoryMB), types.Int64Value(d.Replicas)
+	m.Insights = types.BoolValue(d.Insights != nil && *d.Insights)
 	if d.Backup == nil {
 		m.Backup = nil
 	} else {

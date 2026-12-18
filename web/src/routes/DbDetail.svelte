@@ -13,6 +13,7 @@
   import RestoreDrills from '../components/RestoreDrills.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import Replicas from '../components/Replicas.svelte'
+  import Insights from '../components/Insights.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -41,6 +42,7 @@
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
+    ...((sum?.kind ?? detail?.db?.kind) === 'postgres' && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
     ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
     ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
@@ -125,6 +127,8 @@
       <Logs kind="dbs" {id} {allocs} />
     {:else if tab === 'shell' && can.admin(id)}
       <Shell kind="dbs" {id} {allocs} />
+    {:else if tab === 'insights'}
+      <Insights {id} enabled={!!detail?.db?.insights} />
     {:else if tab === 'backups' && !k.noBackup}
       {#if detail}
         <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),

@@ -364,6 +364,9 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  when it would remove the primary member, 409 while apps
                                  link to the replicas and it goes to 0) → {"db","eval_id",
                                  "warning" (replicas that share a node)},
+                                 "insights":true|false (postgres: preload pg_stat_statements;
+                                 new databases default to true, omitted keeps it, a change
+                                 restarts postgres),
                                  "pooler":{"mode":"transaction","pool_size":20,
                                  "max_clients":1000} (PgBouncer, service <id>--pool; 409
                                  when removed while apps link with "pooled"),
@@ -436,6 +439,18 @@ GET    /api/dbs/{id}/members   a database with replicas: {"primary":<member>,"me
                                  running),primary (the one that should be),node,alloc,
                                  status,streaming (mysql, mariadb: replicating),lag_bytes
                                  (postgres),lag_seconds,error}]}
+GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_stat_statements
+                                 loaded),"data":{"slowest","frequent","heaviest" [{id,query,
+                                 calls,mean_ms,total_ms,rows}],"tables" [{schema,name,
+                                 total_bytes,table_bytes,index_bytes,rows,seq_scans,
+                                 index_scans}],"indexes" [{schema,table,name,bytes,scans,
+                                 unique,primary}],"connections" [{pid,user,database,
+                                 application,client,state,query,started,query_start,
+                                 state_change,wait}],"stats_since"}}; 409 when not running;
+                                 see [Query insights](/guide/databases#query-insights)
+POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer)
+POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
+                                 connection's query or close it; 404 for other processes
 POST   /api/dbs/{id}/promote   {"member":1} (admin): that member becomes the primary; the
                                  old one restarts as its replica → {"primary","previous"};
                                  409 when it is the primary already
