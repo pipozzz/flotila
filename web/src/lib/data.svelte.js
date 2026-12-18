@@ -1,11 +1,15 @@
 // Fleet-wide state: who I am, projects, apps, databases. Refreshed every
 // 10 s while the tab is visible, so status dots stay live without a reload.
-import { api, setUnauthorizedHandler } from './api.js'
+import { api, setUnauthorizedHandler, setHeldHandler } from './api.js'
+import { loadApprovals } from './approvals.svelte.js'
+import { toast } from './toast.svelte.js'
 
 export const session = $state({ me: null, checked: false })
 export const fleet = $state({ projects: [], apps: [], dbs: [], loaded: false, error: null, updated: 0 })
 
 setUnauthorizedHandler(() => { session.me = null })
+// A change held in a protected environment: say so, and show it as pending.
+setHeldHandler((a) => { toast(`Waits for an approval: ${a.summary}`, 'info', 6000); loadApprovals() })
 
 export async function checkSession() {
   try { session.me = await api.me() } catch { session.me = null }
@@ -16,6 +20,7 @@ export async function refresh() {
   try {
     const [projects, apps, dbs] = await Promise.all([api.projects(), api.apps(), api.dbs()])
     Object.assign(fleet, { projects, apps, dbs, loaded: true, error: null, updated: Date.now() })
+    loadApprovals()
   } catch (e) {
     fleet.error = e.message
   }

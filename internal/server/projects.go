@@ -145,6 +145,29 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Protected environments: omitted keeps them; only an admin of the
+	// project changes them (flotila apply runs this for deployers too).
+	{
+		var oldP []app.ProtectedEnv
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldP = old.Protected
+		}
+		if p.Protected == nil {
+			// Kept, but not for an environment this change removes.
+			for _, pe := range oldP {
+				if slices.Contains(p.Environments, pe.Environment) {
+					p.Protected = append(p.Protected, pe)
+				}
+			}
+			oldP = p.Protected
+		} else if len(p.Protected) == 0 {
+			p.Protected = nil
+		}
+		if !slices.Equal(oldP, p.Protected) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("protected: only an admin of the project can change it"))
+			return
+		}
+	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}
@@ -498,6 +521,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 		}
 	}
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
+	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })
 	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)
 	return out, s.store.PutProject(p)
 }

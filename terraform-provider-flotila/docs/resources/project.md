@@ -17,6 +17,9 @@ resource "flotila_project" "shop" {
   name         = "shop"
   description  = "Managed by Terraform"
   environments = ["production", "staging"]
+
+  # Deployers' changes to production wait for an approval.
+  protected = [{ environment = "production", approvers = "release" }]
 }
 ```
 
@@ -32,6 +35,7 @@ resource "flotila_project" "shop" {
 
 - `description` (String)
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
+- `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
 
 ### Read-Only
 
@@ -49,6 +53,18 @@ Optional:
 
 - `max` (Number) Open previews at most (default 5).
 - `sleep_after` (String) The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after.
+
+
+<a id="nestedatt--protected"></a>
+### Nested Schema for `protected`
+
+Required:
+
+- `environment` (String)
+
+Optional:
+
+- `approvers` (String) A team whose members approve too (project admins always do).
 
 ## Import
 

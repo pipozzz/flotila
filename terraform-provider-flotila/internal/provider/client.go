@@ -71,6 +71,16 @@ func (c *client) do(ctx context.Context, method, path string, body, out any) err
 			}
 			return fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
 		}
+		// A protected environment: nothing changed; an approver applies it.
+		if resp.StatusCode == http.StatusAccepted {
+			var h struct {
+				Message  string           `json:"message"`
+				Approval *json.RawMessage `json:"approval"`
+			}
+			if json.Unmarshal(b, &h) == nil && h.Approval != nil {
+				return fmt.Errorf("%s %s: %s; run again after it is approved", method, path, h.Message)
+			}
+		}
 		if out != nil && len(b) > 0 {
 			return json.Unmarshal(b, out)
 		}

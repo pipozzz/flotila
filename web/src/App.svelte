@@ -23,6 +23,8 @@
   import Watches from './routes/Watches.svelte'
   import Uptime from './routes/Uptime.svelte'
   import Events from './routes/Events.svelte'
+  import Approvals from './routes/Approvals.svelte'
+  import { approvals } from './lib/approvals.svelte.js'
   import Security from './routes/Security.svelte'
   import Components from './routes/Components.svelte'
   import CheckDetail from './routes/CheckDetail.svelte'
@@ -116,6 +118,11 @@
         <a href={href.uptime()} aria-current={cur.name === 'uptime' || cur.name === 'check' || cur.name === 'statusPage' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'uptime' || cur.name === 'check' || cur.name === 'statusPage' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="globe" /> Uptime
+        </a>
+        <a href={href.approvals()} aria-current={cur.name === 'approvals' ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'approvals' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="check" /> Approvals
+          {#if approvals.pending}<span class="ml-auto rounded-full bg-info/15 px-1.5 text-[11px] font-semibold text-info" title="{approvals.pending} waiting">{approvals.pending}</span>{/if}
         </a>
         <a href={href.events()} aria-current={cur.name === 'events' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'events' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -297,6 +304,8 @@
           <Uptime />
         {:else if cur.name === 'security'}
           <Security />
+        {:else if cur.name === 'approvals'}
+          <Approvals />
         {:else if cur.name === 'events'}
           {#key JSON.stringify(cur.query)}<Events query={cur.query} />{/key}
         {:else if cur.name === 'check'}

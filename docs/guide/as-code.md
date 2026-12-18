@@ -52,6 +52,10 @@ environments:
   (409) and asks to plan again. It goes through the normal API (validation,
   roles, audit log) and stops at the first failure. Project changes and
   deleting databases need the admin role.
+- `protected` lists the project's [protected environments](/guide/approvals)
+  (left out: kept). A deployer's changes there are not applied: each
+  waits for an approval, `flotila apply` lists them as `waits`, and
+  the rest of the file is applied.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

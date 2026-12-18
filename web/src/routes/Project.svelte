@@ -1,6 +1,7 @@
 <script>
   // Project settings (admin): description, environments (add empty, copy,
-  // tear down), PR preview environments, delete the project.
+  // tear down), protected environments, PR preview environments, delete
+  // the project.
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
   import SecretStores from '../components/SecretStores.svelte'
@@ -91,6 +92,25 @@
       toast(failed.length ? `${delEnv} removed; ${failed.length} item(s) failed: ${failed.map((x) => x.id).join(', ')}` : `Environment ${delEnv} torn down`, failed.length ? 'bad' : 'ok', failed.length ? 9000 : 3500)
       delEnvOpen = false
     } catch (e) { toast(e.message, 'bad') } finally { delBusy = false }
+  }
+
+  // ---- protected environments (deploy approvals) ----
+  let prot = $state({}) // env -> { on, approvers }
+  let protBusy = $state(false)
+  let teams = $state([])
+  api.teams().then((t) => (teams = t.map((x) => x.name))).catch(() => {})
+  const protFrom = (pp) => Object.fromEntries(pp.environments.filter((e) => !isPreview(e)).map((e) => {
+    const pe = pp.protected?.find((x) => x.environment === e)
+    return [e, { on: !!pe, approvers: pe?.approvers ?? '' }]
+  }))
+  $effect(() => { if (p) { const v = protFrom(p); untrack(() => (prot = v)) } })
+  const protList = $derived(Object.entries(prot).filter(([, v]) => v.on).map(([environment, v]) => ({ environment, ...(v.approvers.trim() ? { approvers: v.approvers.trim() } : {}) })))
+  const protChanged = $derived(!!p && JSON.stringify(protList) !== JSON.stringify((p.protected ?? []).map((x) => ({ environment: x.environment, ...(x.approvers ? { approvers: x.approvers } : {}) }))))
+  async function saveProt(e) {
+    e.preventDefault()
+    protBusy = true
+    try { await put({ protected: protList }, protList.length ? `Protected: ${protList.map((x) => x.environment).join(', ')}` : 'No environment is protected') }
+    catch (e) { toast(e.message, 'bad') } finally { protBusy = false }
   }
 
   // ---- previews ----
@@ -197,6 +217,32 @@
   <ProjectUsage {project} />
 
   <Webhooks {project} />
+
+  <!-- Protected environments -->
+  <form class="card mt-6 p-5" onsubmit={saveProt} novalidate aria-labelledby="h-prot">
+    <div class="flex items-start gap-4">
+      <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="check" class="size-5" /></span>
+      <div class="min-w-0 flex-1">
+        <h2 id="h-prot" class="text-[15px] font-semibold">Deploy approvals</h2>
+        <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly. Pushes to an app's git branch still deploy on their own.</p>
+      </div>
+    </div>
+    <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
+      {#each Object.keys(prot) as e (e)}
+        <li class="flex flex-wrap items-center gap-3 px-4 py-2.5">
+          <Toggle bind:checked={prot[e].on} id="prot-{e}" label="Protect {e}" />
+          <span class="mono min-w-24 text-[13.5px] font-medium">{e}</span>
+          {#if prot[e].on}
+            <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted">Approvers team
+              <input class="input mono h-8 w-44 text-[12.5px]" list="prot-teams" bind:value={prot[e].approvers} placeholder="admins only" aria-label="Approvers team of {e}" />
+            </label>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+    <datalist id="prot-teams">{#each teams as t (t)}<option value={t}></option>{/each}</datalist>
+    <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={protBusy || !protChanged}>{protBusy ? 'Saving…' : 'Save approvals'}</button></div>
+  </form>
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">

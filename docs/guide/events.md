@@ -20,6 +20,7 @@ without polling the whole API.
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
+| `approval_requested`, `approval_decided` | a change in a [protected environment](/guide/approvals) waits, or was approved, rejected or expired |
 | `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/databases#automatic-failover) |
 | `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
 

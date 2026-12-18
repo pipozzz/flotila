@@ -69,6 +69,9 @@ type change struct {
 	Fields []string `json:"fields,omitempty"`
 	Error  string   `json:"error,omitempty"` // apply: what failed
 	Done   bool     `json:"done,omitempty"`
+	// Approval: apply in a protected environment: the change waits for
+	// this approval instead of being applied.
+	Approval string `json:"approval,omitempty"`
 
 	body  any           // what apply sends
 	group *app.EnvGroup // env_group: which one
@@ -133,6 +136,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Previews != nil {
 		doc["previews"] = p.Previews
+	}
+	if len(p.Protected) > 0 {
+		doc["protected"] = p.Protected
 	}
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
@@ -478,7 +484,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected}
 	if want.Previews != nil && want.Previews.Max == 0 {
 		want.Previews.Max = 5
 	}
@@ -507,6 +513,11 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		}
 		if !reflect.DeepEqual(norm(old.Previews), norm(want.Previews)) {
 			fields = append(fields, "previews")
+		}
+		if d.Protected == nil {
+			want.Protected = old.Protected // omitted: kept
+		} else if !reflect.DeepEqual(norm(old.Protected), norm(want.Protected)) {
+			fields = append(fields, "protected")
 		}
 		if err := want.Validate(); err != nil {
 			return nil, err
@@ -886,25 +897,33 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 	for i := range pl.Changes {
 		c := &pl.Changes[i]
 		var e string
+		var held *store.Approval
+		g := func(op string, h http.HandlerFunc) http.HandlerFunc { return s.gated(op, h, &held) }
 		switch {
 		case c.Kind == "project":
 			e = s.internalProject(r, c.ID, c.body)
 		case c.Kind == "database" && c.Action == "delete":
 			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", c.ID, "", nil)
 		case c.Kind == "database":
-			e = s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", c.ID, "", c.body)
+			e = s.internal(r, http.MethodPut, g("db.put", s.putDB), "/api/dbs/", c.ID, "", c.body)
 		case c.Kind == "env_group" && c.Action == "delete":
-			e = s.internalGroup(r, http.MethodDelete, s.deleteEnvGroup, c.group, nil)
+			e = s.internalGroup(r, http.MethodDelete, g("group.delete", s.deleteEnvGroup), c.group, nil)
 		case c.Kind == "env_group":
-			e = s.internalGroup(r, http.MethodPut, s.putEnvGroup, c.group, c.body)
+			e = s.internalGroup(r, http.MethodPut, g("group.put", s.putEnvGroup), c.group, c.body)
 		case c.Kind == "app" && c.Action == "delete":
-			e = s.internal(r, http.MethodDelete, s.deleteApp, "/api/apps/", c.ID, "", nil)
+			e = s.internal(r, http.MethodDelete, g("app.delete", s.deleteApp), "/api/apps/", c.ID, "", nil)
 		default:
-			e = s.internal(r, http.MethodPut, s.putApp, "/api/apps/", c.ID, "", c.body)
+			e = s.internal(r, http.MethodPut, g("app.put", s.putApp), "/api/apps/", c.ID, "", c.body)
 		}
 		if e != "" {
 			c.Error = e
 			return false
+		}
+		if held != nil {
+			// Waits in a protected environment; the next changes go on
+			// (one that needs this one fails, and apply stops there).
+			c.Approval = held.ID
+			continue
 		}
 		c.Done = true
 	}

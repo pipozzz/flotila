@@ -151,8 +151,12 @@ func cli(args []string) error {
 	var res cliPlan
 	json.Unmarshal(b, &res)
 	fmt.Println()
+	held := 0
 	for _, ch := range res.Changes {
 		switch {
+		case ch.Approval != "":
+			held++
+			fmt.Printf("  waits   %s %s (%s): approval %s\n", ch.Kind, ch.ID, ch.Action, ch.Approval)
 		case ch.Done:
 			fmt.Printf("  done    %s %s (%s)\n", ch.Kind, ch.ID, ch.Action)
 		case ch.Error != "":
@@ -163,6 +167,10 @@ func cli(args []string) error {
 	}
 	if code != http.StatusOK {
 		return errors.New("apply stopped at the first failure")
+	}
+	if held > 0 {
+		fmt.Printf("\n%d change(s) in protected environments wait for an approval (Approvals page, or flotila approvals).\n", held)
+		return nil
 	}
 	fmt.Println("\nApplied. Deployments roll out in Nomad now; follow them in the UI.")
 	return nil
@@ -278,9 +286,9 @@ func templatesCmd(args []string) error {
 type cliPlan struct {
 	ID      string `json:"plan_id"`
 	Changes []struct {
-		Kind, ID, Action, Error string
-		Fields                  []string
-		Done                    bool
+		Kind, ID, Action, Error, Approval string
+		Fields                            []string
+		Done                              bool
 	} `json:"changes"`
 	Notes []string `json:"notes"`
 }
@@ -445,6 +453,18 @@ func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
 		return b, resp.StatusCode, fmt.Errorf("%s (HTTP %d)", apiError(b), resp.StatusCode)
+	}
+	if resp.StatusCode == http.StatusAccepted {
+		// A protected environment: nothing changed yet.
+		var h struct {
+			Message  string `json:"message"`
+			Approval *struct {
+				ID string `json:"id"`
+			} `json:"approval"`
+		}
+		if json.Unmarshal(b, &h) == nil && h.Approval != nil {
+			return b, resp.StatusCode, fmt.Errorf("%s; it is applied when approved (flotila approvals)", h.Message)
+		}
 	}
 	return b, resp.StatusCode, nil
 }

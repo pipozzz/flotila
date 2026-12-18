@@ -8,7 +8,8 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)) and `db_failover` ([automatic failover](/guide/databases#automatic-failover)) by default; also `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,
-`app_wake` ([sleeping apps](/guide/sleeping))) and [alerts](#alerts) (`node_down`, `service_down`,
+`app_wake` ([sleeping apps](/guide/sleeping)), `approval_requested`,
+`approval_decided` ([deploy approvals](/guide/approvals))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
 `check_down`), and
 optionally projects. The URL or
