@@ -268,7 +268,12 @@ the body.
 `App` → one Nomad service job (ID `<project>--<environment>--<name>`), one
 task group per `Service`: docker task running the app image (the service's
 command replaces CMD), env from `nomad/jobs/<id>` (shared by all groups),
-`update { canary, auto_revert }`, `spread` on `node.unique.id`. A service with
+`update { canary, auto_revert }`, `spread` on `node.unique.id`. The healthy deadline is the
+service's `start_timeout` (3 min by default) and at least 10 min on a
+job's first version (`App.FirstVersion`, set when the job does not exist):
+that deadline counts the image pull and the restart when a new database
+registers and the link template renders again, so a heavy image failed
+its first deployment although it came up moments later. A service with
 a port gets port `http` and a Consul service `<id>-<service>` with an HTTP
 check and the flotila tags; a worker has neither and is healthy once running.
 Linked database passwords are written once per service to

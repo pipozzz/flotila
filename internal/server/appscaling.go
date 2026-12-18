@@ -39,6 +39,11 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 
 // registerApp registers the app's job, keeping autoscaled counts.
 func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
+	if _, _, err := s.nomad.Jobs().Info(a.ID, nil); isNotFound(err) {
+		a.FirstVersion = true
+	} else if err != nil {
+		return nil, err
+	}
 	for range 5 {
 		job := render.AppJob(a)
 		scaled := false

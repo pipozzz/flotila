@@ -33,3 +33,4 @@ apps:
         domains: ["${domain}"]
         health_path: /api/health
         memory_mb: 1024
+        start_timeout: 5m   # first start runs migrations against new databases

@@ -48,8 +48,11 @@ type App struct {
 	Resolved *ResolvedEnv `json:"-"`
 	// Tracing: the cluster runs the trace collector, so the services get
 	// the OpenTelemetry env (set by the control plane for each deploy).
-	Tracing bool    `json:"-"`
-	Backup  *Backup `json:"backup,omitempty"`
+	Tracing bool `json:"-"`
+	// FirstVersion: the app has no job yet (set by the control plane for
+	// each deploy); its services get at least FirstStartTimeout.
+	FirstVersion bool    `json:"-"`
+	Backup       *Backup `json:"backup,omitempty"`
 	// Databases are injected as connection URLs (env) into every service.
 	Databases []DBLink  `json:"databases,omitempty"`
 	Services  []Service `json:"services"`
@@ -125,6 +128,9 @@ type Service struct {
 	// without requests at the edge ("30m", 5m-168h); a request to one of
 	// its domains wakes it (sleep.go).
 	SleepAfter string `json:"sleep_after,omitempty"`
+	// StartTimeout is how long an instance may take to become healthy
+	// ("5m", 1m-30m; default 3m, at least 10m for a job's first version).
+	StartTimeout string `json:"start_timeout,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -425,6 +431,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateEdge(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)
+	errs = append(errs, sv.validateStart(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

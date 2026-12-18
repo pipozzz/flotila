@@ -146,7 +146,8 @@ database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`);
-multi-service apps (web with domains, workers); PATCH;
+multi-service apps (web with domains, workers; `start_timeout` per
+service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
 PR previews (GitHub/GitLab); environment copy; users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,

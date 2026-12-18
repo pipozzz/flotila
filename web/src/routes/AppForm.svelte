@@ -90,7 +90,7 @@
   const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
-    count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/',
+    count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
@@ -259,6 +259,7 @@
       const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
+      if (s.start_timeout) o.start_timeout = s.start_timeout
       if (s.web && s.tcp) {
         o.port = +s.port; o.tcp_port = +s.tcp_port
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
@@ -526,6 +527,12 @@
                   {:else if s.web}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
                     <Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>
+                    <Field label="Start timeout" id="s{s.key}-st" hint="How long an instance may take to pass its check (image pull included). A first deploy gets at least 10 minutes.">
+                      <select id="s{s.key}-st" class="input" bind:value={s.start_timeout}>
+                        <option value="">3 minutes (default)</option>
+                        {#each ['5m', '10m', '15m', '20m', '30m'].concat(s.start_timeout && !['5m', '10m', '15m', '20m', '30m'].includes(s.start_timeout) ? [s.start_timeout] : []) as v (v)}<option value={v}>{v.endsWith('m') ? `${parseInt(v)} minutes` : v}</option>{/each}
+                      </select>
+                    </Field>
                     <div class="sm:col-span-2">
                       <Field label="Domains" id="s{s.key}-dom" optional hint="Enter or comma adds a domain. The edge (Caddy) handles HTTPS certificates.">
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />

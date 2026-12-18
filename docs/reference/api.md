@@ -183,7 +183,8 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  [Edge](/guide/edge#maintenance-and-error-pages)
                                  TCP services: "port" + "tcp_port" (10000-10999, unique in the
                                  cluster: 409 if taken), "allow_ips"; see [Edge](/guide/edge#tcp-services)
-                                 every service: "deploy":{"strategy":"rolling"|"canary"|
+                                 every service: "start_timeout":"5m" (1m-30m, default 3m; at least
+                                 10m on the app's first deploy), "deploy":{"strategy":"rolling"|"canary"|
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};
                                  see [Canary and blue-green deploys](/guide/canary)
                                  web services with domains: "sleep_after":"30m" (5m-168h: scale
