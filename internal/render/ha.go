@@ -49,6 +49,12 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 	// A role change restarts the task (the start script decides what it
 	// becomes); a few in a row must not fail the allocation.
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(20), Interval: ptr(30 * time.Minute), Delay: ptr(5 * time.Second), Mode: ptr("delay")}
+	if d.Failover != nil {
+		// Fencing for automatic failover: a member whose Nomad client has
+		// lost the servers stops itself before the servers, which see its
+		// node down, may promote another one (app.MinFailoverSeconds).
+		tg.Disconnect = &api.DisconnectStrategy{StopOnClientAfter: ptr(app.FenceSeconds * time.Second)}
+	}
 
 	psql := `psql -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres -qAtc`
 	roleCheck := func(name, script string) api.ServiceCheck {

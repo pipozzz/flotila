@@ -1035,10 +1035,18 @@ still reads old records).
   A replica records `<primary> <resync token>` (a marker file in
   the data directory); any mismatch copies the data again, which keeps
   the rules few (promote, resync, a returning old primary) at the price of
-  a full copy where `pg_rewind` could have been faster. Failover is manual:
-  Patroni-style automatic failover needs a DCS quorum and fencing, and a
-  wrong automatic promote loses writes; the API makes the manual one a
-  single call. Members on a single node are allowed (with a warning), so
+  a full copy where `pg_rewind` could have been faster. Automatic
+  failover (`failover`, `server/dbfailover.go`) is opt-in and borrows
+  both halves of Patroni's design from Nomad instead of adding a DCS: the
+  quorum is the Nomad servers' (a node is down only when the Raft majority
+  says so), and the fence is the client's `disconnect.stop_on_client_after`
+  (20 s), shorter than the shortest failover wait (30 s), so a partitioned
+  primary has stopped before another member is promoted. The control plane
+  only reads the node status and writes `PRIMARY`, the same as a manual
+  promote, under a lease. The candidate is the replica with the highest
+  received LSN. A Nomad agent that dies while Docker keeps Postgres running
+  is not fenced; its Consul check (a TTL kept by Nomad) fails and links
+  move, which covers new connections only. Members on a single node are allowed (with a warning), so
   the integration test and small clusters work.
 - **Postgres connection pooler** (`pooler`, `render/pooler.go`): PgBouncer
   as the task group `pool` of the database's job, not a sidecar of a

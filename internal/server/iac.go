@@ -311,6 +311,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Pooler != nil {
 		c["pooler"] = d.Pooler
 	}
+	if d.Failover != nil {
+		c["failover"] = d.Failover
+	}
 	return c
 }
 

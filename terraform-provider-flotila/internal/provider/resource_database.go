@@ -31,6 +31,10 @@ type dbBackupModel struct {
 	Check     types.String `tfsdk:"drill_check"`
 }
 
+type dbFailoverModel struct {
+	AfterSeconds types.Int64 `tfsdk:"after_seconds"`
+}
+
 type dbPoolerModel struct {
 	Mode       types.String `tfsdk:"mode"`
 	PoolSize   types.Int64  `tfsdk:"pool_size"`
@@ -38,19 +42,20 @@ type dbPoolerModel struct {
 }
 
 type databaseModel struct {
-	ID             types.String   `tfsdk:"id"`
-	Project        types.String   `tfsdk:"project"`
-	Environment    types.String   `tfsdk:"environment"`
-	Name           types.String   `tfsdk:"name"`
-	Kind           types.String   `tfsdk:"kind"`
-	Version        types.String   `tfsdk:"version"`
-	CPU            types.Int64    `tfsdk:"cpu"`
-	MemoryMB       types.Int64    `tfsdk:"memory_mb"`
-	Replicas       types.Int64    `tfsdk:"replicas"`
-	Backup         *dbBackupModel `tfsdk:"backup"`
-	Pooler         *dbPoolerModel `tfsdk:"pooler"`
-	PurgeOnDestroy types.Bool     `tfsdk:"purge_data_on_destroy"`
-	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
+	ID             types.String     `tfsdk:"id"`
+	Project        types.String     `tfsdk:"project"`
+	Environment    types.String     `tfsdk:"environment"`
+	Name           types.String     `tfsdk:"name"`
+	Kind           types.String     `tfsdk:"kind"`
+	Version        types.String     `tfsdk:"version"`
+	CPU            types.Int64      `tfsdk:"cpu"`
+	MemoryMB       types.Int64      `tfsdk:"memory_mb"`
+	Replicas       types.Int64      `tfsdk:"replicas"`
+	Backup         *dbBackupModel   `tfsdk:"backup"`
+	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
+	Failover       *dbFailoverModel `tfsdk:"failover"`
+	PurgeOnDestroy types.Bool       `tfsdk:"purge_data_on_destroy"`
+	WaitForHealthy types.Bool       `tfsdk:"wait_for_healthy"`
 }
 
 type apiDB struct {
@@ -77,6 +82,9 @@ type apiDB struct {
 		PoolSize   int64  `json:"pool_size,omitempty"`
 		MaxClients int64  `json:"max_clients,omitempty"`
 	} `json:"pooler,omitempty"`
+	Failover *struct {
+		AfterSeconds int64 `json:"after_seconds,omitempty"`
+	} `json:"failover,omitempty"`
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -125,6 +133,12 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"max_clients": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(1000),
 				Description: "Client connections the pooler accepts (10-10000)."},
 		}}
+	attrs["failover"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Postgres with replicas: automatic failover. When Nomad's servers have had the primary's node down for after_seconds, the replica with the most WAL is promoted; the old primary stops on its own after 20 s without the servers.",
+		Attributes: map[string]schema.Attribute{
+			"after_seconds": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(60),
+				Description: "Seconds with the primary's node down before a replica is promoted (30-3600)."},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -155,6 +169,13 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if v := intPtr(m.Replicas); v != nil && *v > 0 {
 		b["replicas"] = *v
+	}
+	if f := m.Failover; f != nil {
+		fo := map[string]any{}
+		if v := intPtr(f.AfterSeconds); v != nil {
+			fo["after_seconds"] = *v
+		}
+		b["failover"] = fo
 	}
 	if p := m.Pooler; p != nil {
 		pl := map[string]any{}
@@ -223,6 +244,10 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 		if dr := d.Backup.Drill; dr != nil {
 			m.Backup.Drill, m.Backup.Check = types.StringValue(dr.Schedule), optString(dr.Check, prior.Check)
 		}
+	}
+	m.Failover = nil
+	if f := d.Failover; f != nil {
+		m.Failover = &dbFailoverModel{AfterSeconds: types.Int64Value(f.AfterSeconds)}
 	}
 	m.Pooler = nil
 	if p := d.Pooler; p != nil {

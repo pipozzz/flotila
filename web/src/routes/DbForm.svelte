@@ -63,6 +63,8 @@
   let replicas = $state(0)
   let replicas0 = $state(0)
   let primary = $state(0) // the member that is the primary (a promote sets it)
+  let failoverOn = $state(false)
+  let failoverAfter = $state(60)
   let poolOn = $state(false)
   let poolMode = $state('transaction')
   let poolSize = $state(20)
@@ -75,6 +77,7 @@
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       vector0 = vector = (db.extensions ?? []).includes('vector')
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
+      failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
@@ -107,6 +110,7 @@
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
     if (kind === 'postgres' && replicas) b.replicas = replicas
+    if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
@@ -182,6 +186,22 @@
           <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
         </Field>
       </div>
+      {#if replicas > 0}
+        <div class="mt-5 flex items-start justify-between gap-4">
+          <div>
+            <p class="text-[14px] font-medium">Automatic failover</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">When Nomad's servers have had the primary's node down this long, the replica with the most WAL is promoted. The old primary stops on its own after 20 s without the servers, so it takes no writes by then. Writes it made that the replica had not received are lost.</p>
+          </div>
+          <Toggle bind:checked={failoverOn} label="Automatic failover" />
+        </div>
+        {#if failoverOn}
+          <div class="mt-4 max-w-xs">
+            <Field label="Promote after" id="d-fo" hint="Seconds with the node down (30-3600).">
+              <Stepper id="d-fo" bind:value={failoverAfter} min={30} max={3600} step={10} suffix="s" />
+            </Field>
+          </div>
+        {/if}
+      {/if}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Connection pooler</p>

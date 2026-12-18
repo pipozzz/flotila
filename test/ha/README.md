@@ -78,8 +78,17 @@ n2 `29443`. `probe.sh <host> <path> <file>` hits both edges twice a second;
 | Second restore while one is queued/running | 409 |
 | Delete db, re-create | data and password kept (row still there); `?purge_data=true` removes volume + password |
 | DNS-01 config (dummy creds, unreachable CA) | per-zone `tls { dns route53 / digitalocean }`, default cloudflare, wildcard site; tokens only in env |
+| Postgres automatic failover (2026-12-18; replicas 1, `failover.after_seconds` 30): primary's node killed (`docker kill`) | node down after 33 s, replica promoted at 75 s; 1000 rows there, writes go to it; node back: old primary rejoins as a streaming replica in 16 s with the new rows |
+| Same, primary's node cut off the network (`docker network disconnect`) | its Nomad client stopped Postgres after 23-28 s (fencing, `stop_on_client_after`); replica promoted at 71-76 s; no committed row lost; reconnected: old primary rejoins as a replica in 43 s |
+| Same, before the fixes | a replica restarted while no primary passed in Consul (another node missed one heartbeat as the leader's node vanished) waited for a primary forever, so nothing could be promoted; a returning old primary copied from its own stale address forever |
 
 ## Fixes this test produced
+- Postgres replicas start without a stream when no primary passes in
+  Consul (a replica with its data needs none), and a copy reads the
+  primary's address again before each attempt and copies only from a
+  server that is not in recovery.
+- The HA node image switches to the nftables backend when the kernel has
+  no legacy iptables tables (newer kernels).
 - Edge: `dial_timeout 1s` + retries. A dead node black-holes TCP, so Caddy
   never registered failures and kept sending every Nth request there.
 - Nomad servers need `failover_heartbeat_ttl` (we use 30s). Default 5m means a

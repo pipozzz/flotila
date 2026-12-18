@@ -19,6 +19,7 @@ without polling the whole API.
 | `update_available` | an image watch found a newer tag |
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
+| `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/databases#automatic-failover) |
 | `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
 
 Everything except `audit` comes from the same loop that sends
