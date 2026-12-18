@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
@@ -71,7 +72,7 @@ var authUserRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,64}$`)
 // HasEdgeRules reports whether the edge does more than proxy to the service.
 func (sv *Service) HasEdgeRules() bool {
 	return len(sv.BasicAuth) > 0 || len(sv.AllowIPs) > 0 || len(sv.RedirectFrom) > 0 ||
-		sv.Maintenance != nil || len(sv.ErrorPages) > 0
+		sv.Maintenance != nil || len(sv.ErrorPages) > 0 || sv.RateLimit != nil
 }
 
 // HashPasswords turns the basic auth passwords into bcrypt hashes. A user
@@ -138,6 +139,28 @@ func (sv *Service) normalizeEdge() {
 	if len(sv.ErrorPages) == 0 {
 		sv.ErrorPages = nil
 	}
+	if rl := sv.RateLimit; rl != nil {
+		rl.Per = strings.TrimSpace(rl.Per)
+		for i, p := range rl.Paths {
+			rl.Paths[i] = strings.TrimSpace(p)
+		}
+		if d := rl.Window(); d > 0 {
+			rl.Per = shortDuration(d)
+		}
+	}
+}
+
+// shortDuration writes 1m0s as 1m and 1h0m0s as 1h (Caddy reads both;
+// the short one is what people write).
+func shortDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = s[:len(s)-2]
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = s[:len(s)-2]
+	}
+	return s
 }
 
 func normalizeIPs(ips []string) []string {

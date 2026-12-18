@@ -48,7 +48,8 @@ The same through the API: `GET /api/edge`, `GET /api/edge/routes`,
 
 ## Access rules: redirects, IP allowlist, basic auth
 
-A web service can ask the edge to do more than proxy to it. In the UI: app →
+A web service can ask the edge to do more than proxy to it (see also
+[rate limiting](#rate-limiting)). In the UI: app →
 Edit → a service → **Access**.
 
 ```json
@@ -80,6 +81,38 @@ travel with the service's Consul registration (meta and tags), so they keep
 working when the control plane is down, like the routes themselves.
 Terraform: the same attributes on a `flotila_app` service (`password` is
 sensitive).
+
+## Rate limiting
+
+A web service can cap how many requests each client IP sends to its
+domains (app → Edit → a service → **Access** → Rate limit):
+
+```json
+"rate_limit": {"requests": 100, "per": "1m", "paths": ["/api/*", "/login"]}
+```
+
+- `requests` per `per` (a window of whole seconds, `1s` to `24h`; `60s`
+  is stored as `1m`), from 1 to 1,000,000.
+- `paths` (optional, up to 10): only requests to these are counted and
+  limited; Caddy path patterns: an exact path, or `*` at the start or the
+  end (`/api/*`, `*.php`). Without `paths`, every request counts.
+- Over the limit the edge answers `429 Too Many Requests` with
+  `Retry-After` (seconds until the window lets the next one through),
+  after the IP allowlist and before basic auth, so a password prompt cannot
+  be hammered either.
+- The client is the visitor's address: behind a CDN set
+  [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer), or every visitor
+  shares the CDN's few addresses and its limit.
+- Each edge node counts on its own (a sliding window in its memory): with
+  DNS spreading clients over 3 edge nodes, a client that switches between
+  them gets up to 3 times the limit. A restart of the edge starts the
+  counts over.
+
+The Edge page's routes show the limit and how many requests to the domain
+were answered `429` in the last hour (from the edge's metrics in the
+autoscaler's Prometheus; the app's own 429 answers count too). The edge
+image needs the `caddy-ratelimit` module: edge image `2.11-4` and later
+(update the edge on the Components page).
 
 ## Maintenance and error pages
 

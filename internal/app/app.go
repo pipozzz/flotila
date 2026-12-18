@@ -138,6 +138,8 @@ type Service struct {
 	// times given as cron expressions in ScheduleTZ (default UTC).
 	Schedule   []ScaleEntry `json:"schedule,omitempty"`
 	ScheduleTZ string       `json:"schedule_time_zone,omitempty"`
+	// RateLimit caps requests per client IP at the edge (ratelimit.go).
+	RateLimit *RateLimit `json:"rate_limit,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -436,6 +438,7 @@ func (sv *Service) validate() []error {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
 	errs = append(errs, sv.validateEdge(pre)...)
+	errs = append(errs, sv.validateRateLimit(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)
 	errs = append(errs, sv.validateStart(pre)...)

@@ -66,6 +66,7 @@ type serviceModel struct {
 	StartTimeout types.String      `tfsdk:"start_timeout"`
 	Schedule     []scheduleModel   `tfsdk:"schedule"`
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
+	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
 }
 
 // scheduleModel: an entry of a service's scaling schedule.
@@ -74,6 +75,13 @@ type scheduleModel struct {
 	Count types.Int64  `tfsdk:"count"`
 	Min   types.Int64  `tfsdk:"min"`
 	Max   types.Int64  `tfsdk:"max"`
+}
+
+// rateLimitModel: requests per client IP at the edge.
+type rateLimitModel struct {
+	Requests types.Int64  `tfsdk:"requests"`
+	Per      types.String `tfsdk:"per"`
+	Paths    types.List   `tfsdk:"paths"`
 }
 
 // maintenanceModel: the edge answers with a maintenance page while enabled.
@@ -168,7 +176,12 @@ type apiApp struct {
 			Min   int64  `json:"min,omitempty"`
 			Max   int64  `json:"max,omitempty"`
 		} `json:"schedule,omitempty"`
-		ScheduleTZ  string `json:"schedule_time_zone,omitempty"`
+		ScheduleTZ string `json:"schedule_time_zone,omitempty"`
+		RateLimit  *struct {
+			Requests int64    `json:"requests"`
+			Per      string   `json:"per"`
+			Paths    []string `json:"paths,omitempty"`
+		} `json:"rate_limit,omitempty"`
 		Maintenance *struct {
 			Enabled  bool     `json:"enabled"`
 			Message  string   `json:"message"`
@@ -242,7 +255,14 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"max":   schema.Int64Attribute{Optional: true, Description: "Autoscale maximum while the entry is in force."},
 				}}},
 			"schedule_time_zone": schema.StringAttribute{Optional: true, Description: "IANA time zone of the schedule (default UTC)."},
-			"tcp_port":           schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
+			"rate_limit": schema.SingleNestedAttribute{Optional: true,
+				Description: "Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains.",
+				Attributes: map[string]schema.Attribute{
+					"requests": schema.Int64Attribute{Required: true, Description: "1-1000000."},
+					"per":      schema.StringAttribute{Required: true, Description: "The window, whole seconds from 1s to 24h (e.g. 10s, 1m, 1h)."},
+					"paths":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Only these path patterns (/api/*, /login, *.php); default every path."},
+				}},
+			"tcp_port": schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
 			"maintenance": schema.SingleNestedAttribute{Optional: true,
 				Description: "While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running.",
 				Attributes: map[string]schema.Attribute{
@@ -362,6 +382,14 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(s.ScheduleTZ); p != nil && *p != "" {
 			sm["schedule_time_zone"] = *p
+
+		}
+		if rl := s.RateLimit; rl != nil {
+			rm := map[string]any{"requests": rl.Requests.ValueInt64(), "per": rl.Per.ValueString()}
+			if ps := strList(ctx, rl.Paths); len(ps) > 0 {
+				rm["paths"] = ps
+			}
+			sm["rate_limit"] = rm
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -536,6 +564,21 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		if len(sm.Schedule) == 0 && p.Schedule != nil {
 			sm.Schedule = []scheduleModel{}
+		}
+		if rl := s.RateLimit; rl != nil {
+			rm := &rateLimitModel{Requests: types.Int64Value(rl.Requests), Per: types.StringValue(rl.Per), Paths: types.ListNull(types.StringType)}
+			if pr := p.RateLimit; pr != nil {
+				rm.Paths = listOf(rl.Paths, pr.Paths)
+				// The API shortens the window (60s -> 1m): keep the configured spelling.
+				if a, err := time.ParseDuration(pr.Per.ValueString()); err == nil {
+					if b, err := time.ParseDuration(rl.Per); err == nil && a == b {
+						rm.Per = pr.Per
+					}
+				}
+			} else {
+				rm.Paths = listOf(rl.Paths, types.ListNull(types.StringType))
+			}
+			sm.RateLimit = rm
 		}
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()

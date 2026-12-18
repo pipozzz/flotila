@@ -164,3 +164,16 @@ func TestSleepingService(t *testing.T) {
 		t.Fatalf("asleep: count %d scaling %+v canary %d", *tg.Count, tg.Scaling, *tg.Update.Canary)
 	}
 }
+
+func TestRateLimitMeta(t *testing.T) {
+	sv := app.Service{Name: "web", Port: 80, Domains: []string{"a.example.com"},
+		RateLimit: &app.RateLimit{Requests: 100, Per: "1m", Paths: []string{"/api/*", "/login"}}}
+	m := edgeMeta(&sv)
+	if m["flotila_rate"] != "100 1m" || m["flotila_rate_paths"] != "/api/* /login" {
+		t.Fatalf("meta %v", m)
+	}
+	sv.RateLimit.Paths = nil
+	if m := edgeMeta(&sv); m["flotila_rate"] != "100 1m" || m["flotila_rate_paths"] != "" {
+		t.Fatalf("no paths: %v", m)
+	}
+}

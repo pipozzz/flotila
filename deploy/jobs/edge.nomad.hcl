@@ -6,7 +6,8 @@
 # rules: flotila_allow (IP allowlist), flotila_auth_<n> (basic auth users),
 # flotila_maint + flotila_maint_allow (maintenance page instead of the
 # proxy), flotila_page_<502|503|504> (error page messages, already HTML
-# escaped by the control plane);
+# escaped by the control plane), flotila_rate ("<requests> <window>" per
+# client IP, 429 over it) with flotila_rate_paths;
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -324,7 +325,8 @@ job "flotila-edge" {
             respond "{{ template "flotila_error_page" . }}" {{ $code }}
           }
         {{- end }}{{ end }}
-          # In this order: maintenance, IP allowlist, basic auth, the proxy.
+          # In this order: maintenance, IP allowlist, rate limit, basic auth,
+          # the proxy.
           route {
         {{- with $m.flotila_maint }}
         {{- with $m.flotila_maint_allow }}
@@ -340,6 +342,22 @@ job "flotila-edge" {
         {{- with $m.flotila_allow }}
             @flotila_denied not client_ip {{ . }}
             respond @flotila_denied "forbidden" 403
+        {{- end }}
+        {{- with $m.flotila_rate }}{{ $rl := . | split " " }}
+            # Per client IP (TRUSTED_PROXIES apply), one zone per service;
+            # over the limit: 429 with Retry-After.
+            rate_limit {
+              zone {{ $svc }} {
+        {{- with $m.flotila_rate_paths }}
+                match {
+                  path {{ . }}
+                }
+        {{- end }}
+                key {client_ip}
+                events {{ index $rl 0 }}
+                window {{ index $rl 1 }}
+              }
+            }
         {{- end }}
         {{- if $m.flotila_auth_0 }}
             basic_auth {

@@ -178,6 +178,8 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  web services: "redirect_from":[…], "allow_ips":[…],
                                  "basic_auth":[{"user","password"}] (stored and returned as
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
+                                 "rate_limit":{"requests":100,"per":"1m","paths":["/api/*"]} (per
+                                 client IP, 429 over it; see [Edge](/guide/edge#rate-limiting)),
                                  "maintenance":{"enabled","message","allow_ips"},
                                  "error_pages":{"502"|"503"|"504":"message"}; see
                                  [Edge](/guide/edge#maintenance-and-error-pages)

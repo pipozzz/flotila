@@ -669,13 +669,20 @@ exec buildctl-daemonless.sh build --progress=plain \
 // one flotila_auth_<n> per basic auth user ("user base64(bcrypt)"),
 // flotila_maint (the maintenance message as HTML, app.PageHTML) with
 // flotila_maint_allow, flotila_page_<code> (error page messages) and
-// flotila_sleep (the service sleeps when idle). Nil without rules.
+// flotila_sleep (the service sleeps when idle), flotila_rate ("<requests>
+// <window>") with flotila_rate_paths. Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil {
 		return nil
 	}
 	m := map[string]string{}
+	if rl := sv.RateLimit; rl != nil {
+		m["flotila_rate"] = fmt.Sprintf("%d %s", rl.Requests, rl.Per)
+		if len(rl.Paths) > 0 {
+			m["flotila_rate_paths"] = strings.Join(rl.Paths, " ")
+		}
+	}
 	if sv.SleepAfter != "" {
 		// While no instance passes (it is waking up), the edge sends
 		// requests to the control plane's waking page.
