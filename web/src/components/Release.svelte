@@ -52,7 +52,7 @@
 {:else if !rel}
   <div class="h-40 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
 {:else}
-  {@const s = stat[rel.status] ?? ['text-faint', 'pause', rel.status]}
+  {@const s = rel.waiting?.length ? ['text-warn', 'clock', 'Waiting for databases'] : stat[rel.status] ?? ['text-faint', 'pause', rel.status]}
   <div class="grid gap-4 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
     <section class="card space-y-3 p-4">
       <div class="flex items-start gap-3">
@@ -62,7 +62,7 @@
           {#if rel.started}<p class="text-[12px] text-faint">{ago(rel.started)}{rel.finished ? ` · took ${took(rel.started, rel.finished)}` : ''}</p>{/if}
           {#if rel.error}<p class="mt-1 text-[12.5px] text-bad">{rel.error}</p>{/if}
         </div>
-        {#if can.deploy(id) && rel.pending && rel.status === 'failed'}
+        {#if can.deploy(id) && rel.pending && rel.status === 'failed' && !rel.waiting?.length}
           <button type="button" class="btn-outline h-8 shrink-0 px-2.5 text-[12.5px]" disabled={busy} onclick={retry}><Icon name="rotate" class="size-3" />{busy ? 'Starting…' : 'Retry'}</button>
         {/if}
       </div>
@@ -72,7 +72,8 @@
         <div class="flex gap-3"><dt class="w-24 shrink-0 text-muted">Released</dt><dd class="mono min-w-0 break-all">{rel.released || '—'}</dd></div>
       </dl>
       <p class="text-[12px] text-muted">
-        {#if rel.pending && rel.status === 'failed'}The new image is not deployed: the previous version keeps running. Fix the cause and retry, or deploy another image.
+        {#if rel.waiting?.length}Starts when {rel.waiting.join(', ')} {rel.waiting.length > 1 ? 'are' : 'is'} up: a database created together with the app has no address before that.
+        {:else if rel.pending && rel.status === 'failed'}The new image is not deployed: the previous version keeps running. Fix the cause and retry, or deploy another image.
         {:else if rel.pending}The new image is deployed when its release succeeds.
         {:else}Runs once for every new image before it is deployed.{/if}
       </p>

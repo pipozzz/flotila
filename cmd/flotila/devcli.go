@@ -976,6 +976,7 @@ func cmdRelease(args []string) error {
 		Pending                        bool
 		Attempt                        int
 		Started, Finished              string
+		Waiting                        []string
 	}
 	if err := c.getJSON(appPath(id, "/release"), &r); err != nil {
 		return err
@@ -989,6 +990,9 @@ func cmdRelease(args []string) error {
 		fmt.Printf(" (attempt %d)", r.Attempt)
 	}
 	fmt.Printf("\nimage:    %s\nreleased: %s\n", r.Image, r.Released)
+	if len(r.Waiting) > 0 {
+		fmt.Println("waiting for databases:", strings.Join(r.Waiting, ", "))
+	}
 	if r.Error != "" {
 		fmt.Println("error:   ", r.Error)
 	}

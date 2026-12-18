@@ -80,6 +80,9 @@ apps:
   `release_failed` is sent to [notifications](/guide/notifications). The
   app's **Release** tab shows the output; after fixing the cause (env, a
   database), **Retry** runs it again, or deploy another image.
+- It waits for new databases: when the app and a linked database are
+  created together (a template, `flotila apply`), the release starts once
+  the database is up, so it never runs with an empty link.
 - It runs only for a new image: changing env, instances or domains deploys
   at once. A rollback to an earlier build is a new image too, so make
   migrations safe to run again (most frameworks skip applied ones).
