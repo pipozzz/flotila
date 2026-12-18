@@ -30,6 +30,7 @@ type dbSummary struct {
 	Project     string `json:"project"`
 	Environment string `json:"environment"`
 	Replicas    int    `json:"replicas,omitempty"`
+	Pooler      bool   `json:"pooler,omitempty"`
 }
 
 func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
@@ -51,15 +52,17 @@ func (s *Server) listDBs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) dbSummary(d *app.Database) dbSummary {
 	sum := dbSummary{ID: d.ID, Name: d.Name, Kind: d.Kind, Version: d.Version, Status: "missing", Backup: d.Backup != nil,
-		Project: d.Project, Environment: d.Environment, Replicas: d.Replicas}
+		Project: d.Project, Environment: d.Environment, Replicas: d.Replicas, Pooler: d.Pooler != nil}
 	if job, _, err := s.nomad.Jobs().Info(d.ID, store.Stale); err == nil && job.Status != nil {
 		sum.Status = *job.Status
 	} else if d.Origin != nil && d.Origin.Status != "ready" {
 		sum.Status = d.Origin.Status // restoring | failed
 	}
 	if js, _, err := s.nomad.Jobs().Summary(d.ID, store.Stale); err == nil {
-		for _, tg := range js.Summary {
-			sum.Running += tg.Running
+		for name, tg := range js.Summary {
+			if name != "pool" { // Running counts database servers
+				sum.Running += tg.Running
+			}
 		}
 	}
 	if vol, err := s.findVolume(d.VolumeName()); err == nil && vol != nil {
@@ -254,11 +257,20 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if oldDB != nil && oldDB.HA() && !d.HA() {
-		if apps, err := s.replicaLinks(d.ID); err != nil {
+		if apps, err := s.linksTo(d.ID, func(l app.DBLink) bool { return l.Replica }); err != nil {
 			httpErr(w, 500, err)
 			return
 		} else if len(apps) > 0 {
 			httpErr(w, 409, fmt.Errorf("apps link to the replicas: %s", strings.Join(apps, ", ")))
+			return
+		}
+	}
+	if oldDB != nil && oldDB.Pooler != nil && d.Pooler == nil {
+		if apps, err := s.linksTo(d.ID, func(l app.DBLink) bool { return l.Pooled }); err != nil {
+			httpErr(w, 500, err)
+			return
+		} else if len(apps) > 0 {
+			httpErr(w, 409, fmt.Errorf("apps link through the pooler: %s", strings.Join(apps, ", ")))
 			return
 		}
 	}
@@ -568,6 +580,12 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 		}
 		if l.Replica && !d.HA() {
 			return nil, fmt.Errorf("database %q has no replicas (replica: true links to them)", l.DB)
+		}
+		if l.Pooled && d.Pooler == nil {
+			return nil, fmt.Errorf("database %q has no pooler (pooled: true links through it)", l.DB)
+		}
+		if l.Pooled && l.Replica {
+			return nil, fmt.Errorf("database %q: a link is pooled or to a replica, not both (the pooler serves the primary)", l.DB)
 		}
 		l.Kind, l.Name = d.Kind, d.Name
 		if l.Env == "" {

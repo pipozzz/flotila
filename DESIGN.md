@@ -1040,6 +1040,17 @@ still reads old records).
   wrong automatic promote loses writes; the API makes the manual one a
   single call. Members on a single node are allowed (with a warning), so
   the integration test and small clusters work.
+- **Postgres connection pooler** (`pooler`, `render/pooler.go`): PgBouncer
+  as the task group `pool` of the database's job, not a sidecar of a
+  member: it has no volume, so it can run on any node and survives the
+  loss of the primary's. Its upstream is the first passing instance of the
+  `<id>` service (the primary), rendered into its configuration by a
+  template whose change sends SIGHUP, so a promote moves new server
+  connections without restarting the pooler or its clients. It logs in
+  upstream with the database's own password (plaintext in its userlist, a
+  secret file) rather than `auth_query`, which would need a function in
+  every database. A pooled link is a separate service (`<id>--pool`), not
+  a change of every link, because migrations and tools need sessions.
 - **Without replicas**: losing the node with the volume means the database
   is down until the node returns or you restore.
 

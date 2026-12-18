@@ -63,6 +63,10 @@
   let replicas = $state(0)
   let replicas0 = $state(0)
   let primary = $state(0) // the member that is the primary (a promote sets it)
+  let poolOn = $state(false)
+  let poolMode = $state('transaction')
+  let poolSize = $state(20)
+  let poolClients = $state(1000)
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
 
@@ -71,6 +75,7 @@
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       vector0 = vector = (db.extensions ?? []).includes('vector')
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
+      poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       loading = false
@@ -102,6 +107,7 @@
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
     if (kind === 'postgres' && replicas) b.replicas = replicas
+    if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
     const target = id ?? `${where.project}--${where.environment}--${name}`
@@ -176,6 +182,29 @@
           <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
         </Field>
       </div>
+      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+        <div>
+          <p class="text-[14px] font-medium">Connection pooler</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">PgBouncer in front of the primary, for apps that open many short connections. Links with <span class="mono">pooled</span> connect through it; it follows a promote. Takes 100 MHz and 64 MB.</p>
+        </div>
+        <Toggle bind:checked={poolOn} label="Connection pooler" />
+      </div>
+      {#if poolOn}
+        <div class="mt-5 grid gap-5 sm:grid-cols-3">
+          <Field label="Pool mode" id="d-pmode" hint={poolMode === 'transaction' ? 'A server connection per transaction: no session state (SET, LISTEN, advisory locks) across transactions.' : 'A server connection per client connection.'}>
+            <select id="d-pmode" class="input" bind:value={poolMode}>
+              <option value="transaction">transaction</option>
+              <option value="session">session</option>
+            </select>
+          </Field>
+          <Field label="Pool size" id="d-psize" hint="Server connections per database and user.">
+            <Stepper id="d-psize" bind:value={poolSize} min={1} max={80} />
+          </Field>
+          <Field label="Max clients" id="d-pcli" hint="Client connections the pooler accepts.">
+            <Stepper id="d-pcli" bind:value={poolClients} min={10} max={10000} step={50} />
+          </Field>
+        </div>
+      {/if}
     {/if}
   </section>
 

@@ -58,14 +58,25 @@ func AppUsage(a *App) Usage {
 	return u
 }
 
+// PoolerCPU and PoolerMemoryMB are what a database's PgBouncer reserves.
+const (
+	PoolerCPU      = 100
+	PoolerMemoryMB = 64
+)
+
 // DBUsage is what a database reserves (after Defaults): each server (the
-// primary and its replicas) with its volume.
+// primary and its replicas) with its volume, and its pooler.
 func DBUsage(d *Database) Usage {
 	n := 1
 	if d.HA() {
 		n = d.Members()
 	}
-	return Usage{CPU: n * d.CPU, MemoryMB: n * d.MemoryMB, Databases: 1, Volumes: n}
+	u := Usage{CPU: n * d.CPU, MemoryMB: n * d.MemoryMB, Databases: 1, Volumes: n}
+	if d.Pooler != nil {
+		u.CPU += PoolerCPU
+		u.MemoryMB += PoolerMemoryMB
+	}
+	return u
 }
 
 // Check refuses a change of one app or database (before → after) that

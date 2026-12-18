@@ -350,7 +350,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "replicas":1 (0-2 streaming replicas, Postgres 13+; 422
                                  when it would remove the primary member, 409 while apps
                                  link to the replicas and it goes to 0) → {"db","eval_id",
-                                 "warning" (replicas that share a node)}, see
+                                 "warning" (replicas that share a node)},
+                                 "pooler":{"mode":"transaction","pool_size":20,
+                                 "max_clients":1000} (PgBouncer, service <id>--pool; 409
+                                 when removed while apps link with "pooled"), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -464,6 +467,8 @@ the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
 `"replica": true` connects to a postgres database's streaming replicas
 (read-only) instead; link it twice for both
 (`{"db": "maindb", "env": "DATABASE_REPLICA_URL", "replica": true}`).
+`"pooled": true` connects through a postgres database's pooler (PgBouncer;
+the database needs `pooler`; not together with `replica`).
 
 ```json
 PUT /api/apps/web

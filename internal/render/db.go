@@ -33,9 +33,12 @@ func DBJob(d *app.Database) *api.Job {
 		for i := range d.Members() {
 			job.TaskGroups = append(job.TaskGroups, haMember(d, i))
 		}
-		return job
+	} else {
+		job.TaskGroups = []*api.TaskGroup{dbGroup(d, "db", d.VolumeName())}
 	}
-	job.TaskGroups = []*api.TaskGroup{dbGroup(d, "db", d.VolumeName())}
+	if d.Kind == "postgres" && d.Pooler != nil {
+		job.TaskGroups = append(job.TaskGroups, poolerGroup(d))
+	}
 	return job
 }
 
@@ -404,6 +407,9 @@ func linkTemplate(a *app.App, path string) *api.Template {
 		svc := l.DB
 		if l.Replica { // the read-only endpoint: one of the streaming replicas
 			svc = app.ReplicaService(l.DB)
+		}
+		if l.Pooled { // PgBouncer in front of the primary
+			svc = app.PoolService(l.DB)
 		}
 		fmt.Fprintf(&b, "{{ range service %q }}", svc)
 		if l.Env != "" { // a database reference may take only parts

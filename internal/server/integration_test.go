@@ -2085,6 +2085,65 @@ done`
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
 	})
 
+	t.Run("postgres pooler", func(t *testing.T) {
+		root.t = t
+		db := proj + "--staging--pooled"
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mysql", "pooler": map[string]any{}})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "pooler": map[string]any{"mode": "statement"}})
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+		appID := proj + "--staging--pooledapp"
+		link := func(extra map[string]any) map[string]any {
+			l := map[string]any{"db": db, "env": "POOLED_URL"}
+			maps.Copy(l, extra)
+			return map[string]any{"image": "busybox:1.37", "databases": []any{l},
+				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+appID, link(map[string]any{"pooled": true}))
+
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "pooler": map[string]any{"pool_size": 5}})
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "pooler", "mode") != "transaction" || get(d, "db", "pooler", "pool_size") != 5.0 {
+			t.Fatalf("pooler defaults: %v", d)
+		}
+		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 2 || *j.TaskGroups[1].Name != "pool" {
+			t.Fatalf("job: %v", err)
+		}
+		waitHealthy(t, root, "dbs", db, 1)
+		root.must(422, "PUT", "/api/apps/"+appID, link(map[string]any{"pooled": true, "replica": true}))
+		root.must(200, "PUT", "/api/apps/"+appID, link(map[string]any{"pooled": true}))
+		defer root.call("DELETE", "/api/apps/"+appID, nil)
+		if a := root.must(200, "GET", "/api/apps/"+appID, nil); get(a, "app", "databases", 0, "pooled") != true {
+			t.Fatalf("link: %v", a)
+		}
+		// The pooler takes the app's password (its stats console needs no
+		// upstream).
+		pool := func(dbname, sql string) string {
+			t.Helper()
+			return groupExec(t, nc, db, "pool", "pgbouncer", "sh", "-c",
+				`PGPASSWORD="$(cut -d'"' -f4 /secrets/userlist.txt)" psql -h 127.0.0.1 -p 6432 -U app -d `+dbname+` -v ON_ERROR_STOP=1 -tAc "`+sql+`"`)
+		}
+		if v := pool("pgbouncer", "SHOW CONFIG"); !strings.Contains(v, "default_pool_size|5") {
+			t.Fatalf("pooler config: %s", v)
+		}
+		if os.Getenv("FLOTILA_IT_IFACE") != "" {
+			// Through PgBouncer to Postgres (allocations must reach each other).
+			pool("pooled", "CREATE TABLE t (n int); INSERT INTO t VALUES (7)")
+			if got := allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", "pooled", "-tAc", "SELECT n FROM t"); got != "7" {
+				t.Fatalf("written through the pooler: %q", got)
+			}
+		} else {
+			t.Log("queries through the pooler not tested: set FLOTILA_IT_IFACE=docker0")
+		}
+
+		// The pooler stays while apps link through it.
+		root.must(409, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(204, "DELETE", "/api/apps/"+appID, nil)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 1 {
+			t.Fatalf("job after removing the pooler: %v", err)
+		}
+	})
+
 	t.Run("postgres replicas", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--ha"
@@ -2101,11 +2160,11 @@ done`
 		psql("db", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t VALUES (1)")
 
 		// A replica: on the same node here (one node), which the API says.
-		res := root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1})
+		res := root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256, "replicas": 1, "pooler": map[string]any{}})
 		if w := fmt.Sprint(get(res, "warning")); !strings.Contains(w, "share a node") {
 			t.Fatalf("no warning about the shared node: %v", res)
 		}
-		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 2 || *j.TaskGroups[1].Name != "db-1" {
+		if j, _, err := nc.Jobs().Info(db, nil); err != nil || len(j.TaskGroups) != 3 || *j.TaskGroups[1].Name != "db-1" {
 			t.Fatalf("job: %v", err)
 		}
 		if os.Getenv("FLOTILA_IT_IFACE") == "" {
@@ -2179,6 +2238,21 @@ done`
 		waitRoles(1)
 		psql("db-1", "INSERT INTO t VALUES (3)")
 		waitRows("db", "1,2,3")
+		// The pooler follows the new primary.
+		for i := 0; ; i++ {
+			_, err := groupExecErr(nc, db, "pool", "pgbouncer", "sh", "-c",
+				`PGPASSWORD="$(cut -d'"' -f4 /secrets/userlist.txt)" psql -h 127.0.0.1 -p 6432 -U app -d ha -v ON_ERROR_STOP=1 -tAc "CREATE TABLE IF NOT EXISTS p (n int)"`)
+			if err == nil {
+				break
+			}
+			if i == 30 {
+				t.Fatalf("write through the pooler after the promote: %v", err)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if got := psql("db-1", "SELECT count(*) FROM pg_tables WHERE tablename = 'p'"); got != "1" {
+			t.Fatalf("the pooler wrote elsewhere: %q", got)
+		}
 		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "primary") != 1.0 {
 			t.Fatalf("primary not recorded: %v", d)
 		}
@@ -5276,4 +5350,30 @@ func (c *itClient) logsContaining(path, want string) string {
 			c.t.Fatalf("%s: no %q in %q", path, want, out)
 		}
 	}
+}
+
+// groupExecErr runs cmd once in the first running allocation of the group.
+func groupExecErr(nc *api.Client, job, group, task string, cmd ...string) (string, error) {
+	stubs, _, err := nc.Jobs().Allocations(job, false, nil)
+	if err != nil {
+		return "", err
+	}
+	for _, st := range stubs {
+		if st.ClientStatus != "running" || st.DesiredStatus != "run" || st.TaskGroup != group {
+			continue
+		}
+		al, _, err := nc.Allocations().Info(st.ID, nil)
+		if err != nil {
+			return "", err
+		}
+		var out, errb bytes.Buffer
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		code, err := nc.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errb, make(chan api.TerminalSize), nil)
+		if err == nil && code != 0 {
+			err = fmt.Errorf("exit %d: %s", code, errb.String())
+		}
+		return strings.TrimSpace(out.String()), err
+	}
+	return "", fmt.Errorf("no running allocation of %s/%s", job, group)
 }

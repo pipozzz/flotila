@@ -103,7 +103,32 @@ type Database struct {
 	// Primary is the member that runs as the primary (0: the first, set by
 	// a promote, never by a PUT).
 	Primary int `json:"primary,omitempty"`
+	// Pooler (postgres): PgBouncer in front of the primary (service
+	// <id>--pool), for links with "pooled".
+	Pooler *DBPooler `json:"pooler,omitempty"`
 }
+
+// DBPooler configures a database's PgBouncer.
+type DBPooler struct {
+	// Mode: transaction (default; a server connection per transaction)
+	// or session (per client connection: session state, LISTEN, advisory
+	// locks keep working).
+	Mode string `json:"mode,omitempty"`
+	// PoolSize: server connections per database and user (default 20).
+	PoolSize int `json:"pool_size,omitempty"`
+	// MaxClients: client connections the pooler accepts (default 1000).
+	MaxClients int `json:"max_clients,omitempty"`
+}
+
+// MaxPoolSize keeps the pool below Postgres's 100 connections, with room
+// for backups, replicas and direct links.
+const MaxPoolSize = 80
+
+// PoolService is the Consul service of a database's pooler.
+func PoolService(id string) string { return id + "--pool" }
+
+// PoolerPort is the port PgBouncer listens on inside its container.
+const PoolerPort = 6432
 
 // MaxReplicas caps a database's standbys.
 const MaxReplicas = 2
@@ -220,6 +245,8 @@ type DBLink struct {
 	// Replica: connect to the read-only endpoint (a postgres database's
 	// streaming replicas) instead of the primary.
 	Replica bool `json:"replica,omitempty"`
+	// Pooled: connect through the database's pooler (PgBouncer).
+	Pooled bool `json:"pooled,omitempty"`
 	// EnvParts also injects parts of the connection, for apps that do not
 	// read a URL: {"host": "DB_HOST", "password": "DB_PASSWORD"}.
 	EnvParts map[string]string `json:"env_parts,omitempty"`
@@ -289,6 +316,17 @@ func (d *Database) Defaults() {
 	if d.Backup != nil && d.Backup.KeepDaily == 0 {
 		d.Backup.KeepDaily = 14
 	}
+	if p := d.Pooler; p != nil {
+		if p.Mode == "" {
+			p.Mode = "transaction"
+		}
+		if p.PoolSize == 0 {
+			p.PoolSize = 20
+		}
+		if p.MaxClients == 0 {
+			p.MaxClients = 1000
+		}
+	}
 }
 
 func (d *Database) Validate() error {
@@ -348,6 +386,20 @@ func (d *Database) Validate() error {
 	}
 	if d.Primary < 0 || d.Primary > max(d.Replicas, 0) {
 		errs = append(errs, fmt.Errorf("primary: member %d does not exist (replicas: %d); promote another member before removing replicas", d.Primary, d.Replicas))
+	}
+	if p := d.Pooler; p != nil {
+		if d.Kind != "postgres" {
+			errs = append(errs, errors.New("pooler: only for postgres"))
+		}
+		if p.Mode != "transaction" && p.Mode != "session" {
+			errs = append(errs, fmt.Errorf("pooler.mode %q: transaction or session", p.Mode))
+		}
+		if p.PoolSize < 1 || p.PoolSize > MaxPoolSize {
+			errs = append(errs, fmt.Errorf("pooler.pool_size: 1-%d (Postgres allows 100 connections)", MaxPoolSize))
+		}
+		if p.MaxClients < 10 || p.MaxClients > 10000 {
+			errs = append(errs, errors.New("pooler.max_clients: 10-10000"))
+		}
 	}
 	if d.HasExtension("vector") && PostgresMajor(d.Version) < 13 {
 		errs = append(errs, fmt.Errorf("extension vector: needs a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))

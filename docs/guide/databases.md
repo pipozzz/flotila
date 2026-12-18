@@ -275,6 +275,48 @@ To remove replicas, set a lower `replicas`; the member that is the primary
 must stay (promote member 0 first). Their volumes are kept until the
 database is deleted with `purge_data`.
 
+## Connection pooler
+
+Postgres runs a process per connection and allows 100 of them. Apps that
+open many short connections (PHP, serverless handlers, many instances with
+their own pools) run out of them. `pooler` puts PgBouncer in front of the
+primary:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "memory_mb": 1024,
+ "pooler": {"mode": "transaction", "pool_size": 20, "max_clients": 1000}}
+```
+
+- **Settings.** `mode`: `transaction` (default; a server connection per
+  transaction) or `session` (per client connection). `pool_size`: server
+  connections per database and user, 1-80 (default 20). `max_clients`:
+  client connections the pooler accepts, 10-10000 (default 1000).
+- **Links.** A link with `"pooled": true` gets the pooler's address
+  (Consul service `<id>--pool`) with the same user, password and database:
+
+  ```json
+  "databases": [{"db": "shop--production--main", "pooled": true}]
+  ```
+
+  A pooled link goes to the primary; a link with `replica` cannot also be
+  pooled. Links without `pooled` keep connecting to Postgres directly,
+  which migrations and tools that need a session should do.
+- **Transaction mode** gives a server connection to a client only for one
+  transaction. Session state does not carry over between transactions:
+  `SET` (use `SET LOCAL`), `LISTEN`, advisory locks held across
+  transactions and temporary tables. Prepared statements work (PgBouncer
+  tracks them). Use `session` mode for apps that need the rest.
+- **Placement.** The pooler is the task group `pool` of the database's job,
+  with no volume, so it runs on any node. It takes 100 MHz and 64 MB,
+  counted against the project's quota.
+- **Replicas.** The pooler follows the primary: after a promote it reloads
+  its configuration and opens new server connections to the new primary.
+- **Removing the pooler** is refused (409) while apps link through it.
+
+The app user can read the pooler's statistics: connect to the database
+`pgbouncer` through it and run `SHOW POOLS` or `SHOW STATS`.
+
 ## Point-in-time recovery
 
 A nightly dump loses up to a day of writes. With `backup.pitr` on, a
