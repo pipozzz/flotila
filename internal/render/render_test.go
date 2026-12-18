@@ -1,6 +1,7 @@
 package render
 
 import (
+	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
@@ -394,5 +395,27 @@ func TestStartTimeout(t *testing.T) {
 	a.FirstVersion = true
 	if h, p := deadlines(); h[0] != 10*time.Minute || p[0] != 15*time.Minute || h[1] != 20*time.Minute {
 		t.Fatalf("first version: %v %v", h, p)
+	}
+}
+
+func TestStaticSiteBuild(t *testing.T) {
+	s := &app.StaticSite{Dir: "dist", Command: "npm ci && npm run build", Image: "node:22-alpine", SPA: true,
+		Redirects: []app.StaticRedirect{{From: "/old", To: "/new", Code: 301}}}
+	df := StaticDockerfile(s)
+	for _, want := range []string{"FROM node:22-alpine AS build", "npm ci && npm run build\nFLOTILA", "FROM " + StaticCaddyImage, "COPY --from=build /src/dist/ /srv/",
+		"try_files {path} {path}/ /index.html", "redir /old /new 301", "immutable"} {
+		if !strings.Contains(df, want) {
+			t.Errorf("no %q in\n%s", want, df)
+		}
+	}
+	plain := StaticDockerfile(&app.StaticSite{})
+	if strings.Contains(plain, "AS build") || !strings.Contains(plain, "COPY ./ /srv/") || !strings.Contains(plain, "rewrite @page /404.html") {
+		t.Errorf("plain site:\n%s", plain)
+	}
+	a := &app.App{ID: "site", Source: &app.GitSource{Repo: "https://github.com/acme/site", Ref: "main", Builder: app.BuilderStatic, Static: s},
+		Services: []app.Service{{Name: "web", Port: 8080, Count: 1}}}
+	script := BuildJob(a, "b1", "main", BuildOpts{Registry: "r.internal"}).TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
+	if !strings.Contains(script, "B='static'") || !strings.Contains(script, base64.StdEncoding.EncodeToString([]byte(df))) {
+		t.Errorf("build script:\n%s", script)
 	}
 }

@@ -547,6 +547,10 @@ func buildScript(g *app.GitSource, ref, upload, image, output string) string {
 	if builder == "" { // records from before builders
 		builder = app.BuilderAuto
 	}
+	staticB64 := ""
+	if g.Static != nil {
+		staticB64 = base64.StdEncoding.EncodeToString([]byte(StaticDockerfile(g.Static)))
+	}
 	ctx := "$W/src"
 	if c := strings.Trim(g.Context, "/"); c != "" && c != "." {
 		ctx += "/" + c
@@ -580,6 +584,14 @@ fi
 echo "flotila: builder $B"
 SECRET=""
 [ -n "$GIT_TOKEN" ] && SECRET="--secret id=GIT_AUTH_TOKEN,env=GIT_TOKEN"
+if [ "$B" = static ]; then
+  mkdir "$W/static"
+  echo '%[11]s' | base64 -d > "$W/static/Dockerfile"
+  exec buildctl-daemonless.sh build --progress=plain \
+    --frontend dockerfile.v0 \
+    --local "context=$CTX" --local "dockerfile=$W/static" \
+    --output '%[7]s' $SECRET
+fi
 if [ "$B" = dockerfile ]; then
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
@@ -603,7 +615,7 @@ exec buildctl-daemonless.sh build --progress=plain \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $SECRET`, image, fetch, "", ctx, builder, g.Dockerfile, output,
-		RailpackVersion, railpackAMD64, railpackARM64)
+		RailpackVersion, railpackAMD64, railpackARM64, staticB64)
 }
 
 // edgeMeta is the Consul service meta the edge reads for a service's sites

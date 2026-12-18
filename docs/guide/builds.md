@@ -58,6 +58,7 @@ apps use (`skopeo sync --src docker --dest docker old/app new/` or
 | `auto` (default) | the Dockerfile when the context has one, Railpack otherwise |
 | `dockerfile` | always the Dockerfile (`source.dockerfile`, default `Dockerfile`) |
 | `railpack` | always [Railpack](https://railpack.com): no Dockerfile needed |
+| `static` | a [static site](#static-sites): files served by Caddy |
 
 The build log says which one ran (`flotila: builder railpack`).
 
@@ -91,6 +92,45 @@ apps:
 
 The Railpack version is pinned in flotila (its release is checksum-verified
 by every build).
+
+### Static sites
+
+For sites that are only files (Vite, Astro, Hugo, Docusaurus, plain HTML),
+`source.static` builds a small image with [Caddy](https://caddyserver.com)
+serving them. There is no server code to run, so the service needs no
+command.
+
+```yaml
+apps:
+  site:
+    source:
+      repo: https://github.com/acme/site
+      static:                        # sets builder: static
+        command: npm ci && npm run build   # optional; without it the files are served as they are
+        image: node:22-alpine        # where the command runs (default)
+        dir: dist                    # the files to serve (default: the context)
+        spa: true                    # unknown paths get /index.html
+        redirects:
+          - {from: /old-page, to: /new-page}            # 301
+          - {from: /blog/*, to: https://blog.example.com/, code: 302}
+    services:
+      web:
+        port: 8080
+        domains: [www.example.com]
+```
+
+- **Caching**: files whose name has a content hash (`app.1a2b3c4d.js`,
+  `index-BXk2.css`) are cached for a year (`immutable`); everything else is
+  revalidated (`no-cache`), so a deploy shows at once.
+- **Unknown paths**: with `spa`, `/index.html` (client-side routing);
+  without it, the site's `/404.html` with status 404 when it has one.
+  `/about` serves `about.html` or `about/index.html`.
+- **Compression**: zstd and gzip.
+- **Other generators**: set `image` to one with the tool, e.g.
+  `hugomods/hugo:exts` with `command: hugo --minify` and `dir: public`.
+
+Caddy listens on `$PORT`, like other builds. Static sites work well with
+[sleeping](/guide/sleeping) for rarely visited pages.
 
 ## Private repositories
 

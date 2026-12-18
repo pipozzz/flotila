@@ -446,8 +446,11 @@ type GitSource struct {
 	Context    string `json:"context,omitempty"`    // subdirectory; default repo root
 	// Builder: "auto" (default) uses the Dockerfile when the context has
 	// one and Railpack (language detection, no Dockerfile) otherwise;
-	// "dockerfile" or "railpack" force one.
+	// "dockerfile" or "railpack" force one; "static" serves files
+	// (source.static).
 	Builder string `json:"builder,omitempty"`
+	// Static: the builder "static" (set with it) serves files with Caddy.
+	Static *StaticSite `json:"static,omitempty"`
 	// Token for private repos. Write-only: stored in the build job's variable.
 	Token string `json:"token,omitempty"`
 	// GitHub is the name of a GitHub App connection: builds get a short-lived
@@ -467,7 +470,7 @@ const (
 	BuilderRailpack   = "railpack"
 )
 
-var Builders = []string{BuilderAuto, BuilderDockerfile, BuilderRailpack}
+var Builders = []string{BuilderAuto, BuilderDockerfile, BuilderRailpack, BuilderStatic}
 
 // CloneURL is the repository URL ending in .git (BuildKit only treats a
 // context as git then; some hosts need it for plain clones too).
@@ -530,8 +533,19 @@ func (a *App) Defaults() {
 		if g.Dockerfile == "" {
 			g.Dockerfile = "Dockerfile"
 		}
+		if g.Static != nil && g.Builder == "" {
+			g.Builder = BuilderStatic
+		}
 		if g.Builder == "" {
 			g.Builder = BuilderAuto
+		}
+		if g.Builder == BuilderStatic {
+			if g.Static == nil {
+				g.Static = &StaticSite{}
+			}
+			g.Static.normalize()
+		} else {
+			g.Static = nil
 		}
 	}
 	for i := range a.Cron {
@@ -598,6 +612,14 @@ func (a *App) Validate() error {
 		}
 		if !slices.Contains(Builders, g.Builder) {
 			errs = append(errs, fmt.Errorf("source.builder must be one of %s", strings.Join(Builders, ", ")))
+		}
+		if g.Static != nil {
+			errs = append(errs, g.Static.validate()...)
+			for _, sv := range a.Services {
+				if len(sv.Command) > 0 {
+					errs = append(errs, fmt.Errorf("service %s: a static site runs Caddy; no command", sv.Name))
+				}
+			}
 		}
 		if g.GitHub != "" && g.Token != "" {
 			errs = append(errs, errors.New("source.token: not with source.github (the GitHub App gives builds their token)"))
