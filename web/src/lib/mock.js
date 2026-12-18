@@ -1284,6 +1284,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) secretStores.push(s); else secretStores[i] = s
     return { store: view(s), rollout: '' }
   }
+  if (p === '/api/backups/copy') {
+    if (method === 'PUT') {
+      if (!body.repository) { backupCopy = { configured: false, databases: [] }; return backupCopy }
+      backupCopy = { configured: true, repository: body.repository, access_key_id: body.access_key_id || undefined, region: body.region || undefined, databases: backupCopy.databases ?? [] }
+    }
+    return structuredClone(backupCopy)
+  }
   if (p === '/api/registries') {
     const hosts = Object.values(apps).map((x) => { const f = (x.image ?? '').split('/')[0]; return /[.:]|^localhost$/.test(f) && x.image.includes('/') ? f : 'registry-1.docker.io' })
     return registries.map((r) => ({ ...r, apps: hosts.filter((h) => h === r.host).length }))
@@ -1794,7 +1801,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const d = dbs.find((x) => x.id === id)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
-    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
+    return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
       ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}),
       pooler: _def ? _def.pooler : d.pooler ? { mode: 'transaction', pool_size: 20, max_clients: 1000 } : undefined,
       ...(_def ? { failover: _def.failover } : id === 'shop--production--main' ? { failover: { after_seconds: 60 }, failovers: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), from: 1, to: 0, reason: 'node node-3 down since ' + new Date(Date.now() - 3 * 86400e3 - 75e3).toISOString().slice(0, 19) + 'Z' }] } : {}) },

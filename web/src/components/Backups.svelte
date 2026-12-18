@@ -13,6 +13,7 @@
   let { o } = $props()
 
   let from = $state(untrack(() => o.id)) // the snapshot source; starts as this item
+  let repo = $state('') // '' the first repository, 'copy' the second (backup.copy)
   let snaps = $state(null)
   let listErr = $state('')
   let listing = $state(false)
@@ -22,9 +23,9 @@
   async function list() {
     if (!can.deploy(o.id) || !o.backup) return
     listing = true; listErr = ''
-    try { snaps = await api.backups(o.kind, o.id, from) } catch (e) { listErr = e.message; snaps = null } finally { listing = false }
+    try { snaps = await api.backups(o.kind, o.id, from, repo) } catch (e) { listErr = e.message; snaps = null } finally { listing = false }
   }
-  $effect(() => { from; list() })
+  $effect(() => { from; repo; list() })
 
   const active = $derived(last?.status === 'queued' || last?.status === 'running')
   async function poll() {
@@ -52,7 +53,7 @@
   async function restore() {
     busy = true
     try {
-      await api.restore(o.kind, o.id, pick.id, pick.node)
+      await api.restore(o.kind, o.id, pick.id, pick.node, repo)
       toast('Restore started')
       open = false
       await poll()
@@ -76,7 +77,8 @@
           <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
             {#if o.summary}<span>{o.summary}</span><span class="text-faint">·</span>{/if}
             <span>Schedule <code class="chip mono">{o.backup.schedule}</code></span><span class="text-faint">·</span>
-            <span>keeps {o.backup.keep_daily ?? 14} daily</span>
+            <span>keeps {o.backup.keep_daily ?? 14} daily{o.backup.keep_weekly ? `, ${o.backup.keep_weekly} weekly` : ''}{o.backup.keep_monthly ? `, ${o.backup.keep_monthly} monthly` : ''}</span>
+            {#if o.backup.copy}<span class="text-faint">·</span><span class="inline-flex items-center gap-1"><Icon name="layers" class="size-3.5" />copied to the second repository</span>{/if}
           </p>
         {:else}
           <p class="mt-1 text-[13px] text-muted">Nothing is backed up, so there is nothing to restore. A disk failure would lose the data.</p>
@@ -103,7 +105,13 @@
     <section class="card overflow-hidden" aria-labelledby="h-snaps">
       <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
         <h2 id="h-snaps" class="mr-auto text-[14px] font-semibold">Snapshots</h2>
-        {#if o.peers?.length > 1}
+        {#if o.backup.copy}
+          <label class="sr-only" for="bk-repo">Repository</label>
+          <select id="bk-repo" bind:value={repo} onchange={() => (from = o.id)} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
+            <option value="">First repository</option><option value="copy">Second repository (copy)</option>
+          </select>
+        {/if}
+        {#if o.peers?.length > 1 && !repo}
           <label class="sr-only" for="bk-from">Snapshots of</label>
           <select id="bk-from" bind:value={from} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]">
             {#each o.peers as p (p)}<option value={p}>{peerLabel(p)}</option>{/each}
@@ -153,7 +161,7 @@
           <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface text-accent"><Icon name="shield" class="size-4" /></span>
           <span class="min-w-0">
             <span class="block font-medium">Snapshot {pick.short_id} · {when(pick.time)}</span>
-            <span class="block text-muted">{fromPeer ? `From ${peerLabel(from)} into ${o.target}` : `Into ${o.target}`}{#if o.showNode && pick.node}{' '}on node <span class="mono">{pick.node}</span>{/if}</span>
+            <span class="block text-muted">{repo === 'copy' ? 'From the second repository, ' : ''}{fromPeer ? `From ${peerLabel(from)} into ${o.target}` : `Into ${o.target}`}{#if o.showNode && pick.node}{' '}on node <span class="mono">{pick.node}</span>{/if}</span>
           </span>
         </div>
         <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{o.warn}</span></p>

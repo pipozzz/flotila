@@ -890,6 +890,22 @@ to the database, no password handling. Cancel and terminate go through
 the same exec and only touch `client backend` processes, so replication
 and postgres's own workers cannot be stopped from the UI.
 
+### Backup retention and the second repository
+
+Retention is restic's own forget policy (`--keep-daily/weekly/monthly`),
+applied by each backup job after its backup. The second repository is
+one per cluster in `flotila/backup-copy` (the control plane's
+variables); jobs read only their own variables, so its keys are copied as
+`COPY_*` into the backup job's variable (rewritten when the settings
+change), into a listing job of its own (`flotila-snapshots-<id>--copy`)
+and into a restore's variable with `FLOTILA_REPO_COPY`. The copy is a
+second `restic backup` of the same dump, not `restic copy`: restic copy
+opens both repositories in one process with one set of S3 credentials,
+which fails for two providers; two backups of one dump cost one more
+upload and keep the repositories independent (either can be restored
+from, neither needs the other). PITR's WAL stream and drills stay on
+the first repository.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

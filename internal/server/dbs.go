@@ -256,6 +256,15 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if d.Backup != nil && d.Backup.Copy {
+		if keys, err := s.copyKeys(); err != nil {
+			httpErr(w, 500, err)
+			return
+		} else if keys == nil {
+			httpErr(w, 422, errors.New("backup.copy: no second backup repository is configured (PUT /api/backups/copy)"))
+			return
+		}
+	}
 	var oldDB *app.Database
 	if old != nil && old.ID == d.ID {
 		oldDB = old
@@ -438,7 +447,13 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 	if err != nil {
 		return err
 	}
-	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), map[string]string{"PASSWORD": pw}); err != nil {
+	vars := map[string]string{"PASSWORD": pw}
+	if d.Backup.Copy {
+		if vars, err = s.withCopyKeys(vars); err != nil {
+			return err
+		}
+	}
+	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), vars); err != nil {
 		return err
 	}
 	_, _, err = s.nomad.Jobs().Register(render.DBBackupJob(d), sysW)
@@ -519,6 +534,9 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteDrills(name); err != nil {
 		slog.Warn("delete db: drill records", "db", name, "err", err)
 	}
+	// A listing of the second repository leaves its job and keys behind.
+	s.purgeJob(render.CopySnapshotsJobID(name), sysW)
+	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.CopySnapshotsJobID(name)), nil)
 	if err := s.removePITRJob(name); err != nil {
 		httpErr(w, 502, err)
 		return

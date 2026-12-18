@@ -305,6 +305,13 @@ func (d *Database) Normalize() {
 type DBBackup struct {
 	Schedule  string `json:"schedule"` // cron
 	KeepDaily int    `json:"keep_daily,omitempty"`
+	// KeepWeekly and KeepMonthly keep the newest backup of that many
+	// weeks and months besides the daily ones (0: none).
+	KeepWeekly  int `json:"keep_weekly,omitempty"`
+	KeepMonthly int `json:"keep_monthly,omitempty"`
+	// Copy stores each backup in the cluster's second repository too
+	// (PUT /api/backups/copy), with the same retention.
+	Copy bool `json:"copy,omitempty"`
 	// PITR (postgres): stream the WAL to the repository continuously and
 	// take a base backup with each scheduled backup, so a new database can
 	// be restored to any point in time within the last KeepDaily days.
@@ -313,6 +320,18 @@ type DBBackup struct {
 	// own schedule and runs a check, so a broken backup shows up before it
 	// is needed.
 	Drill *DBDrill `json:"drill,omitempty"`
+}
+
+// Retention is the backup's restic forget policy.
+func (b *DBBackup) Retention() string {
+	r := fmt.Sprintf("--keep-daily %d", b.KeepDaily)
+	if b.KeepWeekly > 0 {
+		r += fmt.Sprintf(" --keep-weekly %d", b.KeepWeekly)
+	}
+	if b.KeepMonthly > 0 {
+		r += fmt.Sprintf(" --keep-monthly %d", b.KeepMonthly)
+	}
+	return r
 }
 
 // DBDrill schedules restore drills.
@@ -444,6 +463,9 @@ func (d *Database) Validate() error {
 	}
 	if d.MemoryMB < 64 {
 		errs = append(errs, errors.New("memory_mb must be >= 64"))
+	}
+	if b := d.Backup; b != nil && (b.KeepDaily < 1 || b.KeepDaily > 3650 || b.KeepWeekly < 0 || b.KeepWeekly > 520 || b.KeepMonthly < 0 || b.KeepMonthly > 240) {
+		errs = append(errs, errors.New("backup: keep_daily 1-3650, keep_weekly 0-520, keep_monthly 0-240"))
 	}
 	if b := d.Backup; b != nil && strings.TrimSpace(b.Schedule) == "" {
 		errs = append(errs, errors.New("backup needs a schedule"))

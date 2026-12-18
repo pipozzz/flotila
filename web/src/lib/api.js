@@ -140,8 +140,11 @@ export const api = {
   deleteDB: (id, purge) => req('DELETE', `/api/dbs/${enc(id)}${purge ? '?purge_data=true' : ''}`),
 
   // Backups. from = another database of the same kind whose snapshots to list.
-  backups: (kind, id, from) => req('GET', `/api/${kind}/${enc(id)}/backups${from && from !== id ? '?from=' + enc(from) : ''}`),
-  restore: (kind, id, snapshot, node) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '' }),
+  backups: (kind, id, from, repo) => req('GET', `/api/${kind}/${enc(id)}/backups${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
+  // The second backup repository (admin): GET never returns the secrets.
+  backupCopy: () => req('GET', '/api/backups/copy'),
+  putBackupCopy: (body) => req('PUT', '/api/backups/copy', body),
+  restore: (kind, id, snapshot, node, repo) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}) }),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
   backupNow: (id) => req('POST', `/api/dbs/${enc(id)}/backups`),

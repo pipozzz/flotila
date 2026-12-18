@@ -26,6 +26,9 @@ func newDatabaseResource() resource.Resource { return &databaseResource{} }
 type dbBackupModel struct {
 	Schedule  types.String `tfsdk:"schedule"`
 	KeepDaily types.Int64  `tfsdk:"keep_daily"`
+	KeepWeek  types.Int64  `tfsdk:"keep_weekly"`
+	KeepMonth types.Int64  `tfsdk:"keep_monthly"`
+	Copy      types.Bool   `tfsdk:"copy"`
 	PITR      types.Bool   `tfsdk:"pitr"`
 	Drill     types.String `tfsdk:"drill_schedule"`
 	Check     types.String `tfsdk:"drill_check"`
@@ -73,6 +76,9 @@ type apiDB struct {
 	Backup      *struct {
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily,omitempty"`
+		KeepWeek  int64  `json:"keep_weekly,omitempty"`
+		KeepMonth int64  `json:"keep_monthly,omitempty"`
+		Copy      bool   `json:"copy,omitempty"`
 		PITR      bool   `json:"pitr,omitempty"`
 		Drill     *struct {
 			Schedule string `json:"schedule"`
@@ -120,6 +126,12 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 		Attributes: map[string]schema.Attribute{
 			"schedule":   schema.StringAttribute{Required: true, Description: "Cron, e.g. \"0 3 * * *\"."},
 			"keep_daily": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
+			"keep_weekly": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
+				Description: "Also keep the newest backup of that many weeks (0-520)."},
+			"keep_monthly": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
+				Description: "Also keep the newest backup of that many months (0-240)."},
+			"copy": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
+				Description: "Store each backup in the cluster's second repository too (set by an admin: PUT /api/backups/copy), with the same retention."},
 			"pitr": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 				Description: "Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup)."},
 			"drill_schedule": schema.StringAttribute{Optional: true,
@@ -212,6 +224,15 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 		if v := intPtr(m.Backup.KeepDaily); v != nil {
 			bk["keep_daily"] = *v
 		}
+		if v := intPtr(m.Backup.KeepWeek); v != nil && *v > 0 {
+			bk["keep_weekly"] = *v
+		}
+		if v := intPtr(m.Backup.KeepMonth); v != nil && *v > 0 {
+			bk["keep_monthly"] = *v
+		}
+		if !m.Backup.Copy.IsNull() && !m.Backup.Copy.IsUnknown() && m.Backup.Copy.ValueBool() {
+			bk["copy"] = true
+		}
 		b["backup"] = bk
 	}
 	before := r.c.jobVersion(ctx, "dbs", id)
@@ -248,6 +269,7 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 			prior = *m.Backup
 		}
 		m.Backup = &dbBackupModel{Schedule: types.StringValue(d.Backup.Schedule), KeepDaily: types.Int64Value(d.Backup.KeepDaily), PITR: types.BoolValue(d.Backup.PITR),
+			KeepWeek: types.Int64Value(d.Backup.KeepWeek), KeepMonth: types.Int64Value(d.Backup.KeepMonth), Copy: types.BoolValue(d.Backup.Copy),
 			Drill: types.StringNull(), Check: types.StringNull()}
 		if dr := d.Backup.Drill; dr != nil {
 			m.Backup.Drill, m.Backup.Check = types.StringValue(dr.Schedule), optString(dr.Check, prior.Check)

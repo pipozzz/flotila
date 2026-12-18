@@ -58,9 +58,12 @@ Required:
 
 Optional:
 
+- `copy` (Boolean) Store each backup in the cluster's second repository too (set by an admin: PUT /api/backups/copy), with the same retention.
 - `drill_check` (String) The drill's check (SQL; mongosh for MongoDB, a command for Redis); an error fails the drill. Default: count the tables.
 - `drill_schedule` (String) Cron for restore drills: restore the latest backup into a throwaway database and run drill_check.
 - `keep_daily` (Number)
+- `keep_monthly` (Number) Also keep the newest backup of that many months (0-240).
+- `keep_weekly` (Number) Also keep the newest backup of that many weeks (0-520).
 - `pitr` (Boolean) Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup).
 
 

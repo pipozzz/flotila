@@ -186,6 +186,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/git/connections/{name}", s.need(A, s.deleteGitConn))
 	mux.HandleFunc("GET /api/git/connections/{name}/repos", s.need(D, s.gitConnRepos))
 	mux.HandleFunc("GET /api/git/connections/{name}/branches", s.need(D, s.gitConnBranches))
+	mux.HandleFunc("GET /api/backups/copy", s.need(A, s.getBackupCopy))
+	mux.HandleFunc("PUT /api/backups/copy", s.need(A, s.putBackupCopy))
 	mux.HandleFunc("GET /api/registries", s.need(A, s.listRegistries))
 	mux.HandleFunc("PUT /api/registries/{host}", s.need(A, s.putRegistry))
 	mux.HandleFunc("DELETE /api/registries/{host}", s.need(A, s.deleteRegistry))

@@ -38,6 +38,17 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := r.URL.Query().Get("from")
+	if repo := r.URL.Query().Get("repo"); repo == "copy" {
+		if from != "" {
+			httpErr(w, 422, errors.New("repo=copy lists this database's own copies (no from)"))
+			return
+		}
+		s.copySnapshots(w, name)
+		return
+	} else if repo != "" {
+		httpErr(w, 422, errors.New(`repo: "copy" (the second repository) or empty`))
+		return
+	}
 	if from == "" {
 		from = name
 	} else if src, err := s.store.GetDB(from); err != nil || src.Kind != d.Kind || !who(r).sees(src.Project) {
@@ -67,11 +78,16 @@ func (s *Server) snapshots(w http.ResponseWriter, from string) {
 // first; none when the repository does not exist yet. code is the HTTP
 // status for err.
 func (s *Server) listSnapshots(name string, tags ...string) ([]snapshot, int, error) {
+	return s.listSnapshotsJob(render.SnapshotsJobID(name), func(req string) *api.Job { return render.SnapshotsJob(name, req, tags...) })
+}
+
+// listSnapshotsJob runs the listing job mk renders (ID id) once.
+func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]snapshot, int, error) {
 	req := newBuildID()
-	if _, _, err := s.nomad.Jobs().Register(render.SnapshotsJob(name, req, tags...), sysW); err != nil {
+	if _, _, err := s.nomad.Jobs().Register(mk(req), sysW); err != nil {
 		return nil, 502, err
 	}
-	al, err := s.waitOneShot(render.SnapshotsJobID(name), "flotila.req", req, 90*time.Second)
+	al, err := s.waitOneShot(id, "flotila.req", req, 90*time.Second)
 	if err != nil {
 		return nil, 504, err
 	}
@@ -101,6 +117,7 @@ func (s *Server) listSnapshots(name string, tags ...string) ([]snapshot, int, er
 type restoreReq struct {
 	Snapshot string `json:"snapshot"`
 	Node     string `json:"node"` // volume backups: the snapshot's node
+	Repo     string `json:"repo"` // databases: "copy" restores from the second repository
 }
 
 // restoreBody parses the request and refuses a second restore in flight.
@@ -108,6 +125,10 @@ func (s *Server) restoreBody(w http.ResponseWriter, r *http.Request, name string
 	var body restoreReq
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || !snapRe.MatchString(body.Snapshot) {
 		httpErr(w, 400, errors.New(`body must be {"snapshot": "<restic snapshot id>"}`))
+		return body, false
+	}
+	if body.Repo != "" && body.Repo != "copy" {
+		httpErr(w, 422, errors.New(`repo: "copy" (the second repository) or empty`))
 		return body, false
 	}
 	if cur, _ := s.restoreState(name); cur != nil && (cur.Status == "running" || cur.Status == "queued" && time.Since(cur.submitted) < 5*time.Minute) {
@@ -158,7 +179,15 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	s.startRestore(w, name, body.Snapshot, map[string]string{"PASSWORD": pw},
+	secrets := map[string]string{"PASSWORD": pw}
+	if body.Repo == "copy" {
+		if secrets, err = s.withCopyKeys(secrets); err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+		secrets["FLOTILA_REPO_COPY"] = "1"
+	}
+	s.startRestore(w, name, body.Snapshot, secrets,
 		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot) })
 }
 
