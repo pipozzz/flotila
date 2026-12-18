@@ -67,12 +67,29 @@ func resticTask(name, script string, tmpl string) *api.Task {
 // for any of tags, if given). req makes every request a new job version,
 // so it runs again.
 func SnapshotsJob(name, req string, tags ...string) *api.Job {
-	job, tg := oneShot(SnapshotsJobID(name), map[string]string{"flotila": "snapshots", "flotila.app": name, "flotila.req": req})
+	return snapshotsJob(SnapshotsJobID(name), name, req, "", tags)
+}
+
+// CopySnapshotsJobID lists a name's snapshots in the second repository;
+// its own variable holds that repository's COPY_* keys.
+func CopySnapshotsJobID(name string) string { return SnapshotsJobID(name) + "--copy" }
+
+// CopySnapshotsJob is SnapshotsJob in the second repository.
+func CopySnapshotsJob(name, req string, tags ...string) *api.Job {
+	return snapshotsJob(CopySnapshotsJobID(name), name, req, CopyRepoEnv, tags)
+}
+
+func snapshotsJob(id, name, req, env string, tags []string) *api.Job {
+	job, tg := oneShot(id, map[string]string{"flotila": "snapshots", "flotila.app": name, "flotila.req": req})
 	if len(tags) == 0 {
 		tags = []string{name}
 	}
+	tmpl := repoCreds
+	if env != "" {
+		tmpl += optVar(id)
+	}
 	tg.Tasks = []*api.Task{resticTask("restic",
-		`restic snapshots --json --host flotila --tag `+strings.Join(tags, " --tag "), repoCreds)}
+		env+`restic snapshots --json --host flotila --tag `+strings.Join(tags, " --tag "), tmpl)}
 	return job
 }
 
@@ -84,7 +101,8 @@ func restoreJob(name, restoreID, snapshot, fetchScript string, restore *api.Task
 		"flotila": "restore", "flotila.app": name,
 		"flotila.restore": restoreID, "flotila.snapshot": snapshot,
 	})
-	fetch := resticTask("fetch", fetchScript, repoCreds)
+	// FLOTILA_REPO_COPY in the restore's variable: from the second repository.
+	fetch := resticTask("fetch", `if [ -n "$FLOTILA_REPO_COPY" ]; then `+CopyRepoEnv+`fi; `+fetchScript, repoCreds+optVar(id))
 	fetch.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: false})
 	tg.Tasks = []*api.Task{fetch, restore}
 	tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)} // room for the dump

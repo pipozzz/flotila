@@ -43,6 +43,11 @@
   let backupOn = $state(true)
   let schedule = $state('0 3 * * *')
   let keep = $state(14)
+  let keepWeekly = $state(0)
+  let keepMonthly = $state(0)
+  let copyOn = $state(false)
+  let copyRepo = $state(null) // the cluster's second repository (admins see it)
+  api.backupCopy().then((c) => (copyRepo = c)).catch(() => {})
   let pitr = $state(false)
   let drillOn = $state(false)
   let drillSchedule = $state('0 5 * * 0')
@@ -83,6 +88,7 @@
       insights0 = insights = !!db.insights
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
+      keepWeekly = db.backup?.keep_weekly ?? 0; keepMonthly = db.backup?.keep_monthly ?? 0; copyOn = !!db.backup?.copy
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
@@ -125,7 +131,7 @@
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
-    if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
+    if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(+keepWeekly ? { keep_weekly: +keepWeekly } : {}), ...(+keepMonthly ? { keep_monthly: +keepMonthly } : {}), ...(copyOn ? { copy: true } : {}), ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
     const target = id ?? `${where.project}--${where.environment}--${name}`
     saving = true
@@ -276,6 +282,15 @@
           </div>
         </Field>
         <Field label="Keep daily backups" id="d-keep"><Stepper id="d-keep" bind:value={keep} min={1} max={365} suffix="days" /></Field>
+        <Field label="Keep weekly" id="d-keepw" optional hint="The newest backup of each of that many weeks, besides the daily ones."><Stepper id="d-keepw" bind:value={keepWeekly} min={0} max={520} suffix="weeks" /></Field>
+        <Field label="Keep monthly" id="d-keepm" optional hint="The newest backup of each of that many months."><Stepper id="d-keepm" bind:value={keepMonthly} min={0} max={240} suffix="months" /></Field>
+        <div class="flex items-start justify-between gap-4 sm:col-span-full">
+          <div>
+            <p class="text-[13.5px] font-medium">Copy to the second repository</p>
+            <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{copyRepo?.configured ? `Each backup is stored in ${copyRepo.repository} too, with the same retention; restore from either.` : copyRepo ? 'No second repository is set up yet: an admin adds one on the System page.' : 'Each backup also goes to the cluster\'s second repository (set up by an admin on the System page).'}</p>
+          </div>
+          <Toggle bind:checked={copyOn} label="Copy to the second repository" disabled={copyRepo && !copyRepo.configured && !copyOn} />
+        </div>
       </div>
       {#if kind === 'postgres'}
         <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">

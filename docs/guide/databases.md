@@ -177,6 +177,32 @@ the app's data, so it has no backups.
 stored on the volume: `NATS_URL` is `nats://app:<password>@<address>`.
 Streams are not backed up.
 
+## Backup retention and a second repository
+
+A database's backups go to the cluster's restic repository (set when the
+cluster was installed). `keep_daily` days of backups stay; `keep_weekly`
+and `keep_monthly` keep the newest backup of that many weeks and months on
+top, for a longer history at little cost:
+
+```json
+"backup": {"schedule": "0 3 * * *", "keep_daily": 14, "keep_weekly": 8, "keep_monthly": 12, "copy": true}
+```
+
+With `copy`, each backup is also stored in a **second repository**: one
+per cluster, at another provider, so a lost bucket or account loses no
+backups. An admin sets it on the **System** page (or `PUT
+/api/backups/copy`): a restic repository URL, its password, and S3 keys
+and region when they differ from the first repository's. The copy is a
+second `restic backup` of the same dump right after the first one, with
+the same retention; a failed copy fails the backup job
+(`backup_failed`).
+
+On the database's **Backups** tab, the repository picker lists the
+snapshots in either repository, and a restore can come from either
+(`GET /api/dbs/{id}/backups?repo=copy`, `POST /api/dbs/{id}/restore
+{"snapshot": "…", "repo": "copy"}`). Point-in-time recovery and restore
+drills use the first repository.
+
 ## pgvector
 
 For embeddings and similarity search, turn on **pgvector** on a postgres

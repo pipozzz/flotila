@@ -16,6 +16,8 @@ namespace "flotila-system" {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-restore-*" { capabilities = ["read", "write", "list", "destroy"] }
+    # listing the second backup repository: its keys for one job (server/backupcopy.go)
+    path "nomad/jobs/flotila-snapshots-*" { capabilities = ["read", "write", "list", "destroy"] }
     # point-in-time recovery: the WAL stream job's secrets, and the
     # repository credentials (nomad/jobs) a restore copies (server/pitr.go)
     path "nomad/jobs/flotila-wal-*"     { capabilities = ["read", "write", "list", "destroy"] }

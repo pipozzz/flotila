@@ -419,3 +419,39 @@ func TestStaticSiteBuild(t *testing.T) {
 		t.Errorf("build script:\n%s", script)
 	}
 }
+
+func TestBackupCopyAndRetention(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--db", Name: "db", Kind: "postgres",
+		Backup: &app.DBBackup{Schedule: "0 3 * * *", KeepDaily: 7, KeepWeekly: 4, KeepMonthly: 12}}
+	script := func(j *api.Job) string {
+		for _, tk := range j.TaskGroups[0].Tasks {
+			if tk.Name == "restic" {
+				return tk.Config["args"].([]string)[0]
+			}
+		}
+		t.Fatal("no restic task")
+		return ""
+	}
+	s := script(DBBackupJob(d))
+	if !strings.Contains(s, "--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune") || strings.Contains(s, "COPY_RESTIC_REPOSITORY") {
+		t.Fatalf("retention, no copy:\n%s", s)
+	}
+	d.Backup.Copy = true
+	s = script(DBBackupJob(d))
+	if strings.Count(s, "restic backup --host flotila --tag shop--prod--db ") != 2 || strings.Count(s, "--keep-monthly 12 --prune") != 2 ||
+		!strings.Contains(s, `(`+CopyRepoEnv) || !strings.HasSuffix(s, "--prune)") {
+		t.Fatalf("copy:\n%s", s)
+	}
+	cp := CopySnapshotsJob("shop--prod--db", "r1")
+	if *cp.ID != "flotila-snapshots-shop--prod--db--copy" || !strings.HasPrefix(cp.TaskGroups[0].Tasks[0].Config["args"].([]string)[0], "set -e; "+CopyRepoEnv) ||
+		!strings.Contains(*cp.TaskGroups[0].Tasks[0].Templates[0].EmbeddedTmpl, `nomadVarExists "nomad/jobs/flotila-snapshots-shop--prod--db--copy"`) {
+		t.Fatalf("copy listing: %+v", cp.TaskGroups[0].Tasks[0])
+	}
+	if s := SnapshotsJob("shop--prod--db", "r1").TaskGroups[0].Tasks[0].Config["args"].([]string)[0]; strings.Contains(s, "COPY_") {
+		t.Fatalf("primary listing: %s", s)
+	}
+	fetch := RestoreJob(d, "r1", "abcd1234").TaskGroups[0].Tasks[0]
+	if !strings.Contains(fetch.Config["args"].([]string)[0], `if [ -n "$FLOTILA_REPO_COPY" ]; then `+CopyRepoEnv) {
+		t.Fatalf("restore fetch: %v", fetch.Config["args"])
+	}
+}

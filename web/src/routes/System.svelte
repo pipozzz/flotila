@@ -5,6 +5,7 @@
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
+  import BackupCopy from '../components/BackupCopy.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
   import GitConnections from '../components/GitConnections.svelte'
   import { api } from '../lib/api.js'
@@ -134,6 +135,7 @@
   <GitHubApps />
   <GitConnections />
   <Registries />
+  <BackupCopy />
   <a href={href.edge()} class="card mt-6 flex items-center gap-3 p-4 text-[13px] hover:border-line-strong">
     <span class="flex size-9 items-center justify-center rounded-lg bg-accent/10 text-accent"><Icon name="shield" class="size-4" /></span>
     <span class="min-w-0 flex-1"><span class="font-medium">Edge DNS, the unknown-app page and CrowdSec</span> are on the <span class="text-accent">Edge</span> page, with the edge's nodes, certificates and routes.</span>

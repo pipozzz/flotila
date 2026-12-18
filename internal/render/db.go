@@ -297,8 +297,8 @@ DBPORT={{ .Port }}
 			// The dump snapshot keeps its path; the base backup is a
 			// snapshot of its own (BaseTag), with the same retention.
 			bj.dump(d.Image(), script+"\n"+baseBackup, addr)
-			bj.also = fmt.Sprintf(`restic backup --host flotila --tag %[1]s /alloc/data/base; restic forget --host flotila --tag %[1]s --keep-daily %[2]d; `, BaseTag(d.ID), d.Backup.KeepDaily)
-			return bj.finish("/alloc/data/"+DumpFile["postgres"], d.Backup.KeepDaily)
+			bj.also = fmt.Sprintf(`restic backup --host flotila --tag %[1]s /alloc/data/base; restic forget --host flotila --tag %[1]s %[2]s; `, BaseTag(d.ID), d.Backup.Retention())
+			return bj.finishPolicy("/alloc/data/"+DumpFile["postgres"], d.Backup.Retention(), d.Backup.Copy)
 		}
 	case "mysql":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysqldump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
@@ -306,7 +306,7 @@ DBPORT={{ .Port }}
 		// sqld's own /dump stops silently at a table whose name needs
 		// quotes; this dump is plain Hrana queries in one read transaction.
 		bj.dump(curlImage, libsqlDump+"\n} > /alloc/data/"+DumpFile["libsql"], addr)
-		return bj.finish("/alloc/data", d.Backup.KeepDaily)
+		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 	case "mongodb":
 		script = mongoAuth + fmt.Sprintf(`mongodump "$@" --host "$DBHOST" --port "$DBPORT" --db %s --archive=/alloc/data/dump.archive`, d.Name)
 	case "mariadb":
@@ -316,7 +316,7 @@ DBPORT={{ .Port }}
 	case "clickhouse":
 		bj.dump(curlImage, "DB="+app.EngineDB(d.Kind, d.Name)+"\n"+strings.TrimSpace(clickhouseDump), addr)
 		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
-		return bj.finish("/alloc/data", d.Backup.KeepDaily)
+		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 	case "s3":
 		// A copy of the bucket as files: restic keeps the unchanged ones
 		// once, so each backup stores only what changed.
@@ -324,10 +324,10 @@ DBPORT={{ .Port }}
 rclone sync "s3:$BUCKET" /alloc/data/s3
 echo "flotila: copied $(find /alloc/data/s3 -type f | wc -l) objects of $BUCKET"`, addr)
 		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
-		return bj.finish("/alloc/data", d.Backup.KeepDaily)
+		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 	}
 	bj.dump(d.Image(), script, addr)
-	return bj.finish("/alloc/data", d.Backup.KeepDaily)
+	return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 }
 
 // libsql dump and restore run in a curl image (sqld's has no client);

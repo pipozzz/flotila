@@ -354,6 +354,20 @@ func ownVar(id string) string {
 
 const resticImage = "restic/restic:0.17.3"
 
+// CopyRepoEnv switches restic to the cluster's second repository: the
+// COPY_* keys the control plane copies into the job's own variable. S3
+// keys and region of its own when set, else the first repository's.
+const CopyRepoEnv = `[ -n "$COPY_RESTIC_REPOSITORY" ] || { echo "flotila: no second repository is configured" >&2; exit 1; }; ` +
+	`export RESTIC_REPOSITORY="$COPY_RESTIC_REPOSITORY" RESTIC_PASSWORD="$COPY_RESTIC_PASSWORD"; ` +
+	`if [ -n "$COPY_AWS_ACCESS_KEY_ID" ]; then export AWS_ACCESS_KEY_ID="$COPY_AWS_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$COPY_AWS_SECRET_ACCESS_KEY"; fi; ` +
+	`if [ -n "$COPY_AWS_DEFAULT_REGION" ]; then export AWS_DEFAULT_REGION="$COPY_AWS_DEFAULT_REGION"; fi; `
+
+// optVar renders the job's own variable when it exists.
+func optVar(id string) string {
+	return fmt.Sprintf(`{{ if nomadVarExists "nomad/jobs/%[1]s" }}{{ with nomadVar "nomad/jobs/%[1]s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
+{{ end }}{{ end }}{{ end }}`, id)
+}
+
 // NodeTag prefixes the snapshot tag naming the node a backup ran on; a host
 // path can only be restored there.
 const NodeTag = "flotila-node="
@@ -424,11 +438,23 @@ func (b *backup) dump(image, script, extra string) {
 }
 
 func (b *backup) finish(path string, keep int) *api.Job {
-	b.restic.SetConfig("args", []string{fmt.Sprintf(
-		`set -e; restic cat config >/dev/null 2>&1 || restic init; `+
-			`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `+b.also+
-			`restic forget --host flotila --tag %[1]s --keep-daily %[3]d --prune`,
-		b.tag, path, keep)})
+	return b.finishPolicy(path, fmt.Sprintf("--keep-daily %d", keep), false)
+}
+
+// finishPolicy adds the restic task: backup, the extra commands, forget
+// with the retention policy; with copy, the same backup into the second
+// repository (CopyRepoEnv) with the same retention. A second restic
+// backup rather than restic copy: each repository keeps its own
+// credentials (restic copy reads both with one set of S3 keys).
+func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
+	run := fmt.Sprintf(`restic cat config >/dev/null 2>&1 || restic init; `+
+		`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `, b.tag, path)
+	forget := fmt.Sprintf(`restic forget --host flotila --tag %s %s --prune`, b.tag, policy)
+	script := `set -e; ` + run + b.also + forget
+	if copy {
+		script += `; echo "flotila: copying to the second repository"; (` + CopyRepoEnv + run + forget + `)`
+	}
+	b.restic.SetConfig("args", []string{script})
 	b.restic.Env = map[string]string{"NODE": "${node.unique.name}"}
 	b.tg.Tasks = append(b.tg.Tasks, b.restic)
 	b.job.TaskGroups = []*api.TaskGroup{b.tg}

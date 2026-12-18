@@ -4119,6 +4119,105 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("backup copy", func(t *testing.T) {
+		// The second repository: an admin sets it, a database opts in with
+		// backup.copy, its backup job carries the keys and copies each
+		// backup with the same retention. With FLOTILA_IT_RESTIC a backup
+		// runs and is listed and restored from the copy.
+		root.t = t
+		p := "itcopy"
+		id := p + "--prod--cache"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		copyRepo := "rest:http://127.0.0.1:1/never"
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+			copyRepo = repo + "-copy"
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("PUT", "/api/backups/copy", map[string]any{"repository": ""})
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		if c := root.must(200, "GET", "/api/backups/copy", nil); get(c, "configured") != false {
+			t.Fatalf("copy before: %v", c)
+		}
+		backup := map[string]any{"schedule": "0 3 * * *", "keep_daily": 3, "keep_weekly": 2, "copy": true}
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": backup}) // nothing to copy to
+		root.must(422, "PUT", "/api/backups/copy", map[string]any{"repository": "s3:host/bucket with space", "password": "x"})
+		root.must(422, "PUT", "/api/backups/copy", map[string]any{"repository": copyRepo})                                           // no password
+		root.must(422, "PUT", "/api/backups/copy", map[string]any{"repository": copyRepo, "password": "it2", "access_key_id": "AK"}) // no secret
+		c := root.must(200, "PUT", "/api/backups/copy", map[string]any{"repository": copyRepo, "password": "it2"})
+		if get(c, "configured") != true || get(c, "password") != nil {
+			t.Fatalf("copy: %v", c)
+		}
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_monthly": 999}})
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": backup})
+		vars, _ := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.BackupJobID(id)))
+		if vars["COPY_RESTIC_REPOSITORY"] != copyRepo || vars["COPY_RESTIC_PASSWORD"] != "it2" || vars["PASSWORD"] == "" {
+			t.Fatalf("backup job keys: %v", slices.Collect(maps.Keys(vars)))
+		}
+		job, _, err := nc.Jobs().Info(render.BackupJobID(id), sysQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var script string
+		for _, tk := range job.TaskGroups[0].Tasks {
+			if tk.Name == "restic" {
+				script = tk.Config["args"].([]any)[0].(string)
+			}
+		}
+		if strings.Count(script, "--keep-daily 3 --keep-weekly 2 --prune") != 2 {
+			t.Fatalf("backup script:\n%s", script)
+		}
+		if c := root.must(200, "GET", "/api/backups/copy", nil); fmt.Sprint(get(c, "databases")) != "["+id+"]" {
+			t.Fatalf("copying databases: %v", c)
+		}
+		root.must(409, "PUT", "/api/backups/copy", map[string]any{"repository": ""}) // in use
+		// New keys reach the backup job; the stored password is kept.
+		root.must(200, "PUT", "/api/backups/copy", map[string]any{"repository": copyRepo, "region": "eu-1"})
+		if vars, _ := s.store.GetVar(render.SystemNamespace, store.EnvPath(render.BackupJobID(id))); vars["COPY_AWS_DEFAULT_REGION"] != "eu-1" || vars["COPY_RESTIC_PASSWORD"] != "it2" {
+			t.Fatalf("keys after an update: %v", slices.Collect(maps.Keys(vars)))
+		}
+		root.must(422, "GET", "/api/dbs/"+id+"/backups?repo=other", nil)
+		root.must(422, "POST", "/api/dbs/"+id+"/restore", map[string]any{"snapshot": "abcd1234", "repo": "other"})
+		if repo == "" {
+			t.Log("FLOTILA_IT_RESTIC not set: no backup runs")
+			return
+		}
+		waitHealthy(t, root, "dbs", id, 0)
+		allocExec(t, nc, id, "redis", "sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning set copied yes`)
+		root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+		var snap string
+		for deadline := time.Now().Add(4 * time.Minute); snap == ""; time.Sleep(5 * time.Second) {
+			if list, ok := root.must(200, "GET", "/api/dbs/"+id+"/backups?repo=copy", nil).([]any); ok && len(list) > 0 {
+				snap = fmt.Sprint(get(list, 0, "id"))
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no backup in the second repository")
+			}
+		}
+		if list := root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any); len(list) == 0 {
+			t.Fatal("no backup in the first repository")
+		}
+		allocExec(t, nc, id, "redis", "sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning del copied`)
+		root.must(200, "POST", "/api/dbs/"+id+"/restore", map[string]any{"snapshot": snap, "repo": "copy"})
+		for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+			st := fmt.Sprint(get(root.must(200, "GET", "/api/dbs/"+id+"/restore", nil), "status"))
+			if st == "succeeded" {
+				break
+			}
+			if st == "failed" || time.Now().After(deadline) {
+				t.Fatalf("restore from the copy: %v", root.must(200, "GET", "/api/dbs/"+id+"/restore", nil))
+			}
+		}
+		if v := allocExec(t, nc, id, "redis", "sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning get copied`); v != "yes" {
+			t.Fatalf("restored value: %q", v)
+		}
+	})
+
 	t.Run("point-in-time recovery", func(t *testing.T) {
 		// backup.pitr: the WAL stream job and the replication setup; a
 		// switch of the environment's apps (links, references, groups) to

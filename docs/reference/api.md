@@ -351,6 +351,8 @@ POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successf
 GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
+                                 backup: "keep_daily" (default 14), "keep_weekly", "keep_monthly",
+                                 "copy":true (also into the second repository; 422 without one)
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
                                  | clickhouse | s3 | meilisearch | nats (meilisearch and
                                  nats have no backups: "backup" is 422; s3: name ≥ 3
@@ -413,8 +415,10 @@ GET    /api/dbs/{id}/credentials   user, password, database, cluster-internal ad
                                  meilisearch: master_key; s3: access_key_id,
                                  secret_access_key, bucket, region)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
-                                 database of the same kind, to clone it here)
-POST   /api/dbs/{id}/restore   {"snapshot": "<id>"}: load the backup into the running db
+                                 database of the same kind, to clone it here; ?repo=copy lists
+                                 the second repository)
+POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the second
+                                 repository): load the backup into the running db
                                  (422 for kinds without backups)
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
@@ -451,6 +455,14 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
 POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer)
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes
+GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
+                                 "access_key_id","region","databases" (that copy to it)}; the
+                                 password and secret key are never returned
+PUT    /api/backups/copy       {"repository","password","access_key_id","secret_access_key",
+                                 "region"} (admin): omitted secrets keep the stored ones; the
+                                 copying databases' backup jobs get the new keys;
+                                 {"repository":""} removes it (409 while databases copy);
+                                 see [Backup retention and a second repository](/guide/databases#backup-retention-and-a-second-repository)
 POST   /api/dbs/{id}/promote   {"member":1} (admin): that member becomes the primary; the
                                  old one restarts as its replica → {"primary","previous"};
                                  409 when it is the primary already

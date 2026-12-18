@@ -127,7 +127,8 @@ without one, `source.builder`, docs/guide/builds.md; static sites: `source.stati
 a generated Dockerfile with Caddy, `app/static.go`, `render/static.go`; or an uploaded local
 directory, `flotila deploy -dir`, `server/uploads.go`) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
-redis, clickhouse on dynamic host volumes, restic backups, restore and clone;
+redis, clickhouse on dynamic host volumes, restic backups, restore and clone (retention daily/weekly/monthly, `backup.copy`
+into the cluster's second repository, `server/backupcopy.go`);
 services on the same model: s3 object storage via Garage with a setup task
 (backed up with rclone), meilisearch and nats with JetStream (no backups,
 `app.Kinds` `NoBackup`), link companions in `app.DBLink.Companions`;
