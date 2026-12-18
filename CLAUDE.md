@@ -147,7 +147,12 @@ viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
 webhook); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
-templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, custom); `flotila.yaml`
+templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, custom) and
+template registries (index.json at a URL or a GitHub repository at a ref,
+sha256 per file, optional ed25519 signature, cached in
+`flotila/template-cache/`, refs `registry:name`, a registry template
+replaces a built-in one of the same name; `templates/registry.go`,
+`server/templateregistries.go`, `flotila templates index|keygen`); `flotila.yaml`
 export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`,
 `env set`, `deploy -wait`, `rollback`, `release`; docs/guide/cli.md); Terraform provider (released for the Registry by
 `terraform-provider.yml` on `terraform-provider/v*` tags: mirror repo

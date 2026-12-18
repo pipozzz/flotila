@@ -1,5 +1,6 @@
 name: n8n
 title: n8n
+version: "1.0.0"
 description: Workflow automation with a PostgreSQL database backed up daily.
 notes: "Open https://${domain} to create the owner account."
 params:

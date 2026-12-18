@@ -10,37 +10,116 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/templates"
 )
 
-// allTemplates: the built-in ones, then the stored ones.
+// allTemplates: the custom ones, each registry's (by registry name), then
+// the built-in ones, marked when a registry template of the same name
+// replaces them.
 func (s *Server) allTemplates() ([]*templates.Template, error) {
-	out := templates.Builtin()
+	var out []*templates.Template
 	names, err := s.store.ListTemplates()
 	if err != nil {
 		return nil, err
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		if t, err := s.template(n); err == nil && !t.Builtin {
+		if t, err := s.customTemplate(n); err == nil {
 			out = append(out, t)
+		}
+	}
+	fromReg, err := s.registryTemplates()
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, fromReg...)
+	for _, t := range templates.Builtin() {
+		if i := slices.IndexFunc(fromReg, func(r *templates.Template) bool { return r.Name == t.Name }); i >= 0 {
+			t.ShadowedBy = fromReg[i].Source
+		}
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (s *Server) customTemplate(name string) (*templates.Template, error) {
+	src, err := s.store.GetTemplate(name)
+	if err != nil {
+		return nil, err
+	}
+	t, err := templates.Parse(src)
+	if err != nil {
+		return nil, err
+	}
+	t.Source, t.Ref = "custom", t.Name
+	return t, nil
+}
+
+// registryTemplates: the cached templates of every registry. One that no
+// longer parses (an older flotila reading a newer cache) is left out.
+func (s *Server) registryTemplates() ([]*templates.Template, error) {
+	regs, err := s.store.ListTemplateRegistries()
+	if err != nil {
+		return nil, err
+	}
+	var out []*templates.Template
+	for _, r := range regs {
+		cached, err := s.store.CachedTemplates(r.Name)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range cached {
+			if t, err := templates.Parse(c.Source); err == nil {
+				t.Source, t.Ref = r.Name, r.Name+":"+t.Name
+				out = append(out, t)
+			}
 		}
 	}
 	return out, nil
 }
 
-func (s *Server) template(name string) (*templates.Template, error) {
-	for _, t := range templates.Builtin() {
-		if t.Name == name {
-			return t, nil
+// template finds a template by ref: "registry:name" in that registry's
+// cache, or a bare name as custom, then in the registries (by name), then
+// built in, so a registry replaces a built-in template of the same name and
+// the built-in one is the fallback until a registry has been fetched.
+func (s *Server) template(ref string) (*templates.Template, error) {
+	if reg, name, ok := strings.Cut(ref, ":"); ok {
+		if app.ValidSegment("registry", reg) != nil || app.ValidSegment("template", name) != nil {
+			return nil, store.ErrNotFound
 		}
+		c, err := s.store.CachedTemplate(reg, name)
+		if err != nil {
+			return nil, err
+		}
+		t, err := templates.Parse(c.Source)
+		if err != nil {
+			return nil, err
+		}
+		t.Source, t.Ref = reg, ref
+		return t, nil
 	}
-	src, err := s.store.GetTemplate(name)
+	if t, err := s.customTemplate(ref); !errors.Is(err, store.ErrNotFound) {
+		return t, err
+	}
+	regs, err := s.store.ListTemplateRegistries()
 	if err != nil {
 		return nil, err
 	}
-	return templates.Parse(src)
+	for _, r := range regs {
+		if _, err := s.store.CachedTemplate(r.Name, ref); err == nil {
+			return s.template(r.Name + ":" + ref)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return nil, err
+		}
+	}
+	for _, t := range templates.Builtin() {
+		if t.Name == ref {
+			return t, nil
+		}
+	}
+	return nil, store.ErrNotFound
 }
 
 func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +259,8 @@ func (s *Server) deployTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pl.Notes = nil // about the rest of the environment
-	out := map[string]any{"plan": pl, "notes": notes}
+	out := map[string]any{"plan": pl, "notes": notes,
+		"template": map[string]string{"ref": t.Ref, "source": t.Source, "version": t.Version}}
 	if b.DryRun {
 		writeJSON(w, out)
 		return

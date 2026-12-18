@@ -10,11 +10,18 @@ export async function loadTemplates(force = false) {
   return tpl.list
 }
 
+// What the badge on a card says: built-in, custom or the registry's name.
+export const sourceLabel = (t) => (t.source === 'builtin' || (!t.source && t.builtin) ? 'built-in' : !t.source || t.source === 'custom' ? 'custom' : t.source)
+// The ID to deploy by ("name" or "registry:name"); older servers had only names.
+export const refOf = (t) => t.ref || t.name
+// Templates offered for use: a built-in one a registry replaces is hidden.
+export const usable = (list) => (list ?? []).filter((t) => !t.shadowed_by)
+
 // GET returns the parsed template, not its source: rebuild YAML in the
 // order a person would write it.
 export function templateYAML(t) {
   const o = {}
-  for (const k of ['name', 'title', 'description', 'notes', 'params', 'databases', 'apps']) {
+  for (const k of ['name', 'title', 'version', 'description', 'notes', 'params', 'databases', 'apps']) {
     if (t[k] !== undefined && t[k] !== '' && !(Array.isArray(t[k]) && !t[k].length)) o[k] = t[k]
   }
   return toYAML(o)

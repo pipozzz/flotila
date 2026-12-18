@@ -635,6 +635,24 @@ and creates nothing a plan would not. New host volumes are pinned to the
 node with the most free CPU and memory: the job follows its volume, and
 Nomad alone may pick a full node, leaving the job unplaceable.
 
+Template registries are read over plain HTTPS (a GitHub repository through
+raw.githubusercontent.com at a ref), not git: the control plane image has
+no git and a registry is just `index.json` plus files. The index carries a
+sha256 per file, so one ed25519 signature over the index covers every
+template; a public key is optional per registry, and a commit or tag as
+`ref` pins it. A refresh writes the templates into Nomad Variables
+(`flotila/template-cache/<registry>/<name>`, one variable each: a whole
+registry in one could pass the variable size limit) and listing or
+deploying only reads that cache, so the gallery works when GitHub is down
+and every replica sees the same version. A failed fetch keeps the last good
+copy; a file that does not match its hash keeps its old copy only. A
+template is addressed as `registry:name`; a bare name resolves custom, then
+registries, then built in, so a registry can ship a newer Ghost under the
+same name (the label `template=ghost` stays, and rollouts by label still
+find every Ghost) while the built-in templates are the offline fallback.
+Changing a registry's URL, ref or key drops its cache: nothing fetched
+under the old trust may stay.
+
 ### Projects as code
 Plan compares a canonical form of each app and database (defaults filled,
 links by name, env by key) built from the file and from the stored record;

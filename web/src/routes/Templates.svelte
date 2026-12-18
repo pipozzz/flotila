@@ -1,19 +1,25 @@
 <script>
   // Templates: everyone sees them and can start one in an environment;
-  // admins add, edit and delete their own (built-ins are read-only).
+  // admins add, edit and delete their own (built-ins and registry ones are
+  // read-only) and manage the registries.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Copy from '../components/Copy.svelte'
   import TemplateCard from '../components/TemplateCard.svelte'
+  import TemplateRegistries from '../components/TemplateRegistries.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName } from '../lib/templates.svelte.js'
+  import { tpl, loadTemplates, templateYAML, exampleTemplate, sourceName, sourceLabel, refOf } from '../lib/templates.svelte.js'
 
   loadTemplates(true)
-  const builtins = $derived((tpl.list ?? []).filter((t) => t.builtin))
-  const custom = $derived((tpl.list ?? []).filter((t) => !t.builtin))
+  const builtinsAll = $derived((tpl.list ?? []).filter((t) => sourceLabel(t) === 'built-in'))
+  const builtins = $derived(builtinsAll.filter((t) => !t.shadowed_by))
+  const replaced = $derived(builtinsAll.filter((t) => t.shadowed_by))
+  const custom = $derived((tpl.list ?? []).filter((t) => sourceLabel(t) === 'custom'))
+  // Registry templates grouped by registry, in the server's order.
+  const fromRegs = $derived(Object.entries(Object.groupBy((tpl.list ?? []).filter((t) => !['built-in', 'custom'].includes(sourceLabel(t))), (t) => t.source)))
 
   // ---- use: pick where ----
   let useOf = $state(null)
@@ -21,7 +27,7 @@
   let where = $state('')
   const targets = $derived(fleet.projects.flatMap((p) => p.environments.map((e) => `${p.name}/${e}`)))
   function openUse(t) { useOf = t; where = targets[0] ?? ''; useOpen = true }
-  function doUse() { const [p, e] = where.split('/'); useOpen = false; go(href.fromTemplate(p, e, useOf.name)) }
+  function doUse() { const [p, e] = where.split('/'); useOpen = false; go(href.fromTemplate(p, e, refOf(useOf))) }
 
   // ---- view / edit ----
   let edOpen = $state(false)
@@ -29,7 +35,7 @@
   let edError = $state('')
   let saving = $state(false)
   const srcName = $derived(ed ? sourceName(ed.src) : '')
-  function openView(t) { ed = { mode: 'view', name: t.name, title: t.title, src: templateYAML(t) }; edError = ''; edOpen = true }
+  function openView(t) { ed = { mode: 'view', name: t.name, ref: refOf(t), title: t.title, source: sourceLabel(t), src: templateYAML(t) }; edError = ''; edOpen = true }
   function openNew(from) {
     const src = from ? templateYAML({ ...from, name: `${from.name}-custom`, title: `${from.title} (custom)` }) : exampleTemplate
     ed = { mode: 'new', name: '', src }; edError = ''; edOpen = true
@@ -45,7 +51,7 @@
     const n = srcName
     if (!n) { edError = 'The template needs a top-level name: line.'; return }
     if (ed.mode === 'edit' && n !== ed.name) { edError = `Renaming is not supported here: keep name: ${ed.name}, or add a new template.`; return }
-    if (ed.mode === 'new' && tpl.list?.some((t) => t.name === n)) { edError = `A template named ${n} already exists.`; return }
+    if (ed.mode === 'new' && custom.concat(builtinsAll).some((t) => t.name === n)) { edError = `A template named ${n} already exists.`; return }
     saving = true
     try {
       await api.putTemplate(n, ed.src)
@@ -89,11 +95,11 @@
   {:else}
     {#snippet grid(list)}
       <ul class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {#each list as t (t.name)}
+        {#each list as t (refOf(t))}
           <li class="flex">
             <TemplateCard {t}>
               {#if can.deployAny()}<button type="button" class="btn-primary h-8 px-3 text-[12.5px]" onclick={() => openUse(t)}><Icon name="rocket" class="size-3.5" />Use…</button>{/if}
-              {#if can.admin() && !t.builtin}
+              {#if can.admin() && sourceLabel(t) === 'custom'}
                 <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" onclick={() => openEdit(t)}>Edit</button>
                 <button type="button" class="btn-ghost ml-auto size-8 px-0 text-faint hover:text-bad" aria-label="Delete {t.title}" title="Delete" onclick={() => { delOf = t; delOpen = true }}><Icon name="x" class="size-4" /></button>
               {:else}
@@ -117,11 +123,21 @@
       {/if}
     </section>
 
+    {#each fromRegs as [reg, list] (reg)}
+      <section class="mt-8" aria-labelledby="h-reg-{reg}">
+        <h2 id="h-reg-{reg}" class="label">From {reg} · {list.length}</h2>
+        {@render grid(list)}
+      </section>
+    {/each}
+
     <section class="mt-8" aria-labelledby="h-builtin">
       <h2 id="h-builtin" class="label">Built in · {builtins.length}</h2>
-      {@render grid(builtins)}
+      {#if replaced.length}<p class="mt-1 text-[12.5px] text-faint">Replaced by registry templates of the same name: {replaced.map((t) => `${t.title} (${t.shadowed_by})`).join(', ')}. They come back when the registry is removed.</p>{/if}
+      {#if builtins.length}{@render grid(builtins)}{/if}
     </section>
   {/if}
+
+  <TemplateRegistries onchange={() => loadTemplates(true)} />
 </div>
 
 <Modal bind:open={useOpen} title="Use {useOf?.title}">
@@ -137,10 +153,10 @@
   {/snippet}
 </Modal>
 
-<Modal bind:open={edOpen} xl title={ed?.mode === 'new' ? 'New template' : ed?.mode === 'edit' ? `Edit ${ed?.name}` : `${ed?.title ?? ''} (built in)`}>
+<Modal bind:open={edOpen} xl title={ed?.mode === 'new' ? 'New template' : ed?.mode === 'edit' ? `Edit ${ed?.name}` : `${ed?.title ?? ''} (${ed?.source === 'built-in' ? 'built in' : `from ${ed?.source}`})`}>
   {#if ed}
     {#if ed.mode === 'view'}
-      <p class="mb-2 text-[13px]">Built-in templates are read-only. To change one, start a custom template from it.</p>
+      <p class="mb-2 text-[13px]">{ed.source === 'built-in' ? 'Built-in' : 'Registry'} templates are read-only. To change one, start a custom template from it.{#if ed.source !== 'built-in'} Deploy it as <span class="mono">{ed.ref}</span>.{/if}</p>
     {:else}
       <p class="mb-2 text-[13px]">A fragment of a <span class="mono">flotila.yaml</span> environment with <span class="mono">${'{'}param{'}'}</span> placeholders; <span class="mono">${'{'}name{'}'}</span> is the instance name. Secret params get a random value when left empty. Built-in names are reserved.</p>
     {/if}
@@ -152,7 +168,7 @@
   {#snippet footer()}
     {#if ed?.mode === 'view'}
       <span class="mr-auto"><Copy text={ed.src} label="Copy source" /></span>
-      {#if can.admin()}<button type="button" class="btn-outline" onclick={() => openNew(tpl.list.find((t) => t.name === ed.name))}>Copy as custom…</button>{/if}
+      {#if can.admin()}<button type="button" class="btn-outline" onclick={() => openNew(tpl.list.find((t) => refOf(t) === ed.ref))}>Copy as custom…</button>{/if}
       <button type="button" class="btn-primary" onclick={() => (edOpen = false)}>Close</button>
     {:else}
       <button type="button" class="btn-ghost" onclick={() => (edOpen = false)}>Cancel</button>

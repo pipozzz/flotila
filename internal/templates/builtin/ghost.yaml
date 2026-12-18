@@ -1,5 +1,6 @@
 name: ghost
 title: Ghost
+version: "1.0.0"
 description: Publishing platform (blog, newsletter) with a MySQL database backed up daily.
 notes: "Open https://${domain}/ghost to create the admin account. Mail (newsletters, sign-in links) needs mail__* env vars."
 params:

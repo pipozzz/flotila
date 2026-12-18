@@ -16,11 +16,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/pipozzz/flotila/internal/compose"
+	"github.com/pipozzz/flotila/internal/templates"
 	"github.com/pipozzz/flotila/internal/yamlx"
 )
 
@@ -31,6 +33,9 @@ const cliUsage = `usage:
   flotila import compose [-f docker-compose.yml] -project P [-env production] [-o flotila.yaml]
                                                convert a compose file (offline;
                                                warnings on stderr)
+  flotila templates index [-dir .] [-key FILE]  write index.json (and index.json.sig
+                                               with -key) for a template registry
+  flotila templates keygen [-o FILE]            new signing key; prints the public key
 
 FLOTILA_URL (https://admin.example.com) and FLOTILA_TOKEN (an API token)
 select the server (or what flotila login stored); FLOTILA_INSECURE=true
@@ -44,7 +49,7 @@ func isCLI(args []string) bool {
 		return false
 	}
 	_, dev := devCommands[args[1]]
-	return dev || args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "import" || args[1] == "help"
+	return dev || args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "import" || args[1] == "templates" || args[1] == "help"
 }
 
 func runCLI(args []string) int {
@@ -66,6 +71,9 @@ func cli(args []string) error {
 	}
 	if cmd == "import" {
 		return importCompose(args[2:])
+	}
+	if cmd == "templates" {
+		return templatesCmd(args[2:])
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	file := fs.String("f", "flotila.yaml", "project file")
@@ -209,6 +217,61 @@ func importCompose(args []string) error {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "wrote %s (%d warnings); next: flotila plan -f %s\n", *out, len(warnings), *out)
+	return nil
+}
+
+// templatesCmd: tools for maintainers of a template registry. Offline.
+func templatesCmd(args []string) error {
+	if len(args) == 0 || (args[0] != "index" && args[0] != "keygen") {
+		fmt.Fprint(os.Stderr, cliUsage)
+		return errors.New("templates: index or keygen")
+	}
+	fs := flag.NewFlagSet("templates "+args[0], flag.ContinueOnError)
+	dir := fs.String("dir", ".", "registry repository (templates/<name>/template.yaml)")
+	key := fs.String("key", "", "private key file (from keygen) to sign index.json")
+	out := fs.String("o", "flotila-templates.key", "keygen: private key file")
+	fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if args[0] == "keygen" {
+		priv, pub := templates.GenerateKey()
+		f, err := os.OpenFile(*out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintln(f, priv); err != nil {
+			f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "wrote the private key to %s (keep it secret, e.g. a CI secret)\npublic key for the registry in flotila:\n", *out)
+		fmt.Println(pub)
+		return nil
+	}
+	idx, err := templates.BuildIndex(*dir)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(*dir, "index.json"), idx, 0o644); err != nil {
+		return err
+	}
+	if *key != "" {
+		priv, err := os.ReadFile(*key)
+		if err != nil {
+			return err
+		}
+		sig, err := templates.Sign(string(priv), idx)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(*dir, "index.json.sig"), sig, 0o644); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(os.Stderr, "wrote", filepath.Join(*dir, "index.json"))
 	return nil
 }
 

@@ -1,5 +1,6 @@
 name: wordpress
 title: WordPress
+version: "1.0.0"
 description: WordPress with a MySQL database backed up daily.
 notes: "Open https://${domain} to finish the installation."
 params:

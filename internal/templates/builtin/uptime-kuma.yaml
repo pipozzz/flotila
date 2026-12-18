@@ -1,5 +1,6 @@
 name: uptime-kuma
 title: Uptime Kuma
+version: "1.0.0"
 description: Uptime monitoring and status pages; data on a volume.
 notes: "Open https://${domain} to create the admin account."
 params:

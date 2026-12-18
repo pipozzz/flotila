@@ -31,7 +31,17 @@ type Template struct {
 	Params      []Param                   `json:"params,omitempty"`
 	Databases   map[string]map[string]any `json:"databases,omitempty"`
 	Apps        map[string]map[string]any `json:"apps"`
-	Builtin     bool                      `json:"builtin"`
+	// Version of the template itself (registries require one), not of
+	// the app it deploys.
+	Version string `json:"version,omitempty"`
+	Builtin bool   `json:"builtin"`
+	// Set by the server, never read from a source: where the template
+	// comes from ("builtin", "custom" or a registry's name), the ID to
+	// deploy it by ("name" or "registry:name") and, on a built-in one, the
+	// registry whose template of the same name replaces it.
+	Source     string `json:"source,omitempty"`
+	Ref        string `json:"ref,omitempty"`
+	ShadowedBy string `json:"shadowed_by,omitempty"`
 }
 
 type Param struct {
@@ -47,6 +57,10 @@ type Param struct {
 var (
 	placeRe = regexp.MustCompile(`\$\{([a-z_][a-z0-9_]*)\}`)
 	paramRe = regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
+	// versionRe: semver and the like (1.2.0, 2024-05-01, v3+build).
+	versionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$`)
+	// A label value cannot hold "+".
+	labelBadRe = regexp.MustCompile(`[^A-Za-z0-9._-]`)
 )
 
 // Parse reads and checks a template (YAML 1.2 or JSON).
@@ -55,11 +69,20 @@ func Parse(b []byte) (*Template, error) {
 	if err != nil {
 		return nil, err
 	}
+	var v struct{ Version any }
+	if json.Unmarshal(js, &v) == nil && v.Version != nil {
+		if _, ok := v.Version.(string); !ok {
+			return nil, fmt.Errorf("version: a string (quote it: version: \"%v\")", v.Version)
+		}
+	}
 	var t Template
 	if err := json.Unmarshal(js, &t); err != nil {
 		return nil, err
 	}
-	t.Builtin = false
+	t.Builtin, t.Source, t.Ref, t.ShadowedBy = false, "", "", ""
+	if t.Version != "" && !versionRe.MatchString(t.Version) {
+		return nil, fmt.Errorf("version %q: letters, digits and . _ - +, at most 40 characters", t.Version)
+	}
 	if err := app.ValidSegment("template", t.Name); err != nil {
 		return nil, err
 	}
@@ -113,7 +136,7 @@ func Builtin() []*Template {
 		if err != nil {
 			panic(fmt.Sprintf("builtin template %s: %v", f, err)) // caught by tests
 		}
-		t.Builtin = true
+		t.Builtin, t.Source, t.Ref = true, "builtin", t.Name
 		out = append(out, t)
 	}
 	return out
@@ -121,7 +144,8 @@ func Builtin() []*Template {
 
 // Expand fills the placeholders for an instance named name. values holds
 // the params given; missing ones take their default, secret ones are
-// generated. Every app gets the label template=<template name> unless set.
+// generated. Every app gets the label template=<template name> unless set,
+// and template-version=<version> when the template has one.
 func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[string]map[string]any, notes string, err error) {
 	if err := app.ValidSegment("name", name); err != nil {
 		return nil, nil, "", err
@@ -170,6 +194,9 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 		}
 		if _, ok := labels["template"]; !ok {
 			labels["template"] = t.Name
+		}
+		if _, ok := labels["template-version"]; !ok && t.Version != "" {
+			labels["template-version"] = labelBadRe.ReplaceAllString(t.Version, "-")
 		}
 		a["labels"] = labels
 	}

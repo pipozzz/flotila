@@ -58,6 +58,7 @@ import (
 	"github.com/pipozzz/flotila/internal/samltest"
 	"github.com/pipozzz/flotila/internal/secretstore/storetest"
 	"github.com/pipozzz/flotila/internal/store"
+	"github.com/pipozzz/flotila/internal/templates"
 )
 
 const itToken = "it-root-token"
@@ -2659,6 +2660,95 @@ done`
 		root.must(200, "PUT", "/api/templates/itsimple", custom)
 		root.must(200, "GET", "/api/templates/itsimple", nil)
 		root.must(204, "DELETE", "/api/templates/itsimple", nil)
+	})
+
+	t.Run("template registries", func(t *testing.T) {
+		root.t = t
+		root.call("DELETE", "/api/template-registries/itreg", nil)
+		// A fake registry: a ghost newer than the built-in one and an
+		// own template, signed with a key made here (never the network).
+		echo := "name: itecho\ntitle: Echo\nversion: \"2.1.0\"\nparams:\n  - {name: domain, required: true}\napps:\n  \"${name}\":\n    image: traefik/whoami:v1.10\n    services: [{name: web, port: 80, domains: [\"${domain}\"]}]\n"
+		ghostSrc, _ := os.ReadFile("../templates/builtin/ghost.yaml")
+		repo := t.TempDir()
+		write := func(p, c string) {
+			os.MkdirAll(filepath.Dir(filepath.Join(repo, p)), 0o755)
+			if err := os.WriteFile(filepath.Join(repo, p), []byte(c), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		priv, pub := templates.GenerateKey()
+		publish := func() {
+			idx, err := templates.BuildIndex(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sig, _ := templates.Sign(priv, idx)
+			write("index.json", string(idx))
+			write("index.json.sig", string(sig))
+		}
+		write("templates/itecho/template.yaml", echo)
+		write("templates/ghost/template.yaml", strings.Replace(string(ghostSrc), `version: "1.0.0"`, `version: "9.0.0"`, 1))
+		publish()
+		regSrv := httptest.NewServer(http.FileServer(http.Dir(repo)))
+		defer regSrv.Close()
+
+		root.must(422, "PUT", "/api/template-registries/itreg", map[string]any{"url": regSrv.URL, "public_key": "nope"})
+		reg := root.must(200, "PUT", "/api/template-registries/itreg", map[string]any{"url": regSrv.URL, "public_key": pub})
+		if get(reg, "error") != nil || get(reg, "templates") != float64(2) || get(reg, "signed") != true || get(reg, "refresh_hours") != float64(24) {
+			t.Fatalf("registry: %v", reg)
+		}
+		var builtinGhost any
+		for _, x := range root.must(200, "GET", "/api/templates", nil).([]any) {
+			if get(x, "ref") == "ghost" {
+				builtinGhost = x
+			}
+		}
+		if get(builtinGhost, "shadowed_by") != "itreg" || get(builtinGhost, "source") != "builtin" {
+			t.Fatalf("built-in ghost: %v", builtinGhost)
+		}
+		// A bare name takes the registry's template over the built-in one.
+		dry := root.must(200, "POST", "/api/templates/ghost/deploy", map[string]any{
+			"project": proj, "environment": "production", "name": "blog",
+			"params": map[string]any{"domain": "blog.it.localhost"}, "dry_run": true})
+		if get(dry, "template", "source") != "itreg" || get(dry, "template", "version") != "9.0.0" {
+			t.Fatalf("ghost from the registry: %v", get(dry, "template"))
+		}
+		dry = root.must(200, "POST", "/api/templates/itreg:itecho/deploy", map[string]any{
+			"project": proj, "environment": "production", "name": "echo",
+			"params": map[string]any{"domain": "echo.it.localhost"}, "dry_run": true})
+		if get(dry, "template", "ref") != "itreg:itecho" || get(dry, "template", "version") != "2.1.0" {
+			t.Fatalf("itecho: %v", dry)
+		}
+
+		// The index promises a new file but serves another: that template
+		// keeps its cached copy, the rest refreshes.
+		write("templates/itecho/template.yaml", strings.Replace(echo, "v1.10", "v1.11", 1))
+		publish()
+		write("templates/itecho/template.yaml", strings.Replace(echo, "v1.10", "v1.12", 1))
+		reg = root.must(200, "POST", "/api/template-registries/itreg/refresh", nil)
+		if get(reg, "problems", "itecho") == nil || get(reg, "templates") != float64(2) {
+			t.Fatalf("changed file: %v", reg)
+		}
+		// A signature that does not verify fails the refresh, the cache stays.
+		write("index.json.sig", "AAAA\n")
+		res := root.must(502, "POST", "/api/template-registries/itreg/refresh", nil)
+		if !strings.Contains(fmt.Sprint(get(res, "error")), "verify") {
+			t.Fatalf("bad signature: %v", res)
+		}
+		root.must(200, "GET", "/api/templates/itreg:itecho", nil)
+		// A template the index drops leaves the cache.
+		os.RemoveAll(filepath.Join(repo, "templates/itecho"))
+		publish()
+		reg = root.must(200, "POST", "/api/template-registries/itreg/refresh", nil)
+		if get(reg, "templates") != float64(1) || get(reg, "problems") != nil {
+			t.Fatalf("after removing itecho: %v", reg)
+		}
+		root.must(404, "GET", "/api/templates/itreg:itecho", nil)
+
+		root.must(204, "DELETE", "/api/template-registries/itreg", nil)
+		if g := root.must(200, "GET", "/api/templates/ghost", nil); get(g, "source") != "builtin" {
+			t.Fatalf("ghost after the registry is gone: %v", g)
+		}
 	})
 
 	t.Run("watch", func(t *testing.T) {

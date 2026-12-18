@@ -256,6 +256,12 @@ export const api = {
   putTemplate: (n, src) => req('PUT', `/api/templates/${enc(n)}`, src, { text: true }),
   deleteTemplate: (n) => req('DELETE', `/api/templates/${enc(n)}`),
   deployTemplate: (n, body) => req('POST', `/api/templates/${enc(n)}/deploy`, body),
+  // Template registries (index.json at a URL, cached in Nomad Variables);
+  // their templates are "registry:name". Refresh: 502 with {error, registry}.
+  templateRegistries: () => req('GET', '/api/template-registries'),
+  putTemplateRegistry: (n, body) => req('PUT', `/api/template-registries/${enc(n)}`, body),
+  deleteTemplateRegistry: (n) => req('DELETE', `/api/template-registries/${enc(n)}`),
+  refreshTemplateRegistry: (n) => req('POST', `/api/template-registries/${enc(n)}/refresh`),
 
   // Partial update: {"services":{"web":{"count":3}}} merges per service.
   patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),
