@@ -16,6 +16,12 @@ namespace "flotila-system" {
     path "nomad/jobs/flotila-backup-*" { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-build-*"  { capabilities = ["read", "write", "list", "destroy"] }
     path "nomad/jobs/flotila-restore-*" { capabilities = ["read", "write", "list", "destroy"] }
+    # point-in-time recovery: the WAL stream job's secrets, and the
+    # repository credentials (nomad/jobs) a restore copies (server/pitr.go)
+    path "nomad/jobs/flotila-wal-*"     { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs"                   { capabilities = ["read"] }
+    # restore drills: a copy of the database's secrets (server/drills.go)
+    path "nomad/jobs/flotila-drill-*"   { capabilities = ["read", "write", "list", "destroy"] }
     # image scans: registry credentials for one scan job (server/scans.go)
     path "nomad/jobs/flotila-scan-*"    { capabilities = ["read", "write", "list", "destroy"] }
     # CrowdSec's Local API and agents (server/crowdsec.go)
@@ -33,7 +39,11 @@ operator {
   policy = "read"
 }
 
-# databases mount their data volume (<db>-data)
+# databases mount their data volume (<db>-data; postgres replicas
+# <db>-data-1, <db>-data-2)
 host_volume "*-data" {
+  policy = "write"
+}
+host_volume "*-data-*" {
   policy = "write"
 }
