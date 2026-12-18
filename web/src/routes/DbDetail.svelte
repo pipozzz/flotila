@@ -13,6 +13,7 @@
   import RestoreDrills from '../components/RestoreDrills.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import Replicas from '../components/Replicas.svelte'
+  import PendingChanges from '../components/PendingChanges.svelte'
   import Insights from '../components/Insights.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
@@ -99,6 +100,8 @@
       {#if can.deploy(id)}<a class="btn-outline ml-auto" href={href.editDB(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
     </div>
   </div>
+
+  <PendingChanges {id} />
 
   {#if origin}
     {@const src = splitId(origin.db)}

@@ -609,6 +609,29 @@ type Project struct {
 	Previews     *Previews `json:"previews,omitempty"`
 	// Quota limits what the project's apps and databases reserve.
 	Quota *Quota `json:"quota,omitempty"`
+	// Protected environments: changes by deployers wait for an approval
+	// (server/approvals.go). Omitted in a PUT keeps them.
+	Protected []ProtectedEnv `json:"protected,omitempty"`
+}
+
+// ProtectedEnv is an environment whose changes need an approval from an
+// admin of the project, or a member of Approvers (a team).
+type ProtectedEnv struct {
+	Environment string `json:"environment"`
+	Approvers   string `json:"approvers,omitempty"`
+}
+
+// teamNameRe: like auth.ValidTeamName (app does not import auth).
+var teamNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+
+// ProtectionOf is the environment's protection (nil: not protected).
+func (p *Project) ProtectionOf(env string) *ProtectedEnv {
+	for i := range p.Protected {
+		if p.Protected[i].Environment == env {
+			return &p.Protected[i]
+		}
+	}
+	return nil
 }
 
 // Previews turns pull/merge requests into environments pr-<number>: a copy
@@ -657,6 +680,19 @@ func (p *Project) Validate() error {
 			errs = append(errs, fmt.Errorf("environment %q twice", e))
 		}
 	}
+	for i, pe := range p.Protected {
+		if !slices.Contains(p.Environments, pe.Environment) {
+			errs = append(errs, fmt.Errorf("protected: no environment %q", pe.Environment))
+		}
+		for _, o := range p.Protected[:i] {
+			if o.Environment == pe.Environment {
+				errs = append(errs, fmt.Errorf("protected: %q twice", pe.Environment))
+			}
+		}
+		if pe.Approvers != "" && !teamNameRe.MatchString(pe.Approvers) {
+			errs = append(errs, fmt.Errorf("protected: approvers %q is not a team name", pe.Approvers))
+		}
+	}
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
@@ -683,6 +719,8 @@ type ProjectFile struct {
 	Project     string    `json:"project"`
 	Description string    `json:"description,omitempty"`
 	Previews    *Previews `json:"previews,omitempty"`
+	// Protected environments; omitted keeps them (only admins change them).
+	Protected []ProtectedEnv `json:"protected,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

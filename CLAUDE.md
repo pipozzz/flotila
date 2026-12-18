@@ -282,7 +282,12 @@ previews' default `previews.sleep_after`; `app/sleep.go`,
 `server/sleep.go`, docs/guide/sleeping.md); scheduled scaling (a
 service's `schedule`: cron entries setting the count or autoscale
 bounds, the entry in force stored in `App.Scheduled` and rendered,
-`app/schedule.go`, `server/schedule.go`, docs/guide/scheduled-scaling.md).
+`app/schedule.go`, `server/schedule.go`, docs/guide/scheduled-scaling.md); deploy approvals (a
+project's `protected` environments: a deployer's writes there are stored
+in `flotila/approvals/` and answered 202, approving replays the request
+through the same handler as the approver, `flotila approvals`, apply
+lists waiting changes; `server/approvals.go`, `store/approvals.go`,
+docs/guide/approvals.md).
 
 What is planned next: the open GitHub issues.
 

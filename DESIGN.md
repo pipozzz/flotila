@@ -946,6 +946,30 @@ count would fight the autoscaler. Sleeping is applied after the schedule
 in the render, so it wins in both directions. Cron matching runs on the
 zone's wall clock as if it were UTC: `cronexpr` misplaces times in zones
 with daylight saving.
+
+### Deploy approvals
+
+A protected environment holds a deployer's write instead of applying it.
+The gate (`server/approvals.go`) wraps the existing handlers inside
+`need()`, so it sees the authenticated identity and the route's project
+and stores the request itself (method, path, path values, body) as one
+Nomad variable under `flotila/approvals/`. Approving replays that
+request through the same handler, as the approver raised to deployer in
+that project and marked as approved, so validation, quotas, scan
+policy, rollouts and audit are the code path of a direct request; there
+is no second, "approved change" format to keep in sync with the API.
+The cost: a PUT is replayed as it was, so it can overwrite what changed
+in between (the approver sees the touched field names; PATCH is the
+safer request). The decision is a check-and-set on the variable before
+the replay, so two approvers cannot both apply it. The body may carry
+env values: it is never returned and is cleared when decided. A rollout
+resolves its targets with a dry run to find the environment; one that
+reaches two protected environments is refused rather than split.
+Admins pass through (the gate is for changes by people who cannot
+deploy there on their own), git push deploys are not gated (the branch
+is the review point), and uploads are refused (the archive is not
+kept). Expiry (7 days) is applied lazily when the list is read, so there
+is no loop; the notify loop picks requests and decisions up as events.
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

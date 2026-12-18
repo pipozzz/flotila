@@ -49,8 +49,19 @@ async function req(method, path, body, { raw = false, signal, text = false } = {
   }
   if (raw) return r
   if (r.status === 204) return null
-  return r.json()
+  const data = await r.json()
+  if (r.status === 202 && data?.approval) throw heldError(data)
+  return data
 }
+
+// 202 with an approval: a protected environment; nothing changed yet. An
+// error, so forms stay open, with .held for who wants to tell it apart.
+function heldError(data) {
+  onHeld(data.approval)
+  return Object.assign(new HttpError(202, `${data.message}. It is applied when an approver accepts it (Approvals).`, data), { held: data.approval })
+}
+let onHeld = () => {}
+export const setHeldHandler = (fn) => (onHeld = fn)
 
 const enc = encodeURIComponent
 
@@ -229,6 +240,11 @@ export const api = {
   mcpTools: async () => (await req('POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' })).result.tools,
   // The event log (deploys, builds, rollouts, alerts, API writes). params:
   // { after | before, limit, type, project }; answers { events, next }.
+  // Changes waiting in protected environments. params: { status, project,
+  // target }; approve applies the change as it was asked for.
+  approvals: (params = {}) => req('GET', '/api/approvals' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
+  approve: (id, comment) => req('POST', `/api/approvals/${enc(id)}/approve`, { comment }),
+  rejectApproval: (id, comment) => req('POST', `/api/approvals/${enc(id)}/reject`, { comment }),
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
   // Signed outgoing webhooks of a project (admin). The secret comes back
   // only from a create or rotate_secret.

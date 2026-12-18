@@ -1,0 +1,103 @@
+# Deploy approvals
+
+A protected environment does not take a deployer's changes directly:
+each one waits until someone else approves it. Use it for production,
+where you want a second pair of eyes on every deploy, or for the
+"four eyes" rule an audit asks for.
+
+## Protecting an environment
+
+Project settings → **Deploy approvals**: turn it on per environment
+and, optionally, name an **approvers team**. Only an admin of the
+project changes this. In the API, `flotila.yaml` and Terraform:
+
+```yaml
+# flotila.yaml
+project: shop
+protected:
+  - environment: production
+    approvers: release      # a team; optional
+environments:
+  production: …
+```
+
+```sh
+curl -X PUT $FLOTILA/api/projects/shop -H "Authorization: Bearer $TOKEN" \
+  -d '{"environments":["production","staging"],
+       "protected":[{"environment":"production","approvers":"release"}]}'
+```
+
+Omitted `protected` keeps what the project has; `[]` removes it.
+
+## What waits
+
+When a **deployer** (someone without the admin role in the project)
+does one of these in a protected environment, the request is stored
+instead of applied, and answered with `202` and the approval:
+
+- creating, changing (PUT or PATCH) or deleting an app;
+- creating or changing a database (deleting one is for admins anyway);
+- env groups of that environment, and the project-wide ones (they reach
+  every environment);
+- a [rollout](/guide/rollouts) whose targets include an app there (a
+  rollout that reaches two protected environments is refused: narrow
+  its labels);
+- retrying a release command, deploying a past build (rollback);
+- `flotila apply`: each change there waits on its own, the others are
+  applied, and the result lists the approval of each waiting change.
+
+Deploying a local directory (`flotila deploy -dir`) is refused in a
+protected environment: the upload is not kept for later.
+
+**Admins of the project deploy directly**, and so does the root token.
+Pushes to an app's git branch also still build and deploy on their own:
+protect the branch in your git host if those need a review too.
+
+The UI tells you a change waits (a note on the form and a banner on the
+app's page); the CLI says so and exits with an error, so a script does
+not go on as if it were deployed.
+
+## Approving
+
+The **Approvals** page lists what waits (the sidebar shows how many),
+with who asked, when, and the fields the change touches (names only:
+env values are secrets and are never shown). Who may decide:
+
+- an admin of the project, or
+- a member of the environment's approvers team,
+
+but never the person who asked. **Approve** applies the change exactly
+as it was asked for, through the same code path as a direct request (so
+validation, quotas and the [image scan policy](/guide/scanning) still
+apply), as the approver; the audit log records both names. If applying
+it fails (say the app changed meanwhile and the change no longer
+validates), the approval is marked `failed` with the error. **Reject**
+drops it; the person who asked can **withdraw** their own.
+
+A change waits at most 7 days, then expires. Decided approvals are
+listed for 30 days. A comment can go with either decision.
+
+From the command line:
+
+```sh
+flotila approvals                 # what waits
+flotila approvals approve ap-3f9c21a0b7d4 -m "after the sale"
+flotila approvals reject  ap-3f9c21a0b7d4 -m "needs a maintenance window"
+```
+
+## Notifications
+
+`approval_requested` and `approval_decided` are
+[notification](/guide/notifications) and [event](/guide/events) types:
+send the first to the approvers' Slack channel, the second back to the
+team.
+
+## Notes
+
+- A waiting change is replayed as it was: if someone changed the same
+  app in between, a PUT replaces their change (the approver sees the
+  fields it touches). Prefer PATCH (`flotila env set`, the app page's
+  quick actions) for small changes.
+- The stored request may carry env values; it lives in Nomad Variables
+  under `flotila/approvals/` (readable by the control plane only) and is
+  removed once the change is decided.

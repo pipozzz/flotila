@@ -125,6 +125,19 @@ instances keep running and are not restarted. Without `-m` the message set
 before stays (or a generic one). See
 [maintenance and error pages](/guide/edge#maintenance-and-error-pages).
 
+## Approvals
+
+In a [protected environment](/guide/approvals) a deployer's `deploy`,
+`env set`, `rollback` and the like are not applied: the command says the
+change waits for an approval and exits with an error. Approvers decide
+from the command line too:
+
+```sh
+flotila approvals                          # what waits (-all: decided ones too)
+flotila approvals approve ap-3f9c21a0b7d4  # applies it (-m "comment")
+flotila approvals reject ap-3f9c21a0b7d4   # or withdraw your own
+```
+
 ## Projects as code
 
 `flotila export`, `plan` and `apply` work on a whole project in a file:

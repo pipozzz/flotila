@@ -1,0 +1,136 @@
+<script>
+  // Changes waiting in protected environments (deploy approvals): approve
+  // (applies the change as it was asked for), reject, or withdraw your own.
+  import { onDestroy } from 'svelte'
+  import Icon from '../components/Icon.svelte'
+  import { api } from '../lib/api.js'
+  import { session, can, refresh } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { ago } from '../lib/format.js'
+  import { toast } from '../lib/toast.svelte.js'
+  import { approvals as shared, loadApprovals } from '../lib/approvals.svelte.js'
+
+  let list = $state(null)
+  let error = $state('')
+  let busy = $state('')
+  let comments = $state({})
+
+  async function load() {
+    try { list = await api.approvals(); error = '' } catch (e) { error = e.message; list ??= [] }
+  }
+  load()
+  const timer = setInterval(() => { if (!document.hidden) load() }, 15000)
+  onDestroy(() => clearInterval(timer))
+
+  const pending = $derived((list ?? []).filter((a) => a.status === 'pending'))
+  const decided = $derived((list ?? []).filter((a) => a.status !== 'pending'))
+  const mine = (a) => a.requested_by === session.me?.name
+  const mayDecide = (a) => !mine(a) && (can.admin(a.project) || (a.approvers && (session.me?.teams ?? []).includes(a.approvers)))
+
+  async function decide(a, how) {
+    busy = a.id
+    try {
+      const comment = comments[a.id]?.trim() || undefined
+      if (how === 'approve') {
+        await api.approve(a.id, comment)
+        toast(`Approved and applied: ${a.summary}`)
+        refresh()
+      } else {
+        await api.rejectApproval(a.id, comment)
+        toast(mine(a) ? `Withdrawn: ${a.summary}` : `Rejected: ${a.summary}`)
+      }
+    } catch (e) {
+      toast(e.message, 'bad', 6000)
+    } finally {
+      busy = ''
+      await load()
+      loadApprovals()
+    }
+  }
+
+  const tone = { approved: 'text-ok bg-ok/10', failed: 'text-bad bg-bad/10', rejected: 'text-warn bg-warn/10', expired: 'text-muted bg-surface-2' }
+  const kindIcon = { app: 'box', database: 'database', rollout: 'rollout', release: 'rocket', build: 'hammer', env_group: 'key' }
+  const targetHref = (a) => (a.kind === 'database' ? href.db(a.target) : ['app', 'release', 'build'].includes(a.kind) && a.action !== 'create' ? href.app(a.target) : null)
+  const fullTime = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
+  $effect(() => { if (list) shared.pending = pending.length })
+</script>
+
+<div class="mx-auto max-w-5xl">
+  <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
+    <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" /><span class="text-ink">Approvals</span>
+  </nav>
+  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Approvals</h1>
+  <p class="mt-1 max-w-3xl text-[13.5px] text-muted">
+    Changes deployers asked for in protected environments. Approving one applies it exactly as it was asked for; a pending change expires after 7 days.
+    Project admins (and the environment's approvers team) decide; nobody approves their own change.
+    {#if can.admin()}Protect an environment in the project's settings.{/if}
+  </p>
+
+  {#if error}<p class="mt-4 text-[13px] text-bad">{error}</p>{/if}
+
+  <h2 class="label mt-6">Waiting {#if pending.length}<span class="chip ml-1 !text-[10.5px]">{pending.length}</span>{/if}</h2>
+  <ul class="card mt-2 divide-y divide-line overflow-hidden" aria-busy={list === null}>
+    {#if list === null}
+      {#each [1, 2] as i (i)}<li class="h-20 animate-pulse"></li>{/each}
+    {:else}
+      {#each pending as a (a.id)}
+        <li class="px-4 py-3.5">
+          <div class="flex flex-wrap items-start gap-3">
+            <span class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-info/10 text-info"><Icon name={kindIcon[a.kind] ?? 'settings'} class="size-4" /></span>
+            <div class="min-w-0 flex-1">
+              <p class="text-[14px] font-medium">
+                {#if targetHref(a)}<a class="hover:text-accent" href={targetHref(a)}>{a.summary}</a>{:else}{a.summary}{/if}
+              </p>
+              <p class="mt-0.5 text-[12.5px] text-muted">
+                <span class="mono">{a.project}/{a.environment}</span> · asked by <span class="text-ink">{a.requested_by}</span>
+                <time datetime={a.requested} title={fullTime(a.requested)}>{ago(a.requested)}</time>
+                {#if a.expires} · expires <time datetime={a.expires} title={fullTime(a.expires)}>{new Date(a.expires).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</time>{/if}
+                {#if a.approvers} · approvers: admins, team <span class="mono">{a.approvers}</span>{/if}
+              </p>
+              {#if a.fields?.length}
+                <p class="mt-1.5 flex flex-wrap gap-1">{#each a.fields as f (f)}<span class="chip mono !text-[11px]">{f}</span>{/each}</p>
+              {/if}
+            </div>
+            {#if mayDecide(a) || mine(a)}
+              <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                <input class="input h-8 w-full text-[12.5px] sm:w-52" placeholder="Comment (optional)" aria-label="Comment on {a.summary}" bind:value={comments[a.id]} maxlength="500" />
+                {#if mayDecide(a)}
+                  <button type="button" class="btn-primary h-8" disabled={busy === a.id} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />Approve</button>
+                  <button type="button" class="btn-danger h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Reject</button>
+                {:else}
+                  <button type="button" class="btn-outline h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Withdraw</button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        </li>
+      {:else}
+        <li class="flex flex-col items-center gap-2 px-6 py-10 text-center">
+          <span class="flex size-11 items-center justify-center rounded-xl bg-surface-2 text-muted"><Icon name="check" class="size-5" /></span>
+          <p class="text-[15px] font-medium">Nothing waits for an approval</p>
+          <p class="max-w-sm text-[13px] text-muted">When a deployer changes a protected environment, the change shows up here instead of being applied.</p>
+        </li>
+      {/each}
+    {/if}
+  </ul>
+
+  {#if decided.length}
+    <h2 class="label mt-8">Decided in the last 30 days</h2>
+    <ul class="card mt-2 divide-y divide-line overflow-hidden">
+      {#each decided as a (a.id)}
+        <li class="flex flex-wrap items-start gap-3 px-4 py-3">
+          <span class="mt-0.5 rounded-md px-1.5 py-0.5 text-[11.5px] font-medium {tone[a.status]}">{a.status}</span>
+          <div class="min-w-0 flex-1">
+            <p class="text-[13.5px]">{a.summary} <span class="mono text-[12px] text-muted">{a.project}/{a.environment}</span></p>
+            <p class="mt-0.5 text-[12.5px] text-muted">
+              asked by {a.requested_by}{#if a.decided_by} · {a.status === 'rejected' && a.decided_by === a.requested_by ? 'withdrawn' : a.status} by {a.decided_by}{/if}
+              {#if a.comment && a.comment !== 'withdrawn'} · “{a.comment}”{/if}
+            </p>
+            {#if a.error}<p class="mt-0.5 break-words text-[12.5px] text-bad">{a.error}</p>{/if}
+          </div>
+          {#if a.decided}<time class="shrink-0 text-[12px] text-faint" datetime={a.decided} title={fullTime(a.decided)}>{ago(a.decided)}</time>{/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>

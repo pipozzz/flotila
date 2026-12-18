@@ -74,6 +74,7 @@ export default defineConfig({
           { text: 'Pull request previews', link: '/guide/previews' },
           { text: 'Rollouts and image watches', link: '/guide/rollouts' },
           { text: 'Canary and blue-green', link: '/guide/canary' },
+          { text: 'Deploy approvals', link: '/guide/approvals' },
           { text: 'App autoscaling', link: '/guide/app-autoscaling' },
           { text: 'Sleeping idle apps', link: '/guide/sleeping' },
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },

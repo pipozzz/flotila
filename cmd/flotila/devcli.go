@@ -34,6 +34,7 @@ var devCommands = map[string]func(args []string) error{
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
+	"approvals": cmdApprovals,
 }
 
 const devUsage = `
@@ -67,6 +68,10 @@ const devUsage = `
                                                page (all services with a domain;
                                                -allow: comma-separated IPs/CIDRs
                                                that still get through)
+  flotila approvals [-all] [approve|reject ID [-m COMMENT]]
+                                               changes waiting in protected
+                                               environments: list, approve (applies
+                                               it) or reject (or withdraw your own)
 
 APP is <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or
@@ -1222,4 +1227,76 @@ func cmdMaintenance(args []string) error {
 	}
 	fmt.Printf("Maintenance %s for %s.\n", sub, strings.Join(names, ", "))
 	return nil
+}
+
+type cliApproval struct {
+	ID          string    `json:"id"`
+	Project     string    `json:"project"`
+	Environment string    `json:"environment"`
+	Summary     string    `json:"summary"`
+	Fields      []string  `json:"fields"`
+	RequestedBy string    `json:"requested_by"`
+	Requested   time.Time `json:"requested"`
+	Status      string    `json:"status"`
+	DecidedBy   string    `json:"decided_by"`
+	Comment     string    `json:"comment"`
+	Error       string    `json:"error"`
+}
+
+// cmdApprovals: flotila approvals [-all] | approve ID | reject ID [-m comment].
+func cmdApprovals(args []string) error {
+	fs := flag.NewFlagSet("approvals", flag.ContinueOnError)
+	all := fs.Bool("all", false, "also decided ones (30 days)")
+	msg := fs.String("m", "", "a comment for approve or reject")
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(pos) == 0:
+		path := "/api/approvals?status=pending"
+		if *all {
+			path = "/api/approvals"
+		}
+		var list []cliApproval
+		if err := c.getJSON(path, &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println("no changes wait for an approval")
+		}
+		for _, a := range list {
+			fmt.Printf("%s  %-9s %s/%s  %s  (by %s, %s)\n", a.ID, a.Status, a.Project, a.Environment, a.Summary,
+				a.RequestedBy, a.Requested.Local().Format("2006-01-02 15:04"))
+			if len(a.Fields) > 0 {
+				fmt.Printf("    fields: %s\n", strings.Join(a.Fields, ", "))
+			}
+			if a.Error != "" {
+				fmt.Printf("    error: %s\n", a.Error)
+			} else if a.Comment != "" {
+				fmt.Printf("    %s: %s\n", a.DecidedBy, a.Comment)
+			}
+		}
+		return nil
+	case len(pos) == 2 && (pos[0] == "approve" || pos[0] == "reject"):
+		var out struct {
+			cliApproval
+			Approval *cliApproval `json:"approval"`
+		}
+		err := c.doJSON("POST", "/api/approvals/"+url.PathEscape(pos[1])+"/"+pos[0], map[string]string{"comment": *msg}, &out)
+		if err != nil {
+			return err
+		}
+		a := out.cliApproval
+		if out.Approval != nil {
+			a = *out.Approval
+		}
+		fmt.Printf("%s: %s\n", a.Summary, a.Status)
+		return nil
+	}
+	return errors.New("approvals: want nothing (list), approve ID or reject ID")
 }

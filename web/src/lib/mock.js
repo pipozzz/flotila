@@ -5,7 +5,7 @@ import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], protected: [{ environment: 'production', approvers: 'release' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 } },
   { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
@@ -1581,6 +1581,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
+  if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
@@ -1613,7 +1614,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (body.quota && Object.values(body.quota).some((v) => v < 0)) fail(422, 'quota: limits are 0 (none) or more')
     const quota = body.quota === undefined ? pr?.quota : Object.values(body.quota ?? {}).some(Boolean) ? body.quota : undefined
     if (!pr) { pr = { name }; projects.push(pr) }
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota })
+    const prot = (body.protected === undefined ? pr.protected ?? [] : body.protected).filter((x) => envs.includes(x.environment))
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined })
     return structuredClone(pr)
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
@@ -2342,4 +2344,34 @@ export function componentsMock(method, p, body) {
     return null
   }
   return compView(d)
+}
+
+// ---- approvals (protected environments) ----
+const approvals = [
+  { id: 'ap-3f9c21a0b7d4', project: 'shop', environment: 'production', kind: 'app', target: 'shop--production--api', action: 'update',
+    summary: 'update app shop/production/api', fields: ['image', 'env.STRIPE_KEY'], method: 'PUT', path: '/api/apps/shop--production--api',
+    requested_by: 'dana', via: 'token', requested: hoursAgo(0.4), status: 'pending', approvers: 'release' },
+  { id: 'ap-81be0c5521fa', project: 'shop', environment: 'production', kind: 'rollout', target: 'tier=web', action: 'rollout',
+    summary: 'rollout to apps labeled tier=web', fields: ['image'], method: 'POST', path: '/api/rollouts',
+    requested_by: 'marek', via: 'session', requested: hoursAgo(3), status: 'pending', approvers: 'release' },
+  { id: 'ap-0d77e2c94b13', project: 'shop', environment: 'production', kind: 'app', target: 'shop--production--worker', action: 'update',
+    summary: 'change app shop/production/worker', fields: ['services'], method: 'PATCH', path: '/api/apps/shop--production--worker',
+    requested_by: 'dana', via: 'token', requested: hoursAgo(26), status: 'approved', decided_by: 'admin', decided: hoursAgo(25), comment: 'after the sale', approvers: 'release' },
+  { id: 'ap-c4a1f93e07b2', project: 'shop', environment: 'production', kind: 'database', target: 'shop--production--db', action: 'update',
+    summary: 'update database shop/production/db', fields: ['memory_mb'], method: 'PUT', path: '/api/dbs/shop--production--db',
+    requested_by: 'marek', via: 'session', requested: hoursAgo(50), status: 'rejected', decided_by: 'admin', decided: hoursAgo(49), comment: 'needs a maintenance window', approvers: 'release' },
+]
+function approvalsMock(method, p, body, url) {
+  const view = (a) => ({ ...structuredClone(a), ...(a.status === 'pending' ? { expires: new Date(Date.parse(a.requested) + 7 * 86400e3).toISOString() } : {}) })
+  if (p === '/api/approvals') {
+    const q = url.searchParams
+    return approvals.filter((a) => (!q.get('status') || a.status === q.get('status')) && (!q.get('project') || a.project === q.get('project')) &&
+      (!q.get('target') || a.target === q.get('target'))).map(view)
+  }
+  const m = p.match(/^\/api\/approvals\/([^/]+)(?:\/(approve|reject))?$/)
+  const a = approvals.find((x) => x.id === m?.[1]) ?? fail(404, 'no such approval')
+  if (!m[2]) return view(a)
+  if (a.status !== 'pending') fail(409, `the change is ${a.status}`)
+  Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'admin', decided: new Date().toISOString(), comment: body?.comment ?? '' })
+  return m[2] === 'approve' ? { approval: view(a), result: {} } : view(a)
 }

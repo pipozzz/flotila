@@ -131,6 +131,9 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after"}: see
                                  [Pull request previews](/guide/previews)
+                                 "protected":[{"environment","approvers"}]: deploy approvals
+                                 (an admin of the project; omitted keeps them, [] removes them),
+                                 see [Deploy approvals](/guide/approvals)
 GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),
@@ -203,6 +206,8 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
+                                 a change in a protected environment gets "approval" (its ID)
+                                 instead of "done"
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
                                  (shadowed_by on a built-in one a registry replaces);
@@ -271,6 +276,20 @@ POST   /api/apps/{id}/wake   {"service":"web"} or {} for all (deployer) → {"wo
                                  409 when nothing is asleep
 PUT    /api/apps/{id}/canary/weight   {"service","weight":0-100}: its share of the traffic until
                                  promote or abort, no new version (deployer)
+GET    /api/approvals            changes waiting in protected environments and those decided in
+                                 the last 30 days (?status=pending&project=&target=), newest
+                                 first; never the request body (see [Deploy approvals](/guide/approvals))
+GET    /api/approvals/{id}       one: {"id","project","environment","kind","target","action",
+                                 "summary","fields","requested_by","requested","status","expires",
+                                 "decided_by","decided","comment","error","approvers"}
+POST   /api/approvals/{id}/approve  {"comment"}: apply it as it was asked for → {"approval",
+                                 "result"} (an admin of the project or a member of the approvers
+                                 team, not who asked; the change's status code when it fails)
+POST   /api/approvals/{id}/reject   {"comment"}: drop it (approvers), or withdraw it (who asked)
+                                 A deployer's write in a protected environment (PUT/PATCH/DELETE
+                                 app, PUT database, env groups, rollouts, release retry, build
+                                 deploy) answers 202 {"approval","status":"pending approval",
+                                 "message"}; uploads (deploy -dir) answer 403
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see [Rollouts](/guide/rollouts)

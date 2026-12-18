@@ -25,12 +25,18 @@ type previewsModel struct {
 	SleepAfter types.String `tfsdk:"sleep_after"`
 }
 
+type protectedModel struct {
+	Environment types.String `tfsdk:"environment"`
+	Approvers   types.String `tfsdk:"approvers"`
+}
+
 type projectModel struct {
-	ID           types.String   `tfsdk:"id"`
-	Name         types.String   `tfsdk:"name"`
-	Description  types.String   `tfsdk:"description"`
-	Environments types.List     `tfsdk:"environments"`
-	Previews     *previewsModel `tfsdk:"previews"`
+	ID           types.String     `tfsdk:"id"`
+	Name         types.String     `tfsdk:"name"`
+	Description  types.String     `tfsdk:"description"`
+	Environments types.List       `tfsdk:"environments"`
+	Previews     *previewsModel   `tfsdk:"previews"`
+	Protected    []protectedModel `tfsdk:"protected"`
 }
 
 type apiProject struct {
@@ -43,6 +49,10 @@ type apiProject struct {
 		Max        int64  `json:"max,omitempty"`
 		SleepAfter string `json:"sleep_after,omitempty"`
 	} `json:"previews,omitempty"`
+	Protected []struct {
+		Environment string `json:"environment"`
+		Approvers   string `json:"approvers,omitempty"`
+	} `json:"protected,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -65,6 +75,12 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max":         schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
 					"sleep_after": schema.StringAttribute{Optional: true, Description: "The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after."},
 				}},
+			"protected": schema.ListNestedAttribute{Optional: true,
+				Description: "Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"environment": schema.StringAttribute{Required: true},
+					"approvers":   schema.StringAttribute{Optional: true, Description: "A team whose members approve too (project admins always do)."},
+				}}},
 		},
 	}
 }
@@ -84,6 +100,17 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			p["sleep_after"] = *v
 		}
 		b["previews"] = p
+	}
+	if m.Protected != nil {
+		prot := []map[string]any{}
+		for _, pe := range m.Protected {
+			e := map[string]any{"environment": pe.Environment.ValueString()}
+			if v := strPtr(pe.Approvers); v != nil && *v != "" {
+				e["approvers"] = *v
+			}
+			prot = append(prot, e)
+		}
+		b["protected"] = prot
 	}
 	return b
 }
@@ -114,6 +141,17 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		}
 		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: types.StringValue(p.Previews.Domain), Max: types.Int64Value(p.Previews.Max),
 			SleepAfter: optString(p.Previews.SleepAfter, sleep)}
+	}
+	if m.Protected != nil { // only when managed here
+		prot := []protectedModel{}
+		for i, pe := range p.Protected {
+			appr := types.StringNull()
+			if i < len(m.Protected) {
+				appr = m.Protected[i].Approvers
+			}
+			prot = append(prot, protectedModel{Environment: types.StringValue(pe.Environment), Approvers: optString(pe.Approvers, appr)})
+		}
+		m.Protected = prot
 	}
 }
 

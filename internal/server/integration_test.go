@@ -6007,6 +6007,105 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)
 	})
 
+	t.Run("deploy approvals", func(t *testing.T) {
+		root.t = t
+		const pr = "itappr"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, e := range []string{"staging", "prod"} {
+			defer root.call("DELETE", "/api/apps/"+pr+"--"+e+"--w", nil)
+		}
+		root.must(200, "PUT", "/api/users/itapdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itapdep", nil)
+		root.must(200, "PUT", "/api/users/itaprv", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itaprv", nil)
+		root.must(200, "PUT", "/api/teams/itapprovers", map[string]any{"members": []string{"itaprv"}})
+		defer root.call("DELETE", "/api/teams/itapprovers", nil)
+		client := func(user string) *itClient {
+			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		dep, aprv := client("itapdep"), client("itaprv")
+		// Only admins protect environments.
+		prot := map[string]any{"environments": []string{"staging", "prod"}, "protected": []any{map[string]any{"environment": "prod", "approvers": "itapprovers"}}}
+		dep.must(403, "PUT", "/api/projects/"+pr, prot)
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "protected": []any{map[string]any{"environment": "qa"}}})
+		root.must(200, "PUT", "/api/projects/"+pr, prot)
+		if p := root.must(200, "GET", "/api/projects", nil); !strings.Contains(fmt.Sprint(p), "approvers:itapprovers") {
+			t.Fatalf("project: %v", p)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "description": "omitted protected keeps it"})
+		w := map[string]any{"image": "busybox:1.37", "env": map[string]string{"SECRET_KEY": "s3cret"}, "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		dep.must(200, "PUT", "/api/apps/"+pr+"--staging--w", w) // not protected
+		// A deployer's change in prod waits.
+		held := dep.must(202, "PUT", "/api/apps/"+pr+"--prod--w", w)
+		apID := fmt.Sprint(get(held, "approval", "id"))
+		if get(held, "approval", "status") != "pending" || get(held, "approval", "action") != "create" || strings.Contains(fmt.Sprint(held), "s3cret") {
+			t.Fatalf("held: %v", held)
+		}
+		root.must(404, "GET", "/api/apps/"+pr+"--prod--w", nil)
+		list := aprv.must(200, "GET", "/api/approvals?status=pending", nil)
+		if ids := fmt.Sprint(names(list, "id")); !strings.Contains(ids, apID) || strings.Contains(fmt.Sprint(list), "s3cret") {
+			t.Fatalf("approvals: %v", list)
+		}
+		dep.must(403, "POST", "/api/approvals/"+apID+"/approve", nil) // not their own
+		done := aprv.must(200, "POST", "/api/approvals/"+apID+"/approve", map[string]any{"comment": "ok"})
+		if get(done, "approval", "status") != "approved" {
+			t.Fatalf("approve: %v", done)
+		}
+		aprv.must(409, "POST", "/api/approvals/"+apID+"/approve", nil)
+		if a := root.must(200, "GET", "/api/apps/"+pr+"--prod--w", nil); fmt.Sprint(get(a, "env_keys")) != "[SECRET_KEY]" {
+			t.Fatalf("approved app: %v", a)
+		}
+		if a, _, err := s.store.GetApproval(apID); err != nil || a.Body != "" {
+			t.Fatalf("decided approval keeps its body: %+v %v", a, err)
+		}
+		// Rejected and withdrawn changes are not applied.
+		held = dep.must(202, "PATCH", "/api/apps/"+pr+"--prod--w", map[string]any{"image": "busybox:1.36"})
+		if f := fmt.Sprint(get(held, "approval", "fields")); f != "[image]" {
+			t.Fatalf("fields: %s", f)
+		}
+		aprv.must(200, "POST", "/api/approvals/"+fmt.Sprint(get(held, "approval", "id"))+"/reject", map[string]any{"comment": "not now"})
+		held = dep.must(202, "DELETE", "/api/apps/"+pr+"--prod--w", nil)
+		if r := dep.must(200, "POST", "/api/approvals/"+fmt.Sprint(get(held, "approval", "id"))+"/reject", nil); get(r, "comment") != "withdrawn" {
+			t.Fatalf("withdraw: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+pr+"--prod--w", nil); fmt.Sprint(get(a, "app", "image")) != "busybox:1.37" {
+			t.Fatalf("rejected change applied: %v", get(a, "app", "image"))
+		}
+		// flotila apply: the change in prod waits, staging is applied.
+		yml := "project: " + pr + "\ndescription: omitted protected keeps it\nenvironments:\n  staging:\n    apps:\n      w:\n        image: busybox:1.36\n        env: {SECRET_KEY: s3cret}\n        services: [{name: worker, count: 0, command: [sleep, \"1\"]}]\n" +
+			"  prod:\n    apps:\n      w:\n        image: busybox:1.36\n        env: {SECRET_KEY: s3cret}\n        services: [{name: worker, count: 0, command: [sleep, \"1\"]}]\n"
+		res := dep.must(200, "POST", "/api/apply", yml)
+		var waits, applied int
+		for _, c := range get(res, "changes").([]any) {
+			if get(c, "approval") != nil {
+				waits++
+			} else if get(c, "done") == true {
+				applied++
+			}
+		}
+		if waits != 1 || applied != 1 {
+			t.Fatalf("apply: %v", res)
+		}
+		// Admins deploy directly.
+		root.must(200, "PATCH", "/api/apps/"+pr+"--prod--w", map[string]any{"image": "busybox:1.36", "labels": map[string]string{"itappr": "yes"}})
+		// A rollout that reaches prod waits too; approved, it runs.
+		ro := map[string]any{"selector": map[string]any{"labels": map[string]string{"itappr": "yes"}, "project": pr}, "patch": map[string]any{"image": "busybox:1.37"}}
+		held = dep.must(202, "POST", "/api/rollouts", ro)
+		if get(held, "approval", "kind") != "rollout" || get(held, "approval", "environment") != "prod" {
+			t.Fatalf("rollout held: %v", held)
+		}
+		if r := aprv.must(200, "POST", "/api/approvals/"+fmt.Sprint(get(held, "approval", "id"))+"/approve", nil); get(r, "approval", "status") != "approved" {
+			t.Fatalf("rollout approve: %v", r)
+		}
+		for _, r := range root.must(200, "GET", "/api/rollouts", nil).([]any) {
+			if fmt.Sprint(get(r, "patch", "image")) == "busybox:1.37" {
+				root.call("POST", "/api/rollouts/"+fmt.Sprint(get(r, "id"))+"/cancel", nil)
+			}
+		}
+	})
+
 	t.Run("clone environment", func(t *testing.T) {
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})
