@@ -69,6 +69,8 @@
   let poolMode = $state('transaction')
   let poolSize = $state(20)
   let poolClients = $state(1000)
+  let insights = $state(true) // pg_stat_statements; new databases get it
+  let insights0 = $state(true)
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
 
@@ -78,6 +80,7 @@
       vector0 = vector = (db.extensions ?? []).includes('vector')
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
+      insights0 = insights = !!db.insights
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       drillOn = !!db.backup?.drill; drillSchedule = db.backup?.drill?.schedule ?? '0 5 * * 0'; drillCheck = db.backup?.drill?.check ?? ''
@@ -120,6 +123,7 @@
     if (kind === 'postgres' && vector) b.extensions = ['vector']
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
+    if (kind === 'postgres') b.insights = insights
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
@@ -215,6 +219,13 @@
       {/if}
     {/if}
     {#if kind === 'postgres'}
+      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+        <div>
+          <p class="text-[14px] font-medium">Query insights</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Loads <span class="mono">pg_stat_statements</span> for the slowest and most frequent queries on the Insights tab. Costs a little CPU per query.{#if editing && insights !== insights0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+        </div>
+        <Toggle bind:checked={insights} label="Query insights" />
+      </div>
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Connection pooler</p>

@@ -3617,6 +3617,86 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("postgres insights", func(t *testing.T) {
+		// New postgres databases preload pg_stat_statements; insights read
+		// query statistics, tables, indexes and connections, and an admin
+		// cancels a running query.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itins", map[string]any{"environments": []string{"prod"}})
+		id, cache := "itins--prod--pg", "itins--prod--cache"
+		defer root.call("DELETE", "/api/projects/itins", nil)
+		defer root.call("DELETE", "/api/dbs/"+id, nil)
+		defer root.call("DELETE", "/api/dbs/"+cache, nil)
+		root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "insights": true})
+		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		root.must(422, "GET", "/api/dbs/"+cache+"/insights", nil)
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "insights") != true {
+			t.Fatalf("new postgres without insights: %v", d)
+		}
+		// An update without the field keeps it.
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "insights") != true {
+			t.Fatalf("insights dropped by an update: %v", d)
+		}
+		waitHealthy(t, root, "dbs", id, 0)
+		psql := func(sql string) (string, error) {
+			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
+		}
+		if _, err := psql("CREATE TABLE items (id int PRIMARY KEY, note text); CREATE INDEX items_note ON items (note); INSERT INTO items SELECT g, 'n' || g FROM generate_series(1, 500) g"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			psql("SELECT count(*) FROM items WHERE id = 7")
+		}
+		v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		if get(v, "enabled") != true || get(v, "statements") != true {
+			t.Fatalf("insights %v", v)
+		}
+		found := func(list any, key, want string) bool {
+			for _, x := range list.([]any) {
+				if strings.Contains(fmt.Sprint(x.(map[string]any)[key]), want) {
+					return true
+				}
+			}
+			return false
+		}
+		if !found(get(v, "data", "frequent"), "query", "FROM items WHERE id = $1") || !found(get(v, "data", "tables"), "name", "items") ||
+			!found(get(v, "data", "indexes"), "name", "items_note") {
+			t.Fatalf("insights data: %v", get(v, "data"))
+		}
+		root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+		if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); found(get(v, "data", "frequent"), "query", "FROM items WHERE id = $1") {
+			t.Fatalf("after reset: %v", get(v, "data", "frequent"))
+		}
+		// A running query, cancelled by an admin.
+		done := make(chan error, 1)
+		go func() { _, err := psql("SELECT pg_sleep(60)"); done <- err }()
+		var pid any
+		for deadline := time.Now().Add(30 * time.Second); pid == nil; time.Sleep(time.Second) {
+			for _, c := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "connections").([]any) {
+				if strings.Contains(fmt.Sprint(get(c, "query")), "pg_sleep") {
+					pid = get(c, "pid")
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the sleeping query is not among the connections")
+			}
+		}
+		root.must(400, "POST", "/api/dbs/"+id+"/connections/x/cancel", nil)
+		root.must(404, "POST", "/api/dbs/"+id+"/connections/1/cancel", nil)
+		root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/kill", id, pid), nil)
+		root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/cancel", id, pid), nil)
+		select {
+		case err := <-done:
+			if err == nil || !strings.Contains(err.Error(), "cancel") {
+				t.Fatalf("query not cancelled: %v", err)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("cancelled query still running")
+		}
+	})
+
 	t.Run("one-off runs", func(t *testing.T) {
 		// flotila run: a command in the app's image with its env, its output
 		// and exit code; an interactive one through exec, removed after.

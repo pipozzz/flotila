@@ -217,6 +217,9 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("kind cannot change"))
 			return
 		}
+		if d.Insights == nil {
+			d.Insights = old.Insights
+		}
 		// Omitted keeps them; removing one would break tables that use it.
 		if d.Extensions == nil {
 			d.Extensions = old.Extensions
@@ -235,6 +238,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.store.Get(d.ID); err == nil {
 			httpErr(w, 409, fmt.Errorf("an app named %q exists in this environment", d.Name))
 			return
+		}
+		if d.Insights == nil && d.Kind == "postgres" {
+			on := true // query statistics from the start
+			d.Insights = &on
 		}
 	default:
 		httpErr(w, 500, err)

@@ -46,7 +46,7 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
@@ -210,6 +210,38 @@ setInterval(stepRollouts, 1500)
 // promote changes it).
 const primaries = { 'shop--production--main': 0 }
 const replicasOf = (d) => d?.replicas ?? 0
+
+// Postgres insights: statistics on for shop--production--main only.
+function mockInsights(id) {
+  const on = id === 'shop--production--main'
+  const q = (id, query, calls, mean, rows) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(2), rows })
+  const qs = on ? [
+    q('1', 'SELECT o.*, c.email FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.created_at > $1 ORDER BY o.created_at DESC LIMIT $2', 18234, 42.7, 911700),
+    q('2', 'SELECT * FROM products WHERE id = $1', 912033, 0.08, 912033),
+    q('3', 'UPDATE carts SET items = $1, updated_at = now() WHERE id = $2', 120455, 1.9, 120455),
+    q('4', 'SELECT count(*) FROM events WHERE kind = $1 AND at > $2', 2210, 812.4, 2210),
+  ] : []
+  const by = (k) => [...qs].sort((a, b) => b[k] - a[k])
+  return { enabled: on, statements: on, data: {
+    slowest: by('mean_ms'), frequent: by('calls'), heaviest: by('total_ms'),
+    tables: [
+      { schema: 'public', name: 'events', total_bytes: 2.1e9, table_bytes: 1.6e9, index_bytes: 5e8, rows: 18400000, seq_scans: 41, index_scans: 9120 },
+      { schema: 'public', name: 'orders', total_bytes: 3.4e8, table_bytes: 2.2e8, index_bytes: 1.2e8, rows: 920000, seq_scans: 3, index_scans: 18234 },
+      { schema: 'public', name: 'products', total_bytes: 4.2e7, table_bytes: 3e7, index_bytes: 1.2e7, rows: 12000, seq_scans: 0, index_scans: 912033 },
+    ],
+    indexes: [
+      { schema: 'public', table: 'events', name: 'events_payload_idx', bytes: 3.1e8, scans: 0, unique: false, primary: false },
+      { schema: 'public', table: 'orders', name: 'orders_pkey', bytes: 2.1e7, scans: 18234, unique: true, primary: true },
+      { schema: 'public', table: 'orders', name: 'orders_note_idx', bytes: 9.4e6, scans: 0, unique: false, primary: false },
+    ],
+    connections: [
+      { pid: 4121, user: 'app', database: 'main', application: 'web', client: '10.0.2.14', state: 'active', query: 'SELECT count(*) FROM events WHERE kind = $1 AND at > $2', started: new Date(Date.now() - 36e5).toISOString(), query_start: new Date(Date.now() - 4e3).toISOString(), wait: 'IO' },
+      { pid: 4133, user: 'app', database: 'main', application: 'worker', client: '10.0.2.15', state: 'idle in transaction', query: 'UPDATE carts SET items = $1, updated_at = now() WHERE id = $2', started: new Date(Date.now() - 72e5).toISOString(), query_start: new Date(Date.now() - 9e4).toISOString() },
+      { pid: 4150, user: 'app', database: 'main', application: 'web', client: '10.0.2.14', state: 'idle', query: 'SELECT * FROM products WHERE id = $1', started: new Date(Date.now() - 6e5).toISOString() },
+    ],
+    stats_since: new Date(Date.now() - 3 * 864e5).toISOString(),
+  } }
+}
 
 function dbMembers(id) {
   const d = dbs.find((x) => x.id === id)
@@ -1780,6 +1812,9 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/switch$/))) return switchDB(decodeURIComponent(m[1]), body.from)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/resync$/))) {
     const id = decodeURIComponent(m[1])

@@ -114,6 +114,23 @@ type Database struct {
 	// Failovers are the latest automatic promotes (set by the platform,
 	// never by a PUT; newest last, at most MaxFailoverRecords).
 	Failovers []DBFailoverRecord `json:"failovers,omitempty"`
+	// Insights (postgres): preload pg_stat_statements for the query
+	// statistics (server/insights.go). New databases get it; an omitted
+	// value keeps the stored one; turning it on or off restarts postgres.
+	Insights *bool `json:"insights,omitempty"`
+}
+
+// InsightsOn reports whether postgres runs with pg_stat_statements.
+func (d *Database) InsightsOn() bool {
+	return d.Kind == "postgres" && d.Insights != nil && *d.Insights
+}
+
+// PGArgs are the postgres server options the platform sets.
+func (d *Database) PGArgs() []string {
+	if !d.InsightsOn() {
+		return nil
+	}
+	return []string{"-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=top", "-c", "track_io_timing=on"}
 }
 
 // DBFailover: when Nomad's servers have had the primary's node down for
@@ -406,6 +423,9 @@ func (d *Database) Defaults() {
 
 func (d *Database) Validate() error {
 	var errs []error
+	if d.Insights != nil && *d.Insights && d.Kind != "postgres" {
+		errs = append(errs, errors.New("insights: postgres only"))
+	}
 	if err := validIDs(d.ID, d.Project, d.Environment, d.Name); err != nil {
 		errs = append(errs, err)
 	}

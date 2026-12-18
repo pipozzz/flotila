@@ -406,6 +406,32 @@ PUT /api/dbs/shop--production--main
 The app user can read the pooler's statistics: connect to the database
 `pgbouncer` through it and run `SHOW POOLS` or `SHOW STATS`.
 
+## Query insights
+
+A Postgres database's **Insights** tab shows what it spends its time on:
+
+- **Queries**: the slowest (mean time), the most frequent (calls) and the
+  ones that take the most time in total, from
+  [`pg_stat_statements`](https://www.postgresql.org/docs/current/pgstatstatements.html).
+  Texts are normalized: literal values appear as `$1`, `$2`. **Reset
+  statistics** starts over (after an index or a query change).
+- **Largest tables** with their data and index size, and **unused indexes**
+  (never scanned, not a primary key or unique): they cost space and slow
+  down writes.
+- **Connections** of the apps with their state and current query. An admin
+  can cancel a query (the connection stays) or terminate a connection
+  (its transaction is rolled back).
+
+New databases have the statistics on (`"insights": true`): postgres starts
+with `shared_preload_libraries=pg_stat_statements` and
+`track_io_timing=on`, which costs a little CPU per query. Databases from
+before get them by turning on **Query insights** in their settings; that
+restarts postgres. Tables, indexes and connections work either way.
+
+The data is read with `psql` in the primary's task (the platform's
+superuser), so nothing extra listens or runs next to the database. Seeing
+the tab needs the deployer role in the project.
+
 ## Point-in-time recovery
 
 A nightly dump loses up to a day of writes. With `backup.pitr` on, a

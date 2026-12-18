@@ -144,6 +144,9 @@ the primary's node down, fenced by `disconnect.stop_on_client_after`,
 `server/dbfailover.go`; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new
 database, switching apps over; `render/pitr.go`, `server/pitr.go`;
+postgres query insights (pg_stat_statements preloaded with
+`Database.Insights`, tables, unused indexes, connections with cancel and
+terminate, read by psql through exec, `server/insights.go`);
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`);

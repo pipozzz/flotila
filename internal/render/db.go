@@ -101,6 +101,10 @@ func dbTask(d *app.Database, varID string) *api.Task {
 	case "postgres":
 		task.Env = map[string]string{"POSTGRES_USER": app.DBUser, "POSTGRES_DB": d.Name}
 		env = "POSTGRES_PASSWORD"
+		if args := d.PGArgs(); args != nil { // the image's CMD with options
+			task.SetConfig("args", append([]string{"postgres"}, args...))
+			task.Env["FLOTILA_PG_ARGS"] = strings.Join(args, " ") // replica members (pg_ha_start.sh)
+		}
 	case "mysql":
 		task.Env = map[string]string{"MYSQL_USER": app.DBUser, "MYSQL_DATABASE": d.Name}
 		env = "MYSQL_PASSWORD={{ $p }}\nMYSQL_ROOT_PASSWORD"

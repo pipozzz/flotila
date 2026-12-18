@@ -48,4 +48,6 @@ if [ "$PRIMARY" != "$ME" ]; then
   fi
   [ -z "$PRIMARY_HOST" ] || set -- "$@" -c "primary_conninfo=$P application_name=$SLOT" -c "primary_slot_name=$SLOT"
 fi
-exec docker-entrypoint.sh postgres "$@"
+# FLOTILA_PG_ARGS: server options without spaces in values (word split).
+# shellcheck disable=SC2086
+exec docker-entrypoint.sh postgres $FLOTILA_PG_ARGS "$@"

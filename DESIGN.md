@@ -876,6 +876,20 @@ Caddyfile syntax). It listens on `$PORT` like Railpack images, so a static
 site is an ordinary service to the rest of flotila (domains, previews,
 sleeping, edge rules).
 
+### Postgres insights
+
+The statistics come from `pg_stat_statements`, which postgres can only
+load at start: `Database.Insights` (a pointer, so "omitted" keeps the
+stored value and only new databases default to on) renders
+`shared_preload_libraries` as server options, the image's CMD with `-c`
+options for one member, `FLOTILA_PG_ARGS` for the HA start script. The
+extension itself is created on the first read. Everything is read with
+one `psql` exec in the primary's task returning one JSON document
+(`server/insights.go`): no exporter, no connection from the control plane
+to the database, no password handling. Cancel and terminate go through
+the same exec and only touch `client backend` processes, so replication
+and postgres's own workers cannot be stopped from the UI.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the
