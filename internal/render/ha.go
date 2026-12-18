@@ -10,17 +10,18 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// Postgres with replicas. Every member is a task group with its own volume
+// Databases with replicas (postgres, mysql, mariadb). Every member is a task group with its own volume
 // and runs the same start script; which one is the primary is not in the
 // job but in the database's variable (PrimaryKey), so a promote changes no
 // job: the members' templates see the new value and their change script
-// (pg_ha_role.sh) promotes the named member and turns the old primary into
-// a replica (it restarts and copies the data from the new one).
+// (pg_ha_role.sh, my_ha_role.sh) promotes the named member and turns the
+// old primary into a replica (it restarts and copies the data from the new
+// one).
 //
 // Each member registers two Consul services whose script checks follow the
 // role: <id> passes only on the primary (links and the replicas' upstream
-// follow it), <id>--ro only on a replica that is streaming (the read-only
-// endpoint, and where backups are taken from).
+// follow it), <id>--ro only on a replica that is replicating (the
+// read-only endpoint, and where backups are taken from).
 
 // PrimaryKey in nomad/jobs/<db id> names the primary's task group;
 // ResyncKey(group) holds a token that makes that replica copy the data
@@ -35,14 +36,19 @@ var pgHAStart string
 //go:embed pg_ha_role.sh
 var pgHARole string
 
+//go:embed my_ha_start.sh
+var myHAStart string
+
+//go:embed my_ha_role.sh
+var myHARole string
+
 // haSlot is a member's replication slot on the primary.
 func haSlot(group string) string { return "flotila_" + strings.ReplaceAll(group, "-", "_") }
 
-// haMember is member i of a postgres database with replicas.
+// haMember is member i of a database with replicas.
 func haMember(d *app.Database, i int) *api.TaskGroup {
 	group := app.MemberGroup(i)
 	tg := dbGroup(d, group, d.MemberVolume(i))
-	dataDir := app.Kinds[d.Kind].DataDir
 	// A new replica copies the whole database before its checks pass.
 	tg.Update.HealthyDeadline = ptr(2 * time.Hour)
 	tg.Update.ProgressDeadline = ptr(3 * time.Hour)
@@ -56,7 +62,6 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 		tg.Disconnect = &api.DisconnectStrategy{StopOnClientAfter: ptr(app.FenceSeconds * time.Second)}
 	}
 
-	psql := `psql -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres -qAtc`
 	roleCheck := func(name, script string) api.ServiceCheck {
 		return api.ServiceCheck{
 			Name: name, Type: "script", TaskName: d.Kind, Command: "/bin/sh", Args: []string{"-c", script},
@@ -65,33 +70,28 @@ func haMember(d *app.Database, i int) *api.TaskGroup {
 			OnUpdate: "ignore",
 		}
 	}
+	// The primary check: the member the variable names, and it is one.
+	primary, replica, roleScript := pgRoleChecks()
+	if d.Kind != "postgres" {
+		primary, replica, roleScript = myRoleChecks(d.Kind)
+	}
 	tags := []string{DBTag, "flotila.kind=" + d.Kind, "flotila.member=" + group}
 	tg.Services = []*api.Service{{
 		Name: d.ID, PortLabel: "db", Provider: "consul", Tags: tags,
 		Checks: []api.ServiceCheck{
 			{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second},
 			roleCheck("primary", `p=$(sed -n 's/^PRIMARY=//p' /secrets/role.env); [ -n "$p" ] || p=db
-[ "$p" = "$NOMAD_GROUP_NAME" ] && [ "$(`+psql+` 'SELECT pg_is_in_recovery()')" = f ] || exit 2`),
+[ "$p" = "$NOMAD_GROUP_NAME" ] && `+primary+` || exit 2`),
 		},
 	}, {
 		Name: app.ReplicaService(d.ID), PortLabel: "db", Provider: "consul", Tags: tags,
-		Checks: []api.ServiceCheck{
-			roleCheck("streaming replica", `[ "$(`+psql+` "SELECT pg_is_in_recovery() AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming')")" = t ] || exit 2`),
-		},
+		Checks: []api.ServiceCheck{roleCheck("replicating", replica+" || exit 2")},
 	}}
 
-	var slots []string
-	for m := range d.Members() {
-		slots = append(slots, "'"+haSlot(app.MemberGroup(m))+"'")
-	}
-	pg := tg.Tasks[0]
-	pg.Env["PGDATA"] = dataDir
-	pg.Env["FLOTILA_SLOTS"] = strings.Join(slots, ",")
-	pg.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
-	pg.SetConfig("args", []string{literal(pgHAStart)})
+	task := tg.Tasks[0]
 	onChange := &api.ChangeScript{Command: ptr("/bin/sh"), Args: []string{"/local/role.sh"}, Timeout: ptr(5 * time.Minute), FailOnError: ptr(false)}
-	pg.Templates = append(pg.Templates, haTemplates(d, group)...)
-	pg.Templates = append(pg.Templates, &api.Template{
+	task.Templates = append(task.Templates, haTemplates(d, group, roleScript)...)
+	task.Templates = append(task.Templates, &api.Template{
 		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ range service %q }}PRIMARY_HOST={{ .Address }}
 PRIMARY_PORT={{ .Port }}
 {{ end }}`, d.ID)),
@@ -99,22 +99,100 @@ PRIMARY_PORT={{ .Port }}
 		ChangeMode:   ptr("script"),
 		ChangeScript: onChange,
 	})
-	for _, t := range pg.Templates {
+	for _, t := range task.Templates {
 		if *t.DestPath == "secrets/role.env" {
 			t.ChangeMode, t.ChangeScript = ptr("script"), onChange
 		}
 	}
-	consulReader(pg)
-
-	setup := tg.Tasks[1]
-	setup.Env = map[string]string{"POSTGRES_USER": app.DBUser, "FLOTILA_SLOTS": pg.Env["FLOTILA_SLOTS"]}
-	setup.Templates = append(setup.Templates, haTemplates(d, group)...)
+	consulReader(task)
+	if d.Kind == "postgres" {
+		pgMember(d, tg, group)
+	} else {
+		myMember(d, tg, i)
+	}
 	return tg
 }
 
+// pgRoleChecks are a postgres member's check scripts (primary, streaming
+// replica) and its role script.
+func pgRoleChecks() (string, string, string) {
+	psql := `psql -h /var/run/postgresql -U "$POSTGRES_USER" -d postgres -qAtc`
+	return `[ "$(` + psql + ` 'SELECT pg_is_in_recovery()')" = f ]`,
+		`[ "$(` + psql + ` "SELECT pg_is_in_recovery() AND EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming')")" = t ]`,
+		pgHARole
+}
+
+// pgMember makes the group a postgres member: the start script, the
+// replication slots, and the setup task's part.
+func pgMember(d *app.Database, tg *api.TaskGroup, group string) {
+	var slots []string
+	for m := range d.Members() {
+		slots = append(slots, "'"+haSlot(app.MemberGroup(m))+"'")
+	}
+	pg := tg.Tasks[0]
+	pg.Env["PGDATA"] = app.Kinds[d.Kind].DataDir
+	pg.Env["FLOTILA_SLOTS"] = strings.Join(slots, ",")
+	pg.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	pg.SetConfig("args", []string{literal(pgHAStart)})
+
+	setup := tg.Tasks[1]
+	setup.Env = map[string]string{"POSTGRES_USER": app.DBUser, "FLOTILA_SLOTS": pg.Env["FLOTILA_SLOTS"]}
+	setup.Templates = append(setup.Templates, haTemplates(d, group, pgHARole)...)
+}
+
+// myClient is the command-line client of a MySQL or MariaDB image, with
+// the root login the start script writes.
+func myClient(kind string) string {
+	if kind == "mariadb" {
+		return "mariadb --defaults-extra-file=/tmp/flotila-my.cnf"
+	}
+	return "mysql --defaults-extra-file=/tmp/flotila-my.cnf"
+}
+
+// MyMemberStatus prints a MySQL or MariaDB member's role|replicating|
+// seconds behind (for the members list): a writable server that does not
+// replicate is the primary.
+func MyMemberStatus(kind string) string {
+	return `c="` + myClient(kind) + `"; ro=$($c -NBe 'SELECT @@global.read_only') || exit 1
+s=$($c -e 'SHOW REPLICA STATUS\G') || exit 1
+if [ "$ro" = 0 ] && [ -z "$s" ]; then echo 'primary|false|0'; exit 0; fi
+r=false; echo "$s" | grep -Eq '_IO_Running: Yes' && echo "$s" | grep -Eq '_SQL_Running: Yes' && r=true
+l=$(echo "$s" | sed -nE 's/^ *Seconds_Behind_(Source|Master): ([0-9]+)$/\2/p')
+echo "replica|$r|${l:-0}"`
+}
+
+// myRoleChecks are a MySQL or MariaDB member's check scripts (primary:
+// writable; replica: both replication threads run) and its role script.
+func myRoleChecks(kind string) (string, string, string) {
+	c := myClient(kind)
+	return `[ "$(` + c + ` -NBe 'SELECT @@global.read_only')" = 0 ]`,
+		`s=$(` + c + ` -e 'SHOW REPLICA STATUS\G') && echo "$s" | grep -Eq '_IO_Running: Yes' && echo "$s" | grep -Eq '_SQL_Running: Yes'`,
+		myHARole
+}
+
+// myMember makes the group member i of a MySQL or MariaDB database: the
+// start script runs the server with binary logs and GTIDs, a server ID per
+// member, and no replication until the role script sets it up.
+func myMember(d *app.Database, tg *api.TaskGroup, i int) {
+	t := tg.Tasks[0]
+	server, client, dump := "mysqld", "mysql", "mysqldump"
+	// Binary logs for a week: a replica down longer copies again.
+	opts := []string{"--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON", "--skip-replica-start", "--binlog-expire-logs-seconds=604800"}
+	if d.Kind == "mariadb" {
+		server, client, dump = "mariadbd", "mariadb", "mariadb-dump"
+		opts = []string{"--log-slave-updates=ON", "--binlog-format=ROW", "--skip-slave-start", "--expire-logs-days=7"}
+	}
+	t.Env["FLOTILA_MY"], t.Env["FLOTILA_CLIENT"], t.Env["FLOTILA_DUMP"] = d.Kind, client, dump
+	// The relay log's name must not follow the container's host name,
+	// which changes with every allocation.
+	args := append([]string{literal(myHAStart), "flotila", server, fmt.Sprintf("--server-id=%d", i+1), "--log-bin=binlog", "--relay-log=relay-bin"}, opts...)
+	t.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
+	t.SetConfig("args", args)
+}
+
 // haTemplates are the role file (PRIMARY, RESYNC) and the role script, in
-// the postgres and the setup task.
-func haTemplates(d *app.Database, group string) []*api.Template {
+// the database task (and postgres's setup task).
+func haTemplates(d *app.Database, group, roleScript string) []*api.Template {
 	return []*api.Template{{
 		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ if eq .K %q }}PRIMARY={{ .V }}
 {{ else if eq .K %q }}RESYNC={{ .V }}
@@ -122,7 +200,7 @@ func haTemplates(d *app.Database, group string) []*api.Template {
 		DestPath:   ptr("secrets/role.env"),
 		ChangeMode: ptr("noop"),
 	}, {
-		EmbeddedTmpl: ptr(pgHARole),
+		EmbeddedTmpl: ptr(roleScript),
 		DestPath:     ptr("local/role.sh"),
 		ChangeMode:   ptr("noop"),
 		// The script is plain shell; keep Go template delimiters out of it.

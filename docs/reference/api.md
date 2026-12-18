@@ -347,7 +347,8 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":
                                  "0 5 * * 0","check":"<optional>"}} (restore drills),
-                                 "replicas":1 (0-2 streaming replicas, Postgres 13+; 422
+                                 "replicas":1 (0-2 replicas: Postgres 13+ streaming,
+                                 MySQL 8.0.26+ and MariaDB 10.5+ GTID replication; 422
                                  when it would remove the primary member, 409 while apps
                                  link to the replicas and it goes to 0) → {"db","eval_id",
                                  "warning" (replicas that share a node)},
@@ -421,7 +422,8 @@ GET    /api/dbs/{id}/origin    a restored database: {"origin":{"db","time","stat
 GET    /api/dbs/{id}/members   a database with replicas: {"primary":<member>,"members":
                                  [{member,group,role (primary | replica | "" while not
                                  running),primary (the one that should be),node,alloc,
-                                 status,streaming,lag_bytes,lag_seconds,error}]}
+                                 status,streaming (mysql, mariadb: replicating),lag_bytes
+                                 (postgres),lag_seconds,error}]}
 POST   /api/dbs/{id}/promote   {"member":1} (admin): that member becomes the primary; the
                                  old one restarts as its replica → {"primary","previous"};
                                  409 when it is the primary already
@@ -467,7 +469,7 @@ PUT /api/apps/web
 
 Link a database: the app gets the connection URL as env (password never in
 the job spec). Default env: `DATABASE_URL` (postgres/mysql), `REDIS_URL`.
-`"replica": true` connects to a postgres database's streaming replicas
+`"replica": true` connects to a database's replicas (postgres, mysql, mariadb)
 (read-only) instead; link it twice for both
 (`{"db": "maindb", "env": "DATABASE_REPLICA_URL", "replica": true}`).
 `"pooled": true` connects through a postgres database's pooler (PgBouncer;

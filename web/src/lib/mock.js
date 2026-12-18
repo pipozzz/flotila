@@ -49,7 +49,7 @@ const dbs = [
   { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
-  { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-3', backup: true, project: 'blog', environment: 'production' },
+  { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
   { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
   { id: 'sites--staging--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'staging' },
@@ -206,7 +206,8 @@ setInterval(stepRollouts, 1500)
   void r
 }
 
-// Postgres replicas: the primary member per database (a promote changes it).
+// Replicas (postgres, mysql, mariadb): the primary member per database (a
+// promote changes it).
 const primaries = { 'shop--production--main': 0 }
 const replicasOf = (d) => d?.replicas ?? 0
 
@@ -218,7 +219,7 @@ function dbMembers(id) {
   return { primary, members: Array.from({ length: n + 1 }, (_, i) => ({
     member: i, group: i ? `db-${i}` : 'db', primary: i === primary, role: i === primary ? 'primary' : 'replica',
     node: `node-${((i + 1) % 3) + 1}`, alloc: (0x5e1a0b2c + i * 0x1111).toString(16), status: 'running',
-    ...(i === primary ? {} : { streaming: true, lag_bytes: i * 4096, lag_seconds: 0.4 + i }),
+    ...(i === primary ? {} : { streaming: true, ...(d.kind === 'postgres' ? { lag_bytes: i * 4096 } : {}), lag_seconds: d.kind === 'postgres' ? 0.4 + i : i - 1 }),
   })) }
 }
 
@@ -239,8 +240,8 @@ function putDB(id, b) {
   if (b.extensions && b.kind !== 'postgres') fail(422, `extension "${b.extensions[0]}": not available for ${b.kind}`)
   const gone = ext0.find((e) => !ext.includes(e))
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
-  if (b.replicas && b.kind !== 'postgres') fail(422, 'replicas: only for postgres')
-  if (b.failover && !b.replicas) fail(422, 'failover: needs replicas (a postgres database with replicas >= 1)')
+  if (b.replicas && !['postgres', 'mysql', 'mariadb'].includes(b.kind)) fail(422, 'replicas: only for postgres, mysql, mariadb')
+  if (b.failover && (!b.replicas || b.kind !== 'postgres')) fail(422, 'failover: needs replicas (a postgres database with replicas >= 1)')
   if (b.pooler && b.kind !== 'postgres') fail(422, 'pooler: only for postgres')
   if (prev?.pooler && !b.pooler) {
     const users = Object.entries(links).filter(([, ls]) => ls.some(([db, , o]) => db === id && o?.pooled)).map(([a]) => a)

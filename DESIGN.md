@@ -1048,6 +1048,25 @@ still reads old records).
   is not fenced; its Consul check (a TTL kept by Nomad) fails and links
   move, which covers new connections only. Members on a single node are allowed (with a warning), so
   the integration test and small clusters work.
+- **MySQL and MariaDB replicas** (`render/my_ha_*.sh`) reuse the whole
+  model (members, `PRIMARY`, the two Consul services, the marker file,
+  promote and resync) and change only what the engine needs. The copy is
+  a logical dump of the primary's databases loaded into a freshly
+  initialized server, not a physical copy: MySQL's clone plugin has no
+  MariaDB counterpart that works over the network, and `mariadb-backup`
+  needs the primary's files. One path for both engines, at the price of a
+  slower copy of large databases. The image's entrypoint does the setup
+  (users, the app's database) on every member, so the dump skips the
+  `mysql` schema. Replication uses GTID auto-positioning, which lets a
+  replica follow a moved primary without a copy, but a replica of an old
+  primary still copies after a promote (as with Postgres): whether its
+  GTIDs are a subset of the new primary's is not checked. The server is
+  not PID 1: the start script runs the entrypoint in the background,
+  forwards Nomad's stop signal and calls the role script once the server
+  answers over TCP (the entrypoint's setup server does not listen there),
+  because the replica must be configured with SQL after it starts. No
+  automatic failover yet: the candidate would be chosen by GTID sets
+  instead of LSNs.
 - **Postgres connection pooler** (`pooler`, `render/pooler.go`): PgBouncer
   as the task group `pool` of the database's job, not a sidecar of a
   member: it has no volume, so it can run on any node and survives the

@@ -1,6 +1,8 @@
 package render
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +113,50 @@ func TestHAFencing(t *testing.T) {
 	for _, tg := range DBJob(d).TaskGroups {
 		if tg.Disconnect == nil || *tg.Disconnect.StopOnClientAfter != app.FenceSeconds*time.Second {
 			t.Fatalf("%s: no fencing", *tg.Name)
+		}
+	}
+}
+
+func TestMyHAJob(t *testing.T) {
+	for _, kind := range []string{"mysql", "mariadb"} {
+		d := haDB()
+		d.Kind, d.Version = kind, ""
+		d.Defaults()
+		j := DBJob(d)
+		if len(j.TaskGroups) != 3 {
+			t.Fatalf("%s groups: %d", kind, len(j.TaskGroups))
+		}
+		for i, tg := range j.TaskGroups {
+			if len(tg.Tasks) != 1 || len(tg.Services) != 2 || tg.Services[1].Name != d.ID+"--ro" {
+				t.Fatalf("%s member %d: %d tasks, services %+v", kind, i, len(tg.Tasks), tg.Services)
+			}
+			for _, sv := range tg.Services {
+				for _, c := range sv.Checks {
+					if c.Type == "script" && (c.OnUpdate != "ignore" || c.TaskName != kind || strings.Contains(c.Args[1], "psql")) {
+						t.Fatalf("%s check %s: %+v", kind, c.Name, c)
+					}
+				}
+			}
+			tk := tg.Tasks[0]
+			args := tk.Config["args"].([]string)
+			if !strings.Contains(args[0], "docker-entrypoint.sh") || !slices.Contains(args, fmt.Sprintf("--server-id=%d", i+1)) || !slices.Contains(args, "--relay-log=relay-bin") {
+				t.Fatalf("%s member %d args: %q", kind, i, args[1:])
+			}
+			if tk.Env["FLOTILA_MY"] != kind || tk.Env["FLOTILA_CLIENT"] == "" || tk.Env["FLOTILA_DUMP"] == "" {
+				t.Fatalf("%s env: %v", kind, tk.Env)
+			}
+			var role bool
+			for _, tm := range tk.Templates {
+				if *tm.DestPath == "local/role.sh" {
+					role = strings.Contains(*tm.EmbeddedTmpl, "GTID")
+				}
+			}
+			if !role {
+				t.Fatalf("%s: no role script", kind)
+			}
+		}
+		if s := allTemplates(DBBackupJob(d)); !strings.Contains(s, `service "`+d.ID+`--ro"`) {
+			t.Fatalf("%s backup address: %s", kind, s)
 		}
 	}
 }

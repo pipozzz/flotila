@@ -85,6 +85,15 @@
     }).catch((e) => { loadError = e.message; loading = false })
   }
 
+  // Kinds with replicas, and the versions they need (as the API checks).
+  const replicaKind = $derived(['postgres', 'mysql', 'mariadb'].includes(kind))
+  function replicaVersionError(kind, tag) {
+    const v = (tag.match(/^[0-9.]*/)[0] || '0').split('.').map((n) => +n || 0)
+    if (kind === 'postgres' && v[0] < 13) return 'Replicas need a tag starting with the Postgres major, 13 or newer.'
+    if (kind === 'mysql' && (v[0] < 8 || (v[0] === 8 && v[1] === 0 && v.length > 2 && v[2] < 26))) return 'Replicas need a tag starting with the MySQL version, 8.0.26 or newer.'
+    if (kind === 'mariadb' && (v[0] < 10 || (v[0] === 10 && v.length > 1 && v[1] < 5))) return 'Replicas need a tag starting with the MariaDB version, 10.5 or newer.'
+    return ''
+  }
   const errors = $derived.by(() => {
     const e = {}
     if (!editing) { const n = nameError(name); if (n) e.name = n; else if (kind === 's3' && name.length < 3) e.name = 'A bucket name needs at least 3 characters.' }
@@ -93,8 +102,8 @@
     if (backupOn && drillOn && drillCheck.length > 2000) e.check = 'At most 2000 characters.'
     if (kind === 'postgres' && vector && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'pgvector needs a tag starting with the Postgres major, 13 or newer.'
     if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
-    if (kind === 'postgres' && replicas > 0 && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Replicas need a tag starting with the Postgres major, 13 or newer.'
-    if (kind === 'postgres' && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
+    if (replicas > 0) { const v = replicaVersionError(kind, version.trim() || defaults[kind].version); if (v) e.version = v }
+    if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
   })
   const err = (k) => (tried ? errors[k] ?? '' : '')
@@ -109,7 +118,7 @@
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && vector) b.extensions = ['vector']
-    if (kind === 'postgres' && replicas) b.replicas = replicas
+    if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
@@ -175,10 +184,12 @@
         </div>
         <Toggle bind:checked={vector} label="pgvector" disabled={vector0} />
       </div>
+    {/if}
+    {#if replicaKind}
       <div class="mt-6 grid gap-5 border-t border-line pt-5 sm:grid-cols-2">
         <div>
           <p class="text-[14px] font-medium">Replicas</p>
-          <p class="mt-0.5 text-[12.5px] text-muted">Streaming standbys, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page.</p>
+          <p class="mt-0.5 text-[12.5px] text-muted">{kind === 'postgres' ? 'Streaming standbys' : 'Read-only replicas (GTID replication)'}, each on its own volume on another node when there is one. They serve a read-only endpoint (a link with <span class="mono">replica</span>) and the backups; when the primary's node is lost, promote one on the database page.</p>
           {#if replicas > replicas0 && editing}<p class="mt-1 text-[12px] text-faint">A new replica copies the whole database first.</p>{/if}
           {#if replicas0 === 0 && replicas > 0 && editing}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the primary once.</p>{/if}
         </div>
@@ -186,7 +197,7 @@
           <Stepper id="d-rep" bind:value={replicas} min={0} max={2} />
         </Field>
       </div>
-      {#if replicas > 0}
+      {#if replicas > 0 && kind === 'postgres'}
         <div class="mt-5 flex items-start justify-between gap-4">
           <div>
             <p class="text-[14px] font-medium">Automatic failover</p>
@@ -202,6 +213,8 @@
           </div>
         {/if}
       {/if}
+    {/if}
+    {#if kind === 'postgres'}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Connection pooler</p>
