@@ -106,6 +106,8 @@
     pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
+    sched: (s.schedule ?? []).map((en) => ({ key: ++seq, cron: en.cron, off: en.count === 0, count: en.count ?? 1, min: en.min ?? 1, max: en.max ?? 2 })),
+    sched_tz: s.schedule_time_zone ?? '',
     as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
       mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120 },
     dep: { strategy: s.deploy?.strategy || 'rolling', weight: s.deploy?.weight ?? (s.deploy?.strategy === 'blue_green' ? 0 : 10),
@@ -212,6 +214,11 @@
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
+      s.sched.forEach((en, j) => {
+        if (en.cron.trim().split(/\s+/).length !== 5) e[`s${i}.sc${j}`] = 'Cron: five fields, minute hour day month weekday.'
+        else if (s.sched.some((x, k) => k < j && x.cron.trim().replace(/\s+/g, ' ') === en.cron.trim().replace(/\s+/g, ' '))) e[`s${i}.sc${j}`] = 'The same time twice.'
+        else if (s.auto && !en.off && !(+en.min >= 1 && +en.max >= +en.min && +en.max <= 100)) e[`s${i}.sc${j}`] = 'Minimum 1 to maximum 100.'
+      })
       if (s.web && !s.tcp) s.auth.forEach((u, j) => {
         if (!authUserRe.test(u.user)) e[`s${i}.a${j}`] = 'User: letters, digits and . _ @ + -'
         else if (s.auth.some((x, k) => k < j && x.user === u.user)) e[`s${i}.a${j}`] = 'This user is already listed.'
@@ -304,6 +311,11 @@
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
           ...(+a.cpu ? { cpu_percent: +a.cpu } : {}), ...(+a.mem ? { memory_percent: +a.mem } : {}), ...(rps ? { requests_per_second: rps } : {}) }
+      }
+      if (!s.volumes.length && s.sched.length) {
+        o.schedule = s.sched.map((en) => ({ cron: en.cron.trim().replace(/\s+/g, ' '),
+          ...(s.auto ? (en.off ? { count: 0 } : { min: +en.min, max: +en.max }) : { count: en.off ? 0 : +en.count }) }))
+        if (s.sched_tz.trim()) o.schedule_time_zone = s.sched_tz.trim()
       }
       return o
     })
@@ -682,6 +694,40 @@
                               <Stepper id="s{s.key}-arps" bind:value={s.as.rps} min={0} max={100000} step={5} suffix="/s" disabled={!s.domains.length} />
                             </Field>
                           {/if}
+                        </div>
+                      {/if}
+                    </div>
+                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                      <div class="flex items-start justify-between gap-3">
+                        <div>
+                          <p class="text-[13.5px] font-medium">Schedule</p>
+                          <p class="mt-0.5 text-[12.5px] text-muted">{s.auto ? 'Change the minimum and maximum at set times' : 'Change the instance count at set times'}, e.g. none at night and on weekends. The entry whose time passed last is in force; deploys keep it.</p>
+                        </div>
+                        <button type="button" class="btn-ghost h-7 shrink-0 text-[12px]" onclick={() => s.sched.push({ key: ++seq, cron: s.sched.length ? '0 7 * * 1-5' : '0 20 * * 1-5', off: !s.sched.length, count: Math.max(+s.count, 1), min: +s.as.min || 1, max: +s.as.max || 2 })}><Icon name="plus" class="size-3" />Entry</button>
+                      </div>
+                      {#if s.sched.length}
+                        <div class="mt-3 grid gap-2">
+                          {#each s.sched as en, j (en.key)}
+                            <div class="flex flex-wrap items-center gap-2">
+                              <input class="input mono w-40" bind:value={en.cron} placeholder="0 20 * * 1-5" aria-label="Cron" aria-invalid={!!err(`s${i}.sc${j}`)} autocomplete="off" />
+                              <label class="flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={en.off} />None</label>
+                              {#if !en.off}
+                                {#if s.auto}
+                                  <div class="w-32"><Stepper id="s{s.key}-sc{j}-min" bind:value={en.min} min={1} max={100} /></div><span class="text-[12px] text-faint">to</span>
+                                  <div class="w-32"><Stepper id="s{s.key}-sc{j}-max" bind:value={en.max} min={+en.min || 1} max={100} /></div>
+                                {:else}
+                                  <div class="w-32"><Stepper id="s{s.key}-sc{j}-n" bind:value={en.count} min={0} max={100} /></div><span class="text-[12px] text-faint">instances</span>
+                                {/if}
+                              {/if}
+                              <button type="button" class="btn-ghost ml-auto size-7 px-0 text-faint hover:text-bad" aria-label="Remove entry" onclick={() => s.sched.splice(j, 1)}><Icon name="x" class="size-3.5" /></button>
+                              {#if err(`s${i}.sc${j}`)}<p class="w-full text-[12px] text-bad">{err(`s${i}.sc${j}`)}</p>{/if}
+                            </div>
+                          {/each}
+                          <div class="mt-1 max-w-72">
+                            <Field label="Time zone" id="s{s.key}-sctz" optional hint="IANA name; empty = UTC.">
+                              <input id="s{s.key}-sctz" class="input mono" bind:value={s.sched_tz} placeholder="Europe/Bratislava" autocomplete="off" />
+                            </Field>
+                          </div>
                         </div>
                       {/if}
                     </div>

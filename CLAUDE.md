@@ -73,7 +73,7 @@ another agent's working tree.
   apps, routing, TLS and backups keep working; only changes stop.
 - **Any replica serves any request.** Background loops (rollouts 5 s,
   watches 1 min, notify 20 s, build reconcile 10 s, autoscaling 30 s,
-  uptime checks 10 s, webhooks 5 s) take check-and-set
+  uptime checks 10 s, webhooks 5 s, schedules 30 s) take check-and-set
   leases in Nomad Variables, so exactly one replica works on each item.
 - **Reads may be stale** (`store.Stale`, any server) so the UI works without
   quorum; read from the leader (`nil` QueryOptions or `peekFresh`) when a
@@ -278,7 +278,10 @@ loop that aborts on a firing alert; `app/deploy.go`, `server/canary.go`,
 web service's `sleep_after`: scale to 0 without edge requests, the edge's
 `SLEEPING` sites wake it through the control plane's `/wake/_domain/`,
 previews' default `previews.sleep_after`; `app/sleep.go`,
-`server/sleep.go`, docs/guide/sleeping.md).
+`server/sleep.go`, docs/guide/sleeping.md); scheduled scaling (a
+service's `schedule`: cron entries setting the count or autoscale
+bounds, the entry in force stored in `App.Scheduled` and rendered,
+`app/schedule.go`, `server/schedule.go`, docs/guide/scheduled-scaling.md).
 
 What is planned next: the open GitHub issues.
 

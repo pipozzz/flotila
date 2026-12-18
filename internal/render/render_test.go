@@ -455,3 +455,35 @@ func TestBackupCopyAndRetention(t *testing.T) {
 		t.Fatalf("restore fetch: %v", fetch.Config["args"])
 	}
 }
+
+func TestScheduledScaling(t *testing.T) {
+	zero, three := 0, 3
+	a := &app.App{ID: "w", Image: "busybox", Services: []app.Service{
+		{Name: "worker", Count: 2, Schedule: []app.ScaleEntry{{Cron: "0 20 * * *", Count: &zero}, {Cron: "0 7 * * *", Count: &three}}},
+		{Name: "api", Port: 80, Count: 2, Domains: []string{"a.example.com"}, Autoscale: &app.Autoscale{Min: 1, Max: 10, CPU: 70},
+			Schedule: []app.ScaleEntry{{Cron: "0 20 * * *", Count: &zero}, {Cron: "0 7 * * *", Min: 4, Max: 6}}},
+	}}
+	groups := func() map[string]*api.TaskGroup {
+		m := map[string]*api.TaskGroup{}
+		for _, tg := range AppJob(a).TaskGroups {
+			m[*tg.Name] = tg
+		}
+		return m
+	}
+	a.ApplySchedule(time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC))
+	g := groups()
+	if *g["worker"].Count != 3 || *g["api"].Count != 4 || *g["api"].Scaling.Min != 4 || *g["api"].Scaling.Max != 6 || !*g["api"].Scaling.Enabled {
+		t.Fatalf("day: worker %d api %d %d-%d", *g["worker"].Count, *g["api"].Count, *g["api"].Scaling.Min, *g["api"].Scaling.Max)
+	}
+	a.ApplySchedule(time.Date(2026, 12, 16, 21, 0, 0, 0, time.UTC))
+	g = groups()
+	if *g["worker"].Count != 0 || *g["api"].Count != 0 || *g["api"].Scaling.Enabled || *g["api"].Scaling.Min != 0 {
+		t.Fatalf("night: worker %d api %d", *g["worker"].Count, *g["api"].Count)
+	}
+	// Asleep wins over the schedule.
+	a.ApplySchedule(time.Date(2026, 12, 17, 8, 0, 0, 0, time.UTC))
+	a.Sleeping = map[string]time.Time{"api": time.Now()}
+	if g = groups(); *g["api"].Count != 0 || *g["worker"].Count != 3 {
+		t.Fatalf("asleep: api %d", *g["api"].Count)
+	}
+}

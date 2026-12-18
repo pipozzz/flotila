@@ -68,7 +68,7 @@ func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 			}
 		}
 		for _, tg := range job.TaskGroups {
-			if n, ok := live[*tg.Name]; ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) {
+			if n, ok := live[*tg.Name]; ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) && (tg.Scaling.Enabled == nil || *tg.Scaling.Enabled) {
 				n = max(int(*tg.Scaling.Min), min(n, int(*tg.Scaling.Max)))
 				tg.Count = &n
 			}

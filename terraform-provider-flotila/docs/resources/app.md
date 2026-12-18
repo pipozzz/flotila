@@ -88,6 +88,8 @@ Optional:
 - `memory_mb` (Number)
 - `port` (Number) Container port; none for a worker.
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
+- `schedule` (Attributes List) Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance. (see [below for nested schema](#nestedatt--services--schedule))
+- `schedule_time_zone` (String) IANA time zone of the schedule (default UTC).
 - `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
 - `start_timeout` (String) How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m).
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
@@ -133,6 +135,20 @@ Optional:
 
 - `allow_ips` (List of String) IP addresses or CIDR ranges that still reach the service.
 - `message` (String) Plain text on the page, up to 300 characters (default: a generic message).
+
+
+<a id="nestedatt--services--schedule"></a>
+### Nested Schema for `services.schedule`
+
+Required:
+
+- `cron` (String) When the entry starts, e.g. "0 20 * * 1-5".
+
+Optional:
+
+- `count` (Number) Instances (without autoscale); with autoscale only 0.
+- `max` (Number) Autoscale maximum while the entry is in force.
+- `min` (Number) Autoscale minimum while the entry is in force.
 
 
 <a id="nestedatt--services--volumes"></a>

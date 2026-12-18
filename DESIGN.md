@@ -916,6 +916,21 @@ upload and keep the repositories independent (either can be restored
 from, neither needs the other). PITR's WAL stream and drills stay on
 the first repository.
 
+
+### Scheduled scaling
+
+A service's `schedule` is evaluated as "the entry whose time passed
+last", not as events to fire: the state is a function of the clock, so
+a missed minute, a replica change or an upgrade at 20:00 cannot leave a
+service at the wrong count, and the next check catches up. The entry in
+force is stored in the app record (`scheduled`) and the render reads it,
+which is what makes every other deploy keep the scheduled count without
+asking Nomad (unlike the autoscaler's live counts, which change outside
+flotila). With autoscale the entry replaces the bounds, since a fixed
+count would fight the autoscaler. Sleeping is applied after the schedule
+in the render, so it wins in both directions. Cron matching runs on the
+zone's wall clock as if it were UTC: `cronexpr` misplaces times in zones
+with daylight saving.
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

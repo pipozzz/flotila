@@ -51,6 +51,12 @@ func AppUsage(a *App) Usage {
 		if s.Autoscale != nil && s.Autoscale.Max > n {
 			n = s.Autoscale.Max
 		}
+		for _, en := range s.Schedule { // the largest count a schedule entry sets
+			if en.Count != nil && *en.Count > n {
+				n = *en.Count
+			}
+			n = max(n, en.Max)
+		}
 		u.CPU += n * s.CPU
 		u.MemoryMB += n * s.MemoryMB
 		u.Volumes += len(s.Volumes)

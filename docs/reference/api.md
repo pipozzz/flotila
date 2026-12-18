@@ -190,6 +190,11 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  web services with domains: "sleep_after":"30m" (5m-168h: scale
                                  to 0 when idle, a request wakes it; GET also has "sleeping",
                                  "woken" and "slept", service → time); see [Sleeping idle apps](/guide/sleeping)
+                                 every service without volumes: "schedule":[{"cron":"0 20 * * 1-5",
+                                 "count":0}, …] (with autoscale "min"/"max" or count 0), up to 20,
+                                 "schedule_time_zone" (IANA, default UTC); GET also has "scheduled"
+                                 (the entry in force per service, "since") and "schedule_next";
+                                 see [Scheduled scaling](/guide/scheduled-scaling)
                                  "env_groups":["mail"] shared env groups; env values may
                                  reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
                                  resolve); see [Env groups and references](/guide/env)

@@ -254,6 +254,26 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	if sv.Autoscale != nil && len(sv.Volumes) == 0 {
 		tg.Scaling = scaling(a, &sv)
 	}
+	if sc, ok := a.Scheduled[sv.Name]; ok {
+		// The schedule entry in force (app/schedule.go): a count, or the
+		// autoscaler's bounds; off is no instance and the autoscaler off.
+		switch {
+		case sc.Off():
+			tg.Count = ptr(0)
+			tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
+			if tg.Scaling != nil {
+				tg.Scaling.Min, tg.Scaling.Enabled = ptr(int64(0)), ptr(false)
+			}
+		case tg.Scaling != nil:
+			tg.Scaling.Min, tg.Scaling.Max = ptr(int64(sc.Min)), ptr(int64(sc.Max))
+			tg.Count = ptr(max(sc.Min, min(*tg.Count, sc.Max)))
+		default:
+			tg.Count = ptr(sc.Count)
+			if tg.Update.Canary != nil && *tg.Update.Canary > 0 && sv.Deploy != nil && sv.Deploy.Strategy == app.StrategyBlueGreen {
+				tg.Update.Canary = ptr(sc.Count)
+			}
+		}
+	}
 	if a.Asleep(sv.Name) {
 		// Asleep: no instance, the autoscaler off until it wakes.
 		tg.Count = ptr(0)
