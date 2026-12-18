@@ -274,6 +274,9 @@ func (s *Server) loadProject(w http.ResponseWriter, name string) (*app.Project, 
 type copyOpts struct {
 	Refs    map[string]string              // git repo → ref to build instead of source.ref
 	Domains func(app, svc string) []string // domains of a service with a port
+	// SleepAfter: the copies' web services sleep after this long without
+	// requests, unless they set their own (previews).
+	SleepAfter string
 }
 
 // copyEnvironment adds environment to and fills it with copies of from:
@@ -347,6 +350,12 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			c.Services[i].Domains = nil
 			if opts.Domains != nil && c.Services[i].Port > 0 && c.Services[i].TCPPort == 0 {
 				c.Services[i].Domains = opts.Domains(a.Name, c.Services[i].Name)
+				if c.Services[i].SleepAfter == "" {
+					c.Services[i].SleepAfter = opts.SleepAfter
+				}
+			}
+			if len(c.Services[i].Domains) == 0 {
+				c.Services[i].SleepAfter = "" // nothing would wake it
 			}
 			// A TCP service gets its own port, as web services get their own domains.
 			if c.Services[i].TCPPort > 0 {

@@ -75,6 +75,7 @@ export default defineConfig({
           { text: 'Rollouts and image watches', link: '/guide/rollouts' },
           { text: 'Canary and blue-green', link: '/guide/canary' },
           { text: 'App autoscaling', link: '/guide/app-autoscaling' },
+          { text: 'Sleeping idle apps', link: '/guide/sleeping' },
         ],
       },
       {

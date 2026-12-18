@@ -65,6 +65,13 @@ type App struct {
 	// Released is the image the release command last succeeded for. Set by
 	// the control plane; a deploy of another image runs the release first.
 	Released string `json:"released,omitempty"`
+	// Sleeping are the services asleep (scaled to 0) and since when;
+	// Woken when each one last woke. Set by the platform, never by a PUT.
+	Sleeping map[string]time.Time `json:"sleeping,omitempty"`
+	Woken    map[string]time.Time `json:"woken,omitempty"`
+	// Slept is when each service last fell asleep, kept after it wakes
+	// (the app_sleep event must survive a quick wake).
+	Slept map[string]time.Time `json:"slept,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -114,6 +121,10 @@ type Service struct {
 	TCPPort int `json:"tcp_port,omitempty"`
 	// Deploy: rolling (default), canary or blue_green (deploy.go).
 	Deploy *DeployStrategy `json:"deploy,omitempty"`
+	// SleepAfter (a service with domains): scale it to 0 after this long
+	// without requests at the edge ("30m", 5m-168h); a request to one of
+	// its domains wakes it (sleep.go).
+	SleepAfter string `json:"sleep_after,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -413,6 +424,7 @@ func (sv *Service) validate() []error {
 	}
 	errs = append(errs, sv.validateEdge(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
+	errs = append(errs, sv.validateSleep(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"golang.org/x/crypto/bcrypt"
@@ -147,5 +148,19 @@ func TestMaintenanceAndPages(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: got %v, want %q", tc.sv, err, tc.want)
 		}
+	}
+}
+
+func TestSleepingService(t *testing.T) {
+	a := edgeApp(app.Service{Domains: []string{"shop.example.com"}, SleepAfter: "30m",
+		Autoscale: &app.Autoscale{Min: 2, Max: 4, CPU: 70}})
+	tg := AppJob(a).TaskGroups[0]
+	if tg.Services[0].Meta["flotila_sleep"] != "30m" || *tg.Count == 0 || !*tg.Scaling.Enabled {
+		t.Fatalf("awake: meta %v count %d", tg.Services[0].Meta, *tg.Count)
+	}
+	a.Sleeping = map[string]time.Time{"web": time.Now()}
+	tg = AppJob(a).TaskGroups[0]
+	if *tg.Count != 0 || *tg.Scaling.Min != 0 || *tg.Scaling.Enabled || *tg.Update.Canary != 0 {
+		t.Fatalf("asleep: count %d scaling %+v canary %d", *tg.Count, tg.Scaling, *tg.Update.Canary)
 	}
 }

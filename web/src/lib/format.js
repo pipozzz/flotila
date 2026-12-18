@@ -13,17 +13,19 @@ export function health(status, running, count) {
 
 export const healthLabel = {
   healthy: 'Running', degraded: 'Degraded', down: 'Down', deploying: 'Deploying',
-  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring',
+  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring', asleep: 'Asleep',
 }
 
 export const healthTone = {
-  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info',
+  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted',
 }
 
 export function appHealth(a) {
   const count = a.services.reduce((n, s) => n + s.count, 0)
   const running = a.services.reduce((n, s) => n + s.running, 0)
-  return health(a.status, running, count)
+  const h = health(a.status, running, count)
+  // Every service with traffic asleep (sleep_after): waiting for a request.
+  return h === 'healthy' && a.services.some((s) => s.sleeping) && !a.services.some((s) => s.port && !s.sleeping) ? 'asleep' : h
 }
 
 // A database with replicas runs one server per member.

@@ -243,6 +243,14 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	if sv.Autoscale != nil && len(sv.Volumes) == 0 {
 		tg.Scaling = scaling(a, &sv)
 	}
+	if a.Asleep(sv.Name) {
+		// Asleep: no instance, the autoscaler off until it wakes.
+		tg.Count = ptr(0)
+		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
+		if tg.Scaling != nil {
+			tg.Scaling.Min, tg.Scaling.Enabled = ptr(int64(0)), ptr(false)
+		}
+	}
 	tg.Tasks = []*api.Task{task}
 	return tg
 }
@@ -591,14 +599,19 @@ exec buildctl-daemonless.sh build --progress=plain \
 // (deploy/jobs/edge.nomad.hcl): flotila_allow (CIDRs, space-separated),
 // one flotila_auth_<n> per basic auth user ("user base64(bcrypt)"),
 // flotila_maint (the maintenance message as HTML, app.PageHTML) with
-// flotila_maint_allow, and flotila_page_<code> (error page messages). Nil
-// without rules.
+// flotila_maint_allow, flotila_page_<code> (error page messages) and
+// flotila_sleep (the service sleeps when idle). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" {
 		return nil
 	}
 	m := map[string]string{}
+	if sv.SleepAfter != "" {
+		// While no instance passes (it is waking up), the edge sends
+		// requests to the control plane's waking page.
+		m["flotila_sleep"] = sv.SleepAfter
+	}
 	if maint {
 		msg := sv.Maintenance.Message
 		if msg == "" {

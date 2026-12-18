@@ -7,6 +7,7 @@ export const eventGroups = [
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed'] },
+  { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'db_failover'] },
   { label: 'Alerts', types: alertTypes },
 ]
 export const eventTypes = eventGroups.flatMap((g) => g.types)

@@ -267,7 +267,11 @@ and API tokens limited to projects and capped by role; canary and blue-green dep
 weights from service meta `flotila_weight` or the edge variable's
 `CANARY_WEIGHTS`, header/cookie routing, promote/abort/weight, auto-promote
 loop that aborts on a firing alert; `app/deploy.go`, `server/canary.go`,
-`flotila canary`, docs/guide/canary.md).
+`flotila canary`, docs/guide/canary.md); sleeping idle apps (a
+web service's `sleep_after`: scale to 0 without edge requests, the edge's
+`SLEEPING` sites wake it through the control plane's `/wake/_domain/`,
+previews' default `previews.sleep_after`; `app/sleep.go`,
+`server/sleep.go`, docs/guide/sleeping.md).
 
 What is planned next: the open GitHub issues.
 

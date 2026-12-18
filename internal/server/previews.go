@@ -209,8 +209,9 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 		}
 		pv := p.Previews
 		out, status, err := s.copyEnvironment(r, p, pv.From, env, copyOpts{
-			Refs:    map[string]string{a.Source.Repo: pr.Branch},
-			Domains: func(an, svc string) []string { return []string{pv.PreviewDomain(pr.Number, an, svc)} },
+			Refs:       map[string]string{a.Source.Repo: pr.Branch},
+			Domains:    func(an, svc string) []string { return []string{pv.PreviewDomain(pr.Number, an, svc)} },
+			SleepAfter: pv.SleepAfter,
 		})
 		if err != nil {
 			httpErr(w, status, err)

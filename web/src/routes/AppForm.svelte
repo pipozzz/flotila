@@ -95,6 +95,7 @@
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
     tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
+    sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
     pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
@@ -194,6 +195,7 @@
       if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
       if (s.web && !s.tcp) s.auth.forEach((u, j) => {
         if (!authUserRe.test(u.user)) e[`s${i}.a${j}`] = 'User: letters, digits and . _ @ + -'
         else if (s.auth.some((x, k) => k < j && x.user === u.user)) e[`s${i}.a${j}`] = 'This user is already listed.'
@@ -271,6 +273,7 @@
         if (m.on || m.message.trim() || m.allow_ips.length) o.maintenance = { enabled: m.on, ...(m.message.trim() ? { message: m.message.trim() } : {}), ...(m.allow_ips.length ? { allow_ips: m.allow_ips } : {}) }
         const pages = Object.fromEntries(pageCodes.filter((c) => s.pages[c].trim()).map((c) => [c, s.pages[c].trim()]))
         if (Object.keys(pages).length) o.error_pages = pages
+        if (s.sleep.on) o.sleep_after = s.sleep.after
       }
       if (!s.volumes.length && s.dep.strategy !== 'rolling') {
         o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
@@ -587,6 +590,24 @@
                         </div>
                       </div>
                     </details>
+                    <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">
+                      <div class="flex items-start justify-between gap-4">
+                        <div>
+                          <p class="text-[13.5px] font-medium">Sleep when idle</p>
+                          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">With no requests at the edge for this long, the service scales to 0. The first request to one of its domains wakes it: the visitor sees a "waking up" page for the few seconds it takes to start. For previews and rarely used apps; needs the app autoscaling component (the edge's request metrics).</p>
+                        </div>
+                        <Toggle id="s{s.key}-sleep" bind:checked={s.sleep.on} label="Sleep when idle" />
+                      </div>
+                      {#if s.sleep.on}
+                        <div class="mt-3 max-w-xs">
+                          <Field label="Sleep after" id="s{s.key}-sleepa" error={err(`s${i}.sleep`)}>
+                            <select id="s{s.key}-sleepa" class="input" bind:value={s.sleep.after}>
+                              {#each [...new Set(['15m', '30m', '1h', '2h', '6h', '24h', s.sleep.after])] as v (v)}<option value={v}>{v.replace(/m$/, ' minutes').replace(/h$/, ' hours').replace(/^1 hours$/, '1 hour')}</option>{/each}
+                            </select>
+                          </Field>
+                        </div>
+                      {/if}
+                    </div>
                   {/if}
                   <Field label="Instances" id="s{s.key}-count" error={err(`s${i}.count`)} hint={s.volumes.length ? 'With volumes it runs one instance, on the node holding the data.' : s.auto ? 'Only for the first deploy; then the autoscaler sets it.' : '2+ for high availability, 0 = paused.'}>
                     <Stepper id="s{s.key}-count" bind:value={s.count} min={0} max={s.volumes.length ? 1 : 100} />

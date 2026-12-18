@@ -127,6 +127,9 @@ export const api = {
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
   dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),
+  // Sleeping services: put one to sleep now, wake one (or all).
+  sleepApp: (id, service) => req('POST', `/api/apps/${enc(id)}/sleep`, { service }),
+  wakeApp: (id, service) => req('POST', `/api/apps/${enc(id)}/wake`, service ? { service } : {}),
   promoteDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/promote`, { member }),
   resyncDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/resync`, { member }),
   deleteApp: (id, purge) => req('DELETE', `/api/apps/${enc(id)}${purge ? '?purge_data=true' : ''}`),

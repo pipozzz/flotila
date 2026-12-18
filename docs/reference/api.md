@@ -129,6 +129,8 @@ GET    /api/projects             with environments and app/database counts
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","databases","volumes"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
+                                 "previews":{"from","domain","max","sleep_after"}: see
+                                 [Pull request previews](/guide/previews)
 GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),
@@ -184,6 +186,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  every service: "deploy":{"strategy":"rolling"|"canary"|
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};
                                  see [Canary and blue-green deploys](/guide/canary)
+                                 web services with domains: "sleep_after":"30m" (5m-168h: scale
+                                 to 0 when idle, a request wakes it; GET also has "sleeping",
+                                 "woken" and "slept", service → time); see [Sleeping idle apps](/guide/sleeping)
                                  "env_groups":["mail"] shared env groups; env values may
                                  reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
                                  resolve); see [Env groups and references](/guide/env)
@@ -252,6 +257,10 @@ POST   /api/apps/{id}/canary/promote  the new instances become the version (depl
                                  none waits or they are not all healthy)
 POST   /api/apps/{id}/canary/abort    the new instances go, the previous version and settings
                                  stay (env as it is) (deployer; 409 when none waits)
+POST   /api/apps/{id}/sleep  {"service":"web"} (deployer): scale a service with sleep_after
+                                 to 0 now (422 without sleep_after, 409 when asleep)
+POST   /api/apps/{id}/wake   {"service":"web"} or {} for all (deployer) → {"woken":[…]};
+                                 409 when nothing is asleep
 PUT    /api/apps/{id}/canary/weight   {"service","weight":0-100}: its share of the traffic until
                                  promote or abort, no new version (deployer)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status

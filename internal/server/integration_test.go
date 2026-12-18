@@ -757,8 +757,11 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("canary deploys", func(t *testing.T) {
-		root.t = t
+	// runEdge runs the real edge (Caddy and its template) on this node, on
+	// ports of its own (http 18081, https 18444), keeping certificates on
+	// disk (not in a Consul on 8500). The returned func removes it.
+	runEdge := func(t *testing.T) func() {
+		t.Helper()
 		// The real edge (Caddy and its template) on this node, on ports of
 		// its own, keeping certificates on disk (not in a Consul on 8500).
 		nodes, _, err := nc.Nodes().List(nil)
@@ -770,11 +773,12 @@ done`
 		if _, err := nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node, Meta: map[string]*string{"flotila_edge": &yes}}, nil); err != nil {
 			t.Fatal(err)
 		}
-		defer nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node, Meta: map[string]*string{"flotila_edge": nil}}, nil)
+		undoMeta := func() {
+			nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: node, Meta: map[string]*string{"flotila_edge": nil}}, nil)
+		}
 		if err := s.store.SetEdgeVar("STORAGE", "storage file_system /tmp/flotila-it-caddy"); err != nil {
 			t.Fatal(err)
 		}
-		defer s.store.SetEdgeVar("STORAGE", "")
 		src, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
 		if err != nil {
 			t.Fatal(err)
@@ -794,7 +798,16 @@ done`
 			}
 			time.Sleep(time.Second)
 		}
-		defer s.purgeJob("flotila-edge", nil)
+		return func() {
+			s.purgeJob("flotila-edge", nil)
+			s.store.SetEdgeVar("STORAGE", "")
+			undoMeta()
+		}
+	}
+
+	t.Run("canary deploys", func(t *testing.T) {
+		root.t = t
+		defer runEdge(t)()
 
 		host := "canary.it.localhost"
 		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
@@ -932,6 +945,141 @@ done`
 			return get(root.must(200, "GET", "/api/apps/"+id+"/canary", nil), "active") == false
 		})
 		until("v4 everywhere", func() bool { return spread(10)["v4"] == 10 })
+	})
+
+	t.Run("sleeping apps", func(t *testing.T) {
+		root.t = t
+		defer runEdge(t)()
+		// The edge sends a sleeping service's domains to the control plane,
+		// which it finds in Consul as "flotila": this test's server.
+		port, _ := strconv.Atoi(hs.URL[strings.LastIndex(hs.URL, ":")+1:])
+		reg, _ := json.Marshal(map[string]any{"ID": "flotila-it", "Name": "flotila", "Address": "127.0.0.1", "Port": port})
+		consul := func(method, path string, body []byte) {
+			req, _ := http.NewRequest(method, "http://127.0.0.1:18500"+path, bytes.NewReader(body))
+			if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+				t.Fatalf("consul %s: %v %v", path, err, resp)
+			} else {
+				resp.Body.Close()
+			}
+		}
+		consul("PUT", "/v1/agent/service/register", reg)
+		defer consul("PUT", "/v1/agent/service/deregister/flotila-it", nil)
+
+		host := "sleepy.it.localhost"
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		// hit answers the whoami's name, or the status and body.
+		hit := func() string {
+			resp, err := hc.Get("https://" + host + "/")
+			if err != nil {
+				return "error: " + err.Error()
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			for _, l := range strings.Split(string(b), "\n") {
+				if n, ok := strings.CutPrefix(l, "Name: "); ok {
+					return strings.TrimSpace(n)
+				}
+			}
+			return fmt.Sprintf("%d %s", resp.StatusCode, b)
+		}
+		until := func(what string, ok func() bool) {
+			t.Helper()
+			for deadline := time.Now().Add(3 * time.Minute); !ok(); time.Sleep(2 * time.Second) {
+				if time.Now().After(deadline) {
+					t.Fatalf("waited for %s (last: %s)", what, hit())
+				}
+			}
+		}
+
+		id := proj + "--staging--sleepy"
+		spec := func(sleep string, domains ...string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32,
+				"domains": domains, "command": []string{"--name", "awake"}, "sleep_after": sleep}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec("1m", host))
+		root.must(422, "PUT", "/api/apps/"+id, spec("30m"))
+		root.must(200, "PUT", "/api/apps/"+id, spec("30m", host))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitHealthy(t, root, "apps", id, 0)
+		until("the edge to serve the app", func() bool { return hit() == "awake" })
+		root.must(409, "POST", "/api/apps/"+id+"/wake", nil)
+		from := time.Now().UTC().Add(-time.Second)
+
+		count := func() int {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *job.TaskGroups[0].Count
+		}
+		sleep := func() {
+			t.Helper()
+			root.must(200, "POST", "/api/apps/"+id+"/sleep", map[string]any{"service": "web"})
+			if c := count(); c != 0 {
+				t.Fatalf("asleep with %d instances", c)
+			}
+			if v, _ := s.store.EdgeVarItem("SLEEPING"); v != host+"="+id+"/web" {
+				t.Fatalf("edge SLEEPING %q", v)
+			}
+		}
+		sleep()
+		root.must(409, "POST", "/api/apps/"+id+"/sleep", map[string]any{"service": "web"})
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "sleeping", "web") == nil {
+			t.Fatalf("not asleep in GET: %v", a)
+		}
+		var sum any
+		for _, x := range root.must(200, "GET", "/api/apps", nil).([]any) {
+			if get(x, "id") == id {
+				sum = x
+			}
+		}
+		if get(sum, "services", 0, "sleeping") != true {
+			t.Fatalf("summary %v", sum)
+		}
+		// A deploy keeps it asleep.
+		root.must(200, "PUT", "/api/apps/"+id, spec("45m", host))
+		if c := count(); c != 0 {
+			t.Fatalf("a deploy woke it: %d instances", c)
+		}
+
+		// A request at the edge: the waking page, and the service wakes.
+		until("the waking page", func() bool { return strings.Contains(hit(), "Waking up") })
+		if a, err := s.store.Get(id); err != nil || a.Asleep("web") {
+			t.Fatalf("still asleep after a request: %v", err)
+		}
+		until("the app again", func() bool { return hit() == "awake" })
+		if c := count(); c != 1 {
+			t.Fatalf("woken with %d instances", c)
+		}
+
+		// By hand: sleep, then wake through the API.
+		sleep()
+		if w := root.must(200, "POST", "/api/apps/"+id+"/wake", nil); fmt.Sprint(get(w, "woken")) != "[web]" {
+			t.Fatalf("wake: %v", w)
+		}
+		until("the app after a wake", func() bool { return hit() == "awake" })
+		var types []string
+		for _, e := range s.sleepEvents(from) {
+			if e.Name == id {
+				types = append(types, e.Event)
+			}
+		}
+		slices.Sort(types)
+		if !slices.Contains(types, "app_sleep") || !slices.Contains(types, "app_wake") {
+			t.Fatalf("events %v", types)
+		}
+		// Without sleep_after it neither sleeps nor stays asleep.
+		sleep()
+		root.must(200, "PUT", "/api/apps/"+id, spec("", host))
+		if c := count(); c != 1 {
+			t.Fatalf("sleep_after removed, %d instances", c)
+		}
+		root.must(422, "POST", "/api/apps/"+id+"/sleep", map[string]any{"service": "web"})
 	})
 
 	t.Run("maintenance and error pages", func(t *testing.T) {
