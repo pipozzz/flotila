@@ -3577,6 +3577,46 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("start timeout", func(t *testing.T) {
+		// A first deploy gets at least 10 minutes to become healthy, later
+		// ones the service's start_timeout (3 minutes by default).
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itstart", map[string]any{"environments": []string{"staging"}})
+		id := "itstart--staging--w"
+		defer root.call("DELETE", "/api/projects/itstart", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		put := func(timeout string) {
+			sv := map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}
+			if timeout != "" {
+				sv["start_timeout"] = timeout
+			}
+			root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{sv}})
+		}
+		deadline := func() time.Duration {
+			job, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *job.TaskGroups[0].Update.HealthyDeadline
+		}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 1, "start_timeout": "2h"}}})
+		put("")
+		if d := deadline(); d != 10*time.Minute {
+			t.Fatalf("first version: %v", d)
+		}
+		put("")
+		if d := deadline(); d != 3*time.Minute {
+			t.Fatalf("second version: %v", d)
+		}
+		put("20m")
+		if d := deadline(); d != 20*time.Minute {
+			t.Fatalf("start_timeout 20m: %v", d)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); fmt.Sprint(get(a, "app", "services").([]any)[0].(map[string]any)["start_timeout"]) != "20m" {
+			t.Fatalf("stored: %v", a)
+		}
+	})
+
 	t.Run("one-off runs", func(t *testing.T) {
 		// flotila run: a command in the app's image with its env, its output
 		// and exit code; an interactive one through exec, removed after.

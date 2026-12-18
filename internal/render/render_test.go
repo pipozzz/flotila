@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 
@@ -373,5 +374,25 @@ func TestServiceKinds(t *testing.T) {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("link template lacks %s\n%s", want, tmpl)
 		}
+	}
+}
+
+func TestStartTimeout(t *testing.T) {
+	a := &app.App{ID: "web", Image: "nginx", Services: []app.Service{
+		{Name: "web", Port: 80, Count: 1, Domains: []string{"a.example.com"}},
+		{Name: "slow", Port: 80, Count: 1, StartTimeout: "20m"},
+	}}
+	deadlines := func() (h, p []time.Duration) {
+		for _, tg := range AppJob(a).TaskGroups {
+			h, p = append(h, *tg.Update.HealthyDeadline), append(p, *tg.Update.ProgressDeadline)
+		}
+		return
+	}
+	if h, p := deadlines(); h[0] != 3*time.Minute || p[0] != 10*time.Minute || h[1] != 20*time.Minute || p[1] != 25*time.Minute {
+		t.Fatalf("later versions: %v %v", h, p)
+	}
+	a.FirstVersion = true
+	if h, p := deadlines(); h[0] != 10*time.Minute || p[0] != 15*time.Minute || h[1] != 20*time.Minute {
+		t.Fatalf("first version: %v %v", h, p)
 	}
 }

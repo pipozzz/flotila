@@ -106,6 +106,17 @@ func AppJob(a *app.App) *api.Job {
 	return job
 }
 
+// startTimeout is the service's healthy deadline: its start_timeout, and
+// on a job's first version at least app.FirstStartTimeout (the image pull
+// and a restart when a new database registers count too).
+func startTimeout(a *app.App, sv *app.Service) time.Duration {
+	d := sv.StartDuration()
+	if a.FirstVersion {
+		d = max(d, app.FirstStartTimeout)
+	}
+	return d
+}
+
 func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	tg := api.NewTaskGroup(sv.Name, sv.Count)
 	// Soft anti-affinity: spread instances over nodes. Not distinct_hosts, so a
@@ -118,8 +129,8 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		AutoRevert:       ptr(true),
 		HealthCheck:      ptr("checks"),
 		MinHealthyTime:   ptr(10 * time.Second),
-		HealthyDeadline:  ptr(3 * time.Minute),
-		ProgressDeadline: ptr(10 * time.Minute),
+		HealthyDeadline:  ptr(startTimeout(a, &sv)),
+		ProgressDeadline: ptr(max(10*time.Minute, startTimeout(a, &sv)+5*time.Minute)),
 	}
 
 	task := api.NewTask("app", "docker").SetConfig("image", a.Image)

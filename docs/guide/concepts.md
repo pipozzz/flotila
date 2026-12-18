@@ -21,6 +21,12 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
 - **Service**: one process of the app (a task group): its own command, port
   (none for a worker), instances, domains, resources and volumes. All services
   roll out together, each with its own canary.
+- **Start timeout**: a new instance has 3 minutes (`start_timeout`, 1m-30m)
+  to pass its health check, image pull included; otherwise the deploy
+  fails and rolls back. An app's first deploy gets at least 10 minutes:
+  nothing is cached on the node yet, and a new database registering
+  restarts the instance once to render its links. Raise it for large
+  images or slow starts (JVM apps, migrations on start).
 - **Cron job**: a command of the app on a schedule, with the app's image,
   env and links ([Cron jobs](/guide/cron)).
 - **Release command**: a command of the app that runs once for every new
