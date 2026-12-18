@@ -539,7 +539,9 @@ function logStream(signal, follow) {
 let signedIn = false
 const channels = [
   { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [] },
-  { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
+  { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', chat: '-1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
+  { name: 'ops-mail', kind: 'email', target: 'ops@example.com via smtp.example.com', host: 'smtp.example.com', port: 587, tls: 'starttls', user: 'flotila', from: 'flotila@example.com', to: ['ops@example.com'], events: ['backup_failed', 'drill_failed'], projects: [] },
+  { name: 'oncall', kind: 'pagerduty', target: 'PagerDuty Events API', events: ['node_down', 'service_down'], projects: [] },
 ]
 // Central logs: lines made up from the apps' services, filtered like the server.
 function mockLine(a, t, i) {
@@ -1713,9 +1715,16 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     let c = channels.find((x) => x.name === name)
     if (m[2]) { if (!c) fail(404, 'no such channel'); await wait(600); return null }
     if (method === 'DELETE') { if (c) channels.splice(channels.indexOf(c), 1); return null }
-    if (!c) { if (!body.url && !body.token) fail(422, body.kind === 'telegram' ? 'token is required' : 'url is required'); c = { name }; channels.push(c) }
-    const target = body.kind === 'telegram' ? `chat ${body.chat}` : body.url ? new URL(body.url).host : c.target
-    Object.assign(c, { kind: body.kind, events: body.events, projects: body.projects ?? [], target })
+    if (!c) {
+      if (['slack', 'discord', 'teams', 'webhook'].includes(body.kind) && !body.url) fail(422, 'url is required')
+      if (['telegram', 'pagerduty'].includes(body.kind) && !body.token) fail(422, 'token is required')
+      c = { name }; channels.push(c)
+    }
+    const target = body.kind === 'telegram' ? `chat ${body.chat}` : body.kind === 'email' ? `${body.to.join(', ')} via ${body.host}`
+      : body.kind === 'ntfy' ? `${(body.url || 'https://ntfy.sh').replace(/^https?:\/\//, '')}/${body.topic}` : body.kind === 'pagerduty' ? 'PagerDuty Events API'
+      : body.url ? new URL(body.url).host : c.target
+    const { password, token, url, ...plain } = body
+    Object.assign(c, plain, { projects: body.projects ?? [], target, ...(body.kind === 'ntfy' ? { url: url || 'https://ntfy.sh', has_token: !!token || c.has_token } : {}) })
     return structuredClone(c)
   }
   if (method === 'PUT' && (m = p.match(/^\/api\/dbs\/([^/]+)$/))) return putDB(decodeURIComponent(m[1]), body)

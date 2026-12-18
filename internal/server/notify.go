@@ -75,7 +75,10 @@ var notifyHTTP = &http.Client{Timeout: 10 * time.Second}
 func deliver(c *store.Channel, e event) error {
 	var target string
 	var payload any
+	hdr := http.Header{}
 	switch c.Kind {
+	case "email":
+		return sendMail(c, e)
 	case "slack":
 		target, payload = c.URL, map[string]string{"text": e.text()}
 	case "discord":
@@ -83,6 +86,22 @@ func deliver(c *store.Channel, e event) error {
 	case "telegram":
 		target = "https://api.telegram.org/bot" + c.Token + "/sendMessage"
 		payload = map[string]string{"chat_id": c.Chat, "text": e.text()}
+	case "ntfy":
+		target, payload = c.URL, ntfyMessage(c, e)
+		if c.Token != "" {
+			hdr.Set("Authorization", "Bearer "+c.Token)
+		}
+	case "teams":
+		target, payload = c.URL, teamsCard(e)
+	case "pagerduty":
+		target, payload = pagerDutyEvent(c, e, "")
+		if e.Event == "test" {
+			// A test opens an incident: close it again right away.
+			if err := post(target, payload, hdr); err != nil {
+				return err
+			}
+			target, payload = pagerDutyEvent(c, e, "resolve")
+		}
 	default: // webhook: the event as JSON, plus a ready-made text
 		target = c.URL
 		payload = struct {
@@ -90,14 +109,25 @@ func deliver(c *store.Channel, e event) error {
 			Text string `json:"text"`
 		}{e, e.text()}
 	}
+	return post(target, payload, hdr)
+}
+
+// post sends JSON, retrying server errors and rate limits.
+func post(target string, payload any, hdr http.Header) error {
 	body, _ := json.Marshal(payload)
+	hdr.Set("Content-Type", "application/json")
 	var err error
 	for attempt := range 3 {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * 2 * time.Second)
 		}
+		req, rerr := http.NewRequest("POST", target, bytes.NewReader(body))
+		if rerr != nil {
+			return errors.New("invalid URL")
+		}
+		req.Header = hdr.Clone()
 		var resp *http.Response
-		if resp, err = notifyHTTP.Post(target, "application/json", bytes.NewReader(body)); err != nil {
+		if resp, err = notifyHTTP.Do(req); err != nil {
 			// The URL carries the secret: never put it in an error or the log.
 			var ue *url.Error
 			if errors.As(err, &ue) {
@@ -395,14 +425,37 @@ type channelView struct {
 	Target   string   `json:"target"` // where it goes, without the secret
 	Events   []string `json:"events"`
 	Projects []string `json:"projects"`
+	// Settings that are not secrets, for the edit form.
+	Chat  string   `json:"chat,omitempty"`
+	URL   string   `json:"url,omitempty"` // ntfy's server only
+	Topic string   `json:"topic,omitempty"`
+	Host  string   `json:"host,omitempty"`
+	Port  int      `json:"port,omitempty"`
+	TLS   string   `json:"tls,omitempty"`
+	User  string   `json:"user,omitempty"`
+	From  string   `json:"from,omitempty"`
+	To    []string `json:"to,omitempty"`
+	// HasToken: ntfy has an access token set.
+	HasToken bool `json:"has_token,omitempty"`
 }
 
 func viewChannel(c *store.Channel) channelView {
 	v := channelView{Name: c.Name, Kind: c.Kind, Events: c.Events, Projects: c.Projects}
-	if c.Kind == "telegram" {
-		v.Target = "chat " + c.Chat
-	} else if u, err := url.Parse(c.URL); err == nil {
-		v.Target = u.Host
+	switch c.Kind {
+	case "telegram":
+		v.Target, v.Chat = "chat "+c.Chat, c.Chat
+	case "email":
+		v.Target = strings.Join(c.To, ", ") + " via " + c.Host
+		v.Host, v.Port, v.TLS, v.User, v.From, v.To = c.Host, c.Port, c.TLS, c.User, c.From, c.To
+	case "ntfy":
+		v.URL, v.Topic, v.HasToken = c.URL, c.Topic, c.Token != ""
+		v.Target = strings.TrimPrefix(strings.TrimPrefix(c.URL, "https://"), "http://") + "/" + c.Topic
+	case "pagerduty":
+		v.Target = "PagerDuty Events API"
+	default:
+		if u, err := url.Parse(c.URL); err == nil {
+			v.Target = u.Host
+		}
 	}
 	return v
 }
@@ -441,6 +494,9 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		if c.Token == "" {
 			c.Token = old.Token
 		}
+		if c.Password == "" && c.User == old.User {
+			c.Password = old.Password
+		}
 	}
 	if len(c.Events) == 0 {
 		c.Events = defaultEvents
@@ -458,15 +514,22 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("url: an http(s) URL is required"))
 			return
 		}
-		c.Token, c.Chat = "", ""
+		c.Token, c.Chat, c.Topic = "", "", ""
+		clearMail(&c)
 	case "telegram":
 		if !regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`).MatchString(c.Token) || c.Chat == "" {
 			httpErr(w, 422, errors.New("telegram needs token (from @BotFather) and chat (chat id)"))
 			return
 		}
-		c.URL = ""
+		c.URL, c.Topic = "", ""
+		clearMail(&c)
+	case "email", "ntfy", "teams", "pagerduty":
+		if err := checkChannel(&c); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
 	default:
-		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook"))
+		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty"))
 		return
 	}
 	if err := s.store.PutChannel(&c); err != nil {

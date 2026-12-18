@@ -23,8 +23,14 @@
     { value: 'slack', title: 'Slack', sub: 'Incoming webhook', swatch: '#4a154b', short: 'S' },
     { value: 'discord', title: 'Discord', sub: 'Channel webhook', swatch: '#5865f2', short: 'D' },
     { value: 'telegram', title: 'Telegram', sub: 'Bot token and chat', swatch: '#229ed9', short: 'T' },
+    { value: 'teams', title: 'Microsoft Teams', sub: 'Workflow webhook', swatch: '#4b53bc', short: 'MT' },
+    { value: 'email', title: 'Email', sub: 'Over your SMTP server', swatch: '#0f766e', short: '@' },
+    { value: 'ntfy', title: 'ntfy', sub: 'Push to a topic', swatch: '#338574', short: 'n' },
+    { value: 'pagerduty', title: 'PagerDuty', sub: 'Incidents from alerts', swatch: '#06ac38', short: 'PD' },
     { value: 'webhook', title: 'Webhook', sub: 'JSON POST to any URL', swatch: '#475569', short: '{}' },
   ]
+  const urlKinds = ['slack', 'discord', 'teams', 'webhook']
+  const emailRe = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
   // Alerts: conditions sent when they last (and again when they clear).
@@ -46,17 +52,27 @@
   const errs = $derived(!ed ? {} : {
     ...(ed.isNew && !nameRe.test(ed.name) ? { name: 'Lowercase letters, digits and dashes; starts with a letter.' } : {}),
     ...(ed.isNew && data?.channels.some((c) => c.name === ed.name) ? { name: 'A channel with this name exists.' } : {}),
-    ...(ed.kind !== 'telegram' && (ed.isNew || ed.url) && !/^https:\/\/\S+$/.test(ed.url) ? { url: 'An https:// URL.' } : {}),
+    ...(urlKinds.includes(ed.kind) && (ed.isNew || ed.url) && !/^https:\/\/\S+$/.test(ed.url) ? { url: 'An https:// URL.' } : {}),
+    ...(ed.kind === 'ntfy' && ed.url && !/^https?:\/\/[^\s/?]+\/?$/.test(ed.url) ? { url: 'The server, e.g. https://ntfy.sh.' } : {}),
+    ...(ed.kind === 'ntfy' && !/^[A-Za-z0-9_-]{1,64}$/.test(ed.topic) ? { topic: 'Letters, digits, _ and -.' } : {}),
+    ...(ed.kind === 'pagerduty' && (ed.isNew || ed.token) && !/^[A-Za-z0-9]{32}$/.test(ed.token.trim()) ? { token: 'The 32-character integration key.' } : {}),
+    ...(ed.kind === 'email' && !/^[A-Za-z0-9.-]+$/.test(ed.host) ? { host: 'The SMTP server, e.g. smtp.example.com.' } : {}),
+    ...(ed.kind === 'email' && ed.port && !(ed.port >= 1 && ed.port <= 65535) ? { port: '1-65535.' } : {}),
+    ...(ed.kind === 'email' && ed.user && (ed.isNew || ed.user !== ed.oldUser) && !ed.password ? { password: 'The password for this user.' } : {}),
+    ...(ed.kind === 'email' && !emailRe.test(ed.from) ? { from: 'An email address.' } : {}),
+    ...(ed.kind === 'email' && !ed.to.length ? { to: 'At least one address.' } : {}),
     ...(ed.kind === 'telegram' && (ed.isNew || ed.token) && !ed.token.trim() ? { token: 'The bot token from @BotFather.' } : {}),
     ...(ed.kind === 'telegram' && !ed.chat.trim() ? { chat: 'The chat ID, e.g. -1001234567890.' } : {}),
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', projects: [], events: (data?.events ?? []).filter(isBad) }
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], projects: [], events: (data?.events ?? []).filter(isBad) }
     tried = false; open = true
   }
   function openEdit(c) {
-    ed = { isNew: false, name: c.name, kind: c.kind, url: '', token: '', chat: c.kind === 'telegram' ? c.target.replace(/^chat /, '') : '', projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
+    ed = { isNew: false, name: c.name, kind: c.kind, url: c.kind === 'ntfy' ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
+      topic: c.topic ?? '', host: c.host ?? '', port: c.port ?? '', tls: c.tls ?? 'starttls', user: c.user ?? '', oldUser: c.user ?? '', password: '', from: c.from ?? '', to: [...(c.to ?? [])],
+      hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
     tried = false; open = true
   }
   const toggle = (e) => (ed.events = ed.events.includes(e) ? ed.events.filter((x) => x !== e) : [...ed.events, e])
@@ -67,6 +83,13 @@
     saving = true
     const body = { kind: ed.kind, events: ed.events, projects: ed.projects }
     if (ed.kind === 'telegram') { body.chat = ed.chat.trim(); if (ed.token) body.token = ed.token.trim() }
+    else if (ed.kind === 'email') {
+      Object.assign(body, { host: ed.host.trim(), tls: ed.tls, user: ed.user.trim(), from: ed.from.trim(), to: ed.to })
+      if (ed.port) body.port = Number(ed.port)
+      if (ed.password) body.password = ed.password
+    } else if (ed.kind === 'ntfy') {
+      body.topic = ed.topic.trim(); if (ed.url) body.url = ed.url.trim(); if (ed.token) body.token = ed.token.trim()
+    } else if (ed.kind === 'pagerduty') { if (ed.token) body.token = ed.token.trim() }
     else if (ed.url) body.url = ed.url.trim()
     try {
       await api.putChannel(ed.name, body)
@@ -98,7 +121,7 @@
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
       <h1 class="text-[26px] font-semibold tracking-tight">Notifications</h1>
-      <p class="mt-1 text-[13.5px] text-muted">Tell a chat or a webhook when a deploy, build or backup fails. Checked about every 20 seconds.</p>
+      <p class="mt-1 text-[13.5px] text-muted">Tell a chat, an inbox, a pager or a webhook when a deploy, build or backup fails. Checked about every 20 seconds.</p>
     </div>
     <button type="button" class="btn-primary" onclick={openNew} disabled={!data}><Icon name="plus" class="size-3.5" />Add channel</button>
   </div>
@@ -131,7 +154,7 @@
         <li class="card flex flex-col items-center gap-2 px-6 py-12 text-center">
           <span class="flex size-11 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="bell" class="size-5" /></span>
           <p class="text-[15px] font-medium">Nobody hears about failures yet</p>
-          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord or Telegram channel, or a webhook, and failed deploys, builds and backups show up there.</p>
+          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord, Teams or Telegram channel, email, ntfy, PagerDuty or a webhook, and failed deploys, builds and backups show up there.</p>
           <button type="button" class="btn-primary mt-2" onclick={openNew}><Icon name="plus" class="size-3.5" />Add channel</button>
         </li>
       {/each}
@@ -164,11 +187,60 @@
               <input id="ch-chat" class="input mono" bind:value={ed.chat} placeholder="-1001234567890" aria-invalid={tried && !!errs.chat} />
             </Field>
           </div>
+        {:else if ed.kind === 'email'}
+          <div class="grid gap-4 sm:grid-cols-[1fr_7rem_9rem]">
+            <Field label="SMTP server" id="ch-host" error={tried ? errs.host : ''}>
+              <input id="ch-host" class="input mono" bind:value={ed.host} placeholder="smtp.example.com" autocomplete="off" aria-invalid={tried && !!errs.host} />
+            </Field>
+            <Field label="Port" id="ch-port" optional error={tried ? errs.port : ''}>
+              <input id="ch-port" class="input mono" inputmode="numeric" bind:value={ed.port} placeholder={{ starttls: '587', tls: '465', none: '25' }[ed.tls]} aria-invalid={tried && !!errs.port} />
+            </Field>
+            <Field label="Encryption" id="ch-tls">
+              <select id="ch-tls" class="input" bind:value={ed.tls}>
+                <option value="starttls">STARTTLS</option><option value="tls">TLS</option><option value="none">None</option>
+              </select>
+            </Field>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="User" id="ch-user" optional hint="Empty = no login.">
+              <input id="ch-user" class="input mono" bind:value={ed.user} autocomplete="off" />
+            </Field>
+            <Field label="Password" id="ch-pass" error={tried ? errs.password : ''} hint={ed.isNew || ed.user !== ed.oldUser ? 'Write-only: never shown again.' : 'Empty = keep the current one.'}>
+              <input id="ch-pass" class="input mono" type="password" autocomplete="new-password" bind:value={ed.password} disabled={!ed.user} placeholder={ed.isNew || ed.user !== ed.oldUser ? '' : 'unchanged'} aria-invalid={tried && !!errs.password} />
+            </Field>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="From" id="ch-from" error={tried ? errs.from : ''}>
+              <input id="ch-from" class="input mono" bind:value={ed.from} placeholder="flotila@example.com" aria-invalid={tried && !!errs.from} />
+            </Field>
+            <Field label="To" id="ch-to" error={tried ? errs.to : ''} hint="Up to 20 addresses.">
+              <TagInput id="ch-to" bind:values={ed.to} mono placeholder="ops@example.com" validate={(a) => (emailRe.test(a) ? '' : 'Not an email address.')} />
+            </Field>
+          </div>
+        {:else if ed.kind === 'ntfy'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Server" id="ch-url" optional error={tried ? errs.url : ''} hint="Empty = https://ntfy.sh.">
+              <input id="ch-url" class="input mono" bind:value={ed.url} placeholder="https://ntfy.sh" autocomplete="off" aria-invalid={tried && !!errs.url} />
+            </Field>
+            <Field label="Topic" id="ch-topic" error={tried ? errs.topic : ''} hint="On ntfy.sh anyone who knows the topic can read it: pick a long one.">
+              <input id="ch-topic" class="input mono" bind:value={ed.topic} placeholder="flotila-ops-7f3k2" aria-invalid={tried && !!errs.topic} />
+            </Field>
+          </div>
+          <Field label="Access token" id="ch-token" optional hint={ed.isNew ? 'For protected topics. Write-only.' : ed.hasToken ? 'Set. Empty = keep it.' : 'None set.'}>
+            <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder="tk_…" />
+          </Field>
+          <p class="-mt-2 text-[12px] text-faint">Priority follows the event: node and service down are urgent, other alerts and failures high, successes low.</p>
+        {:else if ed.kind === 'pagerduty'}
+          <Field label="Integration key" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'From a service\'s Events API v2 integration. Write-only.' : 'Empty = keep the current one.'}>
+            <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? '32 characters' : 'unchanged'} aria-invalid={tried && !!errs.token} />
+          </Field>
+          <p class="-mt-2 text-[12px] text-faint">Alerts open an incident and resolve it when they clear; failures open one each; successes, sleep and wake are change events. Send test opens an incident and resolves it again.</p>
         {:else}
           <Field label="Webhook URL" id="ch-url" error={tried ? errs.url : ''} hint={ed.isNew ? 'Write-only: stored in Nomad Variables, never shown again.' : `Now: ${ed.target}. Empty = keep it.`}>
             <input id="ch-url" class="input mono" type="password" autocomplete="off" bind:value={ed.url} aria-invalid={tried && !!errs.url}
-              placeholder={ed.isNew ? { slack: 'https://hooks.slack.com/services/…', discord: 'https://discord.com/api/webhooks/…', webhook: 'https://example.com/hooks/flotila' }[ed.kind] : 'unchanged'} />
+              placeholder={ed.isNew ? { slack: 'https://hooks.slack.com/services/…', discord: 'https://discord.com/api/webhooks/…', teams: 'https://….logic.azure.com/workflows/…', webhook: 'https://example.com/hooks/flotila' }[ed.kind] : 'unchanged'} />
           </Field>
+          {#if ed.kind === 'teams'}<p class="-mt-2 text-[12px] text-faint">In Teams: Workflows → "Send webhook alerts to a channel" (or "to a chat"), then copy its URL. Messages are Adaptive Cards.</p>{/if}
         {/if}
         <div>
           <p class="mb-1.5 text-[13px] font-medium">Events</p>
