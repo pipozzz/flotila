@@ -100,6 +100,7 @@
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
+    rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
     tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
     sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
@@ -225,7 +226,8 @@
         else if (!u.password && !u.hash) e[`s${i}.a${j}`] = 'Set a password.'
         else if (u.password && (u.password.length < 8 || u.password.length > 72)) e[`s${i}.a${j}`] = 'The password needs 8 to 72 characters.'
       })
-      if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
+      if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
+      if (s.web && !s.tcp && s.rl.on && !(+s.rl.requests >= 1 && +s.rl.requests <= 1000000)) e[`s${i}.rl`] = 'Requests: 1 to 1,000,000.'
       if (s.web && !s.tcp && !s.domains.length && (s.maint.on || pageCodes.some((c) => s.pages[c].trim()))) e[`s${i}.pages`] = 'The edge serves these pages: add a domain.'
       else if (s.web && !s.tcp && [s.maint.message, ...pageCodes.map((c) => s.pages[c])].some((m) => m.trim().length > 300)) e[`s${i}.pages`] = 'A message has at most 300 characters.'
       if (s.auto && !s.volumes.length) {
@@ -294,6 +296,7 @@
         o.port = +s.port; o.health_path = s.health_path || '/'
         if (s.domains.length) o.domains = s.domains
         if (s.redirect_from.length) o.redirect_from = s.redirect_from
+        if (s.rl.on) o.rate_limit = { requests: +s.rl.requests, per: s.rl.per, ...(s.rl.paths.length ? { paths: s.rl.paths } : {}) }
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
         // A new password, or the stored hash (the API never returns passwords).
         if (s.auth.length) o.basic_auth = s.auth.map((u) => (u.password ? { user: u.user, password: u.password } : { user: u.user, password_hash: u.hash }))
@@ -591,8 +594,8 @@
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length)}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, basic auth</span></summary>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on)}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, basic auth</span></summary>
                       {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
                       <div class="mt-3 grid gap-4">
                         <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
@@ -601,6 +604,29 @@
                         <Field label="Allow only from" id="s{s.key}-ips" optional hint="IP addresses or CIDR ranges; everyone else gets 403 at the edge. Empty = everyone. Behind a CDN, set the edge's TRUSTED_PROXIES.">
                           <TagInput id="s{s.key}-ips" bind:values={s.allow_ips} placeholder="203.0.113.0/24" validate={ipError} mono max={30} />
                         </Field>
+                        <div>
+                          <div class="flex items-start gap-3">
+                            <Toggle id="s{s.key}-rl" bind:checked={s.rl.on} label="Rate limit" />
+                            <div class="min-w-0">
+                              <label for="s{s.key}-rl" class="text-[13px] font-medium">Rate limit</label>
+                              <p class="mt-0.5 text-[12px] text-muted">Requests per client IP; over the limit the edge answers 429 with Retry-After. Each edge node counts on its own.</p>
+                            </div>
+                          </div>
+                          {#if s.rl.on}
+                            {#if err(`s${i}.rl`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.rl`)}</p>{/if}
+                            <div class="mt-3 grid gap-4 sm:grid-cols-[10rem_10rem_minmax(0,1fr)]">
+                              <Field label="Requests" id="s{s.key}-rln"><Stepper id="s{s.key}-rln" bind:value={s.rl.requests} min={1} max={1000000} step={10} /></Field>
+                              <Field label="Per" id="s{s.key}-rlw">
+                                <select id="s{s.key}-rlw" class="input" bind:value={s.rl.per}>
+                                  {#each [...new Set(['1s', '10s', '1m', '10m', '1h', s.rl.per])] as v (v)}<option value={v}>{{ '1s': 'second', '10s': '10 seconds', '1m': 'minute', '10m': '10 minutes', '1h': 'hour' }[v] ?? v}</option>{/each}
+                                </select>
+                              </Field>
+                              <Field label="Only paths" id="s{s.key}-rlp" optional hint="Empty = every path. E.g. /api/*, /login.">
+                                <TagInput id="s{s.key}-rlp" bind:values={s.rl.paths} placeholder="/api/*" mono max={10} validate={(p) => (/^(\*|\/)[A-Za-z0-9._~!$&'()+,;=:@%/*-]{0,199}$/.test(p) && !p.replace(/^\*|\*$/g, '').includes('*') ? '' : 'A path like /api/* or /login.')} />
+                              </Field>
+                            </div>
+                          {/if}
+                        </div>
                         <div>
                           <div class="mb-1.5 flex items-center justify-between">
                             <p class="text-[13px] font-medium">Basic auth <span class="text-[11.5px] font-normal text-faint">optional</span></p>

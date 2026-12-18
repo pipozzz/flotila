@@ -211,7 +211,8 @@ lines link by `trace_id`; `server/traces.go`, docs/guide/tracing.md); metrics hi
 database and node from the autoscaler's Prometheus, `server/history.go`);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
-`app/edge.go`); maintenance mode and error pages per service (meta
+`app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts
+on the Edge page, `app/ratelimit.go`); maintenance mode and error pages per service (meta
 `flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
 the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
 from the control plane under one lease, 90 days of results, `check_down`

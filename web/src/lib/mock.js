@@ -365,7 +365,7 @@ function appDetail(id) {
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
-        ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 } } : {}),
+        ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -2165,7 +2165,7 @@ function edgeMock(method, p, body) {
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
-          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1 } : {}) })
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1 } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37 } : {}) })
       }
       break
     }

@@ -87,6 +87,7 @@ Optional:
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_mb` (Number)
 - `port` (Number) Container port; none for a worker.
+- `rate_limit` (Attributes) Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains. (see [below for nested schema](#nestedatt--services--rate_limit))
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
 - `schedule` (Attributes List) Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance. (see [below for nested schema](#nestedatt--services--schedule))
 - `schedule_time_zone` (String) IANA time zone of the schedule (default UTC).
@@ -135,6 +136,19 @@ Optional:
 
 - `allow_ips` (List of String) IP addresses or CIDR ranges that still reach the service.
 - `message` (String) Plain text on the page, up to 300 characters (default: a generic message).
+
+
+<a id="nestedatt--services--rate_limit"></a>
+### Nested Schema for `services.rate_limit`
+
+Required:
+
+- `per` (String) The window, whole seconds from 1s to 24h (e.g. 10s, 1m, 1h).
+- `requests` (Number) 1-1000000.
+
+Optional:
+
+- `paths` (List of String) Only these path patterns (/api/*, /login, *.php); default every path.
 
 
 <a id="nestedatt--services--schedule"></a>

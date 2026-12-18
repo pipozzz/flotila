@@ -757,6 +757,37 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	// edgeImage is the edge image of deploy/caddy/VERSION when it exists
+	// (locally or published), else the newest older one: a branch that
+	// bumps VERSION runs before edge.yml publishes its image, so its CI
+	// uses the previous image and edgeLatest tells subtests needing the
+	// new one to skip (run them with the image built locally:
+	// docker build -t ghcr.io/pipozzz/flotila-caddy:$(cat deploy/caddy/VERSION) deploy/caddy).
+	edgeLatest := false
+	edgeImage := sync.OnceValue(func() string {
+		ver, _ := os.ReadFile("../../deploy/caddy/VERSION")
+		v := strings.TrimSpace(string(ver))
+		have := func(img string) bool {
+			return exec.Command("docker", "image", "inspect", img).Run() == nil || exec.Command("docker", "pull", "-q", img).Run() == nil
+		}
+		img := "ghcr.io/pipozzz/flotila-caddy:" + v
+		if have(img) {
+			edgeLatest = true
+			return img
+		}
+		if i := strings.LastIndex(v, "-"); i > 0 {
+			if n, err := strconv.Atoi(v[i+1:]); err == nil {
+				for k := n - 1; k >= 1; k-- {
+					if old := fmt.Sprintf("ghcr.io/pipozzz/flotila-caddy:%s-%d", v[:i], k); have(old) {
+						t.Logf("edge image %s not published yet: using %s", img, old)
+						return old
+					}
+				}
+			}
+		}
+		return img
+	})
+
 	// runEdge runs the real edge (Caddy and its template) on this node, on
 	// ports of its own (http 18081, https 18444), keeping certificates on
 	// disk (not in a Consul on 8500). The returned func removes it.
@@ -783,8 +814,7 @@ done`
 		if err != nil {
 			t.Fatal(err)
 		}
-		ver, _ := os.ReadFile("../../deploy/caddy/VERSION")
-		vars := fmt.Sprintf("caddy_image = %q\nhttp_port = 18081\nhttps_port = 18444\n", "ghcr.io/pipozzz/flotila-caddy:"+strings.TrimSpace(string(ver)))
+		vars := fmt.Sprintf("caddy_image = %q\nhttp_port = 18081\nhttps_port = 18444\n", edgeImage())
 		for i := 0; ; i++ { // dynamic node meta reaches the scheduler in a few seconds
 			job, err := nc.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: string(src), Canonicalize: true, Variables: vars})
 			if err != nil {
@@ -804,6 +834,76 @@ done`
 			undoMeta()
 		}
 	}
+
+	t.Run("edge rate limit", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--limited"
+		host := "limited.it.localhost"
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host},
+			"rate_limit": map[string]any{"requests": 3, "per": "60s", "paths": []string{"/api/*"}}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		web["rate_limit"].(map[string]any)["per"] = "500ms"
+		root.must(422, "PUT", "/api/apps/"+id, spec)
+		web["rate_limit"].(map[string]any)["per"] = "60s"
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "services", 0, "rate_limit", "per") != "1m" {
+			t.Fatalf("normalized: %v", a)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if get(rt, "rate_limit") != "3/1m" {
+			t.Fatalf("edge route: %v", rt)
+		}
+		if edgeImage(); !edgeLatest {
+			t.Skip("the edge image with caddy-ratelimit is not published yet (build it locally to run this)")
+		}
+		defer runEdge(t)()
+		waitHealthy(t, root, "apps", id, 0)
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		get := func(path string) (int, string) {
+			resp, err := hc.Get("https://" + host + path)
+			if err != nil {
+				return 0, err.Error()
+			}
+			defer resp.Body.Close()
+			io.Copy(io.Discard, resp.Body)
+			return resp.StatusCode, resp.Header.Get("Retry-After")
+		}
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if c, _ := get("/"); c == 200 {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("the edge does not serve the app: %d", c)
+			}
+		}
+		var codes []int
+		retry := ""
+		for range 5 {
+			c, ra := get("/api/x")
+			codes = append(codes, c)
+			if c == 429 {
+				retry = ra
+			}
+		}
+		if fmt.Sprint(codes) != "[200 200 200 429 429]" || retry == "" {
+			t.Fatalf("/api/x: %v, Retry-After %q", codes, retry)
+		}
+		for range 5 { // other paths are not limited
+			if c, _ := get("/other"); c != 200 {
+				t.Fatalf("/other: %d", c)
+			}
+		}
+	})
 
 	t.Run("canary deploys", func(t *testing.T) {
 		root.t = t

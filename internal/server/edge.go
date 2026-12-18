@@ -203,10 +203,15 @@ type edgeRoute struct {
 	BasicAuth   int    `json:"basic_auth_users,omitempty"`
 	Maintenance bool   `json:"maintenance,omitempty"`
 	ErrorPages  int    `json:"error_pages,omitempty"`
-	Running     int    `json:"running"`
-	Count       int    `json:"count"`
-	Wildcard    string `json:"wildcard,omitempty"` // served with this wildcard certificate
-	Conflict    bool   `json:"conflict,omitempty"` // another route claims the domain
+	// RateLimit is "<requests>/<window>" (rate_limit); Limited the 429
+	// answers for the domain in the last hour (edge metrics; also counts
+	// 429s of the app itself), -1 when they cannot be read.
+	RateLimit string `json:"rate_limit,omitempty"`
+	Limited   int    `json:"rate_limited_1h,omitempty"`
+	Running   int    `json:"running"`
+	Count     int    `json:"count"`
+	Wildcard  string `json:"wildcard,omitempty"` // served with this wildcard certificate
+	Conflict  bool   `json:"conflict,omitempty"` // another route claims the domain
 }
 
 type tcpRoute struct {
@@ -261,6 +266,9 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				rt := edgeRoute{Domain: d, Kind: "app", App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
 					Port: sv.Port, AllowIPs: len(sv.AllowIPs), BasicAuth: len(sv.BasicAuth), ErrorPages: len(sv.ErrorPages),
 					Maintenance: sv.Maintenance != nil && sv.Maintenance.Enabled, Running: running[sv.Name], Count: sv.Count}
+				if rl := sv.RateLimit; rl != nil {
+					rt.RateLimit = fmt.Sprintf("%d/%s", rl.Requests, rl.Per)
+				}
 				routes = append(routes, rt)
 			}
 			if len(sv.Domains) > 0 {
@@ -278,6 +286,7 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 			}
 		}
 	}
+	s.rateLimited(ctx, routes)
 	seen := map[string]int{}
 	for _, rt := range routes {
 		seen[rt.Domain]++
@@ -566,4 +575,35 @@ func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, newEdgeSettings(items))
+}
+
+// rateLimited fills in the 429 answers of the last hour for routes with
+// a rate limit, from the edge's metrics in the autoscaler's Prometheus.
+func (s *Server) rateLimited(ctx context.Context, routes []edgeRoute) {
+	var has bool
+	for _, rt := range routes {
+		has = has || rt.RateLimit != ""
+	}
+	if !has {
+		return
+	}
+	got := map[string]int{}
+	prom, err := s.prometheus()
+	var res []promSample
+	if err == nil {
+		res, err = promQuery(ctx, prom, `sum by (host) (increase(caddy_http_request_duration_seconds_count{handler="subroute",code="429"}[1h]))`)
+	}
+	for _, x := range res {
+		got[strings.ToLower(x.Metric["host"])] = int(x.Value + 0.5)
+	}
+	for i := range routes {
+		if routes[i].RateLimit == "" {
+			continue
+		}
+		if err != nil {
+			routes[i].Limited = -1
+		} else {
+			routes[i].Limited = got[strings.ToLower(routes[i].Domain)]
+		}
+	}
 }

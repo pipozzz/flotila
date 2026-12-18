@@ -872,6 +872,21 @@ during the start see the page instead of a 502. The edge variable is
 written before the job, so a domain is never missing from both. Events
 `app_sleep`/`app_wake` are derived from the records' timestamps like the
 other record-backed events, so no extra writes happen.
+
+### Rate limiting at the edge
+
+`rate_limit` is caddy-ratelimit's handler inside the site's route, fed by
+two meta values on the service's Consul registration like the other access
+rules, so it works without the control plane. The zone is named after the
+Consul service: one counter set per service, shared by its domains. Counts
+stay on each edge node (the module can share them through storage, which
+here is Consul KV: a write per request is not something Consul should
+carry), so the limit is per node; that is stated, not hidden. The key is
+`{client_ip}`, which honours `trusted_proxies`. The integration test runs
+the edge image of `deploy/caddy/VERSION`, which edge.yml publishes only
+after merge: a branch that bumps it falls back to the previous image and
+skips the subtests that need the new one (they run locally with the image
+built from the branch).
 ### Static sites
 
 `source.static` (builder `static`) is a generated Dockerfile, not a new

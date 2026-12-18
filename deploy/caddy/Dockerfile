@@ -5,6 +5,8 @@
 #  - caddy-l4: TCP services (a service's tcp_port, "layer4" in the edge job).
 #  - caddy-crowdsec-bouncer: blocks addresses CrowdSec decided on (the
 #    crowdsec handler; off unless CrowdSec is turned on, server/crowdsec.go).
+#  - caddy-ratelimit: a service's rate_limit (rate_limit handler, one zone
+#    per service, keyed by the client IP).
 #
 # Add a provider: append its module (github.com/caddy-dns/<name>[@version])
 # to DNS_MODULES, rebuild, then set ACME_DNS / DNS_ZONES (see edge job).
@@ -21,6 +23,8 @@ ARG TLSCONSUL_REF=d585db3
 # caddy-l4 has no releases: pinned commit.
 ARG L4_REF=83261eddca6a
 ARG CROWDSEC_REF=v0.15.1
+# caddy-ratelimit: its one tag is old; pinned commit.
+ARG RATELIMIT_REF=5625512f24f6
 RUN set -e; apk add --no-cache git; \
     git clone -q https://github.com/pteich/caddy-tlsconsul /src/tlsconsul; \
     cd /src/tlsconsul; git checkout -q "$TLSCONSUL_REF"; \
@@ -30,6 +34,7 @@ RUN set -e; with=""; \
     for m in $DNS_MODULES; do with="$with --with github.com/caddy-dns/$m"; done; \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH xcaddy build --with github.com/pteich/caddy-tlsconsul=/src/tlsconsul \
       --with github.com/mholt/caddy-l4@$L4_REF \
+      --with github.com/mholt/caddy-ratelimit@$RATELIMIT_REF \
       --with github.com/hslatman/caddy-crowdsec-bouncer/http@$CROWDSEC_REF \
       --with github.com/hslatman/caddy-crowdsec-bouncer/layer4@$CROWDSEC_REF $with
 
