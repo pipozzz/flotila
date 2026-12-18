@@ -37,6 +37,7 @@ resource "flotila_database" "db" {
 - `backup` (Attributes) Daily (or cron) restic backups. (see [below for nested schema](#nestedatt--backup))
 - `cpu` (Number) MHz.
 - `memory_mb` (Number)
+- `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
 - `replicas` (Number) Postgres: streaming replicas (0-2), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
 - `version` (String) Image tag (default per kind).
@@ -59,6 +60,16 @@ Optional:
 - `drill_schedule` (String) Cron for restore drills: restore the latest backup into a throwaway database and run drill_check.
 - `keep_daily` (Number)
 - `pitr` (Boolean) Postgres: point-in-time recovery (stream the WAL continuously, base backups with each backup).
+
+
+<a id="nestedatt--pooler"></a>
+### Nested Schema for `pooler`
+
+Optional:
+
+- `max_clients` (Number) Client connections the pooler accepts (10-10000).
+- `mode` (String) transaction (a server connection per transaction) or session (per client connection).
+- `pool_size` (Number) Server connections per database and user (1-80).
 
 ## Import
 

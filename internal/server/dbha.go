@@ -73,8 +73,9 @@ func (s *Server) syncDBRole(d *app.Database) error {
 	return s.store.SetDBVars(d.ID, map[string]string{render.PrimaryKey: app.MemberGroup(d.Primary)})
 }
 
-// replicaLinks lists the apps that link to a database's read-only endpoint.
-func (s *Server) replicaLinks(db string) ([]string, error) {
+// linksTo lists the apps with a link to db that matches (the read-only
+// endpoint, the pooler).
+func (s *Server) linksTo(db string, match func(app.DBLink) bool) ([]string, error) {
 	names, err := s.store.List()
 	if err != nil {
 		return nil, err
@@ -85,7 +86,7 @@ func (s *Server) replicaLinks(db string) ([]string, error) {
 		if err != nil {
 			continue
 		}
-		if slices.ContainsFunc(a.Databases, func(l app.DBLink) bool { return l.DB == db && l.Replica }) {
+		if slices.ContainsFunc(a.Databases, func(l app.DBLink) bool { return l.DB == db && match(l) }) {
 			out = append(out, n)
 		}
 	}

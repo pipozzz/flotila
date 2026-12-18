@@ -114,3 +114,29 @@ func TestDBReplicasValidate(t *testing.T) {
 		t.Fatalf("usage: %+v", u)
 	}
 }
+
+func TestDBPoolerValidate(t *testing.T) {
+	base := func() Database {
+		d := Database{ID: "p--e--main", Project: "p", Environment: "e", Name: "main", Kind: "postgres", Pooler: &DBPooler{}}
+		d.Defaults()
+		return d
+	}
+	if d := base(); d.Validate() != nil || d.Pooler.Mode != "transaction" || d.Pooler.PoolSize != 20 || d.Pooler.MaxClients != 1000 {
+		t.Fatalf("valid: %v %+v", d.Validate(), d.Pooler)
+	}
+	for name, f := range map[string]func(*Database){
+		"mode":         func(d *Database) { d.Pooler.Mode = "statement" },
+		"pool size":    func(d *Database) { d.Pooler.PoolSize = MaxPoolSize + 1 },
+		"max clients":  func(d *Database) { d.Pooler.MaxClients = 5 },
+		"not postgres": func(d *Database) { d.Kind, d.Version = "mysql", "8.4" },
+	} {
+		d := base()
+		f(&d)
+		if d.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if u := DBUsage(&Database{Kind: "postgres", CPU: 500, MemoryMB: 256, Pooler: &DBPooler{}}); u.CPU != 600 || u.MemoryMB != 320 || u.Volumes != 1 {
+		t.Fatalf("usage: %+v", u)
+	}
+}

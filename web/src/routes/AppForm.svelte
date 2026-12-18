@@ -142,7 +142,7 @@
 
   const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
   $effect(() => {
-    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
 
   if (editing) {
@@ -164,7 +164,7 @@
           continue
         }
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
-        links[l.db] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), ro: links[l.db]?.ro ?? { on: false, env: replicaEnv(env) } }
+        links[l.db] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, ro: links[l.db]?.ro ?? { on: false, env: replicaEnv(env) } }
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
@@ -291,7 +291,8 @@
     b.labels = tagsToLabels(labels)
     b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
-      return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}) }
+      const pooled = l.pooled && envDbs.find((d) => d.id === db)?.pooler
+      return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}) }
     })
     for (const [db, l] of Object.entries(links)) {
       if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.databases.push({ db, env: l.ro.env.trim(), replica: true })
@@ -757,6 +758,12 @@
                     <Icon name="down" class="size-3.5 transition-transform {l.adv ? 'rotate-180' : ''}" /></button>
                   {@const comp = linkCompanions(d.kind, l.env.trim())}
                   {#if comp.length}<p class="basis-full text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
+                {/if}
+                {#if d.pooler && l.on}
+                  <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
+                    <Toggle bind:checked={l.pooled} label="Through the pooler of {d.name}" />
+                    <span class="min-w-0 flex-1 text-[12.5px] text-muted">Through the pooler (PgBouncer): for many short connections. In transaction mode, session state does not carry over between transactions.</span>
+                  </div>
                 {/if}
                 {#if d.replicas && (l.on || l.ro?.on)}
                   <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">

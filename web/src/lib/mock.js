@@ -46,7 +46,7 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1 },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-3', backup: true, project: 'blog', environment: 'production' },
@@ -91,7 +91,7 @@ function putApp(id, b) {
   delete def.env
   if (b.source) def.image = prev?.image ?? ''
   defs[id] = def
-  links[id] = def.databases.map((l) => [l.db, l.env])
+  links[id] = def.databases.map((l) => [l.db, l.env, { pooled: l.pooled, replica: l.replica }])
   const sum = {
     id, name: def.name, project: def.project, environment: def.environment, image: def.image ?? '',
     labels: def.labels && Object.keys(def.labels).length ? def.labels : undefined,
@@ -240,11 +240,16 @@ function putDB(id, b) {
   const gone = ext0.find((e) => !ext.includes(e))
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
   if (b.replicas && b.kind !== 'postgres') fail(422, 'replicas: only for postgres')
+  if (b.pooler && b.kind !== 'postgres') fail(422, 'pooler: only for postgres')
+  if (prev?.pooler && !b.pooler) {
+    const users = Object.entries(links).filter(([, ls]) => ls.some(([db, , o]) => db === id && o?.pooled)).map(([a]) => a)
+    if (users.length) fail(409, `apps link through the pooler: ${users.join(', ')}`)
+  }
   if ((primaries[id] ?? 0) > (b.replicas ?? 0)) fail(422, `primary: member ${primaries[id]} does not exist (replicas: ${b.replicas ?? 0}); promote another member before removing replicas`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine' }[b.kind], backup: !!b.backup,
-    replicas: b.replicas || undefined,
-    _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined } }
+    replicas: b.replicas || undefined, pooler: !!b.pooler || undefined,
+    _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler } } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
   return null
@@ -317,7 +322,7 @@ function appDetail(id) {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto' } : undefined,
-      databases: (links[id] ?? []).map(([db, env]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind } }),
+      databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
         cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port ? '/healthz' : undefined,
@@ -1741,7 +1746,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
     return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
-      ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}) },
+      ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}),
+      pooler: _def ? _def.pooler : d.pooler ? { mode: 'transaction', pool_size: 20, max_clients: 1000 } : undefined },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }

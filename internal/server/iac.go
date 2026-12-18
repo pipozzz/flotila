@@ -267,6 +267,9 @@ func canonApp(a *app.App, token string) map[string]any {
 		if l.Replica {
 			m["replica"] = true
 		}
+		if l.Pooled {
+			m["pooled"] = true
+		}
 		links = append(links, m)
 	}
 	if len(links) > 0 {
@@ -304,6 +307,9 @@ func canonDB(d *app.Database) map[string]any {
 	}
 	if d.Replicas > 0 {
 		c["replicas"] = d.Replicas
+	}
+	if d.Pooler != nil {
+		c["pooler"] = d.Pooler
 	}
 	return c
 }

@@ -135,7 +135,9 @@ postgres replicas: members as task groups on their own volumes, the
 primary named in the database's variable, promote and resync, links with
 `replica` to the read-only service `<id>--ro`, `render/ha.go`,
 `render/pg_ha_*.sh`, `server/dbha.go`, replication tested with
-`FLOTILA_IT_IFACE=docker0`; postgres
+`FLOTILA_IT_IFACE=docker0`; postgres connection pooler: PgBouncer as
+the task group `pool`, links with `pooled` to `<id>--pool`,
+`render/pooler.go`; postgres
 point-in-time recovery: WAL stream job, base backups, restore into a new
 database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 restore drills per database: latest backup into a throwaway database,

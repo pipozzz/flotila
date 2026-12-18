@@ -153,6 +153,7 @@
             {#if detail?.db}
               <span class="text-[12.5px] text-muted">{detail.db.cpu ? `${detail.db.cpu} MHz` : 'default CPU'} · {detail.db.memory_mb ? `${detail.db.memory_mb} MB` : 'default memory'}</span>
               <span class="text-[12.5px] text-muted">{#if detail.db.replicas}{detail.db.replicas + 1} servers (primary and {detail.db.replicas === 1 ? 'a replica' : `${detail.db.replicas} replicas`}), each on its own volume <span class="mono">{id}-data[-n]</span>{:else}data on volume <span class="mono">{id}-data</span>{#if sum?.node}{' '}on <span class="mono">{sum.node}</span>{/if}{/if}</span>
+              {#if detail.db.pooler}<span class="text-[12.5px] text-muted">PgBouncer ({detail.db.pooler.mode}, pool {detail.db.pooler.pool_size}) at <span class="mono">{id}--pool</span></span>{/if}
             {/if}
           </div>
           {#if allocs.filter((a) => a.status !== 'complete').length}
@@ -161,7 +162,7 @@
               <tbody class="divide-y divide-line">
                 {#each allocs.filter((a) => a.status !== 'complete') as a (a.id)}
                   <tr>
-                    <td class="mono px-5 py-2">{a.id}{#if detail?.db?.replicas}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
+                    <td class="mono px-5 py-2">{a.id}{#if detail?.db?.replicas || detail?.db?.pooler}<span class="ml-2 text-faint">{a.service}</span>{/if}</td>
                     <td class="mono px-5 py-2 text-muted">{a.node}</td>
                     <td class="px-5 py-2"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} /></td>
                     <td class="mono px-5 py-2 text-muted">v{a.version}</td>

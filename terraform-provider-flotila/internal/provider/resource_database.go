@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -30,6 +31,12 @@ type dbBackupModel struct {
 	Check     types.String `tfsdk:"drill_check"`
 }
 
+type dbPoolerModel struct {
+	Mode       types.String `tfsdk:"mode"`
+	PoolSize   types.Int64  `tfsdk:"pool_size"`
+	MaxClients types.Int64  `tfsdk:"max_clients"`
+}
+
 type databaseModel struct {
 	ID             types.String   `tfsdk:"id"`
 	Project        types.String   `tfsdk:"project"`
@@ -41,6 +48,7 @@ type databaseModel struct {
 	MemoryMB       types.Int64    `tfsdk:"memory_mb"`
 	Replicas       types.Int64    `tfsdk:"replicas"`
 	Backup         *dbBackupModel `tfsdk:"backup"`
+	Pooler         *dbPoolerModel `tfsdk:"pooler"`
 	PurgeOnDestroy types.Bool     `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
 }
@@ -64,6 +72,11 @@ type apiDB struct {
 			Check    string `json:"check,omitempty"`
 		} `json:"drill,omitempty"`
 	} `json:"backup,omitempty"`
+	Pooler *struct {
+		Mode       string `json:"mode,omitempty"`
+		PoolSize   int64  `json:"pool_size,omitempty"`
+		MaxClients int64  `json:"max_clients,omitempty"`
+	} `json:"pooler,omitempty"`
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -102,6 +115,16 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"drill_check": schema.StringAttribute{Optional: true,
 				Description: "The drill's check (SQL; mongosh for MongoDB, a command for Redis); an error fails the drill. Default: count the tables."},
 		}}
+	attrs["pooler"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it.",
+		Attributes: map[string]schema.Attribute{
+			"mode": schema.StringAttribute{Optional: true, Computed: true, Default: stringdefault.StaticString("transaction"),
+				Description: "transaction (a server connection per transaction) or session (per client connection)."},
+			"pool_size": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(20),
+				Description: "Server connections per database and user (1-80)."},
+			"max_clients": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(1000),
+				Description: "Client connections the pooler accepts (10-10000)."},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -132,6 +155,19 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if v := intPtr(m.Replicas); v != nil && *v > 0 {
 		b["replicas"] = *v
+	}
+	if p := m.Pooler; p != nil {
+		pl := map[string]any{}
+		if v := strPtr(p.Mode); v != nil && *v != "" {
+			pl["mode"] = *v
+		}
+		if v := intPtr(p.PoolSize); v != nil {
+			pl["pool_size"] = *v
+		}
+		if v := intPtr(p.MaxClients); v != nil {
+			pl["max_clients"] = *v
+		}
+		b["pooler"] = pl
 	}
 	if m.Backup != nil {
 		bk := map[string]any{"schedule": m.Backup.Schedule.ValueString()}
@@ -187,6 +223,10 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 		if dr := d.Backup.Drill; dr != nil {
 			m.Backup.Drill, m.Backup.Check = types.StringValue(dr.Schedule), optString(dr.Check, prior.Check)
 		}
+	}
+	m.Pooler = nil
+	if p := d.Pooler; p != nil {
+		m.Pooler = &dbPoolerModel{Mode: types.StringValue(p.Mode), PoolSize: types.Int64Value(p.PoolSize), MaxClients: types.Int64Value(p.MaxClients)}
 	}
 	if m.PurgeOnDestroy.IsNull() || m.PurgeOnDestroy.IsUnknown() {
 		m.PurgeOnDestroy = types.BoolValue(false)
