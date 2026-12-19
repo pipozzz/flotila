@@ -34,7 +34,7 @@ var devCommands = map[string]func(args []string) error{
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
-	"approvals": cmdApprovals, "ci-token": cmdCIToken, "proxy": cmdProxy,
+	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB,
 }
 
@@ -107,6 +107,11 @@ const devUsage = `
                                                changes waiting in protected
                                                environments: list, approve (applies
                                                it) or reject (or withdraw your own)
+  flotila access [-all]                        just-in-time access requests (yours
+                                               and those you decide)
+  flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]
+                                               ask for a higher role in a project
+  flotila access approve|reject|revoke|cancel ID [-m NOTE]
 
 APP and DB are <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or

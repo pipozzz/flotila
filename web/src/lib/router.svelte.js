@@ -18,6 +18,7 @@
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
 //   #/events[?project=…&type=…]  the event log
 //   #/approvals              changes waiting in protected environments
+//   #/access                 just-in-time access requests
 //   #/security               image vulnerabilities of every app, scanning settings
 //   #/cluster                nodes, servers, drain, add node (admin)
 //   #/components             flotila's own jobs: state, remove (admin)
@@ -59,6 +60,7 @@ function parse(h) {
     case 'security': return { name: 'security' }
     case 'events': return { name: 'events', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'approvals': return { name: 'approvals' }
+    case 'access': return { name: 'access' }
     case 'uptime':
       if (parts[1] === 'checks' && parts[2]) return { name: 'check', id: parts[2] }
       if (parts[1] === 'pages' && parts[2]) return { name: 'statusPage', id: parts[2] }
@@ -105,6 +107,7 @@ export const href = {
   uptime: () => '#/uptime',
   security: () => '#/security',
   approvals: () => '#/approvals',
+  access: () => '#/access',
   events: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/events' + (q ? '?' + q : '') },
   check: (id) => `#/uptime/checks/${encodeURIComponent(id)}`,
   statusPage: (n) => `#/uptime/pages/${encodeURIComponent(n)}`,

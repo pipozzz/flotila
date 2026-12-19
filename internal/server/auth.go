@@ -41,6 +41,8 @@ type identity struct {
 	// their teams'; they only raise the role there.
 	ProjectRoles map[string]auth.Role `json:"project_roles,omitempty"`
 	Teams        []string             `json:"teams,omitempty"`
+	// Elevations: just-in-time access in force (server/access.go).
+	Elevations []elevation `json:"elevations,omitempty"`
 
 	base    auth.Role // the account's role (Role before need())
 	baseIn  []string  // projects base applies in (nil = all, see baseAll)
@@ -50,6 +52,8 @@ type identity struct {
 	// need: the role the route requires (set by need()); sees() then
 	// counts only projects where the identity has it.
 	need auth.Role
+	// bound: the project roles without elevations (who may approve one).
+	bound map[string]auth.Role
 	// session: the browser session's ID (Via "session"; empty for one
 	// without a record).
 	session string
@@ -124,6 +128,15 @@ func (id identity) roleIn(project string) auth.Role {
 	return auth.Max(r, id.ProjectRoles[project])
 }
 
+// boundRoleIn is the role in a project without just-in-time elevations.
+func (id identity) boundRoleIn(project string) auth.Role {
+	var r auth.Role
+	if id.baseAll || slices.Contains(id.baseIn, project) {
+		r = id.base
+	}
+	return auth.Max(r, id.bound[project])
+}
+
 // global is the role for requests that target no single project.
 func (id identity) global() auth.Role {
 	if id.tokenLimited {
@@ -153,6 +166,7 @@ func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity
 	} else {
 		slog.Warn("auth: teams not read", "err", err)
 	}
+	grants := s.activeGrants(u.Name)
 	if tok != nil && len(tok.Projects) > 0 {
 		id.tokenLimited = true
 		var in []string
@@ -167,13 +181,22 @@ func (s *Server) identityFor(u *auth.User, via string, tok *auth.Token) identity
 				delete(roles, p)
 			}
 		}
+		grants = slices.DeleteFunc(grants, func(e elevation) bool { return !slices.Contains(tok.Projects, e.Project) })
 	}
 	if tok != nil && tok.Role != "" {
 		id.base = auth.Min(id.base, tok.Role)
 		for p, r := range roles {
 			roles[p] = auth.Min(r, tok.Role)
 		}
+		for i := range grants {
+			grants[i].Role = auth.Min(grants[i].Role, tok.Role)
+		}
 	}
+	id.bound = maps.Clone(roles)
+	for _, e := range grants {
+		roles[e.Project] = auth.Max(roles[e.Project], e.Role)
+	}
+	id.Elevations = grants
 	id.Role = id.base
 	if len(roles) > 0 {
 		id.ProjectRoles = roles
