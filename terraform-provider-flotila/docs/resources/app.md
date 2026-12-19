@@ -93,6 +93,7 @@ Optional:
 - `schedule` (Attributes List) Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance. (see [below for nested schema](#nestedatt--services--schedule))
 - `schedule_time_zone` (String) IANA time zone of the schedule (default UTC).
 - `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
+- `slo` (Attributes) Service level objectives measured at the edge, with error budget burn alerts slo_fast_burn and slo_slow_burn (docs: Service level objectives). Needs domains; availability, latency or both. (see [below for nested schema](#nestedatt--services--slo))
 - `start_timeout` (String) How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m).
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
 - `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port. (see [below for nested schema](#nestedatt--services--verify))
@@ -175,6 +176,17 @@ Optional:
 - `count` (Number) Instances (without autoscale); with autoscale only 0.
 - `max` (Number) Autoscale maximum while the entry is in force.
 - `min` (Number) Autoscale minimum while the entry is in force.
+
+
+<a id="nestedatt--services--slo"></a>
+### Nested Schema for `services.slo`
+
+Optional:
+
+- `availability` (Number) Percent of requests not answered with 5xx, e.g. 99.9.
+- `latency_ms` (Number) The percentile's bound in ms: 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 or 10000.
+- `latency_percentile` (Number) The latency objective's percentile, e.g. 95 (with latency_ms).
+- `window` (String) The rolling window: 7d (default) or 28d.
 
 
 <a id="nestedatt--services--verify"></a>

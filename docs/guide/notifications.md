@@ -12,7 +12,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `app_wake` ([sleeping apps](/guide/sleeping)), `approval_requested`,
 `approval_decided` ([deploy approvals](/guide/approvals))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`), and
+`check_down`, `slo_fast_burn`, `slo_slow_burn`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -76,6 +76,8 @@ alerts.
 | `error_rate` | share of requests to a service's domains answered with 5xx at the edge, over 5 minutes (only with at least a request a minute) | 5% for 5 minutes |
 | `latency_high` | 95th percentile response time of a service at the edge, over 5 minutes | 2000 ms for 5 minutes |
 | `check_down` | consecutive failed runs of an [uptime check](/guide/uptime) (scope: its project, the check's name as app) | 2 or more, at once |
+| `slo_fast_burn` | how fast a service burns the error budget of its [objectives](/guide/slo), over 1 hour and 5 minutes (the lower of the two) | 14.4, at once |
+| `slo_slow_burn` | the same over 6 hours and 30 minutes | 6, at once |
 
 ### Rules
 
@@ -113,7 +115,7 @@ Every event a channel could get is also in the [event log](/guide/events),
 which programs can read with a cursor or receive through a project's
 signed [webhooks](/guide/events#webhooks) (in order, retried).
 
-`memory_high`, `disk_high`, `error_rate` and `latency_high` come from the
+`memory_high`, `disk_high`, `error_rate`, `latency_high` and the `slo_*` alerts come from the
 Prometheus that runs for app autoscaling (job `flotila-autoscaler`, service
 `flotila-prometheus`, see [metrics history](/guide/ui#metrics-history)); the
 node ones need Nomad's `telemetry { prometheus_metrics = true,

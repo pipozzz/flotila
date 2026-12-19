@@ -605,6 +605,77 @@ scrape_configs:
 		}
 	})
 
+	t.Run("slo", func(t *testing.T) {
+		// A service with objectives: budget and burn from a fake Prometheus
+		// (2% errors against 99.9%: burn 20, both alerts; 10% slower than
+		// 250 ms against p95: burn 2), the fleet list and the alert
+		// conditions.
+		root.t = t
+		id := proj + "--staging--slo"
+		host := "slo-it.example.test"
+		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query().Get("query")
+			vec := func(res []any) {
+				json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "vector", "result": res}})
+			}
+			sample := func(m map[string]string, v float64) any {
+				return map[string]any{"metric": m, "value": []any{1, strconv.FormatFloat(v, 'f', -1, 64)}}
+			}
+			if strings.HasSuffix(r.URL.Path, "/query_range") {
+				json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "matrix", "result": []any{
+					map[string]any{"metric": map[string]string{}, "values": []any{[]any{1766000000.0, "0.02"}, []any{1766003600.0, "0.001"}}}}}})
+				return
+			}
+			switch {
+			case strings.Contains(q, "caddy_http_requests_total"):
+				vec([]any{sample(map[string]string{"host": host}, 1000), sample(map[string]string{"host": "other.test"}, 5)})
+			case strings.Contains(q, `code=~"5.."`):
+				vec([]any{sample(map[string]string{"host": host}, 20)})
+			case strings.Contains(q, "_bucket"):
+				vec([]any{sample(map[string]string{"host": host, "le": "0.25"}, 900), sample(map[string]string{"host": host, "le": "+Inf"}, 1000)})
+			default:
+				vec([]any{})
+			}
+		}))
+		defer fake.Close()
+		PrometheusAddr = strings.TrimPrefix(fake.URL, "http://")
+		defer func() { PrometheusAddr = "" }()
+
+		svc := map[string]any{"name": "web", "count": 0, "port": 80, "domains": []string{host}}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "nginx", "services": []any{
+			map[string]any{"name": "web", "count": 0, "port": 80, "domains": []string{host}, "slo": map[string]any{"availability": 100}}}})
+		svc["slo"] = map[string]any{"availability": 99.9, "latency": map[string]any{"percentile": 95, "ms": 250}}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "nginx", "services": []any{svc}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+
+		v := root.must(200, "GET", "/api/apps/"+id+"/slo", nil)
+		av, lat := get(v, "services", 0, "objectives", 0), get(v, "services", 0, "objectives", 1)
+		if get(av, "kind") != "availability" || fmt.Sprintf("%.2f", get(av, "burn", "1h")) != "20.00" || get(av, "fast_burn") != true || get(av, "exhausted") != true ||
+			fmt.Sprintf("%.3f", get(av, "good")) != "98.000" {
+			t.Fatalf("availability %v", av)
+		}
+		if get(lat, "kind") != "latency" || fmt.Sprintf("%.2f", get(lat, "burn", "5m")) != "2.00" || get(lat, "fast_burn") != false {
+			t.Fatalf("latency %v", lat)
+		}
+		if h := get(v, "services", 0, "history"); h == nil || len(h.([]any)) != 4 {
+			t.Fatalf("history %v", h)
+		}
+		if l := root.must(200, "GET", "/api/slos?project="+proj, nil); get(l, "services", 0, "app") != id {
+			t.Fatalf("fleet %v", l)
+		}
+		conds, unknown := s.alertConditions(time.Now())
+		var kinds []string
+		for _, c := range conds {
+			if strings.Contains(c.Key, id+"/web/") {
+				kinds = append(kinds, c.Event+":"+c.Key[strings.LastIndex(c.Key, "/")+1:])
+			}
+		}
+		slices.Sort(kinds)
+		if fmt.Sprint(kinds) != "[slo_fast_burn:availability slo_slow_burn:availability]" {
+			t.Fatalf("conditions %v (unknown %v)", kinds, unknown)
+		}
+	})
+
 	t.Run("central logs", func(t *testing.T) {
 		root.t = t
 		// The real jobs: VictoriaLogs and the Vector collector (system job,

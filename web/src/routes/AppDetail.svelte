@@ -16,6 +16,7 @@
   import History from '../components/History.svelte'
   import Verification from '../components/Verification.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
+  import SLOCard from '../components/SLOCard.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
   import DangerZone from '../components/DangerZone.svelte'
@@ -347,6 +348,8 @@
         <h2 id="h-m" class="mb-3 text-[15px] font-semibold">Performance</h2>
         <Metrics kind="apps" {id} />
       </section>
+
+      {#if (detail?.app?.services ?? []).some((s) => s.slo)}<div class="mt-8"><SLOCard {id} /></div>{/if}
 
       <section class="mt-8" aria-labelledby="h-hist">
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>

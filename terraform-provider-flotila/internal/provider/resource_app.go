@@ -70,6 +70,58 @@ type serviceModel struct {
 	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
 	Placement    *placementModel   `tfsdk:"placement"`
 	Verify       *verifyModel      `tfsdk:"verify"`
+	SLO          *sloModel         `tfsdk:"slo"`
+}
+
+// sloModel: service level objectives measured at the edge.
+type sloModel struct {
+	Window            types.String  `tfsdk:"window"`
+	Availability      types.Float64 `tfsdk:"availability"`
+	LatencyPercentile types.Float64 `tfsdk:"latency_percentile"`
+	LatencyMs         types.Int64   `tfsdk:"latency_ms"`
+}
+
+type apiSLO struct {
+	Window       string  `json:"window,omitempty"`
+	Availability float64 `json:"availability,omitempty"`
+	Latency      *struct {
+		Percentile float64 `json:"percentile"`
+		Ms         int64   `json:"ms"`
+	} `json:"latency,omitempty"`
+}
+
+func sloBody(o *sloModel) map[string]any {
+	m := map[string]any{}
+	if o.Window.ValueString() != "" {
+		m["window"] = o.Window.ValueString()
+	}
+	if o.Availability.ValueFloat64() != 0 {
+		m["availability"] = o.Availability.ValueFloat64()
+	}
+	if o.LatencyMs.ValueInt64() != 0 || o.LatencyPercentile.ValueFloat64() != 0 {
+		m["latency"] = map[string]any{"percentile": o.LatencyPercentile.ValueFloat64(), "ms": o.LatencyMs.ValueInt64()}
+	}
+	return m
+}
+
+// sloState keeps the prior spelling of unset optional fields.
+func sloState(a *apiSLO, prior *sloModel) *sloModel {
+	if a == nil {
+		return nil
+	}
+	p := prior
+	if p == nil {
+		p = &sloModel{Window: types.StringNull(), Availability: types.Float64Null(), LatencyPercentile: types.Float64Null(), LatencyMs: types.Int64Null()}
+	}
+	m := &sloModel{Window: optString(a.Window, p.Window), Availability: types.Float64Null(), LatencyPercentile: types.Float64Null(), LatencyMs: types.Int64Null()}
+	if a.Availability != 0 {
+		m.Availability = types.Float64Value(a.Availability)
+	}
+	if a.Latency != nil {
+		m.LatencyPercentile = types.Float64Value(a.Latency.Percentile)
+		m.LatencyMs = types.Int64Value(a.Latency.Ms)
+	}
+	return m
 }
 
 // verifyModel: checks after a deploy, with a rollback when they fail.
@@ -281,6 +333,7 @@ type apiApp struct {
 		ScheduleTZ string        `json:"schedule_time_zone,omitempty"`
 		Placement  *apiPlacement `json:"placement,omitempty"`
 		Verify     *apiVerify    `json:"verify,omitempty"`
+		SLO        *apiSLO       `json:"slo,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
 			Per      string   `json:"per"`
@@ -371,6 +424,14 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"every":      schema.StringAttribute{Optional: true, Description: "Time between rounds, 2s-5m (default 10s)."},
 					"failures":   schema.Int64Attribute{Optional: true, Description: "Failed rounds in a row that fail the deploy, 1-20 (default 3)."},
 					"on_failure": schema.StringAttribute{Optional: true, Description: "rollback (default) or notify."},
+				}},
+			"slo": schema.SingleNestedAttribute{Optional: true,
+				Description: "Service level objectives measured at the edge, with error budget burn alerts slo_fast_burn and slo_slow_burn (docs: Service level objectives). Needs domains; availability, latency or both.",
+				Attributes: map[string]schema.Attribute{
+					"window":             schema.StringAttribute{Optional: true, Description: "The rolling window: 7d (default) or 28d."},
+					"availability":       schema.Float64Attribute{Optional: true, Description: "Percent of requests not answered with 5xx, e.g. 99.9."},
+					"latency_percentile": schema.Float64Attribute{Optional: true, Description: "The latency objective's percentile, e.g. 95 (with latency_ms)."},
+					"latency_ms":         schema.Int64Attribute{Optional: true, Description: "The percentile's bound in ms: 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000 or 10000."},
 				}},
 			"rate_limit": schema.SingleNestedAttribute{Optional: true,
 				Description: "Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains.",
@@ -513,6 +574,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.Verify != nil {
 			sm["verify"] = verifyBody(s.Verify)
+		}
+		if s.SLO != nil {
+			sm["slo"] = sloBody(s.SLO)
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -706,6 +770,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm.Placement = placementState(s.Placement, p.Placement)
 		sm.Verify = verifyState(s.Verify, p.Verify)
+		sm.SLO = sloState(s.SLO, p.SLO)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {
