@@ -298,6 +298,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.gate("build.deploy", s.deployBuild)))
 	mux.HandleFunc("GET /api/apps/{name}/logs", s.need(V, s.logs))
+	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
@@ -595,6 +596,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if err := s.checkTCPPorts(&a); err != nil {
 		httpErr(w, 409, err)
 		return
+	}
+	// Who changes the env, for its history (store/envhistory.go).
+	if id := who(r); id.Name != "" {
+		a.EnvBy = id.Name
+		if id.Via != "" && id.Via != "session" && id.Via != id.Name {
+			a.EnvBy += " (" + id.Via + ")"
+		}
+	}
+	if n, ok := r.Context().Value(envRestoreKey{}).(int); ok {
+		a.EnvRestored = n
 	}
 	// Persist first: if registration fails, the desired state is still recorded
 	// and a re-PUT (from any replica) converges.

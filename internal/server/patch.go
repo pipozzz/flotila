@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,39 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, fmt.Errorf("%s is part of the address and cannot change", k))
 			return
 		}
+	}
+	// "env_restore": N puts back the env of history version N (a patch of
+	// the keys that differ), so approvals, freezes and rollbacks treat it
+	// like any other env change.
+	if v, ok := patch["env_restore"]; ok {
+		n, isNum := v.(float64)
+		if !isNum || n != float64(int(n)) || n < 1 {
+			httpErr(w, 422, errors.New("env_restore: a version number from the env history"))
+			return
+		}
+		if _, ok := patch["env"]; ok {
+			httpErr(w, 422, errors.New("env_restore and env: one or the other"))
+			return
+		}
+		env, err := s.envAt(old.ID, int(n))
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		pe := map[string]any{}
+		for k := range old.Env {
+			if _, ok := env[k]; !ok {
+				pe[k] = nil
+			}
+		}
+		for k, v := range env {
+			if old.Env[k] != v {
+				pe[k] = v
+			}
+		}
+		delete(patch, "env_restore")
+		patch["env"] = pe
+		r = r.WithContext(context.WithValue(r.Context(), envRestoreKey{}, int(n)))
 	}
 	body, err := mergedApp(old, patch)
 	if err != nil {

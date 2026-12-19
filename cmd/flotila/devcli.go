@@ -47,6 +47,8 @@ const devUsage = `
   flotila env     -a APP                       variable names (values are write-only)
   flotila env set   -a APP KEY=VALUE...        set variables and deploy
   flotila env unset -a APP KEY...              remove variables and deploy
+  flotila env history -a APP                   who changed which variables, by version
+  flotila env rollback -a APP VERSION          put a version's variables back and deploy
   flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
                                                it); apps taking it are redeployed
   flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
@@ -535,7 +537,7 @@ func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) 
 
 func cmdEnv(args []string) error {
 	sub := ""
-	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list") {
+	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list" || args[0] == "history" || args[0] == "rollback") {
 		sub, args = args[0], args[1:]
 	}
 	a := newAppFlags("env", false)
@@ -559,6 +561,60 @@ func cmdEnv(args []string) error {
 	c, err := newClient()
 	if err != nil {
 		return err
+	}
+	if isGroup && (sub == "history" || sub == "rollback") {
+		return fmt.Errorf("env %s: for apps (-a), not env groups", sub)
+	}
+	if sub == "history" {
+		var vs []struct {
+			Version  int       `json:"version"`
+			Time     time.Time `json:"time"`
+			By       string    `json:"by"`
+			Added    []string  `json:"added"`
+			Changed  []string  `json:"changed"`
+			Removed  []string  `json:"removed"`
+			Restored int       `json:"restored"`
+		}
+		if err := c.getJSON(path+"/env/history", &vs); err != nil {
+			return err
+		}
+		if len(vs) == 0 {
+			fmt.Println("no env changes recorded yet")
+		}
+		for _, v := range vs {
+			var parts []string
+			for _, k := range v.Added {
+				parts = append(parts, "+"+k)
+			}
+			for _, k := range v.Changed {
+				parts = append(parts, "~"+k)
+			}
+			for _, k := range v.Removed {
+				parts = append(parts, "-"+k)
+			}
+			note := ""
+			if v.Restored > 0 {
+				note = fmt.Sprintf(" (restored v%d)", v.Restored)
+			}
+			fmt.Printf("v%-3d %s  %-20s %s%s\n", v.Version, v.Time.Local().Format("2006-01-02 15:04"), v.By, strings.Join(parts, " "), note)
+		}
+		return nil
+	}
+	if sub == "rollback" {
+		if len(pos) != 1 {
+			return errors.New("env rollback: one version number (flotila env history)")
+		}
+		n, err := strconv.Atoi(strings.TrimPrefix(pos[0], "v"))
+		if err != nil {
+			return fmt.Errorf("env rollback: %q is not a version number", pos[0])
+		}
+		b, _ := json.Marshal(map[string]any{"env_restore": n})
+		out, _, err := c.do("PATCH", path, b)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Restored the env of v%d; %s\n", n, deployedMsg(out))
+		return nil
 	}
 	if sub == "" || sub == "list" {
 		var res struct {

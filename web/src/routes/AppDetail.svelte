@@ -20,6 +20,7 @@
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
+  import EnvHistory from '../components/EnvHistory.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -291,6 +292,7 @@
             {#if detail.app.env_groups?.length}
               <p class="mt-3 text-[12.5px] text-muted">Env groups: {#each detail.app.env_groups as g, i (g)}<a class="mono text-accent hover:underline" href={href.project(detail.app.project)}>{g}</a>{i < detail.app.env_groups.length - 1 ? ', ' : ''}{/each}</p>
             {/if}
+            <EnvHistory {id} onchange={reload} />
           </section>
           <section class="card overflow-hidden lg:col-span-2">
             <div class="flex items-center justify-between border-b border-line px-5 py-3">

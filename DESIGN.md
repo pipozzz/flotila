@@ -988,6 +988,20 @@ rollout batch waits (rollouts the platform starts after an allowed
 change, with a reason, do not), and the build reconciler simply skips a
 frozen app, so the pushed build deploys on its first pass after the
 window.
+### Env history
+The history is written where the env is written (`store.Put`, only when
+the env variable actually changes), so every path that changes env
+(PUT, PATCH, apply, rollouts, approvals, templates, environment copy)
+records a version without each handler knowing about it; the handler only
+tells who (`App.EnvBy`, not stored in the spec). Versions keep the values
+so a restore is exact; they live in one variable per app under
+`flotila/env-history/`, which only the control plane reads, not under
+`nomad/jobs/<id>/…` where the app's own tasks (a task group named
+"history", say) could read them. One variable, last 30 versions and at
+most 48 KiB, appended with check-and-set. Restoring is a PATCH field
+(`env_restore`) rather than its own route, so approvals, freezes, audit
+and rollbacks need nothing new; a failure to record history never fails
+the change itself.
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

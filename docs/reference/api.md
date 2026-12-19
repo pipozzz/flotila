@@ -306,6 +306,9 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  merges per name (null removes, new name adds), "env" per key:
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
+                                 {"env_restore":N}: the env of history version N (not with "env")
+GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
+                                 "added","changed","removed","keys","restored"}; never values
 DELETE /api/apps/{id}
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)

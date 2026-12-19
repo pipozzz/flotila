@@ -291,7 +291,11 @@ docs/guide/approvals.md); deploy freezes (a project's `freezes`: recurring cron 
 duration or from/until windows per environment, 423 for deployers in the
 approvals gate, held in protected environments, `?override_freeze=true`
 for admins in the audit log, rollout batches and pushed builds wait;
-`app/freeze.go`, `server/freeze.go`, docs/guide/freezes.md).
+`app/freeze.go`, `server/freeze.go`, docs/guide/freezes.md); env history (every change of an app's env as a version
+with who and which keys, values kept for restore but never returned, in
+`flotila/env-history/<id>`, recorded by `store.Put`; restore is PATCH
+`env_restore`, `flotila env history|rollback`; `store/envhistory.go`,
+`server/envhistory.go`).
 
 What is planned next: the open GitHub issues.
 

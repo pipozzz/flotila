@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"sort"
 	"strings"
@@ -129,7 +130,9 @@ func (s *Store) Put(a *app.App) error {
 	case len(env) == 0:
 		a.EnvVersion = 0
 		if cur != nil {
-			_, err = s.c.Variables().Delete(EnvPath(a.ID), nil)
+			if _, err = s.c.Variables().Delete(EnvPath(a.ID), nil); err == nil {
+				s.noteEnv(a, cur.Items, nil)
+			}
 		}
 		return err
 	case cur != nil && maps.Equal(map[string]string(cur.Items), env):
@@ -144,11 +147,31 @@ func (s *Store) Put(a *app.App) error {
 		return err
 	}
 	a.EnvVersion = v.ModifyIndex
+	var before map[string]string
+	if cur != nil {
+		before = cur.Items
+	}
+	s.noteEnv(a, before, env)
 	return nil
+}
+
+// noteEnv records an env change in the history; a failure there does not
+// fail the change (the env is already written).
+func (s *Store) noteEnv(a *app.App, old, cur map[string]string) {
+	by := a.EnvBy
+	if by == "" {
+		by = "flotila"
+	}
+	if err := s.recordEnv(a.ID, old, cur, by, a.EnvRestored); err != nil {
+		slog.Warn("env history", "app", a.ID, "err", err)
+	}
 }
 
 func (s *Store) Delete(id string) error {
 	if _, err := s.c.Variables().Delete(EnvPath(id), nil); err != nil {
+		return err
+	}
+	if err := s.DeleteEnvHistory(id); err != nil {
 		return err
 	}
 	_, err := s.c.Variables().Delete(appPrefix+id, nil)
