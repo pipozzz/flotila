@@ -147,7 +147,12 @@ mock dátach (dev server nemá restic úložisko).
   (deployer), dlaždice podľa závažnosti, chyba skenu, upozornenie keď
   politika blokuje tento obraz, tabuľka zraniteľností (závažnosť, CVE
   s odkazom, popis, balík a target, inštalovaná a opravená verzia) s
-  filtrom závažnosti a textu.
+  filtrom závažnosti a textu. Pod tým rozbaľovacia karta Packages (počet
+  balíkov, filter, tabuľka balík/verzia/licencia/kde, max 500 riadkov) a
+  tlačidlo **CycloneDX** na stiahnutie SBOM.
+- Security stránka: karta **Find a package** (meno alebo meno@verzia),
+  výsledky ako appky s čipmi nájdených balíkov. Builds: pri live builde
+  odkaz SBOM.
 - Quota and usage (nastavenia projektu, nad webhookmi): päť dlaždíc (CPU,
   pamäť, appky, databázy, zväzky) s rezervovaným „X of limit“ a pruhom
   (oranžový od 90 %, červený nad limitom), „running now“ pri CPU a pamäti

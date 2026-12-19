@@ -1,9 +1,11 @@
 package server
 
 import (
+	"encoding/json"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
@@ -15,7 +17,9 @@ const fakeScanner = `case "$img" in
   *broken*) echo "unable to pull $img" >&2; exit 1 ;;
   *bad*) printf 'V\tCVE-2024-0001\tCRITICAL\topenssl\t3.0.1\t3.0.9\tdebian 12\tbuffer overflow\n'
          printf 'V\tCVE-2024-0002\tHIGH\tzlib\t1.2\t\tdebian 12\tsomething\n'
-         printf 'V\tCVE-2024-0003\tLOW\tbash\t5.1\t5.2\tdebian 12\tminor\n' ;;
+         printf 'V\tCVE-2024-0003\tLOW\tbash\t5.1\t5.2\tdebian 12\tminor\n'
+         printf 'P\topenssl\t3.0.1\tpkg:deb/debian/openssl@3.0.1\tdebian 12\tApache-2.0\n'
+         printf 'P\tzlib\t1.2\t\tdebian 12\tZlib,MIT\n' ;;
   *) : ;;
 esac`
 
@@ -41,7 +45,11 @@ func TestScanScript(t *testing.T) {
 		bad.Vulns[0].ID != "CVE-2024-0001" || bad.Vulns[0].Fixed != "3.0.9" || bad.Vulns[1].Fixed != "" || bad.Worst() != "CRITICAL" {
 		t.Fatalf("bad: %+v\n%s", bad, out)
 	}
-	if g := res["nginx:good"]; g == nil || g.Worst() != "" || g.Error != "" {
+	if bad.PackageCount != 2 || len(bad.Packages) != 2 || bad.Packages[0].PURL != "pkg:deb/debian/openssl@3.0.1" ||
+		bad.Packages[1].PURL != "" || len(bad.Packages[1].Licenses) != 2 {
+		t.Fatalf("packages: %+v", bad.Packages)
+	}
+	if g := res["nginx:good"]; g == nil || g.Worst() != "" || g.Error != "" || g.Packages == nil || len(g.Packages) != 0 {
 		t.Fatalf("good: %+v", g)
 	}
 	if b := res["x/broken:1"]; b == nil || !strings.Contains(b.Error, "unable to pull") {
@@ -77,5 +85,30 @@ func TestNewCritical(t *testing.T) {
 	}
 	if got := newCritical(nil, r); len(got) != 2 {
 		t.Fatalf("first scan: %v", got)
+	}
+}
+
+func TestCycloneDX(t *testing.T) {
+	sb := &store.SBOM{Image: "acme/web:1", Scanned: time.Unix(0, 0), Packages: []store.Package{
+		{Name: "openssl", Version: "3.0.1", PURL: "pkg:deb/debian/openssl@3.0.1", Target: "debian", Licenses: []string{"Apache-2.0"}},
+		{Name: "openssl", Version: "3.0.1", PURL: "pkg:deb/debian/openssl@3.0.1", Target: "other"},
+		{Name: "left-pad", Version: "1.0.0"},
+	}}
+	doc := cycloneDX(sb)
+	b, _ := json.Marshal(doc)
+	var back struct {
+		BomFormat, SpecVersion, SerialNumber string
+		Components                           []struct {
+			Name, Version, Purl string
+			Ref                 string `json:"bom-ref"`
+		}
+	}
+	json.Unmarshal(b, &back)
+	if back.BomFormat != "CycloneDX" || back.SpecVersion != "1.5" || !strings.HasPrefix(back.SerialNumber, "urn:uuid:") || len(back.SerialNumber) != 45 ||
+		len(back.Components) != 2 || back.Components[1].Ref != "left-pad@1.0.0" || back.Components[0].Purl == "" {
+		t.Fatalf("cyclonedx: %s", b)
+	}
+	if !matchPackage(sb.Packages[0], "openssl@3.0") || matchPackage(sb.Packages[0], "openssl@1") || !matchPackage(sb.Packages[0], "deb/debian") {
+		t.Fatal("matchPackage")
 	}
 }

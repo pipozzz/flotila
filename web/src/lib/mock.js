@@ -1468,7 +1468,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p, body)
   if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
-  if (p === '/api/scanning' || p === '/api/scans' || /^\/api\/apps\/[^/]+\/scan$/.test(p)) return scanMock(method, p, body)
+  if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages)$/.test(p)) return scanMock(method, p, body, url)
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
     if (method === 'PUT') {
@@ -2312,10 +2312,17 @@ function scanResultMock(image) {
   const r = scanResults[image]
   if (!r) return null
   const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0, ...r.counts }
-  return { image, scanned: new Date(Date.now() - r.hours * 3600000).toISOString(), counts, vulns: structuredClone(r.vulns), ...(r.error ? { error: r.error } : {}) }
+  return { image, scanned: new Date(Date.now() - r.hours * 3600000).toISOString(), counts, vulns: structuredClone(r.vulns), ...(r.error ? {} : { packages: packagesMock(image).length }), ...(r.error ? { error: r.error } : {}) }
 }
 const worstMock = (r) => ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].find((s) => r?.counts?.[s] > 0) ?? ''
-export function scanMock(method, p, body) {
+const packagesMock = (image) => {
+  const base = [['libc6', '2.36-9', 'LGPL-2.1'], ['openssl', '3.0.11-1', 'Apache-2.0'], ['zlib1g', '1.2.13', 'Zlib'], ['bash', '5.2.15-2', 'GPL-3.0'], ['ca-certificates', '20230311', 'MPL-2.0']]
+  const app = image.includes('node') || image.includes('web') ? [['express', '4.19.2', 'MIT'], ['lodash', '4.17.21', 'MIT'], ['pg', '8.11.3', 'MIT']] : [['requests', '2.31.0', 'Apache-2.0'], ['django', '5.0.4', 'BSD-3-Clause']]
+  return [...base.map(([name, version, l]) => ({ name, version, purl: `pkg:deb/debian/${name}@${version}`, target: 'debian 12.5', licenses: [l] })),
+    ...app.map(([name, version, l]) => ({ name, version, purl: `pkg:generic/${name}@${version}`, target: 'app', licenses: [l] }))]
+}
+
+export function scanMock(method, p, body, url) {
   if (p === '/api/scanning') {
     if (method === 'PUT') {
       const sev = (body.block_severity ?? '').toUpperCase()
@@ -2329,6 +2336,20 @@ export function scanMock(method, p, body) {
       const r = scanResultMock(a.image)
       return { app: a.id, project: a.project, image: a.image, scanned: r?.scanned ?? null, ...(r ? { counts: r.counts, worst: worstMock(r) } : {}), ...(r?.error ? { error: r.error } : {}) }
     })
+  }
+  if (p.startsWith('/api/scans/packages')) {
+    const q = url?.searchParams.get('q')?.toLowerCase() ?? ''
+    if (q.length < 2) fail(422, 'q: at least 2 characters (name, or name@version)')
+    const [n, v = ''] = q.split('@')
+    return apps.filter((a) => a.image && scanResultMock(a.image)).map((a) => ({ app: a.id, project: a.project, image: a.image,
+      packages: packagesMock(a.image).filter((x) => x.name.includes(n) && x.version.startsWith(v)) })).filter((h) => h.packages.length)
+  }
+  const pm = p.match(/^\/api\/apps\/([^/]+)\/packages/)
+  if (pm) {
+    const a = apps.find((x) => x.id === decodeURIComponent(pm[1])) ?? fail(404, 'no such app')
+    if (!scanResultMock(a.image)) fail(404, `no SBOM for ${a.image} yet`)
+    const q = url?.searchParams.get('q')?.toLowerCase() ?? ''
+    return { image: a.image, scanned: new Date().toISOString(), packages: packagesMock(a.image).filter((x) => !q || x.name.includes(q)) }
   }
   const m = p.match(/^\/api\/apps\/([^/]+)\/scan$/) ?? fail(404, 'not found')
   const a = apps.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'no such app')

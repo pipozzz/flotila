@@ -48,6 +48,16 @@
     .toSorted((a, b) => rank(a) - rank(b) || (b.counts?.[a.worst] ?? 0) - (a.counts?.[a.worst] ?? 0) || a.app.localeCompare(b.app)))
   const totals = $derived(severities.map((s) => [s, (scans ?? []).filter((x) => x.worst === s).length]))
   const unscanned = $derived((scans ?? []).filter((s) => !s.scanned).length)
+  // Which apps ship a package (from the SBOMs the scans keep).
+  let pq = $state('')
+  let hits = $state(null)
+  let searching = $state(false)
+  async function findPackage(e) {
+    e.preventDefault()
+    if (pq.trim().length < 2) return
+    searching = true
+    try { hits = await api.searchPackages(pq.trim()) } catch (err) { toast(err.message, 'bad') } finally { searching = false }
+  }
   const short = (id) => id?.split('--').slice(1).join('/') || id
 </script>
 
@@ -108,6 +118,29 @@
           </tbody>
         </table>
       </div>
+    </section>
+    <section class="card mt-6 overflow-hidden" aria-labelledby="h-pf">
+      <form class="flex flex-wrap items-center gap-2 px-5 py-3.5 {hits ? 'border-b border-line' : ''}" onsubmit={findPackage}>
+        <div class="mr-auto min-w-0 flex-1 basis-64">
+          <h2 id="h-pf" class="text-[15px] font-semibold">Find a package</h2>
+          <p class="text-[12.5px] text-muted">Which apps ship it, from each image's SBOM: a name, or <span class="mono">name@version</span> (a version prefix).</p>
+        </div>
+        <input class="input mono h-9 w-64" type="search" placeholder="openssl@3.0" bind:value={pq} aria-label="Package" />
+        <button class="btn-outline h-9 px-3" disabled={searching || pq.trim().length < 2}><Icon name="search" class="size-3.5" />{searching ? 'Searching…' : 'Find'}</button>
+      </form>
+      {#if hits}
+        <ul class="divide-y divide-line">
+          {#each hits as h (h.app)}
+            <li class="px-5 py-2.5 text-[13px]">
+              <a class="mono text-[12.5px] hover:text-accent" href={href.app(h.app, 'security')}>{short(h.app)}</a><span class="ml-1 text-[11.5px] text-faint">{h.project}</span>
+              <span class="mono ml-2 text-[12px] text-muted">{h.image}</span>
+              <p class="mt-0.5 flex flex-wrap gap-1.5">{#each h.packages as p, i (p.name + p.version + i)}<span class="chip mono" title={p.target}>{p.name}@{p.version}</span>{/each}</p>
+            </li>
+          {:else}
+            <li class="px-5 py-6 text-center text-[13px] text-muted">No scanned image has it.</li>
+          {/each}
+        </ul>
+      {/if}
     </section>
   {:else if !error}
     <div class="mt-6 grid gap-3">{#each [1, 2] as i (i)}<div class="card h-32 animate-pulse"></div>{/each}</div>

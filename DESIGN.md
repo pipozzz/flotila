@@ -164,6 +164,13 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   Docker socket in the job). The deploy policy checks only stored results:
   blocking unscanned images would make every new tag wait for a scan, and
   a scan needs the image pushed anyway.
+- **SBOMs** come from the same Trivy run (`--list-all-pkgs`, package lines
+  in the log), not from the build: images deployed by tag (not built by
+  flotila) get one too, and there is one tool and one pull per image. The
+  packages are stored apart from the scan result (gzipped JSON in
+  `flotila/scans/sbom/<hash>`, cut to fit a variable) because the Security
+  page lists every result; CycloneDX is rendered on download from that
+  list rather than stored, so the stored format stays small and ours.
 - **The Edge page** reads no Consul: the control plane's ACL is Nomad
   only, and giving it Consul KV access (where the certificates and their
   private keys live) for a status page is the wrong trade. Routes come

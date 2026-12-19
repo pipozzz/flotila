@@ -259,7 +259,8 @@ release's file runs other images, `server/components_update.go`; the build regis
 zot, its domain, S3/R2 storage and generated login set there,
 `server/registry_managed.go`, `internal/s3check`); image scanning (Trivy batch jobs in flotila-system
 over the apps' images, results per image, `vulnerabilities_found` event,
-deploy policy `block_severity`; `render/scan.go`, `server/scans.go`,
+deploy policy `block_severity`; SBOMs from the same run (packages per image,
+CycloneDX download, package search across apps, `server/sbom.go`); `render/scan.go`, `server/scans.go`,
 `store/scans.go`, Security page and app tab, docs/guide/scanning.md); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
 `server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
