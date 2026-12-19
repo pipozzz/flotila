@@ -55,6 +55,7 @@ type Server struct {
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
+	sigstoreCache
 	scanner // test overrides of the scan job
 }
 
@@ -105,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/sbom", s.need(V, s.appSBOM))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/sbom", s.need(V, s.appSBOM))
 	mux.HandleFunc("POST /api/projects/{project}/signatures/verify", s.need(V, s.verifySignature))
+	mux.HandleFunc("GET /api/signatures/trust-root", s.need(V, s.getTrustRoot))
 	mux.HandleFunc("GET /api/scanning", s.need(V, s.getScanning))
 	mux.HandleFunc("GET /api/components", s.need(A, s.listComponents))
 	mux.HandleFunc("GET /api/components/{key}", s.need(A, s.getComponent))

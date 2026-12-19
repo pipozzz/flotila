@@ -99,8 +99,18 @@ Required:
 Optional:
 
 - `environments` (List of String) Environments the requirement covers; omitted: all.
+- `identities` (Attributes List) Trusted keyless signers (Sigstore): the OIDC issuer and a regular expression the certificate's identity must match in full. (see [below for nested schema](#nestedatt--signatures--identities))
 - `keys` (Attributes List) Trusted public keys (cosign.pub). (see [below for nested schema](#nestedatt--signatures--keys))
 - `sign_builds` (Boolean) flotila signs the images it builds with the project's own key (trusted too).
+
+<a id="nestedatt--signatures--identities"></a>
+### Nested Schema for `signatures.identities`
+
+Required:
+
+- `issuer` (String) OIDC issuer URL, e.g. https://token.actions.githubusercontent.com.
+- `subject` (String) Regular expression for the signer's identity (workflow URL, e-mail).
+
 
 <a id="nestedatt--signatures--keys"></a>
 ### Nested Schema for `signatures.keys`

@@ -14,6 +14,7 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/cosign"
+	"github.com/pipozzz/flotila/internal/sigstore"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -106,19 +107,27 @@ func (s *Server) checkSignature(ctx context.Context, a, old *app.App) error {
 	return nil
 }
 
-// verifyImage checks an image against the project's trusted keys.
+// verifyImage checks an image against the project's trusted keys and
+// keyless identities.
 func (s *Server) verifyImage(ctx context.Context, project string, sp *app.SignaturePolicy, image string) (*app.ImageCheck, error) {
 	keys, err := s.trustedKeys(project, sp)
 	if err != nil {
 		return nil, err
 	}
+	pol := cosign.Policy{Keys: keys}
+	for _, id := range sp.Identities {
+		pol.Identities = append(pol.Identities, sigstore.Identity{Issuer: id.Issuer, Subject: id.Subject})
+	}
+	if len(pol.Identities) > 0 {
+		pol.Root, _ = s.sigstoreRoot(ctx, false)
+	}
 	ctx, cancel := context.WithTimeout(ctx, signatureTimeout)
 	defer cancel()
-	v, err := cosign.Verify(ctx, s.registryClient(), image, keys)
+	v, err := cosign.Verify(ctx, s.registryClient(), image, pol)
 	if err != nil {
 		return nil, err
 	}
-	return &app.ImageCheck{Image: image, Digest: v.Digest, Key: v.Key, Checked: time.Now().UTC()}, nil
+	return &app.ImageCheck{Image: image, Digest: v.Digest, Key: v.Key, Identity: v.Identity, Issuer: v.Issuer, Checked: time.Now().UTC()}, nil
 }
 
 // signBuild signs an image flotila built for a's project with the
@@ -194,5 +203,5 @@ func (s *Server) verifySignature(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"image": body.Image, "verified": false, "error": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"image": body.Image, "verified": true, "digest": c.Digest, "key": c.Key})
+	writeJSON(w, map[string]any{"image": body.Image, "verified": true, "digest": c.Digest, "key": c.Key, "identity": c.Identity, "issuer": c.Issuer})
 }

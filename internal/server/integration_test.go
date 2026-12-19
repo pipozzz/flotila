@@ -56,6 +56,7 @@ import (
 	"github.com/pipozzz/flotila/internal/gitforge/forgetest"
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
+	"github.com/pipozzz/flotila/internal/registry"
 	"github.com/pipozzz/flotila/internal/registry/regtest"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/samltest"
@@ -6880,6 +6881,66 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if k, _ := s.store.SigningKey(pr); k != "" {
 			t.Fatal("signing key left after the project")
 		}
+	})
+
+	t.Run("keyless signatures", func(t *testing.T) {
+		// A trusted identity instead of a key: cosign v3.0.5's own image
+		// index and its keyless Sigstore bundle (testdata of package
+		// cosign), attached as a referrer in an in-process registry. The
+		// trust root built into the binary (no TUF in the test).
+		root.t = t
+		old := SigstoreTUF
+		SigstoreTUF = "off"
+		defer func() { SigstoreTUF = old; s.sigMu.Lock(); s.sigRoot = nil; s.sigMu.Unlock() }()
+		if tr := root.must(200, "GET", "/api/signatures/trust-root", nil); get(tr, "source") != "embedded" || len(get(tr, "certificate_authorities").([]any)) == 0 {
+			t.Fatalf("trust root: %v", tr)
+		}
+		const pr = "itkeyless"
+		id := pr + "--prod--w"
+		reg := regtest.New()
+		defer reg.Close()
+		ctx := context.Background()
+		rc := s.registryClient()
+		index, _ := os.ReadFile("../cosign/testdata/index.json")
+		bm, _ := os.ReadFile("../cosign/testdata/bundle.manifest.json")
+		bundle, _ := os.ReadFile("../cosign/testdata/bundle.json")
+		img := reg.Host() + "/acme/cosign:v3"
+		digest := reg.PutImage("acme/cosign", "v3", index)
+		if _, err := rc.PutBlob(ctx, img, bundle); err != nil {
+			t.Fatal(err)
+		}
+		if err := rc.PutManifest(ctx, img, registry.DigestOf(bm), "application/vnd.oci.image.manifest.v1+json", bm); err != nil {
+			t.Fatal(err)
+		}
+		refs, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": []any{
+			map[string]any{"mediaType": "application/vnd.oci.image.manifest.v1+json", "digest": registry.DigestOf(bm), "size": len(bm),
+				"artifactType": "application/vnd.dev.sigstore.bundle.v0.3+json"}}})
+		if err := rc.PutManifest(ctx, img, strings.Replace(digest, ":", "-", 1), "application/vnd.oci.image.index.v1+json", refs); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		ident := func(issuer, subject string) map[string]any {
+			return map[string]any{"require": true, "identities": []any{map[string]any{"issuer": issuer, "subject": subject}}}
+		}
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"signatures": ident("http://accounts.google.com", ".+")})
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"signatures": ident("https://accounts.google.com", "a(")})
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"signatures": ident("https://token.actions.githubusercontent.com", `https://github\.com/acme/.+`)})
+		body := map[string]any{"image": img, "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		if r := root.must(422, "PUT", "/api/apps/"+id, body); !strings.Contains(fmt.Sprint(get(r, "error")), "not a trusted identity") {
+			t.Fatalf("other identity: %v", r)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"signatures": ident("https://accounts.google.com", `keyless@projectsigstore\.iam\.gserviceaccount\.com`)})
+		if v := root.must(200, "POST", "/api/projects/"+pr+"/signatures/verify", map[string]any{"image": img}); get(v, "verified") != true ||
+			get(v, "identity") != "keyless@projectsigstore.iam.gserviceaccount.com" || get(v, "issuer") != "https://accounts.google.com" {
+			t.Fatalf("verify: %v", v)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, body)
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "signature", "digest") != digest || get(a, "app", "signature", "identity") != "keyless@projectsigstore.iam.gserviceaccount.com" {
+			t.Fatalf("signature: %v", get(a, "app", "signature"))
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
 	t.Run("placement", func(t *testing.T) {

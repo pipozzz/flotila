@@ -1,8 +1,8 @@
 <script>
-  // Project settings: the image signature policy (cosign key pairs).
-  // Deploys in the covered environments need an image signed by a trusted
-  // key and run pinned to the verified digest; flotila can sign its own
-  // builds with the project's key.
+  // Project settings: the image signature policy (cosign key pairs and
+  // keyless identities). Deploys in the covered environments need an image
+  // signed by a trusted key or identity and run pinned to the verified
+  // digest; flotila can sign its own builds with the project's key.
   import Icon from './Icon.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
@@ -14,7 +14,8 @@
   const envs = $derived(p.environments.filter((e) => !/^pr-\d+$/.test(e)))
   const cur = $derived(p.signatures ?? null)
 
-  const toForm = (s) => ({ require: !!s?.require, sign_builds: !!s?.sign_builds, environments: [...(s?.environments ?? [])], keys: (s?.keys ?? []).map((k) => ({ ...k })) })
+  const toForm = (s) => ({ require: !!s?.require, sign_builds: !!s?.sign_builds, environments: [...(s?.environments ?? [])], keys: (s?.keys ?? []).map((k) => ({ ...k })),
+    identities: (s?.identities ?? []).map((x) => ({ ...x })) })
   let form = $state(toForm(null))
   let seen = $state('')
   $effect(() => { const k = JSON.stringify(cur); if (k !== seen) { seen = k; form = toForm(cur) } })
@@ -34,6 +35,35 @@
     form.keys = [...form.keys, { name: keyName.trim(), public_key: keyPem.trim() }]
     keyName = ''; keyPem = ''; triedKey = false
   }
+  // Keyless identities: an OIDC issuer and a subject pattern.
+  const issuers = [
+    { url: 'https://token.actions.githubusercontent.com', label: 'GitHub Actions', example: 'https://github\\.com/acme/web/\\.github/workflows/release\\.yml@refs/tags/v.+' },
+    { url: 'https://gitlab.com', label: 'GitLab CI', example: 'https://gitlab\\.com/acme/web//\\.gitlab-ci\\.yml@refs/heads/main' },
+    { url: 'https://accounts.google.com', label: 'Google', example: 'release@acme\\.iam\\.gserviceaccount\\.com' },
+  ]
+  const issuerLabel = (u) => issuers.find((x) => x.url === u)?.label ?? u
+  let idIssuer = $state(issuers[0].url)
+  let idOther = $state('')
+  let idSubject = $state('')
+  let triedId = $state(false)
+  const idIssuerURL = $derived(idIssuer === 'other' ? idOther.trim() : idIssuer)
+  const idErr = $derived.by(() => {
+    if (!/^https:\/\/[^\s/]+/.test(idIssuerURL)) return 'The issuer is an https URL.'
+    if (!idSubject.trim()) return 'A pattern of the signer\'s URI or email.'
+    try { new RegExp(`^(?:${idSubject.trim()})$`) } catch { return 'Not a regular expression.' }
+    if (form.identities.some((x) => x.issuer === idIssuerURL && x.subject === idSubject.trim())) return 'Already trusted.'
+    return ''
+  })
+  function addIdentity(e) {
+    e.preventDefault()
+    triedId = true
+    if (idErr) return
+    form.identities = [...form.identities, { issuer: idIssuerURL, subject: idSubject.trim() }]
+    idSubject = ''; triedId = false
+  }
+  let trust = $state(null)
+  $effect(() => { if (form.identities.length && !trust) api.trustRoot().then((t) => (trust = t)).catch(() => {}) })
+
   const toggleEnv = (e) => (form.environments = form.environments.includes(e) ? form.environments.filter((x) => x !== e) : [...form.environments, e])
 
   async function submit(e) {
@@ -59,7 +89,7 @@
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-ok/10 text-ok"><Icon name="shield" class="size-5" /></span>
     <div class="min-w-0 flex-1">
       <h2 id="h-sig" class="text-[15px] font-semibold">Image signatures</h2>
-      <p class="mt-0.5 text-[13px] text-muted">Deploy only images signed with <a class="text-accent hover:underline" href="https://docs.sigstore.dev/cosign/signing/signing_with_containers/" target="_blank" rel="noopener">cosign</a> by a key you trust. A verified image runs pinned to the digest that was checked, so a tag pushed over later changes nothing. Images an app already runs are not checked again.</p>
+      <p class="mt-0.5 text-[13px] text-muted">Deploy only images signed with <a class="text-accent hover:underline" href="https://docs.sigstore.dev/cosign/signing/signing_with_containers/" target="_blank" rel="noopener">cosign</a> by a key you trust, or keyless by an identity you trust (a CI workflow). A verified image runs pinned to the digest that was checked, so a tag pushed over later changes nothing. Images an app already runs are not checked again.</p>
     </div>
   </div>
 
@@ -102,6 +132,36 @@
     <Field label="Public key" id="sig-kp" error={triedKey && keyErr.startsWith('Paste') ? keyErr : ''}><textarea id="sig-kp" class="input mono min-h-16 py-2 text-[12px]" rows="3" bind:value={keyPem} placeholder="-----BEGIN PUBLIC KEY-----"></textarea></Field>
     <button type="button" class="btn-outline mt-6 h-9" onclick={addKey}><Icon name="plus" class="size-3.5" />Add key</button>
   </div>
+
+  <h3 class="mt-6 text-[13px] font-semibold">Trusted identities <span class="font-normal text-faint">keyless</span></h3>
+  <p class="mt-0.5 text-[12.5px] text-muted">Signatures made with <span class="mono">cosign sign</span> without a key: a short-lived Sigstore certificate names who signed (a CI workflow, an account), and the public Rekor log records it.</p>
+  {#if form.identities.length}
+    <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
+      {#each form.identities as x, i (x.issuer + x.subject)}
+        <li class="flex items-center gap-3 px-3 py-2 text-[13px]">
+          <Icon name="users" class="size-3.5 text-faint" /><span class="chip">{issuerLabel(x.issuer)}</span>
+          <span class="mono min-w-0 flex-1 truncate text-[12px]" title={x.subject}>{x.subject}</span>
+          <button type="button" class="btn-ghost h-7 px-2 text-[12px] text-bad" onclick={() => (form.identities = form.identities.filter((_, j) => j !== i))}>Remove</button>
+        </li>
+      {/each}
+    </ul>
+    {#if trust}
+      <p class="mt-1.5 text-[11.5px] text-faint">Sigstore trust root: {trust.source === 'tuf' ? `from Sigstore's TUF repository (root v${trust.root_version}), fetched ${new Date(trust.fetched).toLocaleString()}` : trust.source === 'stored' ? 'the copy fetched before (the TUF repository did not answer)' : `built into this release${trust.error ? ' (the TUF repository did not answer)' : ''}`}.</p>
+    {/if}
+  {/if}
+  <div class="mt-3 grid gap-2 sm:grid-cols-[180px_minmax(0,1fr)_auto] sm:items-start">
+    <Field label="Issuer" id="sig-ii">
+      <select id="sig-ii" class="input" bind:value={idIssuer}>
+        {#each issuers as x (x.url)}<option value={x.url}>{x.label}</option>{/each}
+        <option value="other">Other…</option>
+      </select>
+    </Field>
+    <Field label="Subject (a regular expression of all of it)" id="sig-is" error={triedId ? idErr : ''} hint={idIssuer === 'other' ? '' : `E.g. ${issuers.find((x) => x.url === idIssuer)?.example}`}>
+      {#if idIssuer === 'other'}<input class="input mono mb-2" bind:value={idOther} placeholder="https://issuer.example.com" aria-label="Issuer URL" />{/if}
+      <input id="sig-is" class="input mono" bind:value={idSubject} placeholder={issuers.find((x) => x.url === idIssuer)?.example ?? '.+@example\\.com'} />
+    </Field>
+    <button type="button" class="btn-outline mt-6 h-9" onclick={addIdentity}><Icon name="plus" class="size-3.5" />Add identity</button>
+  </div>
   <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save signature policy'}</button></div>
 </form>
 
@@ -111,7 +171,7 @@
   <button class="btn-outline h-9 px-3" disabled={!testImage.trim() || test?.busy}>{test?.busy ? 'Checking…' : 'Check'}</button>
   {#if test && !test.busy}
     <p class="basis-full text-[12.5px] {test.verified ? 'text-ok' : 'text-bad'}" role="status">
-      {#if test.verified}<Icon name="check" class="mr-1 inline size-3.5" />Signed by <span class="mono">{test.key}</span> at <span class="mono">{test.digest?.slice(0, 19)}</span>{:else}{test.error}{/if}
+      {#if test.verified}<Icon name="check" class="mr-1 inline size-3.5" />Signed by <span class="mono">{test.key || test.identity}</span>{#if test.issuer} ({issuerLabel(test.issuer)}){/if} at <span class="mono">{test.digest?.slice(0, 19)}</span>{:else}{test.error}{/if}
     </p>
   {/if}
 </form>
