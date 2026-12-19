@@ -70,6 +70,8 @@ curl -H "Authorization: Bearer $TOKEN" -o web.cdx.json \
 
 An SBOM exists once the image has been scanned, so image scanning must be
 on.
+To deploy only images signed by a key you trust, see
+[Image signatures](/guide/signatures).
 
 ## Notifications
 

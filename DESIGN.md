@@ -1053,6 +1053,31 @@ rollout batch waits (rollouts the platform starts after an allowed
 change, with a reason, do not), and the build reconciler simply skips a
 frozen app, so the pushed build deploys on its first pass after the
 window.
+### Image signatures
+
+- **cosign's format, our code** (`internal/cosign`): a key pair signs a
+  "simple signing" payload naming the manifest digest, stored under the
+  tag `sha256-<hex>.sig` as an OCI manifest with the signature in a layer
+  annotation. Reading and writing that is a few hundred lines on the
+  distribution API (`registry/oci.go`), while sigstore's Go libraries pull
+  in a large tree. Signatures made here verify with `cosign verify --key`
+  and the reverse (checked by hand against cosign 2.4). Keyless signing
+  (Fulcio, Rekor, the TUF root) is left out: doing it right means
+  tracking Sigstore's trust root, which is its own piece of work.
+- **The check is in the control plane** (putApp, a build's deploy), where
+  the 422 can explain itself, and it runs only when the image changes:
+  like the scan policy, an app the policy finds running keeps running.
+- **Pinning**: a verified image runs as `image@digest` (`App.ImageRef`,
+  the check stored in `App.Signature`), otherwise a tag pushed over after
+  the check would run unverified; the record keeps the tag, so the UI,
+  watches and scans stay as they were.
+- **Signing builds in the control plane**, not in the build job: the
+  project's private key stays in `flotila/signing-keys/<project>` (only
+  the control plane reads `flotila/*`), never in a job's variable, and
+  no cosign binary is downloaded into builds. The control plane needs
+  push access to the build registry, which it has: the managed
+  registry's login is a stored registry credential.
+
 ### Env history
 The history is written where the env is written (`store.Put`, only when
 the env variable actually changes), so every path that changes env

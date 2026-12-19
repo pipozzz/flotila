@@ -1692,6 +1692,12 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return structuredClone(pub(r))
   }
   // ---- projects ----
+  if (method === 'POST' && (m = p.match(/^\/api\/projects\/([^/]+)\/signatures\/verify$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const signed = /acme|ghcr\.io/.test(body.image) && (pr.signatures?.keys?.length || pr.signatures?.public_key)
+    return signed ? { image: body.image, verified: true, digest: 'sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028', key: pr.signatures.keys?.[0]?.name ?? 'flotila' }
+      : { image: body.image, verified: false, error: `${body.image} (sha256:8f6bb947dbc5) is not signed` }
+  }
   if (method === 'PUT' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
     const name = decodeURIComponent(m[1])
     if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `project "${name}": lowercase letters, digits and dashes`)
@@ -1709,7 +1715,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (f.cron && f.cron.trim().split(/\s+/).length !== 5) fail(422, `freezes[${i}]: cron: five fields, e.g. "0 16 * * 5" (got "${f.cron}")`)
       if (!f.cron && !(Date.parse(f.until) > Date.parse(f.from))) fail(422, `freezes[${i}]: cron and duration, or from and until (until after from)`)
     }
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes })
+    let signatures = body.signatures === undefined ? pr.signatures : body.signatures
+    if (signatures && !signatures.require && !signatures.sign_builds && !signatures.keys?.length && !signatures.environments?.length) signatures = undefined
+    if (signatures) {
+      if (signatures.require && !signatures.keys?.length && !signatures.sign_builds && !pr.signatures?.public_key) fail(422, 'signatures: require needs a trusted key, or sign_builds')
+      signatures = { ...signatures, public_key: pr.signatures?.public_key ?? (signatures.sign_builds ? mockPublicKey : undefined) }
+    }
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
@@ -2321,6 +2333,8 @@ const packagesMock = (image) => {
   return [...base.map(([name, version, l]) => ({ name, version, purl: `pkg:deb/debian/${name}@${version}`, target: 'debian 12.5', licenses: [l] })),
     ...app.map(([name, version, l]) => ({ name, version, purl: `pkg:generic/${name}@${version}`, target: 'app', licenses: [l] }))]
 }
+
+const mockPublicKey = '-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE3Ivj5u0dJYBJdC2ufS0nqJp4Rk0N\nW2lC6s7mWTZlXy9n5o7vqk2W5yQx2f1zj0zTq3kHq7J8yYzq0m8Z8m6o3w==\n-----END PUBLIC KEY-----\n'
 
 export function scanMock(method, p, body, url) {
   if (p === '/api/scanning') {

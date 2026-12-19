@@ -288,6 +288,10 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.prepareBuild(r.Context(), a, target.Image); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	// Mark the newest *finished* build as handled, so the reconciler keeps this
 	// choice; a build still running will deploy normally when it succeeds.
 	handled := a.Build
@@ -477,6 +481,17 @@ func (s *Server) reconcileOnce() {
 		if s.holdBuild(a, buildID) {
 			// Protected environment: the deploy waits for an approval;
 			// the build counts as acted on, so it is held only once.
+			a.Build = buildID
+			if err := s.store.Put(a); err != nil {
+				slog.Warn("reconcile: store", "app", n, "err", err)
+			}
+			continue
+		}
+		if err := s.prepareBuild(context.Background(), a, image); err != nil {
+			// Not deployed: the build counts as handled.
+			slog.Warn("reconcile: signature", "app", n, "build", buildID, "err", err)
+			s.emit(store.Event{Time: time.Now().UTC(), Type: "deploy_failed", Project: a.Project, Name: a.ID,
+				Detail: "build " + buildID + " not deployed: " + err.Error()})
 			a.Build = buildID
 			if err := s.store.Put(a); err != nil {
 				slog.Warn("reconcile: store", "app", n, "err", err)

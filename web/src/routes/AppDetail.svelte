@@ -281,6 +281,9 @@
             <h2 class="text-[14px] font-semibold">Source</h2>
             <dl class="mt-3 space-y-2 text-[13px]">
               <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Image</dt><dd class="mono min-w-0 break-all">{app.image || '—'}</dd></div>
+              {#if app.signature?.image === app.image}
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Signature</dt><dd class="min-w-0 text-[12.5px]"><span class="text-ok"><Icon name="shield" class="mr-1 inline size-3.5" />signed by <span class="mono">{app.signature.key}</span></span> <span class="text-faint">· runs pinned to</span> <span class="mono break-all">{app.signature.digest}</span></dd></div>
+              {/if}
               {#if app.source}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>

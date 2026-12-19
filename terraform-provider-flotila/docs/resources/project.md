@@ -43,6 +43,7 @@ resource "flotila_project" "shop" {
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
+- `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
 
 ### Read-Only
 
@@ -86,6 +87,28 @@ Required:
 Optional:
 
 - `approvers` (String) A team whose members approve too (project admins always do).
+
+
+<a id="nestedatt--signatures"></a>
+### Nested Schema for `signatures`
+
+Required:
+
+- `require` (Boolean) Refuse deploys of unsigned or untrusted images.
+
+Optional:
+
+- `environments` (List of String) Environments the requirement covers; omitted: all.
+- `keys` (Attributes List) Trusted public keys (cosign.pub). (see [below for nested schema](#nestedatt--signatures--keys))
+- `sign_builds` (Boolean) flotila signs the images it builds with the project's own key (trusted too).
+
+<a id="nestedatt--signatures--keys"></a>
+### Nested Schema for `signatures.keys`
+
+Required:
+
+- `name` (String)
+- `public_key` (String) PEM.
 
 ## Import
 

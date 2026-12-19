@@ -262,6 +262,13 @@ over the apps' images, results per image, `vulnerabilities_found` event,
 deploy policy `block_severity`; SBOMs from the same run (packages per image,
 CycloneDX download, package search across apps, `server/sbom.go`); `render/scan.go`, `server/scans.go`,
 `store/scans.go`, Security page and app tab, docs/guide/scanning.md); cluster page (nodes, Raft servers, drain,
+deploy policy `block_severity`; `render/scan.go`, `server/scans.go`,
+`store/scans.go`, Security page and app tab, docs/guide/scanning.md);
+image signatures (a project's `signatures`: cosign key pairs verified in
+putApp and a build's deploy, images pinned to the verified digest
+`App.ImageRef`, flotila signs its builds with a project key;
+`internal/cosign`, `registry/oci.go` with the fake `registry/regtest`,
+`server/signatures.go`, docs/guide/signatures.md); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
 `server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
 agents on the edge nodes reading the edge's access log from Docker, bouncer

@@ -10,6 +10,7 @@
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
+  import ImageSignatures from '../components/ImageSignatures.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -249,6 +250,8 @@
   </form>
 
   <DeployFreezes {p} save={(freezes, msg) => put({ freezes }, msg)} />
+
+  <ImageSignatures {p} save={(signatures, msg) => put({ signatures }, msg)} />
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">

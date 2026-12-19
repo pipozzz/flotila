@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
@@ -51,6 +52,28 @@ type apiFreeze struct {
 	Reason       string   `json:"reason,omitempty"`
 }
 
+type signaturesModel struct {
+	Require      types.Bool `tfsdk:"require"`
+	Environments types.List `tfsdk:"environments"`
+	SignBuilds   types.Bool `tfsdk:"sign_builds"`
+	Keys         []keyModel `tfsdk:"keys"`
+}
+
+type keyModel struct {
+	Name      types.String `tfsdk:"name"`
+	PublicKey types.String `tfsdk:"public_key"`
+}
+
+type apiSignatures struct {
+	Require      bool     `json:"require"`
+	Environments []string `json:"environments,omitempty"`
+	SignBuilds   bool     `json:"sign_builds,omitempty"`
+	Keys         []struct {
+		Name      string `json:"name"`
+		PublicKey string `json:"public_key"`
+	} `json:"keys,omitempty"`
+}
+
 type projectModel struct {
 	ID           types.String     `tfsdk:"id"`
 	Name         types.String     `tfsdk:"name"`
@@ -59,6 +82,7 @@ type projectModel struct {
 	Previews     *previewsModel   `tfsdk:"previews"`
 	Protected    []protectedModel `tfsdk:"protected"`
 	Freezes      []freezeModel    `tfsdk:"freezes"`
+	Signatures   *signaturesModel `tfsdk:"signatures"`
 }
 
 type apiProject struct {
@@ -75,7 +99,8 @@ type apiProject struct {
 		Environment string `json:"environment"`
 		Approvers   string `json:"approvers,omitempty"`
 	} `json:"protected,omitempty"`
-	Freezes []apiFreeze `json:"freezes,omitempty"`
+	Freezes    []apiFreeze    `json:"freezes,omitempty"`
+	Signatures *apiSignatures `json:"signatures,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -115,6 +140,18 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"until":        schema.StringAttribute{Optional: true, Description: "End of a one-off window (RFC 3339)."},
 					"reason":       schema.StringAttribute{Optional: true, Description: "Shown to whoever runs into the freeze."},
 				}}},
+			"signatures": schema.SingleNestedAttribute{Optional: true,
+				Description: "Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"require":      schema.BoolAttribute{Required: true, Description: "Refuse deploys of unsigned or untrusted images."},
+					"environments": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Environments the requirement covers; omitted: all."},
+					"sign_builds":  schema.BoolAttribute{Optional: true, Description: "flotila signs the images it builds with the project's own key (trusted too)."},
+					"keys": schema.ListNestedAttribute{Optional: true, Description: "Trusted public keys (cosign.pub).",
+						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+							"name":       schema.StringAttribute{Required: true},
+							"public_key": schema.StringAttribute{Required: true, Description: "PEM."},
+						}}},
+				}},
 		},
 	}
 }
@@ -153,6 +190,18 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 				TimeZone: f.TimeZone.ValueString(), From: f.From.ValueString(), Until: f.Until.ValueString(), Reason: f.Reason.ValueString()})
 		}
 		b["freezes"] = fz
+	}
+	if sg := m.Signatures; sg != nil {
+		sp := map[string]any{"require": sg.Require.ValueBool(), "sign_builds": sg.SignBuilds.ValueBool()}
+		if envs := strList(ctx, sg.Environments); len(envs) > 0 {
+			sp["environments"] = envs
+		}
+		keys := []map[string]string{}
+		for _, k := range sg.Keys {
+			keys = append(keys, map[string]string{"name": k.Name.ValueString(), "public_key": k.PublicKey.ValueString()})
+		}
+		sp["keys"] = keys
+		b["signatures"] = sp
 	}
 	return b
 }
@@ -227,6 +276,31 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 				Reason: optString(f.Reason, prior.Reason)})
 		}
 		m.Freezes = fz
+	}
+	if m.Signatures != nil { // only when managed here
+		if p.Signatures == nil {
+			m.Signatures = nil
+		} else {
+			prior := *m.Signatures
+			sg := &signaturesModel{Require: types.BoolValue(p.Signatures.Require), Environments: prior.Environments, SignBuilds: prior.SignBuilds}
+			if len(p.Signatures.Environments) > 0 || !prior.Environments.IsNull() {
+				sg.Environments = listOf(p.Signatures.Environments, prior.Environments)
+			}
+			if p.Signatures.SignBuilds || !prior.SignBuilds.IsNull() {
+				sg.SignBuilds = types.BoolValue(p.Signatures.SignBuilds)
+			}
+			for i, k := range p.Signatures.Keys {
+				km := keyModel{Name: types.StringValue(k.Name), PublicKey: types.StringValue(k.PublicKey)}
+				if i < len(prior.Keys) && strings.TrimSpace(prior.Keys[i].PublicKey.ValueString()) == strings.TrimSpace(k.PublicKey) {
+					km.PublicKey = prior.Keys[i].PublicKey // as written (whitespace)
+				}
+				sg.Keys = append(sg.Keys, km)
+			}
+			if sg.Keys == nil && prior.Keys != nil {
+				sg.Keys = []keyModel{}
+			}
+			m.Signatures = sg
+		}
 	}
 }
 

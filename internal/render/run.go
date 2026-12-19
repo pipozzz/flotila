@@ -42,7 +42,7 @@ func RunJob(a *app.App, r Run) *api.Job {
 	tg := api.NewTaskGroup(RunGroup, 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
-	task := api.NewTask("app", "docker").SetConfig("image", a.Image)
+	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
 	if r.Interactive {
 		secs := max(int(time.Until(r.Deadline).Seconds()), 1)
 		// An entrypoint set drops the image's CMD too (Docker).

@@ -615,6 +615,9 @@ type Project struct {
 	// Freezes: deploy freeze windows (app/freeze.go). Omitted in a PUT
 	// keeps them.
 	Freezes []Freeze `json:"freezes,omitempty"`
+	// Signatures: the image signature policy (app/signatures.go).
+	// Omitted in a PUT keeps it.
+	Signatures *SignaturePolicy `json:"signatures,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -697,6 +700,7 @@ func (p *Project) Validate() error {
 		}
 	}
 	errs = append(errs, p.validateFreezes()...)
+	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
