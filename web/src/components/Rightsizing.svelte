@@ -1,0 +1,131 @@
+<script>
+  // Right-sizing: each service's reserved CPU and memory against what its
+  // busiest instance used over 7 or 14 days (the metrics history), with a
+  // suggestion and Apply (a PATCH of the service, deployed like any
+  // change). For one app (id) or a whole project (project).
+  import Icon from './Icon.svelte'
+  import Modal from './Modal.svelte'
+  import { api } from '../lib/api.js'
+  import { can } from '../lib/data.svelte.js'
+  import { href } from '../lib/router.svelte.js'
+  import { toast } from '../lib/toast.svelte.js'
+
+  let { id = '', project = '', onchange = () => {} } = $props()
+  // environment/name of an app ID (project--environment--name).
+  const appName = (a) => a.split('--').slice(1).join('/') || a
+  let range = $state('7d')
+  let r = $state(null)
+  let error = $state('')
+  let all = $state(false)
+  const load = () => (project ? api.projectRightsizing(project, range) : api.appRightsizing(id, range))
+    .then((x) => { r = x; error = '' }).catch((e) => { error = e.message; r = null })
+  $effect(() => { id; project; range; load() })
+
+  const rows = $derived((r?.services ?? []).filter((s) => all || !project || s.verdict === 'under' || s.verdict === 'over'))
+  const hidden = $derived((r?.services?.length ?? 0) - rows.length)
+  const tone = { under: 'text-bad', over: 'text-warn', ok: 'text-ok', unknown: 'text-faint' }
+  const label = { under: 'Too small', over: 'Too big', ok: 'Fits', unknown: 'Not enough data' }
+  const mb = (v) => (v >= 1024 ? `${(v / 1024).toFixed(v % 1024 ? 1 : 0)} GB` : `${v} MB`)
+  const fmt = (v, mem) => (mem ? mb(v) : `${v} MHz`)
+  const signed = (v, mem) => (v >= 0 ? `${fmt(v, mem)} less` : `${fmt(-v, mem)} more`)
+
+  let pick = $state(null)
+  let dlg = $state(false)
+  let busy = $state(false)
+  $effect(() => { if (!dlg) pick = null })
+  async function apply() {
+    busy = true
+    try {
+      await api.patchApp(pick.app, { services: { [pick.service]: { cpu: pick.cpu.suggested, memory_mb: pick.memory.suggested } } })
+      toast(`${pick.service}: ${pick.cpu.suggested} MHz, ${mb(pick.memory.suggested)}; deploying`)
+      dlg = false
+      await load()
+      onchange()
+    } catch (e) {
+      toast(e.message, e.held ? 'ok' : 'bad', 6000)
+      if (e.held) dlg = false
+    } finally { busy = false }
+  }
+</script>
+
+<section class="card {project ? 'mt-6' : ''} p-5" aria-labelledby="h-rs-{id || project}">
+  <div class="flex flex-wrap items-start gap-4">
+    <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="memory" class="size-5" /></span>
+    <div class="min-w-0 flex-1">
+      <h2 id="h-rs-{id || project}" class="text-[15px] font-semibold">Right-sizing</h2>
+      <p class="mt-0.5 text-[13px] text-muted">What each service reserves against what its busiest instance used: CPU at the 95th percentile, memory at its peak, plus headroom. Suggestions need a day of metrics history and speak up only when the change is worth a redeploy.</p>
+    </div>
+    <div class="flex rounded-lg border border-line p-0.5 text-[12.5px]" role="group" aria-label="Window">
+      {#each ['7d', '14d'] as w (w)}
+        <button type="button" class="rounded-md px-2.5 py-1 {range === w ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}" aria-pressed={range === w} onclick={() => (range = w)}>{w}</button>
+      {/each}
+    </div>
+  </div>
+  {#if error}
+    <p role="alert" class="mt-3 text-[13px] {error.includes('metrics history') ? 'text-muted' : 'text-bad'}">{error}</p>
+  {:else if r === null}
+    <div class="mt-4 h-16 animate-pulse rounded-lg bg-surface-2"></div>
+  {:else}
+    {#if r.savings.cpu || r.savings.memory_mb}
+      <p class="mt-4 text-[13px]">Applying every suggestion: <strong class="tabular-nums">{signed(r.savings.cpu, false)}</strong> CPU and <strong class="tabular-nums">{signed(r.savings.memory_mb, true)}</strong> memory reserved{#if r.quota} (against the project quota){/if}.</p>
+    {/if}
+    <div class="mt-4 overflow-x-auto rounded-lg border border-line">
+      <table class="w-full text-[13px]">
+        <thead class="bg-surface-2 text-left text-[12px] text-muted">
+          <tr>
+            <th scope="col" class="px-3 py-2 font-medium">Service</th>
+            <th scope="col" class="px-3 py-2 font-medium">CPU</th>
+            <th scope="col" class="px-3 py-2 font-medium">Memory</th>
+            <th scope="col" class="px-3 py-2 font-medium">Verdict</th>
+            <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-line">
+          {#each rows as s (s.app + '/' + s.service)}
+            <tr class="align-top">
+              <td class="px-3 py-2">
+                {#if project}<a class="text-accent hover:underline" href={href.app(s.app)}>{appName(s.app)}</a> / {/if}<span class="font-medium">{s.service}</span>
+                <span class="block text-[11.5px] text-faint">{s.count} × {s.autoscaled ? 'autoscaled' : 'instances'}{#if s.oom_kills} · <span class="text-bad">{s.oom_kills} OOM kills</span>{/if}</span>
+              </td>
+              {#each [[s.cpu, false], [s.memory, true]] as [x, mem], i (i)}
+                <td class="px-3 py-2 tabular-nums">
+                  {#if x.suggested !== x.reserved}
+                    <span class="text-faint line-through">{fmt(x.reserved, mem)}</span> → <span class={tone[x.verdict]}>{fmt(x.suggested, mem)}</span>
+                  {:else}{fmt(x.reserved, mem)}{/if}
+                  {#if s.verdict !== 'unknown'}<span class="block text-[11.5px] text-faint">busy {fmt(Math.round(x.busy), mem)} · peak {fmt(Math.round(x.peak), mem)}</span>{/if}
+                </td>
+              {/each}
+              <td class="px-3 py-2">
+                <span class="chip {tone[s.verdict]}">{label[s.verdict]}</span>
+                {#each [s.cpu, s.memory] as x, i (i)}{#if x.reason && (x.verdict !== 'unknown' || i === 0)}<span class="block text-[11.5px] text-muted">{x.reason}</span>{/if}{/each}
+              </td>
+              <td class="px-3 py-2 text-right">
+                {#if (s.verdict === 'under' || s.verdict === 'over') && can.deploy(s.app)}
+                  <button type="button" class="btn-outline h-7 px-2.5 text-[12px]" onclick={() => { pick = s; dlg = true }}><Icon name="check" class="size-3" />Apply</button>
+                {/if}
+              </td>
+            </tr>
+          {:else}
+            <tr><td colspan="5" class="px-3 py-3 text-[12.5px] text-faint">{r.services.length ? 'Every service fits what it reserves.' : 'No services yet.'}</td></tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+    {#if project && (hidden || all)}
+      <button type="button" class="mt-2 text-[12.5px] text-muted hover:text-ink" onclick={() => (all = !all)}>{all ? 'Only suggestions' : `Show ${hidden} more (fits or not enough data)`}</button>
+    {/if}
+    {#if r.errors}
+      <p class="mt-2 text-[12.5px] text-bad">Not sized: {Object.entries(r.errors).map(([a, e]) => `${appName(a)} (${e})`).join('; ')}</p>
+    {/if}
+  {/if}
+</section>
+
+<Modal bind:open={dlg} title="Resize {pick?.service}">
+  {#if pick}
+    <p class="text-[13.5px] text-muted">The service's reservation becomes <strong class="text-ink">{pick.cpu.suggested} MHz</strong> CPU and <strong class="text-ink">{mb(pick.memory.suggested)}</strong> memory (now {pick.cpu.reserved} MHz and {mb(pick.memory.reserved)}). The app deploys like any change{#if pick.autoscaled}; autoscaling keeps its counts{/if}.</p>
+    <div class="mt-5 flex justify-end gap-2">
+      <button type="button" class="btn-ghost" onclick={() => (dlg = false)}>Cancel</button>
+      <button type="button" class="btn-primary" disabled={busy} onclick={apply}>{busy ? 'Applying…' : 'Apply'}</button>
+    </div>
+  {/if}
+</Modal>

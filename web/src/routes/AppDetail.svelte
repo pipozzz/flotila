@@ -14,6 +14,7 @@
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
   import History from '../components/History.svelte'
+  import Rightsizing from '../components/Rightsizing.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
   import DangerZone from '../components/DangerZone.svelte'
@@ -346,6 +347,8 @@
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
         <History kind="apps" {id} />
       </section>
+
+      <div class="mt-8"><Rightsizing {id} onchange={reload} /></div>
 
       <div class="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="h-svc">

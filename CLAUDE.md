@@ -227,7 +227,10 @@ lines link by `trace_id`; `server/traces.go`, docs/guide/tracing.md); log drains
 sinks of the log collector, config in the collector's variable `nomad/jobs/flotila-log-collector`,
 status from the collectors' counters in central logs, `render/logdrains.go`,
 `server/logdrains.go`, docs/guide/log-drains.md); metrics history (charts over 1h-15d per app,
-database and node from the autoscaler's Prometheus, `server/history.go`);
+database and node from the autoscaler's Prometheus, `server/history.go`;
+right-sizing: reservations against 7/14 days of use, suggestions and
+Apply per service, `app/rightsize.go`, `server/rightsizing.go`,
+docs/guide/rightsizing.md);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts

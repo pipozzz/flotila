@@ -334,6 +334,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
+	mux.HandleFunc("GET /api/apps/{name}/rightsizing", s.need(V, s.appRightsizing))
+	mux.HandleFunc("GET /api/projects/{project}/rightsizing", s.need(V, s.projectRightsizing))
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
 	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))

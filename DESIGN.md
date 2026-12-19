@@ -1242,6 +1242,19 @@ that appears with the first restart, so a step counts
 `FLOTILA_PROMETHEUS` points at a Prometheus of one's own that scrapes the
 same targets.
 
+Right-sizing reads the same history with instant queries over 5-minute
+subqueries (the busiest instance of each task group at each step, then
+the window's 95th percentile or maximum), so a service with many
+instances is sized by its worst one, the instance a too-small reservation
+would hurt. CPU is sized from the 95th percentile and memory from the
+peak: a CPU spike only slows an instance (Nomad's CPU is a share), a
+memory peak over the reservation kills it. A suggestion appears only past
+a threshold (70% of the reservation and a minimum step) because each
+apply is a redeploy, and nothing applies on its own: the history may miss
+a monthly peak the owner knows about. Apply is a plain `PATCH` of the
+service, so approvals, freezes, quotas and the audit log hold as for any
+change.
+
 ### Upgrades and data versions
 
 The stored data has a schema version (`flotila/schema`); each build knows
