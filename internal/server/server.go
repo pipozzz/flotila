@@ -57,7 +57,8 @@ type Server struct {
 	certCache
 	sigstoreCache
 	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
-	scanner                // test overrides of the scan job
+	doraCache
+	scanner // test overrides of the scan job
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -94,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
 	mux.HandleFunc("GET /api/projects/{project}/usage", s.need(V, s.getProjectUsage))
 	mux.HandleFunc("GET /api/projects/{project}/costs", s.need(V, s.getProjectCosts))
+	mux.HandleFunc("GET /api/projects/{project}/dora", s.need(V, s.getDORA))
 	mux.HandleFunc("GET /api/pricing", s.need(V, s.getPricing))
 	mux.HandleFunc("PUT /api/pricing", s.need(A, s.putPricing))
 	mux.HandleFunc("DELETE /api/pricing", s.need(A, s.deletePricing))
@@ -878,6 +880,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.purgeJob(render.RestoreJobID(name), sysW)
 	s.purgeJob(render.SnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
+	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)
 		return

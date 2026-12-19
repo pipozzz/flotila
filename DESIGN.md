@@ -1532,6 +1532,22 @@ have no size in flotila (host volumes are directories), so an assumed
 size per volume is a setting rather than a measurement. Savings reuse
 the right-sizing computation, priced the same way.
 
+DORA metrics are computed from the event log rather than from a store of
+their own: deploys, failures, rollbacks (the audit of `POST …/rollback`)
+and alerts are there already, with the project, and the log is the one
+history every replica can read. Only lead time needs something the log
+does not have, the commit's time. The build prints it, the reconciler
+keeps it per build (`flotila/dora/<app>`, the last 30) when it deploys
+the build, and the app job's meta names the build and image a job
+version runs; when the notify loop sees that version's deployment
+succeed, it writes the lead time into the `deploy_succeeded` event. Only
+a build's first successful deployment counts (the record remembers its
+deployment ID), so rolling back to an old build or redeploying it for an
+env change does not report a lead time of weeks. Time to restore pairs
+the firing and resolved notifications of the alerts that mean users are
+affected, which makes it as good as the alert rules are; a separate
+incident record would be more exact but would need people to keep it.
+
 ### Upgrades and data versions
 
 The stored data has a schema version (`flotila/schema`); each build knows

@@ -256,6 +256,10 @@ budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
 GB memory and GB volume or from a server's price in `flotila/pricing`,
 reserved and used cost per project, environment and app, right-sizing
 savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md);
+DORA metrics per project (deploy frequency, lead time, change failure
+rate, time to restore from the event log; builds print the commit time,
+kept per build in `flotila/dora/<app>`, job meta `flotila.build`, the
+first healthy deploy's `lead_s`; `server/dora.go`, docs/guide/dora.md);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts

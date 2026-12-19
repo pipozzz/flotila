@@ -31,6 +31,7 @@ func TestBuildScript(t *testing.T) {
 		for _, s := range []string{
 			"git remote add origin 'https://github.com/acme/web.git'",
 			"fetch -q --depth 1 origin 'v1.2'",
+			`echo "flotila-commit-time: $(git log -1 --format=%ct)"`,
 			`CTX="$W/src/svc/web"`,
 			"B='" + want + "'",
 			"--opt 'filename=Dockerfile'",

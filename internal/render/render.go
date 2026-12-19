@@ -94,6 +94,11 @@ func AppJob(a *app.App) *api.Job {
 		"flotila": "app", "flotila.env": strconv.FormatUint(a.EnvVersion, 10),
 		"flotila.project": a.Project, "flotila.environment": a.Environment, "flotila.name": a.Name,
 	}
+	if a.Source != nil && a.Build != "" {
+		// The build the version runs (lead time, server/dora.go); a
+		// rollback keeps Build but not its image.
+		job.Meta["flotila.build"], job.Meta["flotila.image"] = a.Build, a.Image
+	}
 	if a.DerivedEnv() && a.Resolved != nil {
 		// Env groups and references: a digest of what they resolved to (not
 		// of the app's own secrets alone), so a changed group or referenced
@@ -588,6 +593,9 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 // Build log lines carrying the repository's config file (source.config_path).
 const (
 	RepoConfigMark = "flotila-config: "
+	// CommitTimeMark starts the build log line with the commit's time
+	// (Unix seconds), for lead time (server/dora.go).
+	CommitTimeMark = "flotila-commit-time: "
 	RepoConfigNone = "flotila-config-none"
 )
 
@@ -624,7 +632,8 @@ git remote add origin '%[1]s'
 g fetch -q --depth 1 origin '%[2]s'
 git checkout -q FETCH_HEAD
 [ -f .gitmodules ] && g submodule update -q --init --recursive --depth 1
-echo "flotila: commit $(git rev-parse HEAD)"`, g.CloneURL(), ref)
+echo "flotila: commit $(git rev-parse HEAD)"
+echo "%[3]s$(git log -1 --format=%%ct)"`, g.CloneURL(), ref, CommitTimeMark)
 	if upload != "" {
 		// No git token: the context is what was uploaded.
 		fetch = fmt.Sprintf(`unset GIT_TOKEN

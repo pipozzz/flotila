@@ -492,6 +492,7 @@ func (s *Server) reconcileOnce() {
 		if s.frozenIn(a.Project, a.Environment, time.Now()) != nil {
 			continue // deployed when the freeze ends
 		}
+		s.recordCommit(a.ID, buildID, image, built.ID) // lead time (dora.go)
 		if s.holdBuild(a, buildID) {
 			// Protected environment: the deploy waits for an approval;
 			// the build counts as acted on, so it is held only once.

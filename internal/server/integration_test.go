@@ -8317,6 +8317,40 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("dora", func(t *testing.T) {
+		// DORA metrics from the event log: deploys with lead time, a
+		// failure, a rollback and a resolved alert in a project of its own.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itdora", map[string]any{"environments": []string{"prod", "staging"}})
+		now := time.Now().UTC()
+		web := "itdora--prod--web"
+		s.emit(
+			store.Event{Time: now.Add(-50 * time.Hour), Type: "deploy_succeeded", Project: "itdora", Name: web, Lead: 3600},
+			store.Event{Time: now.Add(-40 * time.Hour), Type: "deploy_succeeded", Project: "itdora", Name: web, Lead: 1800},
+			store.Event{Time: now.Add(-30 * time.Hour), Type: "deploy_succeeded", Project: "itdora", Name: "itdora--staging--web", Lead: 600},
+			store.Event{Time: now.Add(-20 * time.Hour), Type: "deploy_failed", Project: "itdora", Name: web},
+			store.Event{Time: now.Add(-19 * time.Hour), Type: "audit", Project: "itdora", Name: web, Method: "POST", Path: "/api/apps/" + web + "/rollback", Status: 200},
+			store.Event{Time: now.Add(-10 * time.Hour), Type: "service_down", Project: "itdora", Name: web + "/web"},
+			store.Event{Time: now.Add(-9 * time.Hour), Type: "service_down", Project: "itdora", Name: web + "/web", Resolved: true},
+		)
+		s.flushEvents()
+		root.must(422, "GET", "/api/projects/itdora/dora?days=5", nil)
+		root.must(404, "GET", "/api/projects/nope/dora", nil)
+		d := root.must(200, "GET", "/api/projects/itdora/dora?days=7", nil)
+		if get(d, "total", "deploys") != 3.0 || get(d, "total", "failures") != 1.0 || get(d, "total", "rollbacks") != 1.0 ||
+			get(d, "total", "change_failure_rate") != 0.5 || get(d, "total", "lead_time_median_s") != 1800.0 ||
+			get(d, "total", "time_to_restore_mean_s") != 3600.0 || get(d, "total", "ratings", "lead_time") != "elite" {
+			t.Fatalf("total %v", get(d, "total"))
+		}
+		if get(d, "environments", "prod", "deploys") != 2.0 || get(d, "environments", "staging", "lead_time_median_s") != 600.0 {
+			t.Fatalf("environments %v", get(d, "environments"))
+		}
+		if get(d, "previous", "deploys") != 0.0 || len(get(d, "weeks").([]any)) != 1 {
+			t.Fatalf("previous/weeks %v %v", get(d, "previous"), get(d, "weeks"))
+		}
+		root.must(204, "DELETE", "/api/projects/itdora", nil)
+	})
+
 	t.Run("clone environment", func(t *testing.T) {
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})

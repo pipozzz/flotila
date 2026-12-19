@@ -12,7 +12,7 @@ without polling the whole API.
 | Type | When |
 |---|---|
 | `audit` | an API write (any method but GET; not plans and dry runs), a sign-in (`LOGIN`) or a terminal session (`EXEC`), with the user, method, path and response code |
-| `deploy_succeeded`, `deploy_failed` | a Nomad deployment of an app or database finished; `deploy_failed` also when a [deploy verification](/guide/verification) fails |
+| `deploy_succeeded`, `deploy_failed` | a Nomad deployment of an app or database finished; `deploy_failed` also when a [deploy verification](/guide/verification) fails; a git build's first healthy deploy has `lead_s`, the seconds from its commit ([DORA](/guide/dora)) |
 | `deploy_verified` | a deploy passed its [verification](/guide/verification) |
 | `build_succeeded`, `build_failed` | a git build finished |
 | `release_failed` | the release command of a new image failed |
