@@ -244,7 +244,9 @@ budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts
-on the Edge page, `app/ratelimit.go`); maintenance mode and error pages per service (meta
+on the Edge page, `app/ratelimit.go`; `waf` detect/block with the OWASP
+CRS through coraza-caddy, paranoia and excluded rules, matches read from
+the edge's log on the Edge page, `app/waf.go`, `server/waf.go`); maintenance mode and error pages per service (meta
 `flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
 the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
 from the control plane under one lease, 90 days of results, `check_down`

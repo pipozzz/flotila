@@ -71,6 +71,11 @@ GET    /api/edge/routes          {"routes":[{domain,kind:app|redirect|status,app
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing,
                                  issuer, not_after, acme_error); cached 2 min (admin)
+GET    /api/edge/waf             ?domain=: what the WAF matched, from the end of each edge node's
+                                 log: {"nodes","since","domains":[{domain,blocked,would_block,
+                                 matched,top_rules:[{id,msg,count}]}],"recent":[{time,node,domain,
+                                 uri,client,id,outcome:blocked|would_block|matched,score,
+                                 rules:[{id,msg,severity,data}]}]} (newest 100; admin)
 PUT    /api/edge/settings        {"acme_email","trusted_proxies","client_ip_headers"} (admin;
                                  omitted = unchanged, "" = removed)
 GET|PUT|DELETE /api/edge/dns  {"provider": cloudflare|route53|hetzner|digitalocean, "key_id"
@@ -259,6 +264,8 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
                                  "rate_limit":{"requests":100,"per":"1m","paths":["/api/*"]} (per
                                  client IP, 429 over it; see [Edge](/guide/edge#rate-limiting)),
+                                 "waf":{"mode":"detect"|"block","paranoia":1-4,"exclude":[942100]}
+                                 (OWASP CRS at the edge; see [Edge](/guide/edge#web-application-firewall)),
                                  "placement":{"pool","prefer","spread"} (node pool, required or
                                  preferred; spread over nodes, "none" or a node meta key; see
                                  [Placement](/guide/placement)),

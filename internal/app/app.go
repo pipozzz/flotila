@@ -151,6 +151,8 @@ type Service struct {
 	ScheduleTZ string       `json:"schedule_time_zone,omitempty"`
 	// RateLimit caps requests per client IP at the edge (ratelimit.go).
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
+	// WAF filters requests at the edge with the OWASP Core Rule Set (waf.go).
+	WAF *WAF `json:"waf,omitempty"`
 	// Placement: node pool and spread (placement.go).
 	Placement *Placement `json:"placement,omitempty"`
 	// Verify: HTTP checks after a deploy turns healthy, with a rollback
@@ -458,6 +460,7 @@ func (sv *Service) validate() []error {
 	}
 	errs = append(errs, sv.validateEdge(pre)...)
 	errs = append(errs, sv.validateRateLimit(pre)...)
+	errs = append(errs, sv.validateWAF(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)
 	errs = append(errs, sv.validateStart(pre)...)

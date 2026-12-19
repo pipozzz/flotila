@@ -696,10 +696,11 @@ exec buildctl-daemonless.sh build --progress=plain \
 // flotila_maint (the maintenance message as HTML, app.PageHTML) with
 // flotila_maint_allow, flotila_page_<code> (error page messages) and
 // flotila_sleep (the service sleeps when idle), flotila_rate ("<requests>
-// <window>") with flotila_rate_paths. Nil without rules.
+// <window>") with flotila_rate_paths, flotila_waf ("<mode> <paranoia>")
+// with flotila_waf_exclude (rule IDs). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil {
 		return nil
 	}
 	m := map[string]string{}
@@ -707,6 +708,12 @@ func edgeMeta(sv *app.Service) map[string]string {
 		m["flotila_rate"] = fmt.Sprintf("%d %s", rl.Requests, rl.Per)
 		if len(rl.Paths) > 0 {
 			m["flotila_rate_paths"] = strings.Join(rl.Paths, " ")
+		}
+	}
+	if w := sv.WAF; w != nil {
+		m["flotila_waf"] = fmt.Sprintf("%s %d", w.Mode, w.Level())
+		if len(w.Exclude) > 0 {
+			m["flotila_waf_exclude"] = w.ExcludeList()
 		}
 	}
 	if sv.SleepAfter != "" {

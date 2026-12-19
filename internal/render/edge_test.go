@@ -177,3 +177,15 @@ func TestRateLimitMeta(t *testing.T) {
 		t.Fatalf("no paths: %v", m)
 	}
 }
+
+func TestWAFMeta(t *testing.T) {
+	sv := app.Service{Name: "web", Port: 80, Domains: []string{"a.example.com"},
+		WAF: &app.WAF{Mode: "block", Exclude: []int{920350, 942100}}}
+	if m := edgeMeta(&sv); m["flotila_waf"] != "block 1" || m["flotila_waf_exclude"] != "920350 942100" {
+		t.Fatalf("meta %v", m)
+	}
+	sv.WAF = &app.WAF{Mode: "detect", Paranoia: 3}
+	if m := edgeMeta(&sv); m["flotila_waf"] != "detect 3" || m["flotila_waf_exclude"] != "" {
+		t.Fatalf("detect: %v", m)
+	}
+}
