@@ -6102,6 +6102,9 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if r := aprv.must(200, "POST", "/api/approvals/"+applyID+"/approve", map[string]any{"force": true}); get(r, "approval", "status") != "approved" {
 			t.Fatalf("forced approve: %v", r)
 		}
+		// The forced apply replaced the app's spec (and its labels); the
+		// rollout below selects it by label.
+		root.must(200, "PATCH", "/api/apps/"+pr+"--prod--w", map[string]any{"labels": map[string]string{"itappr": "yes"}})
 		// A pushed build in prod waits as an approval to deploy it, once per
 		// build; a newer build supersedes it.
 		pa, err := s.store.Get(pr + "--prod--w")
