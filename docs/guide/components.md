@@ -13,7 +13,7 @@ working without it.
 | Log collector | `flotila-log-collector` (flotila-system) | the same: ships every task's output |
 | Tracing | `flotila-traces` (flotila-system) | [trace search](/guide/tracing) and the waterfall view |
 | Trace collector | `flotila-trace-collector` (flotila-system) | apps' spans; while it runs, deploys set the `OTEL_*` env |
-| Autoscaler and metrics | `flotila-autoscaler` (flotila-system) | app autoscaling, metrics history, `error_rate` and `latency_high` alerts |
+| Autoscaler and metrics | `flotila-autoscaler` (flotila-system) | app autoscaling, metrics history, `error_rate`, `latency_high` and [SLO](/guide/slo) alerts |
 | Raft snapshots | `flotila-snapshot` (flotila-system) | [disaster recovery](/guide/disaster-recovery) |
 | CrowdSec | `flotila-crowdsec` (flotila-system) | blocking attackers at the edge (managed on the Edge page) |
 

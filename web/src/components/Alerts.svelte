@@ -28,7 +28,7 @@
   })
 
   const kind = (k) => a?.kinds.find((x) => x.kind === k) ?? { kind: k, title: k }
-  const unitLabel = { percent: '%', ms: 'ms', count: '×' }
+  const unitLabel = { percent: '%', ms: 'ms', count: '×', burn: '× budget' }
   const threshold = (r) => (kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}` : '')
   const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
   const scope = (r) => [r.project, r.environment, r.app].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')

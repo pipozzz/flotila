@@ -51,6 +51,8 @@ var alertKinds = []alertKind{
 	{"error_rate", "Error rate", "percent", 5, 300, true, true, "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)."},
 	{"latency_high", "Latency high", "ms", 2000, 300, true, true, "95th percentile response time of a service at the edge, over 5 minutes."},
 	{"check_down", "Check down", "count", 2, 0, true, false, "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)."},
+	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
+	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
 }
 
 // alertEvents are the kinds: channels subscribe to them like to events.
@@ -292,7 +294,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	// Memory, disk and the edge from the Prometheus of the autoscaler job.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	metricKinds := []string{"memory_high/", "disk_high/", "error_rate/", "latency_high/"}
+	metricKinds := []string{"memory_high/", "disk_high/", "error_rate/", "latency_high/", "slo_fast_burn/", "slo_slow_burn/"}
 	prom, err := s.prometheus()
 	if err != nil {
 		slog.Debug("alerts: no prometheus", "err", err)
@@ -369,6 +371,11 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		add("latency_high", job+"/"+svc, job, ms, func(th float64) string {
 			return fmt.Sprintf("service %s responds in %.0f ms at the 95th percentile at the edge (alert at %g ms)", svc, ms, th)
 		})
+	}
+	// Error budgets of the services with objectives.
+	if err := s.sloObservations(ctx, prom, add); err != nil {
+		slog.Debug("alerts: slo", "err", err)
+		unknown = append(unknown, "slo_fast_burn/", "slo_slow_burn/")
 	}
 	return out, unknown
 }
