@@ -224,6 +224,17 @@
       <Runs {id} hasImage={!!app?.image} />
     {:else if tab === 'shell' && can.deploy(id)}
       <Shell kind="apps" {id} {allocs} />
+      {#if app?.services?.some((s) => s.port > 0)}
+        {@const ported = app.services.filter((s) => s.port > 0)}
+        <div class="card mt-4 p-4 text-[12.5px]">
+          <p class="font-medium">Reach a service from your machine</p>
+          <p class="mt-0.5 text-muted">A local port tunnelled through flotila to one instance, for a debugger or a request that skips the edge (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#proxy" target="_blank" rel="noopener">CLI guide</a>):</p>
+          {#each ported as sv (sv.name)}
+            {@const cmd = `flotila proxy ${id.replaceAll('--', '/')}${ported.length > 1 ? '/' + sv.name : ''}`}
+            <p class="mono mt-1.5 flex items-center gap-1 break-all">{cmd}<Copy text={cmd} label="Copy command" /><span class="ml-2 font-sans text-faint">→ 127.0.0.1:8080, port {sv.port} of {sv.name}</span></p>
+          {/each}
+        </div>
+      {/if}
     {:else if tab === 'backups' && app?.backup}
       <Backups o={{ kind: 'apps', id, name: app.name, backup: app.backup, editHref: href.editApp(id), showNode: app.backup.kind === 'volume',
         summary: app.backup.kind === 'volume' ? 'Host directory via restic' : 'External Postgres via pg_dump',

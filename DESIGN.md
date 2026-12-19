@@ -366,6 +366,19 @@ edge proxies websockets as is. Browsers send cookies on cross-site websocket
 opens, so cookie sessions must come from the same origin; API tokens travel
 as a subprotocol because a browser cannot set headers on a websocket.
 
+
+### Proxy
+`flotila proxy` carries one TCP connection per websocket: the CLI listens
+locally and opens a websocket per accepted connection, and the control
+plane dials the instance's host port (the allocation's port for the
+`db`/`pool`/`http` label, the address Consul publishes), so database
+protocols need no knowledge in flotila and no port is opened at the edge.
+The control plane is already on the cluster network, as the edge is. One
+websocket per connection keeps it simple (no multiplexing protocol) and
+lets GUI clients that open several connections work. Same rules as the
+terminal: `need()` (deployer, project scope, as for credentials; admins
+only get a shell in a database), an audit entry per tunnel, 30 minutes
+idle timeout, pings to keep proxies in between from cutting it.
 ### Notifications
 No queue and no extra component. Each replica, every 20 s, lists finished
 deployments (Nomad deployments of flotila apps and databases), builds (build

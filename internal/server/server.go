@@ -326,6 +326,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
 	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))
+	mux.HandleFunc("GET /api/dbs/{name}/proxy", s.need(D, s.proxy))
+	mux.HandleFunc("GET /api/apps/{name}/proxy", s.need(D, s.proxy))
 	mux.HandleFunc("GET /api/dbs/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/dbs/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/dbs/{name}/metrics/history", s.need(V, s.dbHistory))

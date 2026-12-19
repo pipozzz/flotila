@@ -165,7 +165,9 @@ sha256 per file, optional ed25519 signature, cached in
 `flotila/template-cache/`, refs `registry:name`, a registry template
 replaces a built-in one of the same name; `templates/registry.go`,
 `server/templateregistries.go`, `flotila templates index|keygen`); `flotila.yaml`
-export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`,
+export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`, `proxy` (a local
+port tunnelled over a websocket per connection to a database or service,
+`server/proxy.go`, `cmd/flotila/proxy.go`),
 `env set`, `deploy -wait`, `rollback`, `release`; docs/guide/cli.md); Terraform provider (released for the Registry by
 `terraform-provider.yml` on `terraform-provider/v*` tags: mirror repo
 `pipozzz/terraform-provider-flotila`, GoReleaser, docs from `go generate`); schema versions + migrations +
