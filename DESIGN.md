@@ -1185,6 +1185,24 @@ lines, so neither store depends on the other. Tracing is opt-in (unlike
 logs): it costs a collector per node and does nothing until apps are
 instrumented.
 
+Log drains are sinks of the same collector, not a forwarder of their own:
+Vector already has the lines with their project, app and level, speaks
+Loki, Datadog, HTTP and syslog, and batches and retries. The control plane
+renders every project's drains into one JSON config file kept in the
+collector job's own variable, so credentials reach only the collector's
+tasks, and a change is a template re-render that restarts Vector (it keeps
+its read positions). Each drain filters on the shaped line (namespace
+`default` and its project first, so a drain can never carry the platform's
+or another project's lines) and has its own memory buffer that drops the
+newest lines when full: a slow destination must not back-pressure the
+shared pipeline into the central store. The status comes back through the
+store rather than a port per node: the collectors send Vector's own
+counters and errors for drain components as lines of their own job, and
+the control plane reads the growth of each node's counter over 15
+minutes. The test send goes from the control plane, which checks the URL
+and credentials but not the nodes' route out; that trade is stated in the
+UI and docs.
+
 The metrics history reuses the Prometheus the app autoscaling job already
 runs rather than adding a metrics stack: it scrapes the Nomad agents and the
 edge anyway, so keeping a few more series (node CPU/memory/disk, allocation

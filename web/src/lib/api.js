@@ -228,6 +228,10 @@ export const api = {
   putSecretStore: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/secret-stores/${enc(name)}`, body),
   deleteSecretStore: (project, name) => req('DELETE', `/api/projects/${enc(project)}/secret-stores/${enc(name)}`),
   testSecretStore: (project, name, body) => req('POST', `/api/projects/${enc(project)}/secret-stores/${enc(name)}/test`, body),
+  logDrains: (project) => req('GET', `/api/projects/${enc(project)}/log-drains`),
+  putLogDrain: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/log-drains/${enc(name)}`, body),
+  deleteLogDrain: (project, name) => req('DELETE', `/api/projects/${enc(project)}/log-drains/${enc(name)}`),
+  testLogDrain: (project, name) => req('POST', `/api/projects/${enc(project)}/log-drains/${enc(name)}/test`),
   copyEnv: (project, name, from) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from }),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
 

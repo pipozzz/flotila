@@ -218,7 +218,10 @@ with project scoping, `server/logsearch.go`); tracing (VictoriaTraces +
 an OpenTelemetry Collector per node on the Docker bridge, opt-in
 components; deploys set `OTEL_*` env while the collector runs,
 `render.OTelEnv`; trace search and waterfall with project scoping, log
-lines link by `trace_id`; `server/traces.go`, docs/guide/tracing.md); metrics history (charts over 1h-15d per app,
+lines link by `trace_id`; `server/traces.go`, docs/guide/tracing.md); log drains per project (Loki, Datadog, Better Stack, syslog, HTTP as
+sinks of the log collector, config in the collector's variable `nomad/jobs/flotila-log-collector`,
+status from the collectors' counters in central logs, `render/logdrains.go`,
+`server/logdrains.go`, docs/guide/log-drains.md); metrics history (charts over 1h-15d per app,
 database and node from the autoscaler's Prometheus, `server/history.go`);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,

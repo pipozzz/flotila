@@ -99,6 +99,7 @@ func main() {
 	go srv.Watches(ctx, time.Minute)
 	go srv.Uptime(ctx, 10*time.Second)
 	go srv.SecretRefresh(ctx, time.Minute)
+	go srv.LogDrainSync(ctx, time.Minute)
 	go srv.Canary(ctx, 10*time.Second)
 	go srv.DBFailover(ctx, 10*time.Second)
 	go srv.Sleep(ctx, time.Minute)

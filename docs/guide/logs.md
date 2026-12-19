@@ -9,6 +9,9 @@ live. Admins also see the platform's own jobs (control plane, edge, builds,
 backups). A project-limited user only ever gets lines of their projects:
 the control plane builds every query itself.
 
+To also send a project's app logs to Loki, Datadog, Better Stack, syslog
+or an HTTP endpoint, add a [log drain](/guide/log-drains).
+
 The app and database pages keep their live view of the running instances
 (Nomad's own log files on the node); central logs are what remains.
 

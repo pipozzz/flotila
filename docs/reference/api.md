@@ -209,6 +209,19 @@ PUT    /api/projects/{project}/secret-stores/{name}  the fields above plus write
 DELETE /api/projects/{project}/secret-stores/{name}  (admin) 409 while referenced
 POST   /api/projects/{project}/secret-stores/{name}/test  {"path"?,"key"?} (deployer): signs in
                                  and looks the secret up → {"ok","error"?,"found"?}, never the value
+GET    /api/projects/{project}/log-drains  {"drains":[…],"collector":"ok"|"outdated"|"missing",
+                                 "status_error"?}: name, kind (loki | datadog | betterstack |
+                                 syslog | http), url, user, site, tenant, environments, apps,
+                                 min_level, disabled, has_token, has_password, status (sent,
+                                 errors, dropped, nodes, last_seen, last_error, last_error_at:
+                                 the last 15 minutes); never credentials
+GET    /api/projects/{project}/log-drains/{name}  {"drain","status_error"?}
+PUT    /api/projects/{project}/log-drains/{name}  the fields above plus write-only token and
+                                 password (admin); omitted credentials keep the stored ones,
+                                 "" removes one; → {"drain","collector"}; see [Log drains](/guide/log-drains)
+DELETE /api/projects/{project}/log-drains/{name}  (admin)
+POST   /api/projects/{project}/log-drains/{name}/test  (deployer): one test line from the
+                                 control plane → {"ok","error"?}
 ```
 
 `{id}` below is `<project>--<environment>--<name>` (older apps: their name).
