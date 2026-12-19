@@ -323,6 +323,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Failover != nil {
 		c["failover"] = d.Failover
 	}
+	if d.Rotate != nil {
+		c["rotate"] = d.Rotate
+	}
 	return c
 }
 

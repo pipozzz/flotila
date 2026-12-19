@@ -37,6 +37,13 @@ mock dátach (dev server nemá restic úložisko).
   (plán, kontrola, posledné behy so stavom, snapshotom, výsledkom kontroly
   alebo chybou; „Run drill now“ pre deployera, kým beží, obnovuje sa každých
   5 s). Prehľad DB ukazuje plán skúšky v karte Backups.
+- Rotácia hesla (`rotate`, postgres/mysql/mariadb/redis bez replík): vo
+  formulári DB prepínač „Password rotation“ s výberom On demand only /
+  every 7/30/90/180 days (pri zapnutí/vypnutí varovanie o jednom reštarte).
+  Na Overview DB karta „Password rotation“: plán, posledná a ďalšia rotácia,
+  grace perióda (mysql, redis), chyba, posledných 5 behov, „Rotate now“
+  (deployer) s potvrdením koľko appiek sa reštartuje. Po rotácii sa skryjú
+  načítané credentials.
 - Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
   zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
@@ -389,3 +396,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-19: upgrade databázy na novú hlavnú verziu: na Overview databázy (postgres, mysql, mariadb; admin) karta „Upgrade to a new major version“ s tlačidlom Upgrade… Modal: nová verzia (predvolená najnovšia, napr. 18-alpine), názov novej databázy (predvolený `<názov>-<verzia>`, mení sa s verziou, kým ho používateľ neprepíše), „Switch the apps once the check passed“ a varovanie o zápisoch počas kópie. Po spustení prejde na novú databázu: hore karta „Upgrading from X (16 → 17)“ s krokmi (záloha, štart, kópia a počty riadkov, ready, switched) so spinnerom pri aktuálnom, rozbaľovacia tabuľka tabuliek s počtami riadkov v starej a novej (rozdiely červene), log kópie počas behu alebo po chybe; po „ready“ sa zobrazí „Point apps here“ s predvyplneným zdrojom. V mocku upgrade prebehne za ~16 s.
 - 2026-12-19: right-sizing: karta „Right-sizing“ v nastaveniach projektu a na tabe Metrics appky (pozri vyššie). V mocku má každá služba vymyslené využitie podľa mena (časť malá, časť veľká, náhľady bez dát), Apply prepíše CPU a pamäť služby.
 - 2026-12-19: overenie po nasadení: v AppForm v karte *New versions* (len služby s portom) prepínač „Verify after deploy“. Má polia path, status, body contains, for, every a failed rounds in a row, plus checkbox „Roll back on failure“. V detaile appky karta overenia (pod bannerom zmrazenia, nad Canary): stav (Waiting / Verifying / Verified / Verification failed / Failed and rolled back / Superseded / Not verified) s verziou a dôvodom, pre každú službu počet kôl, či prechádza a posledná odpoveď. Úspech zmizne po hodine, zlyhanie zostane. V mocku má verify demo appka shop/production/api; uloženie appky s verify spustí overenie, ktoré prejde, a s body `fail` sa vráti späť.
+- 2026-12-19: rotácia hesla databázy: prepínač vo formulári DB a karta „Password rotation“ na Overview DB (pozri vyššie). V mocku má rotáciu shop/production/cache (redis, every 30d) s dvoma behmi; Rotate now prejde hneď a 20 s ukazuje grace periódu.

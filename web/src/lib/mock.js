@@ -321,7 +321,7 @@ function putDB(id, b) {
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined,
-    _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover } } }
+    _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
   return null
@@ -375,6 +375,34 @@ function drills(id, method) {
     return { eval_id: 'e' + Date.now().toString(36) }
   }
   return { schedule: def?.schedule, check: def?.check || drillChecks[d.kind], running: !!drillRunning[id], runs: drillRuns[id] }
+}
+
+// Password rotation (rotate): state per database, a run in the mock
+// finishes at once (redis and mysql keep the old password for a grace period).
+const rotations = {
+  'shop--production--cache': { status: 'idle', last: new Date(Date.now() - 12 * 86400e3).toISOString(),
+    runs: [{ time: new Date(Date.now() - 12 * 86400e3).toISOString(), by: 'schedule', ok: true }, { time: new Date(Date.now() - 42 * 86400e3).toISOString(), by: 'peter', ok: true }] },
+}
+function rotation(id, method) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'not found')
+  const def = d._def ? d._def.rotate : id === 'shop--production--cache' ? { every: '30d' } : undefined
+  const r = (rotations[id] ??= { status: 'idle', runs: [] })
+  if (method === 'POST') {
+    if (!['postgres', 'mysql', 'mariadb', 'redis'].includes(d.kind)) fail(422, `${d.kind} databases cannot rotate their password`)
+    if (!def) fail(422, 'password rotation is off for this database: set rotate in its settings first')
+    if (r.status !== 'idle') fail(409, 'a rotation of this database is in progress; try again in a few minutes')
+    const now = new Date()
+    r.last = now.toISOString()
+    r.runs.unshift({ time: r.last, by: 'you', ok: true })
+    if (d.kind === 'redis' || d.kind === 'mysql') {
+      r.status = 'grace'; r.grace_until = new Date(+now + 5 * 60e3).toISOString()
+      setTimeout(() => { r.status = 'idle'; delete r.grace_until }, 20000)
+    }
+  }
+  const days = def?.every?.endsWith('d') ? parseInt(def.every) : 0
+  return { enabled: !!def, every: def?.every, status: r.status, grace_until: r.grace_until, last: r.last,
+    next: days && r.last ? new Date(+new Date(r.last) + days * 86400e3).toISOString() : undefined, runs: r.runs }
 }
 
 function switchDB(to, from) {
@@ -2033,12 +2061,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
       ...(replicasOf(d) ? { replicas: replicasOf(d), primary: primaries[id] || undefined } : {}),
       pooler: _def ? _def.pooler : d.pooler ? { mode: 'transaction', pool_size: 20, max_clients: 1000 } : undefined,
+      rotate: _def ? _def.rotate : id === 'shop--production--cache' ? { every: '30d' } : undefined,
       ...(_def ? { failover: _def.failover } : id === 'shop--production--main' ? { failover: { after_seconds: 60 }, failovers: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), from: 1, to: 0, reason: 'node node-3 down since ' + new Date(Date.now() - 3 * 86400e3 - 75e3).toISOString().slice(0, 19) + 'Z' }] } : {}) },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(rotation|rotate)$/))) return rotation(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/origin$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     if (!d?.origin) return {}

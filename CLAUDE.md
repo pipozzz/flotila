@@ -148,6 +148,11 @@ database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 postgres query insights (pg_stat_statements preloaded with
 `Database.Insights`, tables, unused indexes, connections with cancel and
 terminate, read by psql through exec, `server/insights.go`);
+password rotation per database (`rotate`: postgres, mysql, mariadb,
+redis; new password set through exec, stored in the db, backup and link
+variables, apps restarted, mysql/redis keep the old one for a grace
+period; db.env template noop while on; `app/rotation.go`,
+`server/rotation.go`, `store/rotations.go`);
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`);

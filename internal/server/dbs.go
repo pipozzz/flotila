@@ -571,6 +571,9 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if err := s.store.DeleteRotation(name); err != nil {
+		slog.Warn("delete db: rotation record", "db", name, "err", err)
+	}
 	if err := s.store.DeleteDrills(name); err != nil {
 		slog.Warn("delete db: drill records", "db", name, "err", err)
 	}

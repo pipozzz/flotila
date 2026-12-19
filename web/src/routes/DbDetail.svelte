@@ -17,6 +17,7 @@
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import Insights from '../components/Insights.svelte'
+  import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -304,6 +305,9 @@
           {/if}
           <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
         </section>
+        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis'].includes(detail.db.kind) && !detail.db.replicas}
+          <PasswordRotation {id} kind={detail.db.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
+        {/if}
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">
           <h2 id="h-la" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Linked apps</h2>
           <ul class="divide-y divide-line">

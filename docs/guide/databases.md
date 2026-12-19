@@ -626,3 +626,56 @@ How it works:
 - A failed drill is not retried. The last 20 runs of each database are kept
   (`flotila/drills/<id>`), with the snapshot, the check's output (first 500
   characters) or the end of the failing step's log.
+
+## Password rotation
+
+A database's password can change without downtime planning: flotila sets
+a new one in the running database, stores it and restarts the linked apps
+with it. Turn it on per database, then rotate from the database page or
+let a schedule do it:
+
+```
+PUT /api/dbs/shop--production--main
+{"kind": "postgres", "rotate": {"every": "30d"}}
+
+POST /api/dbs/shop--production--main/rotate      (rotate now)
+GET  /api/dbs/shop--production--main/rotation
+{"enabled": true, "every": "30d", "status": "idle", "last": "…", "next": "…",
+ "runs": [{"time": "…", "by": "schedule", "ok": true}, …]}
+```
+
+(UI: the database form, Password rotation; the database page's Password
+rotation card with Rotate now.) `rotate: {}` allows rotating on demand
+only; `every` is days (`30d`) or a duration (`720h`), from 1 to 365 days.
+The first scheduled rotation is one interval after the schedule is set.
+
+Postgres, MySQL (8 or newer), MariaDB and Redis rotate; databases with
+replicas do not yet. A rotation:
+
+1. sets the new password in the running database (as its superuser,
+   through exec, the way [insights](#query-insights) run): Postgres
+   `ALTER USER`; MySQL `ALTER USER … RETAIN CURRENT PASSWORD` and Redis
+   `ACL SETUSER … >new`, which keep the old password valid; MariaDB
+   `ALTER USER`;
+2. stores it in the database's variable, the backup, WAL stream and drill
+   jobs, and the link variable of every app, cron job and release command
+   linked to it; apps restart with it a few seconds apart, and apps whose
+   env references the database (<code v-pre>${{db.URL}}</code>) are redeployed by a rollout;
+3. MySQL and Redis: drops the old password 5 minutes later. Postgres and
+   MariaDB have one password per user: connections already open stay, and
+   an app that opens a new one with the old password before its restart is
+   refused until it restarts.
+
+Turning rotation on restarts the database once: its password template
+stops restarting it when the variable changes (the running server gets the
+new password from the rotation itself, and the template only matters when
+it starts). Rotating waits for that job (409 until then). A connection
+pooler reloads its user list without a restart.
+
+Runs are kept per database (`flotila/db-rotations/<id>`, the last 10) and
+reported to [notifications](/guide/notifications): `db_rotation_failed` by
+default, `db_rotated` too if a channel picks it. A rotation that fails
+before the database took the new password changes nothing; once it has,
+flotila keeps storing it until that works. Anything outside flotila that
+holds a copy of the password (a BI tool, a laptop) needs the new one from
+the database page (Show credentials).

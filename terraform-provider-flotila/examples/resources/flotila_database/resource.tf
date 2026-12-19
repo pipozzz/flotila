@@ -4,4 +4,5 @@ resource "flotila_database" "db" {
   name        = "db"
   kind        = "postgres"
   backup      = { schedule = "0 3 * * *" }
+  rotate      = { every = "90d" } # password rotation
 }
