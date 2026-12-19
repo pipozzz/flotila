@@ -62,8 +62,13 @@
   let envTried = $state(false)
   let envBusy = $state(false)
   let copyResult = $state(null)
+  // Ephemeral: removed when its TTL runs out; data: the databases filled
+  // like previews (the project's previews.data).
+  let envTTL = $state('')
+  let envData = $state(false)
+  const ttlChoices = [['', 'Keep it'], ['2h', '2 hours'], ['8h', '8 hours'], ['1d', '1 day'], ['3d', '3 days'], ['7d', '7 days']]
   const envErr = $derived(nameError(envName, 'Environment name') || (p?.environments.includes(envName) ? 'This environment exists.' : ''))
-  function openEnv(from = '') { envName = ''; envFrom = from; envTried = false; copyResult = null; envOpen = true }
+  function openEnv(from = '') { envName = ''; envFrom = from; envTried = false; copyResult = null; envTTL = ''; envData = false; envOpen = true }
   async function addEnv(e) {
     e?.preventDefault()
     envTried = true
@@ -71,16 +76,38 @@
     envBusy = true
     try {
       if (envFrom) {
-        const r = await api.copyEnv(project, envName, envFrom)
+        const r = await api.copyEnv(project, envName, envFrom, { ...(envTTL ? { ttl: envTTL } : {}), ...(envData ? { data: 'previews' } : {}) })
         await refresh()
         const failed = (r.created ?? []).filter((x) => x.error)
-        copyResult = { env: envName, created: r.created ?? [], failed }
+        copyResult = { env: envName, created: r.created ?? [], failed, expires: r.ephemeral?.expires, data: r.data }
         toast(failed.length ? `${envName} created, ${failed.length} item(s) failed` : `${envName} created from ${envFrom}`, failed.length ? 'bad' : 'ok')
       } else {
         await put({ environments: [...p.environments, envName] }, `Environment ${envName} added`)
         envOpen = false
       }
     } catch (e) { toast(e.message, 'bad') } finally { envBusy = false }
+  }
+
+  // ---- ephemeral environments: extend or keep ----
+  let extOpen = $state(false)
+  let extEnv = $state('')
+  let extTTL = $state('8h')
+  let extBusy = $state(false)
+  function askExtend(e) { extEnv = e; extTTL = '8h'; extOpen = true }
+  async function doExtend(ttl) {
+    extBusy = true
+    try {
+      await api.envTTL(project, extEnv, ttl)
+      await refresh()
+      toast(ttl ? `${extEnv} now expires in ${ttlChoices.find((c) => c[0] === ttl)?.[1] ?? ttl}` : `${extEnv} is kept`)
+      extOpen = false
+    } catch (e) { toast(e.message, 'bad') } finally { extBusy = false }
+  }
+  const left = (t) => {
+    const ms = new Date(t) - Date.now()
+    if (ms <= 0) return 'expired'
+    const h = Math.floor(ms / 3600e3), m = Math.round((ms % 3600e3) / 60e3)
+    return h >= 48 ? `${Math.round(h / 24)}d left` : h ? `${h}h ${m}m left` : `${m}m left`
   }
 
   // ---- tear down an environment ----
@@ -223,10 +250,12 @@
           <a href={href.env(project, e)} class="mono min-w-0 flex-1 text-[14px] font-medium hover:text-accent">{e}
             {#if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
             {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
+            {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
           </a>
           <span class="text-[12.5px] text-faint">{plural(p.apps?.[e] ?? 0, 'app')} · {plural(p.dbs?.[e] ?? 0, 'database')}</span>
           <div class="flex items-center gap-1">
             <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEnv(e)} title="Copy {e} into a new environment"><Icon name="copy" class="size-3.5" />Copy</button>
+            {#if !isPreview(e) && !why}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askExtend(e)} title={p.ephemeral?.[e] ? `Extend or keep ${e}` : `Remove ${e} automatically after a while`}><Icon name="clock" class="size-3.5" />{p.ephemeral?.[e] ? 'Extend' : 'Expire'}</button>{/if}
             <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10 disabled:text-faint disabled:hover:bg-transparent" disabled={!!why} title={why || `Tear down ${e}`} onclick={() => askDelEnv(e)}>Tear down</button>
           </div>
         </li>
@@ -376,6 +405,8 @@
         {/each}
       </ul>
       <p class="mt-3 text-[12.5px]">Domains and backups were not copied. Add domains to the apps that need them.</p>
+      {#if copyResult.expires}<p class="mt-1 text-[12.5px] text-warn">Removed with its data at {new Date(copyResult.expires).toLocaleString()} unless extended.</p>{/if}
+      {#if copyResult.data && Object.keys(copyResult.data).length}<p class="mt-1 text-[12.5px] text-muted">Data: {Object.entries(copyResult.data).map(([db, st]) => `${db} ${st}`).join(', ')}.</p>{/if}
     {:else}
       <form id="env-form" class="grid gap-5 text-ink" onsubmit={addEnv} novalidate>
         <Field label="Name" id="env-name" error={envTried ? envErr : ''} hint="e.g. staging, qa, demo.">
@@ -389,7 +420,19 @@
             ...p.environments.filter((e) => !isPreview(e)).map((e) => ({ value: e, title: `Copy of ${e}`, sub: `${plural(p.apps?.[e] ?? 0, 'app')}, ${plural(p.dbs?.[e] ?? 0, 'database')}`, icon: 'copy' })),
           ]} />
         </div>
-        {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without domains and backups. Everything deploys right away.</p>{/if}
+        {#if envFrom}<p class="-mt-2 text-[12.5px] text-muted">Same apps (image, variables, services) and databases, new and empty, linked like in {envFrom}. Without domains and backups. Everything deploys right away.</p>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Remove after" id="env-ttl" hint="For demos, QA and agents: removed with its data when this runs out. You can extend it.">
+              <select id="env-ttl" class="input" bind:value={envTTL}>{#each ttlChoices as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>
+            </Field>
+            {#if p.previews?.data?.some((d) => d.mode && d.mode !== 'empty')}
+              <div class="flex items-start gap-3 pt-6">
+                <Toggle id="env-data" bind:checked={envData} label="Fill databases like previews" />
+                <label for="env-data" class="text-[12.5px] text-muted">Fill the databases like previews do ({p.previews.data.filter((d) => d.mode && d.mode !== 'empty').map((d) => `${d.db}: ${d.mode}`).join(', ')}).</label>
+              </div>
+            {/if}
+          </div>
+        {/if}
       </form>
     {/if}
   {/snippet}
@@ -401,6 +444,23 @@
       <button type="button" class="btn-ghost" onclick={() => (envOpen = false)}>Cancel</button>
       <button type="submit" form="env-form" class="btn-primary" disabled={envBusy}>{envBusy ? (envFrom ? 'Copying…' : 'Adding…') : envFrom ? 'Copy environment' : 'Add environment'}</button>
     {/if}
+  {/snippet}
+</Modal>
+
+<Modal bind:open={extOpen} title={p?.ephemeral?.[extEnv] ? `Extend ${extEnv}` : `Remove ${extEnv} automatically`}>
+  {#snippet children()}
+    <div class="grid gap-4 text-ink">
+      {#if p?.ephemeral?.[extEnv]}<p class="text-[13px] text-muted">It is removed with its data at {new Date(p.ephemeral[extEnv].expires).toLocaleString()} ({left(p.ephemeral[extEnv].expires)}).</p>
+      {:else}<p class="text-[13px] text-muted">After this time, {extEnv} and everything in it, data included, is removed.</p>{/if}
+      <Field label="Remove in" id="ext-ttl" hint="Counted from now.">
+        <select id="ext-ttl" class="input" bind:value={extTTL}>{#each ttlChoices.filter((c) => c[0]) as [v, l] (v)}<option value={v}>{l}</option>{/each}</select>
+      </Field>
+    </div>
+  {/snippet}
+  {#snippet footer()}
+    {#if p?.ephemeral?.[extEnv]}<button type="button" class="btn-ghost mr-auto" disabled={extBusy} onclick={() => doExtend('')}>Keep for good</button>{/if}
+    <button type="button" class="btn-ghost" onclick={() => (extOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={extBusy} onclick={() => doExtend(extTTL)}>{p?.ephemeral?.[extEnv] ? 'Extend' : 'Set expiry'}</button>
   {/snippet}
 </Modal>
 

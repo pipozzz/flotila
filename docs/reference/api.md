@@ -218,7 +218,13 @@ GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CP
                                  against its usage over 7d or 14d, suggestions, the saving,
                                  the quota; see [Right-sizing](/guide/rightsizing)
 DELETE /api/projects/{project}   only when empty (admin)
-POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
+POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin);
+                                 "ttl":"8h" (10m-30d) makes it ephemeral, removed when it runs out,
+                                 "data":"previews" or [{"db","mode",…}] fills its databases like
+                                 previews; → {"created","ephemeral":{"expires",…},"data"}; see
+                                 [ephemeral environments](/guide/concepts#ephemeral-environments)
+PATCH  /api/projects/{project}/environments/{env}  {"ttl":"1d"}: expires that long from now
+                                 (also for an existing environment); {"ttl":""} keeps it (admin)
 DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
                                  (admin); ?purge_data=true also their volumes
 GET    /api/projects/{project}/env-groups  env groups: project, environment (none = every

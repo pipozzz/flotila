@@ -170,7 +170,10 @@ multi-service apps (web with domains, workers; `start_timeout` per
 service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
 PR previews (GitHub/GitLab; `previews.data` per database: the
 source's latest backup restored or a seed run of the preview's app, a
-loop under a lease, `server/previewdata.go`); environment copy; users with roles
+loop under a lease, `server/previewdata.go`); environment copy (with a
+`ttl`: ephemeral, removed by a loop under a lease when it expires, PATCH
+moves the expiry, `data` fills like previews, `flotila env create|extend|keep|delete`,
+`server/ephemeral.go`, `store/ephemeral.go`); users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
 webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that

@@ -124,6 +124,16 @@ Every change of an app's variables is a version in its
 [env history](/guide/env#history): who, when, which keys (never values).
 `rollback` puts a version back as one more change.
 
+Environments of a project (admin): copy one, with a lifetime for demos and
+QA ([ephemeral environments](/guide/concepts#ephemeral-environments)):
+
+```sh
+flotila env create shop qa-42 -from staging -ttl 8h [-data previews]
+flotila env extend shop qa-42 -ttl 1d
+flotila env keep shop qa-42
+flotila env delete shop qa-42 [-purge]
+```
+
 `-g` works on an [env group](/guide/env) instead of an app:
 `project/name` for a project-wide group, `project/environment/name` for an
 environment's own. `set` creates the group when there is none; the apps

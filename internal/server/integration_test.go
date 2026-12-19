@@ -5198,6 +5198,80 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("ephemeral environments", func(t *testing.T) {
+		// A copy with a TTL expires: the loop removes it with its apps and
+		// databases; the TTL can be moved or dropped.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itttl", map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/itttl", nil)
+		defer root.call("DELETE", "/api/apps/itttl--staging--web", nil)
+		defer root.call("DELETE", "/api/dbs/itttl--staging--cache", nil)
+		root.must(200, "PUT", "/api/dbs/itttl--staging--cache", map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/apps/itttl--staging--web", map[string]any{"image": "busybox:1.37",
+			"databases": []any{map[string]any{"db": "itttl--staging--cache"}},
+			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		envs := "/api/projects/itttl/environments"
+		root.must(422, "POST", envs, map[string]any{"name": "demo", "from": "staging", "ttl": "5m"})
+		root.must(422, "POST", envs, map[string]any{"name": "demo", "from": "staging", "ttl": "1h", "data": "previews"}) // no previews.data
+		out := root.must(200, "POST", envs, map[string]any{"name": "demo", "from": "staging", "ttl": "1h"})
+		exp, _ := time.Parse(time.RFC3339, fmt.Sprint(get(out, "ephemeral", "expires")))
+		if d := time.Until(exp); d < 55*time.Minute || d > 61*time.Minute {
+			t.Fatalf("expiry: %v", out)
+		}
+		view := func() any {
+			for _, p := range root.must(200, "GET", "/api/projects", nil).([]any) {
+				if get(p, "name") == "itttl" {
+					return get(p, "ephemeral", "demo")
+				}
+			}
+			return nil
+		}
+		if get(view(), "from") != "staging" || get(view(), "created_by") != "root" {
+			t.Fatalf("project view: %v", view())
+		}
+		root.must(422, "PATCH", envs+"/staging", map[string]any{"ttl": "40d"})
+		root.must(200, "PATCH", envs+"/demo", map[string]any{"ttl": "3d"})
+		if exp2, _ := time.Parse(time.RFC3339, fmt.Sprint(get(view(), "expires"))); time.Until(exp2) < 71*time.Hour {
+			t.Fatalf("extended: %v", view())
+		}
+		root.must(200, "PATCH", envs+"/demo", map[string]any{"ttl": ""})
+		if view() != nil {
+			t.Fatalf("kept: %v", view())
+		}
+		root.must(200, "PATCH", envs+"/demo", map[string]any{"ttl": "10m"})
+
+		// Expired: the loop removes it.
+		e, err := s.store.GetEphemeral("itttl", "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Expires = time.Now().Add(-time.Minute)
+		if err := s.store.PutEphemeral(e); err != nil {
+			t.Fatal(err)
+		}
+		from := time.Now().Add(-time.Minute)
+		s.ephemeralOnce(time.Now().UTC())
+		if st, _ := root.call("GET", "/api/apps/itttl--demo--web", nil); st != 404 {
+			t.Fatalf("app after expiry: %d", st)
+		}
+		if st, _ := root.call("GET", "/api/dbs/itttl--demo--cache", nil); st != 404 {
+			t.Fatalf("db after expiry: %d", st)
+		}
+		if p, _ := s.store.GetProject("itttl"); p == nil || slices.Contains(p.Environments, "demo") {
+			t.Fatalf("environments after expiry: %v", p)
+		}
+		if view() != nil {
+			t.Fatalf("view after expiry: %v", view())
+		}
+		found := false
+		for _, ev := range s.ephemeralEvents(from) {
+			found = found || ev.Event == "env_expired" && ev.Name == "itttl/demo"
+		}
+		if !found {
+			t.Fatal("no env_expired event")
+		}
+	})
+
 	t.Run("one-off runs", func(t *testing.T) {
 		// flotila run: a command in the app's image with its env, its output
 		// and exit code; an interactive one through exec, removed after.

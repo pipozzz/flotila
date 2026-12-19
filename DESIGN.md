@@ -828,6 +828,21 @@ ordered around them: written before the apps, since an app may only take
 a group that exists, and deleted after the apps, since a group in use
 cannot be deleted.
 
+### Ephemeral environments
+
+An environment with a TTL is an ordinary copy plus a record in
+`flotila/ephemeral/<project>/<env>` (expiry, who, from where). The record,
+not the project, carries the expiry: the project record is written by
+admins and by IaC and should not change on its own, and a separate record
+gets the usual check-and-set lease, so one replica removes an expired
+environment (through `removeEnvironment`, the same path as tearing it down
+by hand, as the worker `ttl` with admin rights in that project). A removed
+environment's record stays a day with status `removed`, so the
+notification collector, which reads records rather than a queue, can
+report `env_expired`; `env_expiring` is derived from the expiry the same
+way, keyed by it, so an extension warns again. Data fills reuse preview
+data (`queueEnvData`).
+
 ### GitOps
 A project that follows a file in git (`server/gitops.go`) reuses plan and
 apply rather than adding a reconciler: a check reads the file, runs

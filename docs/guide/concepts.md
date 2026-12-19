@@ -15,7 +15,8 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   links only to databases of its own environment, so staging cannot write to
   production. *Copy environment* creates a new one from an existing one: the
   same databases (new and empty) and apps (image, env variables, services,
-  links remapped), without domains and backups.
+  links remapped), without domains and backups. With a TTL it is
+  [ephemeral](#ephemeral-environments): removed when the TTL runs out.
 - **App**: one image (prebuilt or built from git), one set of env variables
   and database links, deployed as one Nomad job.
 - **Service**: one process of the app (a task group): its own command, port
@@ -37,6 +38,43 @@ An app's address is `<project>--<environment>--<name>`, e.g.
 `/api/apps/shop--production--web`. Apps and databases from before projects
 keep their old address and appear in `default/production` (or in the project
 their label named); their jobs, routes and volumes stay as they were.
+
+## Ephemeral environments
+
+For a demo, a QA round or an AI agent's experiment, copy an environment
+with a lifetime: when it runs out, flotila removes the environment with its
+apps, databases and their volumes.
+
+```sh
+flotila env create shop qa-42 -from staging -ttl 8h        # -data previews: see below
+flotila env extend shop qa-42 -ttl 1d                     # now expires a day from now
+flotila env keep shop qa-42                               # no expiry any more
+flotila env delete shop qa-42 -purge                      # remove it now
+```
+
+```
+POST  /api/projects/shop/environments     {"name":"qa-42","from":"staging","ttl":"8h"}
+PATCH /api/projects/shop/environments/qa-42   {"ttl":"1d"}   ("": keep it)
+```
+
+In the UI: project page → Environments → **Copy** (*Remove after*), and
+**Extend** or **Expire** on an environment's row, which shows the time
+left. The project list (`GET /api/projects`) has `ephemeral`: per
+environment `from`, `created_by`, `created`, `expires`, `status`.
+
+- The TTL is 10 minutes to 30 days (`8h`, `3d`), counted from when it is
+  set; extending sets a new one from now. Any existing environment can be
+  given one the same way.
+- `data` fills the copied databases the way
+  [preview data](/guide/previews) does: `"previews"` uses the project's
+  `previews.data` (latest backup restored, or a seed command), or give a
+  list in the same form. Without it the databases start empty.
+- A control-plane loop removes expired environments (as the worker
+  `ttl`, recorded in the event log). The environment previews are copied
+  from, or a project's last environment, is not removed; the attempt
+  fails and is retried every 5 minutes after the cause is fixed.
+- Notifications: `env_expiring` an hour before (once per expiry) and
+  `env_expired` when it was removed or the removal failed.
 
 ## Quotas and usage
 

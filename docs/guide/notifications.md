@@ -12,7 +12,8 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `app_wake` ([sleeping apps](/guide/sleeping)), `approval_requested`,
 `approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,
 `access_decided` ([just-in-time access](/guide/access)), `gitops_applied`,
-`gitops_drift` ([GitOps](/guide/gitops))) and [alerts](#alerts) (`node_down`, `service_down`,
+`gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
+([ephemeral environments](/guide/concepts#ephemeral-environments))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
 `check_down`, `slo_fast_burn`, `slo_slow_burn`), and
 optionally projects. The URL or

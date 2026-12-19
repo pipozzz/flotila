@@ -50,3 +50,16 @@ func TestPreviewDataAge(t *testing.T) {
 		t.Fatal(a)
 	}
 }
+
+func TestParseEnvTTL(t *testing.T) {
+	for in, want := range map[string]time.Duration{"10m": 10 * time.Minute, "8h": 8 * time.Hour, "3d": 72 * time.Hour, "30d": 720 * time.Hour} {
+		if d, err := ParseEnvTTL(in); err != nil || d != want {
+			t.Errorf("%s: %v %v", in, d, err)
+		}
+	}
+	for _, in := range []string{"", "5m", "31d", "x", "-1h"} {
+		if _, err := ParseEnvTTL(in); err == nil {
+			t.Errorf("%q accepted", in)
+		}
+	}
+}
