@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/render"
@@ -22,6 +23,12 @@ import (
 // image with it. An invalid file marks the build failed and nothing is
 // deployed; the previous version keeps running.
 
+// buildConfigTries: right after a build task finishes, its log can still
+// be empty or short (the logs are read from the node while the task's
+// last output is being written); a log without the config line is read
+// again before the build counts as failed.
+var buildConfigTries, buildConfigWait = 5, time.Second
+
 // buildConfig reads the config file a finished build printed. none: the
 // repository has no file at that path.
 func (s *Server) buildConfig(allocID string) (raw []byte, none bool, err error) {
@@ -29,29 +36,39 @@ func (s *Server) buildConfig(allocID string) (raw []byte, none bool, err error) 
 	if err != nil {
 		return nil, false, fmt.Errorf("build log: %w", err)
 	}
-	out := s.logFiles(al, "build", "stdout", 4*app.MaxRepoConfig)
-	var found []byte
+	for try := 1; ; try++ {
+		var found []byte
+		out := s.logFiles(al, "build", "stdout", 4*app.MaxRepoConfig)
+		found, none = configLine(out)
+		switch {
+		case none:
+			return nil, true, nil
+		case found != nil:
+			raw, err = base64.StdEncoding.DecodeString(string(found))
+			if err != nil {
+				return nil, false, fmt.Errorf("build log: config: %w", err)
+			}
+			return raw, false, nil
+		case try >= buildConfigTries:
+			return nil, false, fmt.Errorf("the build log has no config line (alloc %.8s, %d bytes read; rebuild)", al.ID, len(out))
+		}
+		time.Sleep(buildConfigWait)
+	}
+}
+
+// configLine finds the last config line of a build log: the file
+// (base64) or none.
+func configLine(out []byte) (found []byte, none bool) {
 	for _, line := range bytes.Split(out, []byte("\n")) {
 		line = bytes.TrimRight(line, "\r")
 		switch {
 		case bytes.HasPrefix(line, []byte(render.RepoConfigMark)):
-			found = bytes.TrimPrefix(line, []byte(render.RepoConfigMark))
-			none = false
+			found, none = bytes.TrimPrefix(line, []byte(render.RepoConfigMark)), false
 		case bytes.Equal(line, []byte(render.RepoConfigNone)):
 			found, none = nil, true
 		}
 	}
-	if none {
-		return nil, true, nil
-	}
-	if found == nil {
-		return nil, false, errors.New("the build log has no config line (rebuild)")
-	}
-	raw, err = base64.StdEncoding.DecodeString(string(found))
-	if err != nil {
-		return nil, false, fmt.Errorf("build log: config: %w", err)
-	}
-	return raw, false, nil
+	return found, none
 }
 
 // buildRequest is the identity a pushed build's config is applied as: a
