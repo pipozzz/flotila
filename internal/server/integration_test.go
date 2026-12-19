@@ -6082,7 +6082,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		for _, c := range get(res, "changes").([]any) {
 			if get(c, "approval") != nil {
 				waits++
-				applyID = fmt.Sprint(get(c, "approval", "id"))
+				applyID = fmt.Sprint(get(c, "approval"))
 			} else if get(c, "done") == true {
 				applied++
 			}
