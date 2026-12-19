@@ -624,6 +624,9 @@ type Project struct {
 	// Signatures: the image signature policy (app/signatures.go).
 	// Omitted in a PUT keeps it.
 	Signatures *SignaturePolicy `json:"signatures,omitempty"`
+	// Policies: guardrails app and database saves must pass
+	// (app/policy.go). Omitted in a PUT keeps them.
+	Policies []Policy `json:"policies,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -707,6 +710,9 @@ func (p *Project) Validate() error {
 	}
 	errs = append(errs, p.validateFreezes()...)
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
+	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
+		errs = append(errs, err)
+	}
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
@@ -737,6 +743,8 @@ type ProjectFile struct {
 	Protected []ProtectedEnv `json:"protected,omitempty"`
 	// Freezes: deploy freeze windows; omitted keeps them (admins only).
 	Freezes []Freeze `json:"freezes,omitempty"`
+	// Policies: guardrails; omitted keeps them (admins only).
+	Policies []Policy `json:"policies,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

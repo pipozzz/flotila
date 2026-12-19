@@ -2350,6 +2350,80 @@ done`
 		root.must(200, "POST", "/api/plan", yml)
 	})
 
+	t.Run("policies", func(t *testing.T) {
+		root.t = t
+		p := "itpol"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging", "production"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("PUT", "/api/policies", map[string]any{"policies": []any{}})
+		prod, stg, db := p+"--production--web", p+"--staging--web", p+"--production--main"
+		defer root.call("DELETE", "/api/apps/"+prod, nil)
+		defer root.call("DELETE", "/api/apps/"+stg, nil)
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+
+		// Global: warn about untagged images; the project: production
+		// needs two web instances, small instances and backups.
+		root.must(422, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "empty"}}})
+		root.must(200, "PUT", "/api/policies", map[string]any{"policies": []any{map[string]any{"name": "tags", "mode": "warn", "no_latest": true}}})
+		prodPolicy := map[string]any{"name": "prod", "environments": []string{"production"}, "min_instances": 2, "max_memory_mb": 512, "backups": true}
+		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{map[string]any{"name": "x", "environments": []string{"qa"}, "digest": true}}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{prodPolicy}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"description": "kept"}) // omitted: kept
+		if pr, err := s.store.GetProject(p); err != nil || len(pr.Policies) != 1 || pr.Policies[0].Name != "prod" {
+			t.Fatalf("policies not kept: %+v %v", pr, err)
+		}
+		// Only admins change them.
+		root.must(200, "PUT", "/api/users/itpoldep", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itpoldep", nil)
+		tok := root.must(200, "POST", "/api/users/itpoldep/tokens", map[string]any{"name": "ci"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{}})
+		dep.must(403, "PUT", "/api/policies", map[string]any{"policies": []any{}})
+
+		web := func(count int, image string) map[string]any {
+			return map[string]any{"image": image, "services": []any{map[string]any{"name": "web", "port": 80, "count": count, "cpu": 50, "memory_mb": 64}}}
+		}
+		code, out := root.call("PUT", "/api/apps/"+prod, web(1, "traefik/whoami:v1.10"))
+		if code != 422 || !strings.Contains(fmt.Sprint(out), "prod: service web: 1 instances, at least 2") {
+			t.Fatalf("denied: %d %v", code, out)
+		}
+		// Staging: only the global warning.
+		r := root.must(200, "PUT", "/api/apps/"+stg, web(0, "traefik/whoami"))
+		if w := fmt.Sprint(get(r, "warnings")); !strings.Contains(w, "tags: image traefik/whoami: give a version tag") {
+			t.Fatalf("warnings: %v", r)
+		}
+		code, out = root.call("PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		if code != 422 || !strings.Contains(fmt.Sprint(out), "prod: set a backup schedule") {
+			t.Fatalf("db denied: %d %v", code, out)
+		}
+
+		// Violations of what exists: a policy added after the app was saved.
+		v := root.must(200, "GET", "/api/projects/"+p+"/policies/violations", nil)
+		if f := get(v, "findings").([]any); len(f) != 1 || get(f[0], "id") != stg || get(f[0], "warn") == nil {
+			t.Fatalf("violations: %v", v)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"policies": []any{prodPolicy, map[string]any{"name": "small", "max_cpu": 10}}})
+		v = root.must(200, "GET", "/api/projects/"+p+"/policies/violations", nil)
+		if f := get(v, "findings").([]any); len(f) != 1 || !strings.Contains(fmt.Sprint(get(f[0], "deny")), "small: service web: 50 MHz CPU, at most 10") {
+			t.Fatalf("violations after a new policy: %v", v)
+		}
+
+		// flotila plan shows what a change would break.
+		doc := map[string]any{"project": p, "environments": map[string]any{
+			"production": map[string]any{"apps": map[string]any{"web": web(1, "traefik/whoami:v1.10")}},
+		}}
+		pl := root.must(200, "POST", "/api/plan", doc)
+		var found bool
+		for _, c := range get(pl, "changes").([]any) {
+			if get(c, "id") == prod && strings.Contains(fmt.Sprint(get(c, "policy", "deny")), "at least 2") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("plan without the policy finding: %v", pl)
+		}
+	})
+
 	t.Run("roles", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/projects/itother", map[string]any{"environments": []string{"production"}})

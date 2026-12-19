@@ -59,6 +59,9 @@ environments:
 - `freezes` lists the project's [deploy freeze windows](/guide/freezes)
   (left out: kept). During one, a deployer's changes in its environments
   fail the apply with 423.
+- `policies` lists the project's [guardrail policies](/guide/policies)
+  (left out: kept; an admin of the project changes them). The plan shows
+  what each change breaks; apply stops at a change a deny policy refuses.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

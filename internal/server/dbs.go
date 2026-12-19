@@ -281,6 +281,16 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	ps, err := s.policiesFor(d.Project)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	viol := dbViolations(ps, &d)
+	if err := viol.Error(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if d.Backup != nil && d.Backup.Copy {
 		if keys, err := s.copyKeys(); err != nil {
 			httpErr(w, 500, err)
@@ -339,11 +349,11 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slog.Info("db deployed", "db", d.ID, "kind", d.Kind, "eval", resp.EvalID)
-	out := map[string]string{"db": d.ID, "eval_id": resp.EvalID}
+	out := map[string]any{"db": d.ID, "eval_id": resp.EvalID}
 	if warning != "" {
 		out["warning"] = warning
 	}
-	writeJSON(w, out)
+	writeJSON(w, withWarnings(out, viol))
 }
 
 func (s *Server) findVolume(name string) (*api.HostVolumeStub, error) {

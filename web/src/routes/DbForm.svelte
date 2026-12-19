@@ -145,6 +145,7 @@
       const res = await api.putDB(target, b)
       toast(editing ? 'Saved' : 'Creating database…')
       if (res?.warning) toast(res.warning, 'bad', 8000)
+      for (const w of res?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.db(target))
     } catch (e) { serverError = e.message } finally { saving = false }

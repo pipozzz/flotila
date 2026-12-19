@@ -289,6 +289,7 @@ type cliPlan struct {
 		Kind, ID, Action, Error, Approval string
 		Fields                            []string
 		Done                              bool
+		Policy                            *struct{ Deny, Warn []string }
 	} `json:"changes"`
 	Notes []string `json:"notes"`
 }
@@ -296,6 +297,7 @@ type cliPlan struct {
 func printPlan(pl cliPlan) {
 	sym := map[string]string{"create": "+", "update": "~", "delete": "-"}
 	n := map[string]int{}
+	denied := 0
 	for _, c := range pl.Changes {
 		n[c.Action]++
 		line := fmt.Sprintf("%s %-8s %s", sym[c.Action], c.Kind, c.ID)
@@ -303,6 +305,15 @@ func printPlan(pl cliPlan) {
 			line += "  (" + strings.Join(c.Fields, ", ") + ")"
 		}
 		fmt.Println(line)
+		if c.Policy != nil {
+			for _, m := range c.Policy.Deny {
+				fmt.Println("    policy (denied):", m)
+				denied++
+			}
+			for _, m := range c.Policy.Warn {
+				fmt.Println("    policy (warning):", m)
+			}
+		}
 	}
 	for _, note := range pl.Notes {
 		fmt.Println("  note:", note)
@@ -312,6 +323,9 @@ func printPlan(pl cliPlan) {
 		return
 	}
 	fmt.Printf("\nPlan: %d to create, %d to change, %d to delete.\n", n["create"], n["update"], n["delete"])
+	if denied > 0 {
+		fmt.Printf("%d policy violation(s) deny changes: apply stops at the first one.\n", denied)
+	}
 }
 
 var varRe = regexp.MustCompile(`\$\$\{|\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)

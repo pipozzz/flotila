@@ -325,7 +325,11 @@ docs/guide/approvals.md); deploy freezes (a project's `freezes`: recurring cron 
 duration or from/until windows per environment, 423 for deployers in the
 approvals gate, held in protected environments, `?override_freeze=true`
 for admins in the audit log, rollout batches and pushed builds wait;
-`app/freeze.go`, `server/freeze.go`, docs/guide/freezes.md); env history (every change of an app's env as a version
+`app/freeze.go`, `server/freeze.go`, docs/guide/freezes.md); guardrail policies (global in
+`flotila/policies` and a project's `policies`: registries, no latest,
+digest, min instances, verify, max CPU/memory, backups; deny 422 or warn
+`warnings` in putApp/putDB, plan shows them, violations list per project;
+`app/policy.go`, `server/policies.go`, docs/guide/policies.md); env history (every change of an app's env as a version
 with who and which keys, values kept for restore but never returned, in
 `flotila/env-history/<id>`, recorded by `store.Put`; restore is PATCH
 `env_restore`, `flotila env history|rollback`; `store/envhistory.go`,
