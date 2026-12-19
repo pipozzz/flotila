@@ -76,6 +76,9 @@ type App struct {
 	// last set, or why it could not. Set by the control plane; a PUT
 	// without it keeps it.
 	RepoConfig *RepoConfigState `json:"repo_config,omitempty"`
+	// Signature: the signature check of Image when the project requires
+	// signed images (set by the control plane; tasks run ImageRef).
+	Signature *ImageCheck `json:"signature,omitempty"`
 	// Sleeping are the services asleep (scaled to 0) and since when;
 	// Woken when each one last woke. Set by the platform, never by a PUT.
 	Sleeping map[string]time.Time `json:"sleeping,omitempty"`

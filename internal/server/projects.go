@@ -212,6 +212,37 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Signature policy: omitted keeps it; admins only; the project's own
+	// public key is set here (made when the policy signs builds).
+	{
+		var oldS *app.SignaturePolicy
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldS = old.Signatures
+		}
+		if p.Signatures == nil {
+			p.Signatures = oldS
+		} else if !p.Signatures.Require && !p.Signatures.SignBuilds && len(p.Signatures.Keys) == 0 && len(p.Signatures.Environments) == 0 {
+			p.Signatures = nil // {} removes it
+		}
+		if p.Signatures != nil {
+			p.Signatures.PublicKey = ""
+			if oldS != nil {
+				p.Signatures.PublicKey = oldS.PublicKey
+			}
+		}
+		if !reflect.DeepEqual(oldS, p.Signatures) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("signatures: only an admin of the project can change them"))
+			return
+		}
+		if p.Signatures != nil && p.Signatures.SignBuilds && p.Signatures.PublicKey == "" && app.ValidProject(p.Name) == nil {
+			_, pub, err := s.projectKey(p.Name, true)
+			if err != nil {
+				httpErr(w, 502, err)
+				return
+			}
+			p.Signatures.PublicKey = pub
+		}
+	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}
@@ -275,6 +306,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 500, err)
 			return
 		}
+	}
+	if err := s.store.DeleteSigningKey(name); err != nil {
+		httpErr(w, 500, err)
+		return
 	}
 	hooks, err := s.store.ListWebhooks()
 	if err != nil {

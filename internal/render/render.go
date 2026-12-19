@@ -133,7 +133,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		ProgressDeadline: ptr(max(10*time.Minute, startTimeout(a, &sv)+5*time.Minute)),
 	}
 
-	task := api.NewTask("app", "docker").SetConfig("image", a.Image)
+	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
 	if len(sv.Command) > 0 {
 		task.SetConfig("command", literal(sv.Command[0]))
 		if len(sv.Command) > 1 {
@@ -317,7 +317,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	tg := api.NewTaskGroup(CronGroup, 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
 	tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptr(0), Unlimited: ptr(false)}
-	task := api.NewTask("app", "docker").SetConfig("image", a.Image)
+	task := api.NewTask("app", "docker").SetConfig("image", a.ImageRef())
 	task.SetConfig("command", literal(c.Command[0]))
 	if len(c.Command) > 1 {
 		task.SetConfig("args", literalAll(c.Command[1:]))

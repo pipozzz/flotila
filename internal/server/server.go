@@ -104,6 +104,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/packages", s.need(V, s.appPackages))
 	mux.HandleFunc("GET /api/apps/{name}/sbom", s.need(V, s.appSBOM))
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/sbom", s.need(V, s.appSBOM))
+	mux.HandleFunc("POST /api/projects/{project}/signatures/verify", s.need(V, s.verifySignature))
 	mux.HandleFunc("GET /api/scanning", s.need(V, s.getScanning))
 	mux.HandleFunc("GET /api/components", s.need(A, s.listComponents))
 	mux.HandleFunc("GET /api/components/{key}", s.need(A, s.getComponent))
@@ -588,6 +589,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
+	}
+	if err := s.checkSignature(r.Context(), &a, old); err != nil {
+		httpErr(w, 422, err)
+		return
 	}
 	a.Released = "" // owned by the platform, like a git app's image
 	if old != nil {

@@ -90,6 +90,7 @@ export default defineConfig({
           { text: 'Uptime and status pages', link: '/guide/uptime' },
           { text: 'Events and webhooks', link: '/guide/events' },
           { text: 'Image scanning', link: '/guide/scanning' },
+          { text: 'Image signatures', link: '/guide/signatures' },
           { text: 'Cluster', link: '/guide/cluster' },
           { text: 'Components', link: '/guide/components' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },

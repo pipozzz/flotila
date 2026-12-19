@@ -67,6 +67,12 @@ func buildRequest(a *app.App, buildID string) *http.Request {
 // handled is the newest build the reconciler should consider acted on.
 func (s *Server) deployWithConfig(r *http.Request, a *app.App, b buildView, handled string) error {
 	st := &app.RepoConfigState{Build: b.ID, Path: b.config}
+	// a may carry the new image's signature check (prepareBuild); a
+	// build that is not deployed keeps the stored one.
+	prevSig := a.Signature
+	if cur, err := s.store.Get(a.ID); err == nil {
+		prevSig = cur.Signature
+	}
 	merged := a
 	raw, none, err := s.buildConfig(b.allocID)
 	switch {
@@ -110,7 +116,7 @@ func (s *Server) deployWithConfig(r *http.Request, a *app.App, b buildView, hand
 		}
 	}
 	st.Error = err.Error()
-	a.Build, a.RepoConfig = handled, st
+	a.Build, a.RepoConfig, a.Signature = handled, st, prevSig
 	if perr := s.store.Put(a); perr != nil {
 		return perr
 	}

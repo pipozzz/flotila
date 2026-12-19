@@ -169,6 +169,13 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  project; omitted keeps them, [] removes them); the list shows
                                  "frozen" and "next_freeze" per environment, see
                                  [Deploy freezes](/guide/freezes)
+                                 "signatures":{"require","environments","keys":[{"name",
+                                 "public_key"}],"sign_builds"}: the image signature policy (an
+                                 admin of the project; omitted keeps it, {} removes it); the
+                                 project's own key shows as "public_key", see
+                                 [Image signatures](/guide/signatures)
+POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} or
+                                 {"verified":false,"error"}: what a deploy would find
 GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),

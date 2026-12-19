@@ -48,6 +48,7 @@ import (
 	"github.com/pipozzz/flotila/internal/autoscale"
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
 	"github.com/pipozzz/flotila/internal/ciauth/citest"
+	"github.com/pipozzz/flotila/internal/cosign"
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/edgedns/cftest"
 	"github.com/pipozzz/flotila/internal/edgedns/dnstest"
@@ -55,6 +56,7 @@ import (
 	"github.com/pipozzz/flotila/internal/gitforge/forgetest"
 	"github.com/pipozzz/flotila/internal/github"
 	"github.com/pipozzz/flotila/internal/github/ghtest"
+	"github.com/pipozzz/flotila/internal/registry/regtest"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/samltest"
 	"github.com/pipozzz/flotila/internal/secretstore/storetest"
@@ -6466,6 +6468,109 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			if fmt.Sprint(get(r, "patch", "image")) == "busybox:1.37" {
 				root.call("POST", "/api/rollouts/"+fmt.Sprint(get(r, "id"))+"/cancel", nil)
 			}
+		}
+	})
+
+	t.Run("image signatures", func(t *testing.T) {
+		// A project that requires signed images (cosign key pairs), with an
+		// in-process registry; apps run nothing (count 0), the job's image
+		// shows the pinned digest.
+		root.t = t
+		const pr = "itsig"
+		prod, stg := pr+"--prod--w", pr+"--staging--w"
+		reg := regtest.New()
+		defer reg.Close()
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+prod, nil)
+		defer root.call("DELETE", "/api/apps/"+stg, nil)
+		ctx := context.Background()
+		rc := s.registryClient()
+		img := reg.Host() + "/acme/web:1"
+		d1 := reg.PutImage("acme/web", "1", []byte(`{"schemaVersion":2,"layers":[]}`))
+		privPEM, pubPEM, _ := cosign.GenerateKey()
+		ci, _ := cosign.ParsePrivateKey(privPEM)
+
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"signatures": map[string]any{"require": true}})
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"signatures": map[string]any{"require": true, "keys": []any{map[string]any{"name": "ci", "public_key": "x"}}}})
+		pol := map[string]any{"require": true, "environments": []string{"prod"}, "keys": []any{map[string]any{"name": "ci", "public_key": pubPEM}}}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"signatures": pol})
+		root.must(200, "PUT", "/api/users/itsigdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itsigdep", nil)
+		tok := root.must(200, "POST", "/api/users/itsigdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "PUT", "/api/projects/"+pr, map[string]any{"signatures": map[string]any{}})
+
+		body := func(image string) map[string]any {
+			return map[string]any{"image": image, "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		}
+		if r := root.must(422, "PUT", "/api/apps/"+prod, body(img)); !strings.Contains(fmt.Sprint(get(r, "error")), "not signed") {
+			t.Fatalf("unsigned: %v", r)
+		}
+		root.must(200, "PUT", "/api/apps/"+stg, body(img)) // staging is not covered
+		if err := cosign.Attach(ctx, rc, img, d1, ci); err != nil {
+			t.Fatal(err)
+		}
+		if v := root.must(200, "POST", "/api/projects/"+pr+"/signatures/verify", map[string]any{"image": img}); get(v, "verified") != true || get(v, "key") != "ci" {
+			t.Fatalf("verify: %v", v)
+		}
+		root.must(200, "PUT", "/api/apps/"+prod, body(img))
+		a := root.must(200, "GET", "/api/apps/"+prod, nil)
+		if get(a, "app", "signature", "digest") != d1 || get(a, "app", "signature", "key") != "ci" {
+			t.Fatalf("signature: %v", get(a, "app", "signature"))
+		}
+		jobImage := func() string {
+			job, _, err := nc.Jobs().Info(prod, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return fmt.Sprint(job.TaskGroups[0].Tasks[0].Config["image"])
+		}
+		if got := jobImage(); got != img+"@"+d1 {
+			t.Fatalf("job image %s", got)
+		}
+		// The tag moves to an unsigned image: the app keeps the digest it
+		// was verified at; deploying the tag anew is refused.
+		reg.PutImage("acme/web", "1", []byte(`{"schemaVersion":2,"layers":[{}]}`))
+		root.must(200, "PATCH", "/api/apps/"+prod, map[string]any{"env": map[string]string{"X": "1"}})
+		if got := jobImage(); got != img+"@"+d1 {
+			t.Fatalf("job image after redeploy %s", got)
+		}
+		if v := root.must(200, "POST", "/api/projects/"+pr+"/signatures/verify", map[string]any{"image": img}); get(v, "verified") != false {
+			t.Fatalf("moved tag verified: %v", v)
+		}
+		img2 := reg.Host() + "/acme/web:2"
+		reg.PutImage("acme/web", "2", []byte(`{"schemaVersion":2,"layers":[{"x":1}]}`))
+		root.must(422, "PATCH", "/api/apps/"+prod, map[string]any{"image": img2})
+
+		// sign_builds: flotila signs a build's image with the project's key.
+		pol["sign_builds"] = true
+		p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"signatures": pol})
+		if !strings.Contains(fmt.Sprint(get(p, "signatures", "public_key")), "BEGIN PUBLIC KEY") {
+			t.Fatalf("project key: %v", p)
+		}
+		pa, err := s.store.Get(prod)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.prepareBuild(ctx, pa, img2); err != nil || pa.Signature == nil || pa.Signature.Key != "flotila" || pa.Signature.Image != img2 {
+			t.Fatalf("signed build: %+v %v", pa.Signature, err)
+		}
+		// Omitted keeps the policy; {} removes it (admins only).
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"description": "kept"})
+		if p := root.must(200, "GET", "/api/projects", nil); !strings.Contains(fmt.Sprint(p), "sign_builds:true") {
+			t.Fatalf("policy dropped: %v", p)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"signatures": map[string]any{}})
+		root.must(200, "PATCH", "/api/apps/"+prod, map[string]any{"image": img2})
+		if a := root.must(200, "GET", "/api/apps/"+prod, nil); get(a, "app", "signature") != nil {
+			t.Fatalf("signature without a policy: %v", get(a, "app", "signature"))
+		}
+		root.must(204, "DELETE", "/api/apps/"+prod, nil)
+		root.must(204, "DELETE", "/api/apps/"+stg, nil)
+		root.must(204, "DELETE", "/api/projects/"+pr, nil)
+		if k, _ := s.store.SigningKey(pr); k != "" {
+			t.Fatal("signing key left after the project")
 		}
 	})
 
