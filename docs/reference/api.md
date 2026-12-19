@@ -200,6 +200,12 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),
                                  see [Quotas](/guide/concepts#quotas-and-usage)
+GET    /api/projects/{project}/costs?environment=  monthly cost estimate at the cluster's prices:
+                                 {"pricing","total","environments":{env:{reserved,cost,running,
+                                 running_cost}},"items":[{id,kind:app|database,environment,
+                                 instances,reserved,cost:{cpu,memory,volumes,total},running,
+                                 running_cost}],"savings":{range,cpu,memory_mb,cost}} (costs
+                                 absent without prices); see [Cost estimates](/guide/costs)
 GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CPU/memory
                                  against its usage over 7d or 14d, suggestions, the saving,
                                  the quota; see [Right-sizing](/guide/rightsizing)
@@ -508,6 +514,12 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}
 POST   /api/notifications/{name}/test   send a test message now
+GET    /api/pricing              {"pricing":{currency,cpu_ghz_month,memory_gb_month,volume_gb_month,
+                                 volume_size_gb,node:{name,monthly,cpu_ghz,memory_gb}}} or null
+PUT    /api/pricing              the cluster's prices for cost estimates; "node" derives the CPU and
+                                 memory prices from a server's monthly price (admin); see
+                                 [Cost estimates](/guide/costs)
+DELETE /api/pricing              remove the prices (admin)
 GET    /api/alerts               {"kinds":[{kind,title,unit,default_threshold,
                                  default_for_seconds,scoped,metrics,help}],"rules":[…,
                                  "builtin","modified"],"firing":[{key,rule,kind,name,

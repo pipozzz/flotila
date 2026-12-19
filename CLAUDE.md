@@ -240,7 +240,10 @@ Apply per service, `app/rightsize.go`, `server/rightsizing.go`,
 docs/guide/rightsizing.md); service level objectives (a web
 service's `slo`: availability and latency at the edge over 7d/28d, error
 budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
-`app/slo.go`, `server/slo.go`, docs/guide/slo.md);
+`app/slo.go`, `server/slo.go`, docs/guide/slo.md); cost estimates (cluster prices per vCPU-GHz,
+GB memory and GB volume or from a server's price in `flotila/pricing`,
+reserved and used cost per project, environment and app, right-sizing
+savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts
