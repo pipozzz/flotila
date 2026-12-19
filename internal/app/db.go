@@ -90,8 +90,9 @@ type Database struct {
 	MemoryMB    int       `json:"memory_mb,omitempty"`
 	Backup      *DBBackup `json:"backup,omitempty"`
 	Project     string    `json:"project"`
-	// Extensions (postgres): "vector" runs the pgvector image of the same
-	// major version and creates the extension. Extensions cannot be removed.
+	// Extensions (postgres): "vector", "postgis" or "timescaledb" run an
+	// image of the same major version that carries it (ExtensionImages)
+	// and create the extension. Extensions cannot be removed.
 	Extensions []string `json:"extensions,omitempty"`
 	// Origin: the database was created by a point-in-time restore of
 	// another one (set by the platform, never by a PUT).
@@ -134,10 +135,23 @@ func (d *Database) InsightsOn() bool {
 
 // PGArgs are the postgres server options the platform sets.
 func (d *Database) PGArgs() []string {
-	if !d.InsightsOn() {
+	var preload, args []string
+	for _, e := range d.Extensions {
+		if x := ExtensionImages[e]; x.Preload != "" && d.Kind == "postgres" {
+			preload = append(preload, x.Preload)
+		}
+	}
+	if d.HasExtension("timescaledb") {
+		args = append(args, "-c", "timescaledb.telemetry_level=off")
+	}
+	if d.InsightsOn() {
+		preload = append(preload, "pg_stat_statements")
+		args = append(args, "-c", "pg_stat_statements.track=top", "-c", "track_io_timing=on")
+	}
+	if len(preload) == 0 {
 		return nil
 	}
-	return []string{"-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track=top", "-c", "track_io_timing=on"}
+	return append([]string{"-c", "shared_preload_libraries=" + strings.Join(preload, ",")}, args...)
 }
 
 // DBFailover: when Nomad's servers have had the primary's node down for
@@ -241,7 +255,35 @@ func (d *Database) Restoring() bool { return d.Origin != nil && d.Origin.Status 
 func (d *Database) PITR() bool { return d.Kind == "postgres" && d.Backup != nil && d.Backup.PITR }
 
 // Extensions available per kind.
-var Extensions = map[string][]string{"postgres": {"vector"}}
+var Extensions = map[string][]string{"postgres": {"vector", "postgis", "timescaledb"}}
+
+// pgExtension is an extension's image and the Postgres majors it has.
+type pgExtension struct {
+	MinMajor, MaxMajor int
+	Image              func(major int) string
+	// Preload: the library must be in shared_preload_libraries.
+	Preload string
+}
+
+// PostGISVersion is the PostGIS of the postgis images (13 has 3.5 at most).
+const PostGISVersion = "3.6"
+
+// ExtensionImages: one upstream image per extension, each built on the
+// official postgres image (same entrypoint, data directory and user).
+// Two extensions together have no such image: Validate refuses them.
+var ExtensionImages = map[string]pgExtension{
+	// Debian, one tag per major with the newest pgvector.
+	"vector": {13, 18, func(m int) string { return fmt.Sprintf("pgvector/pgvector:pg%d", m) }, ""},
+	// Debian, the major and the PostGIS version.
+	"postgis": {13, 18, func(m int) string {
+		if m == 13 {
+			return "postgis/postgis:13-3.5"
+		}
+		return fmt.Sprintf("postgis/postgis:%d-%s", m, PostGISVersion)
+	}, ""},
+	// Alpine, the newest TimescaleDB for the major.
+	"timescaledb": {15, 18, func(m int) string { return fmt.Sprintf("timescale/timescaledb:latest-pg%d", m) }, "timescaledb"},
+}
 
 // HasExtension reports whether the database enables extension e.
 func (d *Database) HasExtension(e string) bool { return slices.Contains(d.Extensions, e) }
@@ -407,9 +449,10 @@ func (l DBLink) Companions() [][2]string {
 var LinkParts = []string{"host", "port", "hostport", "user", "password", "database"}
 
 func (d *Database) Image() string {
-	if d.Kind == "postgres" && d.HasExtension("vector") {
-		// Debian-based, one tag per Postgres major with the newest pgvector.
-		return fmt.Sprintf("pgvector/pgvector:pg%d", PostgresMajor(d.Version))
+	if d.Kind == "postgres" && len(d.Extensions) > 0 {
+		if x, ok := ExtensionImages[d.Extensions[0]]; ok {
+			return x.Image(PostgresMajor(d.Version))
+		}
 	}
 	k := Kinds[d.Kind]
 	return k.Image + ":" + d.Version
@@ -539,10 +582,30 @@ func (d *Database) Validate() error {
 			errs = append(errs, errors.New("pooler.max_clients: 10-10000"))
 		}
 	}
-	if d.HasExtension("vector") && PostgresMajor(d.Version) < 13 {
-		errs = append(errs, fmt.Errorf("extension vector: needs a version tag starting with the Postgres major, 13 or newer (got %q)", d.Version))
+	if d.Kind == "postgres" {
+		errs = append(errs, d.validateExtensions()...)
 	}
 	return errors.Join(errs...)
+}
+
+// validateExtensions: each extension needs a major its image has, and two
+// extensions together have no image.
+func (d *Database) validateExtensions() []error {
+	var errs []error
+	m := PostgresMajor(d.Version)
+	for _, e := range d.Extensions {
+		x, ok := ExtensionImages[e]
+		if !ok {
+			continue // reported as not available
+		}
+		if m < x.MinMajor || m > x.MaxMajor {
+			errs = append(errs, fmt.Errorf("extension %s: needs a version tag starting with the Postgres major, %d to %d (got %q)", e, x.MinMajor, x.MaxMajor, d.Version))
+		}
+	}
+	if len(d.Extensions) > 1 {
+		errs = append(errs, fmt.Errorf("extensions: %s cannot be combined yet (each runs its own image); pick one", strings.Join(d.Extensions, " and ")))
+	}
+	return errs
 }
 
 // ValidName checks a name usable as an app or database (both are Nomad job

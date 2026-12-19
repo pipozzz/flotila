@@ -126,7 +126,7 @@ Projects → environments → apps (image or git build via BuildKit: Dockerfile 
 without one, `source.builder`, docs/guide/builds.md; config in the repository: `source.config_path`, applied with each build through putApp, `app/repoconfig.go`, `server/repoconfig.go`; static sites: `source.static`,
 a generated Dockerfile with Caddy, `app/static.go`, `render/static.go`; or an uploaded local
 directory, `flotila deploy -dir`, `server/uploads.go`; `source.upload`: no repository, built only from uploads; `flotila init` detects the stack and a database, writes flotila.yaml, creates project/db/app, `cmd/flotila/init.go`) and
-databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,
+databases (postgres with one optional extension: pgvector, PostGIS or TimescaleDB, `app.ExtensionImages`, mysql, mariadb, mongodb, libsql,
 redis, clickhouse on dynamic host volumes, restic backups, restore and clone (retention daily/weekly/monthly, `backup.copy`
 into the cluster's second repository, `server/backupcopy.go`);
 services on the same model: s3 object storage via Garage with a setup task

@@ -1691,8 +1691,17 @@ still reads old records).
   database replicates from it once (`REPLICAOF`, then back to master). A full
   sync swaps the dataset only after the whole RDB arrived, so nothing is
   stopped and a failed restore leaves the data untouched.
-- **Extensions** (postgres `extensions: ["vector"]`): the image becomes
-  `pgvector/pgvector:pg<major>` (Debian; the major comes from `version`), and
+- **Extensions** (postgres `extensions`: one of `vector`, `postgis`,
+  `timescaledb`): the image becomes the extension's upstream image,
+  `pgvector/pgvector:pg<major>`, `postgis/postgis:<major>-3.6` or
+  `timescale/timescaledb:latest-pg<major>` (the major comes from `version`
+  and must be one the image is published for). No upstream image carries
+  two of them and the combined ones (timescaledb-ha) use another user and
+  data directory, so one extension per database; combinations are refused
+  rather than built. TimescaleDB is preloaded (`shared_preload_libraries`,
+  telemetry off), and its restores and upgrade copies wrap `pg_restore` in
+  `timescaledb_pre_restore()` / `timescaledb_post_restore()`; upgrade row
+  counts skip the `_timescaledb*` internal schemas. The image is Debian, and
   a poststart task (same image, `psql` to localhost in Postgres's network
   namespace, `network_mode = container:…`) runs
   `CREATE EXTENSION IF NOT EXISTS` on every start, idempotent and without an

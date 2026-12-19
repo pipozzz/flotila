@@ -59,6 +59,7 @@ type databaseModel struct {
 	MemoryMB       types.Int64      `tfsdk:"memory_mb"`
 	Replicas       types.Int64      `tfsdk:"replicas"`
 	Insights       types.Bool       `tfsdk:"insights"`
+	Extensions     types.List       `tfsdk:"extensions"`
 	Placement      *placementModel  `tfsdk:"placement"`
 	Backup         *dbBackupModel   `tfsdk:"backup"`
 	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
@@ -79,6 +80,7 @@ type apiDB struct {
 	MemoryMB    int64         `json:"memory_mb,omitempty"`
 	Replicas    int64         `json:"replicas,omitempty"`
 	Insights    *bool         `json:"insights,omitempty"`
+	Extensions  []string      `json:"extensions,omitempty"`
 	Placement   *apiPlacement `json:"placement,omitempty"`
 	Backup      *struct {
 		Schedule  string `json:"schedule"`
@@ -133,6 +135,8 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attrs["placement"] = placement
 	attrs["insights"] = schema.BoolAttribute{Optional: true, Computed: true,
 		Description: "Postgres: preload pg_stat_statements for query insights (on by default for new databases); changing it restarts postgres."}
+	attrs["extensions"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
+		Description: "Postgres: one of \"vector\" (pgvector, Postgres 13-18), \"postgis\" (13-18) or \"timescaledb\" (15-18). The database runs an image of the same major that carries it; it cannot be removed once set."}
 	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
 		Description: "Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote."}
 	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Daily (or cron) restic backups.",
@@ -207,6 +211,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if !m.Insights.IsNull() && !m.Insights.IsUnknown() {
 		b["insights"] = m.Insights.ValueBool()
+	}
+	if !m.Extensions.IsNull() && !m.Extensions.IsUnknown() {
+		b["extensions"] = strList(ctx, m.Extensions)
 	}
 	if m.Placement != nil {
 		b["placement"] = placementBody(m.Placement)
@@ -290,6 +297,9 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	m.Kind, m.Version = types.StringValue(d.Kind), types.StringValue(d.Version)
 	m.CPU, m.MemoryMB, m.Replicas = types.Int64Value(d.CPU), types.Int64Value(d.MemoryMB), types.Int64Value(d.Replicas)
 	m.Insights = types.BoolValue(d.Insights != nil && *d.Insights)
+	if len(d.Extensions) > 0 || !m.Extensions.IsNull() {
+		m.Extensions = listOf(d.Extensions, m.Extensions)
+	}
 	if m.Placement != nil || d.Placement != nil {
 		m.Placement = placementState(d.Placement, m.Placement)
 	}

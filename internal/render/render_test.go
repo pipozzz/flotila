@@ -511,3 +511,19 @@ func TestAppJobBuildMeta(t *testing.T) {
 		t.Fatalf("meta %v", m)
 	}
 }
+
+func TestTimescaleRestore(t *testing.T) {
+	d := &app.Database{Kind: "postgres", Name: "metrics", Version: "17", Extensions: []string{"timescaledb"}}
+	s := restoreScript(d)
+	pre, rest, post := strings.Index(s, "timescaledb_pre_restore()"), strings.Index(s, "pg_restore "), strings.Index(s, "timescaledb_post_restore()")
+	if pre < 0 || rest < pre || post < rest || !strings.Contains(s, `|| rc=$?`) {
+		t.Fatalf("restore:\n%s", s)
+	}
+	if c := upgradeCopy(d, d); !strings.Contains(c, "timescaledb_pre_restore()") || !strings.Contains(c, "pg_dump ") {
+		t.Fatalf("upgrade copy:\n%s", c)
+	}
+	d.Extensions = []string{"postgis"}
+	if strings.Contains(restoreScript(d), "timescaledb") {
+		t.Fatal("pre_restore without timescaledb")
+	}
+}

@@ -3484,7 +3484,7 @@ done`
 		root.t = t
 		db := proj + "--staging--vec"
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "version": "12-alpine", "extensions": []string{"vector"}})
-		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{"postgis"}})
+		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{"pg_cron"}})
 		// A plain (alpine) database with data and a text index first.
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "memory_mb": 256})
 		defer root.call("DELETE", "/api/dbs/"+db, nil)
@@ -3528,6 +3528,53 @@ done`
 			t.Fatalf("extensions dropped: %v", d)
 		}
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
+	})
+
+	t.Run("postgis and timescaledb", func(t *testing.T) {
+		root.t = t
+		geo, ts := proj+"--staging--geo", proj+"--staging--tsdb"
+		root.must(422, "PUT", "/api/dbs/"+geo, map[string]any{"kind": "postgres", "extensions": []string{"postgis", "timescaledb"}})
+		root.must(422, "PUT", "/api/dbs/"+ts, map[string]any{"kind": "postgres", "version": "14-alpine", "extensions": []string{"timescaledb"}})
+		root.must(200, "PUT", "/api/dbs/"+geo, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"postgis"}})
+		defer root.call("DELETE", "/api/dbs/"+geo+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+ts, map[string]any{"kind": "postgres", "memory_mb": 256, "extensions": []string{"timescaledb"}})
+		defer root.call("DELETE", "/api/dbs/"+ts+"?purge_data=true", nil)
+		psql := func(db, name, sql string) string {
+			t.Helper()
+			return allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", name, "-v", "ON_ERROR_STOP=1", "-tAc", sql)
+		}
+		ready := func(db, name, ext string) {
+			t.Helper()
+			waitHealthy(t, root, "dbs", db, 0)
+			for i := 0; psql(db, name, "SELECT count(*) FROM pg_extension WHERE extname = '"+ext+"'") != "1"; i++ {
+				if i == 60 {
+					t.Fatalf("extension %s not created", ext)
+				}
+				time.Sleep(2 * time.Second)
+			}
+		}
+		ready(geo, "geo", "postgis")
+		if j, _, err := nc.Jobs().Info(geo, nil); err != nil || j.TaskGroups[0].Tasks[0].Config["image"] != "postgis/postgis:17-"+app.PostGISVersion {
+			t.Fatalf("geo job: %v", err)
+		}
+		// Bratislava to Vienna, about 55 km.
+		if km := psql(geo, "geo", "SELECT round(ST_Distance('SRID=4326;POINT(17.1077 48.1486)'::geography, 'SRID=4326;POINT(16.3738 48.2082)'::geography) / 1000)"); km != "55" {
+			t.Fatalf("distance: %q", km)
+		}
+
+		ready(ts, "tsdb", "timescaledb")
+		j, _, err := nc.Jobs().Info(ts, nil)
+		if err != nil || j.TaskGroups[0].Tasks[0].Config["image"] != "timescale/timescaledb:latest-pg17" ||
+			!strings.Contains(fmt.Sprint(j.TaskGroups[0].Tasks[0].Config["args"]), "shared_preload_libraries=timescaledb") {
+			t.Fatalf("tsdb job: %v %v", err, j.TaskGroups[0].Tasks[0].Config)
+		}
+		psql(ts, "tsdb", "CREATE TABLE m (t timestamptz NOT NULL, v int); SELECT create_hypertable('m', 't'); INSERT INTO m SELECT now() - i * interval '1 day', i FROM generate_series(1, 100) i")
+		if n := psql(ts, "tsdb", "SELECT count(*) FROM timescaledb_information.chunks WHERE hypertable_name = 'm'"); n == "0" || n == "" {
+			t.Fatalf("chunks: %q", n)
+		}
+		if n := psql(ts, "tsdb", "SELECT count(*) FROM m"); n != "100" {
+			t.Fatalf("rows: %q", n)
+		}
 	})
 
 	t.Run("postgres pooler", func(t *testing.T) {

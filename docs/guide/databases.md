@@ -26,7 +26,7 @@ restored to any second of its retention: see
 
 | `kind` | default `version` | image | link env |
 | --- | --- | --- | --- |
-| `postgres` | `17-alpine` | `postgres` ([pgvector](#pgvector) optional) | `DATABASE_URL` (`postgres://`) |
+| `postgres` | `17-alpine` | `postgres` ([pgvector, PostGIS or TimescaleDB](#extensions-pgvector-postgis-timescaledb) optional) | `DATABASE_URL` (`postgres://`) |
 | `mysql` | `8.4` | `mysql` | `DATABASE_URL` (`mysql://`) |
 | `mariadb` | `11.4` (LTS) | `mariadb` | `DATABASE_URL` (`mysql://`) |
 | `mongodb` | `8.2` | `mongo` | `MONGODB_URL` (`mongodb://…?authSource=admin`) |
@@ -203,35 +203,61 @@ snapshots in either repository, and a restore can come from either
 {"snapshot": "…", "repo": "copy"}`). Point-in-time recovery and restore
 drills use the first repository.
 
-## pgvector
+## Extensions: pgvector, PostGIS, TimescaleDB
 
-For embeddings and similarity search, turn on **pgvector** on a postgres
-database (UI: the database form; API: `extensions`):
+A postgres database can run with one of three extensions (UI: the
+database form; API, `flotila.yaml` and Terraform: `extensions`):
+
+| Extension | `extensions` | Image | Postgres |
+| --- | --- | --- | --- |
+| [pgvector](https://github.com/pgvector/pgvector): embeddings and similarity search | `["vector"]` | `pgvector/pgvector:pg17` (Debian) | 13-18 |
+| [PostGIS](https://postgis.net): geographic objects and queries | `["postgis"]` | `postgis/postgis:17-3.6` (Debian) | 13-18 |
+| [TimescaleDB](https://docs.timescale.com): hypertables, compression, continuous aggregates | `["timescaledb"]` | `timescale/timescaledb:latest-pg17` (Alpine) | 15-18 |
 
 ```
 PUT /api/dbs/shop--production--main
 {"kind": "postgres", "version": "17-alpine", "extensions": ["vector"]}
 ```
 
-The database then runs the `pgvector/pgvector:pg17` image (the same Postgres
-major as `version`, 13 or newer) and creates the extension on every start,
-so it is there for the linked apps:
+The database then runs the extension's image of the same Postgres major
+as `version` and creates the extension on every start, so it is there
+for the linked apps:
 
 ```sql
+-- pgvector
 CREATE TABLE items (id bigserial PRIMARY KEY, embedding vector(1536));
 CREATE INDEX ON items USING hnsw (embedding vector_cosine_ops);
 SELECT id FROM items ORDER BY embedding <=> $1 LIMIT 10;
+-- PostGIS
+SELECT name FROM shops ORDER BY location <-> ST_MakePoint(17.11, 48.15)::geography LIMIT 5;
+-- TimescaleDB
+CREATE TABLE metrics (time timestamptz NOT NULL, device int, value double precision);
+SELECT create_hypertable('metrics', 'time');
 ```
 
-- Turning it on for an existing database keeps the data: the database
-  restarts on the new image. The pgvector image is Debian-based while the
-  default tags are Alpine, and the two sort text differently, so on that first
-  start flotila rebuilds the database's indexes once (`REINDEX DATABASE`;
-  tables are locked meanwhile, so a big database is briefly slow).
-- It cannot be turned off again (tables may use the `vector` type); a `PUT`
-  without `extensions` keeps it.
-- Backups and restore work as before. To restore a backup of a pgvector
-  database into another database, turn pgvector on there first.
+- **One extension per database.** Each runs its own image; there is no
+  image with two of them yet, so a combination is refused.
+- Turning one on for an existing database keeps the data: the database
+  restarts on the new image. pgvector's and PostGIS's images are
+  Debian-based while the default tags are Alpine, and the two sort text
+  differently, so on that first start flotila rebuilds the database's
+  indexes once (`REINDEX DATABASE`; tables are locked meanwhile, so a big
+  database is briefly slow).
+- TimescaleDB is loaded with `shared_preload_libraries` (next to
+  `pg_stat_statements` when [query insights](#query-insights) are on),
+  and its telemetry is off.
+- It cannot be turned off or changed (tables may use it); a `PUT` without
+  `extensions` keeps it.
+- Backups, restore, clones, [replicas](#postgres-replicas),
+  [point-in-time recovery](#point-in-time-recovery) and
+  [major version upgrades](#major-version-upgrades) work with every
+  extension (the target major must be in the extension's range). A
+  restore into a TimescaleDB database runs `timescaledb_pre_restore()`
+  and `timescaledb_post_restore()` around it, as TimescaleDB requires,
+  and the upgrade's row counts leave TimescaleDB's own schemas out (a
+  hypertable's count covers its chunks).
+- To restore a backup into another database, turn the same extension on
+  there first.
 
 ## Postgres replicas
 
