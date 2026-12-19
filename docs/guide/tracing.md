@@ -65,6 +65,12 @@ finds them. Most OpenTelemetry logging bridges (pino, winston, structlog,
 logback with the OpenTelemetry appender, Go's slog with otelslog) put the
 trace ID into JSON lines.
 
+## Service map
+
+The client spans also draw the traced calls on each project's
+[service map](/guide/service-map): which app calls which app, database
+or external host, how often, and how many of the calls fail.
+
 ## Who sees what
 
 Admins and users without project limits see every trace. A

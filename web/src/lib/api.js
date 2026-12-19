@@ -237,6 +237,7 @@ export const api = {
   recording: (id) => req('GET', `/api/recordings/${enc(id)}`, undefined, { raw: true }).then((r) => r.text()),
   recordingSettings: () => req('GET', '/api/recordings/settings'),
   putRecordingSettings: (body) => req('PUT', '/api/recordings/settings', body),
+  serviceMap: (name, environment, range = '1h') => req('GET', `/api/projects/${enc(name)}/map?environment=${enc(environment)}&range=${enc(range)}`),
   pricing: () => req('GET', '/api/pricing'),
   putPricing: (p) => req('PUT', '/api/pricing', p),
   deletePricing: () => req('DELETE', '/api/pricing'),

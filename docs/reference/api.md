@@ -215,6 +215,11 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),
                                  see [Quotas](/guide/concepts#quotas-and-usage)
+GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
+                                 kind:edge|app|database|external,name,status,services,detail}],
+                                 "edges":[{from,to,kind:route|link|reference|trace,labels,service,
+                                 per_minute,error_pct}],"traces":"on"|"off"|"error"}; range
+                                 15m-24h for traced calls; see [Service map](/guide/service-map)
 GET    /api/projects/{project}/costs?environment=  monthly cost estimate at the cluster's prices:
                                  {"pricing","total","environments":{env:{reserved,cost,running,
                                  running_cost}},"items":[{id,kind:app|database,environment,

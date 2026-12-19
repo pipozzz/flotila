@@ -85,6 +85,7 @@ export default defineConfig({
           { text: 'Sleeping idle apps', link: '/guide/sleeping' },
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },
           { text: 'Right-sizing', link: '/guide/rightsizing' },
+          { text: 'Service map', link: '/guide/service-map' },
           { text: 'Service level objectives', link: '/guide/slo' },
           { text: 'Cost estimates', link: '/guide/costs' },
           { text: 'Delivery metrics (DORA)', link: '/guide/dora' },

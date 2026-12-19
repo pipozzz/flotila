@@ -11,6 +11,7 @@
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
   import ProjectDORA from '../components/ProjectDORA.svelte'
+  import ServiceMap from '../components/ServiceMap.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
@@ -264,6 +265,8 @@
       {/each}
     </ul>
   </section>
+
+  <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
 
   <GitOps {project} />
 

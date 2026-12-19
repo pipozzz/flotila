@@ -1578,6 +1578,17 @@ by itself when the forecast drops. The thresholds live in the budget, not
 in an alert rule, because they are percentages of that project's amount.
 Forecasts cost a job summary per app and a metrics query, so the alert
 loop computes them at most every 5 minutes per replica.
+The service map is derived on request, never stored: routes, links and
+references come from the app and database records (references through
+the same resolver that deploys use, so the map shows what a deploy would
+wire), and traced calls from one LogsQL aggregation over the window's
+client spans. Peers are matched in a fixed order from the most to the
+least certain attribute (an app's OpenTelemetry service name, a domain,
+an ID in a Consul address, a single linked database of the span's
+db.system) and fall back to an external host, so the map never invents
+an edge between two flotila nodes on a guess. The layout is computed in
+the browser (columns by call depth), which keeps the API a plain graph
+that other tools can draw.
 
 ### Upgrades and data versions
 

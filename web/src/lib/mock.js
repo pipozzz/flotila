@@ -2026,6 +2026,37 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const cast = mockCast(r)
     return raw ? new Response(cast) : cast
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/map$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const env = url.searchParams.get('environment')
+    if (env && !pr.environments.includes(env)) fail(404, `project ${pr.name} has no environment "${env}"`)
+    const nodes = [], edges = []
+    const as = apps.filter((a) => a.project === pr.name && (!env || a.environment === env))
+    const ds = dbs.filter((d) => d.project === pr.name && (!env || d.environment === env))
+    if (as.some((a) => a.domains?.length)) nodes.push({ id: 'edge', kind: 'edge', name: 'Edge' })
+    for (const a of as) {
+      const want = a.services.reduce((n, s) => n + s.count, 0), have = a.services.reduce((n, s) => n + s.running, 0)
+      nodes.push({ id: a.id, kind: 'app', name: a.name, environment: a.environment, detail: a.image, status: !want ? 'sleeping' : !have ? 'stopped' : have < want ? 'partial' : 'running',
+        services: a.services.map((s) => ({ name: s.name, count: s.count, running: s.running, domains: s.domains, tcp_port: s.tcp_port })) })
+      if (a.domains?.length) edges.push({ from: 'edge', to: a.id, kind: 'route', labels: a.domains, service: a.services[0]?.name })
+      for (const [db, envName, o] of links[a.id] ?? []) if (ds.some((d) => d.id === db)) edges.push({ from: a.id, to: db, kind: 'link', labels: [envName + (o?.role ? ` as ${o.role}` : '')] })
+    }
+    for (const d of ds) nodes.push({ id: d.id, kind: 'database', name: d.name, environment: d.environment, detail: `${d.kind} ${d.version}`, status: d.running ? 'running' : 'stopped' })
+    const has = (id) => nodes.some((n) => n.id === id)
+    const ref = (from, to, label) => has(from) && has(to) && edges.push({ from, to, kind: 'reference', labels: [label] })
+    const trace = (from, to, per_minute, error_pct) => {
+      if (!has(from)) return
+      if (to.startsWith('ext:') && !has(to)) nodes.push({ id: to, kind: 'external', name: to.slice(4) })
+      if (has(to)) edges.push({ from, to, kind: 'trace', per_minute, error_pct })
+    }
+    const e = env || 'production'
+    ref(`${pr.name}--${e}--web`, `${pr.name}--${e}--api`, 'API_URL = ${{api.URL}}')
+    trace(`${pr.name}--${e}--web`, `${pr.name}--${e}--api`, 84.2, 0.4)
+    trace(`${pr.name}--${e}--api`, `${pr.name}--${e}--main`, 212.5, 0)
+    trace(`${pr.name}--${e}--api`, 'ext:api.stripe.com', 3.1, 6.5)
+    trace(`${pr.name}--${e}--cron`, 'ext:smtp.postmarkapp.com', 0.4, 0)
+    return { project: pr.name, environment: env, environments: pr.environments, nodes, edges, traces: 'on', range: url.searchParams.get('range') || '1h' }
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     const price = (cpu, mb, vols) => {

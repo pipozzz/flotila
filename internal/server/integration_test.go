@@ -5550,6 +5550,65 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		LogsAddr = ""
 	})
 
+	t.Run("service map", func(t *testing.T) {
+		// Nodes and edges from routes, links, references and trace spans.
+		root.t = t
+		p := "itmap"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging", "prod"}})
+		api, web, cache := p+"--staging--api", p+"--staging--web", p+"--staging--cache"
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+cache+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/apps/"+api, nil)
+		defer root.call("DELETE", "/api/apps/"+web, nil)
+		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/apps/"+api, map[string]any{"image": "traefik/whoami:v1.10",
+			"services": []any{map[string]any{"name": "web", "port": 80, "cpu": 50, "memory_mb": 32, "domains": []string{"api.itmap.localhost"}}}})
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "traefik/whoami:v1.10", "env": map[string]string{"API_URL": "${{api.URL}}"},
+			"databases": []any{map[string]any{"db": cache}},
+			"services":  []any{map[string]any{"name": "web", "port": 80, "cpu": 50, "memory_mb": 32, "domains": []string{"web.itmap.localhost"}}}})
+		traces := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintln(w, `{"resource_attr:flotila.environment":"staging","resource_attr:flotila.app":"web","span_attr:server.address":"api.stripe.com","calls":"600","errors":"60"}`)
+			fmt.Fprintln(w, `{"resource_attr:flotila.environment":"staging","resource_attr:flotila.app":"web","span_attr:server.address":"api.itmap.localhost","calls":"60"}`)
+		}))
+		defer traces.Close()
+		TracesAddr = strings.TrimPrefix(traces.URL, "http://")
+		defer func() { TracesAddr = "" }()
+
+		root.must(404, "GET", "/api/projects/"+p+"/map?environment=nope", nil)
+		root.must(422, "GET", "/api/projects/"+p+"/map?range=2y", nil)
+		m := root.must(200, "GET", "/api/projects/"+p+"/map?environment=staging", nil)
+		kinds := map[string]string{}
+		for _, n := range get(m, "nodes").([]any) {
+			kinds[fmt.Sprint(get(n, "id"))] = fmt.Sprint(get(n, "kind"))
+		}
+		if kinds["edge"] != "edge" || kinds[api] != "app" || kinds[web] != "app" || kinds[cache] != "database" || kinds["ext:api.stripe.com"] != "external" {
+			t.Fatalf("nodes %v", kinds)
+		}
+		edges := map[string]any{}
+		for _, e := range get(m, "edges").([]any) {
+			edges[fmt.Sprintf("%v>%v:%v", get(e, "from"), get(e, "to"), get(e, "kind"))] = e
+		}
+		for _, k := range []string{"edge>" + api + ":route", "edge>" + web + ":route", web + ">" + cache + ":link", web + ">" + api + ":reference",
+			web + ">ext:api.stripe.com:trace", web + ">" + api + ":trace"} {
+			if edges[k] == nil {
+				t.Fatalf("no edge %s in %v", k, edges)
+			}
+		}
+		if e := edges[web+">ext:api.stripe.com:trace"]; get(e, "per_minute") != 10.0 || get(e, "error_pct") != 10.0 {
+			t.Fatalf("trace edge %v", e)
+		}
+		if l := fmt.Sprint(get(edges[web+">"+cache+":link"], "labels")); l != "[REDIS_URL]" {
+			t.Fatalf("link labels %s", l)
+		}
+		if get(m, "traces") != "on" {
+			t.Fatalf("traces %v", get(m, "traces"))
+		}
+		// Another environment: nothing of staging.
+		if n := get(root.must(200, "GET", "/api/projects/"+p+"/map?environment=prod", nil), "nodes").([]any); len(n) != 0 {
+			t.Fatalf("prod nodes %v", n)
+		}
+	})
+
 	t.Run("env groups", func(t *testing.T) {
 		// Shared env groups and ${{name.KEY}} references, resolved before
 		// each deploy; a changed group or referenced app redeploys the apps
