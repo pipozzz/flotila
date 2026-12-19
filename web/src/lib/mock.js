@@ -514,6 +514,44 @@ function metrics(id) {
   }))
 }
 
+// Right-sizing: made-up usage per service (from its name), sized like
+// app.Rightsize on the server.
+function rightsize(a, range) {
+  const up = (v, to) => Math.ceil(v / to) * to
+  const out = (a.services ?? []).map((sv) => {
+    const cpu = sv.cpu || 200, mem = sv.memory_mb || 256, h = parseInt(hash(a.id + '/' + sv.name), 16)
+    const hours = a.environment.startsWith('pr-') ? 9 : range === '14d' ? 336 : 168
+    const cpuP95 = cpu * [0.12, 0.35, 0.6, 1.15][h % 4], memPeak = mem * [0.3, 0.55, 0.8, 0.95][(h >> 3) % 4], oom = (h >> 3) % 4 === 3 && h % 3 === 0 ? 2 : 0
+    const c = { reserved: cpu, busy: Math.round(cpuP95), peak: Math.round(cpuP95 * 1.6), suggested: cpu, verdict: 'ok' }
+    const m = { reserved: mem, busy: Math.round(memPeak * 0.9), peak: Math.round(memPeak), suggested: mem, verdict: 'ok' }
+    if (hours < 24) {
+      c.verdict = m.verdict = 'unknown'
+      c.reason = m.reason = `${hours} hours of metrics; at least 24 are needed`
+    } else {
+      const want = Math.max(up(cpuP95 * 1.3, 10), 10)
+      if (cpuP95 > cpu) Object.assign(c, { verdict: 'under', suggested: Math.max(want, up(cpu * 1.25, 10)), reason: `busy at ${Math.round(cpuP95)} MHz, above the ${cpu} reserved: it lives on what other tasks leave free` })
+      else if (want < cpu * 0.7 && cpu - want >= 50) Object.assign(c, { verdict: 'over', suggested: want, reason: `busy at ${Math.round(cpuP95)} MHz (95th percentile) of ${cpu} reserved` })
+      const wantMem = Math.max(up(memPeak * 1.25, 16), 16)
+      if (oom) Object.assign(m, { verdict: 'under', suggested: Math.max(wantMem, up(mem * 1.5, 16)), reason: `${oom} out-of-memory kills` })
+      else if (memPeak > mem * 0.9) Object.assign(m, { verdict: 'under', suggested: Math.max(wantMem, up(mem * 1.25, 16)), reason: `peaked at ${Math.round(memPeak)} MB of ${mem} reserved` })
+      else if (wantMem < mem * 0.7 && mem - wantMem >= 64) Object.assign(m, { verdict: 'over', suggested: wantMem, reason: `peaked at ${Math.round(memPeak)} MB of ${mem} reserved` })
+    }
+    const verdict = c.verdict === 'unknown' ? 'unknown' : c.verdict === 'under' || m.verdict === 'under' ? 'under' : c.verdict === 'over' || m.verdict === 'over' ? 'over' : 'ok'
+    return { app: a.id, service: sv.name, count: sv.count ?? 1, cpu: c, memory: m, oom_kills: oom, throttled: 0, hours, verdict, autoscaled: !!sv.autoscale || undefined }
+  })
+  return out
+}
+function sizeSavings(list) {
+  const sv = { cpu: 0, memory_mb: 0 }
+  for (const x of list) {
+    if (x.verdict !== 'under' && x.verdict !== 'over') continue
+    const n = Math.max(x.count, 1)
+    sv.cpu += (x.cpu.reserved - x.cpu.suggested) * n
+    sv.memory_mb += (x.memory.reserved - x.memory.suggested) * n
+  }
+  return sv
+}
+
 // Metrics history: smooth made-up curves with a daily rhythm.
 const histRanges = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '15d': 1296000 }
 function history(kind, id, range) {
@@ -1753,6 +1791,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures })
     return { ...structuredClone(pr), ...freezeView(pr) }
+  }
+  if ((m = p.match(/^\/api\/(apps|projects)\/([^/]+)\/rightsizing$/))) {
+    const range = url.searchParams.get('range') || '7d'
+    if (!['7d', '14d'].includes(range)) fail(422, 'range: 7d or 14d')
+    const name = decodeURIComponent(m[2])
+    if (m[1] === 'apps') {
+      const services = rightsize(appDetail(name).app, range)
+      return { range, services, savings: sizeSavings(services) }
+    }
+    const pr = projects.find((x) => x.name === name) ?? fail(404, 'no such project')
+    const rank = { under: 0, over: 1, ok: 2, unknown: 3 }
+    const services = apps.filter((x) => x.project === name).flatMap((a) => rightsize(appDetail(a.id).app, range))
+      .sort((a, b) => rank[a.verdict] - rank[b.verdict] || `${a.app}/${a.service}`.localeCompare(`${b.app}/${b.service}`))
+    return { range, services, savings: sizeSavings(services), quota: pr.quota }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')

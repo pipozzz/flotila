@@ -411,6 +411,7 @@ func TestIntegration(t *testing.T) {
 		root.t = t
 		// No Prometheus yet (the autoscaler job does not run here).
 		root.must(503, "GET", "/api/cluster/metrics", nil)
+		root.must(503, "GET", "/api/apps/"+appID+"/rightsizing", nil)
 		// A real Prometheus scraping the dev agent the way the autoscaler
 		// job's one does (same metrics kept), every 2 s.
 		l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -512,6 +513,95 @@ scrape_configs:
 			}
 		}
 		chart(c, "edge_requests")
+
+		// Right-sizing on the real Prometheus: the queries run, minutes of
+		// data are not enough for a suggestion.
+		rs := root.must(200, "GET", "/api/apps/"+appID+"/rightsizing?range=14d", nil)
+		if n := names(get(rs, "services"), "service"); !slices.Equal(n, []string{"web", "worker"}) || get(rs, "services", 0, "verdict") != "unknown" {
+			t.Fatalf("rightsizing %v", rs)
+		}
+		root.must(422, "GET", "/api/apps/"+appID+"/rightsizing?range=1y", nil)
+	})
+
+	t.Run("right-sizing", func(t *testing.T) {
+		root.t = t
+		// A fake Prometheus with a week of use: "big" barely uses its
+		// reservation, "small" was killed for memory.
+		id := proj + "--staging--sizer"
+		usage := map[string]map[string]float64{
+			"cpu_p95": {"big": 40, "small": 30}, "cpu_max": {"big": 90, "small": 45},
+			"mem_p95": {"big": 50, "small": 60}, "mem_max": {"big": 60, "small": 64},
+			"hours": {"big": 168, "small": 168}, "oom": {"small": 1},
+		}
+		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query().Get("query")
+			mem := strings.Contains(q, "memory_usage")
+			kind := "throttled"
+			switch {
+			case strings.HasPrefix(q, "quantile_over_time"):
+				kind = map[bool]string{true: "mem_p95", false: "cpu_p95"}[mem]
+			case strings.HasPrefix(q, "max_over_time"):
+				kind = map[bool]string{true: "mem_max", false: "cpu_max"}[mem]
+			case strings.HasPrefix(q, "count_over_time"):
+				kind = "hours"
+			case strings.Contains(q, "oom_killed"):
+				kind = "oom"
+			}
+			res := []any{}
+			if strings.Contains(q, `job="`+id+`"`) {
+				for g, v := range usage[kind] {
+					res = append(res, map[string]any{"metric": map[string]string{"task_group": g}, "value": []any{1, strconv.FormatFloat(v, 'f', -1, 64)}})
+				}
+			}
+			json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": map[string]any{"resultType": "vector", "result": res}})
+		}))
+		defer fake.Close()
+		PrometheusAddr = strings.TrimPrefix(fake.URL, "http://")
+		defer func() { PrometheusAddr = "" }()
+
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "big", "count": 2, "cpu": 500, "memory_mb": 512, "command": []string{"sleep", "3600"}},
+			map[string]any{"name": "small", "count": 1, "cpu": 100, "memory_mb": 64, "command": []string{"sleep", "3600"}},
+		}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+
+		var big, small any
+		p := root.must(200, "GET", "/api/projects/"+proj+"/rightsizing?range=7d", nil)
+		for _, x := range get(p, "services").([]any) {
+			if get(x, "app") == id {
+				switch get(x, "service") {
+				case "big":
+					big = x
+				case "small":
+					small = x
+				}
+			}
+		}
+		// big: CPU 40×1.3 → 60 MHz, memory 60×1.25 → 80 MB; small: an
+		// OOM kill → 1.5× the memory.
+		if get(big, "verdict") != "over" || get(big, "cpu", "suggested") != 60.0 || get(big, "memory", "suggested") != 80.0 {
+			t.Fatalf("big %v", big)
+		}
+		if get(small, "verdict") != "under" || get(small, "memory", "suggested") != 96.0 || get(small, "oom_kills") != 1.0 {
+			t.Fatalf("small %v", small)
+		}
+		// The first services are the too-small ones.
+		if get(p, "services", 0, "verdict") != "under" {
+			t.Fatalf("order %v", get(p, "services"))
+		}
+
+		// Apply is a PATCH of the service.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"small": map[string]any{"cpu": get(small, "cpu", "suggested"), "memory_mb": get(small, "memory", "suggested")}}})
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "services", 1, "memory_mb") != 96.0 || get(a, "app", "services", 0, "memory_mb") != 512.0 {
+			t.Fatalf("after apply %v", get(a, "app", "services"))
+		}
+		r := root.must(200, "GET", "/api/apps/"+id+"/rightsizing", nil)
+		// big: 2×(500-60) MHz, 2×(512-80) MB; small still had an OOM kill
+		// in the window: 1.5×96 → 144 MB, 48 more.
+		if sv := get(r, "savings"); get(sv, "cpu") != 880.0 || get(sv, "memory_mb") != 816.0 {
+			t.Fatalf("savings %v", sv)
+		}
 	})
 
 	t.Run("central logs", func(t *testing.T) {

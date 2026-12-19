@@ -181,6 +181,9 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),
                                  see [Quotas](/guide/concepts#quotas-and-usage)
+GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CPU/memory
+                                 against its usage over 7d or 14d, suggestions, the saving,
+                                 the quota; see [Right-sizing](/guide/rightsizing)
 DELETE /api/projects/{project}   only when empty (admin)
 POST   /api/projects/{project}/environments  {"name":"staging","from":"production"} copy (admin)
 DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
@@ -409,6 +412,11 @@ GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 1
                                  traffic_out, traffic_in for services with domains;
                                  503 without the autoscaler's Prometheus. See
                                  [Metrics history](/guide/ui#metrics-history)
+GET    /api/apps/{id}/rightsizing?range=7d  the app's services: {"range","services":[{"service",
+                                 "count","cpu","memory":{"reserved","busy","peak","suggested",
+                                 "verdict","reason"},"oom_kills","throttled","hours","verdict"}],
+                                 "savings":{"cpu","memory_mb"}}; verdict under, over, ok or
+                                 unknown; apply with PATCH. See [Right-sizing](/guide/rightsizing)
 GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance;

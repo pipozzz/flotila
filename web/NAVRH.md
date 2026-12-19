@@ -158,6 +158,15 @@ mock dátach (dev server nemá restic úložisko).
   (oranžový od 90 %, červený nad limitom), „running now“ pri CPU a pamäti
   z metrík, tabuľka po prostrediach; admin **Set/Edit quota** (modál,
   prázdne = bez limitu).
+- Right-sizing (nastavenia projektu, pod Quota and usage; aj na tabe
+  Metrics appky pod History): prepínač okna 7d/14d, veta o úspore
+  („X MHz less CPU and Y less memory reserved“), tabuľka služieb (v
+  projekte s odkazom na appku): CPU a pamäť ako prečiarknutá rezervácia →
+  návrh (červený pri malej, oranžový pri veľkej), pod tým busy/peak, čip
+  Too small / Too big / Fits / Not enough data s dôvodom, **Apply** pre
+  deployerov (modál, potom PATCH služby). V projekte len služby s
+  návrhom, „Show N more“ ukáže zvyšok. Bez Promethea vysvetlenie namiesto
+  tabuľky.
 - Webhooky (nastavenia projektu pod env groups, admin): zoznam so stavom
   (doručuje, zlyháva s časom ďalšieho pokusu, pozastavený), URL a typmi
   udalostí; **Deliveries** rozbalí posledných 30 doručení (udalosť, pokus,
@@ -378,3 +387,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-19: placement: v karte služby (formulár appky) pod objemami „Node pool“ (výber z `GET /api/pools` s počtom pripravených uzlov a autoscalingom; pri poole required/preferred) a „Spread instances“ (cez uzly / zóny / bez rozkladania). Vo formulári databázy „Node pool“ (pri úprave zamknutý: dáta sú na uzle poolu). Na stránke Cluster v hlavičke Nodes čipy poolov s počtom uzlov, keď je poolov viac.
 - 2026-12-19: log drains: v nastaveniach projektu karta „Log drains“ (pod Secret stores): zoznam drains (názov, druh Loki/Datadog/Better Stack/Syslog/HTTP, URL, rozsah prostredia · appky · úroveň, „paused“; stav za 15 min: odoslané, chyby, zahodené, počet nodov a posledná chyba), „Send test“ pre deployerov, Edit a Delete pre adminov. Formulár: názov, cieľ, URL s nápovedou podľa druhu, site (Datadog), tenant (Loki), prihlásenie (user a heslo / bearer token / nič; uložené hodnoty sa nezobrazujú, prázdne ich nechá), výber prostredí (čipy), appky, úroveň riadkov, Paused. Varovanie, ak kolektor chýba alebo beží zo starého job súboru, s odkazom na Components. V mocku má shop drains grafana (Loki, production) a datadog (warn, appka web, s chybou 403).
 - 2026-12-19: upgrade databázy na novú hlavnú verziu: na Overview databázy (postgres, mysql, mariadb; admin) karta „Upgrade to a new major version“ s tlačidlom Upgrade… Modal: nová verzia (predvolená najnovšia, napr. 18-alpine), názov novej databázy (predvolený `<názov>-<verzia>`, mení sa s verziou, kým ho používateľ neprepíše), „Switch the apps once the check passed“ a varovanie o zápisoch počas kópie. Po spustení prejde na novú databázu: hore karta „Upgrading from X (16 → 17)“ s krokmi (záloha, štart, kópia a počty riadkov, ready, switched) so spinnerom pri aktuálnom, rozbaľovacia tabuľka tabuliek s počtami riadkov v starej a novej (rozdiely červene), log kópie počas behu alebo po chybe; po „ready“ sa zobrazí „Point apps here“ s predvyplneným zdrojom. V mocku upgrade prebehne za ~16 s.
+- 2026-12-19: right-sizing: karta „Right-sizing“ v nastaveniach projektu a na tabe Metrics appky (pozri vyššie). V mocku má každá služba vymyslené využitie podľa mena (časť malá, časť veľká, náhľady bez dát), Apply prepíše CPU a pamäť služby.

@@ -44,6 +44,9 @@ code): a cluster with 50 domains stays under 10k series, around 150 MB of
 memory and 500 MB of disk for 15 days. The job reserves 384 MB for
 Prometheus.
 
+The same history sizes each service's CPU and memory reservation: see
+[Right-sizing](/guide/rightsizing).
+
 To use a Prometheus of your own instead, set `FLOTILA_PROMETHEUS=host:port`
 on the control plane; it must scrape what the job's Prometheus scrapes
 (`deploy/jobs/autoscaler.nomad.hcl`: the Nomad agents' `/v1/metrics` and the

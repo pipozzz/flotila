@@ -525,6 +525,12 @@ type Backup struct {
 	KeepDaily int    `json:"keep_daily,omitempty"` // restic retention
 }
 
+// A service's reservation when it sets none.
+const (
+	DefaultCPU      = 200 // MHz
+	DefaultMemoryMB = 256
+)
+
 // Defaults fills unset fields with HA-friendly defaults.
 func (a *App) Defaults() {
 	for i := range a.Services {
@@ -537,10 +543,10 @@ func (a *App) Defaults() {
 			}
 		}
 		if sv.CPU == 0 {
-			sv.CPU = 200
+			sv.CPU = DefaultCPU
 		}
 		if sv.MemoryMB == 0 {
-			sv.MemoryMB = 256
+			sv.MemoryMB = DefaultMemoryMB
 		}
 		if sv.TCPPort > 0 {
 			sv.Health = "" // a TCP check
