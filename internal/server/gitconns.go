@@ -375,6 +375,9 @@ func (s *Server) gitWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	deleted := ev.After != "" && strings.Trim(ev.After, "0") == ""
+	if kind == "push" && !deleted {
+		s.gitopsPushed("git", g.Name, full, ev.Ref)
+	}
 	s.repoEvent(w, r, body, kind, ev.Ref, ev.After, deleted, apps, func(project string, number int) {
 		s.commentForge(g, full, number, project, app.PreviewEnv(number))
 	})

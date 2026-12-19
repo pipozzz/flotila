@@ -9,6 +9,7 @@ package gitforge
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -252,6 +253,35 @@ func (f *Forge) Commit(ctx context.Context, full, ref string) (string, error) {
 		return "", &Error{Status: 404, Message: "no commit " + ref}
 	}
 	return cs[0].SHA, nil
+}
+
+// File reads a file of the repository at ref (a branch, tag or SHA).
+func (f *Forge) File(ctx context.Context, full, path, ref string) ([]byte, error) {
+	var res struct {
+		Type     string `json:"type"` // Gitea
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	if f.Kind == GitLab {
+		if err := f.call(ctx, "GET", f.repoPath(full)+"/repository/files/"+url.PathEscape(path)+"?ref="+url.QueryEscape(ref), nil, &res); err != nil {
+			return nil, err
+		}
+	} else {
+		esc := strings.Split(path, "/")
+		for i := range esc {
+			esc[i] = url.PathEscape(esc[i])
+		}
+		if err := f.call(ctx, "GET", f.repoPath(full)+"/contents/"+strings.Join(esc, "/")+"?ref="+url.QueryEscape(ref), nil, &res); err != nil {
+			return nil, err
+		}
+		if res.Type != "file" {
+			return nil, fmt.Errorf("git forge: %s is not a file", path)
+		}
+	}
+	if res.Encoding != "base64" {
+		return nil, fmt.Errorf("git forge: %s: unexpected encoding %q", path, res.Encoding)
+	}
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(res.Content, "\n", ""))
 }
 
 // Status sets a commit status. state: pending, success or failure.

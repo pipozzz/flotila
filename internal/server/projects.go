@@ -341,6 +341,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.store.DeleteGitOps(name); err != nil && !errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 500, err)
+		return
+	}
 	if err := s.store.DeleteSigningKey(name); err != nil {
 		httpErr(w, 500, err)
 		return

@@ -16,6 +16,7 @@
   import Policies from '../components/Policies.svelte'
   import ImageSignatures from '../components/ImageSignatures.svelte'
   import AccessPolicy from '../components/AccessPolicy.svelte'
+  import GitOps from '../components/GitOps.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -232,6 +233,8 @@
       {/each}
     </ul>
   </section>
+
+  <GitOps {project} />
 
   <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
 

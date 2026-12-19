@@ -5,6 +5,7 @@ package forgetest
 
 import (
 	"crypto/sha1"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -40,6 +41,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	repos    map[string][]string // full name → branches
+	files    map[string]string   // "full name@ref:path" → content
 	Statuses []Status
 	Comments []Comment
 	Hooks    []Hook
@@ -47,7 +49,7 @@ type Server struct {
 
 // New returns a fake of kind accepting token, whose user is login.
 func New(kind, token, login string) *Server {
-	return &Server{Kind: kind, Token: token, Login: login, repos: map[string][]string{}}
+	return &Server{Kind: kind, Token: token, Login: login, repos: map[string][]string{}, files: map[string]string{}}
 }
 
 // SHA is the fake commit of a ref ("<full name>@<branch>" for branch heads).
@@ -61,6 +63,23 @@ func (s *Server) Repo(full string, branches ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.repos[full] = branches
+}
+
+// PutFile sets a file at a ref (a branch: also at the branch's SHA).
+func (s *Server) PutFile(full, ref, path, content string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.files[full+"@"+ref+":"+path] = content
+	s.files[full+"@"+SHA(full+"@"+ref)+":"+path] = content
+}
+
+func (s *Server) file(w http.ResponseWriter, full, ref, path string) {
+	c, ok := s.files[full+"@"+ref+":"+path]
+	if !ok {
+		fail(w, 404, "404 File Not Found")
+		return
+	}
+	reply(w, map[string]string{"type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(c))})
 }
 
 // Snapshot copies what was recorded.
@@ -137,6 +156,9 @@ func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	switch {
+	case strings.HasPrefix(sub, "repository/files/"):
+		p, _ := url.PathUnescape(strings.TrimPrefix(sub, "repository/files/"))
+		s.file(w, full, r.URL.Query().Get("ref"), p)
 	case sub == "repository/branches":
 		out := []map[string]string{}
 		for _, b := range branches {
@@ -214,6 +236,9 @@ func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
 		return
 	}
 	switch {
+	case strings.HasPrefix(sub, "contents/"):
+		p, _ := url.PathUnescape(strings.TrimPrefix(sub, "contents/"))
+		s.file(w, full, r.URL.Query().Get("ref"), p)
 	case sub == "branches":
 		out := []map[string]string{}
 		for _, b := range branches {

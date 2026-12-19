@@ -35,6 +35,19 @@ func TestForges(t *testing.T) {
 			if err != nil || len(rs) != 2 || rs[1].FullName != full || rs[1].DefaultBranch != "main" {
 				t.Fatalf("repos: %+v %v", rs, err)
 			}
+			fake.PutFile(full, "main", "deploy/flotila.yaml", "project: shop\n")
+			sha, err := f.Commit(ctx, full, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, ref := range []string{"main", sha} {
+				if b, err := f.File(ctx, full, "deploy/flotila.yaml", ref); err != nil || string(b) != "project: shop\n" {
+					t.Fatalf("file at %s: %q %v", ref, b, err)
+				}
+			}
+			if _, err := f.File(ctx, full, "nope.yaml", "main"); !gitforge.NotFound(err) {
+				t.Fatalf("missing file: %v", err)
+			}
 			if bs, err := f.Branches(ctx, full); err != nil || !slices.Equal(bs, []string{"main", "feature"}) {
 				t.Fatalf("branches: %v %v", bs, err)
 			}

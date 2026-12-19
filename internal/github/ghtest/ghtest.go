@@ -69,6 +69,7 @@ type Server struct {
 	tokens   map[string]token
 	branches map[string][]string          // full name → branches
 	commits  map[string]map[string]string // full name → ref → sha
+	files    map[string]string            // "full name@ref:path" → content
 	Statuses []Status
 	Comments []Comment
 	// Deployments are recorded; NoDeployments makes tokens that ask for
@@ -82,7 +83,7 @@ type Server struct {
 
 // New returns an empty fake.
 func New() *Server {
-	s := &Server{keys: map[int64]*rsa.PublicKey{}, tokens: map[string]token{}, branches: map[string][]string{}, commits: map[string]map[string]string{}}
+	s := &Server{keys: map[int64]*rsa.PublicKey{}, tokens: map[string]token{}, branches: map[string][]string{}, commits: map[string]map[string]string{}, files: map[string]string{}}
 	m := http.NewServeMux()
 	m.HandleFunc("POST /app-manifests/{code}/conversions", s.convert)
 	m.HandleFunc("GET /app/installations", s.app(s.listInstalls))
@@ -91,6 +92,7 @@ func New() *Server {
 	m.HandleFunc("GET /installation/repositories", s.tok(s.listRepos))
 	m.HandleFunc("GET /repos/{o}/{r}/branches", s.tok(s.listBranches))
 	m.HandleFunc("GET /repos/{o}/{r}/commits/{ref}", s.tok(s.commit))
+	m.HandleFunc("GET /repos/{o}/{r}/contents/{path...}", s.tok(s.contents))
 	m.HandleFunc("POST /repos/{o}/{r}/statuses/{sha}", s.tok(s.status))
 	m.HandleFunc("POST /repos/{o}/{r}/issues/{n}/comments", s.tok(s.comment))
 	m.HandleFunc("POST /repos/{o}/{r}/deployments", s.tok(s.deployment))
@@ -108,6 +110,20 @@ func (s *Server) Repo(fullName string, branches ...string) {
 	for _, b := range branches {
 		s.commits[fullName][b] = SHA(fullName + "@" + b)
 	}
+}
+
+// PutFile commits a file to a branch of a repository added with Repo: the
+// branch gets a new head SHA (returned), at which the file can be read
+// like at the branch.
+func (s *Server) PutFile(fullName, branch, path, content string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sum := sha256.Sum256([]byte(fullName + "@" + branch + ":" + path + "\x00" + content))
+	sha := hex.EncodeToString(sum[:20])
+	s.commits[fullName][branch] = sha
+	s.files[fullName+"@"+branch+":"+path] = content
+	s.files[fullName+"@"+sha+":"+path] = content
+	return sha
 }
 
 // SHA is the fake head commit of a branch ("owner/repo@branch").
@@ -316,6 +332,15 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, t token) {
 		return
 	}
 	fail(w, 422, "No commit found for SHA: "+ref)
+}
+
+func (s *Server) contents(w http.ResponseWriter, r *http.Request, t token) {
+	c, ok := s.files[r.PathValue("o")+"/"+r.PathValue("r")+"@"+r.URL.Query().Get("ref")+":"+r.PathValue("path")]
+	if !ok {
+		fail(w, 404, "Not Found")
+		return
+	}
+	reply(w, 200, map[string]string{"type": "file", "encoding": "base64", "path": r.PathValue("path"), "content": base64.StdEncoding.EncodeToString([]byte(c))})
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request, t token) {

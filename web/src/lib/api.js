@@ -457,6 +457,11 @@ export const api = {
   deleteGitConnection: (name) => req('DELETE', `/api/git/connections/${enc(name)}`),
   gitRepos: (name) => req('GET', `/api/git/connections/${enc(name)}/repos`),
   gitBranches: (name, repo) => req('GET', `/api/git/connections/${enc(name)}/branches?repo=${encodeURIComponent(repo)}`),
+  // GitOps: the project follows a flotila.yaml in git.
+  gitops: (project) => req('GET', `/api/projects/${enc(project)}/gitops`),
+  putGitops: (project, body) => req('PUT', `/api/projects/${enc(project)}/gitops`, body),
+  deleteGitops: (project) => req('DELETE', `/api/projects/${enc(project)}/gitops`),
+  syncGitops: (project, apply) => req('POST', `/api/projects/${enc(project)}/gitops/sync${apply ? '?apply=true' : ''}`),
   putRegistry: (host, body) => req('PUT', `/api/registries/${enc(host)}`, body),
   deleteRegistry: (host) => req('DELETE', `/api/registries/${enc(host)}`),
 }

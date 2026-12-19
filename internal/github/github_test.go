@@ -47,6 +47,18 @@ func TestApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	headSHA := fake.PutFile("acme/web", "main", "deploy/flotila.yaml", "project: web\n")
+	for _, ref := range []string{"main", headSHA} {
+		if b, err := github.File(ctx, c, tok.Token, "acme", "web", "deploy/flotila.yaml", ref); err != nil || string(b) != "project: web\n" {
+			t.Fatalf("file at %s: %q %v", ref, b, err)
+		}
+	}
+	if h, err := github.Commit(ctx, c, tok.Token, "acme", "web", "main"); err != nil || h != headSHA {
+		t.Fatalf("head after the file: %s %v", h, err)
+	}
+	if _, err := github.File(ctx, c, tok.Token, "acme", "web", "nope.yaml", "main"); !github.NotFound(err) {
+		t.Fatalf("missing file: %v", err)
+	}
 	if b, err := github.Branches(ctx, c, tok.Token, "acme", "web"); err != nil || len(b) != 2 {
 		t.Fatalf("branches %v %v", b, err)
 	}

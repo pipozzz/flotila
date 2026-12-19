@@ -1348,6 +1348,55 @@ let csDecisions = [
   { id: 377, type: 'ban', scope: 'Range', value: '203.0.113.0/24', origin: 'flotila', scenario: 'blocked by admin', until: hrs(24 * 26), created: ago(86400 * 4), events: 1 },
 ]
 let csNext = 500
+// GitOps: shop follows acme/infra (apply; production waits for approvals
+// and a UI change drifted), blog only plans from a URL.
+const gitopsState = {
+  shop: { project: 'shop', config: { repo: 'https://github.com/acme/infra', branch: 'main', path: 'shop/flotila.yaml', github: 'github', mode: 'apply', role: 'deployer', interval: '5m' },
+    updated_by: 'admin', status: 'drift', checked: ago(140), commit: '9f2c4e1a7b3d5f60718293a4b5c6d7e8f9012345', file_hash: 'a1', applied: 'a1', applied_at: ago(3600 * 5),
+    plan: { project: 'shop', plan_id: 'p1', changes: [{ kind: 'app', id: 'shop--staging--web', action: 'update', fields: ['services.web.count'] }] },
+    runs: [
+      { time: ago(140), by: 'interval', result: 'drift', commit: '9f2c4e1a7b3d5f60718293a4b5c6d7e8f9012345', changes: 1 },
+      { time: ago(3600 * 5), by: 'push', result: 'waiting', commit: '9f2c4e1a7b3d5f60718293a4b5c6d7e8f9012345', changes: 2 },
+      { time: ago(86400 * 2), by: 'push', result: 'applied', commit: '1b2c3d4e5f60718293a4b5c6d7e8f90123456789', changes: 3 },
+      { time: ago(86400 * 3), by: 'push', result: 'failed', commit: '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567', changes: 0, error: 'plan: environments.staging.apps.web: services: web: port 0' },
+    ] },
+  blog: { project: 'blog', config: { url: 'https://raw.githubusercontent.com/acme/blog/main/flotila.yaml', mode: 'plan', role: 'deployer', interval: '15m' },
+    updated_by: 'admin', status: 'synced', checked: ago(420), file_hash: 'b1', plan: { project: 'blog', plan_id: 'p0', changes: [] }, runs: [] },
+}
+function gitopsMock(project, method, sub, q, body) {
+  const g = gitopsState[project]
+  const view = (x) => ({ ...structuredClone(x), next_check: x.config.paused ? undefined : new Date(Date.parse(x.checked ?? new Date()) + 5 * 60e3).toISOString(), runs: x.runs ?? [] })
+  if (method === 'GET') return g ? view(g) : { project, config: null, status: 'off', runs: [] }
+  if (method === 'DELETE') { delete gitopsState[project]; return null }
+  if (method === 'PUT') {
+    const c = { ...body }
+    const n = [c.github, c.git, c.url].filter(Boolean).length
+    if (n !== 1) fail(422, 'gitops: one of github (a GitHub App connection), git (a GitLab or Gitea connection) or url')
+    if (c.url && !/^https?:\/\//.test(c.url)) fail(422, 'gitops.url: an http(s) URL of the file')
+    if (!c.url && !/^https:\/\/[^/]+\/[^/]+\/[^/]+/.test(c.repo ?? '')) fail(422, 'gitops.repo: the repository\'s https URL, e.g. https://github.com/acme/infra')
+    if (c.self_heal && c.mode !== 'apply') fail(422, 'gitops.self_heal: only with mode apply')
+    c.mode ||= 'plan'; c.role ||= 'deployer'; c.interval ||= '5m'
+    if (!c.url) { c.branch ||= 'main'; c.path ||= 'flotila.yaml' }
+    const same = g && ['repo', 'branch', 'path', 'github', 'git', 'url'].every((k) => (g.config[k] ?? '') === (c[k] ?? ''))
+    gitopsState[project] = same ? { ...g, config: c } : { project, config: c, updated_by: me.name, status: 'pending', runs: [] }
+    if (!same && !c.paused) setTimeout(() => Object.assign(gitopsState[project], { status: 'synced', checked: new Date().toISOString(), commit: c.url ? undefined : 'c0ffee1234567890abcdef1234567890abcdef12', plan: { changes: [] } }), 2500)
+    return view(gitopsState[project])
+  }
+  if (sub === '/sync') {
+    if (!g) fail(404, `project ${project} does not follow a file (PUT its gitops first)`)
+    g.checked = new Date().toISOString()
+    if (q.get('apply') === 'true') {
+      if (g.config.mode !== 'apply') fail(422, 'apply=true: the project\'s gitops mode is plan')
+      const n = g.plan?.changes?.length ?? 0
+      g.plan = { ...g.plan, changes: (g.plan?.changes ?? []).map((c) => ({ ...c, done: true })) }
+      g.status = 'synced'; g.applied_at = g.checked
+      g.runs = [{ time: g.checked, by: me.name, result: 'applied', commit: g.commit, changes: n }, ...g.runs]
+    }
+    return view(g)
+  }
+  fail(404, 'not found')
+}
+
 const githubApps = [
   { name: 'github', org: 'acme', app_id: 912345, slug: 'flotila-github-3fa9c1', html_url: 'https://github.com/apps/flotila-github-3fa9c1', owner: 'acme',
     created: ago(86400 * 9), created_by: 'admin', pending: false, install_url: 'https://github.com/apps/flotila-github-3fa9c1/installations/new',
@@ -1454,6 +1503,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const view = groupView(g)
     return { group: view, rollout: i >= 0 && view.apps.length ? 'mock-redeploy' : '' }
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/gitops(\/sync)?$/))) return gitopsMock(decodeURIComponent(m[1]), method, m[2] ?? '', url.searchParams, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/log-drains(?:\/([^/]+))?(\/test)?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])
     if (!name) return { collector: 'ok', drains: structuredClone(logDrains.filter((d) => d.project === project)) }
