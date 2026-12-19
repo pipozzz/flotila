@@ -222,6 +222,14 @@ flotila approvals approve ap-3f9c21a0b7d4  # applies it (-m "comment"; -force wh
 flotila approvals reject ap-3f9c21a0b7d4   # or withdraw your own
 ```
 
+A higher role in a project for a while ([just-in-time access](/guide/access)):
+
+```sh
+flotila access request -p shop -role admin -for 2h -reason "rotate the prod database password"
+flotila access                          # requests: yours and those you decide (-all: finished too)
+flotila access approve ac-4f1e9a7c20b1  # or reject, revoke (end early), cancel (your pending one)
+```
+
 During a [deploy freeze](/guide/freezes) writes fail with HTTP 423 and
 the window's end. An admin of the project overrides it with
 `FLOTILA_OVERRIDE_FREEZE=true` in the environment of any command.

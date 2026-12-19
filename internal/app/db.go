@@ -630,6 +630,9 @@ type Project struct {
 	// Policies: guardrails app and database saves must pass
 	// (app/policy.go). Omitted in a PUT keeps them.
 	Policies []Policy `json:"policies,omitempty"`
+	// Access: just-in-time role elevation (app/access.go). Omitted in a
+	// PUT keeps it; {} removes it.
+	Access *AccessPolicy `json:"access,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -719,6 +722,7 @@ func (p *Project) Validate() error {
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
 		errs = append(errs, err)
 	}
+	errs = append(errs, p.Access.validate()...)
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))

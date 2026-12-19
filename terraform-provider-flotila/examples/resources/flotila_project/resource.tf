@@ -17,4 +17,6 @@ resource "flotila_project" "shop" {
     { name = "production", environments = ["production"], registries = ["ghcr.io/acme/"], min_instances = 2, verify = true, backups = true },
     { name = "small", mode = "warn", max_memory_mb = 2048 },
   ]
+  # Admin here on request, for up to 8 hours, approved by the release team.
+  access = { max_hours = 8, approvers = "release" }
 }

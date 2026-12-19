@@ -32,6 +32,8 @@ resource "flotila_project" "shop" {
     { name = "production", environments = ["production"], registries = ["ghcr.io/acme/"], min_instances = 2, verify = true, backups = true },
     { name = "small", mode = "warn", max_memory_mb = 2048 },
   ]
+  # Admin here on request, for up to 8 hours, approved by the release team.
+  access = { max_hours = 8, approvers = "release" }
 }
 ```
 
@@ -45,6 +47,7 @@ resource "flotila_project" "shop" {
 
 ### Optional
 
+- `access` (Attributes) Just-in-time access: users who see the project ask for deployer or admin here for up to max_hours with a reason; an admin of the project (or the approvers team) approves and the role ends by itself. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--access))
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
 - `policies` (Attributes List) Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--policies))
@@ -55,6 +58,19 @@ resource "flotila_project" "shop" {
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+
+<a id="nestedatt--access"></a>
+### Nested Schema for `access`
+
+Required:
+
+- `max_hours` (Number) The longest request, 1-168 hours.
+
+Optional:
+
+- `approvers` (String) A team whose members approve, next to the project's admins.
+- `break_glass` (Boolean) A request may approve itself (notified as access_break_glass).
+
 
 <a id="nestedatt--freezes"></a>
 ### Nested Schema for `freezes`

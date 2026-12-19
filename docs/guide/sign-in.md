@@ -164,6 +164,9 @@ notifications and alerts.
 
 Existing users need nothing: `role` and `projects` keep their meaning.
 
+For a role needed only now and then, [just-in-time access](/guide/access)
+grants it for a few hours on request, approved by a project admin.
+
 ## Limited API tokens
 
 A token can be narrower than its user, e.g. for a CI job that should only

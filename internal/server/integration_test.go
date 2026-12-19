@@ -6880,6 +6880,89 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)
 	})
 
+	t.Run("just-in-time access", func(t *testing.T) {
+		// A deployer asks for admin in a project for some hours; an approver
+		// team member approves; the role is in force until revoked; break
+		// glass approves itself where the project allows it.
+		root.t = t
+		const pr = "itjit"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(200, "PUT", "/api/users/itjitdev", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itjitdev", nil)
+		root.must(200, "PUT", "/api/users/itjitlead", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itjitlead", nil)
+		root.must(200, "PUT", "/api/teams/itjitleads", map[string]any{"members": []string{"itjitlead"}})
+		defer root.call("DELETE", "/api/teams/itjitleads", nil)
+		client := func(user string) *itClient {
+			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		dev, lead := client("itjitdev"), client("itjitlead")
+		ask := map[string]any{"project": pr, "role": "admin", "hours": 2, "reason": "rotate the prod database"}
+		dev.must(422, "POST", "/api/access", ask) // no policy yet
+		pol := map[string]any{"environments": []string{"prod"}, "access": map[string]any{"max_hours": 4, "approvers": "itjitleads"}}
+		dev.must(403, "PUT", "/api/projects/"+pr, pol)
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "access": map[string]any{"max_hours": 500}})
+		root.must(200, "PUT", "/api/projects/"+pr, pol)
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "description": "omitted access keeps it"})
+		dev.must(422, "POST", "/api/access", map[string]any{"project": pr, "role": "admin", "hours": 5, "reason": "x"})
+		dev.must(422, "POST", "/api/access", map[string]any{"project": pr, "role": "deployer", "hours": 1, "reason": "x"}) // has it
+		dev.must(422, "POST", "/api/access", map[string]any{"project": pr, "role": "admin", "hours": 1, "reason": "x", "break_glass": true})
+		dev.must(404, "POST", "/api/access", map[string]any{"project": "itnope", "role": "admin", "hours": 1, "reason": "x"})
+		req := dev.must(201, "POST", "/api/access", ask)
+		rid := fmt.Sprint(get(req, "id"))
+		if get(req, "state") != "pending" {
+			t.Fatalf("request %v", req)
+		}
+		dev.must(409, "POST", "/api/access", ask)
+		dev.must(403, "DELETE", "/api/projects/"+pr+"/environments/prod", nil)
+		dev.must(403, "POST", "/api/access/"+rid+"/approve", nil) // not their own
+		if l := lead.must(200, "GET", "/api/access", nil); get(l, "requests", 0, "id") != rid || get(l, "requests", 0, "can_decide") != true {
+			t.Fatalf("lead's list %v", l)
+		}
+		ok := lead.must(200, "POST", "/api/access/"+rid+"/approve", map[string]any{"note": "go"})
+		if get(ok, "state") != "approved" || get(ok, "until") == nil {
+			t.Fatalf("approved %v", ok)
+		}
+		lead.must(409, "POST", "/api/access/"+rid+"/approve", nil)
+		me := dev.must(200, "GET", "/api/me", nil)
+		if get(me, "project_roles", pr) != "admin" || get(me, "elevations", 0, "id") != rid {
+			t.Fatalf("me while elevated %v", me)
+		}
+		// Admin now: an admin-only change goes through.
+		dev.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "access": map[string]any{"max_hours": 4, "approvers": "itjitleads", "break_glass": true}})
+		// An elevated admin does not approve others' requests.
+		root.must(200, "PUT", "/api/users/itjitdev2", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itjitdev2", nil)
+		dev2 := client("itjitdev2")
+		r2 := dev2.must(201, "POST", "/api/access", ask)
+		dev.must(403, "POST", "/api/access/"+fmt.Sprint(get(r2, "id"))+"/approve", nil)
+		lead.must(200, "POST", "/api/access/"+fmt.Sprint(get(r2, "id"))+"/reject", map[string]any{"note": "no"})
+		// The requester ends it; the role is gone.
+		dev.must(200, "POST", "/api/access/"+rid+"/revoke", nil)
+		if me := dev.must(200, "GET", "/api/me", nil); get(me, "project_roles", pr) != "deployer" {
+			t.Fatalf("after revoke %v", me)
+		}
+		dev.must(403, "PUT", "/api/projects/"+pr, pol)
+		// Break glass: in force at once, notified.
+		bg := dev.must(201, "POST", "/api/access", map[string]any{"project": pr, "role": "admin", "hours": 1, "reason": "outage", "break_glass": true})
+		if get(bg, "state") != "approved" || get(bg, "decided_by") != "itjitdev" {
+			t.Fatalf("break glass %v", bg)
+		}
+		if me := dev.must(200, "GET", "/api/me", nil); get(me, "project_roles", pr) != "admin" {
+			t.Fatalf("break glass role %v", me)
+		}
+		found := false
+		for _, e := range s.findEvents(time.Now().Add(-time.Minute)) {
+			found = found || (e.Event == "access_break_glass" && strings.Contains(e.Detail, "outage"))
+		}
+		if !found {
+			t.Fatal("no access_break_glass event")
+		}
+		lead.must(200, "POST", "/api/access/"+fmt.Sprint(get(bg, "id"))+"/revoke", nil)
+	})
+
 	t.Run("deploy approvals", func(t *testing.T) {
 		root.t = t
 		const pr = "itappr"
