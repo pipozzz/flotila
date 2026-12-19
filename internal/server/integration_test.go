@@ -1297,6 +1297,46 @@ done`
 		waitOutcome("would_block")
 	})
 
+	t.Run("costs", func(t *testing.T) {
+		root.t = t
+		root.must(422, "PUT", "/api/pricing", map[string]any{"currency": "euro", "cpu_ghz_month": 4})
+		root.must(422, "PUT", "/api/pricing", map[string]any{"currency": "EUR"})
+		p := root.must(200, "PUT", "/api/pricing", map[string]any{"currency": "eur", "node": map[string]any{"monthly": 40, "cpu_ghz": 10, "memory_gb": 20}, "volume_gb_month": 0.1})
+		if get(p, "pricing", "cpu_ghz_month") != 2.0 || get(p, "pricing", "memory_gb_month") != 1.0 || get(p, "pricing", "currency") != "EUR" || get(p, "pricing", "volume_size_gb") != 10.0 {
+			t.Fatalf("pricing: %v", p)
+		}
+		defer root.call("DELETE", "/api/pricing", nil)
+		id := proj + "--staging--priced"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "count": 2, "cpu": 100, "memory_mb": 512}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitHealthy(t, root, "apps", id, 0)
+		var item any
+		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+			c := root.must(200, "GET", "/api/projects/"+proj+"/costs?environment=staging", nil)
+			for _, it := range get(c, "items").([]any) {
+				if get(it, "id") == id && get(it, "instances") == 2.0 {
+					item = it
+				}
+			}
+			if item != nil {
+				if get(c, "total", "cost") == nil || get(c, "environments", "staging") == nil {
+					t.Fatalf("totals: %v", c)
+				}
+				break
+			}
+		}
+		// 2 × 100 MHz = 0.2 GHz × 2 = 0.40; 2 × 512 MB = 1 GB × 1 = 1.00.
+		if item == nil || get(item, "cost", "cpu") != 0.4 || get(item, "cost", "memory") != 1.0 || get(item, "cost", "total") != 1.4 {
+			t.Fatalf("item: %v", item)
+		}
+		root.must(404, "GET", "/api/projects/nope/costs", nil)
+		root.must(204, "DELETE", "/api/pricing", nil)
+		if c := root.must(200, "GET", "/api/projects/"+proj+"/costs", nil); get(c, "pricing") != nil || get(c, "total", "cost") != nil {
+			t.Fatalf("without prices: %v", c)
+		}
+	})
+
 	t.Run("deploy verification", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--verified"

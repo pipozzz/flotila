@@ -85,6 +85,7 @@ export default defineConfig({
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },
           { text: 'Right-sizing', link: '/guide/rightsizing' },
           { text: 'Service level objectives', link: '/guide/slo' },
+          { text: 'Cost estimates', link: '/guide/costs' },
         ],
       },
       {
