@@ -15,7 +15,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
 ([ephemeral environments](/guide/concepts#ephemeral-environments))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `slo_fast_burn`, `slo_slow_burn`), and
+`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -81,6 +81,7 @@ alerts.
 | `check_down` | consecutive failed runs of an [uptime check](/guide/uptime) (scope: its project, the check's name as app) | 2 or more, at once |
 | `slo_fast_burn` | how fast a service burns the error budget of its [objectives](/guide/slo), over 1 hour and 5 minutes (the lower of the two) | 14.4, at once |
 | `slo_slow_burn` | the same over 6 hours and 30 minutes | 6, at once |
+| `budget` | a project's or environment's monthly cost forecast reaches a threshold of its [budget](/guide/costs#budgets) (each threshold is its own alert; no threshold in the rule) | for 15 minutes |
 
 ### Rules
 

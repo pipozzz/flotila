@@ -637,6 +637,9 @@ type Project struct {
 	// Access: just-in-time role elevation (app/access.go). Omitted in a
 	// PUT keeps it; {} removes it.
 	Access *AccessPolicy `json:"access,omitempty"`
+	// Budget: the monthly cost budget (app/budget.go). Omitted in a PUT
+	// keeps it; {} removes it.
+	Budget *Budget `json:"budget,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -727,6 +730,7 @@ func (p *Project) Validate() error {
 		errs = append(errs, err)
 	}
 	errs = append(errs, p.Access.validate()...)
+	errs = append(errs, p.Budget.validate(p.Environments)...)
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
@@ -760,6 +764,8 @@ type ProjectFile struct {
 	Freezes []Freeze `json:"freezes,omitempty"`
 	// Policies: guardrails; omitted keeps them (admins only).
 	Policies []Policy `json:"policies,omitempty"`
+	// Budget: the monthly cost budget; omitted keeps it (admins only).
+	Budget *Budget `json:"budget,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

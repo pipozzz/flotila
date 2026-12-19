@@ -53,6 +53,7 @@ var alertKinds = []alertKind{
 	{"check_down", "Check down", "count", 2, 0, true, false, "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)."},
 	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
 	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
+	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
 }
 
 // alertEvents are the kinds: channels subscribe to them like to events.
@@ -289,6 +290,14 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "check_down/")
 	} else {
 		out = append(out, cs...)
+	}
+
+	// Projects' cost budgets.
+	if bs, err := s.budgetObservations(now); err != nil {
+		slog.Debug("alerts: budgets", "err", err)
+		unknown = append(unknown, "budget/")
+	} else {
+		out = append(out, bs...)
 	}
 
 	// Memory, disk and the edge from the Prometheus of the autoscaler job.

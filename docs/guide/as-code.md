@@ -63,6 +63,8 @@ environments:
 - `policies` lists the project's [guardrail policies](/guide/policies)
   (left out: kept; an admin of the project changes them). The plan shows
   what each change breaks; apply stops at a change a deny policy refuses.
+- `budget` is the project's [monthly cost budget](/guide/costs#budgets)
+  (left out: kept; `{}` removes it; an admin of the project changes it).
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

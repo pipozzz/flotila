@@ -126,6 +126,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	if len(p.Policies) > 0 {
 		doc["policies"] = p.Policies
 	}
+	if p.Budget != nil {
+		doc["budget"] = p.Budget
+	}
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -476,7 +479,11 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget}
+	if want.Budget.Empty() {
+		want.Budget = nil // {} removes it
+	}
+	want.Budget.Normalize()
 	if want.Previews != nil && want.Previews.Max == 0 {
 		want.Previews.Max = 5
 	}
@@ -523,6 +530,11 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			want.Policies = old.Policies // omitted: kept
 		} else if !reflect.DeepEqual(norm(old.Policies), norm(want.Policies)) {
 			fields = append(fields, "policies")
+		}
+		if d.Budget == nil {
+			want.Budget = old.Budget // omitted: kept
+		} else if !reflect.DeepEqual(norm(old.Budget), norm(want.Budget)) {
+			fields = append(fields, "budget")
 		}
 		if err := want.Validate(); err != nil {
 			return nil, err

@@ -12,6 +12,7 @@ const projects = [
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
+    budget: { monthly: 60, environments: { production: 40 }, basis: 'reserved', thresholds: [80, 100] },
     ephemeral: { preview: { from: 'staging', created_by: 'peter', created: new Date(Date.now() - 3 * 3600e3).toISOString(), expires: new Date(Date.now() + 5 * 3600e3).toISOString(), status: 'active' } },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
@@ -790,6 +791,7 @@ const alertKinds = [
   { kind: 'check_down', title: 'Check down', unit: 'count', default_threshold: 2, default_for_seconds: 0, scoped: true, metrics: false, help: "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)." },
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
+  { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
 ]
 const alertRules = [
   { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'] },
@@ -1958,8 +1960,11 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
     const policies = body.policies === undefined ? pr.policies : body.policies?.length ? body.policies : undefined
     mockCheckPolicies(policies, envs)
+    let budget = body.budget === undefined ? pr.budget : body.budget
+    if (budget && !(budget.monthly > 0) && !Object.values(budget.environments ?? {}).some((v) => v > 0)) budget = undefined
+    if (budget) budget = { ...budget, basis: budget.basis || 'reserved', thresholds: [...new Set(budget.thresholds?.length ? budget.thresholds : [80, 100])].sort((x, y) => x - y) }
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access })
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/slo$/))) return { services: sloViews([decodeURIComponent(m[1])], true) }
@@ -2032,7 +2037,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
     const environments = Object.fromEntries([...new Set(items.map((i) => i.environment))].map((e) => [e, sumUp(items.filter((i) => i.environment === e))]))
     const sv = sizeSavings(apps.filter((x) => x.project === pr.name).flatMap((a) => rightsize(appDetail(a.id).app, '7d')))
-    return { project: pr.name, pricing, items, environments, total: sumUp(items), savings: { range: '7d', cpu: sv.cpu, memory_mb: sv.memory_mb, cost: price(sv.cpu, sv.memory_mb, 0) } }
+    const total = sumUp(items)
+    let budget
+    if (pr.budget && pricing) {
+      const b = pr.budget
+      const line = (amount, cost) => {
+        const f = b.basis === 'running' ? cost?.running_cost?.total : cost?.cost?.total ?? 0
+        if (f == null) return { budget: amount, percent: 0 }
+        const percent = Math.round((f / amount) * 1000) / 10
+        return { budget: amount, forecast: f, percent, reached: [...b.thresholds].reverse().find((t) => percent >= t) }
+      }
+      budget = { currency: pricing.currency, basis: b.basis, thresholds: b.thresholds, project: b.monthly ? line(b.monthly, total) : undefined,
+        environments: Object.keys(b.environments ?? {}).length ? Object.fromEntries(Object.entries(b.environments).map(([e, v]) => [e, line(v, environments[e])])) : undefined }
+    }
+    return { project: pr.name, pricing, items, environments, total, budget, savings: { range: '7d', cpu: sv.cpu, memory_mb: sv.memory_mb, cost: price(sv.cpu, sv.memory_mb, 0) } }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')

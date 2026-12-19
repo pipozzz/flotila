@@ -10,7 +10,7 @@
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  let { project } = $props()
+  let { project, p = null, saveBudget = null } = $props() // saveBudget(budget, message)
   let c = $state(null)
   let error = $state('')
   const load = () => api.projectCosts(project).then((r) => { c = r; error = '' }).catch((e) => (error = e.message))
@@ -50,6 +50,38 @@
       open = false
     } catch (err) { toast(err.message, 'bad') } finally { busy = false }
   }
+  // Budget editor (admin of the project).
+  let bOpen = $state(false)
+  let bf = $state({})
+  function editBudget() {
+    const b = p?.budget ?? {}
+    bf = { monthly: b.monthly ?? '', basis: b.basis ?? 'reserved', thresholds: (b.thresholds ?? [80, 100]).join(', '),
+      envs: Object.fromEntries((p?.environments ?? []).filter((e) => !e.startsWith('pr-')).map((e) => [e, b.environments?.[e] ?? ''])) }
+    bOpen = true
+  }
+  async function saveB(e) {
+    e?.preventDefault()
+    const thresholds = bf.thresholds.split(/[\s,]+/).filter(Boolean).map(Number)
+    if (thresholds.some((t) => !Number.isInteger(t) || t < 1 || t > 1000)) return toast('Thresholds: whole percentages between 1 and 1000', 'bad')
+    const environments = Object.fromEntries(Object.entries(bf.envs).filter(([, v]) => +v > 0).map(([k, v]) => [k, +v]))
+    if (!(+bf.monthly > 0) && !Object.keys(environments).length) return toast('Set the project\'s budget or an environment\'s', 'bad')
+    busy = true
+    try {
+      await saveBudget({ monthly: +bf.monthly || 0, environments, basis: bf.basis, thresholds }, 'Budget saved')
+      await load()
+      bOpen = false
+    } catch (err) { toast(err.message, 'bad') } finally { busy = false }
+  }
+  async function removeBudget() {
+    busy = true
+    try { await saveBudget({}, 'Budget removed'); await load(); bOpen = false } catch (err) { toast(err.message, 'bad') } finally { busy = false }
+  }
+  const budgetLines = $derived(c?.budget ? [
+    ...(c.budget.project ? [['Project', c.budget.project]] : []),
+    ...Object.entries(c.budget.environments ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+  ] : [])
+  const meterTone = (l) => (l.forecast == null ? 'bg-line' : l.percent >= 100 ? 'bg-bad' : l.reached ? 'bg-warn' : 'bg-ok')
+
   async function remove() {
     busy = true
     try { await api.deletePricing(); await load(); toast('Prices removed'); open = false } catch (err) { toast(err.message, 'bad') } finally { busy = false }
@@ -96,6 +128,29 @@
         {/if}
       </div>
     </dl>
+    <div class="mt-4 rounded-lg border border-line p-3">
+      <div class="flex items-center gap-2">
+        <h3 class="text-[13px] font-medium">Monthly budget</h3>
+        {#if c.budget}<span class="text-[11.5px] text-faint">forecast from the {c.budget.basis === 'running' ? 'used' : 'reserved'} cost · alerts at {c.budget.thresholds.join('%, ')}%</span>{/if}
+        {#if saveBudget && can.admin(project)}<button type="button" class="btn-ghost ml-auto h-7 border border-line text-[12px]" onclick={editBudget}>{c.budget ? 'Edit budget' : 'Set a budget'}</button>{/if}
+      </div>
+      {#if !c.budget}
+        <p class="mt-1 text-[12.5px] text-muted">No budget. With one, the forecast reaching a threshold (80% and 100% by default) sends a <span class="mono">budget</span> alert.</p>
+      {:else}
+        <ul class="mt-2 grid gap-2">
+          {#each budgetLines as [name, l] (name)}
+            <li class="grid grid-cols-[8rem_minmax(0,1fr)_auto] items-center gap-3 text-[12.5px]">
+              <span class={name === 'Project' ? 'font-medium' : 'mono'}>{name}</span>
+              <div class="relative h-2 overflow-hidden rounded-full bg-surface-2" role="meter" aria-label="{name} budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.min(100, l.percent)}>
+                <div class="h-full rounded-full {meterTone(l)}" style="width: {Math.min(100, l.percent)}%"></div>
+                {#each c.budget.thresholds.filter((t) => t < 100) as t (t)}<div class="absolute inset-y-0 w-0.5 bg-surface" style="left: {t}%"></div>{/each}
+              </div>
+              <span class="tabular-nums {l.percent >= 100 ? 'text-bad' : l.reached ? 'text-warn' : ''}">{l.forecast != null ? `${money(l.forecast)} of ${money(l.budget)} · ${l.percent}%` : `— of ${money(l.budget)} (needs the metrics)`}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
     {#if envs.length > 1}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-[12.5px]">
@@ -168,5 +223,30 @@
     {#if c?.pricing}<button type="button" class="btn-ghost mr-auto hover:!text-bad" onclick={remove} disabled={busy}>Remove prices</button>{/if}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="submit" form="pricing-form" class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={bOpen} title="Monthly budget">
+  <form id="budget-form" class="grid gap-3" onsubmit={saveB} novalidate>
+    <p class="text-[12.5px] text-muted">In {c?.pricing?.currency ?? 'the cluster\'s currency'}, compared with this month's forecast at the cluster's prices. Each threshold the forecast reaches sends a <span class="mono">budget</span> alert to the channels that subscribe to it.</p>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <Field label="Whole project" id="bu-mon" optional><input id="bu-mon" class="input mono" type="number" min="0" step="1" bind:value={bf.monthly} /></Field>
+      <Field label="Forecast from" id="bu-basis">
+        <select id="bu-basis" class="input" bind:value={bf.basis}><option value="reserved">What is reserved</option><option value="running">What is used (metrics)</option></select>
+      </Field>
+    </div>
+    {#if Object.keys(bf.envs ?? {}).length}
+      <div class="grid gap-3 sm:grid-cols-2">
+        {#each Object.keys(bf.envs) as e (e)}
+          <Field label="Environment {e}" id="bu-env-{e}" optional><input id="bu-env-{e}" class="input mono" type="number" min="0" step="1" bind:value={bf.envs[e]} /></Field>
+        {/each}
+      </div>
+    {/if}
+    <Field label="Alert at (percent)" id="bu-th" hint="Comma separated, e.g. 50, 80, 100."><input id="bu-th" class="input mono" bind:value={bf.thresholds} /></Field>
+  </form>
+  {#snippet footer()}
+    {#if p?.budget}<button type="button" class="btn-ghost mr-auto hover:!text-bad" onclick={removeBudget} disabled={busy}>Remove budget</button>{/if}
+    <button type="button" class="btn-ghost" onclick={() => (bOpen = false)}>Cancel</button>
+    <button type="submit" form="budget-form" class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
   {/snippet}
 </Modal>

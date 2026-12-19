@@ -106,21 +106,24 @@ func reservedNow(a *app.App, running map[string]int) (u app.Usage, n int) {
 	return u, n
 }
 
-// GET /api/projects/{project}/costs[?environment=]
-func (s *Server) getProjectCosts(w http.ResponseWriter, r *http.Request) {
-	project, env, ok := s.envGroupTarget(w, r)
-	if !ok {
-		return
-	}
+// costReport is a project's cost estimate.
+type costReport struct {
+	Pricing    *app.Pricing
+	Items      []costItem
+	Envs       map[string]*costEnv
+	Total      *costEnv
+	RunningErr error      // the metrics could not be read: no running costs
+	Sized      []*app.App // the apps, with defaults (right-sizing)
+}
+
+// projectCosts estimates project's costs (env: one environment only).
+func (s *Server) projectCosts(ctx context.Context, project, env string) (*costReport, error) {
 	pricing, err := s.store.GetPricing()
 	if errors.Is(err, store.ErrNotFound) {
 		pricing = nil
 	} else if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
 	q := (&api.QueryOptions{AllowStale: true}).WithContext(ctx)
 	summary := func(id string) (map[string]int, int) {
 		out, total := map[string]int{}, 0
@@ -140,27 +143,24 @@ func (s *Server) getProjectCosts(w http.ResponseWriter, r *http.Request) {
 		return &c
 	}
 
-	items := []costItem{}
+	rep := &costReport{Pricing: pricing, Items: []costItem{}}
 	apps, err := s.projectApps(project)
 	if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, err
 	}
-	var sized []*app.App
 	for _, a := range apps {
 		if env != "" && a.Environment != env {
 			continue
 		}
 		a.Defaults()
-		sized = append(sized, a)
+		rep.Sized = append(rep.Sized, a)
 		run, _ := summary(a.ID)
 		u, n := reservedNow(a, run)
-		items = append(items, costItem{ID: a.ID, Kind: "app", Environment: a.Environment, Instances: n, Reserved: u, Cost: price(u)})
+		rep.Items = append(rep.Items, costItem{ID: a.ID, Kind: "app", Environment: a.Environment, Instances: n, Reserved: u, Cost: price(u)})
 	}
 	ids, err := s.store.ListDBs()
 	if err != nil {
-		httpErr(w, 500, err)
-		return
+		return nil, err
 	}
 	for _, id := range ids {
 		d, err := s.store.GetDB(id)
@@ -173,12 +173,12 @@ func (s *Server) getProjectCosts(w http.ResponseWriter, r *http.Request) {
 		if n == 0 { // stopped or not placed: only its volumes
 			u.CPU, u.MemoryMB = 0, 0
 		}
-		items = append(items, costItem{ID: d.ID, Kind: "database", Environment: d.Environment, Instances: n, Reserved: u, Cost: price(u)})
+		rep.Items = append(rep.Items, costItem{ID: d.ID, Kind: "database", Environment: d.Environment, Instances: n, Reserved: u, Cost: price(u)})
 	}
 
-	out := map[string]any{"project": project, "pricing": pricing}
+	items := rep.Items
 	if jobs, err := s.projectRunningJobs(ctx, project); err != nil {
-		out["running_error"] = "metrics: " + err.Error()
+		rep.RunningErr = err
 	} else {
 		for i := range items {
 			ru, ok := jobs[items[i].ID]
@@ -222,17 +222,41 @@ func (s *Server) getProjectCosts(w http.ResponseWriter, r *http.Request) {
 			t.RunningCost = price(app.Usage{CPU: t.Running.CPU, MemoryMB: t.Running.MemoryMB, Volumes: t.Reserved.Volumes})
 		}
 	}
-	out["items"], out["environments"], out["total"] = items, envs, total
+	rep.Envs, rep.Total = envs, total
+	return rep, nil
+}
+
+// GET /api/projects/{project}/costs[?environment=]
+func (s *Server) getProjectCosts(w http.ResponseWriter, r *http.Request) {
+	project, env, ok := s.envGroupTarget(w, r)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	rep, err := s.projectCosts(ctx, project, env)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	out := map[string]any{"project": project, "pricing": rep.Pricing,
+		"items": rep.Items, "environments": rep.Envs, "total": rep.Total}
+	if rep.RunningErr != nil {
+		out["running_error"] = "metrics: " + rep.RunningErr.Error()
+	}
+	if p, err := s.store.GetProject(project); err == nil && p.Budget != nil && rep.Pricing != nil {
+		out["budget"] = budgetStatusOf(p.Budget, rep, env)
+	}
 
 	// What applying every right-sizing suggestion (7 days) would change.
 	if prom, err := s.prometheus(); err != nil {
 		out["savings_error"] = fmt.Sprintf("right-sizing needs the metrics history: %v", err)
 	} else {
-		sizes, _ := s.projectSizes(ctx, prom, sized, 7*24*time.Hour)
+		sizes, _ := s.projectSizes(ctx, prom, rep.Sized, 7*24*time.Hour)
 		sv := savingsOf(sizes)
 		cs := costSavings{Range: "7d", CPU: sv.CPU, MemoryMB: sv.MemoryMB}
-		if pricing != nil {
-			c := pricing.Monthly(sv.CPU, sv.MemoryMB, 0)
+		if rep.Pricing != nil {
+			c := rep.Pricing.Monthly(sv.CPU, sv.MemoryMB, 0)
 			cs.Cost = &c
 		}
 		out["savings"] = cs

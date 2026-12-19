@@ -19,4 +19,7 @@ resource "flotila_project" "shop" {
   ]
   # Admin here on request, for up to 8 hours, approved by the release team.
   access = { max_hours = 8, approvers = "release" }
+
+  # 500 a month for the project, 350 of it for production; alerts at 80% and 100%.
+  budget = { monthly = 500, environments = { production = 350 } }
 }

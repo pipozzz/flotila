@@ -56,6 +56,7 @@ type Server struct {
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
 	sigstoreCache
+	budgetCache
 	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
 	doraCache
 	scanner // test overrides of the scan job

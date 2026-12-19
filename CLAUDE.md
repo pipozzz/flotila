@@ -255,7 +255,9 @@ budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
 `app/slo.go`, `server/slo.go`, docs/guide/slo.md); cost estimates (cluster prices per vCPU-GHz,
 GB memory and GB volume or from a server's price in `flotila/pricing`,
 reserved and used cost per project, environment and app, right-sizing
-savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md);
+savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md; a
+project's `budget`: monthly amounts against the forecast, thresholds as
+`budget` alerts, `app/budget.go`, `server/budgets.go`);
 DORA metrics per project (deploy frequency, lead time, change failure
 rate, time to restore from the event log; builds print the commit time,
 kept per build in `flotila/dora/<app>`, job meta `flotila.build`, the

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -288,6 +289,30 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		}
 		if !reflect.DeepEqual(oldA, p.Access) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
 			httpErr(w, 403, errors.New("access: only an admin of the project can change it"))
+			return
+		}
+	}
+	// Cost budget: omitted keeps it (without environments this change
+	// removes), {} removes it; admins of the project only.
+	{
+		var oldB *app.Budget
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldB = old.Budget
+		}
+		if p.Budget == nil && oldB != nil {
+			kept := *oldB
+			kept.Environments = maps.Clone(oldB.Environments)
+			maps.DeleteFunc(kept.Environments, func(e string, _ float64) bool { return !slices.Contains(p.Environments, e) })
+			p.Budget = &kept
+			if p.Budget.Empty() {
+				p.Budget = nil
+			}
+		} else if p.Budget != nil && p.Budget.Empty() {
+			p.Budget = nil
+		}
+		p.Budget.Normalize()
+		if !reflect.DeepEqual(oldB, p.Budget) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("budget: only an admin of the project can change it"))
 			return
 		}
 	}
