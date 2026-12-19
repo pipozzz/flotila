@@ -5,6 +5,7 @@
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
   import SecretStores from '../components/SecretStores.svelte'
+  import CITrust from '../components/CITrust.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ExportCode from '../components/ExportCode.svelte'
@@ -214,6 +215,8 @@
   <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
 
   <SecretStores {project} />
+
+  <CITrust {project} />
 
   <ProjectUsage {project} />
 

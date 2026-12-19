@@ -382,7 +382,60 @@ func newClient() (*client, error) {
 	if base == "" {
 		return nil, errors.New("no server: run flotila login, or set FLOTILA_URL and FLOTILA_TOKEN")
 	}
+	if token == "" && os.Getenv("FLOTILA_OIDC") == "true" {
+		t, err := ciToken(base)
+		if err != nil {
+			return nil, fmt.Errorf("FLOTILA_OIDC: %w", err)
+		}
+		token = t
+	}
 	return newClientFrom(base, token), nil
+}
+
+// ciToken exchanges the CI job's OIDC ID token for a short-lived flotila
+// token (a project's CI trust rule must match it): GitHub Actions asks
+// the runner for one (permissions: id-token: write), elsewhere it is
+// FLOTILA_ID_TOKEN (GitLab: id_tokens: FLOTILA_ID_TOKEN: aud: flotila).
+func ciToken(base string) (string, error) {
+	aud := os.Getenv("FLOTILA_OIDC_AUDIENCE")
+	if aud == "" {
+		aud = "flotila"
+	}
+	idt := os.Getenv("FLOTILA_ID_TOKEN")
+	if u, rt := os.Getenv("ACTIONS_ID_TOKEN_REQUEST_URL"), os.Getenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN"); idt == "" && u != "" && rt != "" {
+		req, err := http.NewRequest("GET", u+"&audience="+url.QueryEscape(aud), nil)
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Authorization", "Bearer "+rt)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return "", fmt.Errorf("GitHub ID token: %w", err)
+		}
+		defer resp.Body.Close()
+		var v struct {
+			Value string `json:"value"`
+		}
+		if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&v) != nil || v.Value == "" {
+			return "", fmt.Errorf("GitHub ID token: HTTP %d (does the job have permissions: id-token: write?)", resp.StatusCode)
+		}
+		idt = v.Value
+	}
+	if idt == "" {
+		return "", errors.New("no ID token: run in GitHub Actions with permissions: id-token: write, or set FLOTILA_ID_TOKEN")
+	}
+	body, _ := json.Marshal(map[string]string{"token": idt, "project": os.Getenv("FLOTILA_PROJECT")})
+	out, _, err := newClientFrom(base, "").do("POST", "/api/auth/ci-token", body)
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(out, &r); err != nil || r.Token == "" {
+		return "", errors.New("no token in the answer")
+	}
+	return r.Token, nil
 }
 
 func newClientFrom(base, token string) *client {

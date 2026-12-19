@@ -1,0 +1,83 @@
+package store
+
+import (
+	"encoding/json"
+	"sort"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+// CI trust rules (server/citrust.go): a project trusts the ID tokens of
+// an OIDC issuer (GitHub Actions, GitLab CI, …) whose claims match, and
+// exchanges them for short-lived tokens limited to the project.
+
+const ciTrustPrefix = "flotila/ci-trust/"
+
+type CITrust struct {
+	Name     string            `json:"name"`
+	Project  string            `json:"project"`
+	Issuer   string            `json:"issuer"`
+	Audience string            `json:"audience"`
+	Claims   map[string]string `json:"claims"` // claim → pattern (* any run)
+	Role     string            `json:"role"`   // viewer | deployer
+	TTL      int               `json:"ttl_minutes"`
+	Created  time.Time         `json:"created"`
+	By       string            `json:"created_by,omitempty"`
+	// LastUsed: the last exchange (best effort, one write per minute at most).
+	LastUsed    time.Time `json:"last_used,omitzero"`
+	LastSubject string    `json:"last_subject,omitempty"`
+}
+
+func (s *Store) GetCITrust(project, name string) (*CITrust, error) {
+	v, _, err := s.c.Variables().Peek(ciTrustPrefix+project+"/"+name, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var t CITrust
+	return &t, json.Unmarshal([]byte(v.Items["trust"]), &t)
+}
+
+func (s *Store) PutCITrust(t *CITrust) error {
+	b, _ := json.Marshal(t)
+	_, _, err := s.c.Variables().Create(&api.Variable{Path: ciTrustPrefix + t.Project + "/" + t.Name, Items: api.VariableItems{"trust": string(b)}}, nil)
+	return err
+}
+
+func (s *Store) DeleteCITrust(project, name string) error {
+	_, err := s.c.Variables().Delete(ciTrustPrefix+project+"/"+name, nil)
+	return err
+}
+
+// ListCITrust: a project's rules (all with project ""), by project and name.
+func (s *Store) ListCITrust(project string) ([]*CITrust, error) {
+	prefix := ciTrustPrefix
+	if project != "" {
+		prefix += project + "/"
+	}
+	metas, _, err := s.c.Variables().PrefixList(prefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []*CITrust{}
+	for _, m := range metas {
+		v, _, err := s.c.Variables().Peek(m.Path, Stale)
+		if err != nil || v == nil {
+			continue
+		}
+		var t CITrust
+		if json.Unmarshal([]byte(v.Items["trust"]), &t) == nil {
+			out = append(out, &t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Project != out[j].Project {
+			return out[i].Project < out[j].Project
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}

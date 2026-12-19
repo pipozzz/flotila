@@ -306,6 +306,9 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if s.token != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
 			return identity{Name: "root", Role: auth.Admin, Via: "root", base: auth.Admin, baseAll: true}, nil
 		}
+		if strings.HasPrefix(tok, ciTokenPrefix) {
+			return s.ciIdentity(tok)
+		}
 		user, id, secret, ok := auth.ParseToken(tok)
 		if !ok {
 			return identity{}, errUnauth

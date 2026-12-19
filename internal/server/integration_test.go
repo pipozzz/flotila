@@ -47,6 +47,7 @@ import (
 	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/autoscale"
 	"github.com/pipozzz/flotila/internal/autoscale/hcloudtest"
+	"github.com/pipozzz/flotila/internal/ciauth/citest"
 	"github.com/pipozzz/flotila/internal/edgedns"
 	"github.com/pipozzz/flotila/internal/edgedns/cftest"
 	"github.com/pipozzz/flotila/internal/edgedns/dnstest"
@@ -6257,6 +6258,54 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if vs, err := s.store.EnvHistory(id); err != nil || len(vs) != 0 {
 			t.Fatalf("history kept after delete: %v %v", vs, err)
 		}
+	})
+
+	t.Run("ci tokens", func(t *testing.T) {
+		root.t = t
+		is := citest.New()
+		defer is.Close()
+		const pr = "itci"
+		id := pr + "--prod--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}})
+		rule := map[string]any{"issuer": is.URL, "claims": map[string]string{"repository": "acme/web", "ref": "refs/heads/*"}, "ttl_minutes": 5}
+		root.must(422, "PUT", "/api/projects/"+pr+"/ci-trust/gha", map[string]any{"issuer": is.URL, "claims": map[string]string{"repository": "*"}})
+		root.must(422, "PUT", "/api/projects/"+pr+"/ci-trust/gha", map[string]any{"issuer": "ftp://example.com", "claims": map[string]string{"sub": "x"}})
+		if r := root.must(200, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule); get(r, "role") != "deployer" || get(r, "audience") != "flotila" {
+			t.Fatalf("rule: %v", r)
+		}
+		defer root.call("DELETE", "/api/projects/"+pr+"/ci-trust/gha", nil)
+		anon := &itClient{t: t, base: hs.URL}
+		anon.must(403, "POST", "/api/auth/ci-token", map[string]any{"token": is.Sign(map[string]any{"aud": "flotila", "repository": "acme/other", "ref": "refs/heads/main"})})
+		anon.must(401, "POST", "/api/auth/ci-token", map[string]any{"token": is.Sign(map[string]any{"aud": "nope", "repository": "acme/web", "ref": "refs/heads/main"})})
+		res := anon.must(200, "POST", "/api/auth/ci-token", map[string]any{"token": is.Sign(map[string]any{"aud": "flotila", "sub": "repo:acme/web:ref:refs/heads/main", "repository": "acme/web", "ref": "refs/heads/main"})})
+		if get(res, "project") != pr || get(res, "role") != "deployer" || !strings.HasPrefix(fmt.Sprint(get(res, "token")), "flci_") {
+			t.Fatalf("exchange: %v", res)
+		}
+		ci := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(res, "token"))}
+		if me := ci.must(200, "GET", "/api/me", nil); get(me, "name") != "ci:"+pr+"/gha" || get(me, "via") != "ci" {
+			t.Fatalf("me: %v", me)
+		}
+		ci.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.36"})
+		ci.must(403, "PUT", "/api/apps/"+proj+"--staging--ci", map[string]any{"image": "busybox:1.37"}) // another project
+		ci.must(403, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule)                                  // admin route
+		forged := strings.Replace(fmt.Sprint(get(res, "token")), "flci_e", "flci_f", 1)
+		(&itClient{t: t, base: hs.URL, token: forged}).must(401, "GET", "/api/me", nil)
+		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+			if evs := root.must(200, "GET", "/api/events?type=audit&project="+pr+"&limit=50", nil); strings.Contains(fmt.Sprint(evs), "CI token for repo:acme/web") {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("no CI login in the audit log: %v", evs)
+			}
+		}
+		if l := root.must(200, "GET", "/api/projects/"+pr+"/ci-trust", nil).([]any); len(l) != 1 || get(l[0], "last_subject") != "repo:acme/web:ref:refs/heads/main" {
+			t.Fatalf("rules: %v", l)
+		}
+		// Removing the rule revokes its tokens.
+		root.must(204, "DELETE", "/api/projects/"+pr+"/ci-trust/gha", nil)
+		ci.must(401, "GET", "/api/me", nil)
 	})
 
 	t.Run("clone environment", func(t *testing.T) {

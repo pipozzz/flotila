@@ -23,6 +23,11 @@ flotila whoami
 file). `FLOTILA_URL` and `FLOTILA_TOKEN` override it, e.g. in CI.
 `flotila logout` deletes the file; revoke the token in the UI to end it.
 
+In GitHub Actions or GitLab CI no token needs to be stored at all:
+`FLOTILA_OIDC=true` exchanges the job's OIDC ID token for a short-lived
+one when a [CI trust rule](/guide/ci) of the project matches it, and
+`flotila ci-token` prints such a token for other tools.
+
 ## Apps
 
 An app is named `<project>/<environment>/<name>` (or its ID

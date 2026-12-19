@@ -303,6 +303,10 @@ export const api = {
   // Env history: versions with key names (never values); restore = PATCH env_restore.
   envHistory: (id) => req('GET', `/api/apps/${enc(id)}/env/history`),
   restoreEnv: (id, version) => req('PATCH', `/api/apps/${enc(id)}`, { env_restore: version }),
+  // CI trust rules (keyless deploys from GitHub Actions / GitLab CI).
+  ciTrust: (project) => req('GET', `/api/projects/${enc(project)}/ci-trust`),
+  putCITrust: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/ci-trust/${enc(name)}`, body),
+  deleteCITrust: (project, name) => req('DELETE', `/api/projects/${enc(project)}/ci-trust/${enc(name)}`),
   // Rollouts: one merge patch across every app a label selector matches.
   rollouts: () => req('GET', '/api/rollouts'),
   rollout: (id) => req('GET', `/api/rollouts/${enc(id)}`),

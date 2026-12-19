@@ -20,6 +20,7 @@ import (
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/ciauth"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -36,6 +37,8 @@ type Server struct {
 	sourceURL string
 
 	keyMu sync.Mutex
+
+	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
 
 	upgradeMu sync.Mutex  // one upgrade step at a time per replica
 	latest    latestCache // newest Nomad, Consul and flotila releases
@@ -79,6 +82,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /", uiHandler())
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
 	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/auth/ci-token", s.ciToken)
 	mux.HandleFunc("GET /api/system", s.need(V, s.system))
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
@@ -121,6 +125,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.put", s.putEnvGroup)))
 	mux.HandleFunc("PATCH /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.patch", s.patchEnvGroup)))
 	mux.HandleFunc("DELETE /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.delete", s.deleteEnvGroup)))
+	mux.HandleFunc("GET /api/projects/{project}/ci-trust", s.need(V, s.listCITrust))
+	mux.HandleFunc("PUT /api/projects/{project}/ci-trust/{name}", s.need(A, s.putCITrust))
+	mux.HandleFunc("DELETE /api/projects/{project}/ci-trust/{name}", s.need(A, s.deleteCITrust))
 	mux.HandleFunc("GET /api/projects/{project}/secret-stores", s.need(V, s.listSecretStores))
 	mux.HandleFunc("GET /api/projects/{project}/secret-stores/{store}", s.need(V, s.getSecretStore))
 	mux.HandleFunc("PUT /api/projects/{project}/secret-stores/{store}", s.need(A, s.putSecretStore))

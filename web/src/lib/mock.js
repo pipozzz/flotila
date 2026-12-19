@@ -1619,6 +1619,16 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/ci-trust(?:\/([^/]+))?$/))) {
+    const pj = decodeURIComponent(m[1]), list = (ciTrust[pj] ??= [])
+    if (!m[2]) return structuredClone(list)
+    const name = decodeURIComponent(m[2])
+    if (method === 'DELETE') { ciTrust[pj] = list.filter((t) => t.name !== name); return null }
+    const iss = { github: 'https://token.actions.githubusercontent.com', gitlab: 'https://gitlab.com' }[body.issuer] ?? body.issuer
+    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, created: new Date().toISOString(), created_by: me.name }
+    ciTrust[pj] = [...list.filter((x) => x.name !== name), t].sort((a, b) => a.name.localeCompare(b.name))
+    return structuredClone(t)
+  }
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/)) && method !== 'GET' && !url.searchParams.has('override_freeze')) {
     const [pj, env] = decodeURIComponent(m[2]).split('--')
@@ -2428,6 +2438,13 @@ function freezeView(pr) {
     if (next) next_freeze[e] = next
   }
   return { frozen, next_freeze }
+}
+
+// ---- CI trust rules ----
+const ciTrust = {
+  shop: [{ name: 'web-main', project: 'shop', issuer: 'https://token.actions.githubusercontent.com', audience: 'flotila', claims: { repository: 'acme/shop-web', ref: 'refs/heads/main' },
+    role: 'deployer', ttl_minutes: 15, created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',
+    last_used: new Date(Date.now() - 2 * 3600e3).toISOString(), last_subject: 'repo:acme/shop-web:ref:refs/heads/main' }],
 }
 
 // ---- approvals (protected environments) ----
