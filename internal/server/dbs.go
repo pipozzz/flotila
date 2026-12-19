@@ -199,8 +199,9 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.ID = r.PathValue("name")
-	d.Origin = nil // set by a point-in-time restore only
-	d.Primary = 0  // set by a promote only
+	d.Origin = nil  // set by a point-in-time restore only
+	d.Upgrade = nil // set by an upgrade only
+	d.Primary = 0   // set by a promote only
 	d.Failovers = nil
 	old, err := s.store.GetDB(d.ID)
 	switch {
@@ -209,7 +210,18 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("the database is a point-in-time restore that is %s; wait for it, or delete it", old.Origin.Status))
 			return
 		}
-		d.Origin, d.Primary, d.Failovers = old.Origin, old.Primary, old.Failovers
+		d.Origin, d.Primary, d.Failovers, d.Upgrade = old.Origin, old.Primary, old.Failovers, old.Upgrade
+		if old.Upgrading() {
+			httpErr(w, 409, fmt.Errorf("the database is being filled by an upgrade (%s); wait for it, or delete it", old.Upgrade.Status))
+			return
+		}
+		if d.Version != "" && d.Version != old.Version && slices.Contains(app.UpgradeKinds, old.Kind) {
+			a, b := app.MajorVersion(old.Kind, old.Version), app.MajorVersion(old.Kind, d.Version)
+			if c := app.CompareMajor(a, b); c > 0 || c < 0 && old.Kind == "postgres" {
+				httpErr(w, 422, fmt.Errorf("version: %s cannot move from %s to %s in place; upgrade into a new database instead (POST /api/dbs/%s/upgrade)", old.Kind, old.Version, d.Version, old.ID))
+				return
+			}
+		}
 		d.Name, d.Project, d.Environment = old.Name, old.Project, old.Environment // part of the ID
 		if d.Kind == "" {
 			d.Kind = old.Kind
@@ -569,6 +581,9 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	// An upgrade's copy job and its credentials.
+	s.purgeJob(render.UpgradeJobID(name), sysW)
+	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.UpgradeJobID(name)), nil)
 	purge := r.URL.Query().Get("purge_data") == "true"
 	if purge {
 		// The replicas' volumes too (also of members since removed).

@@ -530,6 +530,53 @@ How it works:
 - Only postgres, 13 or newer, and the new database runs the same image
   (version and extensions) as the old one.
 
+## Major version upgrades
+
+Postgres cannot start a data directory of an older major version, and
+MySQL and MariaDB only support some in-place upgrades and no way back. So
+flotila refuses a major version change in a database's PUT (postgres: any
+change of the major; mysql and mariadb: going back) and upgrades by
+copying into a **new database** instead. The old one is only read and stays
+until you delete it: a failed upgrade, or a check you do not like, leaves
+everything as it was, and switching back is one call.
+
+```
+POST /api/dbs/shop--production--main/upgrade
+{"name": "main-18", "version": "18-alpine", "switch": false}
+```
+
+(UI: the database's Overview → Upgrade to a new major version; CLI:
+`flotila db upgrade shop/production/main 18-alpine [-switch]`.) For
+postgres, mysql and mariadb; the version must be a newer major (Postgres
+17 → 18; MySQL 8.0 → 8.4 or 9.x; MariaDB 10.11 → 11.4: their major.minor
+series). Admins only.
+
+1. **Backup**: when the database has a backup schedule, its backup runs
+   first and the upgrade waits for it (a failed backup stops it).
+2. **New database**: same settings (resources, backups, extensions,
+   replicas, pooler, insights) with the new version, created through the
+   normal database PUT (quotas apply).
+3. **Copy**: a job with the new version's image (its client tools read the
+   older server) dumps the old database (`pg_dump -Fc`, `mysqldump` or
+   `mariadb-dump --single-transaction`), loads the dump into the new one
+   (`pg_restore --single-transaction`, the client), then counts the rows
+   of every table on both sides. A table missing on one side or with
+   other counts fails the upgrade; the table list is on the new database's
+   page (and in `GET /api/dbs/{id}/upgrade`).
+4. **Switch**: with `"switch": true` the environment's apps move over as
+   soon as the check passed; otherwise use **Point apps here** on the new
+   database (`POST /api/dbs/{new}/switch {"from": "<old id>"}`), the same
+   switch as after a [point-in-time restore](#point-in-time-recovery):
+   links, <code v-pre>${{db.KEY}}</code> references and the environment's env groups.
+
+Writes to the old database after the copy started are not in the new one
+(and a changed table fails the check): stop them first, e.g. with
+[maintenance mode](/guide/edge#maintenance-and-error-pages) on the apps, for a clean cut-over.
+Users, grants and settings made by hand inside the old server are not
+copied (the dump is the application database: its tables, views,
+functions and data). The upgrade's progress emits `db_upgrade` and
+`db_upgrade_failed` events. A step that takes over two hours fails.
+
 ## Restore drills
 
 A backup that has never been restored is a hope. A restore drill restores

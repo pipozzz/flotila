@@ -428,6 +428,7 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 		s.reconcileOnce()
 		s.reconcileReleases()
 		s.reconcilePITR()
+		s.reconcileUpgrades()
 		s.reconcileDrills()
 		s.reconcileRuns()
 		s.sweepSources()

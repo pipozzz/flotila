@@ -162,6 +162,18 @@ instances keep running and are not restarted. Without `-m` the message set
 before stays (or a generic one). See
 [maintenance and error pages](/guide/edge#maintenance-and-error-pages).
 
+## Database upgrades
+
+```sh
+flotila db upgrade shop/production/main 18-alpine            # into main-18; follows it until checked
+flotila db upgrade shop/production/main 18-alpine -switch    # and moves the apps over
+flotila db upgrade shop/production/main 8.4 -name main-new -nowait
+```
+
+A new database with the new major version is filled from the old one
+(backup first, dump and restore, row counts compared); the old one stays.
+See [Major version upgrades](/guide/databases#major-version-upgrades).
+
 ## Approvals
 
 In a [protected environment](/guide/approvals) a deployer's `deploy`,

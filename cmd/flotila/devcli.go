@@ -35,6 +35,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "ci-token": cmdCIToken, "proxy": cmdProxy,
+	"db": cmdDB,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -96,12 +97,18 @@ const devUsage = `
                                                page (all services with a domain;
                                                -allow: comma-separated IPs/CIDRs
                                                that still get through)
+  flotila db upgrade DB VERSION [-name NEW] [-switch] [-nowait]
+                                               a major version upgrade into a new
+                                               database (default name <db>-<major>):
+                                               backup, copy, row counts checked;
+                                               -switch moves the apps over when the
+                                               check passed (else POST …/switch)
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
                                                it) or reject (or withdraw your own)
 
-APP is <project>/<environment>/<name> or <project>--<environment>--<name>;
+APP and DB are <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or
 <project>/<environment>/<name>. login stores URL and token in
 ~/.config/flotila/config.json; FLOTILA_URL and FLOTILA_TOKEN override it.
@@ -1386,4 +1393,90 @@ func cmdApprovals(args []string) error {
 		return nil
 	}
 	return errors.New("approvals: want nothing (list), approve ID or reject ID")
+}
+
+// cmdDB: flotila db upgrade DB VERSION, a major version upgrade into a new
+// database, followed until it is ready (or failed).
+func cmdDB(args []string) error {
+	if len(args) == 0 || args[0] != "upgrade" {
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait]")
+	}
+	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
+	name := fs.String("name", "", "the new database (default: <db>-<major>)")
+	sw := fs.Bool("switch", false, "move the environment's apps over once the check passed")
+	nowait := fs.Bool("nowait", false, "start it and return")
+	pos, err := parseInterleaved(fs, args[1:])
+	if err != nil {
+		return err
+	}
+	if len(pos) != 2 {
+		return errors.New("db upgrade: want DB VERSION")
+	}
+	id, version := pos[0], pos[1]
+	if strings.Count(id, "/") == 2 {
+		id = strings.ReplaceAll(id, "/", "--")
+	}
+	parts := strings.Split(id, "--")
+	if *name == "" {
+		major := version
+		if i := strings.IndexFunc(major, func(r rune) bool { return r != '.' && (r < '0' || r > '9') }); i >= 0 {
+			major = major[:i]
+		}
+		*name = parts[len(parts)-1] + "-" + strings.ReplaceAll(strings.Trim(major, "."), ".", "-")
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var res struct {
+		DB string `json:"db"`
+	}
+	if err := c.doJSON("POST", "/api/dbs/"+url.PathEscape(id)+"/upgrade", map[string]any{"name": *name, "version": version, "switch": *sw}, &res); err != nil {
+		return err
+	}
+	fmt.Printf("upgrading into %s (%s)\n", res.DB, version)
+	if *nowait {
+		return nil
+	}
+	last := ""
+	for {
+		var st struct {
+			Upgrade struct {
+				Status   string   `json:"status"`
+				Error    string   `json:"error"`
+				Switched []string `json:"switched"`
+				Tables   []struct {
+					Name           string
+					Source, Target int64
+				} `json:"tables"`
+			} `json:"upgrade"`
+		}
+		if err := c.getJSON("/api/dbs/"+url.PathEscape(res.DB)+"/upgrade", &st); err != nil {
+			return err
+		}
+		u := st.Upgrade
+		if u.Status != last {
+			fmt.Println(u.Status)
+			last = u.Status
+		}
+		switch u.Status {
+		case "failed":
+			return fmt.Errorf("upgrade failed: %s", u.Error)
+		case "ready", "switched":
+			for _, t := range u.Tables {
+				fmt.Printf("  %-40s %d rows\n", t.Name, t.Target)
+			}
+			if u.Status == "switched" {
+				fmt.Printf("apps moved over: %s\n", strings.Join(u.Switched, ", "))
+				if u.Error != "" {
+					return errors.New(u.Error)
+				}
+			} else {
+				fmt.Printf("check passed; move the apps with: curl -X POST …/api/dbs/%s/switch -d '{\"from\":\"%s\"}'\n", res.DB, id)
+			}
+			return nil
+		}
+		time.Sleep(3 * time.Second)
+	}
 }

@@ -362,6 +362,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/pitr", s.need(A, s.createPITR))
 	mux.HandleFunc("GET /api/dbs/{name}/origin", s.need(V, s.getOrigin))
 	mux.HandleFunc("POST /api/dbs/{name}/switch", s.need(D, s.switchDB))
+	mux.HandleFunc("POST /api/dbs/{name}/upgrade", s.need(A, s.upgradeDB))
+	mux.HandleFunc("GET /api/dbs/{name}/upgrade", s.need(V, s.getDBUpgrade))
 	mux.HandleFunc("GET /api/dbs/{name}/members", s.need(V, s.getDBMembers))
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))

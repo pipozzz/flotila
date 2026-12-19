@@ -633,14 +633,20 @@ func (s *Server) forceBackups(id string) ([]string, error) {
 
 // backupsDone reports whether the backups forced for t all completed.
 func (s *Server) backupsDone(t *store.Target) (bool, error) {
-	for _, p := range t.Backups {
+	return s.forcedDone(t.Backups, t.Started)
+}
+
+// forcedDone reports whether the runs of the periodic backup jobs forced
+// at started all completed (an error: one failed).
+func (s *Server) forcedDone(parents []string, started time.Time) (bool, error) {
+	for _, p := range parents {
 		jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: p + "/periodic-"})
 		if err != nil {
 			return false, err
 		}
 		var last *api.JobListStub
 		for _, j := range jobs {
-			if time.Unix(0, j.SubmitTime).After(t.Started.Add(-5*time.Second)) && (last == nil || j.SubmitTime > last.SubmitTime) {
+			if time.Unix(0, j.SubmitTime).After(started.Add(-5*time.Second)) && (last == nil || j.SubmitTime > last.SubmitTime) {
 				last = j
 			}
 		}

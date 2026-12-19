@@ -1949,6 +1949,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)$/))) {
     const id = decodeURIComponent(m[1])
     const d = dbs.find((x) => x.id === id)
+    if (d?.upgrade) tickDBUpgrade(d)
     const linked = Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a)
     const { _def, ...plain } = d
     return { db: { ...plain, cpu: 500, memory_mb: _def?.memory_mb ?? 1024, backup: _def ? _def.backup : d.backup ? { schedule: '0 3 * * *', keep_daily: 7, keep_weekly: id === 'shop--production--main' ? 4 : undefined, keep_monthly: id === 'shop--production--main' ? 12 : undefined, copy: id === 'shop--production--main' || undefined, pitr: id === 'shop--production--main' || undefined, drill: id === 'shop--production--main' ? { schedule: '0 5 * * 0' } : undefined } : undefined, extensions: _def?.extensions ?? d.extensions,
@@ -1967,7 +1968,30 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { origin: structuredClone(o), logs: `── restore stdout\nflotila: restoring ${o.db} (base backup ${o.base.slice(0, 8)}, WAL up to ${o.time || 'the end of the archived WAL'}) into ${d.id}\n` +
       (o.status === 'ready' ? `restoring <Snapshot ${o.base.slice(0, 8)}> to /pgdata/flotila-wal/in\nflotila: 214 WAL files, 1.4G restored; Postgres replays to ${o.time || 'the end of the archived WAL'} on its first start\n` : '') }
   }
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/switch$/))) return switchDB(decodeURIComponent(m[1]), body.from)
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/switch$/))) {
+    const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
+    if (d?.upgrade && !['ready', 'switched'].includes(tickDBUpgrade(d).status)) fail(409, `the database is an upgrade that is ${d.upgrade.status}`)
+    const r = switchDB(id, body.from)
+    if (d?.upgrade?.status === 'ready' && d.upgrade.from === body.from) Object.assign(d.upgrade, { status: 'switched', switched: r.apps })
+    return r
+  }
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/upgrade$/))) {
+    const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
+    if (method === 'GET') {
+      if (!d?.upgrade) return {}
+      const u = tickDBUpgrade(d)
+      return { upgrade: structuredClone(u), logs: upgradeLogs(d) }
+    }
+    const major = (v) => (v.match(/^[0-9]+(\.[0-9]+)?/)?.[0] ?? '')
+    if (!['postgres', 'mysql', 'mariadb'].includes(d.kind)) fail(422, `${d.kind}: major version upgrades are for postgres, mysql and mariadb`)
+    if (!(parseFloat(major(body.version)) > parseFloat(major(d.version)))) fail(422, `version: "${body.version}" is not a newer major version than "${d.version}"`)
+    const nid = `${d.project}--${d.environment}--${body.name}`
+    if (dbs.some((x) => x.id === nid)) fail(409, `a database named "${body.name}" exists in this environment`)
+    const upgrade = { from: id, from_version: d.version, run_id: Date.now().toString(36), status: d.backup ? 'backing_up' : 'starting', backup: d.backup ? `flotila-backup-${id}` : undefined,
+      switch: !!body.switch || undefined, created: new Date().toISOString(), by: 'admin', _t0: Date.now() }
+    dbs.push({ id: nid, name: body.name, kind: d.kind, version: body.version, status: 'running', running: 1, node: 'node-1', backup: d.backup, project: d.project, environment: d.environment, upgrade })
+    return { db: nid, upgrade: structuredClone(upgrade) }
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
@@ -1993,6 +2017,30 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { name: id, restore_id: restores[id].id }
   }
   throw new Error(`mock: ${method} ${p} not handled`)
+}
+
+// A mock upgrade moves on with time: backup 4 s, start 4 s, copy 8 s.
+function tickDBUpgrade(d) {
+  const u = d.upgrade
+  if (!u._t0 || ['ready', 'switched', 'failed'].includes(u.status)) return u
+  const s = (Date.now() - u._t0) / 1000
+  const steps = [...(u.backup ? [['backing_up', 4]] : []), ['starting', 4], ['copying', 8]]
+  let t = 0
+  for (const [st, len] of steps) { t += len; if (s < t) { u.status = st; return u } }
+  u.tables = [['public.orders', 18412], ['public.order_items', 52977], ['public.customers', 4210], ['public.products', 318], ['public.schema_migrations', 87]].map(([name, n]) => ({ name, source: n, target: n }))
+  u.finished = new Date().toISOString()
+  u.status = 'ready'
+  if (u.switch) {
+    const r = switchDB(d.id, u.from)
+    Object.assign(u, { status: 'switched', switched: r.apps })
+  }
+  return u
+}
+function upgradeLogs(d) {
+  const u = d.upgrade
+  if (['backing_up', 'starting'].includes(u.status)) return ''
+  return `── copy stdout\nflotila: copying ${u.from} (${u.from_version}) into ${d.id} (${d.version})\n-rw-r--r-- 1 root root 48213004 dump\n` +
+    (u.tables ? `flotila: copied; counting rows\n${u.tables.map((t) => `flotila: table ${t.source} ${t.target} ${t.name}`).join('\n')}\nflotila: check passed\n` : '')
 }
 
 // A pretend shell for the demo: same interface as the WebSocket the Shell

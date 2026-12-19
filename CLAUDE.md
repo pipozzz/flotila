@@ -151,6 +151,11 @@ terminate, read by psql through exec, `server/insights.go`);
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`);
+major version upgrades of postgres, mysql and mariadb (a new database
+with the target version filled by a copy job in its image, pre-upgrade
+backup, row counts per table checked, apps switched; the old one stays;
+in-place major changes refused; `render/upgrade.go`,
+`server/dbupgrade.go`, `flotila db upgrade`);
 multi-service apps (web with domains, workers; `start_timeout` per
 service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
 PR previews (GitHub/GitLab); environment copy; users with roles

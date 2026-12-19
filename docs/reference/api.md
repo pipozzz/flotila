@@ -586,6 +586,15 @@ POST   /api/dbs/{id}/switch    {"from":"<db id>"} (deployer): the environment's 
                                  use "from" (links, ${{from.KEY}} in env and in the
                                  environment's env groups) use this database instead, and
                                  redeploy → {"apps","groups","skipped_groups","rollout","errors"}
+POST   /api/dbs/{id}/upgrade   {"name":"main-18","version":"18-alpine","switch":false} (admin):
+                                 a major version upgrade into a new database (postgres, mysql,
+                                 mariadb): backup, copy, row counts checked, switch → {"db",
+                                 "upgrade"}; 422 not a newer major, 409 name taken or an upgrade
+                                 running; see [Major version upgrades](/guide/databases#major-version-upgrades)
+GET    /api/dbs/{id}/upgrade   on the new database: {"upgrade": {from, from_version, status
+                                 (backing_up | starting | copying | ready | switched | failed),
+                                 error, tables: [{name, source, target}], switched, created,
+                                 finished}, "logs"}; {} for other databases
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{id}
 POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)
