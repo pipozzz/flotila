@@ -179,6 +179,11 @@ admin_token = "{{ .ADMIN_TOKEN.Value }}"
 		DestPath:     ptr("secrets/db.env"),
 		Envvars:      ptr(true),
 	}}
+	if d.Rotate != nil {
+		// The password is set in the running database when it rotates;
+		// the env only matters when the data directory is created.
+		task.Templates[0].ChangeMode = ptr("noop")
+	}
 	return task
 }
 

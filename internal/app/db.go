@@ -123,6 +123,8 @@ type Database struct {
 	Insights *bool `json:"insights,omitempty"`
 	// Placement: the node pool the database (its volumes) lives in.
 	Placement *Placement `json:"placement,omitempty"`
+	// Rotate: the platform may change the password (Rotation).
+	Rotate *Rotation `json:"rotate,omitempty"`
 }
 
 // InsightsOn reports whether postgres runs with pg_stat_statements.
@@ -507,6 +509,7 @@ func (d *Database) Validate() error {
 			errs = append(errs, err)
 		}
 	}
+	errs = append(errs, d.validateRotation()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {
 			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))

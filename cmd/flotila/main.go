@@ -104,6 +104,7 @@ func main() {
 	go srv.LogDrainSync(ctx, time.Minute)
 	go srv.Canary(ctx, 10*time.Second)
 	go srv.DBFailover(ctx, 10*time.Second)
+	go srv.Rotations(ctx, 30*time.Second)
 	go srv.Sleep(ctx, time.Minute)
 	go srv.Schedules(ctx, 30*time.Second)
 	go srv.Webhooks(ctx, 5*time.Second)
