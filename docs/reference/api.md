@@ -312,6 +312,18 @@ POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Ret
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
                                  a change in a protected environment gets "approval" (its ID)
                                  instead of "done"
+GET    /api/projects/{p}/gitops  the project's GitOps: {"config":{"repo","branch","path","github"|"git"|"url",
+                                 "mode":"plan"|"apply","role":"deployer"|"admin","self_heal","prune",
+                                 "interval","paused"},"status":"off"|"pending"|"synced"|"drift"|"waiting"|"error",
+                                 "error","checked","next_check","commit","file_hash","applied","applied_at",
+                                 "plan" (the last plan, as POST /api/plan returns it),"runs":[{"time","by",
+                                 "result":"applied"|"waiting"|"drift"|"failed","commit","changes","error"}],
+                                 "running"}; see [GitOps](/guide/gitops)
+PUT    /api/projects/{p}/gitops  {config} (admin; 422 when the connection cannot read the repository;
+                                 a git connection's repository gets its webhook)
+DELETE /api/projects/{p}/gitops  stop following the file (admin); what was applied stays
+POST   /api/projects/{p}/gitops/sync  check now (deployer; 409 while one runs) → the status;
+                                 ?apply=true (admin, mode apply) also applies drift
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
                                  (shadowed_by on a built-in one a registry replaces);

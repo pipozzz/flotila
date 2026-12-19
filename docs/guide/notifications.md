@@ -5,13 +5,14 @@ Slack, Discord or Microsoft Teams webhook, Telegram bot (`token` + `chat`),
 email over SMTP, ntfy, PagerDuty, or a generic webhook that receives the
 event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
-`drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)) and `access_break_glass` ([just-in-time access](/guide/access)) by default; also `db_rotated`, `deploy_succeeded`, `build_succeeded`,
+`drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
 `deploy_verified` ([deploy verification](/guide/verification)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,
 `app_wake` ([sleeping apps](/guide/sleeping)), `approval_requested`,
 `approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,
-`access_decided` ([just-in-time access](/guide/access))) and [alerts](#alerts) (`node_down`, `service_down`,
+`access_decided` ([just-in-time access](/guide/access)), `gitops_applied`,
+`gitops_drift` ([GitOps](/guide/gitops))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
 `check_down`, `slo_fast_burn`, `slo_slow_burn`), and
 optionally projects. The URL or

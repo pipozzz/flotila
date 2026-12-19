@@ -278,6 +278,27 @@ func Commit(ctx context.Context, c *http.Client, token, owner, repo, ref string)
 	return res.SHA, err
 }
 
+// File reads a file of the repository at ref (a branch, tag or SHA).
+// The contents API serves files up to 1 MB, plenty for a flotila.yaml.
+func File(ctx context.Context, c *http.Client, token, owner, repo, path, ref string) ([]byte, error) {
+	var res struct {
+		Type     string `json:"type"`
+		Encoding string `json:"encoding"`
+		Content  string `json:"content"`
+	}
+	esc := strings.Split(path, "/")
+	for i := range esc {
+		esc[i] = url.PathEscape(esc[i])
+	}
+	if err := call(ctx, c, "token "+token, "GET", fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s", url.PathEscape(owner), url.PathEscape(repo), strings.Join(esc, "/"), url.QueryEscape(ref)), nil, &res); err != nil {
+		return nil, err
+	}
+	if res.Type != "file" || res.Encoding != "base64" {
+		return nil, fmt.Errorf("github: %s is not a file", path)
+	}
+	return base64.StdEncoding.DecodeString(strings.ReplaceAll(res.Content, "\n", ""))
+}
+
 // Status sets a commit status: state pending | success | failure | error.
 func Status(ctx context.Context, c *http.Client, token, owner, repo, sha, state, context_, desc, target string) error {
 	if len(desc) > 140 {

@@ -2612,6 +2612,129 @@ done`
 		root.must(200, "POST", "/api/plan", yml)
 	})
 
+	t.Run("gitops", func(t *testing.T) {
+		root.t = t
+		const p = "itgo"
+		root.call("DELETE", "/api/projects/"+p, nil)
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		var mu sync.Mutex
+		file := ""
+		fs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			defer mu.Unlock()
+			if file == "" {
+				http.NotFound(w, r)
+				return
+			}
+			io.WriteString(w, file)
+		}))
+		defer fs.Close()
+		setFile := func(f string) { mu.Lock(); file = f; mu.Unlock() }
+		doc := func(a string) string {
+			return "project: " + p + "\nenvironments:\n  staging:\n    env_groups:\n      shared: {env: {A: \"" + a + "\"}}\n"
+		}
+		group := "/api/projects/" + p + "/env-groups/shared?environment=staging"
+
+		if g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil); get(g, "status") != "off" {
+			t.Fatalf("no config: %v", g)
+		}
+		root.must(404, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		root.must(422, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": fs.URL, "mode": "sync"})
+		root.must(422, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"repo": "https://github.com/acme/infra", "github": "nope"})
+		root.must(400, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": fs.URL, "unknown": true})
+		g := root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": fs.URL + "/flotila.yaml"})
+		if get(g, "status") != "pending" || get(g, "config", "mode") != "plan" || get(g, "config", "role") != "deployer" {
+			t.Fatalf("put: %v", g)
+		}
+
+		// No file yet: an error, recorded once.
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		if get(g, "status") != "error" || !strings.Contains(fmt.Sprint(get(g, "error")), "404") {
+			t.Fatalf("missing file: %v", g)
+		}
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		if n := len(get(g, "runs").([]any)); n != 1 {
+			t.Fatalf("the same error recorded %d times: %v", n, g)
+		}
+
+		// Mode plan: the file's env group is drift, nothing applied.
+		setFile(doc("1"))
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		if get(g, "status") != "drift" || len(get(g, "plan", "changes").([]any)) != 1 || get(g, "runs", 0, "result") != "drift" {
+			t.Fatalf("plan mode: %v", g)
+		}
+		root.must(404, "GET", group, nil)
+		root.must(422, "POST", "/api/projects/"+p+"/gitops/sync?apply=true", nil) // mode plan
+
+		// Mode apply: applied once.
+		root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": fs.URL + "/flotila.yaml", "mode": "apply"})
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		if get(g, "status") != "synced" || get(g, "runs", 0, "result") != "applied" || get(g, "applied") != get(g, "file_hash") {
+			t.Fatalf("apply: %v", g)
+		}
+		if gr := root.must(200, "GET", group, nil); fmt.Sprint(get(gr, "env_keys")) != "[A]" {
+			t.Fatalf("applied group: %v", gr)
+		}
+		runs := len(get(g, "runs").([]any))
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		if get(g, "status") != "synced" || len(get(g, "runs").([]any)) != runs {
+			t.Fatalf("again: %v", g)
+		}
+
+		// A change outside the file is drift: reported, not reverted,
+		// until an admin applies it (or self_heal).
+		root.must(200, "PUT", group, map[string]any{"env": map[string]string{"A": "2", "B": "x"}})
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil)
+		if get(g, "status") != "drift" || get(g, "runs", 0, "result") != "drift" {
+			t.Fatalf("drift: %v", g)
+		}
+		g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync?apply=true", nil)
+		if get(g, "status") != "synced" {
+			t.Fatalf("apply drift: %v", g)
+		}
+		if gr := root.must(200, "GET", group, nil); fmt.Sprint(get(gr, "env_keys")) != "[A]" {
+			t.Fatalf("drift reverted: %v", gr)
+		}
+		root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": fs.URL + "/flotila.yaml", "mode": "apply", "self_heal": true})
+		root.must(200, "PUT", group, map[string]any{"env": map[string]string{"A": "3"}})
+		if g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil); get(g, "status") != "synced" || get(g, "runs", 0, "result") != "applied" {
+			t.Fatalf("self heal: %v", g)
+		}
+
+		// A new version of the file is applied by the loop.
+		setFile(doc("4") + "    apps: {}\n")
+		root.must(200, "PUT", "/api/projects/"+p+"/gitops", map[string]any{"url": fs.URL + "/flotila.yaml", "mode": "apply"}) // due now
+		s.gitopsOnce(time.Now().UTC())
+		if g = root.must(200, "GET", "/api/projects/"+p+"/gitops", nil); get(g, "status") != "synced" || get(g, "runs", 0, "by") != "push" {
+			t.Fatalf("loop: %v", g)
+		}
+		// ${NAME} placeholders are the CLI's: refused here.
+		setFile(doc("${SECRET}"))
+		if g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil); get(g, "status") != "error" || !strings.Contains(fmt.Sprint(get(g, "error")), "${SECRET}") {
+			t.Fatalf("placeholder: %v", g)
+		}
+		// Another project's file is refused.
+		setFile(strings.Replace(doc("5"), "project: "+p, "project: other", 1))
+		if g = root.must(200, "POST", "/api/projects/"+p+"/gitops/sync", nil); get(g, "status") != "error" || !strings.Contains(fmt.Sprint(get(g, "error")), `describes project "other"`) {
+			t.Fatalf("other project: %v", g)
+		}
+		// Notifications: applied and failed runs.
+		evs := map[string]bool{}
+		for _, e := range s.gitopsEvents(time.Now().Add(-time.Hour)) {
+			if e.Project == p {
+				evs[e.Event] = true
+			}
+		}
+		if !evs["gitops_applied"] || !evs["gitops_failed"] || !evs["gitops_drift"] {
+			t.Fatalf("events: %v", evs)
+		}
+		root.must(204, "DELETE", "/api/projects/"+p+"/gitops", nil)
+		if g := root.must(200, "GET", "/api/projects/"+p+"/gitops", nil); get(g, "status") != "off" {
+			t.Fatalf("deleted: %v", g)
+		}
+	})
+
 	t.Run("policies", func(t *testing.T) {
 		root.t = t
 		p := "itpol"
@@ -6671,6 +6794,27 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if _, err := s.store.GetGitHubDeployment("itgh--pr-7--shop"); err == nil {
 			t.Fatalf("preview's record after close: %v", err)
 		}
+
+		// GitOps from the repository: a push to the followed branch syncs.
+		root.must(422, "PUT", "/api/projects/"+ghProj+"/gitops", map[string]any{"repo": "https://github.com/acme/other", "github": "gh"})
+		root.must(200, "PUT", "/api/projects/"+ghProj+"/gitops", map[string]any{"repo": "https://github.com/acme/shop", "github": "gh", "path": "deploy/flotila.yaml", "mode": "apply"})
+		gyml := "project: " + ghProj + "\npreviews: {from: staging, domain: pv.it.localhost, max: 2}\nenvironments:\n  staging:\n    env_groups:\n      fromgit: {env: {G: \"1\"}}\n"
+		headSHA := fake.PutFile("acme/shop", "main", "deploy/flotila.yaml", gyml)
+		if code, _ := hook("push", map[string]any{"ref": "refs/heads/main", "after": headSHA, "repository": repo}); code != 200 {
+			t.Fatalf("gitops push: %d", code)
+		}
+		var gs any
+		for i := 0; i < 100; i++ {
+			gs = root.must(200, "GET", "/api/projects/"+ghProj+"/gitops", nil)
+			if get(gs, "status") != "pending" && get(gs, "running") != true {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if get(gs, "status") != "synced" || get(gs, "commit") != headSHA || get(gs, "runs", 0, "by") != "push" {
+			t.Fatalf("gitops after a push: %v", gs)
+		}
+		root.must(200, "GET", "/api/projects/"+ghProj+"/env-groups/fromgit?environment=staging", nil)
 
 		root.must(204, "DELETE", "/api/apps/"+shop, nil)
 		root.must(204, "DELETE", "/api/projects/"+ghProj, nil)

@@ -238,6 +238,9 @@ the window's end. An admin of the project overrides it with
 
 `flotila export`, `plan` and `apply` work on a whole project in a file:
 see [Projects as code](/guide/as-code). They use the same sign-in.
+A project that follows its file in git ([GitOps](/guide/gitops)) shows its
+sync with `flotila gitops <project>`; `flotila gitops <project> sync`
+checks now (`-apply`: also apply drift, admin).
 
 ## Template registries
 

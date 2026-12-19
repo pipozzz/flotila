@@ -1,6 +1,7 @@
 # Projects as code
 
-A project can live in a file in git: export it, change it, plan, apply.
+A project can live in a file in git: export it, change it, plan, apply
+(or let flotila apply each push: [GitOps](/guide/gitops)).
 The same binary is the client (sign in with `flotila login`, see
 [Command line](/guide/cli), or set the environment):
 

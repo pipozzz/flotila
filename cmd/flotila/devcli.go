@@ -35,7 +35,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -119,6 +119,10 @@ const devUsage = `
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]
                                                ask for a higher role in a project
   flotila access approve|reject|revoke|cancel ID [-m NOTE]
+  flotila gitops PROJECT [sync [-apply]]      the project's sync from flotila.yaml in
+                                               git: source, status, drift, recent runs;
+                                               sync checks now (-apply: also apply
+                                               drift, admin)
 
 APP and DB are <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or

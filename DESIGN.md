@@ -798,6 +798,25 @@ ordered around them: written before the apps, since an app may only take
 a group that exists, and deleted after the apps, since a group in use
 cannot be deleted.
 
+### GitOps
+A project that follows a file in git (`server/gitops.go`) reuses plan and
+apply rather than adding a reconciler: a check reads the file, runs
+`makePlan` and, in mode apply, `runPlan`, as the worker identity
+`gitops:<project>`. Its role is deployer by default, so protected
+environments turn changes into approvals and freezes hold exactly as for a
+person, and project settings need an explicit `role: admin`. The record
+(`flotila/gitops/<project>`) holds the config and the last check, and its
+own lease, so any replica checks a project and only one at a time; pushes
+arrive through the connections' existing webhooks and mark it due, the
+interval covers URLs and lost webhooks. What is applied is keyed by the
+file's hash, not the commit: a commit that does not touch the file
+changes nothing, and drift (a change made in the UI) is reported rather
+than undone, because undoing a human's fix during an incident is worse
+than a stale file; `self_heal` opts into that. Secrets stay out of git:
+`${NAME}` is the CLI's and refused here, `null` keeps the stored value.
+Files come from the forges' contents APIs with the connections' tokens,
+so the control plane needs no git binary.
+
 ### docker-compose import
 `internal/compose` converts a compose file into a `flotila.yaml`, never into
 API calls: the result goes through plan/apply like any file, so there is no

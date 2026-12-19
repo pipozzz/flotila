@@ -51,7 +51,6 @@ import (
 	"github.com/pipozzz/flotila/internal/compose"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
-	"github.com/pipozzz/flotila/internal/yamlx"
 	"sigs.k8s.io/yaml"
 )
 
@@ -92,28 +91,7 @@ func readDoc(r *http.Request, w http.ResponseWriter) (*iacDoc, error) {
 	if err != nil {
 		return nil, err
 	}
-	js, err := yamlx.ToJSON(raw)
-	if err != nil {
-		return nil, fmt.Errorf("parse: %w", err)
-	}
-	var d iacDoc
-	dec := json.NewDecoder(bytes.NewReader(js))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&d); err != nil {
-		return nil, fmt.Errorf("parse: %w", err)
-	}
-	if err := app.ValidProject(d.Project); err != nil {
-		return nil, err
-	}
-	if len(d.Environments) == 0 {
-		return nil, errors.New("environments: at least one")
-	}
-	for e := range d.Environments {
-		if err := app.ValidSegment("environment", e); err != nil {
-			return nil, err
-		}
-	}
-	return &d, nil
+	return parseDoc(raw)
 }
 
 // exportProject: GET /api/projects/{project}/export[?format=json]
