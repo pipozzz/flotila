@@ -353,6 +353,10 @@ func (s *Server) switchDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("the database is a point-in-time restore that is %s", dst.Origin.Status))
 		return
 	}
+	if dst.Upgrading() || dst.Upgrade != nil && dst.Upgrade.Status == "failed" {
+		httpErr(w, 409, fmt.Errorf("the database is an upgrade that is %s", dst.Upgrade.Status))
+		return
+	}
 	src, err := s.store.GetDB(body.From)
 	if err != nil || !who(r).sees(src.Project) {
 		httpErr(w, 422, fmt.Errorf("from: no database %q", body.From))
@@ -367,6 +371,7 @@ func (s *Server) switchDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, code, err)
 		return
 	}
+	s.upgradeSwitched(dst, src.ID, res.Apps)
 	writeJSON(w, res)
 }
 

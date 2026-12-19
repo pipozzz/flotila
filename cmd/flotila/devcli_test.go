@@ -248,3 +248,21 @@ func TestMaintenance(t *testing.T) {
 		t.Fatal("bad argument: no error")
 	}
 }
+
+func TestDBUpgrade(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"POST /api/dbs/shop--prod--main/upgrade":    `{"db":"shop--prod--main-8-4"}`,
+		"GET /api/dbs/shop--prod--main-8-4/upgrade": `{"upgrade":{"status":"switched","switched":["shop--prod--web"],"tables":[{"name":"t","source":3,"target":3}]}}`,
+	})
+	if err := cmdDB([]string{"upgrade", "shop/prod/main", "8.4", "-switch"}); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	json.Unmarshal([]byte(f.body["POST /api/dbs/shop--prod--main/upgrade"]), &got)
+	if got["name"] != "main-8-4" || got["version"] != "8.4" || got["switch"] != true {
+		t.Fatalf("body %v", got)
+	}
+	if err := cmdDB([]string{"upgrade", "shop/prod/main"}); err == nil {
+		t.Fatal("no version: no error")
+	}
+}

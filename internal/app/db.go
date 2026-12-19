@@ -96,6 +96,9 @@ type Database struct {
 	// Origin: the database was created by a point-in-time restore of
 	// another one (set by the platform, never by a PUT).
 	Origin *DBOrigin `json:"origin,omitempty"`
+	// Upgrade: the database was created by a major version upgrade of
+	// another one (set by the platform, never by a PUT).
+	Upgrade *DBUpgrade `json:"upgrade,omitempty"`
 	// Replicas (postgres, mysql, mariadb): standbys that replicate from
 	// the primary (Postgres streaming, MySQL/MariaDB GTID replication),
 	// each on its own volume (another node when there is one). They serve

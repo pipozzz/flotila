@@ -4761,6 +4761,82 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("database upgrade", func(t *testing.T) {
+		// A major version upgrade: postgres 16 into a new postgres 17
+		// database, the row counts checked, the app switched over. The
+		// copy job reaches both databases over the network
+		// (FLOTILA_IT_IFACE=docker0); without it the API and its guards.
+		root.t = t
+		p := "itup"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		src, dst, web := p+"--staging--main", p+"--staging--main-17", p+"--staging--web"
+		defer func() {
+			root.call("DELETE", "/api/apps/"+web, nil)
+			for _, d := range []string{dst, src} {
+				root.call("DELETE", "/api/dbs/"+d+"?purge_data=true", nil)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "version": "16-alpine", "memory_mb": 256})
+		waitHealthy(t, root, "dbs", src, 0)
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": src}},
+			"services": []any{map[string]any{"name": "web", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		// In place: refused (the data directory of 16 does not start on 17).
+		root.must(422, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "version": "17-alpine", "memory_mb": 256})
+		root.must(422, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "main-15", "version": "15-alpine"})
+		root.must(422, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "Bad", "version": "17-alpine"})
+		root.must(409, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "web", "version": "17-alpine"})
+
+		iface := os.Getenv("FLOTILA_IT_IFACE") != ""
+		psql := func(db, name, sql string) string {
+			t.Helper()
+			return allocExec(t, nc, db, "postgres", "psql", "-U", "app", "-d", name, "-v", "ON_ERROR_STOP=1", "-tAc", sql)
+		}
+		psql(src, "main", "CREATE TABLE t (n int PRIMARY KEY); INSERT INTO t SELECT generate_series(1, 250); CREATE SCHEMA s; CREATE TABLE s.empty (x text)")
+
+		res := root.must(200, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "main-17", "version": "17-alpine", "switch": true})
+		if get(res, "db") != dst || get(res, "upgrade", "status") != "starting" || get(res, "upgrade", "from_version") != "16-alpine" {
+			t.Fatalf("upgrade: %v", res)
+		}
+		root.must(409, "POST", "/api/dbs/"+src+"/upgrade", map[string]any{"name": "main-18", "version": "17-alpine"})
+		root.must(409, "PUT", "/api/dbs/"+dst, map[string]any{"kind": "postgres", "version": "17-alpine"})
+		root.must(409, "POST", "/api/dbs/"+dst+"/switch", map[string]any{"from": src})
+		if d := root.must(200, "GET", "/api/dbs/"+dst, nil); get(d, "db", "version") != "17-alpine" || get(d, "db", "upgrade", "from") != src {
+			t.Fatalf("new database: %v", d)
+		}
+		if !iface {
+			t.Log("upgrade copy not tested: set FLOTILA_IT_IFACE=docker0")
+			return
+		}
+		var up any
+		for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
+			s.reconcileUpgrades()
+			up = root.must(200, "GET", "/api/dbs/"+dst+"/upgrade", nil)
+			st := get(up, "upgrade", "status")
+			if st == "switched" {
+				break
+			}
+			if st == "failed" || time.Now().After(deadline) {
+				t.Fatalf("upgrade %v", up)
+			}
+		}
+		tables := fmt.Sprint(get(up, "upgrade", "tables"))
+		if !strings.Contains(tables, "public.t source:250 target:250") || !strings.Contains(tables, "s.empty source:0 target:0") ||
+			!strings.Contains(fmt.Sprint(get(up, "logs")), "check passed") {
+			t.Fatalf("check: %v", up)
+		}
+		if n := psql(dst, "main-17", "SELECT count(*) || ' ' || current_setting('server_version_num')::int / 10000 FROM t"); n != "250 17" {
+			t.Fatalf("new database: %q", n)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+web, nil); get(a, "app", "databases", 0, "db") != dst {
+			t.Fatalf("app not switched: %v", get(a, "app", "databases"))
+		}
+		// The old database is untouched and still there.
+		if n := psql(src, "main", "SELECT count(*) FROM t"); n != "250" {
+			t.Fatalf("old database: %q", n)
+		}
+	})
+
 	t.Run("point-in-time recovery", func(t *testing.T) {
 		// backup.pitr: the WAL stream job and the replication setup; a
 		// switch of the environment's apps (links, references, groups) to

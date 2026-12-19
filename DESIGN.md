@@ -975,6 +975,30 @@ to the database, no password handling. Cancel and terminate go through
 the same exec and only touch `client backend` processes, so replication
 and postgres's own workers cannot be stopped from the UI.
 
+### Database major version upgrades
+
+An upgrade is a copy into a new database, never an in-place change:
+`pg_upgrade` needs both versions' binaries next to each other on one
+volume (no official image has that) and leaves no way back once the new
+server has written, and MySQL/MariaDB in-place upgrades cannot be undone
+either. A logical copy works across every version pair, leaves the old
+database untouched (rollback is pointing the apps back) and reuses what
+already exists: the normal database PUT for the new one (quotas,
+volumes, roles, backups), the dump and restore commands of backups, the
+forced backup and its wait from rollouts, and the switch from
+point-in-time recovery. The copy job runs the *target* image, because a
+newer `pg_dump`/`mysqldump` reads an older server but not the other way
+round. Its proof is exact row counts per table on both sides, computed in
+the job (one statement with `query_to_xml` on postgres, a loop on MySQL),
+so the control plane only parses lines: cheap, version-independent, and
+it catches the usual failure, writes during the copy. The state machine
+(`backing_up`, `starting`, `copying`, `ready`, `switched`, `failed`) lives
+on the new database's record and is advanced by the build reconcile
+loop on any replica; each step is idempotent and a lost job is started
+again. A database PUT refuses a postgres major change and any downgrade,
+pointing at the upgrade instead: the old behaviour (a new image tag on
+the old volume) left postgres unable to start.
+
 ### Backup retention and the second repository
 
 Retention is restic's own forget policy (`--keep-daily/weekly/monthly`),

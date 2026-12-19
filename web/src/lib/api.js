@@ -181,6 +181,8 @@ export const api = {
   pitr: (id, name, targetTime) => req('POST', `/api/dbs/${enc(id)}/pitr`, targetTime ? { name, target_time: targetTime } : { name }),
   dbOrigin: (id) => req('GET', `/api/dbs/${enc(id)}/origin`),
   switchDB: (id, from) => req('POST', `/api/dbs/${enc(id)}/switch`, { from }),
+  upgradeDB: (id, body) => req('POST', `/api/dbs/${enc(id)}/upgrade`, body),
+  dbUpgrade: (id) => req('GET', `/api/dbs/${enc(id)}/upgrade`),
 
   // Notifications (admin): { channels:[{name,kind,target,events,projects}], events:[…] }
   notifications: () => req('GET', '/api/notifications'),

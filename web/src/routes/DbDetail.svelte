@@ -12,6 +12,7 @@
   import PointInTime from '../components/PointInTime.svelte'
   import RestoreDrills from '../components/RestoreDrills.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
+  import DbUpgrade from '../components/DbUpgrade.svelte'
   import Replicas from '../components/Replicas.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
@@ -75,6 +76,36 @@
     const t = setInterval(() => origin.status === 'restoring' && !document.hidden && poll(), 4000)
     return () => { alive = false; clearInterval(t) }
   })
+  // A major version upgrade into this database: its steps until ready.
+  const upgrade = $derived(detail?.db?.upgrade)
+  const upgrading = $derived(upgrade && ['backing_up', 'starting', 'copying'].includes(upgrade.status))
+  let upgradeLogs = $state('')
+  let upgradeNow = $state(null)
+  $effect(() => {
+    if (!upgrade) return
+    let alive = true
+    const poll = async () => {
+      try {
+        const r = await api.dbUpgrade(id)
+        if (!alive) return
+        upgradeLogs = r.logs ?? ''
+        upgradeNow = r.upgrade
+        if (r.upgrade?.status !== upgrade.status) { load(); refresh() }
+      } catch {}
+    }
+    poll()
+    const t = setInterval(() => upgrading && !document.hidden && poll(), 3000)
+    return () => { alive = false; clearInterval(t) }
+  })
+  const upgradeSteps = [['backing_up', 'Backup of the old database'], ['starting', 'New database starts'], ['copying', 'Copy and row counts'], ['ready', 'Ready to switch'], ['switched', 'Apps switched']]
+  const stepState = (u, key) => {
+    const order = upgradeSteps.map(([k]) => k)
+    const at = order.indexOf(u.status === 'failed' ? (u.tables?.length ? 'copying' : 'starting') : u.status)
+    const i = order.indexOf(key)
+    if (key === 'backing_up' && !u.backup) return 'skip'
+    if (u.status === 'failed' && i === at) return 'failed'
+    return i < at ? 'done' : i === at ? (key === 'ready' || key === 'switched' ? 'done' : 'now') : 'todo'
+  }
   let backingUp = $state(false)
   async function backupNow() {
     backingUp = true
@@ -124,6 +155,46 @@
         <pre class="mono max-h-60 overflow-auto bg-[#07090d] p-4 text-[12px] leading-[1.6] text-[#c9d3df]">{originLogs}</pre>
       {/if}
       {#if origin.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Delete this database (with its data) and try again, e.g. with another moment.</p>{/if}
+    </section>
+  {/if}
+
+  {#if upgrade}
+    {@const u = upgradeNow ?? upgrade}
+    {@const src = splitId(u.from)}
+    <section class="card mt-6 overflow-hidden" aria-labelledby="h-upgrade" aria-live="polite">
+      <div class="flex flex-wrap items-center gap-3 px-5 py-3 {u.status === 'failed' ? 'bg-bad/[.06]' : upgrading ? 'bg-info/[.06]' : ''}">
+        <span class={u.status === 'failed' ? 'text-bad' : upgrading ? 'text-info' : 'text-ok'}><Icon name={u.status === 'failed' ? 'x' : upgrading ? 'rotate' : 'check'} class="size-4 {upgrading ? 'animate-spin' : ''}" /></span>
+        <h2 id="h-upgrade" class="text-[13.5px] font-medium">
+          {u.status === 'failed' ? 'Upgrade failed' : upgrading ? 'Upgrading' : 'Upgraded'} from <a class="text-accent hover:underline" href={href.db(u.from)}>{src.name}</a> ({u.from_version} → {detail.db.version})
+        </h2>
+        {#if u.status === 'failed'}<span class="text-[12.5px] text-bad">{u.error}</span>{/if}
+        {#if u.status === 'switched' && u.error}<span class="text-[12.5px] text-warn">{u.error}</span>{/if}
+      </div>
+      <ol class="flex flex-wrap gap-x-5 gap-y-2 border-t border-line px-5 py-3 text-[12.5px]">
+        {#each upgradeSteps as [key, label] (key)}
+          {@const st = stepState(u, key)}
+          {#if st !== 'skip' && !(key === 'switched' && st === 'todo' && !u.switch && u.status === 'ready')}
+            <li class="flex items-center gap-1.5 {st === 'done' ? 'text-ok' : st === 'now' ? 'text-info' : st === 'failed' ? 'text-bad' : 'text-faint'}">
+              <Icon name={st === 'done' ? 'check' : st === 'failed' ? 'x' : st === 'now' ? 'rotate' : 'clock'} class="size-3.5 {st === 'now' ? 'animate-spin' : ''}" />{label}
+            </li>
+          {/if}
+        {/each}
+      </ol>
+      {#if u.tables?.length}
+        <details class="border-t border-line px-5 py-2.5 text-[12.5px]" open={u.status === 'failed'}>
+          <summary class="cursor-pointer text-muted">{u.tables.length} tables checked{u.tables.some((t) => t.source !== t.target) ? ` · ${u.tables.filter((t) => t.source !== t.target).length} differ` : ' · row counts match'}</summary>
+          <table class="mt-2 w-full max-w-xl text-left">
+            <thead><tr class="text-faint"><th class="py-1 font-medium">Table</th><th class="py-1 text-right font-medium">{src.name}</th><th class="py-1 text-right font-medium">{detail.db.name}</th></tr></thead>
+            <tbody>{#each u.tables as t (t.name)}<tr class={t.source !== t.target ? 'text-bad' : ''}><td class="mono py-0.5">{t.name}</td><td class="mono py-0.5 text-right">{t.source < 0 ? '–' : t.source}</td><td class="mono py-0.5 text-right">{t.target < 0 ? '–' : t.target}</td></tr>{/each}</tbody>
+          </table>
+        </details>
+      {/if}
+      {#if u.status === 'ready'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">Check passed. Point the apps here below; {src.name} keeps running until you delete it.</p>{/if}
+      {#if u.status === 'switched'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">{u.switched?.length ? `Switched: ${u.switched.map((a) => splitId(a).name).join(', ')}.` : 'No app used ' + src.name + '.'} Delete {src.name} once you no longer need it to go back.</p>{/if}
+      {#if u.status === 'failed'}<p class="border-t border-line px-5 py-2.5 text-[12.5px] text-muted">{src.name} was not changed. Delete this database (with its data) and start the upgrade again.</p>{/if}
+      {#if (upgrading || u.status === 'failed') && upgradeLogs}
+        <pre class="mono max-h-60 overflow-auto bg-[#07090d] p-4 text-[12px] leading-[1.6] text-[#c9d3df]">{upgradeLogs}</pre>
+      {/if}
     </section>
   {/if}
 
@@ -249,8 +320,11 @@
             {/each}
           </ul>
         </section>
-        {#if can.deploy(id) && detail && (!origin || origin.status === 'ready')}
-          <div class="lg:col-span-2"><SwitchApps {id} name={detail.db.name} peers={detail.peers ?? []} from={origin?.db ?? ''} done={load} /></div>
+        {#if can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
+          <div class="lg:col-span-2"><SwitchApps {id} name={detail.db.name} peers={detail.peers ?? []} from={origin?.db ?? upgrade?.from ?? ''} done={load} /></div>
+        {/if}
+        {#if can.admin(id) && detail && ['postgres', 'mysql', 'mariadb'].includes(detail.db.kind) && !upgrading && upgrade?.status !== 'failed' && (!origin || origin.status === 'ready')}
+          <div class="lg:col-span-2"><DbUpgrade {id} db={detail.db} /></div>
         {/if}
         {#if can.admin(id) && detail && detail.linked_apps?.length}
           <p class="lg:col-span-2 rounded-xl border border-line px-5 py-4 text-[13px] text-muted">To delete this database, unlink it from {detail.linked_apps.map((a) => splitId(a).name).join(', ')} first (Edit app → Databases).</p>
