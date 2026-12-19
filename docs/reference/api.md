@@ -286,15 +286,18 @@ GET    /api/approvals            changes waiting in protected environments and t
                                  first; never the request body (see [Deploy approvals](/guide/approvals))
 GET    /api/approvals/{id}       one: {"id","project","environment","kind","target","action",
                                  "summary","fields","requested_by","requested","status","expires",
-                                 "decided_by","decided","comment","error","approvers"}
-POST   /api/approvals/{id}/approve  {"comment"}: apply it as it was asked for → {"approval",
+                                 "decided_by","decided","comment","error","approvers","stale"};
+                                 stale: the target changed since the request
+POST   /api/approvals/{id}/approve  {"comment","force"}: apply it as it was asked for → {"approval",
                                  "result"} (an admin of the project or a member of the approvers
-                                 team, not who asked; the change's status code when it fails)
+                                 team, not who asked; the change's status code when it fails);
+                                 a stale one answers 409 {"error","stale":true} unless force
 POST   /api/approvals/{id}/reject   {"comment"}: drop it (approvers), or withdraw it (who asked)
                                  A deployer's write in a protected environment (PUT/PATCH/DELETE
                                  app, PUT database, env groups, rollouts, release retry, build
                                  deploy) answers 202 {"approval","status":"pending approval",
-                                 "message"}; uploads (deploy -dir) answer 403
+                                 "message"}; uploads (deploy -dir) answer 403; a pushed build
+                                 there waits as an approval (kind build, requested_by "git push").
                                  During a deploy freeze these writes answer 423 {"error","frozen"}
                                  (held instead in a protected environment); an admin of the
                                  project adds ?override_freeze=true (recorded in the audit log)

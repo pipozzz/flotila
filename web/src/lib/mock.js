@@ -2434,7 +2434,10 @@ function freezeView(pr) {
 const approvals = [
   { id: 'ap-3f9c21a0b7d4', project: 'shop', environment: 'production', kind: 'app', target: 'shop--production--api', action: 'update',
     summary: 'update app shop/production/api', fields: ['image', 'env.STRIPE_KEY'], method: 'PUT', path: '/api/apps/shop--production--api',
-    requested_by: 'dana', via: 'token', requested: hoursAgo(0.4), status: 'pending', approvers: 'release' },
+    requested_by: 'dana', via: 'token', requested: hoursAgo(0.4), status: 'pending', approvers: 'release', stale: true },
+  { id: 'ap-5b20e7c1d9aa', project: 'shop', environment: 'production', kind: 'build', target: 'shop--production--web', action: 'deploy',
+    summary: 'deploy build 20261219-101500-4f2a of shop/production/web', method: 'POST', path: '/api/apps/shop--production--web/builds/20261219-101500-4f2a/deploy',
+    requested_by: 'git push', via: 'git', requested: hoursAgo(0.1), status: 'pending', approvers: 'release' },
   { id: 'ap-81be0c5521fa', project: 'shop', environment: 'production', kind: 'rollout', target: 'tier=web', action: 'rollout',
     summary: 'rollout to apps labeled tier=web', fields: ['image'], method: 'POST', path: '/api/rollouts',
     requested_by: 'marek', via: 'session', requested: hoursAgo(3), status: 'pending', approvers: 'release' },
@@ -2456,6 +2459,8 @@ function approvalsMock(method, p, body, url) {
   const a = approvals.find((x) => x.id === m?.[1]) ?? fail(404, 'no such approval')
   if (!m[2]) return view(a)
   if (a.status !== 'pending') fail(409, `the change is ${a.status}`)
+  if (m[2] === 'approve' && a.stale && !body?.force) fail(409, `${a.target.replaceAll('--', '/')} changed since ${a.requested_by} asked for this change: review it again and approve with force to apply it anyway`, { stale: true })
+  delete a.stale
   Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'admin', decided: new Date().toISOString(), comment: body?.comment ?? '' })
   return m[2] === 'approve' ? { approval: view(a), result: {} } : view(a)
 }

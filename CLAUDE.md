@@ -285,8 +285,9 @@ bounds, the entry in force stored in `App.Scheduled` and rendered,
 `app/schedule.go`, `server/schedule.go`, docs/guide/scheduled-scaling.md); deploy approvals (a
 project's `protected` environments: a deployer's writes there are stored
 in `flotila/approvals/` and answered 202, approving replays the request
-through the same handler as the approver, `flotila approvals`, apply
-lists waiting changes; `server/approvals.go`, `store/approvals.go`,
+through the same handler as the approver, a stale one (target changed,
+spec fingerprint) needs `force`, pushed builds there wait as approvals,
+`flotila approvals`, apply lists waiting changes; `server/approvals.go`, `store/approvals.go`,
 docs/guide/approvals.md); deploy freezes (a project's `freezes`: recurring cron +
 duration or from/until windows per environment, 423 for deployers in the
 approvals gate, held in protected environments, `?override_freeze=true`

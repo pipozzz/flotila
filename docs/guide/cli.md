@@ -143,7 +143,7 @@ from the command line too:
 
 ```sh
 flotila approvals                          # what waits (-all: decided ones too)
-flotila approvals approve ap-3f9c21a0b7d4  # applies it (-m "comment")
+flotila approvals approve ap-3f9c21a0b7d4  # applies it (-m "comment"; -force when it is stale)
 flotila approvals reject ap-3f9c21a0b7d4   # or withdraw your own
 ```
 

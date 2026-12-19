@@ -453,6 +453,15 @@ func (s *Server) reconcileOnce() {
 		if s.frozenIn(a.Project, a.Environment, time.Now()) != nil {
 			continue // deployed when the freeze ends
 		}
+		if s.holdBuild(a, buildID) {
+			// Protected environment: the deploy waits for an approval;
+			// the build counts as acted on, so it is held only once.
+			a.Build = buildID
+			if err := s.store.Put(a); err != nil {
+				slog.Warn("reconcile: store", "app", n, "err", err)
+			}
+			continue
+		}
 		a.Image, a.Build = image, buildID
 		if err := s.store.Put(a); err != nil {
 			slog.Warn("reconcile: store", "app", n, "err", err)
