@@ -39,6 +39,8 @@ type event struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Rule: the alert rule that fired it.
 	Rule string `json:"rule,omitempty"`
+	// Lead: seconds from commit to this deploy (dora.go).
+	Lead int64 `json:"-"`
 
 	alertKey string   // the condition's key (alerts)
 	channels []string // the rule's channels; empty = by subscription
@@ -329,8 +331,12 @@ func (s *Server) findEvents(from time.Time) []event {
 			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_failed", Name: d.JobID, Project: p,
 				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, d.StatusDescription), Time: t})
 		case "successful":
-			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
-				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t})
+			e := event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
+				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t}
+			if lead, ok := s.deployLead(d, t); ok {
+				e.Lead = int64(lead.Seconds())
+			}
+			out = append(out, e)
 		}
 	}
 

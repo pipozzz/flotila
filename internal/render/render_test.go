@@ -499,3 +499,15 @@ func TestLinkTemplateRole(t *testing.T) {
 		t.Fatal(tmpl)
 	}
 }
+
+func TestAppJobBuildMeta(t *testing.T) {
+	a := &app.App{ID: "shop--prod--web", Name: "web", Project: "shop", Environment: "prod", Image: "reg/shop--prod--web:b1",
+		Services: []app.Service{{Name: "web", Count: 1, CPU: 100, MemoryMB: 64, Port: 8080}}}
+	if m := AppJob(a).Meta; m["flotila.build"] != "" {
+		t.Fatalf("image app has a build: %v", m)
+	}
+	a.Source, a.Build = &app.GitSource{Repo: "https://github.com/acme/web"}, "b1"
+	if m := AppJob(a).Meta; m["flotila.build"] != "b1" || m["flotila.image"] != a.Image {
+		t.Fatalf("meta %v", m)
+	}
+}

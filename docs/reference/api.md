@@ -214,6 +214,12 @@ GET    /api/projects/{project}/costs?environment=  monthly cost estimate at the 
                                  instances,reserved,cost:{cpu,memory,volumes,total},running,
                                  running_cost}],"savings":{range,cpu,memory_mb,cost}} (costs
                                  absent without prices); see [Cost estimates](/guide/costs)
+GET    /api/projects/{project}/dora?days=30  DORA metrics over 7, 30 or 90 days: {"total",
+                                 "previous" (the window before),"environments":{env:…},
+                                 "weeks":[…]}, each with deploys, deploys_per_day, failures,
+                                 rollbacks, change_failure_rate, lead_time_median_s,
+                                 time_to_restore_mean_s, ratings; see
+                                 [Delivery metrics](/guide/dora)
 GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CPU/memory
                                  against its usage over 7d or 14d, suggestions, the saving,
                                  the quota; see [Right-sizing](/guide/rightsizing)

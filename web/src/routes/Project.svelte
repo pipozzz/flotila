@@ -10,6 +10,7 @@
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
+  import ProjectDORA from '../components/ProjectDORA.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
@@ -275,6 +276,7 @@
 
   <ProjectUsage {project} />
   <ProjectCosts {project} />
+  <ProjectDORA {project} />
 
   <Rightsizing {project} />
 

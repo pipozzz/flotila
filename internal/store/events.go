@@ -40,6 +40,9 @@ type Event struct {
 	// Alerts: the rule and whether the condition cleared.
 	Rule     string `json:"rule,omitempty"`
 	Resolved bool   `json:"resolved,omitempty"`
+	// Lead (deploy_succeeded of a build's first deploy): seconds from its
+	// commit to the healthy deploy (DORA lead time).
+	Lead int64 `json:"lead_s,omitempty"`
 	// Audit (API writes and sign-ins): who did what and the response code.
 	User   string `json:"user,omitempty"`
 	Method string `json:"method,omitempty"`

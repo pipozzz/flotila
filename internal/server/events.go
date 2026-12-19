@@ -152,7 +152,7 @@ func (s *Server) logNotified(fresh []event) {
 	evs := make([]store.Event, 0, len(fresh))
 	for _, e := range fresh {
 		evs = append(evs, store.Event{Time: e.Time.UTC(), Type: e.Event, Project: e.Project, Name: e.Name,
-			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved})
+			Detail: e.Detail, Rule: e.Rule, Resolved: e.Resolved, Lead: e.Lead})
 	}
 	s.emit(evs...)
 }

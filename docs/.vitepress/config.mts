@@ -87,6 +87,7 @@ export default defineConfig({
           { text: 'Right-sizing', link: '/guide/rightsizing' },
           { text: 'Service level objectives', link: '/guide/slo' },
           { text: 'Cost estimates', link: '/guide/costs' },
+          { text: 'Delivery metrics (DORA)', link: '/guide/dora' },
         ],
       },
       {

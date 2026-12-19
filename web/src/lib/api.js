@@ -232,6 +232,7 @@ export const api = {
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),
   policyViolations: (name) => req('GET', `/api/projects/${enc(name)}/policies/violations`),
   projectCosts: (name) => req('GET', `/api/projects/${enc(name)}/costs`),
+  projectDORA: (name, days = 30) => req('GET', `/api/projects/${enc(name)}/dora?days=${days}`),
   pricing: () => req('GET', '/api/pricing'),
   putPricing: (p) => req('PUT', '/api/pricing', p),
   deletePricing: () => req('DELETE', '/api/pricing'),

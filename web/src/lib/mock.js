@@ -1988,6 +1988,21 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     } else if (method === 'DELETE') { pricing = null; return null }
     return { pricing }
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/dora$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const days = [7, 30, 90].includes(+url.searchParams.get('days')) ? +url.searchParams.get('days') : 30
+    const ratings = (x) => ({ deploy_frequency: x.deploys_per_day >= 1 ? 'elite' : x.deploys_per_day >= 1 / 7 ? 'high' : 'medium', lead_time: x.lead_time_median_s < 86400 ? 'elite' : 'high', change_failure_rate: x.change_failure_rate <= 0.05 ? 'elite' : x.change_failure_rate <= 0.1 ? 'high' : 'medium', time_to_restore: 'elite' })
+    const metrics = (scale, deploys) => {
+      const failures = Math.round(deploys * 0.06), rollbacks = Math.round(deploys * 0.03)
+      const x = { deploys, deploys_per_day: Math.round((deploys / days) * 100) / 100, failures, rollbacks, change_failure_rate: deploys ? Math.round(((failures + rollbacks) / (deploys + failures)) * 1000) / 1000 : 0, lead_time_median_s: Math.round(5400 * scale), lead_time_samples: Math.round(deploys * 0.7), time_to_restore_mean_s: Math.round(1500 * scale), restores: Math.max(1, Math.round(deploys / 20)) }
+      return { ...x, ratings: ratings(x) }
+    }
+    const n = Math.round(days * 1.4)
+    const envs = Object.fromEntries((pr.environments ?? []).filter((e) => !e.startsWith('pr-')).map((e, i) => [e, metrics(1 + i * 0.4, Math.round(n / (i + 1.5)))]))
+    const to = Date.now(), from = to - days * 86400e3
+    const weeks = Array.from({ length: Math.ceil(days / 7) }, (_, i) => ({ start: new Date(from + i * 7 * 86400e3).toISOString(), deploys: 6 + ((i * 7) % 5), failures: i % 3 === 1 ? 1 : 0, lead_time_median_s: 4000 + ((i * 1300) % 5000), time_to_restore_mean_s: i % 3 === 1 ? 1200 : 0 }))
+    return { project: pr.name, days, from: new Date(from).toISOString(), to: new Date(to).toISOString(), total: metrics(1, n), previous: metrics(1.3, Math.round(n * 0.8)), environments: envs, weeks }
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     const price = (cpu, mb, vols) => {
