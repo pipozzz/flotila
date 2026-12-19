@@ -614,6 +614,76 @@ scrape_configs:
 		if get(st, "available") != true {
 			t.Fatalf("status %v", st)
 		}
+
+		// Log drains: an HTTP drain to a local server (the collector runs
+		// on the host network), limited to the app; the token carries a $
+		// (taken as it is, not as an environment variable).
+		var drainMu sync.Mutex
+		var drainLines []string
+		var drainAuth string
+		sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			drainMu.Lock()
+			defer drainMu.Unlock()
+			drainAuth = r.Header.Get("Authorization")
+			drainLines = append(drainLines, strings.Split(strings.TrimSpace(string(b)), "\n")...)
+		}))
+		defer sink.Close()
+		dpath := "/api/projects/" + proj + "/log-drains/it-hook"
+		root.must(422, "PUT", dpath, map[string]any{"kind": "http", "url": "ftp://x"})
+		d := root.must(200, "PUT", dpath, map[string]any{"kind": "http", "url": sink.URL + "/in", "token": "it$tok", "apps": []string{"logger"}})
+		if get(d, "collector") != "ok" || get(d, "drain", "has_token") != true || get(d, "drain", "token") != nil {
+			t.Fatalf("drain %v", d)
+		}
+		dv, _, err := nc.Variables().Peek("nomad/jobs/flotila-log-collector", &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil || dv == nil || !strings.Contains(dv.Items["drains"], `"it$tok"`) || !strings.Contains(dv.Items["drains"], "drain__"+proj+"__it-hook") {
+			t.Fatalf("collector variable %v %v", dv, err)
+		}
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(3 * time.Second) {
+			drainMu.Lock()
+			n, auth := 0, drainAuth
+			for _, l := range drainLines {
+				var e map[string]any
+				if json.Unmarshal([]byte(l), &e) == nil && strings.HasPrefix(fmt.Sprint(e["message"]), "it-logline") {
+					if e["app"] != "logger" || e["project"] != proj {
+						drainMu.Unlock()
+						t.Fatalf("drained line %v", e)
+					}
+					n++
+				}
+			}
+			drainMu.Unlock()
+			if n > 0 {
+				if auth != "Bearer it$tok" {
+					t.Fatalf("drain auth %q", auth)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no lines at the drain (%d other)", len(drainLines))
+			}
+		}
+		if res := root.must(200, "POST", dpath+"/test", nil); get(res, "ok") != true {
+			t.Fatalf("test send %v", res)
+		}
+		// Status: the collectors report each drain's counters every 30 s.
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(5 * time.Second) {
+			l := root.must(200, "GET", "/api/projects/"+proj+"/log-drains", nil)
+			if sent, _ := get(l, "drains", 0, "status", "sent").(float64); sent > 0 {
+				if get(l, "drains", 0, "status", "nodes") != float64(1) {
+					t.Fatalf("status %v", l)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no drain status: %v", l)
+			}
+		}
+		root.must(204, "DELETE", dpath, nil)
+		root.must(404, "GET", dpath, nil)
+		if dv, _, _ := nc.Variables().Peek("nomad/jobs/flotila-log-collector", &api.QueryOptions{Namespace: render.SystemNamespace}); dv == nil || strings.Contains(dv.Items["drains"], "it-hook") {
+			t.Fatalf("drain left in the collector's config: %v", dv)
+		}
 	})
 
 	t.Run("tracing", func(t *testing.T) {

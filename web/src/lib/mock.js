@@ -1170,6 +1170,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const secretStores = [
   { project: 'shop', name: 'vault', kind: 'vault', address: 'https://vault.internal:8200', mount: 'secret', kv_version: 2, refresh_minutes: 15, auth: 'approle' },
 ]
+const logDrains = [
+  { project: 'shop', name: 'grafana', kind: 'loki', url: 'https://logs-prod-012.grafana.net', user: '884213', has_password: true, has_token: false, environments: ['production'],
+    status: { sent: 48213, errors: 0, dropped: 0, nodes: 3, last_seen: new Date(Date.now() - 20000).toISOString() } },
+  { project: 'shop', name: 'datadog', kind: 'datadog', site: 'datadoghq.eu', has_token: true, has_password: false, min_level: 'warn', apps: ['web'],
+    status: { sent: 112, errors: 4, dropped: 0, nodes: 3, last_seen: new Date(Date.now() - 20000).toISOString(), last_error: 'HTTP error. 403 Forbidden', last_error_at: new Date(Date.now() - 600000).toISOString() } },
+]
 const envGroups = [
   { project: 'shop', name: 'mail', description: 'Outgoing mail (Postmark)', env: { SMTP_HOST: 'smtp.postmarkapp.com', SMTP_USER: 'x', SMTP_PASSWORD: 'x' } },
   { project: 'shop', environment: 'staging', name: 'mail', description: 'Mail catcher', env: { SMTP_HOST: 'mailpit' } },
@@ -1317,6 +1323,21 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) envGroups.push(g); else envGroups[i] = g
     const view = groupView(g)
     return { group: view, rollout: i >= 0 && view.apps.length ? 'mock-redeploy' : '' }
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/log-drains(?:\/([^/]+))?(\/test)?$/))) {
+    const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])
+    if (!name) return { collector: 'ok', drains: structuredClone(logDrains.filter((d) => d.project === project)) }
+    const i = logDrains.findIndex((d) => d.project === project && d.name === name)
+    if (m[3]) { if (i < 0) fail(404, 'log drain not found'); return logDrains[i].status?.errors ? { ok: false, error: 'http-intake.logs.datadoghq.eu answered 403 Forbidden' } : { ok: true } }
+    if (method === 'GET') { if (i < 0) fail(404, 'log drain not found'); return { drain: structuredClone(logDrains[i]) } }
+    if (method === 'DELETE') { if (i < 0) fail(404, 'log drain not found'); logDrains.splice(i, 1); return null }
+    if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `log drain name "${name}": lowercase letters, digits and single dashes`)
+    const old = logDrains[i]
+    const d = { project, name, kind: body.kind, url: body.url || undefined, user: body.user || undefined, site: body.site || undefined, tenant: body.tenant || undefined,
+      environments: body.environments?.length ? body.environments : undefined, apps: body.apps?.length ? body.apps : undefined, min_level: body.min_level || undefined, disabled: body.disabled || undefined,
+      has_token: body.token !== undefined ? !!body.token : !!old?.has_token, has_password: body.password !== undefined ? !!body.password : !!old?.has_password }
+    if (i < 0) logDrains.push(d); else logDrains[i] = d
+    return { drain: d, collector: 'ok' }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/secret-stores(?:\/([^/]+))?(\/test)?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])
