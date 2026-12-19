@@ -22,7 +22,7 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_decided"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_decided", "deploy_verified"}, alertEvents...)
 
 var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover"}, alertEvents...)
 
@@ -394,6 +394,7 @@ func (s *Server) findEvents(from time.Time) []event {
 	out = append(out, s.failoverEvents(from)...)
 	out = append(out, s.sleepEvents(from)...)
 	out = append(out, s.approvalEvents(from)...)
+	out = append(out, s.verifyEvents(from)...)
 
 	// Backup runs: children of the periodic jobs in the system namespace.
 	jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: "flotila-", AllowStale: true})

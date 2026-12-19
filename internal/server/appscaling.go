@@ -33,6 +33,7 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 	resp, err := s.registerApp(a)
 	if err == nil {
 		s.clearWeights(a) // a new version starts at its own weight
+		s.noteDeploy(a)
 	}
 	return resp, err
 }

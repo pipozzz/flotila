@@ -69,6 +69,56 @@ type serviceModel struct {
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
 	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
 	Placement    *placementModel   `tfsdk:"placement"`
+	Verify       *verifyModel      `tfsdk:"verify"`
+}
+
+// verifyModel: checks after a deploy, with a rollback when they fail.
+type verifyModel struct {
+	Path      types.String `tfsdk:"path"`
+	Status    types.Int64  `tfsdk:"status"`
+	Body      types.String `tfsdk:"body"`
+	For       types.String `tfsdk:"for"`
+	Every     types.String `tfsdk:"every"`
+	Failures  types.Int64  `tfsdk:"failures"`
+	OnFailure types.String `tfsdk:"on_failure"`
+}
+
+type apiVerify struct {
+	Path      string `json:"path"`
+	Status    int64  `json:"status,omitempty"`
+	Body      string `json:"body,omitempty"`
+	For       string `json:"for,omitempty"`
+	Every     string `json:"every,omitempty"`
+	Failures  int64  `json:"failures,omitempty"`
+	OnFailure string `json:"on_failure,omitempty"`
+}
+
+func verifyBody(v *verifyModel) map[string]any {
+	m := map[string]any{"path": v.Path.ValueString()}
+	for k, x := range map[string]types.String{"body": v.Body, "for": v.For, "every": v.Every, "on_failure": v.OnFailure} {
+		if x.ValueString() != "" {
+			m[k] = x.ValueString()
+		}
+	}
+	for k, x := range map[string]types.Int64{"status": v.Status, "failures": v.Failures} {
+		if x.ValueInt64() != 0 {
+			m[k] = x.ValueInt64()
+		}
+	}
+	return m
+}
+
+// verifyState keeps the prior spelling of unset optional fields.
+func verifyState(a *apiVerify, prior *verifyModel) *verifyModel {
+	if a == nil {
+		return nil
+	}
+	p := prior
+	if p == nil {
+		p = &verifyModel{Status: types.Int64Null(), Body: types.StringNull(), For: types.StringNull(), Every: types.StringNull(), Failures: types.Int64Null(), OnFailure: types.StringNull()}
+	}
+	return &verifyModel{Path: types.StringValue(a.Path), Status: optInt(a.Status, p.Status), Body: optString(a.Body, p.Body),
+		For: optString(a.For, p.For), Every: optString(a.Every, p.Every), Failures: optInt(a.Failures, p.Failures), OnFailure: optString(a.OnFailure, p.OnFailure)}
 }
 
 // placementModel: the node pool a service (or database) runs in.
@@ -230,6 +280,7 @@ type apiApp struct {
 		} `json:"schedule,omitempty"`
 		ScheduleTZ string        `json:"schedule_time_zone,omitempty"`
 		Placement  *apiPlacement `json:"placement,omitempty"`
+		Verify     *apiVerify    `json:"verify,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
 			Per      string   `json:"per"`
@@ -310,6 +361,17 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				}}},
 			"schedule_time_zone": schema.StringAttribute{Optional: true, Description: "IANA time zone of the schedule (default UTC)."},
 			"placement":          placementSchema(true),
+			"verify": schema.SingleNestedAttribute{Optional: true,
+				Description: "After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port.",
+				Attributes: map[string]schema.Attribute{
+					"path":       schema.StringAttribute{Required: true, Description: "The path to request, e.g. /healthz."},
+					"status":     schema.Int64Attribute{Optional: true, Description: "The status the response must have; default any 2xx or 3xx."},
+					"body":       schema.StringAttribute{Optional: true, Description: "Text the response body must contain."},
+					"for":        schema.StringAttribute{Optional: true, Description: "The verification window, 10s-30m (default 1m)."},
+					"every":      schema.StringAttribute{Optional: true, Description: "Time between rounds, 2s-5m (default 10s)."},
+					"failures":   schema.Int64Attribute{Optional: true, Description: "Failed rounds in a row that fail the deploy, 1-20 (default 3)."},
+					"on_failure": schema.StringAttribute{Optional: true, Description: "rollback (default) or notify."},
+				}},
 			"rate_limit": schema.SingleNestedAttribute{Optional: true,
 				Description: "Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains.",
 				Attributes: map[string]schema.Attribute{
@@ -448,6 +510,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.Placement != nil {
 			sm["placement"] = placementBody(s.Placement)
+		}
+		if s.Verify != nil {
+			sm["verify"] = verifyBody(s.Verify)
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -640,6 +705,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			sm.RateLimit = rm
 		}
 		sm.Placement = placementState(s.Placement, p.Placement)
+		sm.Verify = verifyState(s.Verify, p.Verify)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

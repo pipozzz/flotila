@@ -95,6 +95,7 @@ Optional:
 - `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
 - `start_timeout` (String) How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m).
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
+- `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port. (see [below for nested schema](#nestedatt--services--verify))
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))
 
 <a id="nestedatt--services--autoscale"></a>
@@ -174,6 +175,23 @@ Optional:
 - `count` (Number) Instances (without autoscale); with autoscale only 0.
 - `max` (Number) Autoscale maximum while the entry is in force.
 - `min` (Number) Autoscale minimum while the entry is in force.
+
+
+<a id="nestedatt--services--verify"></a>
+### Nested Schema for `services.verify`
+
+Required:
+
+- `path` (String) The path to request, e.g. /healthz.
+
+Optional:
+
+- `body` (String) Text the response body must contain.
+- `every` (String) Time between rounds, 2s-5m (default 10s).
+- `failures` (Number) Failed rounds in a row that fail the deploy, 1-20 (default 3).
+- `for` (String) The verification window, 10s-30m (default 1m).
+- `on_failure` (String) rollback (default) or notify.
+- `status` (Number) The status the response must have; default any 2xx or 3xx.
 
 
 <a id="nestedatt--services--volumes"></a>

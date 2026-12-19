@@ -910,6 +910,30 @@ A rollout that deploys a staged service waits for promotion like any
 deployment, within its 30 min step timeout. Services with volumes cannot
 use either strategy: two instances cannot share a single-writer volume.
 
+### Deploy verification
+
+A service's `verify` checks a new version after Nomad calls it healthy.
+The health check decides routing and restarts, so it must stay cheap;
+the verification path may exercise the database and the version's real
+config, and runs only for a window. The control plane requests it on the
+instances directly (the allocation's host port), not through the edge,
+so a failure points at an instance and does not depend on DNS or TLS.
+It still sends the first domain as `Host` and `X-Forwarded-Proto: https`.
+
+Rolling back needs what the deploy before deployed, which the store's
+`previous` item is not: that item changes with every write of the
+record, including the control plane's own (schedules, sleep, builds
+store the image before the config). So every deploy of a verifying app
+(the hook is in `deployApp`, which every path goes through) writes what
+it deployed into `flotila/verify/<app>`, and the snapshot it replaces
+becomes the rollback target when the spec changed beyond instance counts.
+The rollback stores that record again and deploys it, rather than
+Nomad's job revert, so the stored config and what runs agree. That
+deploy starts no verification of its own (a rollback that fails its
+checks would otherwise loop). One record per app, check-and-set with a
+lease, under the same rules as rollouts. Rollouts wait for it, so a
+batch stops at the first app whose new version fails its checks.
+
 ### Sleeping idle apps
 
 A web service with `sleep_after` scales to 0 when the edge saw no request

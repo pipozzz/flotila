@@ -117,6 +117,8 @@
       mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120 },
     dep: { strategy: s.deploy?.strategy || 'rolling', weight: s.deploy?.weight ?? (s.deploy?.strategy === 'blue_green' ? 0 : 10),
       auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
+    vf: { on: !!s.verify, path: s.verify?.path ?? '/', status: s.verify?.status ?? '', body: s.verify?.body ?? '',
+      for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
   })
   const strategies = [
     { key: 'rolling', label: 'Rolling', help: 'One new instance at a time; each one takes over once healthy.' },
@@ -215,6 +217,8 @@
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
       if (s.dep.strategy !== 'rolling' && !s.volumes.length && (+s.dep.weight < 0 || +s.dep.weight > 100)) e[`s${i}.dep`] = 'Traffic share: 0–100 %.'
       else if (s.dep.strategy !== 'rolling' && !s.volumes.length && s.dep.auto && !(+s.dep.after >= 30 && +s.dep.after <= 86400)) e[`s${i}.dep`] = 'Promote after 30 s to 1 day.'
+      if (s.web && !s.tcp && s.vf.on && !s.vf.path.startsWith('/')) e[`s${i}.vf`] = 'The path starts with /, e.g. /healthz.'
+      else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
       if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
@@ -310,6 +314,9 @@
         const pages = Object.fromEntries(pageCodes.filter((c) => s.pages[c].trim()).map((c) => [c, s.pages[c].trim()]))
         if (Object.keys(pages).length) o.error_pages = pages
         if (s.sleep.on) o.sleep_after = s.sleep.after
+        const v = s.vf
+        if (v.on) o.verify = { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
+          for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) }
       }
       if (!s.volumes.length && s.dep.strategy !== 'rolling') {
         o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
@@ -792,6 +799,35 @@
                                 {#if s.dep.auto}<div class="mt-2 max-w-48"><Stepper id="s{s.key}-dafter" bind:value={s.dep.after} min={30} max={86400} step={60} suffix="s" /></div>{/if}
                               </div>
                             </div>
+                          </div>
+                        </div>
+                      {/if}
+                      {#if s.web && !s.tcp}
+                        <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
+                          <Toggle id="s{s.key}-vf" bind:checked={s.vf.on} label="Verify after deploy" />
+                          <div class="min-w-0 flex-1">
+                            <label for="s{s.key}-vf" class="text-[13px] font-medium">Verify after deploy</label>
+                            <p class="mt-0.5 text-[12px] text-muted">Once a new version is healthy, flotila requests a path on every new instance for a while. Failed rounds in a row roll the app back to its previous config.</p>
+                            {#if s.vf.on}
+                              {#if err(`s${i}.vf`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.vf`)}</p>{/if}
+                              <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                                <Field label="Path" id="s{s.key}-vfp"><input id="s{s.key}-vfp" class="input mono" bind:value={s.vf.path} placeholder="/healthz" autocomplete="off" /></Field>
+                                <Field label="Status" id="s{s.key}-vfs" optional hint="Empty = any 2xx or 3xx."><input id="s{s.key}-vfs" class="input mono" inputmode="numeric" bind:value={s.vf.status} placeholder="200" autocomplete="off" /></Field>
+                                <Field label="Body contains" id="s{s.key}-vfb" optional><input id="s{s.key}-vfb" class="input mono" bind:value={s.vf.body} placeholder={'"status":"ok"'} autocomplete="off" /></Field>
+                                <Field label="For" id="s{s.key}-vff">
+                                  <select id="s{s.key}-vff" class="input" bind:value={s.vf.for}>
+                                    {#each ['30s', '1m', '2m', '5m', '10m', '30m'].concat(['30s', '1m', '2m', '5m', '10m', '30m'].includes(s.vf.for) ? [] : [s.vf.for]) as d (d)}<option value={d}>{d}</option>{/each}
+                                  </select>
+                                </Field>
+                                <Field label="Every" id="s{s.key}-vfe">
+                                  <select id="s{s.key}-vfe" class="input" bind:value={s.vf.every}>
+                                    {#each ['5s', '10s', '30s', '1m'].concat(['5s', '10s', '30s', '1m'].includes(s.vf.every) ? [] : [s.vf.every]) as d (d)}<option value={d}>{d}</option>{/each}
+                                  </select>
+                                </Field>
+                                <Field label="Failed rounds in a row" id="s{s.key}-vfn"><Stepper id="s{s.key}-vfn" bind:value={s.vf.failures} min={1} max={20} step={1} /></Field>
+                              </div>
+                              <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.vf.rollback} class="accent-accent" />Roll back on failure (otherwise only notify)</label>
+                            {/if}
                           </div>
                         </div>
                       {/if}

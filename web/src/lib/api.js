@@ -191,6 +191,7 @@ export const api = {
   testChannel: (name) => req('POST', `/api/notifications/${enc(name)}/test`),
   // Canary / blue-green: the version waiting for promotion, promote, abort,
   // its live share of the traffic.
+  verification: (id) => req('GET', `/api/apps/${enc(id)}/verification`),
   canary: (id) => req('GET', `/api/apps/${enc(id)}/canary`),
   promoteCanary: (id) => req('POST', `/api/apps/${enc(id)}/canary/promote`),
   abortCanary: (id) => req('POST', `/api/apps/${enc(id)}/canary/abort`),

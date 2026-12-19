@@ -404,6 +404,10 @@ POST   /api/apps/{id}/source   body: a tar.gz of the build context (at most 100 
 GET    /api/sources/{token}    the upload, for its build job (the one-time token is the
                                  credential; served once)
 GET    /api/apps/{id}/metrics  per running instance: cpu_mhz, mem_bytes and their limits
+GET    /api/apps/{id}/verification  the latest deploy verification: {"version","status"
+                                 (waiting|verifying|passed|failed|rolled_back|superseded|skipped),
+                                 "reason","services":[{"name","rounds","failed","last","last_ok"}],
+                                 "rolled_back_to"}; see [Deploy verification](/guide/verification)
 GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 15d:
                                  {"range","start","end","step","charts":[{"key","title",
                                  "unit","series":[{"name","points":[[unix s, value]]}],
