@@ -39,6 +39,10 @@ type App struct {
 	// spec; every service of the app gets it.
 	Env        map[string]string `json:"env,omitempty"`
 	EnvVersion uint64            `json:"-"` // modify index of the env variable
+	// EnvBy and EnvRestored describe an env change for its history
+	// (store/envhistory.go): who made it, and the version it restores.
+	EnvBy       string `json:"-"`
+	EnvRestored int    `json:"-"`
 	// EnvGroups are shared env groups of the project (EnvGroup) merged
 	// under Env, in order: a later group wins, the app's own Env wins over
 	// all. Values in either may reference other apps and databases of the

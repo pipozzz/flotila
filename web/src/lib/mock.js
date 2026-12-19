@@ -83,13 +83,39 @@ const links = {
 const defs = {} // apps saved through the form: the definition as sent
 const envKeys = {}
 
+// Env history per app (keys only; values never leave the server).
+const envHist = {}
+const hoursBack = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+function envHistory(id) {
+  if (!envHist[id]) {
+    envHist[id] = defs[id] ? [] : [
+      { version: 3, time: hoursBack(20), by: 'eva', added: ['SMTP_URL'], changed: ['SECRET_KEY_BASE'], keys: ['APP_ENV', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'] },
+      { version: 2, time: hoursBack(24 * 6), by: 'peter (token)', added: ['SENTRY_DSN'], keys: ['APP_ENV', 'SECRET_KEY_BASE', 'SENTRY_DSN'] },
+      { version: 1, time: hoursBack(24 * 40), by: 'peter', added: ['APP_ENV', 'SECRET_KEY_BASE'], keys: ['APP_ENV', 'SECRET_KEY_BASE'] },
+    ]
+  }
+  return envHist[id]
+}
+function noteEnv(id, before, after, changed = [], restored) {
+  const added = after.filter((k) => !before.includes(k)), removed = before.filter((k) => !after.includes(k))
+  changed = changed.filter((k) => before.includes(k) && after.includes(k))
+  if (!added.length && !removed.length && !changed.length) return
+  const h = envHistory(id)
+  h.unshift({ version: (h[0]?.version ?? 0) + 1, time: new Date().toISOString(), by: me.name, ...(added.length ? { added } : {}), ...(changed.length ? { changed } : {}),
+    ...(removed.length ? { removed } : {}), ...(restored ? { restored } : {}), keys: [...after].sort() })
+}
+
 function putApp(id, b) {
   const [project, environment, name] = id.split('--')
   const prev = defs[id] ?? (apps.some((a) => a.id === id) ? appDetail(id).app : null)
   const def = { ...(prev ?? {}), ...b, id, name: prev?.name ?? b.name ?? name, project: prev?.project ?? project, environment: prev?.environment ?? environment }
   if (!('databases' in b) && prev) def.databases = prev.databases
   def.databases = (def.databases ?? []).map((l) => { const d = dbs.find((x) => x.id === l.db); return { ...l, name: d?.name, kind: d?.kind } })
-  if (b.env) envKeys[id] = Object.keys(b.env).sort()
+  if (b.env) {
+    const before = envKeys[id] ?? (prev ? appDetail(id).env_keys : [])
+    envKeys[id] = Object.keys(b.env).sort()
+    noteEnv(id, before, envKeys[id], Object.keys(b.env))
+  }
   delete def.env
   if (b.source) def.image = prev?.image ?? ''
   defs[id] = def
@@ -112,12 +138,21 @@ function putApp(id, b) {
 function patchApp(id, patch) {
   const cur = appDetail(id).app
   const next = structuredClone(cur)
+  if (patch?.env_restore !== undefined) {
+    const v = envHistory(id).find((x) => x.version === patch.env_restore) ?? fail(422, `env_restore: no version ${patch.env_restore} in the env history`)
+    const before = envKeys[id] ?? appDetail(id).env_keys
+    envKeys[id] = [...v.keys]
+    noteEnv(id, before, v.keys, v.keys, v.version)
+    return { changed: true, res: { app: id } }
+  }
   for (const [k, v] of Object.entries(patch ?? {})) {
     if (k === 'services') next.services = cur.services.map((s) => ({ ...s, ...(v?.[s.name] ?? {}) }))
     else if (k === 'env') {
-      const keys = new Set(envKeys[id] ?? appDetail(id).env_keys)
+      const before = envKeys[id] ?? appDetail(id).env_keys
+      const keys = new Set(before)
       for (const [ek, ev] of Object.entries(v ?? {})) ev === null ? keys.delete(ek) : keys.add(ek)
       envKeys[id] = [...keys].sort()
+      noteEnv(id, before, envKeys[id], Object.keys(v ?? {}))
     } else if (k === 'labels') next.labels = Object.fromEntries(Object.entries({ ...(cur.labels ?? {}), ...v }).filter(([, x]) => x !== null))
     else if (v === null) delete next[k]
     else next[k] = v
@@ -1595,6 +1630,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
   if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
   if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return patchApp(decodeURIComponent(m[1]), body).res
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
   // ---- rollouts ----
   if (p === '/api/rollouts' && method === 'GET') return structuredClone(rollouts.map(pub))
   if (p === '/api/rollouts' && method === 'POST') return startRollout(body)

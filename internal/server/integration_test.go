@@ -6183,6 +6183,37 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		dep.must(200, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.36"})
 	})
 
+	t.Run("env history", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--envh"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		w := map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "1", "B": "secret-two"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		root.must(200, "PUT", "/api/apps/"+id, w)
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"A": "3", "C": "4", "B": nil}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.36"}) // no env change, no version
+		h := root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
+		if len(h) != 2 || strings.Contains(fmt.Sprint(h), "secret-two") || get(h[0], "version") != 2.0 ||
+			fmt.Sprint(get(h[0], "added"), get(h[0], "changed"), get(h[0], "removed"), get(h[0], "keys")) != "[C] [A] [B] [A C]" ||
+			fmt.Sprint(get(h[1], "added")) != "[A B]" || get(h[1], "by") == nil {
+			t.Fatalf("history: %v", h)
+		}
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_restore": 99})
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_restore": 1, "env": map[string]any{"A": "x"}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env_restore": 1})
+		a, err := s.store.Get(id)
+		if err != nil || fmt.Sprint(a.Env) != "map[A:1 B:secret-two]" {
+			t.Fatalf("restored env: %v %v", a.Env, err)
+		}
+		if h := root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any); len(h) != 3 || get(h[0], "restored") != 1.0 {
+			t.Fatalf("history after restore: %v", h)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if vs, err := s.store.EnvHistory(id); err != nil || len(vs) != 0 {
+			t.Fatalf("history kept after delete: %v %v", vs, err)
+		}
+	})
+
 	t.Run("clone environment", func(t *testing.T) {
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})

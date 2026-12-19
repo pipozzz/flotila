@@ -143,6 +143,27 @@ Give flotila a read-only identity: in Vault a policy with `read` on the
 paths apps use (`path "secret/data/myapp/*" { capabilities = ["read"] }`)
 and `lookup-self` (part of the default policy).
 
+## History
+
+Every change of an app's own variables is kept as a version (the last
+30): who made it, when, which keys were added, changed or removed. The
+values are kept too, so a version can be put back, but the API and the
+UI show only key names.
+
+- **UI**: the app's Settings tab → Environment variables → History, with
+  **Restore** on each earlier version (it shows which keys come back or
+  go away first).
+- **CLI**: `flotila env history` and `flotila env rollback VERSION`.
+- **API**: `GET /api/apps/{id}/env/history`, and
+  `PATCH /api/apps/{id} {"env_restore": N}` to restore.
+
+Restoring is a normal env change: it deploys the app, makes a new
+version ("restored v2"), waits for an [approval](/guide/approvals) in a
+protected environment and is refused during a [deploy freeze](/guide/freezes)
+like any other change. Changes through
+env groups, references and external secrets are not app env changes and
+are not in this history; the history goes away with the app.
+
 ## How it works
 
 The control plane resolves the variables before every deploy: groups

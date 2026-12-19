@@ -52,6 +52,15 @@ flotila env unset FEATURE_X
 
 Each change deploys the app (as a PATCH in the UI would).
 
+```sh
+flotila env history                        # v3  2026-12-19 10:02  eva  +SMTP_URL ~SECRET_KEY_BASE
+flotila env rollback 2                     # the variables of v2 again, deployed
+```
+
+Every change of an app's variables is a version in its
+[env history](/guide/env#history): who, when, which keys (never values).
+`rollback` puts a version back as one more change.
+
 `-g` works on an [env group](/guide/env) instead of an app:
 `project/name` for a project-wide group, `project/environment/name` for an
 environment's own. `set` creates the group when there is none; the apps

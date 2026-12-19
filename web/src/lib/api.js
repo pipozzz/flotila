@@ -299,6 +299,9 @@ export const api = {
 
   // Partial update: {"services":{"web":{"count":3}}} merges per service.
   patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),
+  // Env history: versions with key names (never values); restore = PATCH env_restore.
+  envHistory: (id) => req('GET', `/api/apps/${enc(id)}/env/history`),
+  restoreEnv: (id, version) => req('PATCH', `/api/apps/${enc(id)}`, { env_restore: version }),
   // Rollouts: one merge patch across every app a label selector matches.
   rollouts: () => req('GET', '/api/rollouts'),
   rollout: (id) => req('GET', `/api/rollouts/${enc(id)}`),
