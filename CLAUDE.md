@@ -342,7 +342,12 @@ project in the body; teams in `flotila/teams`, `server/teams.go`;
 just-in-time access: a project's `access` policy, requests in
 `flotila/access` added by `identityFor` while in force, approvers by
 role without elevations, break glass; `server/access.go`,
-`store/access.go`, `flotila access`, docs/guide/access.md)
+`store/access.go`, `flotila access`, docs/guide/access.md);
+terminal recording (every exec session as asciicast into the central logs,
+namespace `flotila-recordings`, `terminal_session` events as the index,
+admin playback on the Security page, retention in `flotila/recordings`,
+a project's `terminal.require_recording` refuses with 412;
+`server/recordings.go`, docs/guide/terminal-recording.md)
 and API tokens limited to projects and capped by role; canary and blue-green deploys per service
 (`deploy.strategy`: Nomad canaries with the `flotila.canary` tag, edge
 weights from service meta `flotila_weight` or the edge variable's

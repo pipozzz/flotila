@@ -640,6 +640,15 @@ type Project struct {
 	// Budget: the monthly cost budget (app/budget.go). Omitted in a PUT
 	// keeps it; {} removes it.
 	Budget *Budget `json:"budget,omitempty"`
+	// Terminal: the policy for terminal sessions (exec). Omitted in a PUT
+	// keeps it; {} removes it.
+	Terminal *TerminalPolicy `json:"terminal,omitempty"`
+}
+
+// TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
+// runs) in the project unless it can be recorded (server/recordings.go).
+type TerminalPolicy struct {
+	RequireRecording bool `json:"require_recording,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -766,6 +775,8 @@ type ProjectFile struct {
 	Policies []Policy `json:"policies,omitempty"`
 	// Budget: the monthly cost budget; omitted keeps it (admins only).
 	Budget *Budget `json:"budget,omitempty"`
+	// Terminal: the terminal session policy; omitted keeps it (admins only).
+	Terminal *TerminalPolicy `json:"terminal,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

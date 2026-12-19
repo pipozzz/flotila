@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -84,6 +85,12 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("instance %s is %s", al.ID[:8], al.ClientStatus))
 		return
 	}
+	project, target := s.auditTarget(r)
+	rc := s.startRecording(fmt.Sprintf("%s in %s (allocation %s)", who(r).Name, target, al.ID[:8]))
+	if rc == nil && s.requireRecording(project) {
+		httpErr(w, 412, fmt.Errorf("terminals in project %s must be recorded, and the central logs that keep recordings are not running", project))
+		return
+	}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // Upgrade already answered
@@ -112,6 +119,18 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		return conn.WriteMessage(typ, b)
 	}
 	sendJSON := func(v any) { b, _ := json.Marshal(v); send(websocket.TextMessage, b) }
+	var recFailed atomic.Pointer[error]
+	if rc != nil {
+		sendJSON(map[string]string{"recording": rc.id})
+		required := s.requireRecording(project)
+		go rc.run(ctx, func(err error) {
+			if required { // no terminal without its recording
+				e := fmt.Errorf("the session ended: its recording failed (%v)", err)
+				recFailed.Store(&e)
+				cancel()
+			}
+		})
+	}
 
 	stdinR, stdinW := io.Pipe()
 	sizes := make(chan api.TerminalSize, 4)
@@ -127,6 +146,9 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if typ == websocket.BinaryMessage {
+				if rc != nil {
+					rc.input(b)
+				}
 				if _, err := stdinW.Write(b); err != nil {
 					return
 				}
@@ -136,6 +158,9 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 				Resize *struct{ Cols, Rows int } `json:"resize"`
 			}
 			if json.Unmarshal(b, &msg) == nil && msg.Resize != nil && msg.Resize.Cols > 0 && msg.Resize.Rows > 0 {
+				if rc != nil {
+					rc.resize(msg.Resize.Cols, msg.Resize.Rows)
+				}
 				select {
 				case sizes <- api.TerminalSize{Width: msg.Resize.Cols, Height: msg.Resize.Rows}:
 				default:
@@ -159,9 +184,21 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	out := wsWriter{send}
+	out := wsWriter{send: send, rec: rc}
 	code, err := s.nomad.Allocations().Exec(ctx, al, task, true, cmd, stdinR, out, out, sizes, nil)
+	if rc != nil {
+		if ferr := rc.finish(); ferr != nil {
+			slog.Warn("recording: write", "id", rc.id, "err", ferr)
+		}
+	}
+	var recErr error
+	if p := recFailed.Load(); p != nil {
+		recErr, err = *p, *p
+	}
+	defer s.sessionEvent(id, r, al.ID[:8], start, rc, code, err)
 	switch {
+	case recErr != nil:
+		sendJSON(map[string]string{"error": recErr.Error()})
 	case ctx.Err() != nil: // browser went away
 	case err != nil:
 		sendJSON(map[string]string{"error": err.Error()})
@@ -176,9 +213,13 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 
 type wsWriter struct {
 	send func(int, []byte) error
+	rec  *recorder // nil: not recorded
 }
 
 func (w wsWriter) Write(b []byte) (int, error) {
+	if w.rec != nil {
+		w.rec.output(b)
+	}
 	if err := w.send(websocket.BinaryMessage, b); err != nil {
 		return 0, err
 	}

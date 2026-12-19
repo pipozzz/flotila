@@ -65,6 +65,8 @@ environments:
   what each change breaks; apply stops at a change a deny policy refuses.
 - `budget` is the project's [monthly cost budget](/guide/costs#budgets)
   (left out: kept; `{}` removes it; an admin of the project changes it).
+- `terminal` is the project's [terminal policy](/guide/terminal-recording)
+  (`require_recording`; left out: kept; `{}` removes it; admins only).
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

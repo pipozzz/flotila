@@ -194,6 +194,9 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "reserved"|"running","thresholds":[80,100]}: monthly cost
                                  budget (an admin of the project; omitted keeps it, {} removes
                                  it), see [Budgets](/guide/costs#budgets)
+                                 "terminal":{"require_recording":true}: refuse terminals that
+                                 cannot be recorded (an admin of the project; omitted keeps it,
+                                 {} removes it), see [Terminal recording](/guide/terminal-recording)
 GET    /api/policies             {"policies":[…]}: the global policies, for every project
 PUT    /api/policies             {"policies":[…]}: replace them (admin)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
@@ -549,6 +552,16 @@ GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; 
                                  subprotocol "bearer.<token>" next to "flotila".
                                  ?run=<job> of an interactive one-off run runs its command
                                  instead of a shell (no alloc) and removes the run afterwards
+                                 A recorded session first gets {"recording":"<id>"} down; 412
+                                 when the project requires recording and it cannot be recorded
+                                 ([Terminal recording](/guide/terminal-recording))
+GET    /api/recordings?project=&user=  terminal sessions of the retention, newest first
+                                 (admin): {"recordings":[{id,time,user,project,target,
+                                 duration_s,detail}],"retention_days"}; id "" = not recorded
+GET    /api/recordings/{id}      the recording as asciicast v2 (application/x-asciicast;
+                                 admin); 410 when older than the retention
+GET    /api/recordings/settings  {"retention_days","recording","recording_error"} (admin)
+PUT    /api/recordings/settings  {"retention_days": 1-3650} (admin)
 GET    /api/dbs/{id}/proxy       websocket: a TCP tunnel to the database (deployer): binary
                                  frames are the bytes either way, a text {"error":"…"} ends it
                                  (closed after 30 min idle). ?member=N another member (default

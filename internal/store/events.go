@@ -43,6 +43,10 @@ type Event struct {
 	// Lead (deploy_succeeded of a build's first deploy): seconds from its
 	// commit to the healthy deploy (DORA lead time).
 	Lead int64 `json:"lead_s,omitempty"`
+	// Terminal sessions (terminal_session): the recording's ID (absent:
+	// not recorded) and how long the session lasted.
+	Recording string `json:"recording,omitempty"`
+	Duration  int64  `json:"duration_s,omitempty"`
 	// Audit (API writes and sign-ins): who did what and the response code.
 	User   string `json:"user,omitempty"`
 	Method string `json:"method,omitempty"`

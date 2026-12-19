@@ -95,6 +95,7 @@ export default defineConfig({
         items: [
           { text: 'Users and sign-in', link: '/guide/sign-in' },
           { text: 'Just-in-time access', link: '/guide/access' },
+          { text: 'Terminal recording', link: '/guide/terminal-recording' },
           { text: 'Notifications', link: '/guide/notifications' },
           { text: 'Uptime and status pages', link: '/guide/uptime' },
           { text: 'Events and webhooks', link: '/guide/events' },

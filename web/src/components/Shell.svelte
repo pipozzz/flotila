@@ -71,6 +71,7 @@
       const m = JSON.parse(ev.data)
       if ('exit' in m) term?.writeln(`\r\n${dim(`[${what} exited with code ${m.exit}]`)}`)
       if (m.error) term?.writeln(`\r\n\x1b[31m${m.error}\x1b[0m`)
+      if (m.recording) term?.writeln(dim('[this session is recorded: input and output]'))
     }
     sock.onclose = (ev) => {
       if (sock !== ws) return
