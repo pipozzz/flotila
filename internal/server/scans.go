@@ -142,8 +142,12 @@ func (s *Server) finishScan(st *store.ScanState, set *store.ScanSettings, now ti
 	}
 	if !gone {
 		if allocs, _, err := s.nomad.Jobs().Allocations(st.Job, true, sysQ); err == nil && len(allocs) > 0 {
-			if out, _ := s.allocLogs(allocs[0], "scan", "stdout"); out != "" {
-				results = parseScanOutput(out)
+			// All rotations: the package lines (SBOMs) of a batch can
+			// take several MiB.
+			if al, _, err := s.nomad.Allocations().Info(allocs[0].ID, sysQ); err == nil {
+				if out := s.logFiles(al, "scan", "stdout", 32<<20); len(out) > 0 {
+					results = parseScanOutput(string(out))
+				}
 			}
 			if failed(allocs[0]) {
 				failure = s.drillError(allocs[0])
@@ -227,6 +231,27 @@ func parseScanOutput(out string) map[string]*store.ScanResult {
 				v.Title = strings.TrimSpace(f[7])
 			}
 			cur.Vulns = append(cur.Vulns, v)
+		case strings.HasPrefix(l, "@@pkgs "):
+			cur.PackageCount, _ = strconv.Atoi(strings.TrimSpace(l[7:]))
+			if cur.Packages == nil {
+				cur.Packages = []store.Package{}
+			}
+		case strings.HasPrefix(l, "P\t"):
+			f := strings.SplitN(l, "\t", 6)
+			if len(f) < 3 || len(cur.Packages) >= render.ScanPackagesMax {
+				continue
+			}
+			pk := store.Package{Name: f[1], Version: f[2]}
+			if len(f) > 3 {
+				pk.PURL = f[3]
+			}
+			if len(f) > 4 {
+				pk.Target = f[4]
+			}
+			if len(f) > 5 && strings.TrimSpace(f[5]) != "" {
+				pk.Licenses = strings.Split(strings.TrimSpace(f[5]), ",")
+			}
+			cur.Packages = append(cur.Packages, pk)
 		case strings.HasPrefix(l, "@@ok "):
 			if strings.TrimSpace(l[5:]) == cur.Image {
 				res[cur.Image] = cur

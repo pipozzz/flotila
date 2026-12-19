@@ -120,6 +120,11 @@ export const api = {
   // Image scanning: the app's image result; ask for a rescan (deployer).
   appScan: (id) => req('GET', `/api/apps/${enc(id)}/scan`),
   scanApp: (id) => req('POST', `/api/apps/${enc(id)}/scan`),
+  // SBOM of the app's image (from the scan): packages, CycloneDX download,
+  // and apps whose images have a package (q = name or name@version).
+  appPackages: (id, q = '') => req('GET', `/api/apps/${enc(id)}/packages${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  sbomURL: (id, build = '') => `/api/apps/${enc(id)}${build ? `/builds/${enc(build)}` : ''}/sbom`,
+  searchPackages: (q) => req('GET', `/api/scans/packages?q=${encodeURIComponent(q)}`),
   // Every app's scan summary (project-scoped); settings (admin writes).
   scans: () => req('GET', '/api/scans'),
   scanning: () => req('GET', '/api/scanning'),

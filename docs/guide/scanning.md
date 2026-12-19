@@ -48,6 +48,29 @@ detail (ID, package, installed and fixed version, title). A failed scan
 (an image that cannot be pulled, a timeout) is tried again after an hour;
 the last good result stays and shows the error next to it.
 
+## SBOM: the packages in an image
+
+The same scan lists every package Trivy finds in the image (OS packages
+and language dependencies, with version, package URL and licenses): the
+image's software bill of materials. flotila keeps up to 5,000 packages
+per image in `flotila/scans/sbom/<hash>` (compressed; a longer list is
+cut and marked so).
+
+- The app's **Security** tab lists them with a filter and downloads them
+  as **CycloneDX** 1.5 JSON; the **Builds** tab has an SBOM link on the
+  live build.
+- **Security → Find a package** answers "which apps ship openssl 3.0?":
+  a name, or `name@version` with a version prefix, across the apps you
+  can see.
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" -o web.cdx.json \
+  https://flotila.example.com/api/apps/shop--production--web/sbom
+```
+
+An SBOM exists once the image has been scanned, so image scanning must be
+on.
+
 ## Notifications
 
 `vulnerabilities_found` is sent when a scan finds critical vulnerabilities
@@ -73,4 +96,8 @@ PUT  /api/scanning              settings (admin)
 GET  /api/scans                 every app's image and the summary of its last scan
 GET  /api/apps/{id}/scan        the app's image, its last result and whether a scan is queued
 POST /api/apps/{id}/scan        scan the app's image on the next round (deployer) → 202
+GET  /api/apps/{id}/packages    the image's packages (?q= filters)
+GET  /api/apps/{id}/sbom        CycloneDX 1.5 JSON of the app's image
+GET  /api/apps/{id}/builds/{build}/sbom   of that build's image (when it was scanned)
+GET  /api/scans/packages?q=     apps whose image has a matching package (name or name@version)
 ```

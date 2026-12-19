@@ -272,8 +272,14 @@ GET    /api/scanning             image scanning settings and the scan job in fli
                                  see [Image scanning](/guide/scanning)
 GET    /api/scans                every app's image with its last scan: counts, worst, scanned, error
 GET    /api/apps/{id}/scan       {"image","enabled","queued","result":{counts,vulns,scanned,
-                                 error,new_critical}|null,"worst","block_severity"}
+                                 error,new_critical,packages (their number)}|null,"worst","block_severity"}
 POST   /api/apps/{id}/scan       scan the app's image on the next round (deployer) → 202
+GET    /api/apps/{id}/packages   the SBOM of the app's image: {"image","scanned","packages":[{"name",
+                                 "version","purl","target","licenses"}],"truncated"} (?q= filters)
+GET    /api/apps/{id}/sbom       the same as CycloneDX 1.5 JSON (a download); 404 before a scan
+GET    /api/apps/{id}/builds/{build}/sbom  of that build's image
+GET    /api/scans/packages?q=    apps whose image has a matching package: [{"app","project","image",
+                                 "packages"}]; q = name or name@version prefix
 GET    /api/checks               uptime checks with state and uptime (24h/7d/30d/90d), see
                                  [Uptime and status pages](/guide/uptime)
 GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target","interval_seconds",

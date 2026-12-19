@@ -5025,6 +5025,26 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatalf("scans: %v", list)
 		}
 
+		// The scan lists the image's packages: the SBOM, as a list, as
+		// CycloneDX and searched across apps.
+		if v := root.must(200, "GET", "/api/apps/"+bad+"/scan", nil); get(v, "result", "packages") != 2.0 {
+			t.Fatalf("package count: %v", v)
+		}
+		pk := root.must(200, "GET", "/api/apps/"+bad+"/packages?q=openssl", nil)
+		if ps := get(pk, "packages").([]any); len(ps) != 1 || get(ps[0], "purl") != "pkg:deb/debian/openssl@3.0.1" {
+			t.Fatalf("packages: %v", pk)
+		}
+		if cdx := root.must(200, "GET", "/api/apps/"+bad+"/sbom", nil); get(cdx, "bomFormat") != "CycloneDX" || len(get(cdx, "components").([]any)) != 2 ||
+			get(cdx, "metadata", "component", "name") != badImg {
+			t.Fatalf("sbom: %v", cdx)
+		}
+		root.must(404, "GET", "/api/apps/"+broken+"/sbom", nil)
+		hits := root.must(200, "GET", "/api/scans/packages?q=openssl@3", nil).([]any)
+		if len(hits) != 1 || get(hits[0], "app") != bad {
+			t.Fatalf("search: %v", hits)
+		}
+		root.must(422, "GET", "/api/scans/packages?q=o", nil)
+
 		// A new critical vulnerability is an event for the app.
 		evs := s.scanEvents(time.Now().Add(-time.Hour))
 		if !slices.ContainsFunc(evs, func(e event) bool {

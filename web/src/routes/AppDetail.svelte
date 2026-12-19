@@ -242,7 +242,8 @@
                   <span class="flex size-8 items-center justify-center rounded-full border border-line bg-surface {s[0]}"><Icon name={s[1]} class="size-3.5 {b.status === 'running' ? 'animate-spin' : ''}" /></span>
                   <span class="min-w-0 flex-1">
                     <span class="flex items-center gap-2 text-[13.5px] font-medium">#{b.id} {#if b.ref?.startsWith('upload:')}<span class="chip" title="Uploaded with flotila deploy -dir ({b.ref.slice(7)})"><Icon name="upload" class="size-3" />local upload</span>{:else}<span class="chip"><Icon name="branch" class="size-3" />{b.ref}</span>{/if}
-                      {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>{/if}</span>
+                      {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>
+                        <a class="text-[11px] font-normal text-muted hover:text-accent" href={api.sbomURL(id, b.id)} download title="The image's packages as CycloneDX (from image scanning)">SBOM</a>{/if}</span>
                     <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
                   </span>
                 </button>

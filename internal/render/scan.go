@@ -16,6 +16,8 @@ import (
 //	@@scan <image>
 //	@@count <SEVERITY> <n>          (for each severity)
 //	V<TAB>id<TAB>severity<TAB>package<TAB>installed<TAB>fixed<TAB>target<TAB>title
+//	P<TAB>name<TAB>version<TAB>purl<TAB>target<TAB>licenses (comma-separated)
+//	@@pkgs <n>                      (all packages: the image's SBOM)
 //	@@ok <image>                    or   @@error <image> <message>
 //
 // Only the most severe ScanLinesMax lines of an image are printed (the
@@ -27,6 +29,9 @@ const DefaultScanImage = "aquasec/trivy:0.76.2"
 // ScanLinesMax vulnerability lines are printed per image.
 const ScanLinesMax = 150
 
+// ScanPackagesMax package lines are printed per image (the SBOM).
+const ScanPackagesMax = 5000
+
 // ScanJobPrefix starts the IDs of scan jobs.
 const ScanJobPrefix = "flotila-scan-"
 
@@ -35,6 +40,7 @@ func ScanJobID(t time.Time) string { return fmt.Sprintf("%s%d", ScanJobPrefix, t
 
 // ScanTemplate is Trivy's output template: one line per vulnerability.
 const ScanTemplate = `{{- range . }}{{- $t := .Target }}{{- range .Vulnerabilities }}V	{{ .VulnerabilityID }}	{{ .Severity }}	{{ .PkgName }}	{{ .InstalledVersion }}	{{ .FixedVersion }}	{{ $t }}	{{ .Title | replace "\n" " " | replace "\t" " " }}
+{{ end }}{{- range .Packages }}P	{{ .Name }}	{{ .Version }}	{{ if .Identifier.PURL }}{{ .Identifier.PURL.ToString }}{{ end }}	{{ $t }}	{{ join "," .Licenses }}
 {{ end }}{{- end }}`
 
 // ScanOpts configure the scan job.
@@ -66,7 +72,7 @@ func ScanJob(id string, images []string, o ScanOpts) *api.Job {
 	}
 	scanner := o.Scanner
 	if scanner == "" {
-		flags := "--quiet --scanners vuln --image-src remote --cache-dir /alloc/data/trivy --timeout 15m --format template"
+		flags := "--quiet --scanners vuln --image-src remote --cache-dir /alloc/data/trivy --timeout 15m --list-all-pkgs --format template"
 		if o.Insecure {
 			flags += " --insecure"
 		}
@@ -84,6 +90,8 @@ func ScanJob(id string, images []string, o ScanOpts) *api.Job {
     for sev in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
       grep "^V	[^	]*	$sev	" /tmp/out
     done | head -n %d
+    echo "@@pkgs $(grep -c "^P	" /tmp/out)"
+    grep "^P	" /tmp/out | head -n %d
     echo "@@ok $img"
   else
     echo "@@error $img $(tail -c 400 /tmp/err | tr '\n\t' '  ')"
@@ -92,7 +100,7 @@ done
 # The vulnerability DB (about 2 GB) is this run's own: drop it now, as
 # root in the container, so a non-root Nomad client can GC the alloc.
 rm -rf /alloc/data/trivy
-exit 0`, scanner, ScanLinesMax)
+exit 0`, scanner, ScanLinesMax, ScanPackagesMax)
 	t := api.NewTask("scan", "docker").
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
