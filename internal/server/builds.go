@@ -78,6 +78,7 @@ func (s *Server) removeBuilds(name string) error {
 		return err
 	}
 	s.store.DeleteGitHubReported(name)
+	s.store.DeleteGitHubDeployment(name)
 	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
 	return err

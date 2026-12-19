@@ -28,6 +28,20 @@ type Status struct {
 	Repo, SHA, State, Context, Description, TargetURL string
 }
 
+// Deployment is a recorded deployment with its statuses.
+type Deployment struct {
+	ID                     int64
+	Repo, Ref, Environment string
+	Description            string
+	Transient, Production  bool
+	Statuses               []DeploymentStatus
+}
+
+// DeploymentStatus is one status of a deployment.
+type DeploymentStatus struct {
+	State, EnvironmentURL, LogURL, Description string
+}
+
 // Comment is a recorded issue comment.
 type Comment struct {
 	Repo   string
@@ -57,8 +71,13 @@ type Server struct {
 	commits  map[string]map[string]string // full name → ref → sha
 	Statuses []Status
 	Comments []Comment
-	Created  []string // names of apps created from manifests
-	mux      *http.ServeMux
+	// Deployments are recorded; NoDeployments makes tokens that ask for
+	// the deployments permission fail, like an app installed before it
+	// asked for that permission.
+	Deployments   []Deployment
+	NoDeployments bool
+	Created       []string // names of apps created from manifests
+	mux           *http.ServeMux
 }
 
 // New returns an empty fake.
@@ -74,6 +93,8 @@ func New() *Server {
 	m.HandleFunc("GET /repos/{o}/{r}/commits/{ref}", s.tok(s.commit))
 	m.HandleFunc("POST /repos/{o}/{r}/statuses/{sha}", s.tok(s.status))
 	m.HandleFunc("POST /repos/{o}/{r}/issues/{n}/comments", s.tok(s.comment))
+	m.HandleFunc("POST /repos/{o}/{r}/deployments", s.tok(s.deployment))
+	m.HandleFunc("POST /repos/{o}/{r}/deployments/{id}/statuses", s.tok(s.deploymentStatus))
 	s.mux = m
 	return s
 }
@@ -109,6 +130,17 @@ func (s *Server) Snapshot() ([]Status, []Comment) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.Statuses), slices.Clone(s.Comments)
+}
+
+// DeploymentsSnapshot returns copies of the recorded deployments.
+func (s *Server) DeploymentsSnapshot() []Deployment {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := slices.Clone(s.Deployments)
+	for i := range out {
+		out[i].Statuses = slices.Clone(out[i].Statuses)
+	}
+	return out
 }
 
 // ServeHTTP answers under any prefix (e.g. /api/v3) or at the root.
@@ -212,9 +244,14 @@ func (s *Server) accessToken(w http.ResponseWriter, r *http.Request, app int64) 
 		return
 	}
 	var body struct {
-		Repositories []string `json:"repositories"`
+		Repositories []string          `json:"repositories"`
+		Permissions  map[string]string `json:"permissions"`
 	}
 	json.NewDecoder(r.Body).Decode(&body)
+	if _, ok := body.Permissions["deployments"]; ok && s.NoDeployments {
+		fail(w, 422, "The permissions requested are not granted to this installation.")
+		return
+	}
 	repos := in.Repos
 	if body.Repositories != nil {
 		repos = nil
@@ -298,4 +335,61 @@ func (s *Server) comment(w http.ResponseWriter, r *http.Request, t token) {
 	n, _ := strconv.Atoi(r.PathValue("n"))
 	s.Comments = append(s.Comments, Comment{Repo: r.PathValue("o") + "/" + r.PathValue("r"), Number: n, Body: b.Body})
 	reply(w, 201, map[string]string{})
+}
+
+func (s *Server) deployment(w http.ResponseWriter, r *http.Request, t token) {
+	var b struct {
+		Ref, Environment, Description string
+		Transient                     bool `json:"transient_environment"`
+		Production                    bool `json:"production_environment"`
+	}
+	json.NewDecoder(r.Body).Decode(&b)
+	if b.Ref == "" || b.Environment == "" {
+		fail(w, 422, "ref and environment are required")
+		return
+	}
+	d := Deployment{ID: int64(1000 + len(s.Deployments)), Repo: r.PathValue("o") + "/" + r.PathValue("r"), Ref: b.Ref,
+		Environment: b.Environment, Description: b.Description, Transient: b.Transient, Production: b.Production}
+	s.Deployments = append(s.Deployments, d)
+	reply(w, 201, map[string]any{"id": d.ID})
+}
+
+func (s *Server) deploymentStatus(w http.ResponseWriter, r *http.Request, t token) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var b struct {
+		State, Description string
+		EnvironmentURL     string `json:"environment_url"`
+		LogURL             string `json:"log_url"`
+	}
+	json.NewDecoder(r.Body).Decode(&b)
+	for i := range s.Deployments {
+		d := &s.Deployments[i]
+		if d.ID != id || d.Repo != r.PathValue("o")+"/"+r.PathValue("r") {
+			continue
+		}
+		if !slices.Contains([]string{"in_progress", "success", "failure", "error", "inactive", "queued", "pending"}, b.State) {
+			fail(w, 422, "invalid state")
+			return
+		}
+		d.Statuses = append(d.Statuses, DeploymentStatus{State: b.State, EnvironmentURL: b.EnvironmentURL, LogURL: b.LogURL, Description: b.Description})
+		// auto_inactive: a success makes the environment's other deployments inactive.
+		if b.State == "success" {
+			for j := range s.Deployments {
+				o := &s.Deployments[j]
+				if o.ID != d.ID && o.Repo == d.Repo && o.Environment == d.Environment && len(o.Statuses) > 0 && o.Statuses[len(o.Statuses)-1].State == "success" {
+					o.Statuses = append(o.Statuses, DeploymentStatus{State: "inactive"})
+				}
+			}
+		}
+		reply(w, 201, map[string]string{"state": b.State})
+		return
+	}
+	fail(w, 404, "Not Found")
+}
+
+// SetNoDeployments turns the deployments permission off (or back on).
+func (s *Server) SetNoDeployments(off bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.NoDeployments = off
 }

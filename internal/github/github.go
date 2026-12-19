@@ -290,6 +290,53 @@ func Status(ctx context.Context, c *http.Client, token, owner, repo, sha, state,
 	return call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/statuses/%s", url.PathEscape(owner), url.PathEscape(repo), sha), body, nil)
 }
 
+// DeploymentRequest is a new deployment of a commit to an environment.
+type DeploymentRequest struct {
+	Ref         string `json:"ref"`
+	Environment string `json:"environment"`
+	Description string `json:"description,omitempty"`
+	// Transient: the environment goes away (a preview); Production: it is
+	// where users are.
+	Transient  bool `json:"transient_environment"`
+	Production bool `json:"production_environment"`
+}
+
+// CreateDeployment creates a deployment and returns its ID. Commit status
+// checks are not required (required_contexts empty) and the default branch
+// is never merged in (auto_merge false): the commit was already built.
+func CreateDeployment(ctx context.Context, c *http.Client, token, owner, repo string, d DeploymentRequest) (int64, error) {
+	body := map[string]any{"ref": d.Ref, "environment": d.Environment, "description": d.Description,
+		"transient_environment": d.Transient, "production_environment": d.Production,
+		"auto_merge": false, "required_contexts": []string{}}
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	if err := call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/deployments", url.PathEscape(owner), url.PathEscape(repo)), body, &out); err != nil {
+		return 0, err
+	}
+	if out.ID == 0 {
+		return 0, errors.New("github: the deployment has no id")
+	}
+	return out.ID, nil
+}
+
+// DeploymentStatus sets a deployment's state: in_progress, success,
+// failure, error or inactive. A success makes the environment's earlier
+// deployments inactive (auto_inactive).
+func DeploymentStatus(ctx context.Context, c *http.Client, token, owner, repo string, id int64, state, envURL, logURL, desc string) error {
+	if len(desc) > 140 {
+		desc = desc[:137] + "..."
+	}
+	body := map[string]any{"state": state, "description": desc, "auto_inactive": true}
+	if envURL != "" {
+		body["environment_url"] = envURL
+	}
+	if logURL != "" {
+		body["log_url"] = logURL
+	}
+	return call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/deployments/%d/statuses", url.PathEscape(owner), url.PathEscape(repo), id), body, nil)
+}
+
 // Comment adds a comment to an issue or pull request.
 func Comment(ctx context.Context, c *http.Client, token, owner, repo string, number int, body string) error {
 	return call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/issues/%d/comments", url.PathEscape(owner), url.PathEscape(repo), number), map[string]string{"body": body}, nil)
@@ -338,6 +385,7 @@ func Manifest(appName, base, name string) map[string]any {
 			"metadata":      "read",
 			"pull_requests": "write",
 			"statuses":      "write",
+			"deployments":   "write",
 		},
 		"default_events": []string{"push", "pull_request"},
 	}

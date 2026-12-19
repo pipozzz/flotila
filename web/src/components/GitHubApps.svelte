@@ -57,7 +57,7 @@
   <div class="flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
       <h2 id="h-gh" class="text-[18px] font-semibold tracking-tight">GitHub</h2>
-      <p class="mt-1 max-w-2xl text-[13px] text-muted">Connect a GitHub App: app forms list its repositories and branches, every push builds, pull requests get preview environments with a comment, and builds show on commits as statuses. No tokens to copy.</p>
+      <p class="mt-1 max-w-2xl text-[13px] text-muted">Connect a GitHub App: app forms list its repositories and branches, every push builds, pull requests get preview environments with a comment, and builds show on commits as statuses and as GitHub deployments of each environment. No tokens to copy.</p>
     </div>
     <button type="button" class="btn-ghost border border-line" onclick={openNew}><Icon name="plus" class="size-3.5" />Connect GitHub</button>
   </div>
@@ -93,7 +93,7 @@
 <Modal bind:open title="Connect GitHub">
   {#snippet children()}
     <form id="gh-form" class="grid gap-4 text-ink" onsubmit={connect} novalidate>
-      <p class="text-[13px] text-muted">flotila asks GitHub to create a private GitHub App for this cluster (read code, write commit statuses and pull request comments). GitHub shows it to you first; then install it on the accounts and repositories flotila may build.</p>
+      <p class="text-[13px] text-muted">flotila asks GitHub to create a private GitHub App for this cluster (read code, write commit statuses, deployments and pull request comments). GitHub shows it to you first; then install it on the accounts and repositories flotila may build.</p>
       <Field label="Name in flotila" id="gh-name" error={tried ? errs.name : ''} hint="Apps refer to the connection by it.">
         <input id="gh-name" class="input mono" bind:value={ed.name} autocomplete="off" spellcheck="false" aria-invalid={tried && !!errs.name} />
       </Field>

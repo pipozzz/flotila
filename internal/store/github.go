@@ -116,3 +116,42 @@ func (s *Store) SetGitHubReported(appID, val string, index uint64) bool {
 func (s *Store) DeleteGitHubReported(appID string) {
 	s.c.Variables().Delete(githubReports+appID, nil)
 }
+
+const githubDeployments = "flotila/github/deployments/"
+
+// GitHubDeployment is the GitHub deployment made for an app's newest build
+// (one per app: a new build's deployment replaces it).
+type GitHubDeployment struct {
+	Build string `json:"build"`
+	ID    int64  `json:"id"`
+	Repo  string `json:"repo"` // owner/name
+	State string `json:"state,omitempty"`
+}
+
+func (s *Store) GetGitHubDeployment(appID string) (*GitHubDeployment, error) {
+	v, _, err := s.c.Variables().Peek(githubDeployments+appID, nil)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var d GitHubDeployment
+	if err := json.Unmarshal([]byte(v.Items["deployment"]), &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (s *Store) PutGitHubDeployment(appID string, d *GitHubDeployment) error {
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	_, _, err = s.c.Variables().Create(&api.Variable{Path: githubDeployments + appID, Items: api.VariableItems{"deployment": string(b)}}, nil)
+	return err
+}
+
+func (s *Store) DeleteGitHubDeployment(appID string) {
+	s.c.Variables().Delete(githubDeployments+appID, nil)
+}
