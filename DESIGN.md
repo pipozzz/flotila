@@ -1101,6 +1101,27 @@ rollout batch waits (rollouts the platform starts after an allowed
 change, with a reason, do not), and the build reconciler simply skips a
 frozen app, so the pushed build deploys on its first pass after the
 window.
+### Policies
+
+- **Checked at save time, in putApp and putDB**, where every path ends
+  (UI, API, apply, Terraform, templates, environment copy, approvals'
+  replay), so the 422 explains itself before anything is rendered. Not an
+  admission step in Nomad: flotila's own jobs and things outside flotila
+  are not its business, and a Nomad Sentinel policy needs Enterprise.
+- **A small fixed rule set**, not a policy language (Rego, CEL): the
+  rules people ask for are a handful of fields; each has a clear message
+  and a UI control. Something richer can come later behind the same
+  check.
+- **Global plus per project**: the global list in `flotila/policies`
+  (global admins), the project's in its record (project admins), so a
+  deployer with a project role cannot lift the rule that limits them.
+- **Saves, not what runs**: adding a policy never stops a running app.
+  The violations endpoint lists what breaks the policies now, so an
+  admin sees the work before the next deploy hits it. Apps are checked
+  as deployed (`Defaults()` on a copy), so an omitted size counts with
+  its default.
+- **Built images are not checked against `registries`/tags**: they come
+  from flotila's own registry and the tag is the commit.
 ### Image signatures
 
 - **cosign's format, our code** (`internal/cosign`): a key pair signs a

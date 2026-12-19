@@ -72,6 +72,8 @@ type change struct {
 	// Approval: apply in a protected environment: the change waits for
 	// this approval instead of being applied.
 	Approval string `json:"approval,omitempty"`
+	// Policy: what the change breaks (deny: apply fails there; warn).
+	Policy *app.Violations `json:"policy,omitempty"`
 
 	body  any           // what apply sends
 	group *app.EnvGroup // env_group: which one
@@ -142,6 +144,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(p.Freezes) > 0 {
 		doc["freezes"] = p.Freezes
+	}
+	if len(p.Policies) > 0 {
+		doc["policies"] = p.Policies
 	}
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
@@ -487,7 +492,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies}
 	if want.Previews != nil && want.Previews.Max == 0 {
 		want.Previews.Max = 5
 	}
@@ -530,6 +535,11 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 		} else if !reflect.DeepEqual(norm(old.Freezes), norm(want.Freezes)) {
 			fields = append(fields, "freezes")
 		}
+		if d.Policies == nil {
+			want.Policies = old.Policies // omitted: kept
+		} else if !reflect.DeepEqual(norm(old.Policies), norm(want.Policies)) {
+			fields = append(fields, "policies")
+		}
 		if err := want.Validate(); err != nil {
 			return nil, err
 		}
@@ -539,6 +549,19 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	}
 	if len(pl.Changes) > 0 && !admin {
 		return nil, errors.New("creating or changing a project needs the admin role")
+	}
+	// Policies the file's apps and databases are checked against: the
+	// global ones and the project's as the file leaves them.
+	policies, err := s.store.GlobalPolicies()
+	if err != nil {
+		return nil, err
+	}
+	policies = append(policies, want.Policies...)
+	violations := func(v app.Violations) *app.Violations {
+		if v.Empty() {
+			return nil
+		}
+		return &v
 	}
 
 	apps, dbs, err := s.state(d.Project)
@@ -581,13 +604,13 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 					return nil, fmt.Errorf("database %s/%s: kind cannot change (%s → %s)", e, n, cur.Kind, want.Kind)
 				}
 				if f := diff(canonDB(cur), canonDB(&want)); len(f) > 0 {
-					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body})
+					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(dbViolations(policies, &want))})
 				}
 			} else {
 				if _, ok := appAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("database %s/%s: an app has this name", e, n)
 				}
-				pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "create", body: body})
+				pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "create", body: body, Policy: violations(dbViolations(policies, &want))})
 			}
 		}
 	}
@@ -654,7 +677,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				if _, ok := dbAt[e+"/"+n]; ok {
 					return nil, fmt.Errorf("app %s/%s: a database has this name", e, n)
 				}
-				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body})
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "create", body: body, Policy: violations(appViolations(policies, want))})
 				continue
 			}
 			token := ""
@@ -672,7 +695,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				nc["source.token"] = token // omitted: kept
 			}
 			if f := diff(oc, nc); len(f) > 0 {
-				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body})
+				pl.Changes = append(pl.Changes, change{Kind: "app", ID: appID, Action: "update", Fields: f, body: body, Policy: violations(appViolations(policies, want))})
 			}
 		}
 	}

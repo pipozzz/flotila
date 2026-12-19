@@ -11,4 +11,10 @@ resource "flotila_project" "shop" {
     { environments = ["production"], cron = "0 16 * * 5", duration = "64h", time_zone = "Europe/Bratislava", reason = "weekend" },
     { from = "2026-12-23T00:00:00Z", until = "2027-01-02T00:00:00Z", reason = "holidays" },
   ]
+
+  # Production: our registry, two web instances, verified deploys, backups.
+  policies = [
+    { name = "production", environments = ["production"], registries = ["ghcr.io/acme/"], min_instances = 2, verify = true, backups = true },
+    { name = "small", mode = "warn", max_memory_mb = 2048 },
+  ]
 }

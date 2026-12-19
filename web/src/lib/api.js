@@ -222,6 +222,9 @@ export const api = {
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
   // Quota and usage: { quota, reserved, environments: {env: {reserved, running}}, running, running_error }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),
+  globalPolicies: () => req('GET', '/api/policies'),
+  putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),
+  policyViolations: (name) => req('GET', `/api/projects/${enc(name)}/policies/violations`),
   projectRightsizing: (name, range = '7d') => req('GET', `/api/projects/${enc(name)}/rightsizing?range=${range}`),
   appRightsizing: (id, range = '7d') => req('GET', `/api/apps/${enc(id)}/rightsizing?range=${range}`),
   envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
