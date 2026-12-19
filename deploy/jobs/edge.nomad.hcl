@@ -9,7 +9,8 @@
 # escaped by the control plane), flotila_rate ("<requests> <window>" per
 # client IP, 429 over it) with flotila_rate_paths, flotila_waf ("<detect|block>
 # <paranoia>": the OWASP Core Rule Set in coraza_waf) with flotila_waf_exclude
-# (rule IDs to remove);
+# (rule IDs to remove), flotila_sso (flotila's sign-in: forward_auth to the
+# control plane, which answers with the user or a sign-in redirect);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -199,7 +200,8 @@ job "flotila-edge" {
         {{- end }}{{ end }}
         {{- /* The control plane: status pages with their own domain, and the
                waking page of sleeping services (server/sleep.go). */}}
-        {{- $cpw := "" }}{{ range service "flotila" }}{{ $cpw = printf "%s%s:%d " $cpw .Address .Port }}{{ end }}
+        {{- $cpw := "" }}{{ $cpd := "" }}{{ range service "flotila" }}{{ $cpw = printf "%s%s:%d " $cpw .Address .Port }}
+        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}{{ $cpd = . | regexReplaceAll "^flotila\\.domain=" "" }}{{ end }}{{ end }}{{ end }}
         {{- if $storage }}
           {{ $storage }}
         {{- else }}
@@ -327,8 +329,8 @@ job "flotila-edge" {
             respond "{{ template "flotila_error_page" . }}" {{ $code }}
           }
         {{- end }}{{ end }}
-          # In this order: maintenance, IP allowlist, rate limit, WAF, basic
-          # auth, the proxy.
+          # In this order: maintenance, IP allowlist, rate limit, WAF, sign-in
+          # or basic auth, the proxy.
           route {
         {{- with $m.flotila_maint }}
         {{- with $m.flotila_maint_allow }}
@@ -387,6 +389,34 @@ job "flotila-edge" {
               `
             }
             request_header -X-Flotila-Waf
+        {{- end }}
+        {{- if $m.flotila_sso }}
+            # flotila's sign-in (server/edgeauth.go): the control plane checks
+            # the request's cookie and answers 200 with the user, or a
+            # redirect to sign in. Its callback and sign-out paths go to it.
+            request_header -X-Flotila-User
+        {{- if $cpw }}
+            @flotila_sso path /_flotila/auth/callback /_flotila/auth/logout
+            reverse_proxy @flotila_sso {{ $cpw }}{
+              lb_try_duration 5s
+              transport http {
+                dial_timeout 1s
+              }
+            }
+            forward_auth {{ $cpw }}{
+              uri /_flotila/auth/check
+        {{- with $cpd }}
+              header_up X-Flotila-Admin {{ . }}
+        {{- end }}
+              copy_headers X-Flotila-User
+              lb_try_duration 5s
+              transport http {
+                dial_timeout 1s
+              }
+            }
+        {{- else }}
+            respond "sign-in unavailable: the control plane is not running" 503
+        {{- end }}
         {{- end }}
         {{- if $m.flotila_auth_0 }}
             basic_auth {

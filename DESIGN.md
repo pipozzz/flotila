@@ -65,6 +65,21 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   `client_ip`: the connecting address, or with `TRUSTED_PROXIES` (edge
   variable) the address forwarded by those proxies, read right to left
   (`trusted_proxies_strict`) so clients cannot spoof it.
+- **Sign-in at the edge** (`sign_in`) is the one access rule that asks
+  the control plane per request: meta `flotila_sso` turns on a Caddy
+  `forward_auth` to `/_flotila/auth/check` on the control-plane
+  upstreams (the same `range service "flotila"` as the waking page), which
+  also passes the control plane's own domain (`X-Flotila-Admin`) for the
+  redirect. Who may pass depends on users, teams and bindings, which only
+  the control plane knows and which change without a deploy; copying them
+  into meta would leak them to catalog readers and go stale. The cookie
+  is per domain (a code minted on flotila's domain, traded on the app's,
+  since a browser cookie cannot span unrelated domains) and stateless:
+  user, domain, expiry and the user's session generation, HMAC-signed with
+  a key derived from the session key, so no new secret and no record per
+  sign-in. Checks are cached 30 s per replica (the edge asks on every
+  request); the domain → service map is reloaded every 10 s. Without a
+  running replica, those services answer 503 rather than open up.
 - **Maintenance and error pages** ride the same way: meta
   `flotila_maint` (+ `flotila_maint_allow`) and `flotila_page_<code>`.
   The control plane escapes the message to HTML once (braces too, since

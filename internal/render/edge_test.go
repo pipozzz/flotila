@@ -189,3 +189,10 @@ func TestWAFMeta(t *testing.T) {
 		t.Fatalf("detect: %v", m)
 	}
 }
+
+func TestSignInMeta(t *testing.T) {
+	sv := app.Service{Name: "web", Port: 80, Domains: []string{"a.example.com"}, SignIn: &app.SignIn{}}
+	if m := edgeMeta(&sv); m["flotila_sso"] != "on" || len(m) != 1 {
+		t.Fatalf("meta %v", m)
+	}
+}

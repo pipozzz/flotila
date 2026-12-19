@@ -72,7 +72,7 @@ var authUserRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,64}$`)
 // HasEdgeRules reports whether the edge does more than proxy to the service.
 func (sv *Service) HasEdgeRules() bool {
 	return len(sv.BasicAuth) > 0 || len(sv.AllowIPs) > 0 || len(sv.RedirectFrom) > 0 ||
-		sv.Maintenance != nil || len(sv.ErrorPages) > 0 || sv.RateLimit != nil
+		sv.Maintenance != nil || len(sv.ErrorPages) > 0 || sv.RateLimit != nil || sv.SignIn != nil
 }
 
 // HashPasswords turns the basic auth passwords into bcrypt hashes. A user

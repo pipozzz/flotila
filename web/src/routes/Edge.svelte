@@ -171,6 +171,7 @@
                   <div class="flex flex-wrap gap-1 text-[11.5px]">
                     {#if r.maintenance}<span class="rounded bg-warn/10 px-1.5 py-0.5 font-medium text-warn">maintenance</span>{/if}
                     {#if r.allow_ips}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="IP allowlist">{r.allow_ips} IP rule{r.allow_ips === 1 ? '' : 's'}</span>{/if}
+                    {#if r.sign_in}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted">sign-in</span>{/if}
                     {#if r.basic_auth_users}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted">basic auth</span>{/if}
                     {#if r.error_pages}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted">{r.error_pages} error page{r.error_pages === 1 ? '' : 's'}</span>{/if}
                     {#if r.rate_limit}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Requests per client IP{r.rate_limited_1h > 0 ? `; ${r.rate_limited_1h} answered 429 in the last hour (the app's own 429s included)` : r.rate_limited_1h === -1 ? '; the edge metrics are not available' : '; none limited in the last hour'}">{r.rate_limit}{#if r.rate_limited_1h > 0}<span class="ml-1 text-warn">· {r.rate_limited_1h} limited</span>{/if}</span>{/if}

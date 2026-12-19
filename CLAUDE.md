@@ -253,7 +253,11 @@ with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts
 on the Edge page, `app/ratelimit.go`; `waf` detect/block with the OWASP
 CRS through coraza-caddy, paranoia and excluded rules, matches read from
-the edge's log on the Edge page, `app/waf.go`, `server/waf.go`); maintenance mode and error pages per service (meta
+the edge's log on the Edge page, `app/waf.go`, `server/waf.go`;
+`sign_in`: flotila users of the project (teams/users lists) through
+Caddy `forward_auth` to `/_flotila/auth/check`, a code from flotila's
+domain traded for a per-domain HMAC cookie, `X-Flotila-User` to the app,
+`app/signin.go`, `server/edgeauth.go`); maintenance mode and error pages per service (meta
 `flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
 the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
 from the control plane under one lease, 90 days of results, `check_down`
