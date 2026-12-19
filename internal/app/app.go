@@ -72,6 +72,10 @@ type App struct {
 	// Released is the image the release command last succeeded for. Set by
 	// the control plane; a deploy of another image runs the release first.
 	Released string `json:"released,omitempty"`
+	// RepoConfig: what the repository's config file (source.config_path)
+	// last set, or why it could not. Set by the control plane; a PUT
+	// without it keeps it.
+	RepoConfig *RepoConfigState `json:"repo_config,omitempty"`
 	// Sleeping are the services asleep (scaled to 0) and since when;
 	// Woken when each one last woke. Set by the platform, never by a PUT.
 	Sleeping map[string]time.Time `json:"sleeping,omitempty"`
@@ -476,6 +480,10 @@ type GitSource struct {
 	// with its token, flotila adds the repository's webhook, and commit
 	// statuses go back to the forge. No Token then.
 	Git string `json:"git,omitempty"`
+	// ConfigPath is a file in the repository (from its root) with the app's
+	// own config: services, cron, release and plain env, applied with each
+	// build (RepoFile). Empty: the app's config lives only in flotila.
+	ConfigPath string `json:"config_path,omitempty"`
 }
 
 // Builders of a git source.
@@ -645,7 +653,7 @@ func (a *App) Validate() error {
 		if g.Git != "" && g.GitHub != "" {
 			errs = append(errs, errors.New("source: github or git, not both"))
 		}
-		for _, p := range []string{g.Dockerfile, g.Context} {
+		for _, p := range []string{g.Dockerfile, g.Context, g.ConfigPath} {
 			if p != "" && (!pathRe.MatchString(p) || strings.Contains(p, "..")) {
 				errs = append(errs, fmt.Errorf("invalid path %q", p))
 			}

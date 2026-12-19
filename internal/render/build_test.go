@@ -1,7 +1,10 @@
 package render
 
 import (
+	"encoding/base64"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -92,5 +95,49 @@ func TestBuilderValidate(t *testing.T) {
 	}
 	if err := buildApp("railpack").Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The config file block of the build script, run with sh in a directory
+// with and without the file.
+func TestBuildScriptRepoConfig(t *testing.T) {
+	a := buildApp("")
+	if strings.Contains(BuildJob(a, "b1", "main", BuildOpts{Registry: "reg"}).TaskGroups[0].Tasks[0].Config["args"].([]string)[0], RepoConfigMark) {
+		t.Fatal("config block without config_path")
+	}
+	a.Source.ConfigPath = "deploy/flotila.yaml"
+	script := BuildJob(a, "b1", "main", BuildOpts{Registry: "reg"}).TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
+	i := strings.Index(script, "if [ -f 'deploy/flotila.yaml' ]")
+	j := strings.Index(script[i:], "\nfi") + i + 3
+	if i < 0 || j < i {
+		t.Fatalf("no config block:\n%s", script)
+	}
+	block := script[i:j]
+	run := func(dir string) string {
+		cmd := exec.Command("sh", "-c", block)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	dir := t.TempDir()
+	if got := run(dir); got != RepoConfigNone {
+		t.Fatalf("without the file: %q", got)
+	}
+	os.MkdirAll(filepath.Join(dir, "deploy"), 0o755)
+	content := strings.Repeat("services:\n  - name: web\n    health_path: /up\n", 40)
+	os.WriteFile(filepath.Join(dir, "deploy/flotila.yaml"), []byte(content), 0o644)
+	got := run(dir)
+	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(got, RepoConfigMark))
+	if !strings.HasPrefix(got, RepoConfigMark) || err != nil || string(b) != content || strings.Contains(got, "\n") {
+		t.Fatalf("with the file: %q %v", got, err)
+	}
+	os.WriteFile(filepath.Join(dir, "deploy/flotila.yaml"), make([]byte, app.MaxRepoConfig+1), 0o644)
+	cmd := exec.Command("sh", "-c", block)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "larger than 64 KiB") {
+		t.Fatalf("too large: %v %s", err, out)
 	}
 }

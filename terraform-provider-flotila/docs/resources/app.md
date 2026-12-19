@@ -203,6 +203,7 @@ Required:
 
 Optional:
 
+- `config_path` (String) A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference.
 - `context` (String) Subdirectory.
 - `dockerfile` (String)
 - `git` (String) Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews.

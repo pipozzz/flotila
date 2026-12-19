@@ -5428,6 +5428,99 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("repository config", func(t *testing.T) {
+		// source.config_path: the build prints the file, the reconciler
+		// applies it before deploying the build. The builds here are fake
+		// jobs that print what a real build would.
+		root.t = t
+		const pr = "itrcfg"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		body := func(cp string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web", "config_path": cp},
+				"env":      map[string]string{"SECRET_KEY": "s3cret"},
+				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body("../flotila.yaml"))
+		root.must(200, "PUT", "/api/apps/"+id, body("flotila.yaml"))
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), sysq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+		if job.Meta["flotila.config"] != "flotila.yaml" || !strings.Contains(script, render.RepoConfigMark) {
+			t.Fatalf("build job: %v\n%s", job.Meta, script)
+		}
+		build := func(buildID, image, out string) {
+			t.Helper()
+			fake := api.NewBatchJob(render.BuildJobID(id), render.BuildJobID(id), "", 60)
+			fake.Namespace = ptrTo(render.SystemNamespace)
+			fake.Datacenters = []string{"*"}
+			fake.Meta = map[string]string{"flotila": "build", "flotila.app": id, "flotila.build": buildID,
+				"flotila.ref": "main", "flotila.image": image, "flotila.config": "flotila.yaml"}
+			tg := api.NewTaskGroup("build", 1)
+			tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
+			tg.ReschedulePolicy = &api.ReschedulePolicy{Attempts: ptrTo(0), Unlimited: ptrTo(false)}
+			task := api.NewTask("build", "docker")
+			task.Config = map[string]any{"image": "busybox:1.37", "command": "sh", "args": []string{"-c", "echo building; echo '" + out + "'"}}
+			task.Resources = &api.Resources{CPU: ptrTo(50), MemoryMB: ptrTo(32)}
+			tg.AddTask(task)
+			fake.AddTaskGroup(tg)
+			if _, _, err := nc.Jobs().Register(fake, &api.WriteOptions{Namespace: render.SystemNamespace}); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+				j, _, _ := nc.Jobs().Info(render.BuildJobID(id), sysq)
+				allocs, _, _ := nc.Jobs().Allocations(render.BuildJobID(id), false, sysq)
+				done := false
+				for _, al := range allocs {
+					if j != nil && al.JobVersion == *j.Version && al.ClientStatus == "complete" {
+						done = true
+					}
+				}
+				if done {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("fake build %s did not finish", buildID)
+				}
+			}
+			s.reconcileOnce()
+		}
+		cfg := "services:\n  - name: worker\n    cpu: 60\n    command: [sleep, \"2\"]\nenv:\n  FROM_REPO: 1\n  SECRET_KEY:\n  API_TOKEN:\n"
+		build("20261219-100000-aaaa", "busybox:1.37", render.RepoConfigMark+base64.StdEncoding.EncodeToString([]byte(cfg)))
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		rc := get(a, "app", "repo_config")
+		if get(a, "app", "image") != "busybox:1.37" || get(a, "app", "services", 0, "cpu") != 60.0 ||
+			fmt.Sprint(get(a, "env_keys")) != "[FROM_REPO SECRET_KEY]" || fmt.Sprint(get(rc, "missing")) != "[API_TOKEN]" ||
+			!strings.Contains(fmt.Sprint(get(rc, "managed")), "services.worker.cpu") || get(rc, "error") != nil {
+			t.Fatalf("applied: %v", a)
+		}
+		if st, err := s.store.Get(id); err != nil || st.Env["SECRET_KEY"] != "s3cret" || st.Env["FROM_REPO"] != "1" {
+			t.Fatalf("env: %v %v", st, err)
+		}
+		// An invalid file: the build is failed and not deployed.
+		build("20261219-100100-bbbb", "busybox:1.36", render.RepoConfigMark+base64.StdEncoding.EncodeToString([]byte("services:\n  - name: worker\n    domains: [x.example.com]\n")))
+		a = root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "image") != "busybox:1.37" || !strings.Contains(fmt.Sprint(get(a, "app", "repo_config", "error")), "domains") {
+			t.Fatalf("invalid config deployed: %v", a)
+		}
+		bs := root.must(200, "GET", "/api/apps/"+id+"/builds", nil).([]any)
+		if get(bs[0], "id") != "20261219-100100-bbbb" || get(bs[0], "status") != "failed" || !strings.Contains(fmt.Sprint(get(bs[0], "error")), "flotila.yaml") {
+			t.Fatalf("builds: %v", bs)
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/builds/20261219-100100-bbbb/deploy", nil)
+		// No file: the build deploys as it is.
+		build("20261219-100200-cccc", "busybox:1.36", render.RepoConfigNone)
+		a = root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "image") != "busybox:1.36" || get(a, "app", "repo_config", "none") != true || get(a, "app", "services", 0, "cpu") != 60.0 {
+			t.Fatalf("no file: %v", a)
+		}
+	})
+
 	t.Run("static sites", func(t *testing.T) {
 		// source.static: the build job gets the generated Dockerfile; the
 		// image it describes (built here with docker) serves the files with

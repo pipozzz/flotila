@@ -26,6 +26,7 @@ type sourceModel struct {
 	Ref        types.String `tfsdk:"ref"`
 	Dockerfile types.String `tfsdk:"dockerfile"`
 	Context    types.String `tfsdk:"context"`
+	ConfigPath types.String `tfsdk:"config_path"`
 	Token      types.String `tfsdk:"token"`
 	GitHub     types.String `tfsdk:"github"`
 	Git        types.String `tfsdk:"git"`
@@ -135,6 +136,7 @@ type apiApp struct {
 		Ref        string `json:"ref,omitempty"`
 		Dockerfile string `json:"dockerfile,omitempty"`
 		Context    string `json:"context,omitempty"`
+		ConfigPath string `json:"config_path,omitempty"`
 		GitHub     string `json:"github,omitempty"`
 		Git        string `json:"git,omitempty"`
 	} `json:"source,omitempty"`
@@ -211,13 +213,14 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		Description: "Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build."}
 	attrs["source"] = schema.SingleNestedAttribute{Optional: true, Description: "Build from a git repository (needs FLOTILA_REGISTRY).",
 		Attributes: map[string]schema.Attribute{
-			"repo":       schema.StringAttribute{Required: true, Description: "https URL."},
-			"ref":        schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
-			"dockerfile": schema.StringAttribute{Optional: true},
-			"context":    schema.StringAttribute{Optional: true, Description: "Subdirectory."},
-			"token":      schema.StringAttribute{Optional: true, Sensitive: true, Description: "For private repositories; write-only. Not with github."},
-			"github":     schema.StringAttribute{Optional: true, Description: "Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app."},
-			"git":        schema.StringAttribute{Optional: true, Description: "Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews."},
+			"repo":        schema.StringAttribute{Required: true, Description: "https URL."},
+			"ref":         schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
+			"dockerfile":  schema.StringAttribute{Optional: true},
+			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
+			"config_path": schema.StringAttribute{Optional: true, Description: "A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference."},
+			"token":       schema.StringAttribute{Optional: true, Sensitive: true, Description: "For private repositories; write-only. Not with github."},
+			"github":      schema.StringAttribute{Optional: true, Description: "Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app."},
+			"git":         schema.StringAttribute{Optional: true, Description: "Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews."},
 		}}
 	attrs["env"] = schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
 		Description: "Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values."}
@@ -315,7 +318,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	}
 	if m.Source != nil {
 		src := map[string]any{"repo": m.Source.Repo.ValueString()}
-		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
+		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
 			if p := strPtr(v); p != nil && *p != "" {
 				src[k] = *p
 			}
@@ -498,13 +501,14 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull()}
+			pr = sourceModel{Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull()}
 		}
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
 		m.Source.Git = optString(a.Source.Git, pr.Git)
 		m.Source.Ref = optString(a.Source.Ref, pr.Ref)
 		m.Source.Dockerfile = optString(a.Source.Dockerfile, pr.Dockerfile)
 		m.Source.Context = optString(a.Source.Context, pr.Context)
+		m.Source.ConfigPath = optString(a.Source.ConfigPath, pr.ConfigPath)
 	}
 
 	// Env: keys from the API, values from the prior state; a key added

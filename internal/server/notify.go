@@ -295,6 +295,13 @@ func (s *Server) findEvents(from time.Time) []event {
 			if err != nil || t.Before(from.Add(-time.Hour)) || (b.Status != "failed" && b.Status != "succeeded") {
 				continue
 			}
+			if b.Error != "" {
+				// Built, but its repository config file was invalid: not
+				// deployed (a key of its own: build_succeeded may be out).
+				out = append(out, event{Key: "build/" + n + "/" + b.ID + "/config", Event: "build_failed", Name: n, Project: a.Project,
+					Detail: "build " + b.ID + " of " + b.Ref + " not deployed: " + b.Error, Time: t})
+				continue
+			}
 			out = append(out, event{Key: "build/" + n + "/" + b.ID, Event: "build_" + b.Status, Name: n, Project: a.Project,
 				Detail: "build " + b.ID + " of " + b.Ref, Time: t})
 		}
