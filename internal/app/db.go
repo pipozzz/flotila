@@ -612,6 +612,9 @@ type Project struct {
 	// Protected environments: changes by deployers wait for an approval
 	// (server/approvals.go). Omitted in a PUT keeps them.
 	Protected []ProtectedEnv `json:"protected,omitempty"`
+	// Freezes: deploy freeze windows (app/freeze.go). Omitted in a PUT
+	// keeps them.
+	Freezes []Freeze `json:"freezes,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -693,6 +696,7 @@ func (p *Project) Validate() error {
 			errs = append(errs, fmt.Errorf("protected: approvers %q is not a team name", pe.Approvers))
 		}
 	}
+	errs = append(errs, p.validateFreezes()...)
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
@@ -721,6 +725,8 @@ type ProjectFile struct {
 	Previews    *Previews `json:"previews,omitempty"`
 	// Protected environments; omitted keeps them (only admins change them).
 	Protected []ProtectedEnv `json:"protected,omitempty"`
+	// Freezes: deploy freeze windows; omitted keeps them (admins only).
+	Freezes []Freeze `json:"freezes,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

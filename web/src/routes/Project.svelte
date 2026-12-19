@@ -1,6 +1,6 @@
 <script>
   // Project settings (admin): description, environments (add empty, copy,
-  // tear down), protected environments, PR preview environments, delete
+  // tear down), protected environments, deploy freezes, PR preview environments, delete
   // the project.
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
@@ -8,6 +8,7 @@
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ExportCode from '../components/ExportCode.svelte'
+  import DeployFreezes from '../components/DeployFreezes.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -224,7 +225,7 @@
       <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="check" class="size-5" /></span>
       <div class="min-w-0 flex-1">
         <h2 id="h-prot" class="text-[15px] font-semibold">Deploy approvals</h2>
-        <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly. Pushes to an app's git branch still deploy on their own.</p>
+        <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly.</p>
       </div>
     </div>
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
@@ -243,6 +244,8 @@
     <datalist id="prot-teams">{#each teams as t (t)}<option value={t}></option>{/each}</datalist>
     <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={protBusy || !protChanged}>{protBusy ? 'Saving…' : 'Save approvals'}</button></div>
   </form>
+
+  <DeployFreezes {p} save={(freezes, msg) => put({ freezes }, msg)} />
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">

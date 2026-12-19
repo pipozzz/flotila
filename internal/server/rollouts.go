@@ -47,6 +47,9 @@ type rolloutBody struct {
 	// Reason marks a redeploy the platform starts (a changed env group or
 	// referenced value): no labels and an empty patch are fine then.
 	Reason string `json:"-"`
+	// overrideFreeze: ?override_freeze=true (kept only for an admin of
+	// every target's project).
+	overrideFreeze bool
 }
 
 type targetPreview struct {
@@ -63,6 +66,7 @@ func (s *Server) createRollout(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
+	b.overrideFreeze = r.URL.Query().Get("override_freeze") == "true"
 	ro, preview, code, err := s.newRollout(who(r), b)
 	switch {
 	case err != nil && preview != nil:
@@ -174,8 +178,14 @@ func (s *Server) newRollout(id identity, b rolloutBody) (*store.Rollout, []targe
 		CreatedBy: id.Name, Projects: id.projectsAllowing(auth.Deployer), Status: "running", Selector: b.Selector, Patch: patch,
 		BatchSize: b.BatchSize, First: b.FirstBatch, Wait: wait, Backup: b.Backup, Reason: b.Reason,
 	}
+	ro.OverrideFreeze = b.overrideFreeze
 	for _, t := range preview {
 		ro.Targets = append(ro.Targets, store.Target{ID: t.ID, Batch: t.Batch, Status: "pending"})
+	}
+	for _, a := range apps {
+		if !id.roleIn(a.Project).Allows(auth.Admin) {
+			ro.OverrideFreeze = false
+		}
 	}
 	if err := s.store.PutRollout(ro); err != nil {
 		return nil, nil, 500, err
@@ -403,6 +413,12 @@ func (s *Server) stepRollout(ro *store.Rollout) {
 	}
 	if !started && now.Before(ro.NextBatchAt) {
 		return // waiting between batches
+	}
+	if !started {
+		if msg := s.rolloutFrozen(ro, batch); msg != "" {
+			ro.Message = msg // starts when the deploy freeze ends
+			return
+		}
 	}
 	var patch map[string]any
 	json.Unmarshal(ro.Patch, &patch)

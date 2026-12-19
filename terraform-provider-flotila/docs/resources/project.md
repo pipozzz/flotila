@@ -20,6 +20,12 @@ resource "flotila_project" "shop" {
 
   # Deployers' changes to production wait for an approval.
   protected = [{ environment = "production", approvers = "release" }]
+
+  # No deploys to production over the weekend, none anywhere over the holidays.
+  freezes = [
+    { environments = ["production"], cron = "0 16 * * 5", duration = "64h", time_zone = "Europe/Bratislava", reason = "weekend" },
+    { from = "2026-12-23T00:00:00Z", until = "2027-01-02T00:00:00Z", reason = "holidays" },
+  ]
 }
 ```
 
@@ -34,12 +40,27 @@ resource "flotila_project" "shop" {
 ### Optional
 
 - `description` (String)
+- `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
 
 ### Read-Only
 
 - `id` (String) The ID of this resource.
+
+<a id="nestedatt--freezes"></a>
+### Nested Schema for `freezes`
+
+Optional:
+
+- `cron` (String) When a recurring window starts, five cron fields, e.g. "0 16 * * 5".
+- `duration` (String) How long a recurring window lasts, e.g. "64h" (at most 744h).
+- `environments` (List of String) Environments it applies to; omitted: all.
+- `from` (String) Start of a one-off window (RFC 3339).
+- `reason` (String) Shown to whoever runs into the freeze.
+- `time_zone` (String) IANA time zone of cron (default UTC).
+- `until` (String) End of a one-off window (RFC 3339).
+
 
 <a id="nestedatt--previews"></a>
 ### Nested Schema for `previews`

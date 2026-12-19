@@ -31,6 +31,11 @@ POST /api/rollouts
   app's instances back; flotila also puts back the values the patch
   changed, so the app's config matches what runs. Nomad declares a
   deployment failed at its progress deadline (10 min).
+- During a [deploy freeze](/guide/freezes) a batch with an app in a
+  frozen environment waits ("waiting: … is frozen until …") and starts
+  when the window ends, unless an admin started the rollout with the
+  override. Starting one that reaches a frozen environment is refused
+  with 423 for deployers.
 - `POST /api/rollouts/{id}/pause|resume|abort`. An app is in at most one
   unfinished rollout. Rollouts run inside the control plane (any replica
   continues one; state in `flotila/rollouts/<id>`, kept 30 days).

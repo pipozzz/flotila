@@ -140,6 +140,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	if len(p.Protected) > 0 {
 		doc["protected"] = p.Protected
 	}
+	if len(p.Freezes) > 0 {
+		doc["freezes"] = p.Freezes
+	}
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -484,7 +487,7 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes}
 	if want.Previews != nil && want.Previews.Max == 0 {
 		want.Previews.Max = 5
 	}
@@ -518,6 +521,14 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			want.Protected = old.Protected // omitted: kept
 		} else if !reflect.DeepEqual(norm(old.Protected), norm(want.Protected)) {
 			fields = append(fields, "protected")
+		}
+		for i := range want.Freezes {
+			want.Freezes[i].From, want.Freezes[i].Until = want.Freezes[i].From.UTC(), want.Freezes[i].Until.UTC()
+		}
+		if d.Freezes == nil {
+			want.Freezes = old.Freezes // omitted: kept
+		} else if !reflect.DeepEqual(norm(old.Freezes), norm(want.Freezes)) {
+			fields = append(fields, "freezes")
 		}
 		if err := want.Validate(); err != nil {
 			return nil, err

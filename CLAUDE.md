@@ -287,7 +287,11 @@ project's `protected` environments: a deployer's writes there are stored
 in `flotila/approvals/` and answered 202, approving replays the request
 through the same handler as the approver, `flotila approvals`, apply
 lists waiting changes; `server/approvals.go`, `store/approvals.go`,
-docs/guide/approvals.md).
+docs/guide/approvals.md); deploy freezes (a project's `freezes`: recurring cron +
+duration or from/until windows per environment, 423 for deployers in the
+approvals gate, held in protected environments, `?override_freeze=true`
+for admins in the audit log, rollout batches and pushed builds wait;
+`app/freeze.go`, `server/freeze.go`, docs/guide/freezes.md).
 
 What is planned next: the open GitHub issues.
 

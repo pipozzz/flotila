@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +60,10 @@ type projectView struct {
 	*app.Project
 	Apps map[string]int `json:"apps"` // per environment
 	DBs  map[string]int `json:"dbs"`
+	// Frozen: the deploy freeze in force per environment; NextFreeze: the
+	// next window to start per environment (within a year).
+	Frozen     map[string]*app.FreezeState `json:"frozen,omitempty"`
+	NextFreeze map[string]*app.FreezeState `json:"next_freeze,omitempty"`
 }
 
 // contents counts the apps and databases of a project per environment.
@@ -96,6 +101,18 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}}
+		if len(p.Freezes) > 0 {
+			now := time.Now()
+			v.Frozen, v.NextFreeze = map[string]*app.FreezeState{}, map[string]*app.FreezeState{}
+			for _, e := range p.Environments {
+				if f := p.FrozenAt(e, now); f != nil {
+					v.Frozen[e] = f
+				}
+				if f := p.NextFreeze(e, now); f != nil {
+					v.NextFreeze[e] = f
+				}
+			}
+		}
 		if apps, dbs, err := s.contents(p.Name); err == nil {
 			for e, l := range apps {
 				v.Apps[e] = len(l)
@@ -165,6 +182,33 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		}
 		if !slices.Equal(oldP, p.Protected) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
 			httpErr(w, 403, errors.New("protected: only an admin of the project can change it"))
+			return
+		}
+	}
+	// Freeze windows: like protected, omitted keeps them; admins only.
+	for i := range p.Freezes {
+		p.Freezes[i].From, p.Freezes[i].Until = p.Freezes[i].From.UTC(), p.Freezes[i].Until.UTC()
+	}
+	{
+		var oldF []app.Freeze
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldF = old.Freezes
+		}
+		if p.Freezes == nil {
+			kept := &app.Project{Freezes: slices.Clone(oldF)}
+			if old, err := s.store.GetProject(p.Name); err == nil {
+				for _, e := range old.Environments {
+					if !slices.Contains(p.Environments, e) {
+						kept.DropFreezeEnv(e)
+					}
+				}
+			}
+			p.Freezes, oldF = kept.Freezes, kept.Freezes
+		} else if len(p.Freezes) == 0 {
+			p.Freezes = nil
+		}
+		if !reflect.DeepEqual(oldF, p.Freezes) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("freezes: only an admin of the project can change them"))
 			return
 		}
 	}
@@ -522,6 +566,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	}
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
 	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })
+	p.DropFreezeEnv(env)
 	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)
 	return out, s.store.PutProject(p)
 }

@@ -450,6 +450,9 @@ func (s *Server) reconcileOnce() {
 		if !ok {
 			continue
 		}
+		if s.frozenIn(a.Project, a.Environment, time.Now()) != nil {
+			continue // deployed when the freeze ends
+		}
 		a.Image, a.Build = image, buildID
 		if err := s.store.Put(a); err != nil {
 			slog.Warn("reconcile: store", "app", n, "err", err)

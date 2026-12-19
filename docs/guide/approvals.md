@@ -74,6 +74,9 @@ it fails (say the app changed meanwhile and the change no longer
 validates), the approval is marked `failed` with the error. **Reject**
 drops it; the person who asked can **withdraw** their own.
 
+During a [deploy freeze](/guide/freezes) only an admin of the project
+approves (an approvers team member gets `423`).
+
 A change waits at most 7 days, then expires. Decided approvals are
 listed for 30 days. A comment can go with either decision.
 

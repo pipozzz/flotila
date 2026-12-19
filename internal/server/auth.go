@@ -284,9 +284,10 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		}
 		slog.Info("audit", "user", id.Name, "via", id.Via, "method", r.Method, "path", r.URL.Path)
 		sw := &statusWriter{ResponseWriter: w}
+		r = withAuditNote(r)
 		h(sw, r)
 		if !readOnlyAllowed(r) || r.URL.Path == "/api/system/restore" { // not plans and dry runs
-			s.audit(id.Name, r.Method, r, cmp.Or(sw.code, http.StatusOK), "via "+id.Via)
+			s.audit(id.Name, r.Method, r, cmp.Or(sw.code, http.StatusOK), "via "+id.Via+auditNote(r))
 		}
 	}
 }

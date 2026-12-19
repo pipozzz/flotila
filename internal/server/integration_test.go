@@ -6106,6 +6106,83 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("deploy freezes", func(t *testing.T) {
+		root.t = t
+		const pr = "itfrz"
+		prod, stg := pr+"--prod--w", pr+"--staging--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, id := range []string{prod, stg} {
+			defer root.call("DELETE", "/api/apps/"+id+"?override_freeze=true", nil)
+		}
+		root.must(200, "PUT", "/api/users/itfzdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itfzdep", nil)
+		tok := root.must(200, "POST", "/api/users/itfzdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		w := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		root.must(200, "PUT", "/api/apps/"+prod, w)
+		now := time.Now().UTC()
+		fz := map[string]any{"environments": []string{"staging", "prod"}, "freezes": []any{
+			map[string]any{"environments": []string{"prod"}, "from": now.Add(-time.Hour), "until": now.Add(time.Hour), "reason": "it launch"},
+			map[string]any{"environments": []string{"staging"}, "cron": "0 3 1 1 *", "duration": "1m", "time_zone": "Europe/Bratislava"},
+		}}
+		dep.must(403, "PUT", "/api/projects/"+pr, fz) // only admins
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"freezes": []any{map[string]any{"cron": "0 3 1 1 *"}}})
+		root.must(200, "PUT", "/api/projects/"+pr, fz)
+		var view any
+		for _, p := range root.must(200, "GET", "/api/projects", nil).([]any) {
+			if get(p, "name") == pr {
+				view = p
+			}
+		}
+		if get(view, "frozen", "prod", "reason") != "it launch" || get(view, "frozen", "staging") != nil || get(view, "next_freeze", "staging", "start") == nil {
+			t.Fatalf("project view: %v", view)
+		}
+		// Omitted freezes are kept.
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		// A deployer's change in prod is refused, staging is fine; the override is for admins.
+		dep.must(200, "PUT", "/api/apps/"+stg, w)
+		if r := dep.must(423, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.36"}); get(r, "frozen", "reason") != "it launch" {
+			t.Fatalf("frozen: %v", r)
+		}
+		dep.must(423, "PATCH", "/api/apps/"+prod+"?override_freeze=true", map[string]any{"image": "busybox:1.36"})
+		root.must(423, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.36"})
+		root.must(200, "PATCH", "/api/apps/"+prod+"?override_freeze=true", map[string]any{"image": "busybox:1.36", "labels": map[string]string{"itfrz": "yes"}})
+		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+			if evs := root.must(200, "GET", "/api/events?type=audit&project="+pr+"&limit=50", nil); strings.Contains(fmt.Sprint(evs), "freeze override") {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("no freeze override in the audit log: %v", evs)
+			}
+		}
+		// A rollout to prod is refused too; a running one waits before its batch.
+		dep.must(423, "POST", "/api/rollouts", map[string]any{"selector": map[string]any{"labels": map[string]string{"itfrz": "yes"}, "project": pr}, "patch": map[string]any{"image": "busybox:1.37"}})
+		ro := &store.Rollout{Targets: []store.Target{{ID: prod, Status: "pending"}}}
+		if msg := s.rolloutFrozen(ro, 0); !strings.Contains(msg, "frozen until") {
+			t.Fatalf("rollout not waiting: %q", msg)
+		}
+		if ro.OverrideFreeze = true; s.rolloutFrozen(ro, 0) != "" {
+			t.Fatal("overridden rollout waits")
+		}
+		// Protected and frozen: the change waits, and only an admin approves it during the freeze.
+		root.must(200, "PUT", "/api/users/itfzapr", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itfzapr", nil)
+		root.must(200, "PUT", "/api/teams/itfzteam", map[string]any{"members": []string{"itfzapr"}})
+		defer root.call("DELETE", "/api/teams/itfzteam", nil)
+		tok = root.must(200, "POST", "/api/users/itfzapr/tokens", map[string]any{"name": "it"})
+		apr := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "protected": []any{map[string]any{"environment": "prod", "approvers": "itfzteam"}}})
+		held := dep.must(202, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.37"})
+		apID := fmt.Sprint(get(held, "approval", "id"))
+		apr.must(423, "POST", "/api/approvals/"+apID+"/approve", nil)
+		if r := root.must(200, "POST", "/api/approvals/"+apID+"/approve", nil); get(r, "approval", "status") != "approved" {
+			t.Fatalf("admin approve during the freeze: %v", r)
+		}
+		// Without windows nothing is frozen.
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "freezes": []any{}, "protected": []any{}})
+		dep.must(200, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.36"})
+	})
+
 	t.Run("clone environment", func(t *testing.T) {
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -30,6 +31,26 @@ type protectedModel struct {
 	Approvers   types.String `tfsdk:"approvers"`
 }
 
+type freezeModel struct {
+	Environments types.List   `tfsdk:"environments"`
+	Cron         types.String `tfsdk:"cron"`
+	Duration     types.String `tfsdk:"duration"`
+	TimeZone     types.String `tfsdk:"time_zone"`
+	From         types.String `tfsdk:"from"`
+	Until        types.String `tfsdk:"until"`
+	Reason       types.String `tfsdk:"reason"`
+}
+
+type apiFreeze struct {
+	Environments []string `json:"environments,omitempty"`
+	Cron         string   `json:"cron,omitempty"`
+	Duration     string   `json:"duration,omitempty"`
+	TimeZone     string   `json:"time_zone,omitempty"`
+	From         string   `json:"from,omitempty"`
+	Until        string   `json:"until,omitempty"`
+	Reason       string   `json:"reason,omitempty"`
+}
+
 type projectModel struct {
 	ID           types.String     `tfsdk:"id"`
 	Name         types.String     `tfsdk:"name"`
@@ -37,6 +58,7 @@ type projectModel struct {
 	Environments types.List       `tfsdk:"environments"`
 	Previews     *previewsModel   `tfsdk:"previews"`
 	Protected    []protectedModel `tfsdk:"protected"`
+	Freezes      []freezeModel    `tfsdk:"freezes"`
 }
 
 type apiProject struct {
@@ -53,6 +75,7 @@ type apiProject struct {
 		Environment string `json:"environment"`
 		Approvers   string `json:"approvers,omitempty"`
 	} `json:"protected,omitempty"`
+	Freezes []apiFreeze `json:"freezes,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -80,6 +103,17 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 					"environment": schema.StringAttribute{Required: true},
 					"approvers":   schema.StringAttribute{Optional: true, Description: "A team whose members approve too (project admins always do)."},
+				}}},
+			"freezes": schema.ListNestedAttribute{Optional: true,
+				Description: "Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project.",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"environments": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Environments it applies to; omitted: all."},
+					"cron":         schema.StringAttribute{Optional: true, Description: "When a recurring window starts, five cron fields, e.g. \"0 16 * * 5\"."},
+					"duration":     schema.StringAttribute{Optional: true, Description: "How long a recurring window lasts, e.g. \"64h\" (at most 744h)."},
+					"time_zone":    schema.StringAttribute{Optional: true, Description: "IANA time zone of cron (default UTC)."},
+					"from":         schema.StringAttribute{Optional: true, Description: "Start of a one-off window (RFC 3339)."},
+					"until":        schema.StringAttribute{Optional: true, Description: "End of a one-off window (RFC 3339)."},
+					"reason":       schema.StringAttribute{Optional: true, Description: "Shown to whoever runs into the freeze."},
 				}}},
 		},
 	}
@@ -112,7 +146,30 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		}
 		b["protected"] = prot
 	}
+	if m.Freezes != nil {
+		fz := []apiFreeze{}
+		for _, f := range m.Freezes {
+			fz = append(fz, apiFreeze{Environments: strList(ctx, f.Environments), Cron: f.Cron.ValueString(), Duration: f.Duration.ValueString(),
+				TimeZone: f.TimeZone.ValueString(), From: f.From.ValueString(), Until: f.Until.ValueString(), Reason: f.Reason.ValueString()})
+		}
+		b["freezes"] = fz
+	}
 	return b
+}
+
+// sameTime keeps the configured spelling of a time the server stores in UTC.
+func sameTime(v string, prior types.String) types.String {
+	if v == "" || v == "0001-01-01T00:00:00Z" {
+		return optString("", prior)
+	}
+	if !prior.IsNull() && !prior.IsUnknown() {
+		a, err1 := time.Parse(time.RFC3339, v)
+		b, err2 := time.Parse(time.RFC3339, prior.ValueString())
+		if err1 == nil && err2 == nil && a.Equal(b) {
+			return prior
+		}
+	}
+	return types.StringValue(v)
 }
 
 func (r *projectResource) get(ctx context.Context, name string) (*apiProject, error) {
@@ -152,6 +209,24 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			prot = append(prot, protectedModel{Environment: types.StringValue(pe.Environment), Approvers: optString(pe.Approvers, appr)})
 		}
 		m.Protected = prot
+	}
+	if m.Freezes != nil {
+		fz := []freezeModel{}
+		for i, f := range p.Freezes {
+			prior := freezeModel{Environments: types.ListNull(types.StringType), Cron: types.StringNull(), Duration: types.StringNull(),
+				TimeZone: types.StringNull(), From: types.StringNull(), Until: types.StringNull(), Reason: types.StringNull()}
+			if i < len(m.Freezes) {
+				prior = m.Freezes[i]
+			}
+			envs := prior.Environments
+			if len(f.Environments) > 0 || !envs.IsNull() {
+				envs = listOf(f.Environments, prior.Environments)
+			}
+			fz = append(fz, freezeModel{Environments: envs, Cron: optString(f.Cron, prior.Cron), Duration: optString(f.Duration, prior.Duration),
+				TimeZone: optString(f.TimeZone, prior.TimeZone), From: sameTime(f.From, prior.From), Until: sameTime(f.Until, prior.Until),
+				Reason: optString(f.Reason, prior.Reason)})
+		}
+		m.Freezes = fz
 	}
 }
 

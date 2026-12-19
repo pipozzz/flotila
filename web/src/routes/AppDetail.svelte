@@ -19,6 +19,7 @@
   import DangerZone from '../components/DangerZone.svelte'
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
+  import FreezeBanner from '../components/FreezeBanner.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -189,6 +190,7 @@
     </div>
   {/each}
 
+  <FreezeBanner {id} />
   <PendingChanges {id} />
 
   {#if app?.services?.some((s) => s.deploy?.strategy === 'canary' || s.deploy?.strategy === 'blue_green')}

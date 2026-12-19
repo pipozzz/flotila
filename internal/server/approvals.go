@@ -56,8 +56,12 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if op == "upload" { // a source archive: not read here, the app exists
-			if project, env, pe, _ := s.protection(who(r), op, r, nil); pe != nil {
+			project, env, pe, _ := s.protection(who(r), op, r, nil)
+			if pe != nil {
 				httpErr(w, 403, fmt.Errorf("environment %s of %s is protected: uploads are deployed by its admins", env, project))
+				return
+			}
+			if !s.checkFreeze(w, r, op, nil, project, env, false) {
 				return
 			}
 			h(w, r)
@@ -72,6 +76,9 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 		project, env, pe, err := s.protection(who(r), op, r, body)
 		if err != nil {
 			httpErr(w, 403, err)
+			return
+		}
+		if !s.checkFreeze(w, r, op, body, project, env, pe != nil) {
 			return
 		}
 		if pe == nil {
@@ -517,6 +524,14 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	if err := s.mayApprove(id, a); err != nil {
 		httpErr(w, 403, err)
 		return
+	}
+	// During a deploy freeze only an admin of the project applies changes.
+	if f := s.frozenIn(a.Project, a.Environment, time.Now()); f != nil {
+		if !id.roleIn(a.Project).Allows(auth.Admin) {
+			writeFrozen(w, f, a.Project, a.Environment)
+			return
+		}
+		addAuditNote(r, "approved during a freeze: "+frozenMsg(f, a.Project, a.Environment))
 	}
 	h := s.gateOps()[opOf(a)]
 	if h == nil {
