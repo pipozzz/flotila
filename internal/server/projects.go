@@ -64,6 +64,8 @@ type projectView struct {
 	// next window to start per environment (within a year).
 	Frozen     map[string]*app.FreezeState `json:"frozen,omitempty"`
 	NextFreeze map[string]*app.FreezeState `json:"next_freeze,omitempty"`
+	// Ephemeral: environments with an expiry (ephemeral.go).
+	Ephemeral map[string]ephemeralView `json:"ephemeral,omitempty"`
 }
 
 // contents counts the apps and databases of a project per environment.
@@ -95,12 +97,24 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	eph := map[string]map[string]ephemeralView{}
+	if recs, err := s.store.ListEphemeral(""); err == nil {
+		for _, e := range recs {
+			if e.Status == "removed" {
+				continue
+			}
+			if eph[e.Project] == nil {
+				eph[e.Project] = map[string]ephemeralView{}
+			}
+			eph[e.Project][e.Environment] = viewEphemeral(e)
+		}
+	}
 	out := []projectView{}
 	for _, p := range ps {
 		if !who(r).sees(p.Name) {
 			continue
 		}
-		v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}}
+		v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}, Ephemeral: eph[p.Name]}
 		if len(p.Freezes) > 0 {
 			now := time.Now()
 			v.Frozen, v.NextFreeze = map[string]*app.FreezeState{}, map[string]*app.FreezeState{}
@@ -384,8 +398,13 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 		From string `json:"from"`
+		// TTL makes it ephemeral (ephemeral.go): removed when it runs out.
+		TTL string `json:"ttl"`
+		// Data: what the copied databases start with, like a preview's
+		// ("previews": the project's previews.data, or a list).
+		Data json.RawMessage `json:"data"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
@@ -393,12 +412,49 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	var ttl time.Duration
+	if body.TTL != "" {
+		var err error
+		if ttl, err = app.ParseEnvTTL(body.TTL); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
+	var data []app.PreviewData
+	if len(body.Data) > 0 && string(body.Data) != "null" {
+		var named string
+		if json.Unmarshal(body.Data, &named) == nil {
+			if named != "previews" || p.Previews == nil || len(p.Previews.Data) == 0 {
+				httpErr(w, 422, errors.New(`data: "previews" needs the project's previews.data, or give a list`))
+				return
+			}
+			data = p.Previews.Data
+		} else if err := json.Unmarshal(body.Data, &data); err != nil {
+			httpErr(w, 422, fmt.Errorf("data: %w", err))
+			return
+		} else if err := app.ValidatePreviewData(data); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	out, status, err := s.copyEnvironment(r, p, body.From, body.Name, copyOpts{})
 	if err != nil {
 		httpErr(w, status, err)
 		return
 	}
-	writeJSON(w, map[string]any{"environment": body.Name, "created": out})
+	resp := map[string]any{"environment": body.Name, "created": out}
+	if ttl > 0 {
+		e, err := s.startEphemeral(r, p, body.From, body.Name, ttl)
+		if err != nil {
+			httpErr(w, 500, fmt.Errorf("the environment was created, its expiry not: %w", err))
+			return
+		}
+		resp["ephemeral"] = viewEphemeral(e)
+	}
+	if len(data) > 0 {
+		resp["data"] = s.queueEnvData(p, data, body.From, body.Name)
+	}
+	writeJSON(w, resp)
 }
 
 func (s *Server) loadProject(w http.ResponseWriter, name string) (*app.Project, bool) {
@@ -640,6 +696,9 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 				return out, err
 			}
 		}
+	}
+	if err := s.store.DeleteEphemeral(p.Name, env); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return out, err
 	}
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
 	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })

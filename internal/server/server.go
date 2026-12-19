@@ -158,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/projects/{project}/log-drains/{drain}", s.need(A, s.deleteLogDrain))
 	mux.HandleFunc("POST /api/projects/{project}/log-drains/{drain}/test", s.need(D, s.testLogDrain))
 	mux.HandleFunc("DELETE /api/projects/{project}/environments/{env}", s.need(A, s.deleteEnvironment))
+	mux.HandleFunc("PATCH /api/projects/{project}/environments/{env}", s.need(A, s.patchEnvironment))
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.need(V, s.me))
 	mux.HandleFunc("PUT /api/me/password", s.need(V, s.changePassword))

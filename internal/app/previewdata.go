@@ -101,3 +101,25 @@ func validatePreviewData(ds []PreviewData) []error {
 	}
 	return errs
 }
+
+// ValidatePreviewData checks data entries given outside previews (an
+// ephemeral environment's).
+func ValidatePreviewData(ds []PreviewData) error { return errors.Join(validatePreviewData(ds)...) }
+
+// Ephemeral environments live MinEnvTTL to MaxEnvTTL.
+const (
+	MinEnvTTL = 10 * time.Minute
+	MaxEnvTTL = 30 * 24 * time.Hour
+)
+
+// ParseEnvTTL reads an ephemeral environment's lifetime ("8h", "3d").
+func ParseEnvTTL(s string) (time.Duration, error) {
+	d, err := ParseAge(s)
+	if err != nil {
+		return 0, fmt.Errorf("ttl %w", err)
+	}
+	if d < MinEnvTTL || d > MaxEnvTTL {
+		return 0, fmt.Errorf("ttl: 10m to 30d (got %s)", s)
+	}
+	return d, nil
+}

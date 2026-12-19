@@ -85,6 +85,11 @@ const devUsage = `
   flotila env rollback -a APP VERSION          put a version's variables back and deploy
   flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
                                                it); apps taking it are redeployed
+  flotila env create PROJECT NAME -from ENV [-ttl 8h] [-data previews]
+                                               a copy of an environment; with -ttl it
+                                               is removed when that runs out
+  flotila env extend PROJECT NAME -ttl 4h      expire 4h from now
+  flotila env keep|delete PROJECT NAME         no expiry; remove now (-purge: volumes)
   flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
                                                new image, or build a git app (ref, or
                                                the local directory DIR as it is)
@@ -585,6 +590,9 @@ type exitCode int
 func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
 func cmdEnv(args []string) error {
+	if len(args) > 0 && (args[0] == "create" || args[0] == "extend" || args[0] == "keep" || args[0] == "delete") {
+		return cmdEnvironment(args[0], args[1:])
+	}
 	sub := ""
 	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list" || args[0] == "history" || args[0] == "rollback") {
 		sub, args = args[0], args[1:]

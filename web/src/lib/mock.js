@@ -4,11 +4,15 @@ import { toYAML } from "./yaml.js"
 import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
+// '8h', '3d' as ms (ephemeral environments).
+const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
+
 const projects = [
   { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }] }, protected: [{ environment: 'production', approvers: 'release' }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
+    ephemeral: { preview: { from: 'staging', created_by: 'peter', created: new Date(Date.now() - 3 * 3600e3).toISOString(), expires: new Date(Date.now() + 5 * 3600e3).toISOString(), status: 'active' } },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
     freezes: [{ from: new Date(Date.now() - 2 * 3600e3).toISOString(), until: new Date(Date.now() + 30 * 3600e3).toISOString(), reason: 'launch week: content only' }] },
@@ -2051,7 +2055,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const name = decodeURIComponent(m[1])
     const pr = projects.find((x) => x.name === name) ?? fail(404, 'no such project')
     if (method === 'POST') {
-      const { name: to, from } = body
+      const { name: to, from, ttl } = body
       if (pr.environments.includes(to)) fail(409, `environment ${to} exists`)
       if (!pr.environments.includes(from)) fail(404, `project ${name} has no environment "${from}"`)
       pr.environments.push(to)
@@ -2067,7 +2071,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
           databases: (src.databases ?? []).map((l) => ({ ...l, db: `${name}--${to}--${l.name}` })) })
         created.push({ kind: 'app', id })
       }
-      return { environment: to, created }
+      const out = { environment: to, created }
+      if (ttl) {
+        pr.ephemeral ??= {}
+        pr.ephemeral[to] = out.ephemeral = { from, created_by: 'peter', created: new Date().toISOString(), expires: new Date(Date.now() + mockTTL(ttl)).toISOString(), status: 'active' }
+      }
+      if (body.data === 'previews') out.data = Object.fromEntries((pr.previews?.data ?? []).filter((d) => d.mode !== 'empty').map((d) => [d.db, 'waiting']))
+      return out
+    }
+    if (method === 'PATCH') {
+      const env = decodeURIComponent(m[2])
+      pr.ephemeral ??= {}
+      if (!body.ttl) { delete pr.ephemeral[env]; return { environment: env, ephemeral: null } }
+      pr.ephemeral[env] = { ...(pr.ephemeral[env] ?? { created: new Date().toISOString(), created_by: 'peter', status: 'active' }), expires: new Date(Date.now() + mockTTL(body.ttl)).toISOString() }
+      return { environment: env, ephemeral: pr.ephemeral[env] }
     }
     if (method === 'DELETE') {
       const env = decodeURIComponent(m[2])
@@ -2077,6 +2094,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       for (const a of apps.filter((x) => x.project === name && x.environment === env)) { apps.splice(apps.indexOf(a), 1); delete defs[a.id]; delete links[a.id]; deleted.push({ kind: 'app', id: a.id }) }
       for (const d of dbs.filter((x) => x.project === name && x.environment === env)) { dbs.splice(dbs.indexOf(d), 1); deleted.push({ kind: 'db', id: d.id }) }
       pr.environments = pr.environments.filter((e) => e !== env)
+      if (pr.ephemeral) delete pr.ephemeral[env]
       return { environment: env, deleted }
     }
   }

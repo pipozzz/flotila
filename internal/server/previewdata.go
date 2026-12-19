@@ -40,9 +40,15 @@ func (s *Server) queuePreviewData(p *app.Project, from, env string) map[string]s
 	if p.Previews == nil {
 		return nil
 	}
+	return s.queueEnvData(p, p.Previews.Data, from, env)
+}
+
+// queueEnvData records fills for the databases of env (a copy of from)
+// as data says (previews, ephemeral environments).
+func (s *Server) queueEnvData(p *app.Project, data []app.PreviewData, from, env string) map[string]string {
 	out := map[string]string{}
 	now := time.Now().UTC()
-	for _, d := range p.Previews.Data {
+	for _, d := range data {
 		if d.Mode == "" || d.Mode == app.PreviewDataEmpty {
 			continue
 		}
