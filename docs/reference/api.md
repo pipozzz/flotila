@@ -181,6 +181,9 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "max_memory_mb","backups"}]: guardrail policies (an admin of
                                  the project; omitted keeps them, [] removes them), see
                                  [Policies](/guide/policies)
+                                 "access":{"max_hours","approvers","break_glass"}: just-in-time
+                                 access requests (an admin of the project; omitted keeps it,
+                                 {} removes it), see [Just-in-time access](/guide/access)
 GET    /api/policies             {"policies":[…]}: the global policies, for every project
 PUT    /api/policies             {"policies":[…]}: replace them (admin)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
@@ -359,6 +362,21 @@ POST   /api/apps/{id}/wake   {"service":"web"} or {} for all (deployer) → {"wo
                                  409 when nothing is asleep
 PUT    /api/apps/{id}/canary/weight   {"service","weight":0-100}: its share of the traffic until
                                  promote or abort, no new version (deployer)
+GET    /api/access               just-in-time access: {"requests":[{"id","user","project","role",
+                                 "hours","reason","break_glass","status","state" (status, or
+                                 expired),"created","decided_by","decided","note","until",
+                                 "revoked_by","revoked","can_decide"}],"elevations":[…]}: your
+                                 own requests and those you may decide, newest first (see
+                                 [Just-in-time access](/guide/access))
+POST   /api/access               {"project","role":"deployer|admin","hours","reason",
+                                 "break_glass"} → 201 the request (approved at once with
+                                 break_glass where the project allows it); 404 for a project
+                                 you do not see, 422 without the project's access policy, over
+                                 max_hours or for a role you have, 409 with one pending
+POST   /api/access/{id}/{action} approve or reject ({"note"}: an admin of the project without
+                                 elevations, or the approvers team; not the requester), revoke
+                                 (in force: a decider or the requester), cancel (the
+                                 requester's pending one) → the request
 GET    /api/approvals            changes waiting in protected environments and those decided in
                                  the last 30 days (?status=pending&project=&target=), newest
                                  first; never the request body (see [Deploy approvals](/guide/approvals))

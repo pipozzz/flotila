@@ -24,6 +24,7 @@
   import Uptime from './routes/Uptime.svelte'
   import Events from './routes/Events.svelte'
   import Approvals from './routes/Approvals.svelte'
+  import Access from './routes/Access.svelte'
   import { approvals } from './lib/approvals.svelte.js'
   import Security from './routes/Security.svelte'
   import Components from './routes/Components.svelte'
@@ -123,6 +124,11 @@
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'approvals' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="check" /> Approvals
           {#if approvals.pending}<span class="ml-auto rounded-full bg-info/15 px-1.5 text-[11px] font-semibold text-info" title="{approvals.pending} waiting">{approvals.pending}</span>{/if}
+        </a>
+        <a href={href.access()} aria-current={cur.name === 'access' ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'access' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="key" /> Access
+          {#if session.me?.elevations?.length}<span class="ml-auto rounded-full bg-ok/15 px-1.5 text-[11px] font-semibold text-ok" title="elevated access in force">{session.me.elevations.length}</span>{/if}
         </a>
         <a href={href.events()} aria-current={cur.name === 'events' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'events' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -306,6 +312,8 @@
           <Security />
         {:else if cur.name === 'approvals'}
           <Approvals />
+        {:else if cur.name === 'access'}
+          <Access />
         {:else if cur.name === 'events'}
           {#key JSON.stringify(cur.query)}<Events query={cur.query} />{/key}
         {:else if cur.name === 'check'}

@@ -279,6 +279,10 @@ export const api = {
   // force: apply a stale change (its target changed since it was asked for).
   approve: (id, comment, force) => req('POST', `/api/approvals/${enc(id)}/approve`, { comment, ...(force ? { force } : {}) }),
   rejectApproval: (id, comment) => req('POST', `/api/approvals/${enc(id)}/reject`, { comment }),
+  // Just-in-time access: requests (mine and those I decide), ask, decide.
+  access: () => req('GET', '/api/access'),
+  requestAccess: (body) => req('POST', '/api/access', body),
+  accessAction: (id, action, note) => req('POST', `/api/access/${enc(id)}/${action}`, note ? { note } : {}),
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
   // Signed outgoing webhooks of a project (admin). The secret comes back
   // only from a create or rotate_secret.

@@ -304,7 +304,11 @@ the metrics; `app/quota.go`, `server/quotas.go`); roles per project
 (bindings on users and teams raise the account role in one project,
 `need()` checks the role in the request's project, `identity.sees`
 also checks the route's role, `needAny` for deployer routes with the
-project in the body; teams in `flotila/teams`, `server/teams.go`)
+project in the body; teams in `flotila/teams`, `server/teams.go`;
+just-in-time access: a project's `access` policy, requests in
+`flotila/access` added by `identityFor` while in force, approvers by
+role without elevations, break glass; `server/access.go`,
+`store/access.go`, `flotila access`, docs/guide/access.md)
 and API tokens limited to projects and capped by role; canary and blue-green deploys per service
 (`deploy.strategy`: Nomad canaries with the `flotila.canary` tag, edge
 weights from service meta `flotila_weight` or the edge variable's
