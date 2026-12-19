@@ -276,6 +276,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  web services: "redirect_from":[…], "allow_ips":[…],
                                  "basic_auth":[{"user","password"}] (stored and returned as
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
+                                 "sign_in":{"teams":[…],"users":[…]} (only flotila users of the
+                                 project get through the edge, as X-Flotila-User; see
+                                 [Edge](/guide/edge#sign-in-with-flotila)),
                                  "rate_limit":{"requests":100,"per":"1m","paths":["/api/*"]} (per
                                  client IP, 429 over it; see [Edge](/guide/edge#rate-limiting)),
                                  "waf":{"mode":"detect"|"block","paranoia":1-4,"exclude":[942100]}
@@ -403,6 +406,12 @@ POST   /api/apps/{id}/sleep  {"service":"web"} (deployer): scale a service with 
                                  to 0 now (422 without sleep_after, 409 when asleep)
 POST   /api/apps/{id}/wake   {"service":"web"} or {} for all (deployer) → {"woken":[…]};
                                  409 when nothing is asleep
+GET    /_flotila/auth/check|start|callback|logout   sign-in at the edge (no token; the
+                                 edge and the browser use them, see
+                                 [Edge](/guide/edge#sign-in-with-flotila)): check answers 200 with
+                                 X-Flotila-User, 302 to start or 401/403; start (flotila's domain,
+                                 ?d=<domain>&rd=<path>, needs a session) → callback on the domain
+                                 with a one-minute code → cookie flotila_sso
 PUT    /api/apps/{id}/canary/weight   {"service","weight":0-100}: its share of the traffic until
                                  promote or abort, no new version (deployer)
 GET    /api/access               just-in-time access: {"requests":[{"id","user","project","role",

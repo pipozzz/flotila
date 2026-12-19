@@ -1148,6 +1148,106 @@ done`
 		}
 	}
 
+	t.Run("edge sign-in", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--private"
+		host := "private.it.localhost"
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/itsso", map[string]any{"role": "viewer", "password": pw, "projects": []string{proj}})
+		defer root.call("DELETE", "/api/users/itsso", nil)
+		root.must(200, "PUT", "/api/users/itssox", map[string]any{"role": "viewer", "password": pw, "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itssox", nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host},
+			"sign_in": map[string]any{}, "basic_auth": []any{map[string]any{"user": "qa", "password": "qa-password"}}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		root.must(422, "PUT", "/api/apps/"+id, spec) // sign_in and basic_auth
+		delete(web, "basic_auth")
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "services", 0, "sign_in") == nil {
+			t.Fatalf("sign_in not stored: %v", a)
+		}
+
+		stop := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		// send makes a request as the edge (or a browser through it) would.
+		send := func(hc *http.Client, path, hostHdr string, hdr map[string]string) *http.Response {
+			t.Helper()
+			req, _ := http.NewRequest("GET", hs.URL+path, nil)
+			req.Host = hostHdr
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			res, err := hc.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			io.Copy(io.Discard, res.Body)
+			res.Body.Close()
+			return res
+		}
+		plain := &http.Client{CheckRedirect: stop}
+		edge := map[string]string{"X-Flotila-Admin": "admin.it.localhost", "X-Forwarded-Method": "GET", "X-Forwarded-Uri": "/report?x=1"}
+
+		// No cookie: a page load goes to sign in, an API call gets 401.
+		res := send(plain, "/_flotila/auth/check", host, edge)
+		if loc := res.Header.Get("Location"); res.StatusCode != 302 || !strings.Contains(loc, "/_flotila/auth/start?") || !strings.Contains(loc, "d="+host) {
+			t.Fatalf("check without a cookie: %d %s", res.StatusCode, loc)
+		}
+		if res := send(plain, "/_flotila/auth/check", host, map[string]string{"X-Forwarded-Method": "POST"}); res.StatusCode != 401 {
+			t.Fatalf("POST without a cookie: %d", res.StatusCode)
+		}
+		start := "/_flotila/auth/start?" + url.Values{"d": {host}, "rd": {"/report?x=1"}}.Encode()
+		if res := send(plain, start, "", nil); res.StatusCode != 302 || !strings.HasPrefix(res.Header.Get("Location"), "/?next=") {
+			t.Fatalf("start without a session: %d %s", res.StatusCode, res.Header.Get("Location"))
+		}
+
+		// A user of the project: a code, then the cookie on the app's domain.
+		b := sessionClient(t, hs.URL)
+		b.must(200, "POST", "/api/login", map[string]any{"username": "itsso", "password": pw})
+		bc := &http.Client{Jar: b.http.Jar, CheckRedirect: stop}
+		res = send(bc, start, "", nil)
+		cb, err := url.Parse(res.Header.Get("Location"))
+		if err != nil || res.StatusCode != 302 || cb.Host != host || cb.Path != "/_flotila/auth/callback" {
+			t.Fatalf("start: %d %v", res.StatusCode, cb)
+		}
+		if res := send(plain, cb.RequestURI(), "other.it.localhost", nil); res.StatusCode == 302 {
+			t.Fatal("a code was accepted on another domain")
+		}
+		res = send(plain, cb.RequestURI(), host, nil)
+		var cookie *http.Cookie
+		for _, c := range res.Cookies() {
+			if c.Name == "flotila_sso" {
+				cookie = c
+			}
+		}
+		if res.StatusCode != 302 || res.Header.Get("Location") != "/report?x=1" || cookie == nil || !cookie.HttpOnly {
+			t.Fatalf("callback: %d %s %v", res.StatusCode, res.Header.Get("Location"), res.Cookies())
+		}
+		edge["Cookie"] = "flotila_sso=" + cookie.Value
+		if res := send(plain, "/_flotila/auth/check", host, edge); res.StatusCode != 200 || res.Header.Get("X-Flotila-User") != "itsso" {
+			t.Fatalf("check with the cookie: %d %q", res.StatusCode, res.Header.Get("X-Flotila-User"))
+		}
+		if res := send(plain, "/_flotila/auth/check", "other.it.localhost", edge); res.StatusCode == 200 {
+			t.Fatal("the cookie passed on another domain")
+		}
+
+		// A user of another project gets no code.
+		x := sessionClient(t, hs.URL)
+		x.must(200, "POST", "/api/login", map[string]any{"username": "itssox", "password": pw})
+		if res := send(&http.Client{Jar: x.http.Jar, CheckRedirect: stop}, start, "", nil); res.StatusCode != 403 {
+			t.Fatalf("start as a user of another project: %d", res.StatusCode)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if get(rt, "sign_in") != true {
+			t.Fatalf("edge route: %v", rt)
+		}
+	})
+
 	t.Run("edge rate limit", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--limited"

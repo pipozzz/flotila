@@ -55,6 +55,20 @@
   let navOpen = $state(false)
   let now = $state(Date.now())
 
+  // Sign-in at the edge sends people here as /?next=/_flotila/auth/start?…
+  // when they have no session: back there once signed in (kept across a
+  // single sign-on round trip).
+  {
+    const q = new URLSearchParams(location.search)
+    const next = q.get('next')
+    if (next?.startsWith('/_flotila/auth/start?')) sessionStorage.setItem('flotila_next', next)
+    if (q.has('next')) { q.delete('next'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash) }
+  }
+  $effect(() => {
+    const next = session.me && sessionStorage.getItem('flotila_next')
+    if (next) { sessionStorage.removeItem('flotila_next'); location.replace(next) }
+  })
+
   onMount(() => {
     applyTheme()
     checkSession()

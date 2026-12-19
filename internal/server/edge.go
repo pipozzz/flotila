@@ -201,6 +201,7 @@ type edgeRoute struct {
 	Target      string `json:"target,omitempty"` // redirect: the domain it goes to; status: the page
 	AllowIPs    int    `json:"allow_ips,omitempty"`
 	BasicAuth   int    `json:"basic_auth_users,omitempty"`
+	SignIn      bool   `json:"sign_in,omitempty"` // flotila's sign-in in front
 	Maintenance bool   `json:"maintenance,omitempty"`
 	ErrorPages  int    `json:"error_pages,omitempty"`
 	// RateLimit is "<requests>/<window>" (rate_limit); Limited the 429
@@ -265,7 +266,7 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 			}
 			for _, d := range sv.Domains {
 				rt := edgeRoute{Domain: d, Kind: "app", App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
-					Port: sv.Port, AllowIPs: len(sv.AllowIPs), BasicAuth: len(sv.BasicAuth), ErrorPages: len(sv.ErrorPages),
+					Port: sv.Port, AllowIPs: len(sv.AllowIPs), BasicAuth: len(sv.BasicAuth), SignIn: sv.SignIn != nil, ErrorPages: len(sv.ErrorPages),
 					Maintenance: sv.Maintenance != nil && sv.Maintenance.Enabled, Running: running[sv.Name], Count: sv.Count}
 				if rl := sv.RateLimit; rl != nil {
 					rt.RateLimit = fmt.Sprintf("%d/%s", rl.Requests, rl.Per)

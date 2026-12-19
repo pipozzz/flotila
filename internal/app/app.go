@@ -160,6 +160,8 @@ type Service struct {
 	Verify *Verify `json:"verify,omitempty"`
 	// SLO: objectives measured at the edge, with burn-rate alerts (slo.go).
 	SLO *SLO `json:"slo,omitempty"`
+	// SignIn: only flotila users get through the edge (signin.go).
+	SignIn *SignIn `json:"sign_in,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -459,6 +461,7 @@ func (sv *Service) validate() []error {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
 	errs = append(errs, sv.validateEdge(pre)...)
+	errs = append(errs, sv.validateSignIn(pre)...)
 	errs = append(errs, sv.validateRateLimit(pre)...)
 	errs = append(errs, sv.validateWAF(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
@@ -549,6 +552,9 @@ func (a *App) Defaults() {
 	for i := range a.Services {
 		sv := &a.Services[i]
 		sv.normalizeEdge()
+		if sv.SignIn != nil {
+			sv.SignIn.normalize()
+		}
 		if sv.Count < 0 {
 			sv.Count = 2 // HA, unless volumes pin it to one instance
 			if len(sv.Volumes) > 0 {

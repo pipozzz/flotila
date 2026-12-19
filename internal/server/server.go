@@ -56,7 +56,8 @@ type Server struct {
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
 	sigstoreCache
-	scanner // test overrides of the scan job
+	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
+	scanner                // test overrides of the scan job
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -309,6 +310,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
 	// A sleeping service's domain, through the edge (sleep.go).
 	mux.HandleFunc("GET /wake/_domain/{rest...}", s.wakePage)
+	mux.HandleFunc("GET /_flotila/auth/check", s.edgeAuthCheck)
+	mux.HandleFunc("GET /_flotila/auth/start", s.edgeAuthStart)
+	mux.HandleFunc("GET /_flotila/auth/callback", s.edgeAuthCallback)
+	mux.HandleFunc("GET /_flotila/auth/logout", s.edgeAuthLogout)
 	mux.HandleFunc("POST /wake/_domain/{rest...}", s.wakePage)
 	mux.HandleFunc("GET /api/watches", s.need(V, s.listWatches))
 	mux.HandleFunc("GET /api/watches/{name}", s.need(V, s.getWatch))

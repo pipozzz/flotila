@@ -71,6 +71,7 @@ type serviceModel struct {
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
 	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
 	WAF          *wafModel         `tfsdk:"waf"`
+	SignIn       *signInModel      `tfsdk:"sign_in"`
 	Placement    *placementModel   `tfsdk:"placement"`
 	Verify       *verifyModel      `tfsdk:"verify"`
 	SLO          *sloModel         `tfsdk:"slo"`
@@ -240,6 +241,39 @@ type rateLimitModel struct {
 	Paths    types.List   `tfsdk:"paths"`
 }
 
+// signInModel: flotila's own sign-in in front of the service.
+type signInModel struct {
+	Teams types.List `tfsdk:"teams"`
+	Users types.List `tfsdk:"users"`
+}
+
+type apiSignIn struct {
+	Teams []string `json:"teams,omitempty"`
+	Users []string `json:"users,omitempty"`
+}
+
+func signInBody(ctx context.Context, m *signInModel) map[string]any {
+	out := map[string]any{}
+	if t := strList(ctx, m.Teams); len(t) > 0 {
+		out["teams"] = t
+	}
+	if u := strList(ctx, m.Users); len(u) > 0 {
+		out["users"] = u
+	}
+	return out
+}
+
+func signInState(a *apiSignIn, prior *signInModel) *signInModel {
+	if a == nil {
+		return nil
+	}
+	m := &signInModel{Teams: listOf(a.Teams, types.ListNull(types.StringType)), Users: listOf(a.Users, types.ListNull(types.StringType))}
+	if prior != nil {
+		m.Teams, m.Users = listOf(a.Teams, prior.Teams), listOf(a.Users, prior.Users)
+	}
+	return m
+}
+
 // wafModel: the OWASP Core Rule Set at the edge.
 type wafModel struct {
 	Mode     types.String `tfsdk:"mode"`
@@ -399,6 +433,7 @@ type apiApp struct {
 		Verify     *apiVerify    `json:"verify,omitempty"`
 		SLO        *apiSLO       `json:"slo,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
+		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
 			Per      string   `json:"per"`
@@ -505,6 +540,12 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"mode":     schema.StringAttribute{Required: true, Description: "detect (log matches only) or block (403 once the anomaly score reaches the threshold)."},
 					"paranoia": schema.Int64Attribute{Optional: true, Description: "The CRS paranoia level, 1 (default) to 4."},
 					"exclude":  schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Rule IDs to remove for this service, e.g. [942100]."},
+				}},
+			"sign_in": schema.SingleNestedAttribute{Optional: true,
+				Description: "Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila).",
+				Attributes: map[string]schema.Attribute{
+					"teams": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Only members of these teams (with users: either). Admins always pass."},
+					"users": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Only these users (with teams: either)."},
 				}},
 			"rate_limit": schema.SingleNestedAttribute{Optional: true,
 				Description: "Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains.",
@@ -650,6 +691,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.WAF != nil {
 			sm["waf"] = wafBody(ctx, s.WAF)
+		}
+		if s.SignIn != nil {
+			sm["sign_in"] = signInBody(ctx, s.SignIn)
 		}
 		if s.Placement != nil {
 			sm["placement"] = placementBody(s.Placement)
@@ -856,6 +900,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			sm.RateLimit = rm
 		}
 		sm.WAF = wafState(ctx, s.WAF, p.WAF)
+		sm.SignIn = signInState(s.SignIn, p.SignIn)
 		sm.Placement = placementState(s.Placement, p.Placement)
 		sm.Verify = verifyState(s.Verify, p.Verify)
 		sm.SLO = sloState(s.SLO, p.SLO)

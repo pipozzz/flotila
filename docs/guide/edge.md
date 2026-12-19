@@ -85,6 +85,45 @@ working when the control plane is down, like the routes themselves.
 Terraform: the same attributes on a `flotila_app` service (`password` is
 sensitive).
 
+## Sign-in with flotila
+
+Internal tools (an admin panel, Grafana, a staging site) often need "only
+our people", and basic auth means shared passwords. With `sign_in`, the
+edge lets through only flotila users who can see the app's project, with
+whatever sign-in they use for flotila: password with 2FA, passkeys or
+[single sign-on](/guide/sign-in). In the UI: app → Edit → a service →
+**Access** → **Sign in with flotila**.
+
+```json
+"services": [{
+  "name": "web", "port": 3000,
+  "domains": ["grafana.example.com"],
+  "sign_in": {"teams": ["ops"], "users": ["ann"]}
+}]
+```
+
+- `sign_in: {}` lets in every user with at least the viewer role in the
+  project (account role, a [project binding](/guide/access) or a team's).
+- `teams` and `users` narrow it: a user must also be in one of the teams
+  or among the users. Admins always get through.
+- The app gets the user's name in the `X-Flotila-User` request header
+  (the edge removes any the client sends), so it can skip its own login.
+- It cannot be combined with `basic_auth`, and needs a domain.
+
+How it works: the edge asks the control plane about each request (Caddy's
+`forward_auth` to `/_flotila/auth/check`). Without a valid cookie, a page
+load goes to flotila's own domain (`/_flotila/auth/start`), which signs the
+user in first when needed, then comes back to the app's domain with a
+one-minute code (`/_flotila/auth/callback`) that becomes a cookie for that
+domain. The cookie lasts 12 hours; a disabled user, a new password or role
+ends it within 30 seconds. `/_flotila/auth/logout` on the app's domain
+signs out of it. Requests other than GET get 401 instead of a redirect.
+
+flotila needs to know its own address: the control plane's `domain`
+(the edge passes it along), or `FLOTILA_PUBLIC_URL`. Unlike the other
+access rules, this one needs the control plane at request time: while no
+replica runs, the edge answers 503 for these services.
+
 ## Rate limiting
 
 A web service can cap how many requests each client IP sends to its

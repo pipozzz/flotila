@@ -697,10 +697,11 @@ exec buildctl-daemonless.sh build --progress=plain \
 // flotila_maint_allow, flotila_page_<code> (error page messages) and
 // flotila_sleep (the service sleeps when idle), flotila_rate ("<requests>
 // <window>") with flotila_rate_paths, flotila_waf ("<mode> <paranoia>")
-// with flotila_waf_exclude (rule IDs). Nil without rules.
+// with flotila_waf_exclude (rule IDs), flotila_sso (flotila's sign-in
+// in front, app.SignIn). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil {
 		return nil
 	}
 	m := map[string]string{}
@@ -715,6 +716,10 @@ func edgeMeta(sv *app.Service) map[string]string {
 		if len(w.Exclude) > 0 {
 			m["flotila_waf_exclude"] = w.ExcludeList()
 		}
+	}
+	if sv.SignIn != nil {
+		// Who may pass is the control plane's call (server/edgeauth.go).
+		m["flotila_sso"] = "on"
 	}
 	if sv.SleepAfter != "" {
 		// While no instance passes (it is waking up), the edge sends

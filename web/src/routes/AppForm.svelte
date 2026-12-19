@@ -110,6 +110,7 @@
     sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
     pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
+    sso: { on: !!s.sign_in, teams: s.sign_in?.teams ?? [], users: s.sign_in?.users ?? [] },
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     sched: (s.schedule ?? []).map((en) => ({ key: ++seq, cron: en.cron, off: en.count === 0, count: en.count ?? 1, min: en.min ?? 1, max: en.max ?? 2 })),
@@ -240,7 +241,8 @@
         else if (!u.password && !u.hash) e[`s${i}.a${j}`] = 'Set a password.'
         else if (u.password && (u.password.length < 8 || u.password.length > 72)) e[`s${i}.a${j}`] = 'The password needs 8 to 72 characters.'
       })
-      if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
+      if (s.web && !s.tcp && s.sso.on && s.auth.length) e[`s${i}.access`] = 'Sign-in and basic auth cannot both be on: pick one.'
+      else if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode || s.sso.on)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
       if (s.web && !s.tcp && s.rl.on && !(+s.rl.requests >= 1 && +s.rl.requests <= 1000000)) e[`s${i}.rl`] = 'Requests: 1 to 1,000,000.'
       if (s.web && !s.tcp && !s.domains.length && (s.maint.on || pageCodes.some((c) => s.pages[c].trim()))) e[`s${i}.pages`] = 'The edge serves these pages: add a domain.'
       else if (s.web && !s.tcp && [s.maint.message, ...pageCodes.map((c) => s.pages[c])].some((m) => m.trim().length > 300)) e[`s${i}.pages`] = 'A message has at most 300 characters.'
@@ -317,6 +319,7 @@
         if (s.rl.on) o.rate_limit = { requests: +s.rl.requests, per: s.rl.per, ...(s.rl.paths.length ? { paths: s.rl.paths } : {}) }
         if (s.waf.mode) o.waf = { mode: s.waf.mode, ...(+s.waf.paranoia > 1 ? { paranoia: +s.waf.paranoia } : {}), ...(s.waf.exclude.length ? { exclude: s.waf.exclude.map(Number) } : {}) }
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
+        if (s.sso.on) o.sign_in = { ...(s.sso.teams.length ? { teams: s.sso.teams } : {}), ...(s.sso.users.length ? { users: s.sso.users } : {}) }
         // A new password, or the stored hash (the API never returns passwords).
         if (s.auth.length) o.basic_auth = s.auth.map((u) => (u.password ? { user: u.user, password: u.password } : { user: u.user, password_hash: u.hash }))
         const m = s.maint
@@ -628,8 +631,8 @@
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode)}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, firewall, basic auth</span></summary>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode || s.sso.on)}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, firewall, sign-in, basic auth</span></summary>
                       {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
                       <div class="mt-3 grid gap-4">
                         <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
@@ -681,6 +684,25 @@
                               </Field>
                             {/if}
                           </div>
+                        </div>
+                        <div>
+                          <div class="flex items-start gap-3">
+                            <Toggle id="s{s.key}-sso" bind:checked={s.sso.on} label="Sign in with flotila" />
+                            <div class="min-w-0">
+                              <label for="s{s.key}-sso" class="text-[13px] font-medium">Sign in with flotila</label>
+                              <p class="mt-0.5 text-[12px] text-muted">Only flotila users who can see this project get through the edge (with your sign-in method, 2FA and SSO). The app gets the user in the <span class="mono">X-Flotila-User</span> header.</p>
+                            </div>
+                          </div>
+                          {#if s.sso.on}
+                            <div class="mt-3 grid gap-4 sm:grid-cols-2">
+                              <Field label="Only teams" id="s{s.key}-ssot" optional hint="Empty with no users = everyone in the project.">
+                                <TagInput id="s{s.key}-ssot" bind:values={s.sso.teams} placeholder="ops" mono max={50} validate={(v) => (/^[a-z][a-z0-9-]{1,30}$/.test(v) ? '' : 'A team name: lowercase letters, digits, -.')} />
+                              </Field>
+                              <Field label="Only users" id="s{s.key}-ssou" optional hint="Admins always get through.">
+                                <TagInput id="s{s.key}-ssou" bind:values={s.sso.users} placeholder="ann" mono max={50} validate={(v) => (/^[a-z][a-z0-9-]{1,30}$/.test(v) ? '' : 'A user name: lowercase letters, digits, -.')} />
+                              </Field>
+                            </div>
+                          {/if}
                         </div>
                         <div>
                           <div class="mb-1.5 flex items-center justify-between">
