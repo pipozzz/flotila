@@ -56,6 +56,9 @@ environments:
   (left out: kept). A deployer's changes there are not applied: each
   waits for an approval, `flotila apply` lists them as `waits`, and
   the rest of the file is applied.
+- `freezes` lists the project's [deploy freeze windows](/guide/freezes)
+  (left out: kept). During one, a deployer's changes in its environments
+  fail the apply with 423.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

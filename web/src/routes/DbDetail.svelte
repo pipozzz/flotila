@@ -14,6 +14,7 @@
   import SwitchApps from '../components/SwitchApps.svelte'
   import Replicas from '../components/Replicas.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
+  import FreezeBanner from '../components/FreezeBanner.svelte'
   import Insights from '../components/Insights.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
@@ -101,6 +102,7 @@
     </div>
   </div>
 
+  <FreezeBanner {id} />
   <PendingChanges {id} />
 
   {#if origin}

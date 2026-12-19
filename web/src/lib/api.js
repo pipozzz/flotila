@@ -31,8 +31,16 @@ function readOnlyError(msg, after, data) {
   return Object.assign(new HttpError(503, `Flotila is read-only right now (see the banner at the top), so this was not saved. Try again in about ${after} s.`, data), { readOnly: true, retryAfter: after })
 }
 
+// Deploy freeze override (an admin's explicit choice on the freeze
+// banner): while on, writes carry ?override_freeze=true, which the
+// server accepts from project admins and records in the audit log.
+let overrideFreeze = false
+export const setFreezeOverride = (on) => (overrideFreeze = on)
+export const freezeOverridden = () => overrideFreeze
+
 // text: body is a string sent as is (YAML), not JSON.
 async function req(method, path, body, { raw = false, signal, text = false } = {}) {
+  if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
     try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token }) }
     catch (e) { if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body); throw e }

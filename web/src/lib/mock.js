@@ -5,9 +5,11 @@ import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], protected: [{ environment: 'production', approvers: 'release' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], protected: [{ environment: 'production', approvers: 'release' }],
+    freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
-  { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 } },
+  { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
+    freezes: [{ from: new Date(Date.now() - 2 * 3600e3).toISOString(), until: new Date(Date.now() + 30 * 3600e3).toISOString(), reason: 'launch week: content only' }] },
   { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
     apps: { production: 1, staging: 0 }, dbs: { production: 2 } },
   { name: 'sites', description: 'Client sites on Ghost', environments: ['production', 'staging'],
@@ -1583,7 +1585,12 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
-  if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr),
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/)) && method !== 'GET' && !url.searchParams.has('override_freeze')) {
+    const [pj, env] = decodeURIComponent(m[2]).split('--')
+    const f = freezeState(projects.find((x) => x.name === pj), env, Date.now()).cur
+    if (f) fail(423, `environment ${env} of ${pj} is frozen until ${new Date(f.until).toISOString().slice(0, 16).replace('T', ' ')} UTC${f.reason ? ` (${f.reason})` : ''}: deploys wait for the window to end; an admin of the project can override it`, { frozen: f })
+  }
+  if (p === '/api/projects') return projects.map((pr) => ({ ...structuredClone(pr), ...freezeView(pr),
     apps: Object.fromEntries(pr.environments.map((e) => [e, apps.filter((a) => a.project === pr.name && a.environment === e).length])),
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
   if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
@@ -1615,8 +1622,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const quota = body.quota === undefined ? pr?.quota : Object.values(body.quota ?? {}).some(Boolean) ? body.quota : undefined
     if (!pr) { pr = { name }; projects.push(pr) }
     const prot = (body.protected === undefined ? pr.protected ?? [] : body.protected).filter((x) => envs.includes(x.environment))
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined })
-    return structuredClone(pr)
+    const freezes = body.freezes === undefined ? pr.freezes : body.freezes?.length ? body.freezes : undefined
+    for (const [i, f] of (freezes ?? []).entries()) {
+      if (f.cron && f.cron.trim().split(/\s+/).length !== 5) fail(422, `freezes[${i}]: cron: five fields, e.g. "0 16 * * 5" (got "${f.cron}")`)
+      if (!f.cron && !(Date.parse(f.until) > Date.parse(f.from))) fail(422, `freezes[${i}]: cron and duration, or from and until (until after from)`)
+    }
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes })
+    return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
@@ -2344,6 +2356,42 @@ export function componentsMock(method, p, body) {
     return null
   }
   return compView(d)
+}
+
+// ---- deploy freezes ----
+// The windows in force and next per environment; recurring ones only in
+// the "M H * * D" shape, in the browser's zone (close enough for a demo).
+function freezeState(pr, env, now) {
+  let cur = null, next = null
+  for (const f of pr?.freezes ?? []) {
+    if (f.environments?.length && !f.environments.includes(env)) continue
+    const wins = []
+    if (f.cron) {
+      const m = f.cron.match(/^(\d+) (\d+) \* \* (\d)$/)
+      const hours = parseInt(f.duration) || 1
+      if (!m) continue
+      for (let w = -1; w <= 1; w++) {
+        const d = new Date(now); d.setHours(+m[2], +m[1], 0, 0); d.setDate(d.getDate() - d.getDay() + +m[3] + 7 * w)
+        wins.push([d.getTime(), d.getTime() + hours * 3600e3])
+      }
+    } else wins.push([Date.parse(f.from), Date.parse(f.until)])
+    for (const [a, b] of wins) {
+      const st = { reason: f.reason, start: new Date(a).toISOString(), until: new Date(b).toISOString(), environments: f.environments }
+      if (a <= now && now < b && (!cur || b > Date.parse(cur.until))) cur = st
+      if (a > now && (!next || a < Date.parse(next.start))) next = st
+    }
+  }
+  return { cur, next }
+}
+function freezeView(pr) {
+  if (!pr.freezes?.length) return {}
+  const frozen = {}, next_freeze = {}
+  for (const e of pr.environments) {
+    const { cur, next } = freezeState(pr, e, Date.now())
+    if (cur) frozen[e] = cur
+    if (next) next_freeze[e] = next
+  }
+  return { frozen, next_freeze }
 }
 
 // ---- approvals (protected environments) ----

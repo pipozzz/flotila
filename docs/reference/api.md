@@ -134,6 +134,11 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "protected":[{"environment","approvers"}]: deploy approvals
                                  (an admin of the project; omitted keeps them, [] removes them),
                                  see [Deploy approvals](/guide/approvals)
+                                 "freezes":[{"environments","cron","duration","time_zone","from",
+                                 "until","reason"}]: deploy freeze windows (an admin of the
+                                 project; omitted keeps them, [] removes them); the list shows
+                                 "frozen" and "next_freeze" per environment, see
+                                 [Deploy freezes](/guide/freezes)
 GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"),
@@ -290,6 +295,9 @@ POST   /api/approvals/{id}/reject   {"comment"}: drop it (approvers), or withdra
                                  app, PUT database, env groups, rollouts, release retry, build
                                  deploy) answers 202 {"approval","status":"pending approval",
                                  "message"}; uploads (deploy -dir) answer 403
+                                 During a deploy freeze these writes answer 423 {"error","frozen"}
+                                 (held instead in a protected environment); an admin of the
+                                 project adds ?override_freeze=true (recorded in the audit log)
 GET    /api/rollouts             newest first; GET /api/rollouts/{id}: targets with batch and status
 POST   /api/rollouts             {"selector","patch","first_batch","batch_size","wait_seconds",
                                  "backup","dry_run"} (deployer), see [Rollouts](/guide/rollouts)

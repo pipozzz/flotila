@@ -138,6 +138,10 @@ flotila approvals approve ap-3f9c21a0b7d4  # applies it (-m "comment")
 flotila approvals reject ap-3f9c21a0b7d4   # or withdraw your own
 ```
 
+During a [deploy freeze](/guide/freezes) writes fail with HTTP 423 and
+the window's end. An admin of the project overrides it with
+`FLOTILA_OVERRIDE_FREEZE=true` in the environment of any command.
+
 ## Projects as code
 
 `flotila export`, `plan` and `apply` work on a whole project in a file:

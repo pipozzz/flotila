@@ -31,8 +31,11 @@ type Rollout struct {
 	First     int             `json:"first_batch"`
 	Wait      int             `json:"wait_seconds"`
 	Backup    bool            `json:"backup"`
-	Updated   time.Time       `json:"updated"`
-	Targets   []Target        `json:"targets"`
+	// OverrideFreeze: an admin started it during a deploy freeze
+	// (?override_freeze=true); its batches do not wait for the window.
+	OverrideFreeze bool      `json:"override_freeze,omitempty"`
+	Updated        time.Time `json:"updated"`
+	Targets        []Target  `json:"targets"`
 	// Lease: the replica acting on the rollout until LeaseUntil.
 	Owner      string    `json:"owner,omitempty"`
 	LeaseUntil time.Time `json:"lease_until,omitempty"`

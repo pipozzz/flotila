@@ -970,6 +970,24 @@ deploy there on their own), git push deploys are not gated (the branch
 is the review point), and uploads are refused (the archive is not
 kept). Expiry (7 days) is applied lazily when the list is read, so there
 is no loop; the notify loop picks requests and decisions up as events.
+### Deploy freezes
+Freeze windows are part of the project record (recurring: cron + duration
+in a time zone, matched on the wall clock like scheduled scaling; or a
+from/until range), evaluated when a request arrives: no loop, no state to
+keep in sync. The check sits in the approvals gate, so it covers exactly
+the writes that approvals cover (app, database, env group, rollout,
+release, build deploy, upload) and nothing that is not a deploy (scaling,
+sleep, backups). A deployer in a protected environment gets the approval
+path rather than a refusal (the change is reviewed anyway; approving
+during the window needs an admin). Admins override per request with an
+explicit `override_freeze=true`, never implicitly, so a freeze also
+protects admins from a habitual deploy; the override is added to the
+audit record `need()` writes (a note in the request context), not a
+second record. Background deploys are checked where they start: a
+rollout batch waits (rollouts the platform starts after an allowed
+change, with a reason, do not), and the build reconciler simply skips a
+frozen app, so the pushed build deploys on its first pass after the
+window.
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

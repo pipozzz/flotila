@@ -46,6 +46,7 @@
     upload: 'M12 15V3m0 0L8 7m4-4l4 4M4 17v3h16v-3',
     plus: 'M12 5v14M5 12h14',
     clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
+    lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4',
     template: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM16.5 13v7M13 16.5h7',
   }
 </script>

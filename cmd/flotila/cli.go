@@ -436,8 +436,20 @@ func apiError(b []byte) string {
 	return strings.TrimSpace(string(b))
 }
 
+// overrideFreeze: FLOTILA_OVERRIDE_FREEZE=true sends writes during a
+// deploy freeze (admins of the project only; recorded in the audit log).
+func overrideFreeze(method, path string) string {
+	if method == http.MethodGet || os.Getenv("FLOTILA_OVERRIDE_FREEZE") != "true" {
+		return path
+	}
+	if strings.Contains(path, "?") {
+		return path + "&override_freeze=true"
+	}
+	return path + "?override_freeze=true"
+}
+
 func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
-	req, err := http.NewRequest(method, c.base+path, bytes.NewReader(body))
+	req, err := http.NewRequest(method, c.base+overrideFreeze(method, path), bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -451,6 +463,9 @@ func (c *client) do(method, path string, body []byte) ([]byte, int, error) {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusLocked {
+		return b, resp.StatusCode, fmt.Errorf("%s (HTTP 423; an admin of the project overrides with FLOTILA_OVERRIDE_FREEZE=true)", apiError(b))
+	}
 	if resp.StatusCode >= 300 {
 		return b, resp.StatusCode, fmt.Errorf("%s (HTTP %d)", apiError(b), resp.StatusCode)
 	}
