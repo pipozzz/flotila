@@ -251,7 +251,8 @@ export const api = {
   // Changes waiting in protected environments. params: { status, project,
   // target }; approve applies the change as it was asked for.
   approvals: (params = {}) => req('GET', '/api/approvals' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
-  approve: (id, comment) => req('POST', `/api/approvals/${enc(id)}/approve`, { comment }),
+  // force: apply a stale change (its target changed since it was asked for).
+  approve: (id, comment, force) => req('POST', `/api/approvals/${enc(id)}/approve`, { comment, ...(force ? { force } : {}) }),
   rejectApproval: (id, comment) => req('POST', `/api/approvals/${enc(id)}/reject`, { comment }),
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
   // Signed outgoing webhooks of a project (admin). The secret comes back

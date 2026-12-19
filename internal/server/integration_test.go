@@ -6078,9 +6078,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			"  prod:\n    apps:\n      w:\n        image: busybox:1.36\n        env: {SECRET_KEY: s3cret}\n        services: [{name: worker, count: 0, command: [sleep, \"1\"]}]\n"
 		res := dep.must(200, "POST", "/api/apply", yml)
 		var waits, applied int
+		var applyID string
 		for _, c := range get(res, "changes").([]any) {
 			if get(c, "approval") != nil {
 				waits++
+				applyID = fmt.Sprint(get(c, "approval", "id"))
 			} else if get(c, "done") == true {
 				applied++
 			}
@@ -6090,6 +6092,44 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		// Admins deploy directly.
 		root.must(200, "PATCH", "/api/apps/"+pr+"--prod--w", map[string]any{"image": "busybox:1.36", "labels": map[string]string{"itappr": "yes"}})
+		// The waiting change from apply is now stale: approving it needs force.
+		if a := aprv.must(200, "GET", "/api/approvals/"+applyID, nil); get(a, "stale") != true || get(a, "base") != nil {
+			t.Fatalf("stale view: %v", a)
+		}
+		if r := aprv.must(409, "POST", "/api/approvals/"+applyID+"/approve", nil); get(r, "stale") != true {
+			t.Fatalf("stale approve: %v", r)
+		}
+		if r := aprv.must(200, "POST", "/api/approvals/"+applyID+"/approve", map[string]any{"force": true}); get(r, "approval", "status") != "approved" {
+			t.Fatalf("forced approve: %v", r)
+		}
+		// A pushed build in prod waits as an approval to deploy it, once per
+		// build; a newer build supersedes it.
+		pa, err := s.store.Get(pr + "--prod--w")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !s.holdBuild(pa, "20261219-000001-aaaa") || !s.holdBuild(pa, "20261219-000001-aaaa") {
+			t.Fatal("build in prod not held")
+		}
+		builds := func(status string) []any {
+			var out []any
+			for _, a := range aprv.must(200, "GET", "/api/approvals?target="+pr+"--prod--w&status="+status, nil).([]any) {
+				if get(a, "kind") == "build" {
+					out = append(out, a)
+				}
+			}
+			return out
+		}
+		if b := builds("pending"); len(b) != 1 || get(b[0], "requested_by") != "git push" || get(b[0], "action") != "deploy" {
+			t.Fatalf("held build: %v", b)
+		}
+		s.holdBuild(pa, "20261219-000002-bbbb")
+		if p, r := builds("pending"), builds("rejected"); len(p) != 1 || len(r) != 1 || !strings.Contains(fmt.Sprint(get(r[0], "comment")), "superseded") {
+			t.Fatalf("superseded: %v %v", p, r)
+		}
+		if sa, err := s.store.Get(pr + "--staging--w"); err != nil || s.holdBuild(sa, "20261219-000003-cccc") {
+			t.Fatalf("build in staging held: %v", err)
+		}
 		// A rollout that reaches prod waits too; approved, it runs.
 		ro := map[string]any{"selector": map[string]any{"labels": map[string]string{"itappr": "yes"}, "project": pr}, "patch": map[string]any{"image": "busybox:1.37"}}
 		held = dep.must(202, "POST", "/api/rollouts", ro)

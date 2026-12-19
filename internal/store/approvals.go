@@ -45,6 +45,9 @@ type Approval struct {
 	Decided     time.Time         `json:"decided,omitzero"`
 	Comment     string            `json:"comment,omitempty"`
 	Error       string            `json:"error,omitempty"` // applying it failed
+	// Base fingerprints the target when the change was asked for (empty:
+	// not tracked), so approving notices a change made meanwhile.
+	Base string `json:"base,omitempty"`
 }
 
 func (s *Store) PutApproval(a *Approval) error {

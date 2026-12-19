@@ -4,14 +4,17 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -238,6 +241,7 @@ func (s *Server) hold(r *http.Request, op, project, env, method, path string, pv
 			a.Action = "update"
 		}
 	}
+	a.Base = s.fingerprint(a)
 	if err := s.store.PutApproval(a); err != nil {
 		return nil, err
 	}
@@ -366,14 +370,102 @@ func (s *Server) describe(op string, a *store.Approval, body []byte) (string, []
 	return op + " " + target, nil
 }
 
+// fingerprint of the record a change applies to (its spec as flotila.yaml
+// has it): "absent" when it does not exist, "" when not tracked (rollouts,
+// releases and builds apply to whatever is there when approved).
+func (s *Server) fingerprint(a *store.Approval) string {
+	var v any
+	var err error
+	switch a.Kind {
+	case "app":
+		var cur *app.App
+		if cur, err = s.store.Get(a.Target); err == nil {
+			v = canonApp(cur, "")
+		}
+	case "database":
+		var cur *app.Database
+		if cur, err = s.store.GetDB(a.Target); err == nil {
+			v = canonDB(cur)
+		}
+	case "env_group":
+		env := ""
+		if u, perr := url.Parse(a.Path); perr == nil {
+			env = u.Query().Get("environment")
+		}
+		var cur *app.EnvGroup
+		if cur, err = s.store.GetEnvGroup(a.PathValues["project"], env, a.PathValues["group"]); err == nil {
+			v = canonGroup(cur)
+		}
+	default:
+		return ""
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return "absent"
+	} else if err != nil {
+		return ""
+	}
+	b, _ := json.Marshal(v)
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:16])
+}
+
+// stale: the target changed since the change was asked for.
+func (s *Server) stale(a *store.Approval) bool {
+	if a.Base == "" || a.Status != store.ApprovalPending {
+		return false
+	}
+	now := s.fingerprint(a)
+	return now != "" && now != a.Base
+}
+
+// holdBuild: a pushed build of an app in a protected environment is not
+// deployed by the reconciler; deploying it waits as an approval (one per
+// build, the same ID on every replica). Older builds of the app still
+// waiting are superseded.
+func (s *Server) holdBuild(a *app.App, buildID string) bool {
+	p, err := s.store.GetProject(a.Project)
+	if err != nil || p.ProtectionOf(a.Environment) == nil {
+		return false
+	}
+	h := sha256.Sum256([]byte(a.ID + "/" + buildID))
+	ap := &store.Approval{ID: "ap-" + hex.EncodeToString(h[:6]), Project: a.Project, Environment: a.Environment,
+		Kind: "build", Target: a.ID, Action: "deploy", Method: "POST", Path: "/api/apps/" + a.ID + "/builds/" + buildID + "/deploy",
+		PathValues: map[string]string{"name": a.ID, "id": buildID}, RequestedBy: "git push", Via: "git",
+		Requested: time.Now().UTC(), Status: store.ApprovalPending}
+	if _, _, err := s.store.GetApproval(ap.ID); err == nil {
+		return true
+	}
+	ap.Summary, ap.Fields = s.describe("build.deploy", ap, nil)
+	if err := s.store.PutApproval(ap); err != nil {
+		slog.Warn("hold build", "app", a.ID, "err", err)
+		return true // try again next time, but never deploy unapproved
+	}
+	all, _ := s.store.ListApprovals()
+	for _, o := range all {
+		if o.ID == ap.ID || o.Kind != "build" || o.Target != a.ID || o.Via != "git" || o.Status != store.ApprovalPending {
+			continue
+		}
+		if cur, idx, err := s.store.GetApproval(o.ID); err == nil && cur.Status == store.ApprovalPending {
+			cur.Status, cur.DecidedBy, cur.Decided, cur.Comment = store.ApprovalRejected, "flotila", time.Now().UTC(), "superseded by build "+buildID
+			s.store.UpdateApproval(cur, idx)
+		}
+	}
+	slog.Info("build waits for an approval", "app", a.ID, "build", buildID, "approval", ap.ID)
+	return true
+}
+
 // ---------- API ----------
 
 type approvalView struct {
 	store.Approval
 	Body       string            `json:"body,omitempty"` // hidden: may carry env values
 	PathValues map[string]string `json:"path_values,omitempty"`
+	Base       string            `json:"base,omitempty"` // hidden: a hash of the spec, env values too
 	Approvers  string            `json:"approvers,omitempty"`
 	Expires    time.Time         `json:"expires,omitzero"`
+	// Stale: the app, database or env group changed since the request;
+	// approving needs "force".
+	Stale bool `json:"stale,omitempty"`
 }
 
 func viewApproval(a *store.Approval) approvalView {
@@ -425,7 +517,7 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		v := viewApproval(a)
-		v.Approvers = s.approversOf(a)
+		v.Approvers, v.Stale = s.approversOf(a), s.stale(a)
 		out = append(out, v)
 	}
 	writeJSON(w, out)
@@ -462,7 +554,7 @@ func (s *Server) getApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := viewApproval(a)
-	v.Approvers = s.approversOf(a)
+	v.Approvers, v.Stale = s.approversOf(a), s.stale(a)
 	writeJSON(w, v)
 }
 
@@ -490,6 +582,7 @@ func teamNote(t string) string {
 
 type decisionReq struct {
 	Comment string `json:"comment"`
+	Force   bool   `json:"force"` // approve a stale change anyway
 }
 
 func readDecision(r *http.Request) (decisionReq, error) {
@@ -532,6 +625,13 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		addAuditNote(r, "approved during a freeze: "+frozenMsg(f, a.Project, a.Environment))
+	}
+	if !d.Force && s.stale(a) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(409)
+		json.NewEncoder(w).Encode(map[string]any{"stale": true,
+			"error": fmt.Sprintf("%s changed since %s asked for this change: review it again and approve with force to apply it anyway", strings.ReplaceAll(a.Target, app.Sep, "/"), a.RequestedBy)})
+		return
 	}
 	h := s.gateOps()[opOf(a)]
 	if h == nil {

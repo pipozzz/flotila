@@ -70,7 +70,7 @@ const devUsage = `
                                                page (all services with a domain;
                                                -allow: comma-separated IPs/CIDRs
                                                that still get through)
-  flotila approvals [-all] [approve|reject ID [-m COMMENT]]
+  flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
                                                it) or reject (or withdraw your own)
@@ -1297,13 +1297,15 @@ type cliApproval struct {
 	DecidedBy   string    `json:"decided_by"`
 	Comment     string    `json:"comment"`
 	Error       string    `json:"error"`
+	Stale       bool      `json:"stale"`
 }
 
-// cmdApprovals: flotila approvals [-all] | approve ID | reject ID [-m comment].
+// cmdApprovals: flotila approvals [-all] | approve ID [-force] | reject ID [-m comment].
 func cmdApprovals(args []string) error {
 	fs := flag.NewFlagSet("approvals", flag.ContinueOnError)
 	all := fs.Bool("all", false, "also decided ones (30 days)")
 	msg := fs.String("m", "", "a comment for approve or reject")
+	force := fs.Bool("force", false, "approve a change whose target changed since it was asked for")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -1331,6 +1333,9 @@ func cmdApprovals(args []string) error {
 			if len(a.Fields) > 0 {
 				fmt.Printf("    fields: %s\n", strings.Join(a.Fields, ", "))
 			}
+			if a.Stale {
+				fmt.Println("    changed since it was asked for: approve with -force after checking it")
+			}
 			if a.Error != "" {
 				fmt.Printf("    error: %s\n", a.Error)
 			} else if a.Comment != "" {
@@ -1343,7 +1348,7 @@ func cmdApprovals(args []string) error {
 			cliApproval
 			Approval *cliApproval `json:"approval"`
 		}
-		err := c.doJSON("POST", "/api/approvals/"+url.PathEscape(pos[1])+"/"+pos[0], map[string]string{"comment": *msg}, &out)
+		err := c.doJSON("POST", "/api/approvals/"+url.PathEscape(pos[1])+"/"+pos[0], map[string]any{"comment": *msg, "force": *force}, &out)
 		if err != nil {
 			return err
 		}

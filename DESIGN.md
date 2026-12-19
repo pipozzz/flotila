@@ -958,17 +958,22 @@ request through the same handler, as the approver raised to deployer in
 that project and marked as approved, so validation, quotas, scan
 policy, rollouts and audit are the code path of a direct request; there
 is no second, "approved change" format to keep in sync with the API.
-The cost: a PUT is replayed as it was, so it can overwrite what changed
-in between (the approver sees the touched field names; PATCH is the
-safer request). The decision is a check-and-set on the variable before
+A PUT is replayed as it was, so it could overwrite what changed in
+between: the approval keeps a fingerprint (a hash of the target's spec
+as `flotila.yaml` has it, never returned) and approving a stale one
+needs `force`. A hash, not Nomad's modify index, because background
+writes (releases, schedules, sleep) touch the record without changing
+what the request is about. The decision is a check-and-set on the variable before
 the replay, so two approvers cannot both apply it. The body may carry
 env values: it is never returned and is cleared when decided. A rollout
 resolves its targets with a dry run to find the environment; one that
 reaches two protected environments is refused rather than split.
 Admins pass through (the gate is for changes by people who cannot
-deploy there on their own), git push deploys are not gated (the branch
-is the review point), and uploads are refused (the archive is not
-kept). Expiry (7 days) is applied lazily when the list is read, so there
+deploy there on their own), and uploads are refused (the archive is not
+kept). A git push builds as usual, but the build reconciler holds the
+deploy as an approval of the build (the ID is a hash of app and build,
+so every replica writes the same record; a newer build supersedes it)
+and marks the build as acted on, so it is held once. Expiry (7 days) is applied lazily when the list is read, so there
 is no loop; the notify loop picks requests and decisions up as events.
 ### Deploy freezes
 Freeze windows are part of the project record (recurring: cron + duration

@@ -32,7 +32,7 @@
     try {
       const comment = comments[a.id]?.trim() || undefined
       if (how === 'approve') {
-        await api.approve(a.id, comment)
+        await api.approve(a.id, comment, a.stale)
         toast(`Approved and applied: ${a.summary}`)
         refresh()
       } else {
@@ -40,7 +40,8 @@
         toast(mine(a) ? `Withdrawn: ${a.summary}` : `Rejected: ${a.summary}`)
       }
     } catch (e) {
-      toast(e.message, 'bad', 6000)
+      // Stale meanwhile: the reload shows it, approving again needs a second look.
+      toast(e.body?.stale ? `${e.message}.` : e.message, 'bad', 6000)
     } finally {
       busy = ''
       await load()
@@ -90,12 +91,18 @@
               {#if a.fields?.length}
                 <p class="mt-1.5 flex flex-wrap gap-1">{#each a.fields as f (f)}<span class="chip mono !text-[11px]">{f}</span>{/each}</p>
               {/if}
+              {#if a.stale}
+                <p class="mt-1.5 flex items-start gap-1.5 text-[12.5px] text-warn">
+                  <Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />
+                  <span>Changed since it was asked for. Approving applies the request as it was and can undo the newer change; check the {a.kind === 'database' ? 'database' : a.kind === 'env_group' ? 'env group' : 'app'} first.</span>
+                </p>
+              {/if}
             </div>
             {#if mayDecide(a) || mine(a)}
               <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <input class="input h-8 w-full text-[12.5px] sm:w-52" placeholder="Comment (optional)" aria-label="Comment on {a.summary}" bind:value={comments[a.id]} maxlength="500" />
                 {#if mayDecide(a)}
-                  <button type="button" class="btn-primary h-8" disabled={busy === a.id} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />Approve</button>
+                  <button type="button" class="btn-primary h-8" disabled={busy === a.id} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />{a.stale ? 'Approve anyway' : 'Approve'}</button>
                   <button type="button" class="btn-danger h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Reject</button>
                 {:else}
                   <button type="button" class="btn-outline h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Withdraw</button>

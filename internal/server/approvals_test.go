@@ -30,9 +30,9 @@ func TestApprovalOps(t *testing.T) {
 }
 
 func TestApprovalView(t *testing.T) {
-	a := &store.Approval{ID: "ap-1", Body: `{"env":{"SECRET":"x"}}`, PathValues: map[string]string{"name": "a"}, Status: store.ApprovalPending}
+	a := &store.Approval{ID: "ap-1", Body: `{"env":{"SECRET":"x"}}`, PathValues: map[string]string{"name": "a"}, Status: store.ApprovalPending, Base: "0123abcd"}
 	b, _ := json.Marshal(viewApproval(a))
-	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "path_values") || !strings.Contains(string(b), `"expires"`) {
+	if strings.Contains(string(b), "SECRET") || strings.Contains(string(b), "path_values") || strings.Contains(string(b), "0123abcd") || !strings.Contains(string(b), `"expires"`) {
 		t.Fatalf("view: %s", b)
 	}
 }
