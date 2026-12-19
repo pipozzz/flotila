@@ -365,6 +365,10 @@ type DBLink struct {
 	// EnvParts also injects parts of the connection, for apps that do not
 	// read a URL: {"host": "DB_HOST", "password": "DB_PASSWORD"}.
 	EnvParts map[string]string `json:"env_parts,omitempty"`
+	// Role gives the link a database user of its own (LinkUser) with
+	// these rights: owner, readwrite or readonly (linkuser.go). Empty:
+	// the database's shared user.
+	Role string `json:"role,omitempty"`
 }
 
 // Companions are the env variables a link sets next to Env for kinds whose

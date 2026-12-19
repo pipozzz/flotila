@@ -97,6 +97,7 @@ export const api = {
   app: (id) => req('GET', `/api/apps/${enc(id)}`),
   db: (id) => req('GET', `/api/dbs/${enc(id)}`),
   dbCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/credentials`),
+  dbUsers: (id) => req('GET', `/api/dbs/${enc(id)}/users`),
 
   // kind: "apps" | "dbs"
   status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),

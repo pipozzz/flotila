@@ -5061,6 +5061,143 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("database users", func(t *testing.T) {
+		// Links with a role get users of their own: the owner creates
+		// tables, readonly only reads; rotation renews them; removing a
+		// link drops its user.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itdbu", map[string]any{"environments": []string{"prod"}})
+		pg, own, ro, other := "itdbu--prod--pg", "itdbu--prod--api", "itdbu--prod--report", "itdbu--prod--other"
+		defer root.call("DELETE", "/api/projects/itdbu", nil)
+		defer root.call("DELETE", "/api/dbs/"+pg, nil)
+		defer root.call("DELETE", "/api/apps/"+own, nil)
+		defer root.call("DELETE", "/api/apps/"+ro, nil)
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "30d"}})
+		waitHealthy(t, root, "dbs", pg, 0)
+		worker := []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}
+		appSpec := func(role string) map[string]any {
+			l := map[string]any{"db": pg}
+			if role != "" {
+				l["role"] = role
+			}
+			return map[string]any{"image": "busybox:1.37", "databases": []any{l}, "services": worker}
+		}
+		root.must(422, "PUT", "/api/apps/"+own, appSpec("superuser"))
+		root.must(200, "PUT", "/api/apps/"+own, appSpec("owner"))
+		root.must(200, "PUT", "/api/apps/"+ro, appSpec("readonly"))
+		root.must(422, "PUT", "/api/apps/"+other, appSpec("owner")) // one owner per database
+		users := root.must(200, "GET", "/api/dbs/"+pg+"/users", nil)
+		if us := fmt.Sprint(get(users, "users")); !strings.Contains(us, app.LinkUser(own)) || !strings.Contains(us, "readonly") || get(users, "supported") != true {
+			t.Fatalf("users: %v", users)
+		}
+		linkPw := func(id string) string {
+			v, _, _ := nc.Variables().Peek(render.LinkPath(id, "worker"), nil)
+			if v == nil {
+				return ""
+			}
+			return v.Items[app.LinkUserKey(pg)]
+		}
+		sql := func(id, q string) error {
+			out, err := groupExecErr(nc, pg, "db", "postgres", "sh", "-c", `PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U "$2" -d pg -v ON_ERROR_STOP=1 -qAtc "$3"`, "-", linkPw(id), app.LinkUser(id), q)
+			if err != nil {
+				return fmt.Errorf("%v: %s", err, out)
+			}
+			return nil
+		}
+		if linkPw(own) == "" || linkPw(ro) == "" || linkPw(own) == linkPw(ro) {
+			t.Fatalf("link passwords: %q %q", linkPw(own), linkPw(ro))
+		}
+		if err := sql(own, "CREATE TABLE items (id int); INSERT INTO items VALUES (1)"); err != nil {
+			t.Fatalf("owner: %v", err)
+		}
+		if err := sql(ro, "SELECT count(*) FROM items"); err != nil {
+			t.Fatalf("readonly select: %v", err)
+		}
+		if err := sql(ro, "INSERT INTO items VALUES (2)"); err == nil {
+			t.Fatal("readonly could insert")
+		}
+
+		// Rotation renews the link users' passwords too.
+		before := linkPw(ro)
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, body := root.call("POST", "/api/dbs/"+pg+"/rotate", nil)
+			if st == 200 {
+				if get(body, "error") != nil {
+					t.Fatalf("rotation: %v", body)
+				}
+				break
+			}
+			if st != 409 || time.Now().After(deadline) {
+				t.Fatalf("rotate: %d %v", st, body)
+			}
+		}
+		if linkPw(ro) == before || linkPw(ro) == "" {
+			t.Fatalf("readonly password not rotated: %q", linkPw(ro))
+		}
+		if err := sql(ro, "SELECT count(*) FROM items"); err != nil {
+			t.Fatalf("readonly after rotation: %v", err)
+		}
+
+		// Without the role, the link goes back to the shared user and its
+		// own user is dropped.
+		roUser, roPw := app.LinkUser(ro), linkPw(ro)
+		root.must(200, "PUT", "/api/apps/"+ro, appSpec(""))
+		if _, err := groupExecErr(nc, pg, "db", "postgres", "sh", "-c", `PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U "$2" -d pg -qAtc 'SELECT 1'`, "-", roPw, roUser); err == nil {
+			t.Fatal("the dropped user still signs in")
+		}
+		if us := fmt.Sprint(get(root.must(200, "GET", "/api/dbs/"+pg+"/users", nil), "users")); strings.Contains(us, roUser) {
+			t.Fatalf("users after removal: %s", us)
+		}
+		// MariaDB: the same through GRANT on the database.
+		my := "itdbu--prod--my"
+		defer root.call("DELETE", "/api/dbs/"+my, nil)
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		waitHealthy(t, root, "dbs", my, 0)
+		root.must(200, "PUT", "/api/apps/"+ro, map[string]any{"image": "busybox:1.37", "services": worker,
+			"databases": []any{map[string]any{"db": my, "role": "readonly"}}})
+		myPw := func() string {
+			v, _, _ := nc.Variables().Peek(render.LinkPath(ro, "worker"), nil)
+			if v == nil {
+				return ""
+			}
+			return v.Items[app.LinkUserKey(my)]
+		}
+		mysql := func(q string) error {
+			out, err := groupExecErr(nc, my, "db", "mariadb", "sh", "-c", `MYSQL_PWD="$1" mariadb -h "$(hostname -i | cut -d' ' -f1)" -u "$2" my -e "$3"`, "-", myPw(), app.LinkUser(ro), q)
+			if err != nil {
+				return fmt.Errorf("%v: %s", err, out)
+			}
+			return nil
+		}
+		rootPw := func() string {
+			v, _, _ := nc.Variables().Peek("nomad/jobs/"+my, nil)
+			return v.Items["PASSWORD"]
+		}
+		if _, err := groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+rootPw(), "mariadb", "-uroot", "my", "-e", "CREATE TABLE t (x int); INSERT INTO t VALUES (1)"); err != nil {
+			t.Fatal(err)
+		}
+		if err := mysql("SELECT count(*) FROM t"); err != nil {
+			t.Fatalf("mariadb readonly select: %v", err)
+		}
+		if err := mysql("INSERT INTO t VALUES (2)"); err == nil {
+			t.Fatal("mariadb readonly could insert")
+		}
+		root.must(204, "DELETE", "/api/apps/"+ro, nil)
+
+		// Deleting the owner app hands its tables back and drops its user.
+		root.must(204, "DELETE", "/api/apps/"+own, nil)
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			out, _ := groupExecErr(nc, pg, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc",
+				"SELECT count(*) FROM pg_roles WHERE rolname = '"+app.LinkUser(own)+"'")
+			if strings.TrimSpace(out) == "0" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("owner user not dropped: %q", out)
+			}
+		}
+	})
+
 	t.Run("one-off runs", func(t *testing.T) {
 		// flotila run: a command in the app's image with its env, its output
 		// and exit code; an interactive one through exec, removed after.

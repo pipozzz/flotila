@@ -257,6 +257,7 @@ Optional:
 - `env_parts` (Map of String) Parts as variables: host, port, hostport, user, password, database → name.
 - `pooled` (Boolean) Connect through the database's pooler (PgBouncer; a postgres database with pooler).
 - `replica` (Boolean) Connect to the database's streaming replicas (read-only; a postgres database with replicas) instead of the primary. Link the same database twice for both, e.g. env DATABASE_REPLICA_URL.
+- `role` (String) A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user.
 
 
 <a id="nestedatt--source"></a>

@@ -20,6 +20,7 @@
   import PreviewData from '../components/PreviewData.svelte'
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
+  import DbUsers from '../components/DbUsers.svelte'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { credFields, dbHealth, dbKind, splitId } from '../lib/format.js'
@@ -294,6 +295,7 @@
             </div>
           {/if}
         </section>
+        <DbUsers db={id} />
         <section class="card p-5" aria-labelledby="h-bk">
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
           {#if k.noBackup}

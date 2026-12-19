@@ -487,3 +487,15 @@ func TestScheduledScaling(t *testing.T) {
 		t.Fatalf("asleep: api %d", *g["api"].Count)
 	}
 }
+
+func TestLinkTemplateRole(t *testing.T) {
+	a := &app.App{ID: "shop--production--web", Name: "web", Image: "x",
+		Databases: []app.DBLink{{DB: "shop--production--main", Name: "main", Kind: "postgres", Env: "DATABASE_URL", Role: "readwrite",
+			EnvParts: map[string]string{"user": "DB_USER"}}}}
+	tmpl := *linkTemplate(a, "p").EmbeddedTmpl
+	u := app.LinkUser(a.ID)
+	if !strings.Contains(tmpl, `postgres://`+u+`:%s@`) || !strings.Contains(tmpl, `(index $v "user--shop--production--main").Value`) ||
+		!strings.Contains(tmpl, `DB_USER={{ "`+u+`" | toJSON }}`) {
+		t.Fatal(tmpl)
+	}
+}

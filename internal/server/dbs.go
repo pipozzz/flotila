@@ -615,6 +615,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.store.PutVar("default", dbUsersPath(name), nil) // the links' own users' passwords
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -670,12 +671,21 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 			return nil, fmt.Errorf("database %q: a link is pooled or to a replica, not both (the pooler serves the primary)", l.DB)
 		}
 		l.Kind, l.Name = d.Kind, d.Name
+		if err := l.ValidateRole(); err != nil {
+			return nil, err
+		}
 		if l.Env == "" {
 			l.Env = app.Kinds[d.Kind].EnvVar
 		}
 		if pw[l.DB], err = s.store.DBPassword(l.DB); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.checkOwners(a); err != nil {
+		return nil, err
+	}
+	if err := s.linkUserPasswords(a, pw); err != nil {
+		return nil, err
 	}
 	return pw, nil
 }

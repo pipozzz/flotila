@@ -40,6 +40,7 @@ type linkModel struct {
 	EnvParts types.Map    `tfsdk:"env_parts"`
 	Replica  types.Bool   `tfsdk:"replica"`
 	Pooled   types.Bool   `tfsdk:"pooled"`
+	Role     types.String `tfsdk:"role"`
 }
 
 type volumeModel struct {
@@ -398,6 +399,7 @@ type apiApp struct {
 		EnvParts map[string]string `json:"env_parts,omitempty"`
 		Replica  bool              `json:"replica,omitempty"`
 		Pooled   bool              `json:"pooled,omitempty"`
+		Role     string            `json:"role,omitempty"`
 	} `json:"databases,omitempty"`
 	Services []struct {
 		Name     string   `json:"name"`
@@ -488,6 +490,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"db":        schema.StringAttribute{Required: true, Description: "Database ID (flotila_database.x.id)."},
 			"env":       schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "URL variable (default DATABASE_URL / REDIS_URL)."},
 			"env_parts": schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Parts as variables: host, port, hostport, user, password, database → name."},
+			"role": schema.StringAttribute{Optional: true,
+				Description: "A database user of the app's own with these rights: owner (creates and changes tables; one per database), readwrite or readonly (postgres, mysql, mariadb; not with pooled). Unset: the database's shared user."},
 			"pooled": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 				Description: "Connect through the database's pooler (PgBouncer; a postgres database with pooler)."},
 			"replica": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
@@ -636,6 +640,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if l.Pooled.ValueBool() {
 			lm["pooled"] = true
+		}
+		if r := l.Role.ValueString(); r != "" {
+			lm["role"] = r
 		}
 		links = append(links, lm)
 	}
@@ -845,7 +852,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		} else {
 			p = linkModel{EnvParts: types.MapNull(types.StringType)}
 		}
-		links = append(links, linkModel{DB: types.StringValue(l.DB), Env: types.StringValue(l.Env), EnvParts: mapOf(l.EnvParts, p.EnvParts), Replica: types.BoolValue(l.Replica), Pooled: types.BoolValue(l.Pooled)})
+		links = append(links, linkModel{DB: types.StringValue(l.DB), Env: types.StringValue(l.Env), EnvParts: mapOf(l.EnvParts, p.EnvParts), Replica: types.BoolValue(l.Replica), Pooled: types.BoolValue(l.Pooled), Role: optString(l.Role, p.Role)})
 	}
 	if len(links) == 0 && m.Databases == nil {
 		links = nil
