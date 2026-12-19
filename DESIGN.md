@@ -1279,6 +1279,22 @@ a monthly peak the owner knows about. Apply is a plain `PATCH` of the
 service, so approvals, freezes, quotas and the audit log hold as for any
 change.
 
+Service level objectives (a web service's `slo`) are measured from the
+same edge counters as `error_rate` and `latency_high`: the 5xx share of
+`caddy_http_requests_total` and the share of
+`caddy_http_request_duration_seconds_bucket` at the objective's bound, so
+a latency objective names one of the histogram's buckets instead of
+interpolating a percentile that the buckets cannot give exactly. Nothing
+is stored: budget and burn are queried when asked (one query per window
+for every service at once), and the alerts are two more metric kinds of
+the alert loop. They follow the multi-window burn rate recipe (fast: 1 h
+and 5 min at 14.4, slow: 6 h and 30 min at 6, the lower burn of the pair
+compared with the threshold), so a short spike does not page, a steady
+slow burn still does, and an alert resolves minutes after the burn
+stops. The burn rate of a window is the same for a 7 or 28 day SLO; only
+the budget left depends on the window, which is capped by the
+Prometheus retention.
+
 ### Upgrades and data versions
 
 The stored data has a schema version (`flotila/schema`); each build knows

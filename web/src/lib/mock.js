@@ -404,7 +404,8 @@ function appDetail(id) {
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] } } : {}),
-        ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 } } : {}),
+        ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 }, slo: { window: '28d', availability: 99.95 } } : {}),
+        ...(v.port && s.id === 'shop--production--web' ? { slo: { availability: 99.9, latency: { percentile: 95, ms: 500 } } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -750,6 +751,8 @@ const alertKinds = [
   { kind: 'error_rate', title: 'Error rate', unit: 'percent', default_threshold: 5, default_for_seconds: 300, scoped: true, metrics: true, help: "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)." },
   { kind: 'latency_high', title: 'Latency high', unit: 'ms', default_threshold: 2000, default_for_seconds: 300, scoped: true, metrics: true, help: '95th percentile response time of a service at the edge, over 5 minutes.' },
   { kind: 'check_down', title: 'Check down', unit: 'count', default_threshold: 2, default_for_seconds: 0, scoped: true, metrics: false, help: "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)." },
+  { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
+  { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
 ]
 const alertRules = [
   { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'] },
@@ -1817,6 +1820,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/slo$/))) return { services: sloViews([decodeURIComponent(m[1])], true) }
+  if (p === '/api/slos') return { services: sloViews(apps.map((a) => a.id), false).filter((v) => !url.searchParams.get('project') || v.project === url.searchParams.get('project')) }
   if ((m = p.match(/^\/api\/(apps|projects)\/([^/]+)\/rightsizing$/))) {
     const range = url.searchParams.get('range') || '7d'
     if (!['7d', '14d'].includes(range)) fail(422, 'range: 7d or 14d')
@@ -2707,4 +2712,38 @@ function approvalsMock(method, p, body, url) {
   delete a.stale
   Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'admin', decided: new Date().toISOString(), comment: body?.comment ?? '' })
   return m[2] === 'approve' ? { approval: view(a), result: {} } : view(a)
+}
+
+// Service level objectives: made-up budgets per objective (web: latency
+// burning fast after a slow deploy; api: healthy), hourly burn history.
+function sloViews(ids, history) {
+  const out = []
+  for (const id of ids) {
+    let a
+    try { a = appDetail(id).app } catch { continue }
+    for (const sv of a.services ?? []) {
+      if (!sv.slo) continue
+      const o = sv.slo, win = o.window ?? '7d'
+      const mk = (kind, objective, target, left, burns, good, requests) => {
+        const fast = Math.min(burns['1h'], burns['5m']) >= 14.4, slow = Math.min(burns['6h'], burns['30m']) >= 6
+        const days = win === '28d' ? 28 : 7
+        const h = days * 24 / burns['1h']
+        return { kind, objective, target, good, requests, budget_left: left, burn: burns, exhausted: left <= 0, fast_burn: fast, slow_burn: slow,
+          budget_lasts: burns['1h'] > 0 ? (h >= 48 ? `${Math.round(h / 24)} days` : `${Math.round(h)}h0m0s`) : undefined }
+      }
+      const objectives = []
+      const hot = id === 'shop--production--web'
+      if (o.availability) objectives.push(mk('availability', `availability ${o.availability}%`, o.availability, hot ? 0.62 : 0.91, hot ? { '5m': 0.4, '30m': 0.6, '1h': 0.7, '6h': 1.1 } : { '5m': 0.2, '30m': 0.3, '1h': 0.25, '6h': 0.4 }, hot ? 99.962 : 99.995, hot ? 1840211 : 912004))
+      if (o.latency) objectives.push(mk('latency', `p${o.latency.percentile} under ${o.latency.ms} ms`, o.latency.percentile, 0.18, { '5m': 17.2, '30m': 9.4, '1h': 15.1, '6h': 6.8 }, 95.9, 1840211))
+      const now = Math.floor(Date.now() / 3600e3) * 3600
+      const n = win === '28d' ? 672 : 168
+      const hist = history ? objectives.flatMap((ob) => Array.from({ length: n }, (_, i) => {
+        const t = now - (n - 1 - i) * 3600
+        const base = ob.kind === 'latency' ? (i > n - 8 ? 12 + 4 * Math.sin(i) : 0.6 + 0.3 * Math.sin(i / 9)) : 0.5 + 0.35 * Math.sin(i / 13) + (i % 97 === 0 ? 3 : 0)
+        return { t, kind: ob.kind, burn: Math.max(0, +base.toFixed(3)) }
+      })) : undefined
+      out.push({ app: a.id, project: a.project, environment: a.environment, service: sv.name, window: win, slo: o, objectives, ...(hist ? { history: hist } : {}) })
+    }
+  }
+  return out
 }

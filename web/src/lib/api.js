@@ -272,6 +272,9 @@ export const api = {
   // force: apply a stale change (its target changed since it was asked for).
   approve: (id, comment, force) => req('POST', `/api/approvals/${enc(id)}/approve`, { comment, ...(force ? { force } : {}) }),
   rejectApproval: (id, comment) => req('POST', `/api/approvals/${enc(id)}/reject`, { comment }),
+  // Service level objectives: an app's (budget, burn, history), every one's.
+  appSLO: (id) => req('GET', `/api/apps/${enc(id)}/slo`),
+  slos: (project) => req('GET', '/api/slos' + (project ? `?project=${encodeURIComponent(project)}` : '')),
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
   // Signed outgoing webhooks of a project (admin). The secret comes back
   // only from a create or rotate_secret.

@@ -2,6 +2,7 @@
   import Icon from '../components/Icon.svelte'
   import Health from '../components/Health.svelte'
   import NewProject from '../components/NewProject.svelte'
+  import SLOList from '../components/SLOList.svelte'
   import { fleet, session, can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, healthTone, dbKind } from '../lib/format.js'
@@ -124,5 +125,6 @@
         </ul>
       {/if}
     </div>
+    <SLOList />
   </section>
 </div>

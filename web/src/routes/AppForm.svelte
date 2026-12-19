@@ -119,7 +119,10 @@
       auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
     vf: { on: !!s.verify, path: s.verify?.path ?? '/', status: s.verify?.status ?? '', body: s.verify?.body ?? '',
       for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
+    slo: { on: !!s.slo, window: s.slo?.window ?? '7d', availOn: s.slo ? !!s.slo.availability : true, avail: s.slo?.availability ?? 99.9,
+      latOn: !!s.slo?.latency, pct: s.slo?.latency?.percentile ?? 95, ms: s.slo?.latency?.ms ?? 500 },
   })
+  const latencyBounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
   const strategies = [
     { key: 'rolling', label: 'Rolling', help: 'One new instance at a time; each one takes over once healthy.' },
     { key: 'canary', label: 'Canary', help: 'One new instance next to the old ones gets a share of the traffic until you promote or abort it.' },
@@ -219,6 +222,8 @@
       else if (s.dep.strategy !== 'rolling' && !s.volumes.length && s.dep.auto && !(+s.dep.after >= 30 && +s.dep.after <= 86400)) e[`s${i}.dep`] = 'Promote after 30 s to 1 day.'
       if (s.web && !s.tcp && s.vf.on && !s.vf.path.startsWith('/')) e[`s${i}.vf`] = 'The path starts with /, e.g. /healthz.'
       else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
+      if (s.web && !s.tcp && s.slo.on && !s.slo.availOn && !s.slo.latOn) e[`s${i}.slo`] = 'Pick availability, latency or both.'
+      else if (s.web && !s.tcp && s.slo.on && !(s.domains ?? []).length) e[`s${i}.slo`] = 'Objectives are measured at the edge: give the service a domain.'
       if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
@@ -317,6 +322,9 @@
         const v = s.vf
         if (v.on) o.verify = { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
           for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) }
+        const so = s.slo
+        if (so.on && (so.availOn || so.latOn)) o.slo = { ...(so.window !== '7d' ? { window: so.window } : {}), ...(so.availOn ? { availability: +so.avail } : {}),
+          ...(so.latOn ? { latency: { percentile: +so.pct, ms: +so.ms } } : {}) }
       }
       if (!s.volumes.length && s.dep.strategy !== 'rolling') {
         o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
@@ -827,6 +835,40 @@
                                 <Field label="Failed rounds in a row" id="s{s.key}-vfn"><Stepper id="s{s.key}-vfn" bind:value={s.vf.failures} min={1} max={20} step={1} /></Field>
                               </div>
                               <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.vf.rollback} class="accent-accent" />Roll back on failure (otherwise only notify)</label>
+                            {/if}
+                          </div>
+                        </div>
+                        <div class="mt-4 flex items-start gap-3 border-t border-line pt-3">
+                          <Toggle id="s{s.key}-slo" bind:checked={s.slo.on} label="Service level objectives" />
+                          <div class="min-w-0 flex-1">
+                            <label for="s{s.key}-slo" class="text-[13px] font-medium">Service level objectives</label>
+                            <p class="mt-0.5 text-[12px] text-muted">Measured at the edge on the service's domains. The error budget is what the objective leaves; the SLO alerts fire when it burns too fast. Shown on the Metrics tab.</p>
+                            {#if s.slo.on}
+                              {#if err(`s${i}.slo`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.slo`)}</p>{/if}
+                              <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                                <Field label="Window" id="s{s.key}-slow">
+                                  <select id="s{s.key}-slow" class="input" bind:value={s.slo.window}><option value="7d">7 days</option><option value="28d">28 days</option></select>
+                                </Field>
+                                <div class="sm:col-span-2">
+                                  <label class="flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.slo.availOn} class="accent-accent" />Availability (no 5xx)</label>
+                                  {#if s.slo.availOn}
+                                    <select class="input mt-1.5 max-w-40" bind:value={s.slo.avail} aria-label="Availability objective">
+                                      {#each [99, 99.5, 99.9, 99.95, 99.99].concat([99, 99.5, 99.9, 99.95, 99.99].includes(s.slo.avail) ? [] : [s.slo.avail]) as a (a)}<option value={a}>{a}%</option>{/each}
+                                    </select>
+                                  {/if}
+                                </div>
+                                <div class="sm:col-span-3">
+                                  <label class="flex items-center gap-2 text-[12.5px] font-medium"><input type="checkbox" bind:checked={s.slo.latOn} class="accent-accent" />Latency</label>
+                                  {#if s.slo.latOn}
+                                    <div class="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px]">
+                                      <select class="input w-24" bind:value={s.slo.pct} aria-label="Percentile"><option value={95}>p95</option><option value={99}>p99</option>{#if ![95, 99].includes(s.slo.pct)}<option value={s.slo.pct}>p{s.slo.pct}</option>{/if}</select>
+                                      under
+                                      <select class="input w-32" bind:value={s.slo.ms} aria-label="Milliseconds">{#each latencyBounds as b (b)}<option value={b}>{b >= 1000 ? `${b / 1000} s` : `${b} ms`}</option>{/each}</select>
+                                    </div>
+                                  {/if}
+                                </div>
+                              </div>
+                              {#if !s.slo.availOn && !s.slo.latOn}<p class="mt-2 text-[12px] text-warn">Pick availability, latency or both.</p>{/if}
                             {/if}
                           </div>
                         </div>

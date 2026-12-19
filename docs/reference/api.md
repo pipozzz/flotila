@@ -262,6 +262,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "schedule_time_zone" (IANA, default UTC); GET also has "scheduled"
                                  (the entry in force per service, "since") and "schedule_next";
                                  see [Scheduled scaling](/guide/scheduled-scaling)
+                                 web services with domains: "slo":{"window":"7d"|"28d",
+                                 "availability":99.9,"latency":{"percentile":95,"ms":250}}
+                                 (ms one of the edge's buckets 5-10000); see [Service level objectives](/guide/slo)
                                  "env_groups":["mail"] shared env groups; env values may
                                  reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
                                  resolve); see [Env groups and references](/guide/env)
@@ -421,6 +424,11 @@ GET    /api/apps/{id}/rightsizing?range=7d  the app's services: {"range","servic
                                  "verdict","reason"},"oom_kills","throttled","hours","verdict"}],
                                  "savings":{"cpu","memory_mb"}}; verdict under, over, ok or
                                  unknown; apply with PATCH. See [Right-sizing](/guide/rightsizing)
+GET    /api/apps/{id}/slo      services with objectives: {"services":[{"service","window","slo",
+                                 "objectives":[{"kind","objective","target","good","requests",
+                                 "budget_left","burn":{"5m","30m","1h","6h"},"exhausted",
+                                 "fast_burn","slow_burn","budget_lasts"}],"history":[{"t","kind",
+                                 "burn"}]}]}; see [Service level objectives](/guide/slo)
 GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scaling events (see [App autoscaling](/guide/app-autoscaling))
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance;
@@ -463,6 +471,8 @@ DELETE /api/alerts/rules/{name}  delete a rule; a built-in one goes back to its 
 POST   /api/alerts/silences      {"rule":"disk_high"} or {"key":"<an alert's key>"},
                                  "minutes":60,"reason":"…" → {"id","until",…}
 DELETE /api/alerts/silences/{id} end a silence now
+GET    /api/slos?project=        every service with objectives the caller sees, as in
+                                 /api/apps/{id}/slo without history, worst budget first
 GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first
 GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node)
 POST   /api/apps/{id}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back

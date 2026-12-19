@@ -83,6 +83,7 @@ export default defineConfig({
           { text: 'Sleeping idle apps', link: '/guide/sleeping' },
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },
           { text: 'Right-sizing', link: '/guide/rightsizing' },
+          { text: 'Service level objectives', link: '/guide/slo' },
         ],
       },
       {

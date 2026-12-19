@@ -230,7 +230,10 @@ status from the collectors' counters in central logs, `render/logdrains.go`,
 database and node from the autoscaler's Prometheus, `server/history.go`;
 right-sizing: reservations against 7/14 days of use, suggestions and
 Apply per service, `app/rightsize.go`, `server/rightsizing.go`,
-docs/guide/rightsizing.md);
+docs/guide/rightsizing.md); service level objectives (a web
+service's `slo`: availability and latency at the edge over 7d/28d, error
+budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
+`app/slo.go`, `server/slo.go`, docs/guide/slo.md);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts
