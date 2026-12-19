@@ -104,6 +104,22 @@ type runningUsage struct {
 }
 
 func (s *Server) projectRunning(ctx context.Context, project string) (map[string]runningUsage, error) {
+	jobs, err := s.projectRunningJobs(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]runningUsage{}
+	for job, u := range jobs {
+		e := strings.Split(job, app.Sep)[1]
+		t := out[e]
+		t.CPU, t.MemoryMB = t.CPU+u.CPU, t.MemoryMB+u.MemoryMB
+		out[e] = t
+	}
+	return out, nil
+}
+
+// projectRunningJobs is projectRunning per job (app or database ID).
+func (s *Server) projectRunningJobs(ctx context.Context, project string) (map[string]runningUsage, error) {
 	prom, err := s.prometheus()
 	if err != nil {
 		return nil, err
@@ -123,13 +139,13 @@ func (s *Server) projectRunning(ctx context.Context, project string) (map[string
 			return nil, err
 		}
 		for _, m := range res {
-			parts := strings.Split(m.Metric["job"], app.Sep)
-			if len(parts) < 3 || len(m.Points) == 0 {
+			job := m.Metric["job"]
+			if len(strings.Split(job, app.Sep)) < 3 || len(m.Points) == 0 {
 				continue
 			}
-			u := out[parts[1]]
+			u := out[job]
 			q.set(&u, m.Points[len(m.Points)-1][1])
-			out[parts[1]] = u
+			out[job] = u
 		}
 	}
 	return out, nil
