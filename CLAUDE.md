@@ -230,7 +230,10 @@ status from the collectors' counters in central logs, `render/logdrains.go`,
 database and node from the autoscaler's Prometheus, `server/history.go`;
 right-sizing: reservations against 7/14 days of use, suggestions and
 Apply per service, `app/rightsize.go`, `server/rightsizing.go`,
-docs/guide/rightsizing.md);
+docs/guide/rightsizing.md); cost estimates (cluster prices per vCPU-GHz,
+GB memory and GB volume or from a server's price in `flotila/pricing`,
+reserved and used cost per project, environment and app, right-sizing
+savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md);
 edge access rules per service (`redirect_from`, `allow_ips`, `basic_auth`
 with bcrypt hashes; Consul meta/tags read by the edge template,
 `app/edge.go`; `rate_limit` per client IP with caddy-ratelimit, 429 counts

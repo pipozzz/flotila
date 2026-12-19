@@ -9,6 +9,7 @@
   import CITrust from '../components/CITrust.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
+  import ProjectCosts from '../components/ProjectCosts.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
@@ -224,6 +225,7 @@
   <CITrust {project} />
 
   <ProjectUsage {project} />
+  <ProjectCosts {project} />
 
   <Rightsizing {project} />
 

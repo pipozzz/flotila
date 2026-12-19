@@ -1279,6 +1279,20 @@ a monthly peak the owner knows about. Apply is a plain `PATCH` of the
 service, so approvals, freezes, quotas and the audit log hold as for any
 change.
 
+Cost estimates price what already exists instead of keeping a ledger:
+nothing is stored but the prices (`flotila/pricing`, one variable for the
+cluster), and the estimate is computed on request from the running
+instances (Nomad job summaries, so autoscaling, schedules and sleeping
+count as they are now), the reservations and the metrics. Quotas count
+an autoscaled service at its maximum because they guard what a save may
+grow to; the estimate counts what runs because it answers "what does
+this cost now". Prices can come from one server's monthly price split
+half and half between its CPU and memory, which makes a full node cost
+exactly its price and spares admins from inventing unit prices. Volumes
+have no size in flotila (host volumes are directories), so an assumed
+size per volume is a setting rather than a measurement. Savings reuse
+the right-sizing computation, priced the same way.
+
 ### Upgrades and data versions
 
 The stored data has a schema version (`flotila/schema`); each build knows

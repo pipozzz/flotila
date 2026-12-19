@@ -184,8 +184,28 @@ func (s *Server) projectRightsizing(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	all := []serviceSize{}
-	errs := map[string]string{}
+	all, errs := s.projectSizes(ctx, prom, apps, rng)
+	rank := map[string]int{app.SizeUnder: 0, app.SizeOver: 1, app.SizeOK: 2, app.SizeUnknown: 3}
+	slices.SortFunc(all, func(a, b serviceSize) int {
+		if d := rank[a.Verdict] - rank[b.Verdict]; d != 0 {
+			return d
+		}
+		return strings.Compare(a.App+"/"+a.Service, b.App+"/"+b.Service)
+	})
+	out := map[string]any{"range": name, "services": all, "savings": savingsOf(all)}
+	if p, err := s.store.GetProject(project); err == nil && p.Quota != nil {
+		out["quota"] = p.Quota
+	}
+	if len(errs) > 0 {
+		out["errors"] = errs
+	}
+	writeJSON(w, out)
+}
+
+// projectSizes sizes the services of apps (four apps at a time); errs:
+// app ID -> why it could not be sized.
+func (s *Server) projectSizes(ctx context.Context, prom string, apps []*app.App, rng time.Duration) (all []serviceSize, errs map[string]string) {
+	all, errs = []serviceSize{}, map[string]string{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -206,19 +226,5 @@ func (s *Server) projectRightsizing(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
-	rank := map[string]int{app.SizeUnder: 0, app.SizeOver: 1, app.SizeOK: 2, app.SizeUnknown: 3}
-	slices.SortFunc(all, func(a, b serviceSize) int {
-		if d := rank[a.Verdict] - rank[b.Verdict]; d != 0 {
-			return d
-		}
-		return strings.Compare(a.App+"/"+a.Service, b.App+"/"+b.Service)
-	})
-	out := map[string]any{"range": name, "services": all, "savings": savingsOf(all)}
-	if p, err := s.store.GetProject(project); err == nil && p.Quota != nil {
-		out["quota"] = p.Quota
-	}
-	if len(errs) > 0 {
-		out["errors"] = errs
-	}
-	writeJSON(w, out)
+	return all, errs
 }
