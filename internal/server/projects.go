@@ -243,6 +243,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			p.Signatures.PublicKey = pub
 		}
 	}
+	// Just-in-time access policy: omitted keeps it, {} removes it; admins
+	// only.
+	{
+		var oldA *app.AccessPolicy
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldA = old.Access
+		}
+		if p.Access == nil {
+			p.Access = oldA
+		} else if *p.Access == (app.AccessPolicy{}) {
+			p.Access = nil
+		}
+		if !reflect.DeepEqual(oldA, p.Access) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("access: only an admin of the project can change it"))
+			return
+		}
+	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}

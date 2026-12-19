@@ -1083,6 +1083,25 @@ deploy as an approval of the build (the ID is a hash of app and build,
 so every replica writes the same record; a newer build supersedes it)
 and marks the build as acted on, so it is held once. Expiry (7 days) is applied lazily when the list is read, so there
 is no loop; the notify loop picks requests and decisions up as events.
+### Just-in-time access
+
+Elevations are requests in one variable, `flotila/access` (an item per
+request), read by `identityFor` on every request like the teams: an
+approved request in force adds its role to the user's project roles. So
+nothing has to be written or cleaned up when an elevation ends (the time
+check does it), revocation takes effect on the next request, and session
+or token records stay untouched. A token's project list and role cap an
+elevation the same way they cap bindings. The roles without elevations are
+kept (`identity.bound`), and approving uses those: an admin by elevation
+cannot approve another elevation, so two people cannot raise each other
+in a chain. Nobody approves their own request. Break glass is the one
+exception, allowed per project, and is reported as `access_break_glass`
+(a default notification event). Requests are written with check-and-set
+on the whole variable; finished ones older than 30 days are dropped on
+each write, which bounds the variable's size. Requests are made only for
+projects the user can see (404 otherwise), so the endpoint does not reveal
+other projects.
+
 ### Deploy freezes
 Freeze windows are part of the project record (recurring: cron + duration
 in a time zone, matched on the wall clock like scheduled scaling; or a

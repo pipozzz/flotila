@@ -7,6 +7,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const projects = [
   { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], protected: [{ environment: 'production', approvers: 'release' }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
+    access: { max_hours: 8, approvers: 'release', break_glass: true },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
     freezes: [{ from: new Date(Date.now() - 2 * 3600e3).toISOString(), until: new Date(Date.now() + 30 * 3600e3).toISOString(), reason: 'launch week: content only' }] },
@@ -1748,6 +1749,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
+  if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/ci-trust(?:\/([^/]+))?$/))) {
     const pj = decodeURIComponent(m[1]), list = (ciTrust[pj] ??= [])
     if (!m[2]) return structuredClone(list)
@@ -1808,13 +1810,15 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (f.cron && f.cron.trim().split(/\s+/).length !== 5) fail(422, `freezes[${i}]: cron: five fields, e.g. "0 16 * * 5" (got "${f.cron}")`)
       if (!f.cron && !(Date.parse(f.until) > Date.parse(f.from))) fail(422, `freezes[${i}]: cron and duration, or from and until (until after from)`)
     }
+    let access = body.access === undefined ? pr.access : body.access?.max_hours ? body.access : undefined
+    if (access && !(access.max_hours >= 1 && access.max_hours <= 168)) fail(422, 'access.max_hours: 1-168')
     let signatures = body.signatures === undefined ? pr.signatures : body.signatures
     if (signatures && !signatures.require && !signatures.sign_builds && !signatures.keys?.length && !signatures.environments?.length) signatures = undefined
     if (signatures) {
       if (signatures.require && !signatures.keys?.length && !signatures.sign_builds && !pr.signatures?.public_key) fail(422, 'signatures: require needs a trusted key, or sign_builds')
       signatures = { ...signatures, public_key: pr.signatures?.public_key ?? (signatures.sign_builds ? mockPublicKey : undefined) }
     }
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures })
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/(apps|projects)\/([^/]+)\/rightsizing$/))) {
@@ -2707,4 +2711,64 @@ function approvalsMock(method, p, body, url) {
   delete a.stale
   Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'admin', decided: new Date().toISOString(), comment: body?.comment ?? '' })
   return m[2] === 'approve' ? { approval: view(a), result: {} } : view(a)
+}
+
+// Just-in-time access: one request waiting for peter (an admin), one in
+// force, a rejected one. Peter's own requests are approved by "release".
+const hAgo = (h) => new Date(Date.now() - h * 36e5).toISOString()
+const accessReqs = [
+  { id: 'ac-4f1e9a', user: 'jana', project: 'shop', role: 'admin', hours: 2, reason: 'rotate the production database password', status: 'pending', created: hAgo(0.3) },
+  { id: 'ac-77c2d0', user: 'marek', project: 'shop', role: 'deployer', hours: 4, reason: 'hotfix for checkout totals', status: 'approved', created: hAgo(1.5), decided_by: 'peter', decided: hAgo(1.4), until: new Date(Date.now() + 2.6 * 36e5).toISOString() },
+  { id: 'ac-0b93aa', user: 'jana', project: 'shop', role: 'admin', hours: 8, reason: 'look around', status: 'rejected', created: hAgo(50), decided_by: 'peter', decided: hAgo(49), note: 'ask for deployer' },
+]
+function accessState(a) {
+  const now = Date.now()
+  if (a.status === 'approved' && Date.parse(a.until) <= now) return 'expired'
+  if (a.status === 'pending' && Date.parse(a.created) + 24 * 36e5 <= now) return 'expired'
+  return a.status
+}
+function accessView(a) {
+  const state = accessState(a)
+  return { ...structuredClone(a), state, can_decide: a.user !== me.name && (state === 'pending' || state === 'approved') }
+}
+function syncElevations() {
+  const els = accessReqs.filter((a) => a.user === me.name && accessState(a) === 'approved').map((a) => ({ id: a.id, project: a.project, role: a.role, until: a.until }))
+  if (els.length) me.elevations = els; else delete me.elevations
+}
+function accessMock(method, p, body) {
+  if (method === 'GET') return { requests: accessReqs.map(accessView).sort((a, b) => b.created.localeCompare(a.created)), elevations: me.elevations ?? [] }
+  if (p === '/api/access') {
+    const pr = projects.find((x) => x.name === body.project) ?? fail(404, `no project "${body.project}"`)
+    if (!pr.access) fail(422, `project ${pr.name} takes no access requests (set access in its settings)`)
+    if (!['deployer', 'admin'].includes(body.role)) fail(422, 'role: deployer or admin')
+    if (!(body.hours >= 1 && body.hours <= pr.access.max_hours)) fail(422, `hours: 1-${pr.access.max_hours} in project ${pr.name}`)
+    if (!body.reason?.trim()) fail(422, 'reason: why, in up to 500 characters')
+    if (body.break_glass && !pr.access.break_glass) fail(422, `project ${pr.name} does not allow break glass`)
+    if (accessReqs.some((a) => a.user === me.name && a.project === pr.name && accessState(a) === 'pending')) fail(409, 'conflict: a request is pending')
+    const now = new Date()
+    const a = { id: 'ac-' + Math.random().toString(16).slice(2, 8), user: me.name, project: pr.name, role: body.role, hours: body.hours, reason: body.reason.trim(), status: 'pending', created: now.toISOString() }
+    if (body.break_glass) Object.assign(a, { break_glass: true, status: 'approved', decided_by: me.name, decided: a.created, until: new Date(+now + body.hours * 36e5).toISOString() })
+    else setTimeout(() => { Object.assign(a, { status: 'approved', decided_by: 'release-lead', decided: new Date().toISOString(), until: new Date(Date.now() + a.hours * 36e5).toISOString() }); syncElevations() }, 8000)
+    accessReqs.unshift(a)
+    syncElevations()
+    return accessView(a)
+  }
+  const [, , , id, action] = p.split('/')
+  const a = accessReqs.find((x) => x.id === id) ?? fail(404, 'no such request')
+  const now = new Date().toISOString()
+  const state = accessState(a)
+  if (action === 'approve' || action === 'reject') {
+    if (a.user === me.name) fail(403, 'your own request: someone else decides it')
+    if (state !== 'pending') fail(409, `the request is ${state}`)
+    Object.assign(a, { status: action === 'approve' ? 'approved' : 'rejected', decided_by: me.name, decided: now, note: body?.note })
+    if (action === 'approve') a.until = new Date(Date.now() + a.hours * 36e5).toISOString()
+  } else if (action === 'revoke') {
+    if (state !== 'approved') fail(409, `the request is ${state}, not in force`)
+    Object.assign(a, { status: 'revoked', revoked_by: me.name, revoked: now })
+  } else if (action === 'cancel') {
+    if (state !== 'pending') fail(409, `the request is ${state}`)
+    Object.assign(a, { status: 'cancelled', revoked: now })
+  } else fail(404, 'unknown action')
+  syncElevations()
+  return accessView(a)
 }

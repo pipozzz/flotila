@@ -59,6 +59,18 @@ type signaturesModel struct {
 	Keys         []keyModel `tfsdk:"keys"`
 }
 
+type accessModel struct {
+	MaxHours   types.Int64  `tfsdk:"max_hours"`
+	Approvers  types.String `tfsdk:"approvers"`
+	BreakGlass types.Bool   `tfsdk:"break_glass"`
+}
+
+type apiAccess struct {
+	MaxHours   int64  `json:"max_hours"`
+	Approvers  string `json:"approvers,omitempty"`
+	BreakGlass bool   `json:"break_glass,omitempty"`
+}
+
 type keyModel struct {
 	Name      types.String `tfsdk:"name"`
 	PublicKey types.String `tfsdk:"public_key"`
@@ -83,6 +95,7 @@ type projectModel struct {
 	Protected    []protectedModel `tfsdk:"protected"`
 	Freezes      []freezeModel    `tfsdk:"freezes"`
 	Signatures   *signaturesModel `tfsdk:"signatures"`
+	Access       *accessModel     `tfsdk:"access"`
 }
 
 type apiProject struct {
@@ -101,6 +114,7 @@ type apiProject struct {
 	} `json:"protected,omitempty"`
 	Freezes    []apiFreeze    `json:"freezes,omitempty"`
 	Signatures *apiSignatures `json:"signatures,omitempty"`
+	Access     *apiAccess     `json:"access,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -152,6 +166,13 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 							"public_key": schema.StringAttribute{Required: true, Description: "PEM."},
 						}}},
 				}},
+			"access": schema.SingleNestedAttribute{Optional: true,
+				Description: "Just-in-time access: users who see the project ask for deployer or admin here for up to max_hours with a reason; an admin of the project (or the approvers team) approves and the role ends by itself. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"max_hours":   schema.Int64Attribute{Required: true, Description: "The longest request, 1-168 hours."},
+					"approvers":   schema.StringAttribute{Optional: true, Description: "A team whose members approve, next to the project's admins."},
+					"break_glass": schema.BoolAttribute{Optional: true, Description: "A request may approve itself (notified as access_break_glass)."},
+				}},
 		},
 	}
 }
@@ -202,6 +223,16 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		}
 		sp["keys"] = keys
 		b["signatures"] = sp
+	}
+	if ac := m.Access; ac != nil {
+		a := map[string]any{"max_hours": ac.MaxHours.ValueInt64()}
+		if v := ac.Approvers.ValueString(); v != "" {
+			a["approvers"] = v
+		}
+		if ac.BreakGlass.ValueBool() {
+			a["break_glass"] = true
+		}
+		b["access"] = a
 	}
 	return b
 }
@@ -300,6 +331,17 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 				sg.Keys = []keyModel{}
 			}
 			m.Signatures = sg
+		}
+	}
+	if m.Access != nil { // only when managed here
+		if p.Access == nil {
+			m.Access = nil
+		} else {
+			prior := *m.Access
+			m.Access = &accessModel{MaxHours: types.Int64Value(p.Access.MaxHours), Approvers: optString(p.Access.Approvers, prior.Approvers), BreakGlass: prior.BreakGlass}
+			if p.Access.BreakGlass || !prior.BreakGlass.IsNull() {
+				m.Access.BreakGlass = types.BoolValue(p.Access.BreakGlass)
+			}
 		}
 	}
 }

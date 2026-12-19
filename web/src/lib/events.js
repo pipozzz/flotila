@@ -6,6 +6,7 @@ export const eventGroups = [
   { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'release_failed'] },
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available'] },
   { label: 'Approvals', types: ['approval_requested', 'approval_decided'] },
+  { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'db_failover'] },
@@ -22,6 +23,9 @@ export function eventTone(t, e) {
   if (t.endsWith('_failed')) return 'text-bad bg-bad/10'
   if (t === 'approval_requested') return 'text-info bg-info/10'
   if (t === 'approval_decided') return /: (rejected|failed|expired)/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
+  if (t === 'access_requested') return 'text-info bg-info/10'
+  if (t === 'access_break_glass') return 'text-bad bg-bad/10'
+  if (t === 'access_decided') return / rejected by /.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'update_available') return 'text-info bg-info/10'
   if (t === 'vulnerabilities_found') return 'text-bad bg-bad/10'
   return 'text-ok bg-ok/10'
@@ -29,4 +33,4 @@ export function eventTone(t, e) {
 
 export const eventIcon = (t) =>
   t === 'audit' ? 'settings' : alertTypes.includes(t) ? 'alert' : t.startsWith('build') ? 'hammer' : t.startsWith('rollout') ? 'rollout'
-    : t.startsWith('deploy') || t === 'release_failed' ? 'rocket' : t === 'update_available' ? 'download' : t === 'vulnerabilities_found' ? 'shield' : t.startsWith('approval') ? 'check' : 'clock'
+    : t.startsWith('deploy') || t === 'release_failed' ? 'rocket' : t === 'update_available' ? 'download' : t === 'vulnerabilities_found' ? 'shield' : t.startsWith('approval') ? 'check' : t.startsWith('access') ? 'key' : 'clock'

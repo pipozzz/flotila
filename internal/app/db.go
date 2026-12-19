@@ -624,6 +624,9 @@ type Project struct {
 	// Signatures: the image signature policy (app/signatures.go).
 	// Omitted in a PUT keeps it.
 	Signatures *SignaturePolicy `json:"signatures,omitempty"`
+	// Access: just-in-time role elevation (app/access.go). Omitted in a
+	// PUT keeps it; {} removes it.
+	Access *AccessPolicy `json:"access,omitempty"`
 }
 
 // ProtectedEnv is an environment whose changes need an approval from an
@@ -707,6 +710,7 @@ func (p *Project) Validate() error {
 	}
 	errs = append(errs, p.validateFreezes()...)
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
+	errs = append(errs, p.Access.validate()...)
 	if pv := p.Previews; pv != nil {
 		if !slices.Contains(p.Environments, pv.From) {
 			errs = append(errs, fmt.Errorf("previews.from: no environment %q", pv.From))
