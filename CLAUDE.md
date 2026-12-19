@@ -263,7 +263,7 @@ handshake per domain plus Caddy's certificate errors from its log, routes
 from the app records, settings, Edge DNS, unknown app page and CrowdSec in
 one place; `server/edge.go`); GitHub App connections (manifest flow,
 repository and branch pickers, short-lived per-repository build tokens,
-one webhook per connection for pushes and PR previews, commit statuses,
+one webhook per connection for pushes and PR previews, commit statuses, GitHub deployments per build (in_progress/success/failure, previews transient and inactive on close, `githubDeploy`),
 preview comments; `internal/github` with the fake `ghtest`,
 `server/github.go`, docs/guide/github.md); GitLab and Gitea/Forgejo
 connections (access token per instance, repository webhook added when an

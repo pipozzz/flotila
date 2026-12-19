@@ -254,6 +254,16 @@ webhook per connection routes push events to the apps following the branch
 and pull_request events to previews (once per project). The reconciler
 reports each app's newest build as a commit status; a check-and-set record
 in `flotila/github/reports/<app>` keeps replicas from repeating it.
+"Deployed" waits for the job's Nomad deployment (*Rolling out* while it
+runs, *Deploy failed* when it fails), not just for the new image being
+submitted. The same transitions drive a GitHub deployment per build (its
+ID in `flotila/github/deployments/<app>`): created at the first deploy
+state, then in_progress, success or failure, so GitHub's Environments page
+is fed by what flotila already tracks instead of a second loop. The
+deployments permission is asked for with its own token request, so an app
+installed before flotila asked for it keeps its commit statuses and only
+loses the deployments. GitLab and Gitea have their own deployment models
+(and none in Gitea's API to speak of); they keep commit statuses.
 
 ### Git connections (GitLab, Gitea/Forgejo)
 `server/gitconns.go`, `internal/gitforge` (fake: `gitforge/forgetest`). An

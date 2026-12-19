@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hashicorp/nomad/api"
 	"io"
 	"log/slog"
 	"net/http"
@@ -477,17 +478,27 @@ func (s *Server) reportGitHub(a *app.App) {
 		return
 	}
 	b := bs[0]
+	last, index := s.store.GitHubReported(a.ID)
+	if last == b.ID+":Deployed" || last == b.ID+":Deploy failed" || last == b.ID+":Build failed" {
+		return // final for this build
+	}
 	state, desc := "pending", "Building"
 	switch {
 	case b.Status == "failed":
 		state, desc = "failure", "Build failed"
 	case b.Status == "succeeded" && b.Image == a.Image:
-		state, desc = "success", "Deployed"
+		switch s.rolloutState(a.ID) {
+		case "running":
+			state, desc = "pending", "Rolling out"
+		case "failed":
+			state, desc = "failure", "Deploy failed"
+		default:
+			state, desc = "success", "Deployed"
+		}
 	case b.Status == "succeeded":
 		state, desc = "pending", "Deploying"
 	}
 	key := b.ID + ":" + desc
-	last, index := s.store.GitHubReported(a.ID)
 	if last == key {
 		return
 	}
@@ -509,7 +520,11 @@ func (s *Server) reportGitHub(a *app.App) {
 			if err != nil {
 				return err
 			}
-			return github.Status(ctx, ghClient(), t.Token, owner, repo, b.Ref, state, "flotila/"+a.Environment+"/"+a.Name, desc, target)
+			if err := github.Status(ctx, ghClient(), t.Token, owner, repo, b.Ref, state, "flotila/"+a.Environment+"/"+a.Name, desc, target); err != nil {
+				return err
+			}
+			s.githubDeploy(ctx, g, owner, repo, a, b.ID, b.Ref, desc, target, g.Base)
+			return nil
 		}
 	} else {
 		g, err := s.gitConn(a.Source.Git)
@@ -545,5 +560,95 @@ func (s *Server) reportGitHub(a *app.App) {
 	defer cancel()
 	if err := send(ctx, target); err != nil {
 		slog.Warn("git: commit status", "app", a.ID, "err", err)
+	}
+}
+
+// rolloutState is the state of the app job's newest Nomad deployment:
+// running, failed, or done (also when it has none).
+func (s *Server) rolloutState(id string) string {
+	d, _, err := s.nomad.Jobs().LatestDeployment(id, nil)
+	if err != nil || d == nil {
+		return "done"
+	}
+	switch d.Status {
+	case api.DeploymentStatusRunning, api.DeploymentStatusPending, api.DeploymentStatusPaused, api.DeploymentStatusBlocked, api.DeploymentStatusUnblocking:
+		return "running"
+	case api.DeploymentStatusFailed:
+		return "failed"
+	}
+	return "done"
+}
+
+// githubDeploy mirrors a build's deploy as a GitHub deployment of its
+// commit to the app's environment: created when the deploy starts, then
+// in_progress, success (with the service's URL) or failure. A token with
+// the deployments permission is asked for separately: a GitHub App
+// installed before flotila asked for it still gets commit statuses.
+func (s *Server) githubDeploy(ctx context.Context, g *store.GitHubApp, owner, repo string, a *app.App, build, sha, desc, target, base string) {
+	state := map[string]string{"Deploying": "in_progress", "Rolling out": "in_progress", "Deployed": "success", "Deploy failed": "failure"}[desc]
+	if state == "" {
+		return // building, or the build failed: nothing was deployed
+	}
+	t, err := ghApp(g).RepoToken(ctx, owner, repo, map[string]string{"deployments": "write"})
+	if err != nil {
+		slog.Warn("github: deployment token (does the app have the deployments permission?)", "app", a.ID, "err", err)
+		return
+	}
+	cur, err := s.store.GetGitHubDeployment(a.ID)
+	if err != nil || cur.Build != build {
+		id, err := github.CreateDeployment(ctx, ghClient(), t.Token, owner, repo, github.DeploymentRequest{Ref: sha, Environment: a.Environment,
+			Description: "flotila: " + a.ID, Transient: previewEnvRe.MatchString(a.Environment), Production: a.Environment == "production"})
+		if err != nil {
+			slog.Warn("github: create deployment", "app", a.ID, "err", err)
+			return
+		}
+		cur = &store.GitHubDeployment{Build: build, ID: id, Repo: owner + "/" + repo}
+	}
+	envURL, logURL := "", ""
+	if strings.HasPrefix(target, "https://") && desc == "Deployed" {
+		envURL = target
+	}
+	if base != "" {
+		logURL = base + "/#/apps/" + url.PathEscape(a.ID) + "/builds"
+	}
+	if err := github.DeploymentStatus(ctx, ghClient(), t.Token, owner, repo, cur.ID, state, envURL, logURL, desc); err != nil {
+		slog.Warn("github: deployment status", "app", a.ID, "err", err)
+		return
+	}
+	cur.State = state
+	if err := s.store.PutGitHubDeployment(a.ID, cur); err != nil {
+		slog.Warn("github: store deployment", "app", a.ID, "err", err)
+	}
+}
+
+// inactivateGitHub marks the GitHub deployments of apps inactive (a preview
+// closing: its environment is gone).
+func (s *Server) inactivateGitHub(ids []string) {
+	for _, id := range ids {
+		a, err := s.store.Get(id)
+		if err != nil || a.Source == nil || a.Source.GitHub == "" {
+			continue
+		}
+		d, err := s.store.GetGitHubDeployment(id)
+		if err != nil || d.State == "inactive" {
+			continue
+		}
+		g, err := s.connected(a.Source.GitHub)
+		if err != nil {
+			continue
+		}
+		owner, repo, ok := strings.Cut(d.Repo, "/")
+		if !ok {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		t, err := ghApp(g).RepoToken(ctx, owner, repo, map[string]string{"deployments": "write"})
+		if err == nil {
+			err = github.DeploymentStatus(ctx, ghClient(), t.Token, owner, repo, d.ID, "inactive", "", "", "The preview was closed")
+		}
+		cancel()
+		if err != nil {
+			slog.Warn("github: inactive deployment", "app", id, "err", err)
+		}
 	}
 }

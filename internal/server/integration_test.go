@@ -6205,6 +6205,40 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if sts, _ := fake.Snapshot(); len(sts) != 1 || sts[0].SHA != mainSHA || sts[0].State != "pending" || sts[0].Context != "flotila/staging/shop" {
 			t.Fatalf("statuses: %+v", sts)
 		}
+		if ds := fake.DeploymentsSnapshot(); len(ds) != 0 {
+			t.Fatalf("a deployment while building: %+v", ds)
+		}
+
+		// GitHub deployments: a build's deploy becomes a deployment of its
+		// commit to the environment, in_progress then success with the URL;
+		// the next build's success makes it inactive.
+		ghc, err := s.connected("gh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		s.githubDeploy(ctx, ghc, "acme", "shop", a, "b1", mainSHA, "Build failed", "", hs.URL)
+		s.githubDeploy(ctx, ghc, "acme", "shop", a, "b1", mainSHA, "Deploying", "", hs.URL)
+		s.githubDeploy(ctx, ghc, "acme", "shop", a, "b1", mainSHA, "Deployed", "https://shop.it.localhost", hs.URL)
+		ds := fake.DeploymentsSnapshot()
+		if len(ds) != 1 || ds[0].Ref != mainSHA || ds[0].Environment != "staging" || ds[0].Transient || ds[0].Production || len(ds[0].Statuses) != 2 ||
+			ds[0].Statuses[0].State != "in_progress" || ds[0].Statuses[1].State != "success" || ds[0].Statuses[1].EnvironmentURL != "https://shop.it.localhost" ||
+			!strings.Contains(ds[0].Statuses[1].LogURL, "/#/apps/"+shop+"/builds") {
+			t.Fatalf("deployments: %+v", ds)
+		}
+		s.githubDeploy(ctx, ghc, "acme", "shop", a, "b2", ghtest.SHA("b2"), "Deploy failed", "", hs.URL)
+		s.githubDeploy(ctx, ghc, "acme", "shop", a, "b3", ghtest.SHA("b3"), "Deployed", "https://shop.it.localhost", hs.URL)
+		if ds := fake.DeploymentsSnapshot(); len(ds) != 3 || ds[1].Statuses[0].State != "failure" || ds[0].Statuses[len(ds[0].Statuses)-1].State != "inactive" {
+			t.Fatalf("next deployments: %+v", ds)
+		}
+		// An installation without the deployments permission: no deployment,
+		// and no error for the commit status.
+		fake.SetNoDeployments(true)
+		s.githubDeploy(ctx, ghc, "acme", "shop", a, "b4", ghtest.SHA("b4"), "Deployed", "", hs.URL)
+		if ds := fake.DeploymentsSnapshot(); len(ds) != 3 {
+			t.Fatalf("deployment without the permission: %+v", ds)
+		}
+		fake.SetNoDeployments(false)
 
 		// The connection's webhook.
 		hook := func(event string, payload any) (int, map[string]any) {
@@ -6257,8 +6291,20 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if b := root.must(200, "GET", "/api/apps/itgh--pr-7--shop/builds", nil); get(b, 0, "ref") != ghtest.SHA("acme/shop@feature") {
 			t.Fatalf("preview build: %v", b)
 		}
+		// The preview's deployment is transient and goes inactive on close.
+		pa, _ := s.store.Get("itgh--pr-7--shop")
+		s.githubDeploy(ctx, ghc, "acme", "shop", pa, "p1", ghtest.SHA("acme/shop@feature"), "Deployed", "https://pr-7-shop.pv.it.localhost", hs.URL)
+		if ds := fake.DeploymentsSnapshot(); len(ds) != 4 || ds[3].Environment != "pr-7" || !ds[3].Transient {
+			t.Fatalf("preview deployment: %+v", ds)
+		}
 		if code, out := hook("pull_request", pr("closed")); code != 200 || get(out, "previews", ghProj, "status") != "deleted" {
 			t.Fatalf("pull request closed: %d %v", code, out)
+		}
+		if ds := fake.DeploymentsSnapshot(); ds[3].Statuses[len(ds[3].Statuses)-1].State != "inactive" {
+			t.Fatalf("closed preview's deployment: %+v", ds[3])
+		}
+		if _, err := s.store.GetGitHubDeployment("itgh--pr-7--shop"); err == nil {
+			t.Fatalf("preview's record after close: %v", err)
 		}
 
 		root.must(204, "DELETE", "/api/apps/"+shop, nil)

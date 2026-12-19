@@ -172,6 +172,9 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			ignore("no preview " + env)
 			return
 		}
+		if apps, _, err := s.contents(p.Name); err == nil {
+			s.inactivateGitHub(apps[env]) // before the apps (and their records) go
+		}
 		out, err := s.removeEnvironment(r, p, env, true)
 		if err != nil {
 			httpErr(w, 500, err)
