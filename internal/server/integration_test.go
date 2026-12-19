@@ -331,6 +331,80 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("proxy", func(t *testing.T) {
+		root.t = t
+		dial := func(path string) *websocket.Conn {
+			t.Helper()
+			u := "ws" + strings.TrimPrefix(hs.URL, "http") + path
+			conn, res, err := (&websocket.Dialer{Subprotocols: []string{"flotila"}}).Dial(u, http.Header{"Authorization": {"Bearer " + itToken}})
+			if err != nil {
+				body := ""
+				if res != nil {
+					b, _ := io.ReadAll(res.Body)
+					body = string(b)
+				}
+				t.Fatalf("dial %s: %v %s", path, err, body)
+			}
+			return conn
+		}
+		// exchange sends bytes and reads until want shows up.
+		exchange := func(conn *websocket.Conn, send, want string) string {
+			t.Helper()
+			if err := conn.WriteMessage(websocket.BinaryMessage, []byte(send)); err != nil {
+				t.Fatal(err)
+			}
+			var got strings.Builder
+			conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+			for !strings.Contains(got.String(), want) {
+				typ, b, err := conn.ReadMessage()
+				if err != nil {
+					t.Fatalf("read (want %q, got %q): %v", want, got.String(), err)
+				}
+				if typ == websocket.TextMessage {
+					t.Fatalf("tunnel closed: %s", b)
+				}
+				got.Write(b)
+			}
+			return got.String()
+		}
+
+		// A query through the tunnel to the Redis database.
+		cr := root.must(200, "GET", "/api/dbs/"+cache+"/credentials", nil)
+		conn := dial("/api/dbs/" + cache + "/proxy")
+		exchange(conn, fmt.Sprintf("AUTH %s\r\nSET it-proxy works\r\nGET it-proxy\r\n", get(cr, "password")), "works")
+		conn.Close()
+
+		// An app's service: HTTP to whoami's web service.
+		conn = dial("/api/apps/" + appID + "/proxy?service=web")
+		exchange(conn, "GET /health HTTP/1.0\r\nHost: it\r\n\r\n", " 200 ")
+		conn.Close()
+		root.must(422, "GET", "/api/apps/"+appID+"/proxy?service=worker", nil) // no port
+		root.must(404, "GET", "/api/apps/"+appID+"/proxy?service=nope", nil)
+		root.must(400, "GET", "/api/dbs/"+cache+"/proxy", nil) // not a websocket
+		// The tunnel is in the audit log (events are written in the background).
+		for i := 0; ; i++ {
+			if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project="+proj+"&limit=20", nil)), "PROXY") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no PROXY entry in the audit log")
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+
+		// Idle tunnels close with a message.
+		was := ProxyIdle
+		ProxyIdle = 2 * time.Second
+		defer func() { ProxyIdle = was }()
+		conn = dial("/api/dbs/" + cache + "/proxy")
+		defer conn.Close()
+		conn.SetReadDeadline(time.Now().Add(20 * time.Second))
+		typ, b, err := conn.ReadMessage()
+		if err != nil || typ != websocket.TextMessage || !strings.Contains(string(b), "without traffic") {
+			t.Fatalf("idle close: %d %s %v", typ, b, err)
+		}
+	})
+
 	t.Run("metrics history", func(t *testing.T) {
 		root.t = t
 		// No Prometheus yet (the autoscaler job does not run here).

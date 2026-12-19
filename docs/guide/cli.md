@@ -47,6 +47,29 @@ flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from s
 `exec` is a real terminal (resizes with the window); piped input works
 too, and the remote shell's exit code becomes `flotila`'s.
 
+## Proxy
+
+`flotila proxy` opens a local port that tunnels to a database or an app's
+service through the control plane, so `psql`, a GUI client or a debugger
+reaches it without a port exposed to the internet:
+
+```sh
+flotila proxy shop/production/db           # postgres on 127.0.0.1:5432
+psql "postgres://app:…@127.0.0.1:5432/app" # credentials: the database page
+flotila proxy shop/production/db -p 15432  # another local port
+flotila proxy shop/production/db -pool     # the connection pooler (6432)
+flotila proxy shop/production/db -member 1 # a replica instead of the primary
+flotila proxy shop/production/web/api      # an app's service (8080 locally)
+```
+
+The local port is the usual one for the database kind (5432, 3306, 27017,
+6379, …; 8080 for an app), or a free one when that one is taken: the
+command prints it. `-p 0` always picks a free one. Each local connection
+is its own websocket to flotila, which connects to the instance's address
+in the cluster; an HA database goes to its primary. It needs the deployer
+role in the project (as the credentials do), every tunnel is in the audit
+log, and a tunnel closes after 30 minutes without traffic.
+
 ## Variables
 
 ```sh

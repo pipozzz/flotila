@@ -391,6 +391,12 @@ GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; 
                                  subprotocol "bearer.<token>" next to "flotila".
                                  ?run=<job> of an interactive one-off run runs its command
                                  instead of a shell (no alloc) and removes the run afterwards
+GET    /api/dbs/{id}/proxy       websocket: a TCP tunnel to the database (deployer): binary
+                                 frames are the bytes either way, a text {"error":"…"} ends it
+                                 (closed after 30 min idle). ?member=N another member (default
+                                 the primary), ?pool=true the pooler, ?alloc=<id> one instance
+GET    /api/apps/{id}/proxy      the same to an app's service (?service=, default the first
+                                 with a port); `flotila proxy` (docs/guide/cli)
 GET    /api/notifications        channels (secrets hidden) + event names (admin)
 PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed","service_down"],"projects":["shop"]}
                                  kinds: slack, discord, teams, webhook ("url"); telegram ("token","chat");

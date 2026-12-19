@@ -41,6 +41,10 @@
     return () => { alive = false; clearInterval(t) }
   })
   const k = $derived(dbKind[sum?.kind ?? detail?.db?.kind] ?? { label: sum?.kind, short: '?', color: '#64748b' })
+  // flotila proxy: the usual local port of the kind (the CLI's default).
+  const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900 }
+  const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
+  const proxyPort = $derived(proxyPorts[detail?.db?.kind] ?? 8080)
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
@@ -206,6 +210,14 @@
             <button type="button" class="btn-outline mt-3" onclick={loadCreds}><Icon name="key" class="size-3.5" />Show credentials</button>
           {:else}
             <p class="mt-2 text-[13px] text-muted">Only deployers and admins can see credentials.</p>
+          {/if}
+          {#if can.deploy(id)}
+            <div class="mt-4 rounded-lg border border-line bg-surface-2 px-3.5 py-3 text-[12.5px]">
+              <p class="font-medium">From your machine</p>
+              <p class="mt-0.5 text-muted">A local port tunnelled through flotila, for psql, a GUI client or a script; nothing is exposed (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#proxy" target="_blank" rel="noopener">CLI guide</a>):</p>
+              <p class="mono mt-1.5 flex items-center gap-1 break-all">{proxyCmd}<Copy text={proxyCmd} label="Copy command" /></p>
+              <p class="mt-1 text-faint">Then connect to <code class="mono">127.0.0.1:{proxyPort}</code> with the credentials above.{#if detail?.db?.pooler} Add <code class="mono">-pool</code> for the connection pooler.{/if}</p>
+            </div>
           {/if}
         </section>
         <section class="card p-5" aria-labelledby="h-bk">

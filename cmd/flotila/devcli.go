@@ -34,7 +34,7 @@ var devCommands = map[string]func(args []string) error{
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
-	"approvals": cmdApprovals, "ci-token": cmdCIToken,
+	"approvals": cmdApprovals, "ci-token": cmdCIToken, "proxy": cmdProxy,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -64,6 +64,12 @@ const devUsage = `
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-n bytes] [-f]
   flotila exec    -a APP [-s service] [-i instance]   a shell in a running instance
+  flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N]
+                                               a local port tunnelled to a database
+                                               (TARGET project/environment/db) or an
+                                               app's service (…/app[/service]) through
+                                               the control plane, for psql, a GUI
+                                               client or a debugger
   flotila env     -a APP                       variable names (values are write-only)
   flotila env set   -a APP KEY=VALUE...        set variables and deploy
   flotila env unset -a APP KEY...              remove variables and deploy
