@@ -27,6 +27,26 @@
       events = r.events; older = r.next; latest = r.latest ?? 0; error = ''
     } catch (e) { error = e.message; events ??= [] }
   }
+  // The hash chain (admins): verified on demand, exported as JSON lines.
+  let chain = $state(null) // null | 'busy' | report | { error }
+  async function verify() {
+    chain = 'busy'
+    try { chain = await api.verifyEvents() } catch (e) { chain = { error: e.message } }
+  }
+  if (can.admin()) verify()
+  let exporting = $state(false)
+  async function exportLog() {
+    exporting = true
+    try {
+      const text = await api.exportEvents()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(new Blob([text], { type: 'application/x-ndjson' }))
+      a.download = `flotila-events-${new Date().toISOString().slice(0, 10)}.jsonl`
+      a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    } catch (e) { error = e.message } finally { exporting = false }
+  }
+
   async function loadOlder() {
     loadingOlder = true
     try {
@@ -72,6 +92,32 @@
       </p>
     </div>
   </div>
+
+  {#if can.admin()}
+    <section class="card mt-5 flex flex-wrap items-center gap-3 px-4 py-3" aria-label="Integrity of the event log">
+      {#if chain === null || chain === 'busy'}
+        <span class="flex items-center gap-2 text-[13px] text-muted"><Icon name="rotate" class="size-3.5 animate-spin" />Checking the hash chain…</span>
+      {:else if chain.error}
+        <span class="flex items-center gap-2 text-[13px] text-bad"><Icon name="alert" class="size-3.5" />{chain.error}</span>
+      {:else if chain.ok}
+        <span class="flex items-center gap-2 text-[13px]"><span class="text-ok"><Icon name="shield" /></span>
+          <span><span class="font-medium">Chain intact</span> <span class="text-muted">· {chain.checked} events (#{chain.from}–#{chain.to}){#if chain.unchained}, {chain.unchained} from before the chain{/if}</span>
+          {#if chain.head}<span class="mono ml-1 text-faint" title="The newest event's hash: keep it elsewhere to check this log later">head {chain.head.slice(0, 12)}</span>{/if}</span></span>
+      {:else}
+        <div class="min-w-0 flex-1 text-[13px]">
+          <p class="flex items-center gap-2 font-medium text-bad"><Icon name="alert" class="size-3.5" />The chain is broken: events were changed or removed</p>
+          <ul class="mt-1 text-[12.5px] text-muted">
+            {#each chain.breaks.slice(0, 5) as b (b.seq + b.reason)}<li>#{b.seq}: {b.reason}</li>{/each}
+            {#if chain.breaks.length > 5}<li>… {chain.breaks.length - 5} more</li>{/if}
+          </ul>
+        </div>
+      {/if}
+      <div class="ml-auto flex gap-2">
+        <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={verify} disabled={chain === 'busy'}><Icon name="rotate" class="size-3.5" />Verify</button>
+        <button type="button" class="btn-outline h-8 text-[12.5px]" onclick={exportLog} disabled={exporting}><Icon name="download" class="size-3.5" />{exporting ? 'Exporting…' : 'Export JSON lines'}</button>
+      </div>
+    </section>
+  {/if}
 
   <div class="mt-5 flex flex-wrap items-end gap-3">
     <label class="grid gap-1 text-[12px] text-muted">Project

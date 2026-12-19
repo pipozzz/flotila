@@ -2027,6 +2027,75 @@ done`
 		root.must(404, "DELETE", "/api/alerts/silences/"+silID, nil)
 	})
 
+	t.Run("audit chain", func(t *testing.T) {
+		// Every event carries the hash of the one before: verify checks the
+		// chain, export hands it out as JSON lines, and a changed event
+		// breaks it.
+		root.t = t
+		for i := range 3 {
+			root.must(200, "PUT", "/api/projects/itchain", map[string]any{"environments": []string{"prod"}, "description": fmt.Sprint("chain ", i)})
+		}
+		defer root.call("DELETE", "/api/projects/itchain", nil)
+		s.flushEvents()
+		rep := root.must(200, "GET", "/api/events/verify", nil)
+		if get(rep, "ok") != true || get(rep, "head") == nil || get(rep, "checked").(float64) < 3 {
+			t.Fatalf("verify %v", rep)
+		}
+		root.must(400, "GET", "/api/events/verify?from=9&to=3", nil)
+		latest, err := s.store.LatestEventSeq()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, out := root.call("GET", fmt.Sprintf("/api/events/export?from=%d", latest-2), nil)
+		lines := strings.Split(strings.TrimSpace(fmt.Sprint(out)), "\n")
+		if len(lines) != 3 {
+			t.Fatalf("export: %d lines: %v", len(lines), out)
+		}
+		var exp []store.Event
+		for _, l := range lines {
+			var e store.Event
+			if err := json.Unmarshal([]byte(l), &e); err != nil {
+				t.Fatalf("export line %q: %v", l, err)
+			}
+			exp = append(exp, e)
+		}
+		if exp[1].Prev != exp[0].Hash || exp[2].Prev != exp[1].Hash || store.EventHash(exp[2]) != exp[2].Hash {
+			t.Fatalf("exported chain: %+v", exp)
+		}
+		// Change an event's detail in its segment: the chain breaks there.
+		path := fmt.Sprintf("flotila/events/seg/%d", (exp[1].Seq-1)/store.EventsPerSegment)
+		setDetail := func(detail string) {
+			for range 10 {
+				v, _, err := nc.Variables().Read(path, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var seg []store.Event
+				json.Unmarshal([]byte(v.Items["events"]), &seg)
+				for i := range seg {
+					if seg[i].Seq == exp[1].Seq {
+						seg[i].Detail = detail
+					}
+				}
+				b, _ := json.Marshal(seg)
+				v.Items["events"] = string(b)
+				if _, _, err := nc.Variables().CheckedUpdate(v, nil); err == nil {
+					return
+				}
+			}
+			t.Fatal("cannot write the segment")
+		}
+		setDetail("nothing to see here")
+		rep = root.must(200, "GET", fmt.Sprintf("/api/events/verify?from=%d&to=%d", exp[0].Seq, exp[2].Seq), nil)
+		if get(rep, "ok") != false || get(rep, "breaks", 0, "seq") != float64(exp[1].Seq) {
+			t.Fatalf("tampered verify %v", rep)
+		}
+		setDetail(exp[1].Detail)
+		if rep := root.must(200, "GET", "/api/events/verify", nil); get(rep, "ok") != true {
+			t.Fatalf("restored verify %v", rep)
+		}
+	})
+
 	t.Run("events and webhooks", func(t *testing.T) {
 		root.t = t
 		s.flushEvents()

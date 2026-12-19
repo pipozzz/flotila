@@ -272,6 +272,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/autoscaling/{name}", s.need(A, s.deleteGroup))
 	mux.HandleFunc("POST /api/autoscaling/{name}/check", s.need(A, s.checkGroup))
 	mux.HandleFunc("GET /api/events", s.need(V, s.listEvents))
+	mux.HandleFunc("GET /api/events/verify", s.need(A, s.verifyEventChain))
+	mux.HandleFunc("GET /api/events/export", s.need(A, s.exportEvents))
 	mux.HandleFunc("GET /api/projects/{project}/webhooks", s.need(A, s.listWebhooks))
 	mux.HandleFunc("GET /api/projects/{project}/webhooks/{hook}", s.need(A, s.getWebhook))
 	mux.HandleFunc("PUT /api/projects/{project}/webhooks/{hook}", s.need(A, s.putWebhook))

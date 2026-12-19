@@ -81,6 +81,41 @@ curl -s "$FLOTILA/api/events?after=4217&type=deploy_failed,build_failed" -H "Aut
 A call reads at most 1,000 events; with a narrow filter it may answer
 with no events but a `next` further on. Call again from `next`.
 
+## Integrity: the hash chain
+
+Every event carries `prev`, the hash of the event before it, and `hash`,
+the SHA-256 of its own JSON (without `hash`, with `prev`). Changing an
+event, removing one or putting one in another place breaks the chain from
+that event on, and the check says where:
+
+```sh
+curl -s "$FLOTILA/api/events/verify" -H "Authorization: Bearer $TOKEN"
+{"ok": true, "from": 3201, "to": 4217, "checked": 1017, "unchained": 0,
+ "head": "c41f0b7a…", "breaks": []}
+
+# a range: ?from=4100&to=4217
+```
+
+A break looks like `{"seq": 4150, "reason": "the event does not match its
+hash (changed)"}`. Events recorded before an upgrade to the chain have no
+hash. They are counted as `unchained` and not checked. The check covers
+the events flotila still keeps (the newest 10,000).
+
+The chain proves that the copy flotila keeps was not changed, as long as
+something outside it holds a later hash. Someone who can write Nomad
+Variables could rewrite the whole chain after the point they change. So
+send the log out:
+
+```sh
+# JSON lines, oldest first, with prev and hash (admin)
+curl -s "$FLOTILA/api/events/export?from=4100" -H "Authorization: Bearer $TOKEN" > events.jsonl
+```
+
+A SIEM that keeps the export, or the `head` of a regular verify, can
+check later that flotila's log still leads up to it.
+[Webhooks](#webhooks) deliver the same fields. On the Events page, admins
+see whether the chain holds, with **Verify** and **Export JSON lines**.
+
 ## Webhooks
 
 Project settings → **Webhooks** (admin), or
