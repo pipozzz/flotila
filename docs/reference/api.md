@@ -273,6 +273,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
+                                 links: "databases":[{"db","env","env_parts","replica","pooled",
+                                 "role":"owner"|"readwrite"|"readonly"}] (role: a user of the
+                                 app's own; see [Databases](/guide/databases#users-per-app))
                                  web services: "redirect_from":[…], "allow_ips":[…],
                                  "basic_auth":[{"user","password"}] (stored and returned as
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
@@ -673,6 +676,9 @@ POST   /api/dbs/{id}/rotate    rotate the password now (deployer) → the same v
                                  422 when rotation is off (rotate) or the kind cannot,
                                  409 while one runs or before the database runs the
                                  job with rotation on; 502 when the database refused
+GET    /api/dbs/{id}/users     links with a user of their own: {"db","supported",
+                                 "shared_user","users":[{"app","user","role"}]} (no passwords;
+                                 see [Databases](/guide/databases#users-per-app))
 GET    /api/dbs/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}

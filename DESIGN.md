@@ -599,6 +599,21 @@ written by the replica that won the state write.
   (status, snapshot, the check's output or the failing log's end) in
   `flotila/drills/<id>` with check-and-set, and the notify loop reports
   from those records (`drill_failed`, `drill_succeeded`).
+- **Database users per link** (a link's `role`): the user is derived
+  from the app ID (`app.LinkUser`, stable, short enough for MySQL), its
+  password lives in `flotila/db-users/<db>` (control plane only) and in
+  the app's link variables under `user--<db>`, next to the shared one, so
+  the link template only picks another item and user. Users are created
+  and granted through exec as the superuser, the same path as rotation
+  and insights: no network access from the control plane to databases.
+  The desired set is computed from all apps' links on every save of a
+  linked app (idempotent SQL: create or alter, revoke, grant), which also
+  re-grants tables created since; users no longer wanted are dropped
+  then. Postgres ownership is the hard part: only the owner (or a member)
+  may alter a table, so one link per database is the owner and gets the
+  shared user's tables reassigned; the others get default privileges for
+  the tables the shared user and the owner create. Membership in the
+  superuser role was not used: it would allow `SET ROLE` to the superuser.
 - **Password rotation** (`Database.Rotate`): the running server takes the
   new password from the rotation itself (exec on the primary: `ALTER USER`,
   `ACL SETUSER`), so with rotation on the db task's password template is

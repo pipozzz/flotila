@@ -392,7 +392,12 @@ func linkTemplate(a *app.App, path string) *api.Template {
 		}
 		dbName = app.EngineDB(l.Kind, dbName)
 		pw := fmt.Sprintf(`(index $v %q).Value`, l.DB)
-		user := fmt.Sprintf("%q", app.DBUser)
+		dbUser := app.DBUser
+		if l.Role != "" { // the app's own user (server/dbusers.go)
+			dbUser = app.LinkUser(a.ID)
+			pw = fmt.Sprintf(`(index $v %q).Value`, app.LinkUserKey(l.DB))
+		}
+		user := fmt.Sprintf("%q", dbUser)
 		k := app.Kinds[l.Kind]
 		var url string
 		switch l.Kind {
@@ -409,7 +414,7 @@ func linkTemplate(a *app.App, path string) *api.Template {
 				pw = fmt.Sprintf(`(slice %s 24)`, pw)
 			}
 		default:
-			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, app.DBUser, dbName, k.URLQuery, pw)
+			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, k.URLQuery, pw)
 		}
 		parts := map[string]string{
 			"host":     `.Address`,

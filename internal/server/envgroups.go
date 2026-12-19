@@ -269,6 +269,9 @@ func (s *Server) writeResolvedEnv(a *app.App) error {
 	keep := map[string]bool{}
 	for _, l := range a.Databases {
 		keep[l.DB] = true
+		if l.Role != "" {
+			keep[app.LinkUserKey(l.DB)] = true
+		}
 	}
 	for _, sv := range a.Services {
 		path := render.LinkPath(a.ID, sv.Name)

@@ -366,6 +366,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
 	mux.HandleFunc("GET /api/apps/{name}/exec", s.need(D, s.exec))
 	mux.HandleFunc("GET /api/dbs/{name}/exec", s.need(A, s.exec))
+	mux.HandleFunc("GET /api/dbs/{name}/users", s.need(V, s.getDBUsers))
 	mux.HandleFunc("GET /api/dbs/{name}/proxy", s.need(D, s.proxy))
 	mux.HandleFunc("GET /api/apps/{name}/proxy", s.need(D, s.proxy))
 	mux.HandleFunc("GET /api/dbs/{name}/logs", s.need(V, s.logs))
@@ -734,6 +735,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			}
 		}()
 	}
+	// Users of links with a role (dbusers.go): before the apps get their
+	// passwords.
+	if err := s.syncLinkUsers(r.Context(), &a, old); err != nil {
+		httpErr(w, 502, fmt.Errorf("database users: %w", err))
+		return
+	}
 	// Linked database passwords, one copy per service: a task group can read
 	// only nomad/jobs/<job>/<group>. Copies of removed services go.
 	items := linkPw
@@ -841,6 +848,9 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if rec != nil {
 		s.clearWeights(rec)
+		go func() { // its own database users go (best effort)
+			logLinkUsers(s.syncLinkUsers(context.Background(), nil, rec), rec.ID)
+		}()
 	}
 	defer func() {
 		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0) {

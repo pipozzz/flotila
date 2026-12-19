@@ -230,8 +230,17 @@ func (s *Server) finishRotation(d *app.Database, r *store.DBRotation) error {
 	if err := s.storeDBPassword(d, r.Pending); err != nil {
 		return fail(err)
 	}
+	// The links' own users follow (dbusers.go); a failure is shown and
+	// does not undo the shared password.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	err := s.rotateLinkUsers(ctx, d)
+	cancel()
 	r.AddRun(store.RotationRun{Time: now, By: r.By, OK: true})
 	r.Last, r.Error, r.Owner, r.LeaseUntil, r.Applied = now, "", "", time.Time{}, false
+	if err != nil {
+		r.Error = "users of links: " + err.Error()
+		slog.Warn("rotation: link users", "db", d.ID, "err", err)
+	}
 	r.Pending = ""
 	if graceKind(d.Kind) {
 		r.Status, r.GraceUntil = "grace", now.Add(rotationGrace)
@@ -254,6 +263,9 @@ func (s *Server) endGrace(d *app.Database, r *store.DBRotation) {
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		err = s.dropOldPassword(ctx, d, al, r.Old)
+		if err == nil {
+			err = s.dropOldLinkPasswords(ctx, d, al)
+		}
 		cancel()
 	}
 	if err != nil {

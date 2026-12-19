@@ -153,6 +153,11 @@ redis; new password set through exec, stored in the db, backup and link
 variables, apps restarted, mysql/redis keep the old one for a grace
 period; db.env template noop while on; `app/rotation.go`,
 `server/rotation.go`, `store/rotations.go`);
+users per app: a link's `role` (owner/readwrite/readonly, postgres,
+mysql, mariadb) gives the app its own user `app.LinkUser`, password in
+`flotila/db-users/<db>` and the link variable item `user--<db>`, created,
+granted and dropped through exec on every save, rotated with the
+database; `app/linkuser.go`, `server/dbusers.go`;
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`);

@@ -634,6 +634,9 @@ func (a *App) Validate() error {
 	}
 	seen := map[string]bool{}
 	for _, l := range a.Databases {
+		if err := l.ValidateRole(); err != nil {
+			errs = append(errs, err)
+		}
 		names := []string{l.Env}
 		for part, n := range l.EnvParts {
 			if !slices.Contains(LinkParts, part) {

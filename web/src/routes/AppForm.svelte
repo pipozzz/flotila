@@ -145,6 +145,8 @@
   ]
   const noParts = () => Object.fromEntries(linkParts.map((p) => [p.k, '']))
   // DATABASE_URL → DATABASE_REPLICA_URL: the read-only link's default name.
+  // Engines with a user of the app's own per link (role).
+  const roleKinds = ['postgres', 'mysql', 'mariadb']
   const replicaEnv = (env) => (env.endsWith('_URL') ? env.slice(0, -4) : env) + '_REPLICA_URL'
   let envKeys = $state([])
   let envMode = $state('replace') // keep | replace | clear
@@ -163,7 +165,7 @@
 
   const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
   $effect(() => {
-    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
+    for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
 
   if (editing) {
@@ -183,10 +185,11 @@
         if (l.replica) { // the read-only endpoint, next to (or without) the primary's link
           links[l.db] ??= { on: false, env: dbKind[l.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false }
           links[l.db].ro = { on: true, env }
+          if (l.role) links[l.db].role = l.role
           continue
         }
         const parts = { ...noParts(), ...(l.env_parts ?? {}) }
-        links[l.db] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, ro: links[l.db]?.ro ?? { on: false, env: replicaEnv(env) } }
+        links[l.db] = { on: true, env, parts, adv: Object.values(parts).some(Boolean), pooled: !!l.pooled, role: l.role ?? '', ro: links[l.db]?.ro ?? { on: false, env: replicaEnv(env) } }
       }
       envKeys = env_keys ?? []
       envGroups = a.env_groups ?? []
@@ -358,11 +361,13 @@
     b.labels = tagsToLabels(labels)
     b.databases = Object.entries(links).filter(([, l]) => l.on).map(([db, l]) => {
       const parts = Object.fromEntries(Object.entries(l.parts).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v))
-      const pooled = l.pooled && envDbs.find((d) => d.id === db)?.pooler
-      return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}) }
+      const role = roleKinds.includes(envDbs.find((d) => d.id === db)?.kind) ? l.role : ''
+      const pooled = !role && l.pooled && envDbs.find((d) => d.id === db)?.pooler
+      return { db, env: l.env.trim(), ...(Object.keys(parts).length ? { env_parts: parts } : {}), ...(pooled ? { pooled: true } : {}), ...(role ? { role } : {}) }
     })
     for (const [db, l] of Object.entries(links)) {
-      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.databases.push({ db, env: l.ro.env.trim(), replica: true })
+      const role = roleKinds.includes(envDbs.find((d) => d.id === db)?.kind) ? l.role : ''
+      if (l.ro?.on && envDbs.find((d) => d.id === db)?.replicas) b.databases.push({ db, env: l.ro.env.trim(), replica: true, ...(role ? { role } : {}) })
     }
     b.env_groups = envGroups
     if (envMode === 'clear') b.env = {}
@@ -1063,7 +1068,19 @@
                   {@const comp = linkCompanions(d.kind, l.env.trim())}
                   {#if comp.length}<p class="basis-full text-[12px] text-faint">Also sets <span class="mono">{comp.join(', ')}</span>.</p>{/if}
                 {/if}
-                {#if d.pooler && l.on}
+                {#if roleKinds.includes(d.kind) && (l.on || l.ro?.on)}
+                  <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
+                    <label for="dbrole-{d.id}" class="text-[13px] font-medium">User</label>
+                    <select id="dbrole-{d.id}" class="input h-9 w-56 text-[13px]" bind:value={l.role} onchange={() => { if (l.role) l.pooled = false }}>
+                      <option value="">Shared (full access)</option>
+                      <option value="owner">Own user: owner</option>
+                      <option value="readwrite">Own user: read and write</option>
+                      <option value="readonly">Own user: read only</option>
+                    </select>
+                    <span class="min-w-0 flex-1 text-[12.5px] text-muted">{l.role === 'owner' ? 'Creates and changes tables (migrations); owns them. One owner per database.' : l.role === 'readwrite' ? 'Reads and writes rows; cannot change the schema.' : l.role === 'readonly' ? 'Only reads: for reports and dashboards.' : 'The database\'s own user, like every app with the shared user.'}</span>
+                  </div>
+                {/if}
+                {#if d.pooler && l.on && !l.role}
                   <div class="flex basis-full flex-wrap items-center gap-3 border-t border-line pt-3">
                     <Toggle bind:checked={l.pooled} label="Through the pooler of {d.name}" />
                     <span class="min-w-0 flex-1 text-[12.5px] text-muted">Through the pooler (PgBouncer): for many short connections. In transaction mode, session state does not carry over between transactions.</span>

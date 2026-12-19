@@ -69,9 +69,9 @@ const dbs = [
 ]
 
 const links = {
-  'shop--production--web': [['shop--production--main', 'DATABASE_URL'], ['shop--production--cache', 'REDIS_URL']],
-  'shop--production--api': [['shop--production--main', 'DATABASE_URL'], ['shop--production--cache', 'REDIS_URL']],
-  'shop--production--cron': [['shop--production--main', 'DATABASE_URL']],
+  'shop--production--web': [['shop--production--main', 'DATABASE_URL', { role: 'owner' }], ['shop--production--cache', 'REDIS_URL']],
+  'shop--production--api': [['shop--production--main', 'DATABASE_URL', { role: 'readwrite' }], ['shop--production--cache', 'REDIS_URL']],
+  'shop--production--cron': [['shop--production--main', 'DATABASE_URL', { role: 'readonly' }]],
   'shop--staging--web': [['shop--staging--main', 'DATABASE_URL']],
   'shop--staging--api': [['shop--staging--main', 'DATABASE_URL']],
   'blog--production--ghost': [['blog--production--db', 'DATABASE_URL']],
@@ -426,7 +426,7 @@ function appDetail(id) {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto' } : undefined,
-      databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}) } }),
+      databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
         cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port ? '/healthz' : undefined,
@@ -2196,6 +2196,11 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { app: decodeURIComponent(m[1]), build_id: b.id }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)$/))) return appDetail(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/users$/))) {
+    const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
+    const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role })))
+    return { db: id, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users }
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222 }[d.kind] ?? 5432}`

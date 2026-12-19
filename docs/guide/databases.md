@@ -679,3 +679,53 @@ before the database took the new password changes nothing; once it has,
 flotila keeps storing it until that works. Anything outside flotila that
 holds a copy of the password (a BI tool, a laptop) needs the new one from
 the database page (Show credentials).
+
+Rotating also gives every [user of a link](#users-per-app) a new password
+(MySQL keeps the old one through the same grace period); a failure there
+is shown on the rotation and leaves the shared password rotated.
+
+## Users per app
+
+By default every app linked to a database signs in as its one shared user
+(`app`), with full rights. A link can instead get a user of the app's own
+with only the rights it needs (Postgres, MySQL, MariaDB):
+
+```
+PUT /api/apps/shop--production--web
+{"databases": [{"db": "shop--production--main", "role": "owner"}], …}
+
+PUT /api/apps/shop--production--report
+{"databases": [{"db": "shop--production--main", "role": "readonly"}], …}
+
+GET /api/dbs/shop--production--main/users
+{"db": "…", "supported": true, "shared_user": "app",
+ "users": [{"app": "shop--production--report", "user": "u_report_3f2a9c", "role": "readonly"}, …]}
+```
+
+| `role` | Postgres | MySQL / MariaDB |
+| --- | --- | --- |
+| `owner` | creates tables (`CREATE` on schema `public`) and owns them: tables the shared user made are handed to it, so migrations can alter them | `ALL PRIVILEGES` on the database |
+| `readwrite` | `SELECT, INSERT, UPDATE, DELETE` on the tables, sequences usable | the same, plus temporary tables, locks and routines |
+| `readonly` | `SELECT` | `SELECT, SHOW VIEW` |
+
+In the UI: app → Edit → Databases → a linked database → **User**; the
+database page lists the users per app. In `flotila.yaml` and Terraform
+it is the link's `role`.
+
+- The user is named after the app (`u_<name>_<hash>`), with a password of
+  its own that only the control plane and the app's link variable hold;
+  the app's URL and `env_parts` carry them. Other apps keep the shared
+  user.
+- One app per database can be `owner` (it owns the tables). Postgres:
+  tables created later by the owner or the shared user get the
+  `readwrite`/`readonly` grants automatically (default privileges);
+  saving any linked app grants them on what exists again.
+- Saving the app creates or updates the user through exec as the
+  database's superuser, so the database must run (a save waits up to 3
+  minutes for one that is starting). Replicas get the users through
+  replication; a `replica` link can have a role too.
+- A link with a role cannot be `pooled` (PgBouncer signs in as the shared
+  user).
+- Removing the role or the link, or deleting the app, drops its user.
+  Postgres hands what an owner owned back to the shared user first.
+- [Password rotation](#password-rotation) renews these passwords too.

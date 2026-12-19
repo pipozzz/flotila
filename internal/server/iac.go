@@ -262,6 +262,9 @@ func canonApp(a *app.App, token string) map[string]any {
 		if l.Pooled {
 			m["pooled"] = true
 		}
+		if l.Role != "" {
+			m["role"] = l.Role
+		}
 		links = append(links, m)
 	}
 	if len(links) > 0 {
