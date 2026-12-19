@@ -7,6 +7,7 @@
   import SecretStores from '../components/SecretStores.svelte'
   import LogDrains from '../components/LogDrains.svelte'
   import CITrust from '../components/CITrust.svelte'
+  import ProjectDomains from '../components/ProjectDomains.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
@@ -267,6 +268,8 @@
   </section>
 
   <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
+
+  <ProjectDomains {project} />
 
   <GitOps {project} />
 

@@ -357,6 +357,12 @@ export const api = {
   ciTrust: (project) => req('GET', `/api/projects/${enc(project)}/ci-trust`),
   putCITrust: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/ci-trust/${enc(name)}`, body),
   deleteCITrust: (project, name) => req('DELETE', `/api/projects/${enc(project)}/ci-trust/${enc(name)}`),
+  domainClaims: (project) => req('GET', `/api/projects/${enc(project)}/domains`),
+  addDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains`, { domain }),
+  verifyDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains/${enc(domain)}/verify`),
+  deleteDomainClaim: (project, domain) => req('DELETE', `/api/projects/${enc(project)}/domains/${enc(domain)}`),
+  domainSettings: () => req('GET', '/api/domain-settings'),
+  putDomainSettings: (b) => req('PUT', '/api/domain-settings', b),
   // Rollouts: one merge patch across every app a label selector matches.
   rollouts: () => req('GET', '/api/rollouts'),
   rollout: (id) => req('GET', `/api/rollouts/${enc(id)}`),

@@ -8,6 +8,7 @@
   import EdgePages from '../components/EdgePages.svelte'
   import EdgeWAF from '../components/EdgeWAF.svelte'
   import CrowdSec from '../components/CrowdSec.svelte'
+  import DomainVerification from '../components/DomainVerification.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -226,6 +227,7 @@
     <div class="mt-6 grid gap-3">{#each [1, 2, 3] as i (i)}<div class="card h-32 animate-pulse"></div>{/each}</div>
   {/if}
 
+  <DomainVerification />
   <EdgeDNS />
   {#if wafRoutes.length}<EdgeWAF domains={wafRoutes} />{/if}
   <EdgePages />

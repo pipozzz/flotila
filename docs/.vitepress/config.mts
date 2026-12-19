@@ -52,6 +52,7 @@ export default defineConfig({
           { text: 'Install', link: '/guide/install' },
           { text: 'Projects, environments, services', link: '/guide/concepts' },
           { text: 'Edge, TLS & DNS', link: '/guide/edge' },
+          { text: 'Custom domains', link: '/guide/domains' },
           { text: 'UI, metrics and terminal', link: '/guide/ui' },
           { text: 'Central logs', link: '/guide/logs' },
           { text: 'Log drains', link: '/guide/log-drains' },

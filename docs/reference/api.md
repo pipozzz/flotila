@@ -298,6 +298,8 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  a save that breaks a deny [policy](/guide/policies) is
                                  422 "policy: …"; a warn policy's findings come back in
                                  "warnings":[…] (the same for PUT /api/dbs/{id})
+                                 with [domain verification](/guide/domains) on, a new domain
+                                 or redirect_from name its project has not verified is 422
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
@@ -590,6 +592,20 @@ PUT    /api/pricing              the cluster's prices for cost estimates; "node"
                                  memory prices from a server's monthly price (admin); see
                                  [Cost estimates](/guide/costs)
 DELETE /api/pricing              remove the prices (admin)
+GET    /api/domain-settings      {"require","free_suffixes","since","by"}: domain verification
+PUT    /api/domain-settings      {"require","free_suffixes"} (admin); turning require on records the
+                                 domains in use as grandfathered claims; see
+                                 [Custom domains](/guide/domains)
+GET    /api/projects/{p}/domains  {"settings","claims":[{domain,status:"pending"|"verified",
+                                 grandfathered,created,created_by,verified,checked,error,
+                                 record:{type,name,value} (pending),used_by:[app ids],
+                                 shared_with}],"unverified_in_use":[names]}
+POST   /api/projects/{p}/domains  {"domain"} (example.com or *.example.com) → 201 a pending claim
+                                 with the TXT record to create (admin of the project); 409 when
+                                 another project verified the same name
+POST   /api/projects/{p}/domains/{domain}/verify  looks up the TXT record → the claim, verified
+                                 or with "error" saying what was found
+DELETE /api/projects/{p}/domains/{domain}  409 while verification is on and an app needs it
 GET    /api/alerts               {"kinds":[{kind,title,unit,default_threshold,
                                  default_for_seconds,scoped,metrics,help}],"rules":[…,
                                  "builtin","modified"],"firing":[{key,rule,kind,name,

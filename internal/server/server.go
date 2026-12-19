@@ -39,6 +39,8 @@ type Server struct {
 	keyMu sync.Mutex
 
 	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
+	// lookupTXT resolves TXT records for domain claims (domains.go; nil: DNS).
+	lookupTXT func(ctx context.Context, name string) ([]string, error)
 
 	upgradeMu sync.Mutex  // one upgrade step at a time per replica
 	latest    latestCache // newest Nomad, Consul and flotila releases
@@ -98,6 +100,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/costs", s.need(V, s.getProjectCosts))
 	mux.HandleFunc("GET /api/projects/{project}/dora", s.need(V, s.getDORA))
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
+	mux.HandleFunc("GET /api/projects/{project}/domains", s.need(V, s.listDomainClaims))
+	mux.HandleFunc("POST /api/projects/{project}/domains", s.need(A, s.addDomainClaim))
+	mux.HandleFunc("POST /api/projects/{project}/domains/{domain}/verify", s.need(A, s.verifyDomainClaim))
+	mux.HandleFunc("DELETE /api/projects/{project}/domains/{domain}", s.need(A, s.deleteDomainClaim))
+	mux.HandleFunc("GET /api/domain-settings", s.need(V, s.getDomainSettings))
+	mux.HandleFunc("PUT /api/domain-settings", s.need(A, s.putDomainSettings))
 	mux.HandleFunc("GET /api/pricing", s.need(V, s.getPricing))
 	mux.HandleFunc("PUT /api/pricing", s.need(A, s.putPricing))
 	mux.HandleFunc("DELETE /api/pricing", s.need(A, s.deletePricing))
@@ -669,6 +677,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := a.Validate(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if err := s.checkDomains(&a, old); err != nil {
 		httpErr(w, 422, err)
 		return
 	}

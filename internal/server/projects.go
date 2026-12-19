@@ -356,6 +356,16 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	if p.Previews != nil && p.Previews.Domain != "" {
+		var had []string
+		if old, err := s.store.GetProject(p.Name); err == nil && old.Previews != nil && old.Previews.Domain != "" {
+			had = []string{"*." + old.Previews.Domain}
+		}
+		if err := s.checkDomainNames(p.Name, []string{"*." + p.Previews.Domain}, had); err != nil {
+			httpErr(w, 422, fmt.Errorf("previews.domain: %w", err))
+			return
+		}
+	}
 	if err := s.store.PutProject(&p); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -417,6 +427,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if err := s.store.DeleteDomainClaims(name); err != nil {
+		httpErr(w, 500, err)
+		return
 	}
 	if err := s.deleteProjectDrains(name); err != nil {
 		httpErr(w, 500, err)
