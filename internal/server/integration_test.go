@@ -4532,7 +4532,11 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			}
 			t.Fatalf("no instance logged %q: %v", want, last)
 		}
-		// The redis instance is up a moment after the app: then the link renders.
+		// The redis instance comes up after the app was deployed: once it is
+		// healthy in Consul the link template renders again and restarts the
+		// task. Waiting for the database first tells a slow redis start (an
+		// image pull on a busy runner) from a link that never re-renders.
+		waitHealthy(t, root, "dbs", cache, 0)
 		waitLog("g=override s=smtp.example.com t=s3cret r=redis h=")
 
 		// A changed group redeploys the app (a rollout).
