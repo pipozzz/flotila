@@ -148,6 +148,7 @@ export const api = {
   // Create or update. A new ID is <project>--<environment>--<name>.
   putApp: (id, body) => req('PUT', `/api/apps/${enc(id)}`, body),
   putDB: (id, body) => req('PUT', `/api/dbs/${enc(id)}`, body),
+  previewData: (id) => req('GET', `/api/dbs/${enc(id)}/preview-data`),
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
   dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),

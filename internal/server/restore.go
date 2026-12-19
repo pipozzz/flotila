@@ -140,17 +140,26 @@ func (s *Server) restoreBody(w http.ResponseWriter, r *http.Request, name string
 
 // startRestore stores the job's secrets and registers it.
 func (s *Server) startRestore(w http.ResponseWriter, name, snapshot string, secrets map[string]string, job func(id string) *api.Job) {
-	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), secrets); err != nil {
-		httpErr(w, 500, err)
+	id, code, err := s.beginRestore(name, snapshot, secrets, job)
+	if err != nil {
+		httpErr(w, code, err)
 		return
+	}
+	writeJSON(w, map[string]string{"name": name, "restore_id": id})
+}
+
+// beginRestore is startRestore without the response: the restore's ID, or
+// the HTTP status for err.
+func (s *Server) beginRestore(name, snapshot string, secrets map[string]string, job func(id string) *api.Job) (string, int, error) {
+	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), secrets); err != nil {
+		return "", 500, err
 	}
 	id := newBuildID()
 	if _, _, err := s.nomad.Jobs().Register(job(id), sysW); err != nil {
-		httpErr(w, 502, err)
-		return
+		return "", 502, err
 	}
 	slog.Info("restore started", "name", name, "snapshot", snapshot, "restore", id)
-	writeJSON(w, map[string]string{"name": name, "restore_id": id})
+	return id, 200, nil
 }
 
 // restoreDB starts a restore of a snapshot into the running database.

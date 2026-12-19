@@ -1204,6 +1204,18 @@ the just-deleted apps as links, so database deletes are retried briefly.
 Creation and teardown run the normal handlers as a deployer identity named
 `webhook:<app>`, so they are validated and audit-logged like a user's.
 
+Preview data (`previews.data`) is filled after the copy, not during it:
+the webhook answers at once, and the copy's database has to be healthy
+before anything can be restored into it. Opening leaves one record per
+database (`flotila/preview-data/<db>`), and a loop advances it under a
+lease like rollouts: wait for health, then the ordinary restore job with
+the source's newest backup, or the seed as an ordinary one-off run of the
+preview's app (so the seed sees exactly what the app sees). Reusing both
+means no new job kinds and the same logs in the same places. The backup
+must be recent (`max_age`) so a preview never silently starts from a
+months-old copy; a missing repository fails at once instead of retrying.
+The record goes when its database does (the preview closed).
+
 `PATCH /api/apps/{id}` turns the stored app (with its env and backup source)
 into JSON, applies the merge patch, and runs the PUT handler: one code path
 for validation and deploy.

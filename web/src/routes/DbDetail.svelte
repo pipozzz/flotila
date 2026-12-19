@@ -17,6 +17,7 @@
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import Insights from '../components/Insights.svelte'
+  import PreviewData from '../components/PreviewData.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -225,6 +226,7 @@
         <div class="card h-40 animate-pulse"></div>
       {/if}
     {:else}
+      {#if /^pr-\d+$/.test(ids.environment ?? '')}<PreviewData {id} />{/if}
       <Metrics kind="dbs" {id} />
       <section class="mt-6" aria-labelledby="h-hist">
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>

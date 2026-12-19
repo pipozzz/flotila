@@ -21,6 +21,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -7158,6 +7159,135 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		// Removing the rule revokes its tokens.
 		root.must(204, "DELETE", "/api/projects/"+pr+"/ci-trust/gha", nil)
 		ci.must(401, "GET", "/api/me", nil)
+	})
+
+	t.Run("preview data", func(t *testing.T) {
+		// previews.data: a preview's database is seeded by a one-off run of
+		// the preview's app, or gets the source's latest backup restored.
+		root.t = t
+		p := "itpvd"
+		src, tool := p+"--staging--main", p+"--staging--tool"
+		project := func(data ...any) map[string]any {
+			return map[string]any{"environments": []string{"staging"},
+				"previews": map[string]any{"from": "staging", "domain": "pv.it.localhost", "data": data}}
+		}
+		root.must(422, "PUT", "/api/projects/"+p, project(map[string]any{"db": "main", "mode": "seed", "app": "tool"}))
+		root.must(422, "PUT", "/api/projects/"+p, project(map[string]any{"db": "main", "mode": "copy"}))
+		// Containers reach the database only with FLOTILA_IT_IFACE=docker0;
+		// without it the seed checks that the run is linked to the preview's
+		// database.
+		iface := os.Getenv("FLOTILA_IT_IFACE") != ""
+		cmd := `psql "$DATABASE_URL" -c 'CREATE TABLE seeded AS SELECT 42 AS n'`
+		if !iface {
+			cmd = `case "$DATABASE_URL" in *itpvd--pr-7--main*|*/main*) echo linked;; *) exit 9;; esac`
+		}
+		seed := map[string]any{"db": "main", "mode": "seed", "app": "tool", "command": []string{"sh", "-c", cmd}}
+		root.must(200, "PUT", "/api/projects/"+p, project(seed))
+		defer func() {
+			for _, e := range []string{"pr-7", "pr-8"} {
+				root.call("DELETE", "/api/projects/"+p+"/environments/"+e+"?purge_data=true", nil)
+			}
+			root.call("DELETE", "/api/apps/"+tool, nil)
+			root.call("DELETE", "/api/dbs/"+src+"?purge_data=true", nil)
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/apps/"+tool, map[string]any{"image": "postgres:17-alpine", "databases": []any{map[string]any{"db": src}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 64, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "dbs", src, 0)
+
+		// open copies staging into env and queues the fills, as a pull
+		// request's webhook does; fill runs the loop until the record ends.
+		open := func(env string) map[string]string {
+			t.Helper()
+			root.must(200, "POST", "/api/projects/"+p+"/environments", map[string]any{"name": env, "from": "staging"})
+			pr, err := s.store.GetProject(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return s.queuePreviewData(pr, "staging", env)
+		}
+		fill := func(db string) map[string]any {
+			t.Helper()
+			for deadline := time.Now().Add(8 * time.Minute); ; time.Sleep(3 * time.Second) {
+				s.previewDataOnce()
+				v := root.must(200, "GET", "/api/dbs/"+db+"/preview-data", nil).(map[string]any)
+				if v["status"] == "done" || v["status"] == "failed" {
+					return v
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("preview data %s: %v", db, v)
+				}
+			}
+		}
+		if q := open("pr-7"); q["main"] != "waiting" {
+			t.Fatalf("queued: %v", q)
+		}
+		pv := p + "--pr-7--main"
+		if v := fill(pv); v["status"] != "done" || v["run"] == "" || v["app"] != p+"--pr-7--tool" {
+			t.Fatalf("seed: %v", v)
+		}
+		if !iface {
+			t.Log("the seed's writes not tested: set FLOTILA_IT_IFACE=docker0")
+		} else if out := strings.TrimSpace(allocExec(t, nc, pv, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", "SELECT n FROM seeded")); out != "42" {
+			t.Fatalf("seeded table: %q", out)
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+src+"/preview-data", nil).(map[string]any); len(v) != 0 {
+			t.Fatalf("source has preview data: %v", v)
+		}
+		// Closing the preview deletes the database; the loop drops the record.
+		root.must(200, "DELETE", "/api/projects/"+p+"/environments/pr-7", nil)
+		s.previewDataOnce()
+		if _, err := s.store.GetPreviewData(pv); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("record after close: %v", err)
+		}
+
+		// backup: the newest backup of staging's main, at most max_age old.
+		root.must(200, "PUT", "/api/projects/"+p, project(map[string]any{"db": "main", "mode": "backup", "max_age": "1d"}))
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" && !iface {
+			t.Log("preview data from a backup not tested: the restore needs FLOTILA_IT_IFACE=docker0 with FLOTILA_IT_RESTIC")
+			return
+		}
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+			root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"}})
+			waitHealthy(t, root, "dbs", src, 0)
+			allocExec(t, nc, src, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", "CREATE TABLE orders AS SELECT 7 AS n")
+			asked := time.Now().Add(-time.Second)
+			root.must(200, "POST", "/api/dbs/"+src+"/backups", nil)
+			for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
+				_, v := root.call("GET", "/api/dbs/"+src+"/backups", nil)
+				if snaps, _ := v.([]any); len(snaps) > 0 {
+					if at, _ := time.Parse(time.RFC3339Nano, fmt.Sprint(snaps[0].(map[string]any)["time"])); at.After(asked) {
+						break
+					}
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("no backup")
+				}
+			}
+		}
+		open("pr-8")
+		pv = p + "--pr-8--main"
+		v := fill(pv)
+		if repo == "" {
+			if v["status"] != "failed" || !strings.Contains(fmt.Sprint(v["reason"]), "backup of "+src) {
+				t.Fatalf("backup without a repository: %v", v)
+			}
+			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
+		} else {
+			if v["status"] != "done" || v["snapshot"] == "" {
+				t.Fatalf("backup: %v", v)
+			}
+			if out := strings.TrimSpace(allocExec(t, nc, pv, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", "SELECT n FROM orders")); out != "7" {
+				t.Fatalf("restored table: %q", out)
+			}
+		}
 	})
 
 	t.Run("clone environment", func(t *testing.T) {

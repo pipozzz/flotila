@@ -5,10 +5,10 @@ import builtinTemplates from "./mock-templates.json"
 const me = { name: 'peter', role: 'admin', via: 'session' }
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], protected: [{ environment: 'production', approvers: 'release' }],
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }] }, protected: [{ environment: 'production', approvers: 'release' }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
-    apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
+    apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
     freezes: [{ from: new Date(Date.now() - 2 * 3600e3).toISOString(), until: new Date(Date.now() + 30 * 3600e3).toISOString(), reason: 'launch week: content only' }] },
   { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
@@ -51,6 +51,7 @@ apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost
 const dbs = [
   { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
+  { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
   { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
@@ -2074,6 +2075,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/preview-data$/))) {
+    const id = decodeURIComponent(m[1])
+    if (id !== 'shop--pr-412--main') return {}
+    const started = new Date(Date.now() - 3 * 3600e3)
+    return { db: id, source: 'shop--staging--main', mode: 'backup', status: 'done', started: started.toISOString(),
+      finished: new Date(started.getTime() + 140e3).toISOString(), snapshot: '4f1c2a9e', snapshot_time: new Date(Date.now() - 9 * 3600e3).toISOString() }
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/origin$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     if (!d?.origin) return {}

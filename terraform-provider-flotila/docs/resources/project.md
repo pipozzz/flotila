@@ -101,8 +101,24 @@ Required:
 
 Optional:
 
+- `data` (Attributes List) What a preview's databases start with; a database without an entry starts empty. (see [below for nested schema](#nestedatt--previews--data))
 - `max` (Number) Open previews at most (default 5).
 - `sleep_after` (String) The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after.
+
+<a id="nestedatt--previews--data"></a>
+### Nested Schema for `previews.data`
+
+Required:
+
+- `db` (String) The database's name in the source environment.
+- `mode` (String) empty, backup (the source's newest backup restored) or seed (command run by app).
+
+Optional:
+
+- `app` (String) seed: the app (name) whose preview copy runs the command.
+- `command` (List of String) seed: the command, e.g. ["npm", "run", "seed"].
+- `max_age` (String) backup: the newest backup is at most this old, e.g. 36h or 7d (default 7d).
+
 
 
 <a id="nestedatt--protected"></a>

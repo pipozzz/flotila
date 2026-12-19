@@ -1,0 +1,103 @@
+package app
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// PreviewData says what a preview's copy of a database starts with
+// (Previews.Data, one entry per database of the source environment).
+// Without an entry it starts empty.
+type PreviewData struct {
+	// DB is the database's name in the source environment ("main").
+	DB string `json:"db"`
+	// Mode: empty, backup (the source database's latest backup restored
+	// into the copy) or seed (Command run in App's image once the copy is up).
+	Mode string `json:"mode"`
+	// MaxAge (backup): the newest backup must be at most this old
+	// ("36h", "7d"; default 7d), otherwise the preview's database stays
+	// empty and the step fails.
+	MaxAge string `json:"max_age,omitempty"`
+	// App and Command (seed): an app of the source environment whose
+	// preview copy runs the command as a one-off run (its image, env and
+	// links), e.g. ["npm", "run", "seed"].
+	App     string   `json:"app,omitempty"`
+	Command []string `json:"command,omitempty"`
+}
+
+const (
+	PreviewDataEmpty  = "empty"
+	PreviewDataBackup = "backup"
+	PreviewDataSeed   = "seed"
+
+	DefaultPreviewDataAge = 7 * 24 * time.Hour
+)
+
+// ParseAge reads a Go duration or a number of days ("7d").
+func ParseAge(s string) (time.Duration, error) {
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		d, err := strconv.Atoi(n)
+		if err != nil || d <= 0 {
+			return 0, fmt.Errorf("%q: days as a positive number, e.g. 7d", s)
+		}
+		return time.Duration(d) * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%q: a duration like 36h or 7d", s)
+	}
+	return d, nil
+}
+
+// Age is MaxAge parsed (the default when empty).
+func (d *PreviewData) Age() time.Duration {
+	if a, err := ParseAge(d.MaxAge); err == nil && d.MaxAge != "" {
+		return a
+	}
+	return DefaultPreviewDataAge
+}
+
+func validatePreviewData(ds []PreviewData) []error {
+	var errs []error
+	seen := map[string]bool{}
+	for i, d := range ds {
+		pre := fmt.Sprintf("previews.data[%d]: ", i)
+		if err := ValidSegment("db", d.DB); err != nil {
+			errs = append(errs, errors.New(pre+err.Error()))
+		}
+		if seen[d.DB] {
+			errs = append(errs, fmt.Errorf(pre+"database %q twice", d.DB))
+		}
+		seen[d.DB] = true
+		switch d.Mode {
+		case PreviewDataEmpty:
+		case PreviewDataBackup:
+			if d.MaxAge != "" {
+				if a, err := ParseAge(d.MaxAge); err != nil {
+					errs = append(errs, errors.New(pre+"max_age: "+err.Error()))
+				} else if a > 90*24*time.Hour {
+					errs = append(errs, errors.New(pre+"max_age: at most 90d"))
+				}
+			}
+		case PreviewDataSeed:
+			if err := ValidSegment("app", d.App); err != nil {
+				errs = append(errs, errors.New(pre+"seed needs app: "+err.Error()))
+			}
+			if len(d.Command) == 0 || d.Command[0] == "" {
+				errs = append(errs, errors.New(pre+"seed needs a command"))
+			}
+		default:
+			errs = append(errs, fmt.Errorf(pre+"mode: empty, backup or seed (got %q)", d.Mode))
+		}
+		if d.Mode != PreviewDataSeed && (d.App != "" || len(d.Command) > 0) {
+			errs = append(errs, errors.New(pre+"app and command are for mode seed"))
+		}
+		if d.Mode != PreviewDataBackup && d.MaxAge != "" {
+			errs = append(errs, errors.New(pre+"max_age is for mode backup"))
+		}
+	}
+	return errs
+}
