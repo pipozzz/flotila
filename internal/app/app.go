@@ -151,6 +151,8 @@ type Service struct {
 	ScheduleTZ string       `json:"schedule_time_zone,omitempty"`
 	// RateLimit caps requests per client IP at the edge (ratelimit.go).
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
+	// Placement: node pool and spread (placement.go).
+	Placement *Placement `json:"placement,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -388,6 +390,7 @@ func (a *App) VolumeName(svc, vol string) string {
 func (sv *Service) validate() []error {
 	var errs []error
 	pre := "service " + sv.Name + ": "
+	errs = append(errs, sv.Placement.validate(pre, true)...)
 	if !segRe.MatchString(sv.Name) {
 		errs = append(errs, fmt.Errorf("service name %q: lowercase letters, digits and single dashes, at most 30 characters", sv.Name))
 	}

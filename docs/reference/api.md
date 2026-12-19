@@ -107,6 +107,7 @@ GET    /api/registry             the managed build registry (zot): domain, login
 PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:
                                  storage and domain; generates the login once (keys write-only)
 POST   /api/registry/test        same body → write and delete a test object in the bucket
+GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups (every role)
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)
@@ -225,6 +226,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
                                  "rate_limit":{"requests":100,"per":"1m","paths":["/api/*"]} (per
                                  client IP, 429 over it; see [Edge](/guide/edge#rate-limiting)),
+                                 "placement":{"pool","prefer","spread"} (node pool, required or
+                                 preferred; spread over nodes, "none" or a node meta key; see
+                                 [Placement](/guide/placement)),
                                  "maintenance":{"enabled","message","allow_ips"},
                                  "error_pages":{"502"|"503"|"504":"message"}; see
                                  [Edge](/guide/edge#maintenance-and-error-pages)
@@ -461,6 +465,8 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  when it would remove the primary member, 409 while apps
                                  link to the replicas and it goes to 0) → {"db","eval_id",
                                  "warning" (replicas that share a node)},
+                                 "placement":{"pool","prefer"} (where the data volume is created;
+                                 cannot change later, see [Placement](/guide/placement)),
                                  "insights":true|false (postgres: preload pg_stat_statements;
                                  new databases default to true, omitted keeps it, a change
                                  restarts postgres),

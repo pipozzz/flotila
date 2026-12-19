@@ -1360,6 +1360,15 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { ...rec, apps: 0 }
   }
   if (p === '/api/cluster') { tickUpgrade(); return structuredClone(cluster) }
+  if (p === '/api/pools') {
+    const by = { default: { name: 'default', nodes: 0, ready: 0 } }
+    for (const n of cluster.nodes) {
+      const pl = (by[n.pool] ??= { name: n.pool, nodes: 0, ready: 0 })
+      pl.nodes++
+      if (n.status === 'ready' && n.eligible && !n.drain) pl.ready++
+    }
+    return Object.values(by)
+  }
   if (p === '/api/cluster/upgrade' && method === 'GET') { tickUpgrade(); return { upgrade: structuredClone(upgrade), latest: { nomad: '2.1.2', consul: '2.1.2', flotila: '0.5.0' }, flotila_version: '0.4.0' } }
   if (p === '/api/cluster/upgrade') {
     if (upgrade?.state === 'running') fail(409, 'an upgrade is running: wait for it, or cancel it')

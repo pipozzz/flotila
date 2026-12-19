@@ -562,10 +562,13 @@ func (s *Server) observePool(ctx context.Context, g *store.ScalingGroup, c cloud
 				if job.NodePool != nil && *job.NodePool != "" {
 					p = *job.NodePool
 				}
+				if p == "all" { // placement per group: the pools it names
+					p = "all:" + job.Meta["flotila.pools"]
+				}
 			}
 			pools[k] = p
 		}
-		if p == g.NodePool {
+		if p == g.NodePool || strings.HasPrefix(p, "all:") && slices.Contains(strings.Split(p[4:], ","), g.NodePool) {
 			ps.obs.Blocked++
 		}
 	}

@@ -199,6 +199,11 @@ loop redeploys on change; `internal/secretstore` with the fake
 private registry credentials per host (copied to each task's own variable path);
 docker-compose import (`flotila import compose`, `POST /api/import/compose`)
 into a `flotila.yaml`; release workflow (GHCR images, binaries on `v*` tags);
+placement per service and database (a service's `placement`: Nomad node
+pool required or preferred, spread over nodes or a meta key; one pool =
+the job's own, a mix = `all` with `${node.pool}` constraints; volumes on
+the roomiest node of the pool; `app/placement.go`, `render/placement.go`,
+`server/placement.go`, docs/guide/placement.md);
 cluster autoscaling groups (Hetzner Cloud servers joining via bootstrap.sh,
 `internal/autoscale`, `server/autoscaling.go`) in cloud accounts (project
 tokens whose options the group form lists, `server/clouds.go`); tested

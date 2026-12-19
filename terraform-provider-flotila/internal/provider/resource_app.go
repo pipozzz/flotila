@@ -68,6 +68,56 @@ type serviceModel struct {
 	Schedule     []scheduleModel   `tfsdk:"schedule"`
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
 	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
+	Placement    *placementModel   `tfsdk:"placement"`
+}
+
+// placementModel: the node pool a service (or database) runs in.
+type placementModel struct {
+	Pool   types.String `tfsdk:"pool"`
+	Prefer types.Bool   `tfsdk:"prefer"`
+	Spread types.String `tfsdk:"spread"`
+}
+
+type apiPlacement struct {
+	Pool   string `json:"pool,omitempty"`
+	Prefer bool   `json:"prefer,omitempty"`
+	Spread string `json:"spread,omitempty"`
+}
+
+func placementBody(p *placementModel) map[string]any {
+	m := map[string]any{"pool": p.Pool.ValueString(), "prefer": p.Prefer.ValueBool()}
+	if v := p.Spread.ValueString(); v != "" {
+		m["spread"] = v
+	}
+	return m
+}
+
+// placementState keeps the prior spelling of unset optional fields.
+func placementState(a *apiPlacement, prior *placementModel) *placementModel {
+	if a == nil {
+		return nil
+	}
+	m := &placementModel{Pool: optString(a.Pool, types.StringNull()), Prefer: types.BoolNull(), Spread: optString(a.Spread, types.StringNull())}
+	if prior != nil {
+		m.Pool, m.Spread = optString(a.Pool, prior.Pool), optString(a.Spread, prior.Spread)
+		m.Prefer = prior.Prefer
+	}
+	if a.Prefer || !m.Prefer.IsNull() {
+		m.Prefer = types.BoolValue(a.Prefer)
+	}
+	return m
+}
+
+func placementSchema(spread bool) schema.SingleNestedAttribute {
+	attrs := map[string]schema.Attribute{
+		"pool":   schema.StringAttribute{Optional: true, Description: "A Nomad node pool (bootstrap.sh --node-pool, autoscaling groups); default: the default pool."},
+		"prefer": schema.BoolAttribute{Optional: true, Description: "Run in the pool when it has room, else in the default pool (instead of requiring it)."},
+	}
+	attrs["spread"] = schema.StringAttribute{Optional: true, Description: "How instances spread: over nodes (default), \"none\", or a node meta key such as zone."}
+	if !spread {
+		attrs["spread"] = schema.StringAttribute{Optional: true, Description: "Not for databases (members each have their node)."}
+	}
+	return schema.SingleNestedAttribute{Optional: true, Description: "Where it runs (docs: Placement).", Attributes: attrs}
 }
 
 // scheduleModel: an entry of a service's scaling schedule.
@@ -178,7 +228,8 @@ type apiApp struct {
 			Min   int64  `json:"min,omitempty"`
 			Max   int64  `json:"max,omitempty"`
 		} `json:"schedule,omitempty"`
-		ScheduleTZ string `json:"schedule_time_zone,omitempty"`
+		ScheduleTZ string        `json:"schedule_time_zone,omitempty"`
+		Placement  *apiPlacement `json:"placement,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
 			Per      string   `json:"per"`
@@ -258,6 +309,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"max":   schema.Int64Attribute{Optional: true, Description: "Autoscale maximum while the entry is in force."},
 				}}},
 			"schedule_time_zone": schema.StringAttribute{Optional: true, Description: "IANA time zone of the schedule (default UTC)."},
+			"placement":          placementSchema(true),
 			"rate_limit": schema.SingleNestedAttribute{Optional: true,
 				Description: "Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains.",
 				Attributes: map[string]schema.Attribute{
@@ -393,6 +445,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 				rm["paths"] = ps
 			}
 			sm["rate_limit"] = rm
+		}
+		if s.Placement != nil {
+			sm["placement"] = placementBody(s.Placement)
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -584,6 +639,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			}
 			sm.RateLimit = rm
 		}
+		sm.Placement = placementState(s.Placement, p.Placement)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

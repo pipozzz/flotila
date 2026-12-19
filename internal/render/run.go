@@ -32,6 +32,7 @@ func RunJob(a *app.App, r Run) *api.Job {
 	id := app.RunJobID(a.ID, r.ID)
 	job := api.NewBatchJob(id, id, "", 60)
 	job.Datacenters = []string{"*"}
+	batchPool(job, a)
 	cmd, _ := json.Marshal(r.Command)
 	job.Meta = map[string]string{
 		"flotila": "run", "flotila.app": a.ID, "flotila.image": a.Image, "flotila.run": r.ID,

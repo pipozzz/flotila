@@ -39,6 +39,13 @@ func DBJob(d *app.Database) *api.Job {
 	if d.Kind == "postgres" && d.Pooler != nil {
 		job.TaskGroups = append(job.TaskGroups, poolerGroup(d))
 	}
+	if d.Placement != nil {
+		ps := make([]*app.Placement, len(job.TaskGroups))
+		for i := range ps {
+			ps[i] = d.Placement
+		}
+		placeJob(job, ps)
+	}
 	return job
 }
 

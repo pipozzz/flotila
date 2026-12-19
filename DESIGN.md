@@ -1077,6 +1077,23 @@ window.
   no cosign binary is downloaded into builds. The control plane needs
   push access to the build registry, which it has: the managed
   registry's login is a stored registry credential.
+### Placement
+
+- **Nomad's node pools, not a meta key.** bootstrap.sh, the join command
+  and autoscaling groups already put nodes in pools (introduction tokens
+  are bound to one), so a service names a pool rather than a flotila
+  meta value that would need its own tooling. A job of one required pool
+  is a job *of* that pool; a mix (pools per service, a preferred pool, a
+  service without one) runs in `all` with `${node.pool}` constraints,
+  `default` for services without a placement so nothing moves on its
+  own; preferred is an affinity inside "that pool or default".
+- **Volumes decide**: a new volume goes to the roomiest node of its pool
+  (the default pool when none; before, any node, which could strand a
+  default-pool job), and the pool of anything with data cannot change.
+- **Refusing unserved pools**: a required pool needs a node or an
+  autoscaling group (which scales up from the blocked evaluations, read
+  per pool from the job's `flotila.pools` meta when the job runs in
+  `all`); otherwise the deploy would wait without saying why.
 
 ### Env history
 The history is written where the env is written (`store.Put`, only when

@@ -150,7 +150,15 @@
 
     <!-- Nodes -->
     <section class="card mt-4 overflow-x-auto" aria-labelledby="h-nodes">
-      <h2 id="h-nodes" class="border-b border-line px-5 py-3 text-[14px] font-semibold">Nodes</h2>
+      <div class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3">
+        <h2 id="h-nodes" class="mr-auto text-[14px] font-semibold">Nodes</h2>
+        {#if new Set(c.nodes.map((n) => n.pool)).size > 1}
+          <span class="text-[12px] text-muted">Pools:</span>
+          {#each [...new Set(c.nodes.map((n) => n.pool))].sort() as pl (pl)}
+            <span class="chip mono" title="Services and databases pick a pool under Placement">{pl} · {c.nodes.filter((n) => n.pool === pl).length}</span>
+          {/each}
+        {/if}
+      </div>
       <table class="w-full text-left text-[13px]">
         <thead class="whitespace-nowrap border-b border-line text-[11.5px] uppercase tracking-wide text-faint">
           <tr><th class="px-5 py-2.5 font-medium">Node</th><th class="px-5 py-2.5 font-medium">Status</th><th class="px-5 py-2.5 font-medium">CPU</th><th class="px-5 py-2.5 font-medium">Memory</th><th class="px-5 py-2.5 font-medium">Versions</th><th class="px-5 py-2.5"><span class="sr-only">Actions</span></th></tr>

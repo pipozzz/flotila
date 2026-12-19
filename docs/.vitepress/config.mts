@@ -92,6 +92,7 @@ export default defineConfig({
           { text: 'Image scanning', link: '/guide/scanning' },
           { text: 'Image signatures', link: '/guide/signatures' },
           { text: 'Cluster', link: '/guide/cluster' },
+          { text: 'Placement', link: '/guide/placement' },
           { text: 'Components', link: '/guide/components' },
           { text: 'Cluster autoscaling', link: '/guide/autoscaling' },
           { text: 'Upgrading', link: '/guide/upgrading' },

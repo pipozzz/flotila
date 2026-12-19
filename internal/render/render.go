@@ -100,9 +100,12 @@ func AppJob(a *app.App) *api.Job {
 		// value makes a new job version too.
 		job.Meta["flotila.envref"] = a.Resolved.Digest
 	}
+	var ps []*app.Placement
 	for _, sv := range a.Services {
 		job.TaskGroups = append(job.TaskGroups, serviceGroup(a, sv))
+		ps = append(ps, sv.Placement)
 	}
+	placeJob(job, ps)
 	return job
 }
 
@@ -121,7 +124,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	tg := api.NewTaskGroup(sv.Name, sv.Count)
 	// Soft anti-affinity: spread instances over nodes. Not distinct_hosts, so a
 	// single-node cluster still runs, but a multi-node one survives a node loss.
-	tg.Spreads = []*api.Spread{{Attribute: "${node.unique.id}", Weight: ptr[int8](100)}}
+	tg.Spreads = spreads(sv.Placement)
 	tg.Update = &api.UpdateStrategy{
 		MaxParallel:      ptr(1),
 		Canary:           ptr(1),
@@ -300,6 +303,7 @@ func CronJob(a *app.App, c app.Cron) *api.Job {
 	id := app.CronJobID(a.ID, c.Name)
 	job := api.NewBatchJob(id, id, "", 50)
 	job.Datacenters = []string{"*"}
+	batchPool(job, a)
 	job.Meta = map[string]string{
 		"flotila": "cron", "flotila.app": a.ID, "flotila.cron": c.Name,
 		"flotila.project": a.Project, "flotila.environment": a.Environment,
