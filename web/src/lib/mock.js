@@ -133,6 +133,7 @@ function putApp(id, b) {
   if (i >= 0) apps[i] = sum; else apps.push(sum)
   // Pretend the rollout finishes a few seconds later.
   setTimeout(() => { if (sum.status === 'pending') sum.status = 'running'; sum.services.forEach((v) => (v.running = v.count)) }, 4000)
+  if (b.source?.upload && !prev?.image) return { app: id, waiting: 'upload' }
   return b.source ? { build_id: '1' } : { app: id }
 }
 

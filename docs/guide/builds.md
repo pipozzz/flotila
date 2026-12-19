@@ -208,6 +208,11 @@ then deploys. Run it from the repository's root.
   port; `FLOTILA_SOURCE_URL` sets another). If the replica restarts before
   the build has it, run the deploy again.
 - Only git apps: an image app deploys with `flotila deploy -image`.
+- An app can have no repository at all: `"source": {"upload": true}`
+  (what [`flotila init`](/guide/cli#set-up-an-app) creates without a git
+  remote; *Local directory* in the UI). Saving it builds nothing
+  (`{"waiting": "upload"}`); each `flotila deploy -dir` builds and
+  deploys. Builds from a ref, pushes and previews do not apply to it.
 
 ## Monorepos
 

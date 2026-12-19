@@ -226,10 +226,6 @@ Optional:
 <a id="nestedatt--source"></a>
 ### Nested Schema for `source`
 
-Required:
-
-- `repo` (String) https URL.
-
 Optional:
 
 - `config_path` (String) A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference.
@@ -238,7 +234,9 @@ Optional:
 - `git` (String) Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews.
 - `github` (String) Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app.
 - `ref` (String) Branch, tag or commit (default main).
+- `repo` (String) https URL (required unless upload).
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.
+- `upload` (Boolean) No repository: the app is built only from directories uploaded with flotila deploy -dir.
 
 ## Import
 

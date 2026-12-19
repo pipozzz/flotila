@@ -494,6 +494,9 @@ type GitSource struct {
 	// own config: services, cron, release and plain env, applied with each
 	// build (RepoFile). Empty: the app's config lives only in flotila.
 	ConfigPath string `json:"config_path,omitempty"`
+	// Upload: no repository; the app builds only from directories
+	// uploaded with flotila deploy -dir (flotila init without a git remote).
+	Upload bool `json:"upload,omitempty"`
 }
 
 // Builders of a git source.
@@ -643,8 +646,12 @@ func (a *App) Validate() error {
 		errs = append(errs, errors.New("image or source is required"))
 	}
 	if g := a.Source; g != nil {
-		if !repoRe.MatchString(g.Repo) {
-			errs = append(errs, errors.New("source.repo must be a plain https git URL (no credentials; use token)"))
+		if g.Upload {
+			if g.Repo != "" || g.Token != "" || g.GitHub != "" || g.Git != "" || g.ConfigPath != "" {
+				errs = append(errs, errors.New("source.upload: builds come from flotila deploy -dir; no repo, token, github, git or config_path"))
+			}
+		} else if !repoRe.MatchString(g.Repo) {
+			errs = append(errs, errors.New("source.repo must be a plain https git URL (no credentials; use token), or source.upload for an app built from uploads"))
 		}
 		if !refRe.MatchString(g.Ref) || strings.Contains(g.Ref, "..") {
 			errs = append(errs, fmt.Errorf("invalid source.ref %q", g.Ref))

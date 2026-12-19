@@ -35,7 +35,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB,
+	"db": cmdDB, "init": cmdInit,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -58,6 +58,13 @@ func cmdCIToken([]string) error {
 
 const devUsage = `
   flotila login [URL]                          store the server and an API token
+  flotila init [-dir D] [-p P] [-e E] [-n NAME] [-domain D] [-port N] [-db KIND|none]
+               [-upload] [-o FILE] [-no-create] [-y]
+                                               set up an app from this directory:
+                                               detect the stack and a database,
+                                               write flotila.yaml, create the
+                                               project, database and app (git
+                                               remote, or built from uploads)
   flotila logout | whoami
   flotila ci-token                             a short-lived token for this CI job from its OIDC
                                                ID token (or set FLOTILA_OIDC=true for any command)
