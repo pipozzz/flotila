@@ -140,7 +140,7 @@ func (s *Server) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	if err := s.issueSession(w, r, u); err != nil {
+	if err := s.issueSession(w, r, u, "password"); err != nil {
 		httpErr(w, 500, err)
 		return
 	}

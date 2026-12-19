@@ -5,6 +5,8 @@
   import TokenList from '../components/TokenList.svelte'
   import Copy from '../components/Copy.svelte'
   import TwoFactor from '../components/TwoFactor.svelte'
+  import Passkeys from '../components/Passkeys.svelte'
+  import Sessions from '../components/Sessions.svelte'
   import McpConnect from '../components/McpConnect.svelte'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
@@ -81,6 +83,15 @@
       <div class="mt-5 flex justify-end"><button class="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Change password'}</button></div>
     </form>
     <TwoFactor />
+    <Passkeys />
+  {/if}
+
+  {#if hasAccount}
+    <section class="card mt-6 p-6" aria-labelledby="h-sess">
+      <h2 id="h-sess" class="text-[15px] font-semibold">Sessions</h2>
+      <p class="mb-4 mt-1 text-[13px] text-muted">Browsers signed in to your account. Revoke one you do not recognise, then change your password.</p>
+      <Sessions />
+    </section>
   {/if}
 
   <section class="card mt-6 p-6" aria-labelledby="h-tok">

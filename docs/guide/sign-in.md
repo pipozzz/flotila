@@ -20,6 +20,28 @@ code; a code works once. Turning it on signs out the user's other sessions.
 An admin can turn it off for a user who lost their phone. API tokens and
 single sign-on do not ask for it.
 
+**Passkeys.** Under Account, *Add passkey* registers one with the
+browser: on this device (Touch ID, Windows Hello), a phone, a security key
+or a password manager. A user may have up to 20, named and removable. A
+passkey then signs in without a password (*Sign in with a passkey*; the
+device checks your fingerprint, face or PIN). For a user with two-factor
+sign-in on, it also stands in for the code after the password. Adding one
+needs a sign-in in the last 15 minutes or the password, so a stolen session
+cannot plant a passkey. An admin can remove a user's passkeys (a lost
+device). Passkeys are bound to the host name flotila is reached at
+(`FLOTILA_PUBLIC_URL`, or the request's host): they do not work on another
+admin domain. flotila asks for no attestation, so any authenticator works.
+The browser must export the public key (`getPublicKey()`): current Chrome,
+Edge, Safari and Firefox do.
+
+**Sessions.** A browser sign-in lasts 12 hours. Account lists your signed-in
+browsers (address, browser, how it signed in, when it was last active) and
+revokes one or all others. An admin does the same for any user under Users
+(*Sessions*); *Sign out everywhere* also ends sessions that have no record
+(issued by an older flotila, or while the cluster had no quorum). A
+revocation reaches every control-plane replica within 10 seconds. Signing out,
+changing the password and turning on two-factor end sessions too.
+
 **Single sign-on.** Admins add providers under Users (or
 `PUT /api/sso/providers/{name}`): any OpenID Connect issuer (Google,
 Microsoft, GitLab, Keycloak, Authentik, …), GitHub, or a SAML 2.0

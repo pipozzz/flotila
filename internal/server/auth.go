@@ -50,6 +50,9 @@ type identity struct {
 	// need: the role the route requires (set by need()); sees() then
 	// counts only projects where the identity has it.
 	need auth.Role
+	// session: the browser session's ID (Via "session"; empty for one
+	// without a record).
+	session string
 }
 
 // noProjects stands for "sees none" in Projects (an empty list means all).
@@ -341,7 +344,12 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil || u.Gen != sess.Gen || u.Disabled {
 			return identity{}, errUnauth
 		}
-		return s.identityFor(u, "session", nil), nil
+		if !s.sessionLive(r, u, sess) {
+			return identity{}, errUnauth
+		}
+		id := s.identityFor(u, "session", nil)
+		id.session = sess.ID
+		return id, nil
 	}
 	// Dev mode: no root token and no users yet.
 	if s.token == "" {
@@ -470,7 +478,17 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			// The password was right; ask for the second factor.
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]any{"error": "enter the code from your authenticator app", "totp_required": true})
+			out := map[string]any{"error": "enter the code from your authenticator app", "totp_required": true}
+			if len(u.Passkeys) > 0 {
+				// A passkey may stand in for the code.
+				pk, err := s.passkey2FA(r, u)
+				if err != nil {
+					httpErr(w, 500, err)
+					return
+				}
+				out["passkey"] = pk
+			}
+			json.NewEncoder(w).Encode(out)
 			return
 		}
 		if auth.IsRecoveryCode(body.Code) {
@@ -488,7 +506,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.issueSession(w, r, u); err != nil {
+	if err := s.issueSession(w, r, u, "password"); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
@@ -502,6 +520,7 @@ func isHTTPS(r *http.Request) bool {
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	s.endSession(r)
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r)})
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -568,25 +587,11 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	if err := s.issueSession(w, r, u); err != nil {
+	if err := s.issueSession(w, r, u, "password"); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// issueSession sets the session cookie for u.
-func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, u *auth.User) error {
-	key, err := s.sessionKey()
-	if err != nil {
-		return err
-	}
-	exp := time.Now().Add(auth.SessionTTL)
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: auth.SignSession(key, auth.Session{User: u.Name, Gen: u.Gen, Expires: exp}),
-		Path: "/", Expires: exp, HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: isHTTPS(r),
-	})
-	return nil
 }
 
 type userView struct {
@@ -606,6 +611,7 @@ type userView struct {
 	// Disabled: cannot sign in; SCIM: the provider managing the account.
 	Disabled bool   `json:"disabled"`
 	SCIM     string `json:"scim,omitempty"`
+	Passkeys int    `json:"passkeys"`
 }
 
 func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
@@ -613,7 +619,7 @@ func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
 	if sso == nil {
 		sso = map[string]string{}
 	}
-	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM}
+	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys)}
 	if v.Bindings == nil {
 		v.Bindings = []auth.Binding{}
 	}

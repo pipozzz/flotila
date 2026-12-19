@@ -44,6 +44,7 @@ type Server struct {
 	latest    latestCache // newest Nomad, Consul and flotila releases
 	key       []byte      // session signing key, cached
 	logins    limiter
+	sessCache sessionCache
 
 	uptimeState
 	secretsState
@@ -83,6 +84,8 @@ func (s *Server) Handler() http.Handler {
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/auth/ci-token", s.ciToken)
+	mux.HandleFunc("POST /api/login/passkey/options", s.passkeyLoginOptions)
+	mux.HandleFunc("POST /api/login/passkey", s.passkeyLogin)
 	mux.HandleFunc("GET /api/system", s.need(V, s.system))
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
@@ -146,6 +149,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/me/totp/recovery", s.need(V, s.totpRecovery))
 	mux.HandleFunc("DELETE /api/me/totp", s.need(V, s.totpDisable))
 	mux.HandleFunc("DELETE /api/users/{name}/totp", s.need(A, s.resetTOTP))
+	mux.HandleFunc("GET /api/me/passkeys", s.need(V, s.listPasskeys))
+	mux.HandleFunc("POST /api/me/passkeys/options", s.need(V, s.passkeyOptions))
+	mux.HandleFunc("POST /api/me/passkeys", s.need(V, s.addPasskey))
+	mux.HandleFunc("PATCH /api/me/passkeys/{id}", s.need(V, s.renamePasskey))
+	mux.HandleFunc("DELETE /api/me/passkeys/{id}", s.need(V, s.deletePasskey))
+	mux.HandleFunc("DELETE /api/users/{name}/passkeys", s.need(A, s.resetPasskeys))
+	mux.HandleFunc("GET /api/me/sessions", s.need(V, s.listSessions))
+	mux.HandleFunc("DELETE /api/me/sessions", s.need(V, s.deleteSessions))
+	mux.HandleFunc("DELETE /api/me/sessions/{id}", s.need(V, s.deleteSession))
+	mux.HandleFunc("GET /api/users/{name}/sessions", s.need(A, s.listSessions))
+	mux.HandleFunc("DELETE /api/users/{name}/sessions", s.need(A, s.deleteSessions))
+	mux.HandleFunc("DELETE /api/users/{name}/sessions/{id}", s.need(A, s.deleteSession))
 	mux.HandleFunc("GET /api/sso", s.publicSSO)
 	mux.HandleFunc("GET /api/sso/{name}/login", s.ssoLogin)
 	mux.HandleFunc("GET /api/sso/{name}/callback", s.ssoCallback)

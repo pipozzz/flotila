@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,15 @@ func TestSession(t *testing.T) {
 	forged := b64([]byte("admin|3|9999999999")) + c[strings.Index(c, "."):]
 	if _, err := VerifySession(key, forged, now); err == nil {
 		t.Fatal("forged payload accepted")
+	}
+	// With a session ID; dropping the ID breaks the tag.
+	c = SignSession(key, Session{User: "eva", Gen: 3, Expires: now.Add(time.Hour), ID: "s1"})
+	if s, err := VerifySession(key, c, now); err != nil || s.ID != "s1" {
+		t.Fatalf("with id: %v %+v", err, s)
+	}
+	stripped := b64([]byte(fmt.Sprintf("eva|3|%d", now.Add(time.Hour).Unix()))) + c[strings.Index(c, "."):]
+	if _, err := VerifySession(key, stripped, now); err == nil {
+		t.Fatal("session without its id accepted")
 	}
 }
 

@@ -1129,8 +1129,8 @@ function planMock(p, file, url) {
 const fail = (status, msg, body) => { throw Object.assign(new Error(msg), { status, body }) }
 const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 const users = [
-  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [], totp: false, sso: {}, bindings: [] },
-  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, sso: { google: 'eva@firma.sk' }, bindings: [{ project: 'shop', role: 'admin' }] },
+  { name: 'peter', role: 'admin', has_password: true, tokens: 1, created: daysAgo(210), projects: [], totp: false, passkeys: 1, sso: {}, bindings: [] },
+  { name: 'eva', role: 'deployer', has_password: true, tokens: 0, created: daysAgo(64), projects: ['shop'], totp: true, passkeys: 2, sso: { google: 'eva@firma.sk' }, bindings: [{ project: 'shop', role: 'admin' }] },
   { name: 'marek', role: 'viewer', has_password: false, tokens: 0, created: daysAgo(12), projects: ['shop', 'blog'], totp: false, sso: { google: 'marek@firma.sk' }, bindings: [] },
   { name: 'github-ci', role: 'deployer', has_password: false, tokens: 2, created: daysAgo(150), projects: ['shop'], totp: false, sso: {}, bindings: [] },
 ]
@@ -1270,6 +1270,15 @@ const ssoProviders = [
   { name: 'okta', kind: 'saml', title: 'Okta', metadata_url: 'https://firma.okta.com/app/exk1/sso/saml/metadata', metadata: '<EntityDescriptor/>', groups: ['flotila'], auto_create: 'viewer', scim: true },
 ]
 const totp = { enabled: false, recovery_left: 0, has_password: true, pending: false }
+const passkeys = [{ id: 'pk-mac', name: 'MacBook Touch ID', synced: true, created: daysAgo(40), last_used: hoursAgo(20) }]
+const sessionsOf = {
+  peter: [
+    { id: 's-cur', created: hoursAgo(2), last_seen: hoursAgo(0.02), expires: hoursAgo(-10), ip: '178.41.22.10', user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15', method: 'passkey', current: true },
+    { id: 's-phone', created: hoursAgo(7), last_seen: hoursAgo(1.5), expires: hoursAgo(-5), ip: '89.173.4.201', user_agent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1', method: 'password', current: false },
+    { id: 's-linux', created: hoursAgo(11), last_seen: hoursAgo(9), expires: hoursAgo(-1), ip: '10.8.0.14', user_agent: 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0', method: 'sso:google', current: false },
+  ],
+  eva: [{ id: 's-eva', created: hoursAgo(3), last_seen: hoursAgo(0.3), expires: hoursAgo(-9), ip: '31.220.5.77', user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0', method: 'password+passkey', current: false }],
+}
 const mockCodes = () => Array.from({ length: 10 }, () => [5, 5].map((n) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('')).join('-'))
 
 export async function handle(method, path, body, { raw, signal, token } = {}) {
@@ -1285,9 +1294,11 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
   if (p === '/api/login') {
-    if (totp.enabled && !body?.code) fail(401, 'enter the code from your authenticator app', { error: 'enter the code from your authenticator app', totp_required: true })
+    if (totp.enabled && !body?.code) fail(401, 'enter the code from your authenticator app', { error: 'enter the code from your authenticator app', totp_required: true, ...(passkeys.length ? { passkey: { state: 'demo', options: { challenge: 'AAAA', allowCredentials: [] } } } : {}) })
     signedIn = true; renameMe(body?.username); return structuredClone(me)
   }
+  if (p === '/api/login/passkey/options') return { state: 'demo', options: { challenge: 'AAAA', rpId: location.hostname, allowCredentials: [], userVerification: 'required' } }
+  if (p === '/api/login/passkey') { signedIn = true; return structuredClone(me) }
   if (p === '/api/logout') { signedIn = false; return null }
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
@@ -1526,6 +1537,31 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (!(body?.code ?? '').trim()) fail(403, 'wrong two-factor code')
     totp.enabled = false; totp.recovery_left = 0
     users.find((x) => x.name === me.name) && (users.find((x) => x.name === me.name).totp = false)
+    return null
+  }
+  if (p === '/api/me/passkeys' && method === 'GET') return structuredClone(passkeys)
+  if (p === '/api/me/passkeys/options') return { state: 'demo', options: { challenge: 'AAAA', user: { id: 'AAAA', name: me.name } } }
+  if (p === '/api/me/passkeys' && method === 'POST') {
+    const pk = { id: body.id, name: body.name || `Passkey ${passkeys.length + 1}`, synced: true, created: new Date().toISOString() }
+    passkeys.push(pk); return structuredClone(pk)
+  }
+  if ((m = p.match(/^\/api\/me\/passkeys\/([^/]+)$/))) {
+    const i = passkeys.findIndex((x) => x.id === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'no such passkey')
+    if (method === 'DELETE') { passkeys.splice(i, 1); return null }
+    passkeys[i].name = body.name; return structuredClone(passkeys[i])
+  }
+  if ((m = p.match(/^\/api\/(?:me|users\/([^/]+))\/sessions(?:\/([^/]+))?$/))) {
+    const who = m[1] ? decodeURIComponent(m[1]) : me.name
+    const list = (sessionsOf[who] ??= [])
+    if (method === 'GET') return list.map((x) => ({ ...x, current: x.current && who === me.name }))
+    if (m[2]) { const i = list.findIndex((x) => x.id === decodeURIComponent(m[2])); if (i < 0) fail(404, 'no such session'); list.splice(i, 1); return null }
+    sessionsOf[who] = url.searchParams.get('others') === 'true' ? list.filter((x) => x.current) : []
+    return null
+  }
+  if ((m = p.match(/^\/api\/users\/([^/]+)\/passkeys$/))) {
+    const u = users.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such user')
+    u.passkeys = 0; if (u.name === me.name) passkeys.length = 0
     return null
   }
   if ((m = p.match(/^\/api\/users\/([^/]+)\/totp$/))) {
