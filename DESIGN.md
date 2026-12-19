@@ -570,6 +570,32 @@ written by the replica that won the state write.
   (status, snapshot, the check's output or the failing log's end) in
   `flotila/drills/<id>` with check-and-set, and the notify loop reports
   from those records (`drill_failed`, `drill_succeeded`).
+- **Password rotation** (`Database.Rotate`): the running server takes the
+  new password from the rotation itself (exec on the primary: `ALTER USER`,
+  `ACL SETUSER`), so with rotation on the db task's password template is
+  rendered with `change_mode = noop`: a variable change must not restart
+  the database (the env only matters when the data directory is created,
+  and a restart later reads the new value anyway). That costs one restart
+  when rotation is turned on, and a rotation refuses (409) until the
+  running job has the noop template. A run claims
+  `flotila/db-rotations/<id>` with check-and-set and writes the new
+  password into it before touching the database (`pending`, `applied`), so
+  a replica that dies midway leaves enough for the loop to finish: before
+  `applied` a failure changes nothing and is recorded, after it the
+  variables are retried until they take it (the database already has it).
+  Then the database's variable (`SetDBVars`, keeping the replica keys),
+  `syncDBBackup`, and every link variable `nomad/jobs/<job>/<group>` with an
+  item named after the database: services, cron, release and run jobs,
+  found by listing instead of from the app records so jobs of any kind are
+  covered; their templates restart the apps with a splay. `${{db.URL}}`
+  references change the resolved env's digest, and `refreshEnv` redeploys
+  those apps. MySQL (`RETAIN CURRENT PASSWORD`) and Redis (a second ACL
+  password) keep the old one for a 5 minute grace, ended by the loop;
+  Postgres and MariaDB have no dual passwords, so new connections with the
+  old one fail until each app restarts: the trade-off is documented rather
+  than hidden behind a second user, which would change the user name apps
+  connect with. Replicas are refused for now (each member's password and
+  the replication user would need the same dance).
 - **Disaster recovery**: `bootstrap.sh --restore` loads a snapshot into a
   new first node. The snapshot replaces the whole Raft state, so the new
   node's ACL bootstrap is reset (the old tokens come back), its client

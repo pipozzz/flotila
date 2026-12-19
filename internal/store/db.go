@@ -129,6 +129,10 @@ func (s *Store) PutVar(ns, path string, items map[string]string) error {
 // libsqlAuth mints a libsql database's credentials: sqld verifies Ed25519
 // JWTs with the public key (JWT_KEY), and PASSWORD is a token with full
 // access. The private key is not kept: a new token means a new key pair.
+// NewPassword is a fresh database password (as a database gets at
+// creation).
+func NewPassword() string { return randHex(20) }
+
 func randHex(n int) string {
 	buf := make([]byte, n)
 	rand.Read(buf)

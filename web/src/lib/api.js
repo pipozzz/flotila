@@ -176,6 +176,9 @@ export const api = {
   // Restore drills (backup.drill): recorded runs, start one now.
   drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
   runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),
+  // Password rotation (rotate): state and recent runs, rotate now.
+  rotation: (id) => req('GET', `/api/dbs/${enc(id)}/rotation`),
+  rotate: (id) => req('POST', `/api/dbs/${enc(id)}/rotate`),
   // Point-in-time recovery (postgres with backup.pitr): the window, a
   // restore into a new database, its progress, and moving apps over.
   pitrWindow: (id) => req('GET', `/api/dbs/${enc(id)}/pitr`),

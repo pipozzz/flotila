@@ -38,6 +38,10 @@ type dbFailoverModel struct {
 	AfterSeconds types.Int64 `tfsdk:"after_seconds"`
 }
 
+type dbRotateModel struct {
+	Every types.String `tfsdk:"every"`
+}
+
 type dbPoolerModel struct {
 	Mode       types.String `tfsdk:"mode"`
 	PoolSize   types.Int64  `tfsdk:"pool_size"`
@@ -59,6 +63,7 @@ type databaseModel struct {
 	Backup         *dbBackupModel   `tfsdk:"backup"`
 	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
 	Failover       *dbFailoverModel `tfsdk:"failover"`
+	Rotate         *dbRotateModel   `tfsdk:"rotate"`
 	PurgeOnDestroy types.Bool       `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool       `tfsdk:"wait_for_healthy"`
 }
@@ -95,6 +100,9 @@ type apiDB struct {
 	Failover *struct {
 		AfterSeconds int64 `json:"after_seconds,omitempty"`
 	} `json:"failover,omitempty"`
+	Rotate *struct {
+		Every string `json:"every,omitempty"`
+	} `json:"rotate,omitempty"`
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -160,6 +168,12 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"after_seconds": schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(60),
 				Description: "Seconds with the primary's node down before a replica is promoted (30-3600)."},
 		}}
+	attrs["rotate"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Postgres, MySQL 8+, MariaDB and Redis without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL and Redis keep the old password for 5 minutes. Turning it on restarts the database once.",
+		Attributes: map[string]schema.Attribute{
+			"every": schema.StringAttribute{Optional: true,
+				Description: "Rotate on this schedule: days (\"30d\") or a duration (\"720h\"), 1 to 365 days. Unset: on demand only."},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -203,6 +217,13 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 			fo["after_seconds"] = *v
 		}
 		b["failover"] = fo
+	}
+	if ro := m.Rotate; ro != nil {
+		rot := map[string]any{}
+		if v := strPtr(ro.Every); v != nil && *v != "" {
+			rot["every"] = *v
+		}
+		b["rotate"] = rot
 	}
 	if p := m.Pooler; p != nil {
 		pl := map[string]any{}
@@ -289,6 +310,13 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	m.Failover = nil
 	if f := d.Failover; f != nil {
 		m.Failover = &dbFailoverModel{AfterSeconds: types.Int64Value(f.AfterSeconds)}
+	}
+	m.Rotate = nil
+	if ro := d.Rotate; ro != nil {
+		m.Rotate = &dbRotateModel{Every: types.StringNull()}
+		if ro.Every != "" {
+			m.Rotate.Every = types.StringValue(ro.Every)
+		}
 	}
 	m.Pooler = nil
 	if p := d.Pooler; p != nil {

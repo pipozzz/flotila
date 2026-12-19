@@ -37,6 +37,13 @@ mock dátach (dev server nemá restic úložisko).
   (plán, kontrola, posledné behy so stavom, snapshotom, výsledkom kontroly
   alebo chybou; „Run drill now“ pre deployera, kým beží, obnovuje sa každých
   5 s). Prehľad DB ukazuje plán skúšky v karte Backups.
+- Rotácia hesla (`rotate`, postgres/mysql/mariadb/redis bez replík): vo
+  formulári DB prepínač „Password rotation“ s výberom On demand only /
+  every 7/30/90/180 days (pri zapnutí/vypnutí varovanie o jednom reštarte).
+  Na Overview DB karta „Password rotation“: plán, posledná a ďalšia rotácia,
+  grace perióda (mysql, redis), chyba, posledných 5 behov, „Rotate now“
+  (deployer) s potvrdením koľko appiek sa reštartuje. Po rotácii sa skryjú
+  načítané credentials.
 - Cron: sekcia „Cron jobs“ vo formulári appky (názov, plán, časová zóna, príkaz,
   zdroje, zapnuté/pozastavené) a záložka Cron v detaile appky (ak má záznamy):
   ďalší beh, posledné behy so stavom, log behu, **Run now** (deployer).
@@ -393,3 +400,4 @@ Node je len v build stage. CI: rovnaký `npm ci && npm run build` pred
 - 2026-12-19: dáta v náhľadoch PR: v karte „Pull request previews“ v nastaveniach projektu pod poliami zoznam „Data in the preview's databases“, jeden riadok na databázu zdrojového prostredia: výber Empty / Latest backup of <env> (s poľom „No older than“, predvolene 7d; pre meilisearch a nats zakázané) / Seed command (výber appky a príkaz, uloží sa ako `sh -c`). V detaile databázy v prostredí pr-N na Overview karta „Preview data: Filled / Restoring the backup / Seeding / Not filled“ so zdrojom, snapshotom alebo behom (odkaz na Runs appky) a dôvodom; kým beží, obnovuje sa každé 4 s. V mocku má shop prostredie pr-412 s databázou main naplnenou zo zálohy staging.
 - 2026-12-19: flotila init / aplikácie z nahraného adresára: v AppForm pri „Deploy from“ tretia možnosť „Local directory“ (ikona upload, „flotila deploy -dir“). Nemá repozitár, vetvu, token, spojenie ani config file, iba builder, Dockerfile, kontext a statický web; namiesto repozitára je info s príkazom `flotila deploy -a … -dir .` (alebo `flotila init`). Po uložení toast „Saved: the first flotila deploy -dir builds and deploys it“. Mock vracia `waiting: upload`.
 - 2026-12-19: GitHub deployments: v detaile appky z GitHub spojenia pri „Repository“ odkaz „deployments on GitHub“ na stránku prostredia v repozitári. V karte GitHub spojení text spomína deployments aj nové oprávnenie.
+- 2026-12-19: rotácia hesla databázy: prepínač vo formulári DB a karta „Password rotation“ na Overview DB (pozri vyššie). V mocku má rotáciu shop/production/cache (redis, every 30d) s dvoma behmi; Rotate now prejde hneď a 20 s ukazuje grace periódu.

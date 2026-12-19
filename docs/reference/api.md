@@ -518,7 +518,11 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  when removed while apps link with "pooled"),
                                  "failover":{"after_seconds":60} (with replicas: promote
                                  a replica when the primary's node is down that long,
-                                 30-3600; GET also has "failovers", the latest ones), see
+                                 30-3600; GET also has "failovers", the latest ones),
+                                 "rotate":{"every":"30d"} (postgres, mysql 8+, mariadb,
+                                 redis without replicas: password rotation, {} = on
+                                 demand only, every 1d-365d; turning it on restarts the
+                                 database once), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -578,6 +582,14 @@ GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that
                                  "finished"}]}, the last 20, newest first
 POST   /api/dbs/{id}/drills    start a restore drill now (deployer; 422 without
                                  backup.drill)
+GET    /api/dbs/{id}/rotation  password rotation: {"enabled","every","status":
+                                 "idle|rotating|grace","started","grace_until","last",
+                                 "next","error","runs":[{"time","by","ok","error"}]}
+                                 (the last 10, newest first; never a password)
+POST   /api/dbs/{id}/rotate    rotate the password now (deployer) → the same view;
+                                 422 when rotation is off (rotate) or the kind cannot,
+                                 409 while one runs or before the database runs the
+                                 job with rotation on; 502 when the database refused
 GET    /api/dbs/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}

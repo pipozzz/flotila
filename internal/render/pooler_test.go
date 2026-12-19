@@ -38,3 +38,25 @@ func TestPooledLink(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+
+func TestRotationTemplate(t *testing.T) {
+	d := &app.Database{ID: "shop--production--main", Name: "main", Kind: "mysql", Version: "8.4", CPU: 500, MemoryMB: 512}
+	mode := func() string {
+		for _, tm := range DBJob(d).TaskGroups[0].Tasks[0].Templates {
+			if *tm.DestPath == "secrets/db.env" {
+				if tm.ChangeMode == nil {
+					return ""
+				}
+				return *tm.ChangeMode
+			}
+		}
+		return "none"
+	}
+	if m := mode(); m != "" {
+		t.Fatalf("without rotation: %q", m)
+	}
+	d.Rotate = &app.Rotation{Every: "30d"}
+	if m := mode(); m != "noop" {
+		t.Fatalf("with rotation: %q", m)
+	}
+}
