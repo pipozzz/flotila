@@ -493,7 +493,20 @@ func (s *Server) stepRollout(ro *store.Rollout) {
 			case err != nil:
 				slog.Warn("rollout: deployments", "app", t.ID, "err", err)
 			case ours != nil && ours.Status == "successful":
-				t.Status, t.Finished = "healthy", now
+				// An app that verifies its deploys is healthy once its
+				// checks passed; a failed verification already rolled
+				// the app back (or only notifies), so the rollout stops
+				// without putting values back itself.
+				switch v := s.verifyState(t.ID, t.Version); v.Status {
+				case "waiting", "verifying":
+					break
+				case "failed", "rolled_back":
+					t.Previous = nil
+					s.failTarget(r, ro, t, "verification "+v.Status+": "+v.Reason)
+					return
+				default:
+					t.Status, t.Finished = "healthy", now
+				}
 			case ours != nil && (ours.Status == "failed" || ours.Status == "cancelled"):
 				s.failTarget(r, ro, t, "deployment "+ours.Status+": "+ours.StatusDescription)
 				return

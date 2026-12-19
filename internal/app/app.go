@@ -153,6 +153,9 @@ type Service struct {
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
 	// Placement: node pool and spread (placement.go).
 	Placement *Placement `json:"placement,omitempty"`
+	// Verify: HTTP checks after a deploy turns healthy, with a rollback
+	// when they fail (verify.go).
+	Verify *Verify `json:"verify,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -457,6 +460,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateSleep(pre)...)
 	errs = append(errs, sv.validateStart(pre)...)
 	errs = append(errs, sv.validateSchedule(pre)...)
+	errs = append(errs, sv.validateVerify(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

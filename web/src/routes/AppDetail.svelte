@@ -14,6 +14,7 @@
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
   import History from '../components/History.svelte'
+  import Verification from '../components/Verification.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import Copy from '../components/Copy.svelte'
   import Modal from '../components/Modal.svelte'
@@ -194,6 +195,10 @@
 
   <FreezeBanner {id} />
   <PendingChanges {id} />
+
+  {#if app?.services?.some((s) => s.verify)}
+    {#key id}<Verification {id} />{/key}
+  {/if}
 
   {#if app?.services?.some((s) => s.deploy?.strategy === 'canary' || s.deploy?.strategy === 'blue_green')}
     {#key id}<Canary {id} onchange={reload} />{/key}

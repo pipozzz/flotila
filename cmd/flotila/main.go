@@ -96,6 +96,7 @@ func main() {
 	go srv.Reconcile(ctx, 10*time.Second)
 	go srv.Notify(ctx, 20*time.Second)
 	go srv.Rollouts(ctx, 5*time.Second)
+	go srv.Verifications(ctx, 2*time.Second)
 	go srv.Watches(ctx, time.Minute)
 	go srv.Uptime(ctx, 10*time.Second)
 	go srv.SecretRefresh(ctx, time.Minute)

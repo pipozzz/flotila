@@ -303,7 +303,12 @@ and API tokens limited to projects and capped by role; canary and blue-green dep
 weights from service meta `flotila_weight` or the edge variable's
 `CANARY_WEIGHTS`, header/cookie routing, promote/abort/weight, auto-promote
 loop that aborts on a firing alert; `app/deploy.go`, `server/canary.go`,
-`flotila canary`, docs/guide/canary.md); sleeping idle apps (a
+`flotila canary`, docs/guide/canary.md); deploy verification (a service's
+`verify`: HTTP checks on the new instances for a window after the
+deployment is healthy, a failure rolls back to the record the previous
+deploy deployed, `flotila/verify/<app>` written from `deployApp`;
+rollouts wait for it; `app/verify.go`, `server/verify.go`,
+docs/guide/verification.md); sleeping idle apps (a
 web service's `sleep_after`: scale to 0 without edge requests, the edge's
 `SLEEPING` sites wake it through the control plane's `/wake/_domain/`,
 previews' default `previews.sleep_after`; `app/sleep.go`,

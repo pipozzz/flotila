@@ -168,6 +168,7 @@ func TestIntegration(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.Rollouts(ctx, time.Second)
+	go s.Verifications(ctx, time.Second)
 
 	hs := httptest.NewServer(s.Handler())
 	defer hs.Close()
@@ -1141,6 +1142,73 @@ done`
 			if c, _ := get("/other"); c != 200 {
 				t.Fatalf("/other: %d", c)
 			}
+		}
+	})
+
+	t.Run("deploy verification", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--verified"
+		spec := func(body, v string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "env": map[string]string{"V": v}, "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32,
+					"verify": map[string]any{"path": "/", "body": body, "for": "10s", "every": "2s", "failures": 2}}}}
+		}
+		bad := spec("x", "0")
+		bad["services"].([]any)[0].(map[string]any)["verify"].(map[string]any)["path"] = "health"
+		root.must(422, "PUT", "/api/apps/"+id, bad)
+		root.must(200, "PUT", "/api/apps/"+id, spec("Hostname", "1"))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitVerify := func(want string) any {
+			t.Helper()
+			var last any
+			for deadline := time.Now().Add(4 * time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				code, v := root.call("GET", "/api/apps/"+id+"/verification", nil)
+				last = v
+				if code != 200 {
+					continue
+				}
+				switch st := get(v, "status"); st {
+				case want:
+					return v
+				case "passed", "failed", "rolled_back", "skipped", "superseded":
+					t.Fatalf("verification %v, want %s: %v", st, want, v)
+				}
+			}
+			t.Fatalf("verification not %s: %v", want, last)
+			return nil
+		}
+		v := waitVerify("passed")
+		if get(v, "services", 0, "rounds").(float64) < 5 || get(v, "services", 0, "last_ok") != true || get(v, "previous") != nil || get(v, "deployed") != nil {
+			t.Fatalf("passed: %v", v)
+		}
+		first := get(v, "version").(float64)
+
+		// A version whose checks fail is rolled back to the one before.
+		root.must(200, "PUT", "/api/apps/"+id, spec("no-such-text", "2"))
+		v = waitVerify("rolled_back")
+		if get(v, "version").(float64) <= first || get(v, "rolled_back_to").(float64) <= get(v, "version").(float64) ||
+			!strings.Contains(fmt.Sprint(get(v, "reason")), `body without "no-such-text"`) {
+			t.Fatalf("rolled back: %v", v)
+		}
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "services", 0, "verify", "body") != "Hostname" {
+			t.Fatalf("config not put back: %v", get(a, "app", "services"))
+		}
+		if st, err := s.store.Get(id); err != nil || st.Env["V"] != "1" {
+			t.Fatalf("env not put back: %v %v", st, err)
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil || *job.Version != uint64(get(v, "rolled_back_to").(float64)) {
+			t.Fatalf("job version %v %v", job.Version, err)
+		}
+		// The rollback is not verified again; the failure is a deploy_failed event.
+		evs := s.verifyEvents(time.Now().Add(-time.Hour))
+		if len(evs) != 1 || evs[0].Event != "deploy_failed" || !strings.Contains(evs[0].Detail, "rolled back") {
+			t.Fatalf("events %+v", evs)
+		}
+		time.Sleep(3 * time.Second)
+		if v := root.must(200, "GET", "/api/apps/"+id+"/verification", nil); get(v, "status") != "rolled_back" {
+			t.Fatalf("after the rollback: %v", v)
 		}
 	})
 

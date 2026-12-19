@@ -106,6 +106,7 @@ function noteEnv(id, before, after, changed = [], restored) {
 }
 
 function putApp(id, b) {
+  if ((b.services ?? []).some((x) => x.verify)) verifyStarted[id] = { at: Date.now(), version: (verifyStarted[id]?.version ?? 6) + 1, fail: (b.services ?? []).some((x) => x.verify?.body === 'fail') }
   const [project, environment, name] = id.split('--')
   const prev = defs[id] ?? (apps.some((a) => a.id === id) ? appDetail(id).app : null)
   const def = { ...(prev ?? {}), ...b, id, name: prev?.name ?? b.name ?? name, project: prev?.project ?? project, environment: prev?.environment ?? environment }
@@ -403,6 +404,7 @@ function appDetail(id) {
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] } } : {}),
+        ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -428,6 +430,29 @@ function appDetail(id) {
 
 // ---- canary: shop production web holds version 42 for promotion ----
 const canaries = { 'shop--production--web': { version: 42, healthy: new Date(Date.now() - 3 * 60e3), weight: 10 } }
+// Deploy verification: a save of an app with verify starts one that
+// waits 5 s for the deployment, checks for 20 s and passes (or, with
+// verify body "fail", is rolled back after three rounds); other verifying
+// apps show a pass from 20 minutes ago.
+const verifyStarted = {}
+function verificationMock(id) {
+  const a = appDetail(id).app
+  const svcs = (a.services ?? []).filter((x) => x.verify)
+  if (!svcs.length) fail(404, 'no verification: no service of this app has verify, or it was not deployed since')
+  const st = verifyStarted[id] ?? { at: Date.now() - 20 * 60e3 - 25e3, version: 6 }
+  const t = (Date.now() - st.at) / 1000, iso = (sec) => new Date(st.at + sec * 1000).toISOString()
+  const rounds = Math.max(0, Math.min(Math.floor((t - 5) / 5) + 1, st.fail ? 3 : 5))
+  const v = { app: id, project: a.project, version: st.version, started: iso(0), services: [] }
+  if (t < 5) return { ...v, status: 'waiting', services: svcs.map((x) => ({ name: x.name, rounds: 0, failed: 0, failed_total: 0, instances: 0, last_ok: false })) }
+  v.since = iso(5)
+  v.services = svcs.map((x) => st.fail
+    ? { name: x.name, rounds, failed: rounds, failed_total: rounds, instances: x.count ?? 1, last_ok: false, last: `instance 3f2a91c0: status 200, body without "${x.verify.body}"`, at: iso(5 + 5 * rounds) }
+    : { name: x.name, rounds, failed: 0, failed_total: 0, instances: x.count ?? 1, last_ok: rounds > 0, last: rounds ? `${x.count ?? 1} instances passed` : undefined, at: iso(5 + 5 * rounds) })
+  if (st.fail && rounds >= 3) return { ...v, status: 'rolled_back', reason: `service ${svcs[0].name} failed 3 rounds in a row: ${v.services[0].last}`, finished: iso(20), rolled_back_to: st.version + 1 }
+  if (!st.fail && t >= 25) return { ...v, status: 'passed', reason: `checked for ${svcs[0].verify.for ?? '1m'}`, finished: iso(25) }
+  return { ...v, status: 'verifying' }
+}
+
 function canaryMock(method, id, action, body) {
   const a = appDetail(id).app, c = canaries[id]
   const view = () => {
@@ -1935,6 +1960,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if (p === '/api/cluster/metrics') return history('cluster', '', url.searchParams.get('range'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/canary(?:\/(promote|abort|weight))?$/))) return canaryMock(method, decodeURIComponent(m[1]), m[2], body)
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/verification$/))) return verificationMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scaling$/))) {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
     const now = Date.now() * 1e6, min = 60e9 * 1e3 / 1e3

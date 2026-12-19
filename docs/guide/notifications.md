@@ -7,6 +7,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed`, `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)) and `db_failover` ([automatic failover](/guide/databases#automatic-failover)) by default; also `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
+`deploy_verified` ([deploy verification](/guide/verification)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,
 `app_wake` ([sleeping apps](/guide/sleeping)), `approval_requested`,
 `approval_decided` ([deploy approvals](/guide/approvals))) and [alerts](#alerts) (`node_down`, `service_down`,
