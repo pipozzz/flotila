@@ -60,6 +60,40 @@ The project settings show, under **Quota and usage**:
 Quotas (what a save may reserve) count an autoscaled service at its
 maximum; the estimate counts what runs now, so the two can differ.
 
+## Budgets
+
+A project can have a **monthly budget**, for the whole project and/or per
+environment, in the prices' currency. Set it under **Cost estimate** →
+**Set a budget** (an admin of the project), in `flotila.yaml`, with
+Terraform (`budget` of `flotila_project`) or in the project's PUT:
+
+```json
+{
+  "budget": {
+    "monthly": 500,
+    "environments": { "production": 350 },
+    "basis": "reserved",
+    "thresholds": [80, 100]
+  }
+}
+```
+
+- The **forecast** is the estimate's monthly figure: what the running
+  instances and databases reserve now (`basis: reserved`, the default),
+  or what they use (`running`, needs the metrics), as a month. It is not
+  what was spent so far: flotila keeps no ledger, so a change shows in
+  the forecast as soon as it runs.
+- Each **threshold** (percent of a budget, 80 and 100 by default, at most
+  5) that a forecast reaches is an alert of kind `budget`
+  ([alerts](/guide/notifications#alerts)): one per project or environment
+  and threshold, sent after 15 minutes and resolved when the forecast
+  falls below. Rules, channels, silences and history work as for every
+  alert; a rule's own threshold does not apply to this kind. The
+  forecasts are computed every 5 minutes.
+- The card shows each budget as a meter with its forecast and percent.
+- Omitted in a project's PUT, the budget is kept; `{}` removes it.
+  Without prices there is no forecast and no alert.
+
 ## API
 
 ```

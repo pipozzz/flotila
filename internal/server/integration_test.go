@@ -1431,6 +1431,44 @@ done`
 		if item == nil || get(item, "cost", "cpu") != 0.4 || get(item, "cost", "memory") != 1.0 || get(item, "cost", "total") != 1.4 {
 			t.Fatalf("item: %v", item)
 		}
+		// A budget: staging's forecast is over its 1 EUR, the project's
+		// under its million; the alert observations follow.
+		pr, err := s.store.GetProject(proj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		budgetPut := func(code int, b any) any {
+			return root.must(code, "PUT", "/api/projects/"+proj, map[string]any{"description": pr.Description, "budget": b})
+		}
+		budgetPut(422, map[string]any{"environments": map[string]any{"nope": 5}})
+		budgetPut(422, map[string]any{"monthly": 5, "basis": "used"})
+		if b := budgetPut(200, map[string]any{"monthly": 1e6, "environments": map[string]any{"staging": 1}}); fmt.Sprint(get(b, "budget", "thresholds")) != "[80 100]" || get(b, "budget", "basis") != "reserved" {
+			t.Fatalf("defaults: %v", get(b, "budget"))
+		}
+		c := root.must(200, "GET", "/api/projects/"+proj+"/costs", nil)
+		if get(c, "budget", "currency") != "EUR" || get(c, "budget", "environments", "staging", "reached") != 100.0 ||
+			get(c, "budget", "project", "reached") != nil || get(c, "budget", "project", "budget") != 1e6 {
+			t.Fatalf("budget status: %v", get(c, "budget"))
+		}
+		obs, err := s.computeBudgetObservations()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var targets []string
+		for _, o := range obs {
+			if o.project == proj {
+				targets = append(targets, o.target)
+			}
+		}
+		if fmt.Sprint(targets) != "["+proj+"/staging@80 "+proj+"/staging@100]" {
+			t.Fatalf("observations: %v", targets)
+		}
+		if b := budgetPut(200, nil); get(b, "budget", "monthly") != 1e6 { // omitted: kept
+			t.Fatalf("kept: %v", b)
+		}
+		if b := budgetPut(200, map[string]any{}); get(b, "budget") != nil {
+			t.Fatalf("removed: %v", b)
+		}
 		root.must(404, "GET", "/api/projects/nope/costs", nil)
 		root.must(204, "DELETE", "/api/pricing", nil)
 		if c := root.must(200, "GET", "/api/projects/"+proj+"/costs", nil); get(c, "pricing") != nil || get(c, "total", "cost") != nil {

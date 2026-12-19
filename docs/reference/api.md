@@ -190,6 +190,10 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "access":{"max_hours","approvers","break_glass"}: just-in-time
                                  access requests (an admin of the project; omitted keeps it,
                                  {} removes it), see [Just-in-time access](/guide/access)
+                                 "budget":{"monthly","environments":{env:amount},"basis":
+                                 "reserved"|"running","thresholds":[80,100]}: monthly cost
+                                 budget (an admin of the project; omitted keeps it, {} removes
+                                 it), see [Budgets](/guide/costs#budgets)
 GET    /api/policies             {"policies":[…]}: the global policies, for every project
 PUT    /api/policies             {"policies":[…]}: replace them (admin)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
@@ -220,6 +224,10 @@ GET    /api/projects/{project}/dora?days=30  DORA metrics over 7, 30 or 90 days:
                                  rollbacks, change_failure_rate, lead_time_median_s,
                                  time_to_restore_mean_s, ratings; see
                                  [Delivery metrics](/guide/dora)
+                                 running_cost}],"savings":{range,cpu,memory_mb,cost},"budget":
+                                 {currency,basis,thresholds,project:{budget,forecast,percent,
+                                 reached},environments:{env:{…}}}} (costs absent without prices,
+                                 budget only with a budget); see [Cost estimates](/guide/costs)
 GET    /api/projects/{project}/rightsizing?range=7d  every service's reserved CPU/memory
                                  against its usage over 7d or 14d, suggestions, the saving,
                                  the quota; see [Right-sizing](/guide/rightsizing)

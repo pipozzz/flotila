@@ -275,7 +275,7 @@
   <CITrust {project} />
 
   <ProjectUsage {project} />
-  <ProjectCosts {project} />
+  <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
   <ProjectDORA {project} />
 
   <Rightsizing {project} />

@@ -1547,6 +1547,18 @@ env change does not report a lead time of weeks. Time to restore pairs
 the firing and resolved notifications of the alerts that mean users are
 affected, which makes it as good as the alert rules are; a separate
 incident record would be more exact but would need people to keep it.
+Budgets compare a monthly amount with the estimate's monthly forecast
+(the cost of what runs now, as a month) rather than with spending so far:
+flotila keeps no ledger, and a forecast warns the moment a change makes
+the month too expensive instead of near its end. A budget is a field of
+the project (kept when omitted, like the other admin-only project
+fields), and its thresholds become observations of the alert kind
+`budget`, one per scope and threshold, so the existing pending/firing
+state, rules, channels, silences and history apply and an alert resolves
+by itself when the forecast drops. The thresholds live in the budget, not
+in an alert rule, because they are percentages of that project's amount.
+Forecasts cost a job summary per app and a metrics query, so the alert
+loop computes them at most every 5 minutes per replica.
 
 ### Upgrades and data versions
 

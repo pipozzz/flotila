@@ -34,6 +34,9 @@ resource "flotila_project" "shop" {
   ]
   # Admin here on request, for up to 8 hours, approved by the release team.
   access = { max_hours = 8, approvers = "release" }
+
+  # 500 a month for the project, 350 of it for production; alerts at 80% and 100%.
+  budget = { monthly = 500, environments = { production = 350 } }
 }
 ```
 
@@ -48,6 +51,7 @@ resource "flotila_project" "shop" {
 ### Optional
 
 - `access` (Attributes) Just-in-time access: users who see the project ask for deployer or admin here for up to max_hours with a reason; an admin of the project (or the approvers team) approves and the role ends by itself. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--access))
+- `budget` (Attributes) Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--budget))
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
 - `policies` (Attributes List) Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--policies))
@@ -70,6 +74,17 @@ Optional:
 
 - `approvers` (String) A team whose members approve, next to the project's admins.
 - `break_glass` (Boolean) A request may approve itself (notified as access_break_glass).
+
+
+<a id="nestedatt--budget"></a>
+### Nested Schema for `budget`
+
+Optional:
+
+- `basis` (String) reserved (default: what the running instances and databases reserve) or running (what they use, from the metrics).
+- `environments` (Map of Number) Budget per environment, e.g. { production = 300 }.
+- `monthly` (Number) Budget for the whole project.
+- `thresholds` (List of Number) Percent of a budget that alert, default [80, 100].
 
 
 <a id="nestedatt--freezes"></a>

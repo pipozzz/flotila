@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -131,6 +133,20 @@ type apiAccess struct {
 	BreakGlass bool   `json:"break_glass,omitempty"`
 }
 
+type budgetModel struct {
+	Monthly      types.Float64 `tfsdk:"monthly"`
+	Environments types.Map     `tfsdk:"environments"`
+	Basis        types.String  `tfsdk:"basis"`
+	Thresholds   types.List    `tfsdk:"thresholds"`
+}
+
+type apiBudget struct {
+	Monthly      float64            `json:"monthly,omitempty"`
+	Environments map[string]float64 `json:"environments,omitempty"`
+	Basis        string             `json:"basis,omitempty"`
+	Thresholds   []int64            `json:"thresholds,omitempty"`
+}
+
 type keyModel struct {
 	Name      types.String `tfsdk:"name"`
 	PublicKey types.String `tfsdk:"public_key"`
@@ -161,6 +177,7 @@ type projectModel struct {
 	Signatures   *signaturesModel `tfsdk:"signatures"`
 	Policies     []policyModel    `tfsdk:"policies"`
 	Access       *accessModel     `tfsdk:"access"`
+	Budget       *budgetModel     `tfsdk:"budget"`
 }
 
 type apiProject struct {
@@ -182,6 +199,7 @@ type apiProject struct {
 	Signatures *apiSignatures `json:"signatures,omitempty"`
 	Policies   []apiPolicy    `json:"policies,omitempty"`
 	Access     *apiAccess     `json:"access,omitempty"`
+	Budget     *apiBudget     `json:"budget,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -268,6 +286,14 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"approvers":   schema.StringAttribute{Optional: true, Description: "A team whose members approve, next to the project's admins."},
 					"break_glass": schema.BoolAttribute{Optional: true, Description: "A request may approve itself (notified as access_break_glass)."},
 				}},
+			"budget": schema.SingleNestedAttribute{Optional: true,
+				Description: "Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"monthly":      schema.Float64Attribute{Optional: true, Description: "Budget for the whole project."},
+					"environments": schema.MapAttribute{Optional: true, ElementType: types.Float64Type, Description: "Budget per environment, e.g. { production = 300 }."},
+					"basis":        schema.StringAttribute{Optional: true, Description: "reserved (default: what the running instances and databases reserve) or running (what they use, from the metrics)."},
+					"thresholds":   schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Percent of a budget that alert, default [80, 100]."},
+				}},
 		},
 	}
 }
@@ -351,6 +377,23 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			a["break_glass"] = true
 		}
 		b["access"] = a
+	}
+	if bg := m.Budget; bg != nil {
+		bb := map[string]any{"monthly": bg.Monthly.ValueFloat64()}
+		if !bg.Environments.IsNull() && !bg.Environments.IsUnknown() {
+			envs := map[string]float64{}
+			bg.Environments.ElementsAs(ctx, &envs, false)
+			bb["environments"] = envs
+		}
+		if v := bg.Basis.ValueString(); v != "" {
+			bb["basis"] = v
+		}
+		if !bg.Thresholds.IsNull() && !bg.Thresholds.IsUnknown() {
+			var th []int64
+			bg.Thresholds.ElementsAs(ctx, &th, false)
+			bb["thresholds"] = th
+		}
+		b["budget"] = bb
 	}
 	return b
 }
@@ -508,6 +551,42 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			}
 		}
 	}
+	fillBudget(p.Budget, m)
+}
+
+// fillBudget keeps the configured budget when the stored one means the
+// same (defaults the server filled in).
+func fillBudget(p *apiBudget, m *projectModel) {
+	if m.Budget == nil { // only when managed here
+		return
+	}
+	if p == nil {
+		m.Budget = nil
+		return
+	}
+	prior := *m.Budget
+	bg := &budgetModel{Monthly: prior.Monthly, Environments: prior.Environments, Basis: prior.Basis, Thresholds: prior.Thresholds}
+	if p.Monthly != 0 || !prior.Monthly.IsNull() {
+		bg.Monthly = types.Float64Value(p.Monthly)
+	}
+	if len(p.Environments) > 0 || !prior.Environments.IsNull() {
+		vals := map[string]attr.Value{}
+		for k, v := range p.Environments {
+			vals[k] = types.Float64Value(v)
+		}
+		bg.Environments = types.MapValueMust(types.Float64Type, vals)
+	}
+	if p.Basis != "reserved" || !prior.Basis.IsNull() {
+		bg.Basis = types.StringValue(p.Basis)
+	}
+	if !slices.Equal(p.Thresholds, []int64{80, 100}) || !prior.Thresholds.IsNull() {
+		vals := []attr.Value{}
+		for _, t := range p.Thresholds {
+			vals = append(vals, types.Int64Value(t))
+		}
+		bg.Thresholds = types.ListValueMust(types.Int64Type, vals)
+	}
+	m.Budget = bg
 }
 
 func (r *projectResource) write(ctx context.Context, m *projectModel) error {
