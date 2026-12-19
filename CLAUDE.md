@@ -277,8 +277,6 @@ zot, its domain, S3/R2 storage and generated login set there,
 over the apps' images, results per image, `vulnerabilities_found` event,
 deploy policy `block_severity`; SBOMs from the same run (packages per image,
 CycloneDX download, package search across apps, `server/sbom.go`); `render/scan.go`, `server/scans.go`,
-`store/scans.go`, Security page and app tab, docs/guide/scanning.md); cluster page (nodes, Raft servers, drain,
-deploy policy `block_severity`; `render/scan.go`, `server/scans.go`,
 `store/scans.go`, Security page and app tab, docs/guide/scanning.md);
 image signatures (a project's `signatures`: cosign key pairs verified in
 putApp and a build's deploy, images pinned to the verified digest
