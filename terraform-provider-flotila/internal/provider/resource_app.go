@@ -30,6 +30,7 @@ type sourceModel struct {
 	Token      types.String `tfsdk:"token"`
 	GitHub     types.String `tfsdk:"github"`
 	Git        types.String `tfsdk:"git"`
+	Upload     types.Bool   `tfsdk:"upload"`
 }
 
 type linkModel struct {
@@ -239,6 +240,7 @@ type apiApp struct {
 		ConfigPath string `json:"config_path,omitempty"`
 		GitHub     string `json:"github,omitempty"`
 		Git        string `json:"git,omitempty"`
+		Upload     bool   `json:"upload,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
@@ -315,7 +317,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		Description: "Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build."}
 	attrs["source"] = schema.SingleNestedAttribute{Optional: true, Description: "Build from a git repository (needs FLOTILA_REGISTRY).",
 		Attributes: map[string]schema.Attribute{
-			"repo":        schema.StringAttribute{Required: true, Description: "https URL."},
+			"repo":        schema.StringAttribute{Optional: true, Description: "https URL (required unless upload)."},
+			"upload":      schema.BoolAttribute{Optional: true, Description: "No repository: the app is built only from directories uploaded with flotila deploy -dir."},
 			"ref":         schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
 			"dockerfile":  schema.StringAttribute{Optional: true},
 			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
@@ -431,7 +434,13 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		b["env"] = env
 	}
 	if m.Source != nil {
-		src := map[string]any{"repo": m.Source.Repo.ValueString()}
+		src := map[string]any{}
+		if p := strPtr(m.Source.Repo); p != nil && *p != "" {
+			src["repo"] = *p
+		}
+		if m.Source.Upload.ValueBool() {
+			src["upload"] = true
+		}
 		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
 			if p := strPtr(v); p != nil && *p != "" {
 				src[k] = *p
@@ -615,13 +624,18 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		m.Source = nil
 	} else {
 		prior := m.Source
-		m.Source = &sourceModel{Repo: types.StringValue(a.Source.Repo), Token: types.StringNull()}
+		m.Source = &sourceModel{Token: types.StringNull()}
 		var pr sourceModel
 		if prior != nil {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull()}
+			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull()}
+		}
+		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
+		m.Source.Upload = pr.Upload
+		if a.Source.Upload || (!pr.Upload.IsNull() && !pr.Upload.IsUnknown()) {
+			m.Source.Upload = types.BoolValue(a.Source.Upload)
 		}
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
 		m.Source.Git = optString(a.Source.Git, pr.Git)

@@ -6097,6 +6097,24 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		if files, _ := filepath.Glob(filepath.Join(s.sourceDir(), "*.tar.gz")); len(files) != 0 {
 			t.Fatalf("not swept: %v", files)
 		}
+
+		// source.upload (flotila init without a git remote): no repository,
+		// nothing built until the first upload, no builds from a ref.
+		up := "itdir--prod--up"
+		defer root.call("DELETE", "/api/apps/"+up, nil)
+		root.must(422, "PUT", "/api/apps/"+up, map[string]any{"source": map[string]any{"upload": true, "repo": "https://github.com/acme/web"},
+			"services": []any{map[string]any{"name": "web", "port": 3000}}})
+		if r := root.must(200, "PUT", "/api/apps/"+up, map[string]any{"source": map[string]any{"upload": true},
+			"services": []any{map[string]any{"name": "web", "port": 3000}}}); get(r, "waiting") != "upload" || get(r, "build_id") != nil {
+			t.Fatalf("upload app: %v", r)
+		}
+		if _, _, err := nc.Jobs().Info(render.BuildJobID(up), &api.QueryOptions{Namespace: render.SystemNamespace}); err == nil {
+			t.Fatal("an upload app built before its first upload")
+		}
+		root.must(409, "POST", "/api/apps/"+up+"/build", map[string]any{})
+		if r := root.must(200, "POST", "/api/apps/"+up+"/source", src); !strings.HasPrefix(fmt.Sprint(get(r, "ref")), "upload:") {
+			t.Fatalf("upload: %v", r)
+		}
 	})
 
 	t.Run("github app", func(t *testing.T) {

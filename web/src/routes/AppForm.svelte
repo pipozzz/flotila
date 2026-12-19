@@ -165,7 +165,7 @@
     api.app(id).then(({ app: a, env_keys }) => {
       name = a.name
       labels = labelsToTags(a.labels)
-      mode = a.source ? 'git' : 'image'
+      mode = a.source ? (a.source.upload ? 'upload' : 'git') : 'image'
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
@@ -198,7 +198,7 @@
     if (mode === 'image' && !image.trim()) e.image = 'Enter an image, e.g. ghcr.io/acme/web:1.4.2.'
     if (mode === 'git' && src.conn && !src.repo.trim()) e.repo = 'Pick a repository.'
     else if (mode === 'git' && !/^https:\/\/\S+$/.test(src.repo.trim())) e.repo = 'The repository must be an https URL.'
-    if (mode === 'git' && src.builder === 'static') {
+    if (mode !== 'image' && src.builder === 'static') {
       const bad = site.redirects.split('\n').findIndex((l) => {
         if (!l.trim()) return false
         const [from, to, code, extra] = redirectLine(l)
@@ -283,12 +283,15 @@
     if (!editing) Object.assign(b, { project: where.project, environment: where.environment, name })
     if (mode === 'image') b.image = image.trim()
     else {
-      b.source = { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim(), config_path: src.config_path.trim() }
+      b.source = mode === 'upload'
+        ? { upload: true, builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim() }
+        : { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim(), config_path: src.config_path.trim() }
       if (src.builder === 'static') {
         b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
         if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
       }
-      if (connKind === 'gh') b.source.github = connName
+      if (mode === 'upload') { /* no repository */ }
+      else if (connKind === 'gh') b.source.github = connName
       else if (connKind === 'git') b.source.git = connName
       else if (src.token) b.source.token = src.token
     }
@@ -366,7 +369,7 @@
     const target = id ?? `${where.project}--${where.environment}--${name}`
     try {
       const r = await api.putApp(target, body())
-      toast(r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
+      toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
       for (const w of r?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
@@ -451,6 +454,7 @@
           <Choice label="Deploy from" bind:value={mode} options={[
             { value: 'image', title: 'Docker image', sub: 'From any registry', icon: 'box' },
             { value: 'git', title: 'Git repository', sub: ghConnected.length ? 'Builds on every push' : 'BuildKit build, webhook', icon: 'branch' },
+            { value: 'upload', title: 'Local directory', sub: 'flotila deploy -dir', icon: 'upload' },
           ]} />
           {#if mode === 'image'}
             <Field label="Image" id="f-image" error={err('image')} hint="Prefer a specific tag over :latest, so rollbacks know where to go.">
@@ -458,7 +462,7 @@
             </Field>
           {:else}
             <div class="grid gap-5 sm:grid-cols-2">
-              {#if connOptions.length}
+              {#if mode === 'git' && connOptions.length}
                 <div class="sm:col-span-2">
                   <Field label="Connection" id="f-gh" hint={src.conn ? `Pushes build automatically and ${connTitle} shows the build as a commit status; pull and merge requests get previews when the project has them on.` : 'Any https Git host; set up its webhook yourself (shown on the app after saving).'}>
                     <select id="f-gh" class="input" bind:value={src.conn} onchange={() => { src.repo = ''; src.token = '' }}>
@@ -468,7 +472,9 @@
                   </Field>
                 </div>
               {/if}
-              {#if src.conn}
+              {#if mode === 'upload'}
+                <p class="flex items-start gap-2 rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted sm:col-span-2"><Icon name="upload" class="mt-0.5 size-4 shrink-0" /><span>No repository: the app is built from a directory you upload, with <code class="mono">flotila deploy -a {where.project}/{where.environment}/{name || 'NAME'} -dir .</code> (or set up with <code class="mono">flotila init</code>). Nothing is built until the first upload.</span></p>
+              {:else if src.conn}
                 <div class="sm:col-span-2">
                   <Field label="Repository" id="f-repo" error={err('repo') || repoError} hint={repos && !repos.length && !repoError ? (connKind === 'gh' ? 'The app sees no repositories: install it on an account under System → GitHub.' : 'The connection\'s token sees no repositories.') : connKind === 'git' ? 'Saving adds flotila\'s webhook to the repository.' : ''}>
                     <select id="f-repo" class="input mono" value={src.repo} onchange={(e) => pickRepo(e.currentTarget.value)} disabled={repos === null} aria-invalid={!!err('repo')}>
@@ -525,10 +531,12 @@
                 <Field label="Dockerfile" id="f-df" optional><input id="f-df" class="input mono" bind:value={src.dockerfile} placeholder="Dockerfile" /></Field>
               {/if}
               <Field label="Context directory" id="f-ctx" optional><input id="f-ctx" class="input mono" bind:value={src.context} placeholder="." /></Field>
+              {#if mode === 'git'}
               <Field label="Config file in the repository" id="f-cfg" optional hint="Services, cron, release and env from this file are applied with each build (flotila.yaml format, app part). Domains stay here.">
                 <input id="f-cfg" class="input mono" bind:value={src.config_path} placeholder="flotila.yaml" />
               </Field>
-              {#if !src.conn}
+              {/if}
+              {#if mode === 'git' && !src.conn}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
                   <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />
                 </Field>
@@ -1102,7 +1110,7 @@
       {#if tried && Object.keys(errors).length}
         <span class="flex items-center gap-1.5 text-[13px] text-bad"><Icon name="alert" class="size-3.5" />Fix {Object.keys(errors).length} {Object.keys(errors).length === 1 ? 'error' : 'errors'}</span>
       {:else}
-        <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : 'Saving deploys the app (rolling update).'}</span>
+        <span class="hidden text-[13px] text-faint sm:block">{mode === 'git' ? 'Saving starts a build, then deploys it.' : mode === 'upload' ? 'Saving creates the app; the first upload builds and deploys it.' : 'Saving deploys the app (rolling update).'}</span>
       {/if}
       <a href={back} class="btn-ghost ml-auto">Cancel</a>
       <button type="submit" class="btn-primary h-9 px-4" disabled={saving}>

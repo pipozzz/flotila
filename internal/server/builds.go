@@ -41,9 +41,15 @@ func newBuildID() string {
 
 // startBuild registers a new version of the app's build job. Nomad runs it;
 // the reconciler (on any replica) deploys the result.
+// errUploadOnly: an app with source.upload has no repository to build.
+var errUploadOnly = errors.New("this app builds from uploads only: flotila deploy -dir")
+
 func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 	if a.Source == nil {
 		return "", errors.New("app has no git source")
+	}
+	if a.Source.Upload {
+		return "", errUploadOnly
 	}
 	if !refRe.MatchString(ref) || strings.Contains(ref, "..") {
 		return "", fmt.Errorf("invalid ref %q", ref)
@@ -105,7 +111,10 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 		ref = body.Ref
 	}
 	id, err := s.startBuild(a, ref)
-	if err != nil {
+	if errors.Is(err, errUploadOnly) {
+		httpErr(w, 409, err)
+		return
+	} else if err != nil {
 		httpErr(w, 502, err)
 		return
 	}
@@ -395,7 +404,10 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		ref = push.After // build exactly the pushed commit
 	}
 	id, err := s.startBuild(a, ref)
-	if err != nil {
+	if errors.Is(err, errUploadOnly) {
+		httpErr(w, 409, err)
+		return
+	} else if err != nil {
 		httpErr(w, 502, err)
 		return
 	}

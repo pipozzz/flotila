@@ -84,6 +84,20 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
 
+## Your first app
+
+With the [CLI](/guide/cli) signed in (`flotila login https://admin.example.com`),
+run `flotila init` in the app's directory:
+
+```sh
+cd ~/code/shop
+flotila init -domain shop.example.com
+```
+
+It detects the stack and a database the code expects, asks for the
+project, environment and name, writes `flotila.yaml` and creates the app
+(see [Set up an app](/guide/cli#set-up-an-app)).
+
 ## On an existing cluster
 
 On an existing Nomad + Consul cluster (ACL management token in

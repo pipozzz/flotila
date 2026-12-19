@@ -28,6 +28,41 @@ In GitHub Actions or GitLab CI no token needs to be stored at all:
 one when a [CI trust rule](/guide/ci) of the project matches it, and
 `flotila ci-token` prints such a token for other tools.
 
+## Set up an app
+
+`flotila init` turns the directory you are in into an app:
+
+```sh
+flotila init                                   # asks for project, environment, name, domain
+flotila init -p shop -e staging -n web -domain staging.shop.example.com -y
+flotila init -no-create -o flotila.yaml        # only write the file
+```
+
+1. **The stack**: a `Dockerfile` (its first `EXPOSE` is the port, default
+   8080), `package.json` (port 3000; a Vite front end with a build script
+   and no start script becomes a [static site](/guide/builds#static-sites)
+   built from `dist`), `go.mod` (8080), `requirements.txt` or
+   `pyproject.toml` (8000), `Gemfile` (3000), `composer.json` (8080) or a
+   bare `index.html` (a static site). Without a Dockerfile the build uses
+   Railpack, and the app gets `PORT`. `-port` overrides the port.
+2. **A database**: `DATABASE_URL`, `REDIS_URL`, `MONGODB_URL` … in
+   `.env.example` (or `.env.sample`, `.env.template`, `.env.dist`), else a
+   postgres, mysql, mariadb, mongo or redis image in a compose file. It
+   offers to create one named `db` and link it (`-db KIND` picks one,
+   `-db none` skips it).
+3. **The source**: the `origin` remote as an https URL (SSH remotes are
+   rewritten) and the current branch. A private repository needs a token
+   or a [GitHub](/guide/github) / [GitLab](/guide/gitlab) connection in
+   the app's settings. Without a remote (or with `-upload`) the app has
+   no repository (`source.upload`) and is built from this directory,
+   right away and with every `flotila deploy -dir .`.
+
+It writes `flotila.yaml` ([projects as code](/guide/as-code); `-o` another
+file, `-o ''` none), creates the project (with that environment) if it is
+missing, the database and the app, and prints the domain's URL. An app
+that exists already is left alone. `-y` asks nothing: flags, then the
+defaults (the directory's name for app and project, `production`).
+
 ## Apps
 
 An app is named `<project>/<environment>/<name>` (or its ID

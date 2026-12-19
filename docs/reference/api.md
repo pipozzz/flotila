@@ -411,7 +411,10 @@ POST   /api/apps/{id}/runs     {"command":["bin/rails","db:seed"],"interactive":
 GET    /api/apps/{id}/runs/{run}   one run (its id or job)
 DELETE /api/apps/{id}/runs/{run}   stop and remove it (deployer)
 GET    /api/apps/{id}/status   allocations + health
-POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref
+POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref (409 for an app with
+                                 "source":{"upload":true}: no repository, built only from
+                                 uploads; saving one before its first upload answers
+                                 {"app","waiting":"upload"})
 POST   /api/apps/{id}/source   body: a tar.gz of the build context (at most 100 MiB) → build it
                                  instead of the repository (deployer; git apps): {"app",
                                  "build_id","ref":"upload:<sha256 prefix>"}. See
