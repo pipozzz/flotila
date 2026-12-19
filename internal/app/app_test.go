@@ -125,3 +125,20 @@ func TestDatabaseExtensions(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadSource(t *testing.T) {
+	a := &App{ID: "p--prod--web", Project: "p", Environment: "prod", Name: "web", Source: &GitSource{Upload: true}, Services: []Service{{Name: "web", Port: 8080, Count: 1}}}
+	a.Defaults()
+	if err := a.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	a.Source.Repo = "https://github.com/acme/web"
+	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "source.upload") {
+		t.Fatalf("upload with a repo: %v", err)
+	}
+	a.Source = &GitSource{}
+	a.Defaults()
+	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "source.repo") {
+		t.Fatalf("no repo and no upload: %v", err)
+	}
+}

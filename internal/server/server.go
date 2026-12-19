@@ -756,6 +756,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	if a.Image == "" && a.Source.Upload {
+		// Built from uploads: nothing to build until the first one.
+		writeJSON(w, map[string]string{"app": a.ID, "waiting": "upload"})
+		return
+	}
 	if a.Image == "" {
 		// First deploy of a git app: build; the reconciler deploys on success.
 		id, err := s.startBuild(&a, a.Source.Ref)

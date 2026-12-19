@@ -1193,6 +1193,19 @@ identifying claim (repository, owner, project path or `sub`) to
 something narrower than `*`: GitHub's issuer is shared by every
 repository on GitHub. The verifier is a few hundred lines of standard
 library (RS/ES algorithms) rather than a JOSE dependency.
+### flotila init and upload-only apps
+`flotila init` is a client-side helper: detection reads a handful of
+files (no code runs, nothing leaves the machine but the API calls), and
+everything it creates goes through the ordinary API, so roles, quotas,
+policies and approvals apply. It writes `flotila.yaml` so the setup is
+reviewable and repeatable, but creates the resources directly rather than
+applying the file: an apply would make the file the whole truth for the
+project, which is wrong for a project that already holds other apps.
+Without a git remote the app gets `source.upload` instead of an invented
+repository: a git source with no repo, built only by `deploy -dir`.
+Refusing builds from a ref (409) and previews keeps every other path
+honest about there being nothing to clone.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the
