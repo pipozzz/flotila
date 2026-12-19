@@ -25,8 +25,10 @@ const UpgradeLine = "flotila: "
 func upgradeCount(kind, name string) string {
 	switch kind {
 	case "postgres":
-		// Exact counts per table through query_to_xml (one statement).
-		q := `SELECT n.nspname || '.' || c.relname, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' ORDER BY 1`
+		// Exact counts per table through query_to_xml (one statement);
+		// TimescaleDB's own schemas (catalog, chunks) are left out: a
+		// hypertable's count covers its chunks.
+		q := `SELECT n.nspname || '.' || c.relname, (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE '\_timescaledb%' ORDER BY 1`
 		return fmt.Sprintf(`count() { H=$1 P=$2 W=$3; PGPASSWORD="$W" psql -h "$H" -p "$P" -U %s -d %s -v ON_ERROR_STOP=1 -tA -F '	' -c %s; }`, app.DBUser, name, shellQuote(q))
 	default: // mysql, mariadb
 		cli := "mysql"
@@ -43,9 +45,10 @@ func upgradeCount(kind, name string) string {
 func upgradeCopy(src, dst *app.Database) string {
 	switch dst.Kind {
 	case "postgres":
+		restore := fmt.Sprintf(`PGPASSWORD="$DST_PASSWORD" pg_restore -h "$DSTHOST" -p "$DSTPORT" -U %[1]s -d %[2]s --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/dump.pgc`, app.DBUser, dst.Name)
 		return fmt.Sprintf(`PGPASSWORD="$SRC_PASSWORD" pg_dump -h "$SRCHOST" -p "$SRCPORT" -U %[1]s --no-owner -Fc %[2]s -f /alloc/data/dump.pgc
 ls -l /alloc/data/dump.pgc
-PGPASSWORD="$DST_PASSWORD" pg_restore -h "$DSTHOST" -p "$DSTPORT" -U %[1]s -d %[3]s --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/dump.pgc`, app.DBUser, src.Name, dst.Name)
+%[3]s`, app.DBUser, src.Name, timescaleRestore(dst, `PGPASSWORD="$DST_PASSWORD" psql -h "$DSTHOST" -p "$DSTPORT" -U `+app.DBUser+" -d "+dst.Name, restore))
 	case "mysql":
 		return fmt.Sprintf(`MYSQL_PWD="$SRC_PASSWORD" mysqldump -h "$SRCHOST" -P "$SRCPORT" -u %[1]s --single-transaction --no-tablespaces %[2]s > /alloc/data/dump.sql
 ls -l /alloc/data/dump.sql

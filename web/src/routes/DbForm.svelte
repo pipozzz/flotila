@@ -63,8 +63,16 @@
     s3: 'A prefix in the bucket, e.g. uploads/',
   }
   const checkEmpty = { s3: 'Empty: count all objects.', redis: 'Empty: count the keys.', mongodb: 'Empty: count the collections.' }
-  let vector = $state(false)
-  let vector0 = $state(false) // stored: cannot be switched off
+  // One extension per database (each runs its own image); a stored one
+  // cannot be switched off or changed.
+  let ext = $state('')
+  let ext0 = $state('')
+  const extensions = [
+    { id: 'vector', label: 'pgvector', image: 'pgvector/pgvector', min: 13, max: 18, help: 'Vector similarity search (vector type, <-> distance).' },
+    { id: 'postgis', label: 'PostGIS', image: 'postgis/postgis', min: 13, max: 18, help: 'Geographic objects and queries (geometry, geography, ST_ functions).' },
+    { id: 'timescaledb', label: 'TimescaleDB', image: 'timescale/timescaledb', min: 15, max: 18, help: 'Time series: hypertables partitioned by time, compression, continuous aggregates.' },
+  ]
+  const extOf = (id) => extensions.find((x) => x.id === id)
   let replicas = $state(0)
   let replicas0 = $state(0)
   let primary = $state(0) // the member that is the primary (a promote sets it)
@@ -90,7 +98,7 @@
   if (editing) {
     api.db(id).then(({ db }) => {
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
-      vector0 = vector = (db.extensions ?? []).includes('vector')
+      ext0 = ext = db.extensions?.[0] ?? ''
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       insights0 = insights = !!db.insights
@@ -119,7 +127,10 @@
     if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
     if (backupOn && drillOn && !drillSchedule.trim()) e.drill = 'Enter a drill schedule.'
     if (backupOn && drillOn && drillCheck.length > 2000) e.check = 'At most 2000 characters.'
-    if (kind === 'postgres' && vector && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'pgvector needs a tag starting with the Postgres major, 13 or newer.'
+    if (kind === 'postgres' && ext) {
+      const x = extOf(ext), major = parseInt(version.trim() || defaults.postgres.version) || 0
+      if (major < x.min || major > x.max) e.version = `${x.label} needs a tag starting with the Postgres major, ${x.min} to ${x.max}.`
+    }
     if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
     if (replicas > 0) { const v = replicaVersionError(kind, version.trim() || defaults[kind].version); if (v) e.version = v }
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
@@ -136,7 +147,7 @@
     if (version.trim()) b.version = version.trim()
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
-    if (kind === 'postgres' && vector) b.extensions = ['vector']
+    if (kind === 'postgres' && ext) b.extensions = [ext]
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
@@ -209,15 +220,23 @@
       </Field>
     </div>
     {#if kind === 'postgres'}
-      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
-        <div>
-          <p id="d-vec-l" class="text-[14px] font-medium">pgvector</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Vector similarity search (<span class="mono">vector</span> type, <span class="mono">&lt;-&gt;</span> distance). Runs the <span class="mono">pgvector/pgvector</span> image of the same Postgres major and creates the extension; existing data stays.</p>
-          {#if vector0}<p class="mt-1 text-[12px] text-faint">Cannot be switched off: tables may use it.</p>
-          {:else if editing && vector}<p class="mt-1 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
+      <fieldset class="mt-6 border-t border-line pt-5" disabled={!!ext0}>
+        <legend class="text-[14px] font-medium">Extension</legend>
+        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Runs an image of the same Postgres major that carries the extension and creates it; existing data stays. One per database.</p>
+        <div class="mt-3 grid gap-2 sm:grid-cols-4">
+          <label class="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-[13px] {ext === '' ? 'border-accent bg-accent/5' : 'border-line'}">
+            <input type="radio" class="mt-0.5" name="d-ext" value="" bind:group={ext} /><span><span class="font-medium">None</span><span class="block text-[12px] text-faint">The official image.</span></span>
+          </label>
+          {#each extensions as x (x.id)}
+            <label class="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-[13px] {ext === x.id ? 'border-accent bg-accent/5' : 'border-line'}">
+              <input type="radio" class="mt-0.5" name="d-ext" value={x.id} bind:group={ext} />
+              <span><span class="font-medium">{x.label}</span><span class="block text-[12px] text-faint">{x.help} <span class="mono">{x.image}</span>, Postgres {x.min}-{x.max}.</span></span>
+            </label>
+          {/each}
         </div>
-        <Toggle bind:checked={vector} label="pgvector" disabled={vector0} />
-      </div>
+        {#if ext0}<p class="mt-2 text-[12px] text-faint">{extOf(ext0)?.label ?? ext0} cannot be switched off or changed: tables may use it.</p>
+        {:else if editing && ext}<p class="mt-2 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
+      </fieldset>
     {/if}
     {#if replicaKind}
       <div class="mt-6 grid gap-5 border-t border-line pt-5 sm:grid-cols-2">

@@ -164,6 +164,20 @@ DBPORT={{ .Port }}
 	return job
 }
 
+// timescaleRestore wraps a pg_restore into a TimescaleDB database in
+// timescaledb_pre_restore() and timescaledb_post_restore() (hypertables
+// and their chunks restore only so); post runs whatever the restore did.
+func timescaleRestore(d *app.Database, psql, restore string) string {
+	if !d.HasExtension("timescaledb") {
+		return restore
+	}
+	return fmt.Sprintf(`%[1]s -v ON_ERROR_STOP=1 -qtAc 'CREATE EXTENSION IF NOT EXISTS timescaledb' -c 'SELECT timescaledb_pre_restore()' >/dev/null
+rc=0
+%[2]s || rc=$?
+%[1]s -v ON_ERROR_STOP=1 -qtAc 'SELECT timescaledb_post_restore()' >/dev/null
+[ "$rc" = 0 ] || exit "$rc"`, psql, restore)
+}
+
 // restoreScript loads /alloc/data/<DumpFile> into the database at
 // $DBHOST:$DBPORT (password in $PASSWORD).
 func restoreScript(d *app.Database) string {
@@ -174,6 +188,7 @@ func restoreScript(d *app.Database) string {
 		// --clean drops the objects in the dump first; one transaction, so a
 		// failed restore leaves the database as it was.
 		script = fmt.Sprintf(`PGPASSWORD="$PASSWORD" pg_restore -h "$DBHOST" -p "$DBPORT" -U %s -d %s --clean --if-exists --no-owner --single-transaction --exit-on-error /alloc/data/%s`, app.DBUser, d.Name, file)
+		script = timescaleRestore(d, `PGPASSWORD="$PASSWORD" psql -h "$DBHOST" -p "$DBPORT" -U `+app.DBUser+" -d "+d.Name, script)
 	case "mysql":
 		// mysqldump output drops and re-creates each table.
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mysql -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)

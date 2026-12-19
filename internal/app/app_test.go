@@ -111,11 +111,35 @@ func TestDatabaseExtensions(t *testing.T) {
 	if d.Image() != "pgvector/pgvector:pg16" {
 		t.Fatal(d.Image())
 	}
+	for ext, want := range map[string]string{"postgis": "postgis/postgis:16-3.6", "timescaledb": "timescale/timescaledb:latest-pg16"} {
+		x := d
+		x.Extensions = []string{ext}
+		if err := x.Validate(); err != nil || x.Image() != want {
+			t.Fatalf("%s: %v %s", ext, err, x.Image())
+		}
+	}
+	x := d
+	x.Extensions, x.Version = []string{"postgis"}, "13"
+	if x.Image() != "postgis/postgis:13-3.5" {
+		t.Fatal(x.Image())
+	}
+	x.Extensions = []string{"timescaledb"}
+	if a := strings.Join(x.PGArgs(), " "); a != "-c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off" {
+		t.Fatal(a)
+	}
+	on := true
+	x.Insights = &on
+	if a := strings.Join(x.PGArgs(), " "); !strings.HasPrefix(a, "-c shared_preload_libraries=timescaledb,pg_stat_statements -c timescaledb.telemetry_level=off") {
+		t.Fatal(a)
+	}
 	for _, bad := range []Database{
 		{Kind: "postgres", Version: "12-alpine", Extensions: []string{"vector"}},
 		{Kind: "postgres", Version: "latest", Extensions: []string{"vector"}},
-		{Kind: "postgres", Version: "17", Extensions: []string{"postgis"}},
+		{Kind: "postgres", Version: "17", Extensions: []string{"pg_cron"}},
 		{Kind: "postgres", Version: "17", Extensions: []string{"vector", "vector"}},
+		{Kind: "postgres", Version: "17", Extensions: []string{"postgis", "timescaledb"}},
+		{Kind: "postgres", Version: "14", Extensions: []string{"timescaledb"}},
+		{Kind: "postgres", Version: "19", Extensions: []string{"postgis"}},
 		{Kind: "redis", Version: "7", Extensions: []string{"vector"}},
 	} {
 		bad.ID, bad.Name, bad.Project, bad.Environment = d.ID, d.Name, d.Project, d.Environment

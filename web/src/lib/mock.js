@@ -319,6 +319,8 @@ function putDB(id, b) {
   if (b.extensions && b.kind !== 'postgres') fail(422, `extension "${b.extensions[0]}": not available for ${b.kind}`)
   const gone = ext0.find((e) => !ext.includes(e))
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
+  if (ext.length > 1) fail(422, `extensions: ${ext.join(' and ')} cannot be combined yet (each runs its own image); pick one`)
+  for (const e of ext) if (!['vector', 'postgis', 'timescaledb'].includes(e)) fail(422, `extension "${e}": not available for postgres (available: vector, postgis, timescaledb)`)
   if (b.replicas && !['postgres', 'mysql', 'mariadb'].includes(b.kind)) fail(422, 'replicas: only for postgres, mysql, mariadb')
   if (b.failover && (!b.replicas || b.kind !== 'postgres')) fail(422, 'failover: needs replicas (a postgres database with replicas >= 1)')
   if (b.pooler && b.kind !== 'postgres') fail(422, 'pooler: only for postgres')

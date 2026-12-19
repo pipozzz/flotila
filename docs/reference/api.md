@@ -623,7 +623,8 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  | clickhouse | s3 | meilisearch | nats (meilisearch and
                                  nats have no backups: "backup" is 422; s3: name ≥ 3
                                  characters, it is the bucket)
-                                 postgres: "extensions":["vector"] (pgvector; cannot be removed,
+                                 postgres: "extensions":["vector"|"postgis"|"timescaledb"] (one;
+                                 cannot be removed,
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":
                                  "0 5 * * 0","check":"<optional>"}} (restore drills),
