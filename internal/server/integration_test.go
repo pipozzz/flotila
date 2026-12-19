@@ -60,6 +60,8 @@ import (
 	"github.com/pipozzz/flotila/internal/secretstore/storetest"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/templates"
+	"github.com/pipozzz/flotila/internal/webauthn"
+	"github.com/pipozzz/flotila/internal/webauthn/softauth"
 )
 
 const itToken = "it-root-token"
@@ -2114,6 +2116,134 @@ done`
 		// An admin resets it; the password works alone again.
 		root.must(204, "DELETE", "/api/users/it2fa/totp", nil)
 		sessionClient(t, hs.URL).must(200, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw})
+	})
+
+	t.Run("passkeys and sessions", func(t *testing.T) {
+		root.t = t
+		const pw = "it-password-456"
+		root.must(200, "PUT", "/api/users/itpk", map[string]any{"role": "viewer", "password": pw})
+		defer root.call("DELETE", "/api/users/itpk", nil)
+		hsURL, _ := url.Parse(hs.URL)
+		key := softauth.New(hsURL.Hostname(), hs.URL)
+		challenge := func(opts map[string]any) []byte {
+			b, err := webauthn.UnB64(fmt.Sprint(get(opts, "challenge")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+
+		// Register a passkey from a fresh password session.
+		u := sessionClient(t, hs.URL)
+		u.must(200, "POST", "/api/login", map[string]any{"username": "itpk", "password": pw})
+		root.must(403, "POST", "/api/me/passkeys/options", nil) // tokens may not
+		start := u.must(200, "POST", "/api/me/passkeys/options", nil)
+		opts := get(start, "options").(map[string]any)
+		handle, _ := webauthn.UnB64(fmt.Sprint(get(get(opts, "user"), "id")))
+		reg := key.Create(challenge(opts), handle)
+		reg["state"], reg["name"] = get(start, "state"), "laptop"
+		added := u.must(201, "POST", "/api/me/passkeys", reg)
+		if get(added, "name") != "laptop" || get(added, "synced") != true {
+			t.Fatalf("added: %v", added)
+		}
+		u.must(409, "POST", "/api/me/passkeys", reg) // the same passkey again
+		pkID := fmt.Sprint(get(added, "id"))
+		u.must(200, "PATCH", "/api/me/passkeys/"+pkID, map[string]any{"name": "work laptop"})
+
+		// Passwordless sign-in.
+		pl := sessionClient(t, hs.URL)
+		begin := pl.must(200, "POST", "/api/login/passkey/options", nil)
+		as := key.Get(challenge(get(begin, "options").(map[string]any)))
+		as["state"] = get(begin, "state")
+		if me := pl.must(200, "POST", "/api/login/passkey", as); get(me, "name") != "itpk" {
+			t.Fatalf("passkey sign-in: %v", me)
+		}
+		pl.must(200, "GET", "/api/me", nil)
+		sessionClient(t, hs.URL).must(401, "POST", "/api/login/passkey", as) // replayed
+		// Without user verification a passwordless sign-in is refused.
+		key.NoUV = true
+		begin = pl.must(200, "POST", "/api/login/passkey/options", nil)
+		as = key.Get(challenge(get(begin, "options").(map[string]any)))
+		as["state"] = get(begin, "state")
+		sessionClient(t, hs.URL).must(401, "POST", "/api/login/passkey", as)
+		key.NoUV = false
+
+		// With TOTP on, the password step offers the passkey in place of the
+		// code. Turning TOTP on ends the other sessions (Gen moves).
+		setup := u.must(200, "POST", "/api/me/totp", nil)
+		code, _ := auth.TOTPCode(fmt.Sprint(get(setup, "secret")), auth.TOTPStep(time.Now()))
+		u.must(200, "POST", "/api/me/totp/confirm", map[string]any{"code": code})
+		pl.must(401, "GET", "/api/me", nil)
+		pl = sessionClient(t, hs.URL)
+		begin = pl.must(200, "POST", "/api/login/passkey/options", nil)
+		as = key.Get(challenge(get(begin, "options").(map[string]any)))
+		as["state"] = get(begin, "state")
+		pl.must(200, "POST", "/api/login/passkey", as)
+		tf := sessionClient(t, hs.URL)
+		out := tf.must(401, "POST", "/api/login", map[string]any{"username": "itpk", "password": pw})
+		pk2, ok := get(out, "passkey").(map[string]any)
+		if !ok {
+			t.Fatalf("no passkey offered: %v", out)
+		}
+		as = key.Get(challenge(get(pk2, "options").(map[string]any)))
+		as["state"] = get(pk2, "state")
+		tf.must(200, "POST", "/api/login/passkey", as)
+
+		// Sessions: list (the current one marked), revoke one, the others.
+		list := u.must(200, "GET", "/api/me/sessions", nil).([]any)
+		if len(list) < 3 {
+			t.Fatalf("sessions: %v", list)
+		}
+		cur := 0
+		for _, x := range list {
+			if get(x, "current") == true {
+				cur++
+			}
+		}
+		if cur != 1 {
+			t.Fatalf("current sessions: %d in %v", cur, list)
+		}
+		var tfID string
+		for _, x := range list {
+			if get(x, "method") == "password+passkey" {
+				tfID = fmt.Sprint(get(x, "id"))
+			}
+		}
+		if tfID == "" {
+			t.Fatalf("no password+passkey session: %v", list)
+		}
+		u.must(204, "DELETE", "/api/me/sessions/"+tfID, nil)
+		tf.must(401, "GET", "/api/me", nil)
+		pl.must(200, "GET", "/api/me", nil)
+		u.must(204, "DELETE", "/api/me/sessions?others=true", nil)
+		// Other replicas may remember a checked session for 10 s; this one forgets at once.
+		pl.must(401, "GET", "/api/me", nil)
+		u.must(200, "GET", "/api/me", nil)
+		if n := len(root.must(200, "GET", "/api/users/itpk/sessions", nil).([]any)); n != 1 {
+			t.Fatalf("sessions after revoking the others: %d", n)
+		}
+		// Sign out removes the record; an admin revokes all (and Gen moves).
+		x := sessionClient(t, hs.URL)
+		x.must(200, "POST", "/api/login/passkey", func() map[string]any {
+			b := x.must(200, "POST", "/api/login/passkey/options", nil)
+			a := key.Get(challenge(get(b, "options").(map[string]any)))
+			a["state"] = get(b, "state")
+			return a
+		}())
+		root.must(204, "DELETE", "/api/users/itpk/sessions", nil)
+		x.must(401, "GET", "/api/me", nil)
+		u.must(401, "GET", "/api/me", nil)
+
+		// An admin removes the passkeys: no passwordless sign-in any more.
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/users", nil)), "passkeys:1") {
+			t.Fatal("users list does not count passkeys")
+		}
+		root.must(204, "DELETE", "/api/users/itpk/passkeys", nil)
+		y := sessionClient(t, hs.URL)
+		b := y.must(200, "POST", "/api/login/passkey/options", nil)
+		a := key.Get(challenge(get(b, "options").(map[string]any)))
+		a["state"] = get(b, "state")
+		y.must(401, "POST", "/api/login/passkey", a)
 	})
 
 	t.Run("sso", func(t *testing.T) {

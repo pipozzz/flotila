@@ -4,6 +4,7 @@
   import { api, isMock } from '../lib/api.js'
   import { tick } from 'svelte'
   import { session } from '../lib/data.svelte.js'
+  import { getPasskey, passkeysSupported, cancelled } from '../lib/webauthn.js'
 
   let mode = $state('password')
   let tokenEl = $state()
@@ -18,6 +19,9 @@
   let error = $state('')
   let busy = $state(false)
   let providers = $state([])
+  // A passkey offered in place of the 2FA code: {state, options}.
+  let pk2fa = $state(null)
+  const canPasskey = passkeysSupported()
 
   // A failed single sign-on comes back as /?sso_error=…
   const params = new URLSearchParams(location.search)
@@ -35,7 +39,7 @@
       session.me = mode === 'token' ? await api.tokenLogin(token.trim()) : await api.login(username, password, needCode ? code.trim() : undefined)
     } catch (err) {
       if (mode === 'password' && err.status === 401 && err.body?.totp_required) {
-        needCode = true; code = ''
+        needCode = true; code = ''; pk2fa = err.body.passkey ?? null
         await tick(); codeEl?.focus()
       } else {
         error = err.status === 429 ? 'Too many attempts, try again in a few minutes.'
@@ -46,13 +50,25 @@
     }
     finally { busy = false }
   }
+  // offer: the 2FA step's passkey request; without one, a passwordless
+  // sign-in (the browser lists this site's passkeys).
+  async function passkey(offer) {
+    busy = true; error = ''
+    try {
+      const { state, options } = offer ?? await api.passkeyLoginOptions()
+      const cred = await getPasskey(options)
+      session.me = await api.passkeyLogin({ ...cred, state })
+    } catch (err) {
+      error = cancelled(err) ? '' : err.status === 429 ? 'Too many attempts, try again in a few minutes.' : 'That passkey did not sign you in.'
+    } finally { busy = false }
+  }
   async function switchMode() {
     mode = mode === 'token' ? 'password' : 'token'; error = ''; needCode = false
     await tick()
     ;(mode === 'token' ? tokenEl : userEl)?.focus()
   }
   async function back() {
-    needCode = false; code = ''; error = ''
+    needCode = false; code = ''; error = ''; pk2fa = null
     await tick(); userEl?.focus()
   }
   // The demo has no provider to go to: pretend it said yes.
@@ -152,6 +168,11 @@
       <button class="btn-primary mt-6 h-10 w-full text-[14px]" disabled={busy}>
         {busy ? 'Signing in…' : needCode ? 'Verify' : 'Sign in'}
       </button>
+      {#if needCode && pk2fa && canPasskey}
+        <button type="button" onclick={() => passkey(pk2fa)} disabled={busy} class="btn-ghost mt-3 h-10 w-full justify-center border border-line text-[14px]"><Icon name="fingerprint" class="size-4" />Use a passkey instead</button>
+      {:else if mode === 'password' && !needCode && canPasskey}
+        <button type="button" onclick={() => passkey()} disabled={busy} class="btn-ghost mt-3 h-10 w-full justify-center border border-line text-[14px]"><Icon name="fingerprint" class="size-4" />Sign in with a passkey</button>
+      {/if}
       {#if needCode}
         <button type="button" onclick={back} class="mt-4 w-full text-center text-[13px] text-muted hover:text-ink">Back</button>
       {:else}

@@ -15,7 +15,13 @@ GET    /api/projects/{p}/ci-trust  CI trust rules: {"name","issuer","audience","
 PUT    /api/projects/{p}/ci-trust/{name}  {"issuer":"github"|"gitlab"|URL,"audience","claims":
                                  {claim: pattern},"role","ttl_minutes"} (admin of the project)
 DELETE /api/projects/{p}/ci-trust/{name}  also revokes the tokens it gave
-POST   /api/logout
+POST   /api/login/passkey/options  start a passwordless sign-in → {"state","options"}
+                                 (PublicKeyCredentialRequestOptions, base64url fields)
+POST   /api/login/passkey        {"state","id","client_data_json","authenticator_data",
+                                 "signature","user_handle"} → session cookie; the state from
+                                 the options or from the "passkey" a password sign-in with 2FA
+                                 returns next to totp_required
+POST   /api/logout               ends the session (its record too)
 GET    /api/me                   name, role (account-wide), projects (visible; none = all),
                                  project_roles (the role per project where it differs), teams
 PUT    /api/me/password          {"current","new"}; signs out other sessions
@@ -29,6 +35,21 @@ POST   /api/me/totp/confirm      {"code"} turns it on → {"recovery_codes"} (sh
 POST   /api/me/totp/recovery     {"code"} new recovery codes
 DELETE /api/me/totp              {"code"} turns it off
 DELETE /api/users/{name}/totp    turn off a user's 2FA, e.g. a lost phone (admin)
+GET    /api/me/passkeys          [{"id","name","synced","created","last_used"}] (browser session)
+POST   /api/me/passkeys/options  start a registration → {"state","options"}
+POST   /api/me/passkeys          {"state","name","id","client_data_json","authenticator_data",
+                                 "public_key" (SPKI, getPublicKey()),"public_key_algorithm",
+                                 "password" (when the sign-in is older than 15 min)} → 201
+PATCH  /api/me/passkeys/{id}     {"name"}
+DELETE /api/me/passkeys/{id}
+DELETE /api/users/{name}/passkeys  remove all of a user's passkeys (admin)
+GET    /api/me/sessions          browser sessions [{"id","created","last_seen","expires","ip",
+                                 "user_agent","method","current"}]; method: password, passkey,
+                                 password+passkey, sso:<provider>
+DELETE /api/me/sessions/{id}     revoke one
+DELETE /api/me/sessions          revoke all (also those without a record: moves the user's
+                                 session generation); ?others=true keeps the caller's own
+GET|DELETE /api/users/{name}/sessions[/{id}]  the same for any user (admin)
 GET    /api/sso                  sign-in buttons (no auth)
 GET|PUT|DELETE /api/sso/providers[/{name}]               (admin); kind oidc, github or saml
                                  (metadata_url or metadata, email/name/groups_attribute); views

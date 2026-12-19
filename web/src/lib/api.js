@@ -48,7 +48,7 @@ async function req(method, path, body, { raw = false, signal, text = false } = {
   const headers = body !== undefined ? { 'Content-Type': text ? 'application/yaml' : 'application/json' } : {}
   if (token) headers.Authorization = `Bearer ${token}`
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text ? body : JSON.stringify(body) })
-  if (r.status === 401 && path !== '/api/login') { setToken(''); onUnauthorized() }
+  if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
@@ -324,6 +324,13 @@ export const api = {
   putUser: (name, body) => req('PUT', `/api/users/${enc(name)}`, body),
   deleteUser: (name) => req('DELETE', `/api/users/${enc(name)}`),
   resetTotp: (name) => req('DELETE', `/api/users/${enc(name)}/totp`),
+  resetPasskeys: (name) => req('DELETE', `/api/users/${enc(name)}/passkeys`),
+  // Browser sessions: own under /api/me/sessions, a user's (admin) under
+  // /api/users/<name>/sessions. Revoking all also signs out sessions
+  // without a record; others=true keeps the caller's own.
+  sessions: (base) => req('GET', base),                            // [{id, created, last_seen, expires, ip, user_agent, method, current}]
+  revokeSession: (base, id) => req('DELETE', `${base}/${enc(id)}`),
+  revokeSessions: (base, others = false) => req('DELETE', others ? `${base}?others=true` : base),
   // Teams: members and their roles in projects (bindings).
   teams: () => req('GET', '/api/teams'),
   putTeam: (name, body) => req('PUT', `/api/teams/${enc(name)}`, body),
@@ -335,6 +342,17 @@ export const api = {
   totpConfirm: (code) => req('POST', '/api/me/totp/confirm', { code }), // {recovery_codes}
   totpRecovery: (code) => req('POST', '/api/me/totp/recovery', { code }),
   totpDisable: (code) => req('DELETE', '/api/me/totp', { code }),
+
+  // Passkeys (own account, browser session only). Registration and sign-in
+  // are two steps: options for the browser (with a signed state), then its
+  // answer (see lib/webauthn.js).
+  passkeys: () => req('GET', '/api/me/passkeys'),                // [{id, name, synced, created, last_used}]
+  passkeyOptions: () => req('POST', '/api/me/passkeys/options'), // {state, options}
+  addPasskey: (body) => req('POST', '/api/me/passkeys', body),   // body: state, name, password?, credential fields
+  renamePasskey: (id, name) => req('PATCH', `/api/me/passkeys/${enc(id)}`, { name }),
+  deletePasskey: (id) => req('DELETE', `/api/me/passkeys/${enc(id)}`),
+  passkeyLoginOptions: () => req('POST', '/api/login/passkey/options'),
+  passkeyLogin: (body) => { setToken(''); return req('POST', '/api/login/passkey', body) },
 
   // Single sign-on providers (admin). client_secret is write-only (has_secret).
   ssoProviders: () => req('GET', '/api/sso/providers'),

@@ -9,6 +9,7 @@
   import Bindings from '../components/form/Bindings.svelte'
   import Teams from '../components/Teams.svelte'
   import TokenList from '../components/TokenList.svelte'
+  import Sessions from '../components/Sessions.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
   import { api } from '../lib/api.js'
   import { session, fleet } from '../lib/data.svelte.js'
@@ -53,7 +54,7 @@
   }
   function openEdit(u) {
     ed = { isNew: false, name: u.name, role: u.role, projects: [...(u.projects ?? [])], password: '', self: u.name === session.me.name, hadPassword: u.has_password,
-      totp: u.totp, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) }, bindings: (u.bindings ?? []).map((b) => ({ ...b })), teams: u.teams ?? [],
+      totp: u.totp, passkeys: u.passkeys ?? 0, sso: { ...(u.sso ?? {}) }, sso0: { ...(u.sso ?? {}) }, bindings: (u.bindings ?? []).map((b) => ({ ...b })), teams: u.teams ?? [],
       disabled: !!u.disabled, disabled0: !!u.disabled, scim: u.scim ?? '' }
     tried = false; edOpen = true
   }
@@ -90,6 +91,15 @@
       await api.resetTotp(ed.name)
       toast(`Two-factor sign-in of ${ed.name} is off; they were signed out`)
       ed.totp = false
+      await load()
+    } catch (e) { toast(e.message, 'bad') } finally { resetting = false }
+  }
+  async function resetPasskeys() {
+    resetting = true
+    try {
+      await api.resetPasskeys(ed.name)
+      toast(`Passkeys of ${ed.name} were removed`)
+      ed.passkeys = 0
       await load()
     } catch (e) { toast(e.message, 'bad') } finally { resetting = false }
   }
@@ -150,6 +160,7 @@
               <p class="mt-0.5 text-[12px] text-faint">
                 {[u.has_password ? (u.totp ? 'Password + 2FA' : 'Password') : Object.keys(u.sso ?? {}).length ? 'Single sign-on' : 'API tokens only',
                   ...Object.entries(u.sso ?? {}).map(([p, v]) => `${provOf(p)?.title || p}: ${v}`),
+                  u.passkeys && `${u.passkeys} ${u.passkeys === 1 ? 'passkey' : 'passkeys'}`,
                   `${u.tokens} ${u.tokens === 1 ? 'token' : 'tokens'}`, u.created && `added ${since(u.created)}`].filter(Boolean).join(' · ')}
               </p>
             </div>
@@ -266,6 +277,19 @@
             <p class="min-w-0 flex-1 text-[13px]">Two-factor sign-in is on.<span class="block text-[12px] text-faint">Reset it if they lost their phone and recovery codes; they set it up again.</span></p>
             <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" onclick={resetTotp} disabled={resetting}>{resetting ? 'Resetting…' : 'Reset 2FA'}</button>
           </div>
+        {/if}
+        {#if !ed.isNew && ed.passkeys}
+          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-line px-3 py-2.5">
+            <Icon name="fingerprint" class="size-4 text-ok" />
+            <p class="min-w-0 flex-1 text-[13px]">{ed.passkeys} {ed.passkeys === 1 ? 'passkey' : 'passkeys'}.<span class="block text-[12px] text-faint">Remove them if a device was lost; they add new ones.</span></p>
+            <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" onclick={resetPasskeys} disabled={resetting}>Remove passkeys</button>
+          </div>
+        {/if}
+        {#if !ed.isNew}
+          <details class="rounded-lg border border-line px-3 py-2.5">
+            <summary class="cursor-pointer text-[13px] font-medium">Sessions</summary>
+            <div class="mt-3"><Sessions base="/api/users/{encodeURIComponent(ed.name)}/sessions" own={ed.self} /></div>
+          </details>
         {/if}
       </form>
     {/if}

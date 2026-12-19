@@ -70,6 +70,18 @@ type Team struct {
 	SCIMExternal string `json:"scim_external,omitempty"`
 }
 
+// Passkey is a registered WebAuthn credential (base64url fields).
+type Passkey struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	PublicKey string    `json:"public_key"` // SPKI DER
+	Alg       int       `json:"alg"`
+	SignCount uint32    `json:"sign_count"`
+	Synced    bool      `json:"synced,omitempty"` // backup eligible
+	Created   time.Time `json:"created"`
+	LastUsed  time.Time `json:"last_used,omitzero"`
+}
+
 // ValidTeamName: like user names.
 func ValidTeamName(n string) error {
 	if !userRe.MatchString(n) {
@@ -120,6 +132,15 @@ type User struct {
 	// SCIMExternal the client's externalId.
 	SCIM         string `json:"scim,omitempty"`
 	SCIMExternal string `json:"scim_external,omitempty"`
+
+	// Passkeys are WebAuthn credentials: passwordless sign-in, and a second
+	// factor next to TOTP. PasskeyHandle is the random WebAuthn user handle
+	// (the browser returns it on a passwordless sign-in); PasskeyUsed the
+	// recently accepted sign-in challenges ("<sha256 hex>|<unix expiry>"),
+	// so a captured response cannot be replayed through another replica.
+	Passkeys      []Passkey `json:"passkeys,omitempty"`
+	PasskeyHandle string    `json:"passkey_handle,omitempty"`
+	PasskeyUsed   []string  `json:"passkey_used,omitempty"`
 }
 
 // Token is an API token's record (flotila/tokens/<user>/<id>); the secret
@@ -195,13 +216,21 @@ type Session struct {
 	User    string
 	Gen     int
 	Expires time.Time
+	// ID names the session's record in flotila/sessions/<user> (listed,
+	// revocable). Empty: a session issued while that record could not be
+	// written, or by an older flotila; it ends at its expiry or when the
+	// user's Gen moves.
+	ID string
 }
 
 const SessionTTL = 12 * time.Hour
 
-// SignSession encodes "user|gen|exp" with an HMAC-SHA256 tag.
+// SignSession encodes "user|gen|exp[|id]" with an HMAC-SHA256 tag.
 func SignSession(key []byte, s Session) string {
 	payload := fmt.Sprintf("%s|%d|%d", s.User, s.Gen, s.Expires.Unix())
+	if s.ID != "" {
+		payload += "|" + s.ID
+	}
 	return b64([]byte(payload)) + "." + b64(mac(key, payload))
 }
 
@@ -218,7 +247,7 @@ func VerifySession(key []byte, cookie string, now time.Time) (Session, error) {
 		return Session{}, bad
 	}
 	p := strings.Split(string(payload), "|")
-	if len(p) != 3 {
+	if len(p) != 3 && len(p) != 4 {
 		return Session{}, bad
 	}
 	gen, err := strconv.Atoi(p[1])
@@ -227,6 +256,12 @@ func VerifySession(key []byte, cookie string, now time.Time) (Session, error) {
 		return Session{}, bad
 	}
 	s := Session{User: p[0], Gen: gen, Expires: time.Unix(exp, 0)}
+	if len(p) == 4 {
+		if p[3] == "" {
+			return Session{}, bad
+		}
+		s.ID = p[3]
+	}
 	if !now.Before(s.Expires) {
 		return Session{}, errors.New("session expired")
 	}

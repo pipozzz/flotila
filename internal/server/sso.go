@@ -428,7 +428,7 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOP
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: ssoCookie, Path: "/api/sso/", MaxAge: -1, HttpOnly: true, Secure: isHTTPS(r), SameSite: http.SameSiteLaxMode})
-	if err := s.issueSession(w, r, u); err != nil {
+	if err := s.issueSession(w, r, u, "sso:"+name); err != nil {
 		httpErr(w, 500, err)
 		return
 	}

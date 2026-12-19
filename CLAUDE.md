@@ -171,7 +171,11 @@ export/plan/apply; developer CLI (`flotila login`, `logs -f`, `exec`,
 `pipozzz/terraform-provider-flotila`, GoReleaser, docs from `go generate`); schema versions + migrations +
 read-only mode + backup restore for safe control-plane upgrades;
 `deploy/bootstrap.sh` builds a whole cluster on bare Linux machines;
-sign-in with 2FA (TOTP, recovery codes) and SSO (OpenID Connect, GitHub,
+sign-in with 2FA (TOTP, recovery codes), passkeys (WebAuthn on the
+stdlib, `internal/webauthn` with the software authenticator `softauth`,
+`server/passkeys.go`; passwordless or in place of the code), active
+sessions with revocation (records in `flotila/sessions/<user>`,
+`server/sessions.go`) and SSO (OpenID Connect, GitHub,
 SAML 2.0 via gosaml2 with the fake IdP `internal/samltest`, `server/saml.go`);
 SCIM 2.0 provisioning per provider (users with `disabled`, groups as teams
 owned by the IdP; `server/scim.go`);

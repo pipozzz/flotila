@@ -540,10 +540,20 @@ written by the replica that won the state write.
 - Users in `flotila/users/<name>` (role, PBKDF2-SHA256 hash, 600k rounds),
   API tokens in `flotila/tokens/<user>/<id>` (only a SHA-256 of the 192-bit
   secret). Nothing in memory: any replica serves any request.
-- Sessions are stateless cookies `user|gen|exp` + HMAC with a cluster key in
+- Sessions are cookies `user|gen|exp|id` + HMAC with a cluster key in
   `flotila/system` (created once, check-and-set). The user is loaded on every
   request, so a role change, password change (`gen` bump) or deletion applies
-  immediately on all replicas.
+  immediately on all replicas. `id` names the session's record in
+  `flotila/sessions/<user>` (one variable per user, check-and-set, at most 50
+  records, expired ones pruned on write): created, last seen (written at
+  most every 5 minutes), address, user agent, how it signed in. Deleting the
+  record revokes the session; each replica remembers a found record for 10 s,
+  so a revocation reaches all replicas within that time at the cost of one
+  variable read per session per replica per 10 s. A sign-in whose record
+  cannot be written (no quorum, read-only) still gets a cookie, without the
+  id, as before records existed: sign-in must keep working when the cluster
+  is degraded. Such sessions (and those of older releases) are ended by
+  "revoke all", which also bumps `gen`.
 - Cookie: HttpOnly, SameSite=Strict, Secure behind TLS; cross-origin writes
   refused. API tokens go in `Authorization`, never in a cookie.
 - Failed logins: 5 per account and 20 per address in 5 minutes, per replica.
@@ -559,6 +569,22 @@ written by the replica that won the state write.
   password session can change its own 2FA. While read-only (an upgrade is
   migrating) a TOTP code signs in without being recorded and recovery codes
   are refused, since nothing can be written.
+- **Passkeys** (WebAuthn) on the user record, verified by `internal/webauthn`
+  with the standard library. With attestation "none" the registration is
+  only as trusted as the signed-in user making it, so the browser's
+  exported public key (SPKI, `getPublicKey()`) is taken instead of decoding
+  the CBOR COSE key: no CBOR code, no dependency. Checked: client data
+  (type, challenge, origin = the public URL), RP ID hash, user present
+  (verified for passwordless), the attested credential ID, the signature
+  and the counter (a non-zero counter must grow: cloned authenticator).
+  Challenges travel in a signed state (5 min), so any replica finishes what
+  another started; an accepted sign-in challenge is stored on the user until
+  it expires (once only). Passwordless sign-in uses discoverable
+  credentials and a random user handle (not the name). For users with TOTP
+  a password sign-in's 401 carries a "2fa" passkey request; it is issued only
+  after the password was right. Adding a passkey needs a session younger
+  than 15 minutes or the password: a stolen cookie must not become a
+  lasting credential.
 - **SSO** providers in `flotila/sso/<name>`: any OpenID Connect issuer
   (authorization code + PKCE S256, nonce; the ID token comes straight from
   the token endpoint over TLS, so its signature is not checked, OIDC Core
