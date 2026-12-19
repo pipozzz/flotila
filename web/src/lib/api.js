@@ -385,6 +385,7 @@ export const api = {
   edge: () => req('GET', '/api/edge'),
   edgeRoutes: () => req('GET', '/api/edge/routes'),
   edgeCertificates: (refresh) => req('GET', `/api/edge/certificates${refresh ? '?refresh=true' : ''}`),
+  edgeWAF: (domain) => req('GET', `/api/edge/waf${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`),
   putEdgeSettings: (body) => req('PUT', '/api/edge/settings', body),
   // Edge DNS (admin): A records of the healthy edge nodes.
   edgeDNS: () => req('GET', '/api/edge/dns'),

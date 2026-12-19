@@ -208,6 +208,7 @@ type edgeRoute struct {
 	// 429s of the app itself), -1 when they cannot be read.
 	RateLimit string `json:"rate_limit,omitempty"`
 	Limited   int    `json:"rate_limited_1h,omitempty"`
+	WAF       string `json:"waf,omitempty"` // "<mode>/<paranoia>" (waf)
 	Running   int    `json:"running"`
 	Count     int    `json:"count"`
 	Wildcard  string `json:"wildcard,omitempty"` // served with this wildcard certificate
@@ -268,6 +269,9 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 					Maintenance: sv.Maintenance != nil && sv.Maintenance.Enabled, Running: running[sv.Name], Count: sv.Count}
 				if rl := sv.RateLimit; rl != nil {
 					rt.RateLimit = fmt.Sprintf("%d/%s", rl.Requests, rl.Per)
+				}
+				if wf := sv.WAF; wf != nil {
+					rt.WAF = fmt.Sprintf("%s/%d", wf.Mode, wf.Level())
 				}
 				routes = append(routes, rt)
 			}

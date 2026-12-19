@@ -1145,6 +1145,86 @@ done`
 		}
 	})
 
+	t.Run("edge waf", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--guarded"
+		host := "guarded.it.localhost"
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host},
+			"waf": map[string]any{"mode": "on"}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		root.must(422, "PUT", "/api/apps/"+id, spec)
+		web["waf"] = map[string]any{"mode": "block", "paranoia": 5}
+		root.must(422, "PUT", "/api/apps/"+id, spec)
+		web["waf"] = map[string]any{"mode": "Block", "exclude": []int{920350, 913100, 920350}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "services", 0, "waf", "mode") != "block" || fmt.Sprint(get(a, "app", "services", 0, "waf", "exclude")) != "[913100 920350]" {
+			t.Fatalf("normalized: %v", get(a, "app", "services", 0, "waf"))
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if get(rt, "waf") != "block/1" {
+			t.Fatalf("edge route: %v", rt)
+		}
+		if edgeImage(); !edgeLatest {
+			t.Skip("the edge image with coraza-caddy is not published yet (build it locally to run this)")
+		}
+		defer runEdge(t)()
+		waitHealthy(t, root, "apps", id, 0)
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		status := func(path string) int {
+			resp, err := hc.Get("https://" + host + path)
+			if err != nil {
+				return 0
+			}
+			defer resp.Body.Close()
+			io.Copy(io.Discard, resp.Body)
+			return resp.StatusCode
+		}
+		attack := "/?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E"
+		waitStatus := func(path string, want int) {
+			t.Helper()
+			c := 0
+			for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+				if c = status(path); c == want {
+					return
+				} else if time.Now().After(deadline) {
+					t.Fatalf("%s: %d, want %d", path, c, want)
+				}
+			}
+		}
+		waitStatus("/", 200)
+		waitStatus(attack, 403)
+		waitOutcome := func(want string) {
+			t.Helper()
+			var v any
+			for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				v = root.must(200, "GET", "/api/edge/waf?domain="+host, nil)
+				for _, r := range get(v, "recent").([]any) {
+					if get(r, "outcome") == want && strings.Contains(fmt.Sprint(get(r, "uri")), "script") && len(get(r, "rules").([]any)) > 0 {
+						return
+					}
+				}
+			}
+			t.Fatalf("no %s request: %v", want, v)
+		}
+		waitOutcome("blocked")
+		web["waf"] = map[string]any{"mode": "detect"}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		waitStatus(attack, 200)
+		waitOutcome("would_block")
+	})
+
 	t.Run("deploy verification", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--verified"

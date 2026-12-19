@@ -97,6 +97,7 @@ Optional:
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
 - `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port. (see [below for nested schema](#nestedatt--services--verify))
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))
+- `waf` (Attributes) Web application firewall at the edge: the OWASP Core Rule Set through Coraza (docs: Edge, Web application firewall). Needs domains and edge image 2.11-5 or later. (see [below for nested schema](#nestedatt--services--waf))
 
 <a id="nestedatt--services--autoscale"></a>
 ### Nested Schema for `services.autoscale`
@@ -205,6 +206,19 @@ Required:
 Optional:
 
 - `uid` (Number) Owner of the directory, for images running as non-root.
+
+
+<a id="nestedatt--services--waf"></a>
+### Nested Schema for `services.waf`
+
+Required:
+
+- `mode` (String) detect (log matches only) or block (403 once the anomaly score reaches the threshold).
+
+Optional:
+
+- `exclude` (List of Number) Rule IDs to remove for this service, e.g. [942100].
+- `paranoia` (Number) The CRS paranoia level, 1 (default) to 4.
 
 
 
