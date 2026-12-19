@@ -249,7 +249,9 @@ alert; `server/uptime.go`) and public status pages with incidents and an
 own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,
 docs/guide/uptime.md); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
-API writes as `audit`, `GET /api/events` with a cursor, Events page) and
+API writes as `audit`, `GET /api/events` with a cursor, Events page;
+hash chain `prev`/`hash` per event, `GET /api/events/verify` and
+`/export` as JSON lines) and
 signed outgoing webhooks per project with retries (`server/events.go`,
 `store/events.go`, docs/guide/events.md); alerts (node_down, service_down, crash_loop,
 memory_high, disk_high, error_rate, latency_high, check_down: conditions with

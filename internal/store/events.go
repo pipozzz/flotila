@@ -1,6 +1,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -43,6 +45,21 @@ type Event struct {
 	Method string `json:"method,omitempty"`
 	Path   string `json:"path,omitempty"`
 	Status int    `json:"status,omitempty"`
+	// The hash chain (tamper evidence): Prev is the Hash of the event
+	// before (Seq-1; "" for the first one, or one recorded before the
+	// chain), Hash is EventHash of this one. Changing, removing or
+	// reordering an event breaks the chain at that point.
+	Prev string `json:"prev,omitempty"`
+	Hash string `json:"hash,omitempty"`
+}
+
+// EventHash is the event's hash: SHA-256 (hex) over its JSON without
+// Hash (Prev included, which links it to the one before).
+func EventHash(e Event) string {
+	e.Hash = ""
+	b, _ := json.Marshal(e)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func eventSegPath(seg uint64) string { return eventSegPrefix + strconv.FormatUint(seg, 10) }
@@ -96,6 +113,11 @@ func (s *Store) AppendEvents(evs []Event) ([]Event, error) {
 		evs[i].Detail = clip(evs[i].Detail, 240)
 		evs[i].Path = clip(evs[i].Path, 200)
 		evs[i].Name = clip(evs[i].Name, 128)
+		// The stored form hashes the same after a round trip.
+		evs[i].Time = evs[i].Time.UTC().Round(0)
+		if evs[i].Time.IsZero() {
+			evs[i].Time = time.Now().UTC()
+		}
 	}
 	seg, _, err := s.eventHead(nil)
 	if err != nil {
@@ -116,8 +138,25 @@ func (s *Store) AppendEvents(evs []Event) ([]Event, error) {
 		n := min(len(evs), EventsPerSegment-len(cur))
 		batch := make([]Event, n)
 		copy(batch, evs[:n])
+		// The chain: the newest stored event's hash (of the segment
+		// before when this one is new).
+		prev := ""
+		if len(cur) > 0 {
+			prev = cur[len(cur)-1].Hash
+		} else if seg > 0 {
+			before, _, _, err := s.eventSegment(seg-1, nil)
+			if err != nil {
+				return out, err
+			}
+			if len(before) > 0 {
+				prev = before[len(before)-1].Hash
+			}
+		}
 		for i := range batch {
 			batch[i].Seq = seg*EventsPerSegment + uint64(len(cur)+i) + 1
+			batch[i].Prev, batch[i].Hash = prev, ""
+			batch[i].Hash = EventHash(batch[i])
+			prev = batch[i].Hash
 		}
 		b, _ := json.Marshal(append(cur, batch...))
 		if err := s.checkedPut(&api.Variable{Path: eventSegPath(seg), ModifyIndex: idx,
@@ -379,4 +418,142 @@ func (s *Store) PutWebhookState(id string, st *WebhookState) error {
 // TakeWebhooksLease makes owner the replica that delivers webhooks.
 func (s *Store) TakeWebhooksLease(owner string, now, until time.Time) (bool, error) {
 	return s.takeLease(webhooksLeasePath, owner, now, until)
+}
+
+// ChainBreak is where the hash chain does not hold.
+type ChainBreak struct {
+	Seq    uint64 `json:"seq"`
+	Reason string `json:"reason"`
+}
+
+// ChainReport is the result of VerifyEvents.
+type ChainReport struct {
+	OK        bool         `json:"ok"`
+	From      uint64       `json:"from"` // the first event checked
+	To        uint64       `json:"to"`   // the last one
+	Checked   int          `json:"checked"`
+	Unchained int          `json:"unchained"` // recorded before the chain (no hash)
+	Head      string       `json:"head,omitempty"`
+	Breaks    []ChainBreak `json:"breaks"`
+}
+
+// VerifyEvents checks the chain from event from to event to (0: the
+// newest), over the segments still kept: every hash matches its event,
+// every Prev the hash before it, and no number is missing. Events
+// recorded before the chain had no hash: they are counted, not checked.
+func (s *Store) VerifyEvents(from, to uint64) (*ChainReport, error) {
+	rep := &ChainReport{Breaks: []ChainBreak{}}
+	head, _, err := s.eventHead(nil)
+	if err != nil {
+		return nil, err
+	}
+	first := uint64(0)
+	if head >= EventSegmentsMax {
+		first = head - EventSegmentsMax + 1
+	}
+	seg := first
+	if from > 1 && eventSeg(from-1) > seg { // from the event before from
+		seg = eventSeg(from - 1)
+	}
+	var last *Event // the event before, as stored
+	brk := func(seq uint64, why string) {
+		if len(rep.Breaks) < 100 {
+			rep.Breaks = append(rep.Breaks, ChainBreak{seq, why})
+		}
+	}
+	for ; ; seg++ {
+		evs, _, ok, err := s.eventSegment(seg, nil)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			if seg < head {
+				brk(seg*EventsPerSegment+1, fmt.Sprintf("segment %d is missing", seg))
+				last = nil
+				continue
+			}
+			break
+		}
+		for i := range evs {
+			e := &evs[i]
+			if (from > 0 && e.Seq < from) || (to > 0 && e.Seq > to) {
+				if from > 0 && e.Seq == from-1 {
+					last = e
+				}
+				continue
+			}
+			if rep.From == 0 {
+				rep.From = e.Seq
+			}
+			rep.To = e.Seq
+			rep.Checked++
+			if last != nil && e.Seq != last.Seq+1 {
+				brk(e.Seq, fmt.Sprintf("events %d-%d are missing", last.Seq+1, e.Seq-1))
+			}
+			if e.Hash == "" {
+				if last != nil && last.Hash != "" {
+					brk(e.Seq, "no hash after a hashed event")
+				} else {
+					rep.Unchained++
+				}
+				last = e
+				continue
+			}
+			if EventHash(*e) != e.Hash {
+				brk(e.Seq, "the event does not match its hash (changed)")
+			}
+			if last != nil && e.Prev != last.Hash {
+				brk(e.Seq, "prev does not match the hash of the event before (changed, removed or reordered)")
+			}
+			last = e
+			rep.Head = e.Hash
+		}
+		if to > 0 && len(evs) > 0 && evs[len(evs)-1].Seq >= to {
+			break
+		}
+		if len(evs) < EventsPerSegment {
+			break
+		}
+	}
+	rep.OK = len(rep.Breaks) == 0
+	return rep, nil
+}
+
+// EventsRange calls fn for the kept events with from <= Seq <= to (0:
+// the newest), oldest first, until fn returns false.
+func (s *Store) EventsRange(from, to uint64, fn func(Event) bool) error {
+	head, _, err := s.eventHead(Stale)
+	if err != nil {
+		return err
+	}
+	seg := uint64(0)
+	if head >= EventSegmentsMax {
+		seg = head - EventSegmentsMax + 1
+	}
+	if from > 0 && eventSeg(from) > seg {
+		seg = eventSeg(from)
+	}
+	for ; ; seg++ {
+		evs, _, ok, err := s.eventSegment(seg, Stale)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			if seg < head {
+				continue
+			}
+			return nil
+		}
+		for _, e := range evs {
+			if e.Seq < from || (to > 0 && e.Seq > to) {
+				continue
+			}
+			if !fn(e) {
+				return nil
+			}
+		}
+		if len(evs) < EventsPerSegment || (to > 0 && len(evs) > 0 && evs[len(evs)-1].Seq >= to) {
+			return nil
+		}
+	}
 }

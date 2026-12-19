@@ -1811,6 +1811,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
+  if (p === '/api/events/verify') {
+    const first = evLog[0].seq, last = evLog.at(-1).seq
+    return { ok: true, from: first, to: last, checked: evLog.length, unchained: 0, head: 'c41f0b7a9e2d58e6a1f3b09d7c25e8a4f6b1d0937e2a5c8f4d6b9e1a3c7f2d05', breaks: [] }
+  }
+  if (p === '/api/events/export') {
+    const text = evLog.map((e, i) => JSON.stringify({ ...e, prev: i ? `h${evLog[i - 1].seq}` : '', hash: `h${e.seq}` })).join('\n') + '\n'
+    return raw ? new Response(text) : text
+  }
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/ci-trust(?:\/([^/]+))?$/))) {

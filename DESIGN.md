@@ -124,6 +124,20 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   follow the common `t=…,v1=HMAC(t.body)` form so receivers can reject
   replays. Webhooks are admin-only: their URL is where a project's audit
   trail goes.
+- **Audit hash chain**: each event stores `prev` (the hash of event
+  `seq-1`) and `hash` (SHA-256 over its JSON without `hash`), computed in
+  the same check-and-set append that numbers it. A new segment reads the
+  last hash of the segment before. The chain runs across segments in `seq`
+  order rather than per day: a cursor, an export or a webhook consumer
+  then checks any range the same way. Times are stored in UTC without the
+  monotonic clock so a JSON round trip hashes the same. Verification skips
+  segments dropped by retention, and reports a gap inside the kept range as
+  a break. It is a plain hash, not an HMAC: a key would have to live
+  somewhere flotila (and so whoever has its Nomad access) can read. A
+  chain only proves anything against a copy outside, so the design leans
+  on export (JSON lines with the chain) and webhooks to put the hashes
+  elsewhere, instead of pretending a self-held key is a protection.
+
 - **Components** are a fixed list in the control plane (job ID, namespace,
   what needs it), not discovered from job meta: the page must also show
   what is missing, and older installs did not tag their jobs. Health
