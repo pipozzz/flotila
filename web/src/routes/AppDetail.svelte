@@ -291,7 +291,7 @@
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Signature</dt><dd class="min-w-0 text-[12.5px]"><span class="text-ok"><Icon name="shield" class="mr-1 inline size-3.5" />signed by <span class="mono">{app.signature.key}</span></span> <span class="text-faint">· runs pinned to</span> <span class="mono break-all">{app.signature.digest}</span></dd></div>
               {/if}
               {#if app.source}
-                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}</dd></div>
+                <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}{#if app.source.github}<a class="ml-2 font-sans text-[12px] text-accent hover:underline" href="{app.source.repo}/deployments/{encodeURIComponent(app.environment)}" target="_blank" rel="noopener">deployments on GitHub<Icon name="external" class="ml-0.5 inline size-3" /></a>{/if}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builder</dt><dd class="mono">{#if app.source.builder === 'railpack'}Railpack{:else}{app.source.builder === 'dockerfile' ? '' : 'auto: '}{app.source.dockerfile || 'Dockerfile'}{#if app.source.builder !== 'dockerfile'} <span class="text-faint">or</span> Railpack{/if}{/if}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
                 {#if app.source.config_path}

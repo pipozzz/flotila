@@ -26,8 +26,8 @@ the UI at, or `FLOTILA_PUBLIC_URL`): the webhook is
 `<url>/hooks/github/<name>`.
 
 The app asks for: contents (read), metadata (read), commit statuses
-(write), pull requests (write, for the preview comment); events push and
-pull request.
+(write), pull requests (write, for the preview comment), deployments
+(write); events push and pull request.
 
 ## Use
 
@@ -48,6 +48,31 @@ branch's newest commit (resolved when the build starts); pushes build the
 pushed commit. GitLab and Gitea/Forgejo have [their own
 connections](/guide/gitlab); any other git host still works with a URL, a
 token and the app's own webhook.
+
+## Commit statuses and deployments
+
+Each build of an app reports on its commit as the status
+`flotila/<environment>/<app>`: *Building*, *Deploying*, *Rolling out*
+while Nomad replaces the instances, then *Deployed* (linking the first
+domain) or *Build failed* / *Deploy failed*.
+
+The deploy of a build is also a GitHub **deployment** of that commit to an
+environment named like flotila's (`production`, `staging`, `pr-7`), so the
+repository's *Environments* page and its pull requests show what runs
+where:
+
+- created when the deploy starts, with the status `in_progress`;
+- `success` with the environment's URL (the app's first domain) and a
+  link to the builds in flotila, or `failure`; a success makes the
+  environment's earlier deployments inactive;
+- `production` is marked as the production environment, previews as
+  transient; closing a pull request marks its preview's deployments
+  inactive.
+
+A GitHub App created before flotila asked for the deployments permission
+keeps reporting commit statuses, without deployments: accept the new
+permission on GitHub (the app's settings → *Permissions & events* →
+Deployments: read and write, then the installation's review request).
 
 ## GitHub Enterprise Server
 
