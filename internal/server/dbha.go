@@ -47,9 +47,9 @@ func (s *Server) ensureDBVolumes(d *app.Database) (string, error) {
 		} else if v != nil {
 			continue
 		}
-		node := s.roomiestNode(func(id string) bool { return !used[id] })
+		node := s.placedNode(d.Placement, func(id string) bool { return !used[id] })
 		if node == "" {
-			node = s.roomiestNode(nil)
+			node = s.placedNode(d.Placement, nil)
 			shared = append(shared, app.MemberGroup(i))
 		}
 		n, err := s.ensureVol(name, node, 0)

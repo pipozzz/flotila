@@ -19,6 +19,7 @@ func ReleaseJob(a *app.App, attempt string) *api.Job {
 	id := app.ReleaseJobID(a.ID)
 	job := api.NewBatchJob(id, id, "", 70)
 	job.Datacenters = []string{"*"}
+	batchPool(job, a)
 	job.Meta = map[string]string{
 		"flotila": "release", "flotila.app": a.ID, "flotila.image": a.Image, "flotila.attempt": attempt,
 		"flotila.project": a.Project, "flotila.environment": a.Environment,

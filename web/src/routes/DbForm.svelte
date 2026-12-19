@@ -74,6 +74,10 @@
   let poolMode = $state('transaction')
   let poolSize = $state(20)
   let poolClients = $state(1000)
+  let pool = $state('') // node pool (placement); fixed once the database has data
+  let poolPrefer = $state(false)
+  let pools = $state([])
+  api.pools().then((ps) => { pools = ps }).catch(() => {})
   let insights = $state(true) // pg_stat_statements; new databases get it
   let insights0 = $state(true)
 
@@ -86,6 +90,7 @@
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       insights0 = insights = !!db.insights
+      pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
       keepWeekly = db.backup?.keep_weekly ?? 0; keepMonthly = db.backup?.keep_monthly ?? 0; copyOn = !!db.backup?.copy
@@ -130,6 +135,7 @@
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
+    if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(+keepWeekly ? { keep_weekly: +keepWeekly } : {}), ...(+keepMonthly ? { keep_monthly: +keepMonthly } : {}), ...(copyOn ? { copy: true } : {}), ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
       ...(drillOn ? { drill: { schedule: drillSchedule.trim(), ...(drillCheck.trim() ? { check: drillCheck.trim() } : {}) } } : {}) }
@@ -183,6 +189,17 @@
         <input id="d-ver" class="input mono" bind:value={version} placeholder={defaults[kind].version} />
       </Field>
       <Field label="Memory" id="d-mem"><Stepper id="d-mem" bind:value={memory} min={64} max={65536} step={128} suffix="MB" /></Field>
+      <Field label="Node pool" id="d-pool" hint={editing ? 'The data lives on a node of this pool: it cannot change.' : 'Where the data volume is created (bootstrap.sh --node-pool).'}>
+        <div class="flex gap-2">
+          <select id="d-pool" class="input min-w-0 flex-1" bind:value={pool} disabled={editing}>
+            <option value="">default</option>
+            {#each pools.filter((p) => p.name !== 'default').concat(pool && !pools.some((p) => p.name === pool) ? [{ name: pool, ready: 0 }] : []) as p (p.name)}
+              <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}</option>
+            {/each}
+          </select>
+          {#if pool}<select class="input w-32" bind:value={poolPrefer} aria-label="Required or preferred"><option value={false}>required</option><option value={true}>preferred</option></select>{/if}
+        </div>
+      </Field>
     </div>
     {#if kind === 'postgres'}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">

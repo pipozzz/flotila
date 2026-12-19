@@ -54,8 +54,10 @@ PUT /api/autoscaling/workers
  "cooldown_seconds": 300, "drain_deadline_seconds": 600}
 ```
 
-- `node_pool`: apps run in `default`. Other pools are for jobs that ask
-  for them.
+- `node_pool`: apps run in `default`. Other pools are for services and
+  databases that ask for them ([placement](/guide/placement)); a group
+  counts a pool as served even before its first node, so a service can
+  require it and the group scales up from zero.
 - `min` / `max` count **all** ready nodes of the pool, yours too. Set `min`
   to at least the nodes you run yourself: below it the group adds nodes,
   and at it the pool is "full" only by load.

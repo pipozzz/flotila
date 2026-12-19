@@ -1,0 +1,66 @@
+# Placement: node pools and spread
+
+Each service of an app, and each database, can say where it runs: in a
+Nomad **node pool**, required or only preferred, and how its instances
+spread over the nodes. Without a placement everything runs in the
+`default` pool, spread over its nodes, as before.
+
+Nodes join a pool when they are installed (`bootstrap.sh --join …
+--client --node-pool gpu`, or **Cluster → Add node** with a pool) or when
+an [autoscaling group](/guide/autoscaling) creates them for its pool. The
+Cluster page shows the pools and their nodes.
+
+```yaml
+services:
+  - name: web
+    port: 3000
+    placement:
+      spread: zone          # over the values of the node meta key "zone"
+  - name: transcoder
+    command: [bin/transcode]
+    placement:
+      pool: gpu             # only nodes of the gpu pool
+  - name: batch
+    command: [bin/batch]
+    placement:
+      pool: spot
+      prefer: true          # spot nodes when they have room, else default
+```
+
+- `pool`: the node pool. Required unless `prefer`: saving refuses a pool
+  with no node and no autoscaling group (the instances would wait
+  forever).
+- `prefer`: run in the pool when it has room and fall back to the
+  `default` pool otherwise.
+- `spread`: empty spreads instances over nodes (the default), `none` does
+  not, and any other value is a node meta key to spread over: `zone`
+  needs nodes with `meta { zone = "fsn1" }` in their Nomad client
+  config.
+
+An app whose services all require the same pool runs as a job of that
+pool, and its cron jobs, release command and one-off runs go there too.
+Any other mix runs in Nomad's `all` pool with a constraint per service,
+and a service without a placement stays in `default`.
+
+## Databases
+
+A database's `placement` (`pool` and `prefer`; no spread, replicas each
+have their own node anyway) decides where its data volume is created:
+the roomiest node of the pool. The data stays on that node, so the pool
+cannot change once the database exists; clone the database into a new
+one instead. Services with volumes keep their pool for the same reason.
+
+```json
+PUT /api/dbs/shop--production--db
+{"kind": "postgres", "placement": {"pool": "db"}}
+```
+
+## API
+
+```
+GET /api/pools   node pools: {"name","nodes","ready","autoscaling_groups"} (every role)
+```
+
+`placement` is a field of each service in the app body and of the
+database body; it is part of `flotila.yaml` and of the Terraform
+resources (`flotila_app` services and `flotila_database`).

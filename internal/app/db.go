@@ -118,6 +118,8 @@ type Database struct {
 	// statistics (server/insights.go). New databases get it; an omitted
 	// value keeps the stored one; turning it on or off restarts postgres.
 	Insights *bool `json:"insights,omitempty"`
+	// Placement: the node pool the database (its volumes) lives in.
+	Placement *Placement `json:"placement,omitempty"`
 }
 
 // InsightsOn reports whether postgres runs with pg_stat_statements.
@@ -442,6 +444,7 @@ func (d *Database) Defaults() {
 
 func (d *Database) Validate() error {
 	var errs []error
+	errs = append(errs, d.Placement.validate("", false)...)
 	if d.Insights != nil && *d.Insights && d.Kind != "postgres" {
 		errs = append(errs, errors.New("insights: postgres only"))
 	}

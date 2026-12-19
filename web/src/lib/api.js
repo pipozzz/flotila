@@ -214,6 +214,8 @@ export const api = {
   putProject: (name, body) => req('PUT', `/api/projects/${enc(name)}`, body),
   // Image signature policy: what a deploy of an image would find.
   verifySignature: (name, image) => req('POST', `/api/projects/${enc(name)}/signatures/verify`, { image }),
+  // Node pools with their ready nodes (placement pickers).
+  pools: () => req('GET', '/api/pools'),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
   // Quota and usage: { quota, reserved, environments: {env: {reserved, running}}, running, running_error }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),

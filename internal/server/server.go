@@ -188,6 +188,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/crowdsec/decisions/{id}", s.need(A, s.crowdsecUnblock))
 	mux.HandleFunc("GET /api/crowdsec/alerts", s.need(A, s.crowdsecAlerts))
 	mux.HandleFunc("GET /api/cluster", s.need(A, s.cluster))
+	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
 	mux.HandleFunc("POST /api/cluster/join", s.need(A, s.joinCommand))
 	mux.HandleFunc("POST /api/cluster/nodes/{id}/drain", s.need(A, s.drainNode))
@@ -621,6 +622,25 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)
 		return
+	}
+	{
+		var ps []*app.Placement
+		for _, sv := range a.Services {
+			ps = append(ps, sv.Placement)
+		}
+		if err := s.checkPools(ps...); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		for _, sv := range a.Services {
+			if old == nil {
+				break
+			}
+			if prev := old.Service(sv.Name); prev != nil && len(prev.Volumes) > 0 && poolOf(prev.Placement) != poolOf(sv.Placement) {
+				httpErr(w, 422, fmt.Errorf("service %s: placement: its volumes live on a node of pool %s; the pool cannot change", sv.Name, poolOf(prev.Placement)))
+				return
+			}
+		}
 	}
 	if err := s.appQuota(&a, old); err != nil {
 		httpErr(w, 422, err)

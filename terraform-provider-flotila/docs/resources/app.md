@@ -86,6 +86,7 @@ Optional:
 - `health_path` (String) HTTP check path (default /).
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_mb` (Number)
+- `placement` (Attributes) Where it runs (docs: Placement). (see [below for nested schema](#nestedatt--services--placement))
 - `port` (Number) Container port; none for a worker.
 - `rate_limit` (Attributes) Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains. (see [below for nested schema](#nestedatt--services--rate_limit))
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
@@ -136,6 +137,16 @@ Optional:
 
 - `allow_ips` (List of String) IP addresses or CIDR ranges that still reach the service.
 - `message` (String) Plain text on the page, up to 300 characters (default: a generic message).
+
+
+<a id="nestedatt--services--placement"></a>
+### Nested Schema for `services.placement`
+
+Optional:
+
+- `pool` (String) A Nomad node pool (bootstrap.sh --node-pool, autoscaling groups); default: the default pool.
+- `prefer` (Boolean) Run in the pool when it has room, else in the default pool (instead of requiring it).
+- `spread` (String) How instances spread: over nodes (default), "none", or a node meta key such as zone.
 
 
 <a id="nestedatt--services--rate_limit"></a>

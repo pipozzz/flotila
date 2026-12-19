@@ -55,6 +55,7 @@ type databaseModel struct {
 	MemoryMB       types.Int64      `tfsdk:"memory_mb"`
 	Replicas       types.Int64      `tfsdk:"replicas"`
 	Insights       types.Bool       `tfsdk:"insights"`
+	Placement      *placementModel  `tfsdk:"placement"`
 	Backup         *dbBackupModel   `tfsdk:"backup"`
 	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
 	Failover       *dbFailoverModel `tfsdk:"failover"`
@@ -63,16 +64,17 @@ type databaseModel struct {
 }
 
 type apiDB struct {
-	ID          string `json:"id"`
-	Project     string `json:"project"`
-	Environment string `json:"environment"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Version     string `json:"version,omitempty"`
-	CPU         int64  `json:"cpu,omitempty"`
-	MemoryMB    int64  `json:"memory_mb,omitempty"`
-	Replicas    int64  `json:"replicas,omitempty"`
-	Insights    *bool  `json:"insights,omitempty"`
+	ID          string        `json:"id"`
+	Project     string        `json:"project"`
+	Environment string        `json:"environment"`
+	Name        string        `json:"name"`
+	Kind        string        `json:"kind"`
+	Version     string        `json:"version,omitempty"`
+	CPU         int64         `json:"cpu,omitempty"`
+	MemoryMB    int64         `json:"memory_mb,omitempty"`
+	Replicas    int64         `json:"replicas,omitempty"`
+	Insights    *bool         `json:"insights,omitempty"`
+	Placement   *apiPlacement `json:"placement,omitempty"`
 	Backup      *struct {
 		Schedule  string `json:"schedule"`
 		KeepDaily int64  `json:"keep_daily,omitempty"`
@@ -118,6 +120,9 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
 	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
 	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}
+	placement := placementSchema(false)
+	placement.Description = "The node pool the database (its volume) lives in; it cannot change once the database has data."
+	attrs["placement"] = placement
 	attrs["insights"] = schema.BoolAttribute{Optional: true, Computed: true,
 		Description: "Postgres: preload pg_stat_statements for query insights (on by default for new databases); changing it restarts postgres."}
 	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),
@@ -188,6 +193,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	}
 	if !m.Insights.IsNull() && !m.Insights.IsUnknown() {
 		b["insights"] = m.Insights.ValueBool()
+	}
+	if m.Placement != nil {
+		b["placement"] = placementBody(m.Placement)
 	}
 	if f := m.Failover; f != nil {
 		fo := map[string]any{}
@@ -261,6 +269,9 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	m.Kind, m.Version = types.StringValue(d.Kind), types.StringValue(d.Version)
 	m.CPU, m.MemoryMB, m.Replicas = types.Int64Value(d.CPU), types.Int64Value(d.MemoryMB), types.Int64Value(d.Replicas)
 	m.Insights = types.BoolValue(d.Insights != nil && *d.Insights)
+	if m.Placement != nil || d.Placement != nil {
+		m.Placement = placementState(d.Placement, m.Placement)
+	}
 	if d.Backup == nil {
 		m.Backup = nil
 	} else {

@@ -6574,6 +6574,54 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("placement", func(t *testing.T) {
+		// Node pools (the dev agent has only "default"): a required pool
+		// without nodes is refused, a preferred one falls back; databases
+		// keep their pool.
+		root.t = t
+		const pr = "itplace"
+		id := pr + "--prod--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		pools := root.must(200, "GET", "/api/pools", nil).([]any)
+		if get(pools[0], "name") != "default" || get(pools[0], "ready").(float64) < 1 {
+			t.Fatalf("pools: %v", pools)
+		}
+		svc := func(name string, p map[string]any) map[string]any {
+			m := map[string]any{"name": name, "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}
+			if p != nil {
+				m["placement"] = p
+			}
+			return m
+		}
+		body := func(svcs ...any) map[string]any { return map[string]any{"image": "busybox:1.37", "services": svcs} }
+		if r := root.must(422, "PUT", "/api/apps/"+id, body(svc("w", map[string]any{"pool": "gpu"}))); !strings.Contains(fmt.Sprint(get(r, "error")), "no node in pool") {
+			t.Fatalf("required pool: %v", r)
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body(svc("w", map[string]any{"pool": "all"})))
+		root.must(200, "PUT", "/api/apps/"+id, body(svc("w", map[string]any{"pool": "gpu", "prefer": true, "spread": "zone"}), svc("plain", nil)))
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if *job.NodePool != "all" || job.TaskGroups[0].Constraints[0].Operand != "regexp" || job.TaskGroups[0].Affinities[0].RTarget != "gpu" ||
+			job.TaskGroups[1].Constraints[0].RTarget != "default" || job.TaskGroups[0].Spreads[0].Attribute != "${meta.zone}" {
+			t.Fatalf("job: pool %v, groups %+v %+v", *job.NodePool, job.TaskGroups[0], job.TaskGroups[1])
+		}
+		// Both run: the preferred pool has no node, so default serves.
+		waitHealthy(t, root, "apps", id, 0)
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "services", 0, "placement", "pool") != "gpu" {
+			t.Fatalf("app: %v", a)
+		}
+		// A database's pool is fixed once it has data.
+		if r := root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu", "prefer": true}}); !strings.Contains(fmt.Sprint(get(r, "error")), "cannot change") {
+			t.Fatalf("db pool change: %v", r)
+		}
+		root.must(422, "PUT", "/api/dbs/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"pool": "gpu"}})
+		root.must(422, "PUT", "/api/dbs/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"spread": "zone"}})
+	})
+
 	t.Run("deploy freezes", func(t *testing.T) {
 		root.t = t
 		const pr = "itfrz"

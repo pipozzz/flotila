@@ -39,6 +39,7 @@ resource "flotila_database" "db" {
 - `failover` (Attributes) Postgres with replicas: automatic failover. When Nomad's servers have had the primary's node down for after_seconds, the replica with the most WAL is promoted; the old primary stops on its own after 20 s without the servers. (see [below for nested schema](#nestedatt--failover))
 - `insights` (Boolean) Postgres: preload pg_stat_statements for query insights (on by default for new databases); changing it restarts postgres.
 - `memory_mb` (Number)
+- `placement` (Attributes) The node pool the database (its volume) lives in; it cannot change once the database has data. (see [below for nested schema](#nestedatt--placement))
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
 - `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
@@ -73,6 +74,16 @@ Optional:
 Optional:
 
 - `after_seconds` (Number) Seconds with the primary's node down before a replica is promoted (30-3600).
+
+
+<a id="nestedatt--placement"></a>
+### Nested Schema for `placement`
+
+Optional:
+
+- `pool` (String) A Nomad node pool (bootstrap.sh --node-pool, autoscaling groups); default: the default pool.
+- `prefer` (Boolean) Run in the pool when it has room, else in the default pool (instead of requiring it).
+- `spread` (String) Not for databases (members each have their node).
 
 
 <a id="nestedatt--pooler"></a>

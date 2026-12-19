@@ -67,6 +67,9 @@
     if (gh) src.conn = 'gh:' + gh.name
     else if (gitConns.length) src.conn = 'git:' + gitConns[0].name
   }
+  // Node pools for the placement pickers.
+  let pools = $state([])
+  api.pools().then((ps) => { pools = ps }).catch(() => {})
   Promise.all([
     api.githubApps().then((gs) => { ghApps = gs }).catch(() => {}),
     api.gitConnections().then((cs) => { gitConns = cs }).catch(() => {}),
@@ -102,6 +105,7 @@
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
     rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
     tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
+    pl: { pool: s.placement?.pool ?? '', prefer: !!s.placement?.prefer, spread: s.placement?.spread ?? '' },
     sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
     pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
@@ -289,6 +293,7 @@
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
+      if (s.pl.pool || s.pl.spread) o.placement = { ...(s.pl.pool ? { pool: s.pl.pool } : {}), ...(s.pl.pool && s.pl.prefer ? { prefer: true } : {}), ...(s.pl.spread ? { spread: s.pl.spread } : {}) }
       if (s.web && s.tcp) {
         o.port = +s.port; o.tcp_port = +s.tcp_port
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
@@ -825,6 +830,29 @@
                       <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No volumes: the service is stateless and can run on any node.</p>
                     {/each}
                   </div>
+                  <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
+                    <div class="flex gap-2">
+                      <select id="s{s.key}-pool" class="input min-w-0 flex-1" bind:value={s.pl.pool}>
+                        <option value="">default</option>
+                        {#each pools.filter((p) => p.name !== 'default').concat(s.pl.pool && !pools.some((p) => p.name === s.pl.pool) ? [{ name: s.pl.pool, ready: 0 }] : []) as p (p.name)}
+                          <option value={p.name}>{p.name} · {p.ready} node{p.ready === 1 ? '' : 's'}{p.autoscaling_groups ? ' + autoscaling' : ''}</option>
+                        {/each}
+                      </select>
+                      {#if s.pl.pool}
+                        <select class="input w-32" bind:value={s.pl.prefer} aria-label="Required or preferred">
+                          <option value={false}>required</option><option value={true}>preferred</option>
+                        </select>
+                      {/if}
+                    </div>
+                  </Field>
+                  <Field label="Spread instances" id="s{s.key}-spr" hint="Over nodes by default; or over a node meta key such as zone.">
+                    <select id="s{s.key}-spr" class="input" bind:value={s.pl.spread}>
+                      <option value="">across nodes</option>
+                      <option value="zone">across zones (meta zone)</option>
+                      {#if s.pl.spread && !['zone', 'none'].includes(s.pl.spread)}<option value={s.pl.spread}>across meta {s.pl.spread}</option>{/if}
+                      <option value="none">no spreading</option>
+                    </select>
+                  </Field>
                 </div>
               {/if}
             </article>

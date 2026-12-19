@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -220,6 +221,14 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		if d.Insights == nil {
 			d.Insights = old.Insights
 		}
+		// The data stays where its volume is: the pool cannot change.
+		if d.Placement == nil {
+			d.Placement = old.Placement
+		}
+		if poolOf(old.Placement) != poolOf(d.Placement) {
+			httpErr(w, 422, errors.New("placement: the database's data lives on a node of its pool; the pool cannot change (clone the database instead)"))
+			return
+		}
 		// Omitted keeps them; removing one would break tables that use it.
 		if d.Extensions == nil {
 			d.Extensions = old.Extensions
@@ -253,6 +262,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Defaults()
 	if err := d.Validate(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if err := s.checkPools(d.Placement); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
@@ -337,7 +350,17 @@ func (s *Server) findVolume(name string) (*api.HostVolumeStub, error) {
 // ensureVolume creates the data volume once. Nomad picks the node; the job
 // then always runs there (the data does not move).
 func (s *Server) ensureVolume(d *app.Database) error {
-	_, err := s.ensureVol(d.VolumeName(), "", 0)
+	node := ""
+	if d.Placement != nil && d.Placement.Pool != "" {
+		if v, err := s.findVolume(d.VolumeName()); err != nil {
+			return err
+		} else if v == nil {
+			if node = s.placedNode(d.Placement, nil); node == "" {
+				return fmt.Errorf("no ready node in pool %s for the database's volume", d.Placement.Pool)
+			}
+		}
+	}
+	_, err := s.ensureVol(d.VolumeName(), node, 0)
 	return err
 }
 
@@ -397,6 +420,11 @@ func (s *Server) ensureServiceVolumes(a *app.App, sv app.Service) error {
 		} else if hv != nil {
 			node = hv.NodeID
 			break
+		}
+	}
+	if node == "" && len(sv.Volumes) > 0 && sv.Placement != nil && sv.Placement.Pool != "" {
+		if node = s.placedNode(sv.Placement, nil); node == "" {
+			return fmt.Errorf("no ready node in pool %s for the service's volumes", sv.Placement.Pool)
 		}
 	}
 	for _, v := range sv.Volumes {
@@ -628,6 +656,24 @@ func (s *Server) resolveLinks(r *http.Request, a *app.App) (map[string]string, e
 // memory (the smaller share of the two), or "" to let Nomad choose; ok,
 // if set, limits the candidates.
 func (s *Server) roomiestNode(ok func(nodeID string) bool) string {
+	return s.roomiestNodeIn(app.DefaultPool, ok)
+}
+
+// placedNode is where a new volume of something placed by p goes: the
+// roomiest node of its pool (a preferred pool, else the default one).
+func (s *Server) placedNode(p *app.Placement, ok func(nodeID string) bool) string {
+	if p == nil || p.Pool == "" {
+		return s.roomiestNodeIn(app.DefaultPool, ok)
+	}
+	if n := s.roomiestNodeIn(p.Pool, ok); n != "" || !p.Prefer {
+		return n
+	}
+	return s.roomiestNodeIn(app.DefaultPool, ok)
+}
+
+// roomiestNodeIn is the node of a pool with the most CPU and memory free
+// ("" = none fits).
+func (s *Server) roomiestNodeIn(pool string, ok func(nodeID string) bool) string {
 	nodes, _, err := s.nomad.Nodes().List(&api.QueryOptions{Params: map[string]string{"resources": "true"}})
 	if err != nil {
 		return ""
@@ -648,7 +694,8 @@ func (s *Server) roomiestNode(ok func(nodeID string) bool) string {
 	}
 	best, bestFree := "", -1.0
 	for _, n := range nodes {
-		if n.Status != "ready" || n.SchedulingEligibility != "eligible" || n.Drain || n.NodeResources == nil || ok != nil && !ok(n.ID) {
+		if n.Status != "ready" || n.SchedulingEligibility != "eligible" || n.Drain || n.NodeResources == nil || ok != nil && !ok(n.ID) ||
+			cmp.Or(n.NodePool, app.DefaultPool) != pool {
 			continue
 		}
 		if d, ok := n.Drivers["docker"]; !ok || !d.Healthy {
@@ -668,4 +715,12 @@ func (s *Server) roomiestNode(ok func(nodeID string) bool) string {
 		}
 	}
 	return best
+}
+
+// poolOf names the pool a placement asks for (the default one if none).
+func poolOf(p *app.Placement) string {
+	if p == nil || p.Pool == "" {
+		return app.DefaultPool
+	}
+	return p.Pool
 }
