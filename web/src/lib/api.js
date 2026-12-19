@@ -217,6 +217,7 @@ export const api = {
   putProject: (name, body) => req('PUT', `/api/projects/${enc(name)}`, body),
   // Image signature policy: what a deploy of an image would find.
   verifySignature: (name, image) => req('POST', `/api/projects/${enc(name)}/signatures/verify`, { image }),
+  trustRoot: (refresh) => req('GET', `/api/signatures/trust-root${refresh ? '?refresh=true' : ''}`),
   // Node pools with their ready nodes (placement pickers).
   pools: () => req('GET', '/api/pools'),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),

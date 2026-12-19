@@ -13,13 +13,17 @@ func TestSignaturePolicy(t *testing.T) {
 		sp  SignaturePolicy
 		err string
 	}{
-		{SignaturePolicy{Require: true}, "needs a trusted key"},
+		{SignaturePolicy{Require: true}, "needs a trusted key or identity"},
 		{SignaturePolicy{Require: true, SignBuilds: true}, ""},
 		{SignaturePolicy{Require: true, Keys: []TrustedKey{{Name: "ci", PublicKey: testPub}}}, ""},
 		{SignaturePolicy{Keys: []TrustedKey{{Name: "flotila", PublicKey: testPub}}}, "key name"},
 		{SignaturePolicy{Keys: []TrustedKey{{Name: "ci", PublicKey: testPub}, {Name: "ci", PublicKey: testPub}}}, "twice"},
 		{SignaturePolicy{Keys: []TrustedKey{{Name: "ci", PublicKey: "x"}}}, "PEM"},
 		{SignaturePolicy{SignBuilds: true, Environments: []string{"qa"}}, "no environment"},
+		{SignaturePolicy{Require: true, Identities: []SignerIdentity{{Issuer: IssuerGitHubActions, Subject: `https://github\.com/acme/web/\.github/workflows/release\.yml@refs/tags/v.+`}}}, ""},
+		{SignaturePolicy{Identities: []SignerIdentity{{Issuer: "http://issuer.example.com", Subject: "x"}}}, "https URL"},
+		{SignaturePolicy{Identities: []SignerIdentity{{Issuer: IssuerGitLab, Subject: ""}}}, "subject"},
+		{SignaturePolicy{Identities: []SignerIdentity{{Issuer: IssuerGitLab, Subject: "a(b"}}}, "subject"},
 	} {
 		p.Signatures = &tc.sp
 		err := p.Validate()

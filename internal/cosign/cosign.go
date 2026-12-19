@@ -5,7 +5,11 @@
 // payloads, each with its signature in an annotation. Signatures made here
 // verify with `cosign verify --key`, and cosign's verify here.
 //
-// Keyless signatures (Fulcio certificates, Rekor) are not supported.
+// Keyless signatures (a Fulcio certificate naming the signer's identity,
+// recorded in Rekor) verify against trusted identities through package
+// sigstore, stored either way cosign stores them: as a layer of the .sig
+// manifest, or (cosign 3) as a Sigstore bundle attached as an OCI
+// referrer of the image.
 package cosign
 
 import (
@@ -26,6 +30,7 @@ import (
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/registry"
+	"github.com/pipozzz/flotila/internal/sigstore"
 )
 
 const (
@@ -33,8 +38,12 @@ const (
 	PayloadType = "application/vnd.dev.cosign.simplesigning.v1+json"
 	// SignatureAnnotation holds a layer's base64 signature.
 	SignatureAnnotation = "dev.cosignproject.cosign/signature"
-	manifestType        = "application/vnd.oci.image.manifest.v1+json"
-	configType          = "application/vnd.oci.image.config.v1+json"
+	// CertificateAnnotation and BundleAnnotation: a keyless signature's
+	// Fulcio certificate and Rekor bundle.
+	CertificateAnnotation = "dev.sigstore.cosign/certificate"
+	BundleAnnotation      = "dev.sigstore.cosign/bundle"
+	manifestType          = "application/vnd.oci.image.manifest.v1+json"
+	configType            = "application/vnd.oci.image.config.v1+json"
 )
 
 // Key is a trusted public key.
@@ -179,31 +188,51 @@ type manifest struct {
 	Layers        []descriptor `json:"layers"`
 }
 
-// Verified is a good signature: the digest it covers and the key's name.
+// Verified is a good signature: the digest it covers and who signed it
+// (a key's name, or a certificate's subject and issuer).
 type Verified struct {
-	Digest string
-	Key    string
+	Digest   string
+	Key      string
+	Identity string // keyless: the certificate's subject
+	Issuer   string
+}
+
+// Policy is what a signature must come from: one of Keys, or (keyless) one
+// of Identities, checked against Root (Sigstore's trust root).
+type Policy struct {
+	Keys       []Key
+	Identities []sigstore.Identity
+	Root       *sigstore.TrustedRoot
 }
 
 // Verify finds a signature of the image's current digest (or the digest
-// it names) made by one of keys.
-func Verify(ctx context.Context, c *registry.Client, image string, keys []Key) (*Verified, error) {
-	if len(keys) == 0 {
-		return nil, errors.New("no trusted keys")
+// it names) made by one of the policy's keys or identities.
+func Verify(ctx context.Context, c *registry.Client, image string, p Policy) (*Verified, error) {
+	if len(p.Keys) == 0 && len(p.Identities) == 0 {
+		return nil, errors.New("no trusted keys or identities")
+	}
+	if p.Root == nil {
+		root, err := sigstore.ParseTrustedRoot(sigstore.EmbeddedTrustedRoot)
+		if err != nil {
+			return nil, err
+		}
+		p.Root = root
 	}
 	digest, err := c.Digest(ctx, image)
 	if err != nil {
 		return nil, err
 	}
+	var why error // why a keyless signature did not count
 	raw, _, err := c.Manifest(ctx, image, SignatureTag(digest))
-	if errors.Is(err, registry.ErrNotFound) {
-		return nil, fmt.Errorf("%s (%s) is not signed", image, short(digest))
-	} else if err != nil {
+	if err != nil && !errors.Is(err, registry.ErrNotFound) {
 		return nil, err
 	}
+	signed := err == nil
 	var m manifest
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("signature manifest: %w", err)
+	if signed {
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, fmt.Errorf("signature manifest: %w", err)
+		}
 	}
 	repo := repository(image)
 	for _, l := range m.Layers {
@@ -215,20 +244,74 @@ func Verify(ctx context.Context, c *registry.Client, image string, keys []Key) (
 		if err != nil {
 			continue
 		}
-		var p payload
-		if json.Unmarshal(pl, &p) != nil || p.Critical.Image.DockerManifestDigest != digest {
+		var pp payload
+		if json.Unmarshal(pl, &pp) != nil || pp.Critical.Image.DockerManifestDigest != digest {
 			continue
 		}
 		// Like cosign, the payload's reference must name this repository
 		// (a signature copied from another image does not count).
-		if ref := p.Critical.Identity.DockerReference; ref != "" && repository(ref) != repo {
+		if ref := pp.Critical.Identity.DockerReference; ref != "" && repository(ref) != repo {
 			continue
 		}
-		for _, k := range keys {
+		if cert := l.Annotations[CertificateAnnotation]; cert != "" {
+			if len(p.Identities) == 0 {
+				continue
+			}
+			res, err := p.Root.VerifyClassic(pl, sig, cert, l.Annotations[BundleAnnotation], p.Identities)
+			if err == nil {
+				return &Verified{Digest: digest, Identity: res.Subject, Issuer: res.Issuer}, nil
+			}
+			why = err
+			continue
+		}
+		for _, k := range p.Keys {
 			if verifySig(k.Pub, pl, sig) {
 				return &Verified{Digest: digest, Key: k.Name}, nil
 			}
 		}
+	}
+
+	// cosign 3: Sigstore bundles attached as referrers.
+	refs, err := c.Referrers(ctx, image, digest)
+	if err != nil && why == nil {
+		why = err
+	}
+	skeys := make([]sigstore.Key, len(p.Keys))
+	for i, k := range p.Keys {
+		skeys[i] = sigstore.Key{Name: k.Name, Pub: k.Pub}
+	}
+	hexDigest := strings.TrimPrefix(digest, "sha256:")
+	for _, r := range refs {
+		if !strings.HasPrefix(r.ArtifactType, sigstore.BundleMediaType) || r.Size > 1<<20 {
+			continue
+		}
+		signed = true
+		mraw, _, err := c.Manifest(ctx, image, r.Digest)
+		if err != nil {
+			why = err
+			continue
+		}
+		var bm manifest
+		if json.Unmarshal(mraw, &bm) != nil || len(bm.Layers) == 0 || !strings.HasPrefix(bm.Layers[0].MediaType, sigstore.BundleMediaType) || bm.Layers[0].Size > 1<<20 {
+			continue
+		}
+		b, err := c.Blob(ctx, image, bm.Layers[0].Digest)
+		if err != nil {
+			why = err
+			continue
+		}
+		res, err := p.Root.VerifyBundle(b, hexDigest, p.Identities, skeys)
+		if err != nil {
+			why = err
+			continue
+		}
+		return &Verified{Digest: digest, Key: res.Key, Identity: res.Subject, Issuer: res.Issuer}, nil
+	}
+	if !signed {
+		return nil, fmt.Errorf("%s (%s) is not signed", image, short(digest))
+	}
+	if why != nil {
+		return nil, fmt.Errorf("%s (%s) has no signature by a trusted key or identity (%v)", image, short(digest), why)
 	}
 	return nil, fmt.Errorf("%s (%s) has no signature by a trusted key", image, short(digest))
 }

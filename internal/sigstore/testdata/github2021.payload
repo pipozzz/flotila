@@ -1,0 +1,1 @@
+{"critical":{"identity":{"docker-reference":"ghcr.io/sigstore/cosign/cosign"},"image":{"docker-manifest-digest":"sha256:63ca29e9cf1bf3ad3015cfa855f6c36847621fa14fb77b4197e5e89eea7da0e9"},"type":"cosign container image signature"},"optional":{"run_attempt":"1","run_id":"1522860796","sha":"2294fd4c13bac085e1d99ca2bb1cce5cc37e59eb"}}
