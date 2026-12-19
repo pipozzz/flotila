@@ -244,6 +244,7 @@
                     <span class="flex items-center gap-2 text-[13.5px] font-medium">#{b.id} {#if b.ref?.startsWith('upload:')}<span class="chip" title="Uploaded with flotila deploy -dir ({b.ref.slice(7)})"><Icon name="upload" class="size-3" />local upload</span>{:else}<span class="chip"><Icon name="branch" class="size-3" />{b.ref}</span>{/if}
                       {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>{/if}</span>
                     <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
+                    {#if b.error}<span class="block text-[11.5px] text-bad" title={b.error}>Not deployed: {b.error}</span>{/if}
                   </span>
                 </button>
                 {#if b.status === 'succeeded' && !b.deployed && can.deploy(id)}
@@ -272,6 +273,17 @@
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builder</dt><dd class="mono">{#if app.source.builder === 'railpack'}Railpack{:else}{app.source.builder === 'dockerfile' ? '' : 'auto: '}{app.source.dockerfile || 'Dockerfile'}{#if app.source.builder !== 'dockerfile'} <span class="text-faint">or</span> Railpack{/if}{/if}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
+                {#if app.source.config_path}
+                  {@const rc = app.repo_config}
+                  <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Config file</dt><dd class="min-w-0">
+                    <span class="mono">{app.source.config_path}</span>
+                    {#if !rc}<span class="block text-[12px] text-faint">Applied with the next build.</span>
+                    {:else if rc.error}<span class="block text-[12px] text-bad">Build #{rc.build}: {rc.error}</span>
+                    {:else if rc.none}<span class="block text-[12px] text-faint">Not in build #{rc.build}: nothing applied.</span>
+                    {:else}<span class="block text-[12px] text-faint">From build #{rc.build}: {rc.managed?.join(', ') || 'nothing'}</span>{/if}
+                    {#if rc?.missing?.length}<span class="block text-[12px] text-warn">Declared without a value here: <span class="mono">{rc.missing.join(', ')}</span></span>{/if}
+                  </dd></div>
+                {/if}
                 <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">Webhook</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{location.origin}{detail.webhook_url_path}<Copy text={location.origin + detail.webhook_url_path} label="Copy webhook URL" /></dd></div>
                 {#if detail.webhook_secret}
                   <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">Secret</dt>

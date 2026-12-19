@@ -123,7 +123,7 @@ scoping are identical).
 ## Features (all on main)
 
 Projects → environments → apps (image or git build via BuildKit: Dockerfile or Railpack
-without one, `source.builder`, docs/guide/builds.md; static sites: `source.static`,
+without one, `source.builder`, docs/guide/builds.md; config in the repository: `source.config_path`, applied with each build through putApp, `app/repoconfig.go`, `server/repoconfig.go`; static sites: `source.static`,
 a generated Dockerfile with Caddy, `app/static.go`, `render/static.go`; or an uploaded local
 directory, `flotila deploy -dir`, `server/uploads.go`) and
 databases (postgres with optional pgvector, mysql, mariadb, mongodb, libsql,

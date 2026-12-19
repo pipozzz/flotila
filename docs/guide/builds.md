@@ -132,6 +132,52 @@ apps:
 Caddy listens on `$PORT`, like other builds. Static sites work well with
 [sleeping](/guide/sleeping) for rarely visited pages.
 
+## Config in the repository
+
+With `source.config_path` (for example `flotila.yaml`) part of the app's
+config lives next to its code and ships with it: each build reads the file
+at that path in the build context's repository, and deploying the build
+first applies it, so a commit that adds a worker or a cron job deploys it
+together with the code (PR previews included).
+
+```yaml
+# flotila.yaml in the repository
+services:
+  - name: web
+    port: 3000
+    health_path: /healthz
+  - name: worker
+    command: [bin/worker]
+    cpu: 200
+    memory_mb: 256
+cron:
+  - name: cleanup
+    schedule: "0 3 * * *"
+    command: [bin/cleanup]
+release:
+  command: [bin/migrate]
+env:
+  LOG_FORMAT: json
+  DATABASE_URL:       # declared: the value comes from flotila
+```
+
+- `services` are merged by name, field by field; services the file does
+  not name stay as they are. A new service without `count` gets the
+  default. `domains`, `tcp_port` and `redirect_from` belong to the
+  environment (and to each preview) and are refused in the file: set them
+  in flotila.
+- `cron` and `release` replace the app's cron jobs and release command.
+- `env`: a plain value sets the variable (numbers and true/false are kept
+  as written); a key without a value only declares it, and the app's
+  Config tab lists declared keys flotila has no value for. Secrets stay in
+  flotila.
+- Anything else is an error. An invalid file fails the build: it is listed
+  as failed with the reason, `build_failed` is notified, and the version
+  running stays. A build without the file deploys as it is.
+- The changes go through the same checks as a save in the UI (validation,
+  quotas, env history, as `build:<id>`). Deploying an older build by hand
+  applies that build's file.
+
 ## Private repositories
 
 Give `source.token` (a read-only token; it is write-only in the API and

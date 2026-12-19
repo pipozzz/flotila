@@ -437,6 +437,20 @@ written by the replica that won the state write.
   backup secrets in `nomad/jobs` of `flotila-system`). The price is that a
   replica restarting between upload and download fails that build; deploying
   again fixes it. Unused uploads are swept after 30 minutes.
+- Config in the repository (`source.config_path`, `app/repoconfig.go`,
+  `server/repoconfig.go`): the build prints the file into its log as one
+  base64 line (the job's meta `flotila.config` says it will), and the
+  reconciler (or a manual deploy of that build) applies it through
+  `putApp`, so validation, quotas, links and env history are the ones of
+  any save; the build's image is stored first because putApp keeps a git
+  app's image. The log rather than a variable or the image: the build job
+  has no Nomad token, and a label in the image would need a registry read
+  from the control plane. Environment fields (domains, TCP port,
+  redirects) are not taken from the repository: whoever can push a branch
+  with a preview could otherwise take over a domain. Env values in the
+  file are as public as the code; secrets stay in flotila (declared keys). An
+  invalid file fails the deploy, not the build, and is kept in
+  `App.RepoConfig` (overlaid on the builds list as failed).
 - Release command (`app.release`, `server/release.go`): `deployApp` of an
   image other than `app.released` registers `<app>--release` (batch, no
   restarts, image + attempt in meta, env and link copies in its own

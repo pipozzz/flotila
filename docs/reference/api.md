@@ -420,7 +420,8 @@ GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its 
 POST   /api/apps/{id}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
                                  into the backup source; host path back onto that node (node: volume only)
 GET    /api/apps/{id}/restore  last restore: status + logs
-GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed
+GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, error (a succeeded
+                                 build whose repository config was invalid: status failed)
 GET    /api/apps/{id}/builds/{id}/logs
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
 GET    /api/dbs
@@ -560,7 +561,11 @@ when the context has one, Railpack otherwise), `dockerfile`, `railpack` or
 `static` with `"static":{"dir","command","image","spa","redirects":[{"from","to","code"}]}`
 (files served by Caddy, services without a command; see
 [static sites](../guide/builds.md#static-sites)) ([git builds](../guide/builds.md)).
-Later pushes build the pushed commit.
+Later pushes build the pushed commit. `config_path`: a file in the
+repository (services, cron, release, env) applied with each build
+([config in the repository](../guide/builds.md#config-in-the-repository));
+GET shows what the last build's file did in `repo_config`
+(`build`, `path`, `managed`, `declared`, `missing`, `error`, `none`).
 
 ```json
 PUT /api/apps/api

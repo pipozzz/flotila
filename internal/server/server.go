@@ -587,6 +587,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	if old != nil {
 		a.Released = old.Released
 	}
+	a.RepoConfig = nil // what the last build's config file did
+	if old != nil && a.Source != nil && a.Source.ConfigPath != "" {
+		a.RepoConfig = old.RepoConfig
+	}
 	a.KeepSleep(old)  // the sleep state too
 	a.Scheduled = nil // owned by the platform: the entries in force
 	if old != nil {

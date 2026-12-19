@@ -44,6 +44,10 @@ mock dátach (dev server nemá restic úložisko).
   Release v detaile (ak ho appka má): stav posledného behu pre nový image,
   pokus, výstup, **Retry** po zlyhaní (deployer). Rollouty ukazujú stav
   Releasing.
+- Konfigurácia v repozitári: vo formulári git appky pole „Config file in
+  the repository“ (`source.config_path`); v Config tabe riadok Config file
+  s tým, čo posledný build nastavil, chybou alebo deklarovanými env bez
+  hodnoty; build s neplatným súborom je v zozname failed s dôvodom.
 - Builds (záložka git appky): build z `flotila deploy -dir` má namiesto
   vetvy čip „local upload“ (sha v title); pod zoznamom nápoveda k
   `flotila deploy -dir .`.

@@ -118,8 +118,12 @@ type buildView struct {
 	Image    string `json:"image"`
 	Status   string `json:"status"` // queued | running | succeeded | failed
 	Deployed bool   `json:"deployed"`
-	allocID  string
-	version  uint64 // of the build job: the order builds were started in
+	// Error: why a succeeded build was not deployed (its repository
+	// config file was invalid); Status is then "failed".
+	Error   string `json:"error,omitempty"`
+	allocID string
+	config  string // the repository config file the build printed
+	version uint64 // of the build job: the order builds were started in
 }
 
 // builds lists builds newest first, from the build job's version history.
@@ -143,12 +147,14 @@ func (s *Server) builds(name string) ([]buildView, error) {
 		}
 	}
 	var current string
+	var rc *app.RepoConfigState
 	if a, err := s.store.Get(name); err == nil {
-		current = a.Image
+		current, rc = a.Image, a.RepoConfig
 	}
 	out := []buildView{}
 	for _, v := range versions {
-		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version}
+		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version,
+			config: v.Meta["flotila.config"]}
 		if b.ID == "" {
 			continue
 		}
@@ -156,6 +162,9 @@ func (s *Server) builds(name string) ([]buildView, error) {
 		if al := byVersion[*v.Version]; al != nil {
 			b.allocID = al.ID
 			b.Status = allocBuildStatus(al)
+		}
+		if rc != nil && rc.Build == b.ID && rc.Error != "" && b.Status == "succeeded" {
+			b.Status, b.Error = "failed", rc.Path+": "+rc.Error
 		}
 		out = append(out, b)
 	}
@@ -279,17 +288,29 @@ func (s *Server) deployBuild(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a.Image = target.Image
 	// Mark the newest *finished* build as handled, so the reconciler keeps this
 	// choice; a build still running will deploy normally when it succeeds.
+	handled := a.Build
 	for _, b := range bs {
 		if b.Status == "succeeded" || b.Status == "failed" {
-			if b.ID > a.Build {
-				a.Build = b.ID
+			if b.ID > handled {
+				handled = b.ID
 			}
 			break
 		}
 	}
+	if target.config != "" {
+		// The build's repository config file comes with it (a rollback
+		// to an older build gets that build's config).
+		if err := s.deployWithConfig(r, a, *target, handled); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		slog.Info("deployed build (manual)", "app", name, "build", id)
+		writeJSON(w, map[string]string{"app": name, "build_id": id})
+		return
+	}
+	a.Image, a.Build = target.Image, handled
 	if err := s.store.Put(a); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -441,13 +462,13 @@ func (s *Server) reconcileOnce() {
 		if err != nil {
 			continue
 		}
-		ok := false
+		var built *api.AllocationListStub
 		for _, al := range allocs {
 			if al.JobVersion == *job.Version && allocBuildStatus(al) == "succeeded" {
-				ok = true
+				built = al
 			}
 		}
-		if !ok {
+		if built == nil {
 			continue
 		}
 		if s.frozenIn(a.Project, a.Environment, time.Now()) != nil {
@@ -459,6 +480,13 @@ func (s *Server) reconcileOnce() {
 			a.Build = buildID
 			if err := s.store.Put(a); err != nil {
 				slog.Warn("reconcile: store", "app", n, "err", err)
+			}
+			continue
+		}
+		if cp := job.Meta["flotila.config"]; cp != "" {
+			b := buildView{ID: buildID, Ref: job.Meta["flotila.ref"], Image: image, allocID: built.ID, config: cp}
+			if err := s.deployWithConfig(buildRequest(a, buildID), a, b, buildID); err != nil {
+				slog.Warn("reconcile: deploy", "app", n, "build", buildID, "err", err)
 			}
 			continue
 		}

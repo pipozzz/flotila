@@ -530,6 +530,11 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		"flotila.ref":   ref,
 		"flotila.image": image,
 	}
+	if a.Source != nil && strings.TrimLeft(a.Source.ConfigPath, "/") != "" {
+		// The build prints this file (RepoConfigMark): the control plane
+		// applies it before deploying, see app.ApplyRepoConfig.
+		job.Meta["flotila.config"] = strings.TrimLeft(a.Source.ConfigPath, "/")
+	}
 
 	tg := api.NewTaskGroup("build", 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
@@ -576,6 +581,12 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	return job
 }
 
+// Build log lines carrying the repository's config file (source.config_path).
+const (
+	RepoConfigMark = "flotila-config: "
+	RepoConfigNone = "flotila-config-none"
+)
+
 // Railpack builds apps without a Dockerfile: the CLI (checksum-pinned
 // release) writes a build plan, its BuildKit frontend turns it into an image.
 const (
@@ -617,6 +628,17 @@ mkdir "$W/src" && cd "$W/src"
 wget -q -O "$W/src.tar.gz" '%[1]s'
 tar -xzf "$W/src.tar.gz" && rm "$W/src.tar.gz"
 echo "flotila: uploaded source %[2]s"`, upload, ref)
+	}
+	if cp := strings.TrimLeft(g.ConfigPath, "/"); cp != "" {
+		// The repository's config file goes to the build log (one line,
+		// base64) for the control plane to apply; see app.ApplyRepoConfig.
+		fetch += fmt.Sprintf(`
+if [ -f '%[1]s' ]; then
+  [ "$(wc -c < '%[1]s')" -le %[2]d ] || { echo "flotila: %[1]s is larger than %[3]d KiB"; exit 1; }
+  echo "%[4]s$(base64 < '%[1]s' | tr -d '\n')"
+else
+  echo "%[5]s"
+fi`, cp, app.MaxRepoConfig, app.MaxRepoConfig>>10, RepoConfigMark, RepoConfigNone)
 	}
 	return fmt.Sprintf(`set -e
 echo "flotila: building %[1]s"
