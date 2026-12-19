@@ -156,6 +156,8 @@ type Service struct {
 	// Verify: HTTP checks after a deploy turns healthy, with a rollback
 	// when they fail (verify.go).
 	Verify *Verify `json:"verify,omitempty"`
+	// SLO: objectives measured at the edge, with burn-rate alerts (slo.go).
+	SLO *SLO `json:"slo,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -461,6 +463,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateStart(pre)...)
 	errs = append(errs, sv.validateSchedule(pre)...)
 	errs = append(errs, sv.validateVerify(pre)...)
+	errs = append(errs, sv.validateSLO(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

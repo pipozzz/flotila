@@ -22,6 +22,7 @@ export function fmtValue(v, unit, short = false) {
     case 'per_second': return `${num(v)}/s`
     case 'seconds': return v >= 1 ? `${num(v)} s` : `${num(v * 1000)} ms`
     case 'count': return short ? num(v) : String(Math.round(v * 100) / 100)
+    case 'burn': return `${num(v)}×`
     default: return num(v)
   }
 }

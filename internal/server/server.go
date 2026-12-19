@@ -259,6 +259,7 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/apps", s.need(V, s.listApps))
 	mux.HandleFunc("GET /api/apps/{name}", s.need(V, s.getApp))
+	mux.HandleFunc("GET /api/apps/{name}/slo", s.need(V, s.getAppSLO))
 	mux.HandleFunc("PUT /api/apps/{name}", s.need(D, s.gate("app.put", s.putApp)))
 	mux.HandleFunc("PATCH /api/apps/{name}", s.need(D, s.gate("app.patch", s.patchApp)))
 	mux.HandleFunc("GET /api/clouds", s.need(A, s.listClouds))
@@ -271,6 +272,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/autoscaling/{name}", s.need(A, s.putGroup))
 	mux.HandleFunc("DELETE /api/autoscaling/{name}", s.need(A, s.deleteGroup))
 	mux.HandleFunc("POST /api/autoscaling/{name}/check", s.need(A, s.checkGroup))
+	mux.HandleFunc("GET /api/slos", s.needAny(V, s.listSLOs))
 	mux.HandleFunc("GET /api/events", s.need(V, s.listEvents))
 	mux.HandleFunc("GET /api/events/verify", s.need(A, s.verifyEventChain))
 	mux.HandleFunc("GET /api/events/export", s.need(A, s.exportEvents))

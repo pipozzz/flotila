@@ -283,6 +283,9 @@ export const api = {
   access: () => req('GET', '/api/access'),
   requestAccess: (body) => req('POST', '/api/access', body),
   accessAction: (id, action, note) => req('POST', `/api/access/${enc(id)}/${action}`, note ? { note } : {}),
+  // Service level objectives: an app's (budget, burn, history), every one's.
+  appSLO: (id) => req('GET', `/api/apps/${enc(id)}/slo`),
+  slos: (project) => req('GET', '/api/slos' + (project ? `?project=${encodeURIComponent(project)}` : '')),
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
   // The hash chain of the event log (admin): check it, export it as JSON lines.
   verifyEvents: () => req('GET', '/api/events/verify'),
