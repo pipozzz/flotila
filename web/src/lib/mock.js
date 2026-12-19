@@ -403,7 +403,7 @@ function appDetail(id) {
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
-        ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] } } : {}),
+        ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] }, waf: { mode: 'block', exclude: [920350] } } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
@@ -1562,6 +1562,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p, body)
   if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
   if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages)$/.test(p)) return scanMock(method, p, body, url)
+  if (p === '/api/edge/waf') return wafMock(url.searchParams.get('domain'))
   if (p === '/api/edge' || p === '/api/edge/routes' || p === '/api/edge/certificates' || p === '/api/edge/settings') return edgeMock(method, p, body)
   if (p === '/api/edge/pages') {
     if (method === 'PUT') {
@@ -2429,7 +2430,7 @@ function edgeMock(method, p, body) {
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
-          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1 } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37 } : {}) })
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1' } : {}) })
       }
       break
     }
@@ -2707,4 +2708,35 @@ function approvalsMock(method, p, body, url) {
   delete a.stale
   Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'admin', decided: new Date().toISOString(), comment: body?.comment ?? '' })
   return m[2] === 'approve' ? { approval: view(a), result: {} } : view(a)
+}
+
+// The edge's WAF log (GET /api/edge/waf): a few blocked scans on the
+// production shop, would-block matches on staging (detect mode).
+function wafMock(domain) {
+  const min = 6e4, now = Date.now()
+  const rules = {
+    xss: [{ id: 941100, msg: 'XSS Attack Detected via libinjection', severity: 'critical', data: 'Matched Data: XSS data found within ARGS:q: <script>alert(1)</script>' }, { id: 941110, msg: 'XSS Filter - Category 1: Script Tag Vector', severity: 'critical' }],
+    sqli: [{ id: 942100, msg: 'SQL Injection Attack Detected via libinjection', severity: 'critical', data: "Matched Data: s&sos found within ARGS:id: 1' or '1'='1" }],
+    lfi: [{ id: 930120, msg: 'OS File Access Attempt', severity: 'critical', data: 'Matched Data: etc/passwd found within ARGS:file: ../../etc/passwd' }, { id: 932160, msg: 'Remote Command Execution: Unix Shell Code Found', severity: 'critical' }],
+    json: [{ id: 942200, msg: 'Detects MySQL comment-/space-obfuscated injections and backtick termination', severity: 'critical', data: 'Matched Data: ,"note":"` found within ARGS_POST:json.note' }],
+  }
+  const rows = [
+    ['shop.example.com', 'blocked', '/search?q=%3Cscript%3Ealert(1)%3C%2Fscript%3E', '198.51.100.23', 'xss', 15, 3],
+    ['shop.example.com', 'blocked', "/products?id=1'%20or%20'1'='1", '198.51.100.23', 'sqli', 5, 4],
+    ['shop.example.com', 'blocked', '/download?file=../../etc/passwd', '203.0.113.90', 'lfi', 10, 22],
+    ['staging.shop.example.com', 'would_block', '/api/notes', '192.0.2.14', 'json', 5, 41],
+    ['staging.shop.example.com', 'matched', '/api/notes', '192.0.2.14', 'json', 0, 95],
+    ['shop.example.com', 'blocked', '/wp-login.php?redirect=%3Cscript%3E', '203.0.113.90', 'xss', 10, 180],
+  ]
+  const recent = rows.filter((r) => !domain || r[0] === domain).map(([d, outcome, uri, client, kind, score, ago], i) => ({
+    time: new Date(now - ago * min).toISOString(), node: i % 2 ? 'edge-2' : 'edge-1', domain: d, uri, client,
+    id: `${d}_${(1e8 + i * 7919).toString(16)}-mock`, outcome, ...(score ? { score } : {}), rules: rules[kind] }))
+  const by = {}
+  for (const r of recent) {
+    const x = (by[r.domain] ??= { domain: r.domain, blocked: 0, would_block: 0, matched: 0, hits: {} })
+    x[r.outcome]++
+    for (const ru of r.rules) (x.hits[ru.id] ??= { id: ru.id, msg: ru.msg, count: 0 }).count++
+  }
+  const domains = Object.values(by).map(({ hits, ...x }) => ({ ...x, top_rules: Object.values(hits).sort((a, b) => b.count - a.count).slice(0, 5) }))
+  return { checked: new Date().toISOString(), nodes: ['edge-1', 'edge-2'], since: recent.at(-1)?.time ?? null, domains, recent }
 }

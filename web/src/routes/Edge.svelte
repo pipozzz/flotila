@@ -6,6 +6,7 @@
   import Field from '../components/form/Field.svelte'
   import EdgeDNS from '../components/EdgeDNS.svelte'
   import EdgePages from '../components/EdgePages.svelte'
+  import EdgeWAF from '../components/EdgeWAF.svelte'
   import CrowdSec from '../components/CrowdSec.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
@@ -46,6 +47,7 @@
 
   let filter = $state('')
   const shownRoutes = $derived((routes?.routes ?? []).filter((r) => !filter || [r.domain, r.app, r.target, r.project].some((x) => x?.toLowerCase().includes(filter.toLowerCase()))))
+  const wafRoutes = $derived((routes?.routes ?? []).filter((r) => r.waf))
   const short = (id) => id?.split('--').slice(1).join('/') || id
   const certTone = { ok: 'bg-ok/10 text-ok', expiring: 'bg-warn/10 text-warn', expired: 'bg-bad/10 text-bad', untrusted: 'bg-warn/10 text-warn', mismatch: 'bg-bad/10 text-bad', missing: 'bg-bad/10 text-bad' }
   const certLabel = { ok: 'Valid', expiring: 'Expires soon', expired: 'Expired', untrusted: 'Not trusted', mismatch: 'Wrong name', missing: 'No certificate' }
@@ -172,6 +174,7 @@
                     {#if r.basic_auth_users}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted">basic auth</span>{/if}
                     {#if r.error_pages}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted">{r.error_pages} error page{r.error_pages === 1 ? '' : 's'}</span>{/if}
                     {#if r.rate_limit}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Requests per client IP{r.rate_limited_1h > 0 ? `; ${r.rate_limited_1h} answered 429 in the last hour (the app's own 429s included)` : r.rate_limited_1h === -1 ? '; the edge metrics are not available' : '; none limited in the last hour'}">{r.rate_limit}{#if r.rate_limited_1h > 0}<span class="ml-1 text-warn">· {r.rate_limited_1h} limited</span>{/if}</span>{/if}
+                    {#if r.waf}<span class="rounded px-1.5 py-0.5 {r.waf.startsWith('block') ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}" title="Web application firewall: {r.waf.startsWith('block') ? 'blocks' : 'only logs'} what the OWASP Core Rule Set matches (paranoia level {r.waf.split('/')[1]})">WAF {r.waf.split('/')[0]}</span>{/if}
                     {#if r.wildcard}<span class="mono rounded bg-info/10 px-1.5 py-0.5 text-info" title="Served with the wildcard certificate">{r.wildcard}</span>{/if}
                   </div>
                 </td>
@@ -223,6 +226,7 @@
   {/if}
 
   <EdgeDNS />
+  {#if wafRoutes.length}<EdgeWAF domains={wafRoutes} />{/if}
   <EdgePages />
   <CrowdSec />
 </div>

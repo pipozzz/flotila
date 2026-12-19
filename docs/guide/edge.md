@@ -40,11 +40,14 @@ Without any DNS settings Caddy uses HTTP-01. Details in [Design](/reference/desi
   (see [Behind a CDN](#behind-a-cdn-or-load-balancer)) can be changed there;
   the certificate authority, DNS provider, zones, wildcards and the names of
   the credentials in the variable are shown (never their values).
+- **Web application firewall**: the requests the [WAF](#web-application-firewall)
+  matched, per domain and the newest 100 (when a service has one).
 - [Edge DNS](#edge-dns), the [unknown app page](#maintenance-and-error-pages)
   and [CrowdSec](#crowdsec).
 
 The same through the API: `GET /api/edge`, `GET /api/edge/routes`,
-`GET /api/edge/certificates[?refresh=true]`, `PUT /api/edge/settings`.
+`GET /api/edge/certificates[?refresh=true]`, `GET /api/edge/waf`,
+`PUT /api/edge/settings`.
 
 ## Access rules: redirects, IP allowlist, basic auth
 
@@ -113,6 +116,45 @@ were answered `429` in the last hour (from the edge's metrics in the
 autoscaler's Prometheus; the app's own 429 answers count too). The edge
 image needs the `caddy-ratelimit` module: edge image `2.11-4` and later
 (update the edge on the Components page).
+
+## Web application firewall
+
+A web service can have the edge filter its requests with the
+[OWASP Core Rule Set](https://coreruleset.org/) (CRS) through
+[Coraza](https://coraza.io/) (app → Edit → a service → **Access** → Web
+application firewall):
+
+```json
+"waf": {"mode": "detect", "paranoia": 1, "exclude": [942100]}
+```
+
+- `mode`: `detect` only logs what the rules match; `block` answers
+  `403 Forbidden` to a request whose anomaly score reaches the CRS
+  threshold (5: one critical match). Start with `detect`, watch the
+  matches for a few days of real traffic, exclude the rules that misfire
+  for the app, then switch to `block`.
+- `paranoia`: the CRS paranoia level, 1 (default) to 4. Higher levels add
+  rules that catch more attacks and misfire more often on normal traffic.
+- `exclude`: rule IDs (up to 100) removed for this service, e.g. `942100`
+  when a field of the app legitimately holds SQL-like text.
+- The WAF runs after the IP allowlist and the rate limit and before basic
+  auth. Request bodies are checked up to 12.5 MB; a larger body (an
+  upload) passes with its first part checked. Responses are not inspected,
+  so streamed responses (server-sent events, live logs) stay streamed.
+- Each service with a firewall loads the rule set into every edge node
+  (about 20 MB of memory each; services with the same mode, paranoia and
+  exclusions share one), and every request costs some CPU at the edge. The
+  edge job reserves 256 MB: with many different settings, raise its
+  `memory` in `deploy/jobs/edge.nomad.hcl`.
+
+The Edge page lists what the WAF matched, read from the end of every edge
+node's log: per domain the requests it **blocked**, the ones it **would
+block** (detect mode) and the ones that matched a rule without reaching the
+threshold, with each domain's most matched rules (the candidates for
+`exclude`), and the newest 100 requests with their rules. The log is
+Caddy's own on each node, so after an edge restart the list starts over.
+The edge image needs the `coraza-caddy` module: edge image `2.11-5` and
+later (update the edge on the Components page).
 
 ## Maintenance and error pages
 

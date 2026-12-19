@@ -971,6 +971,33 @@ the edge image of `deploy/caddy/VERSION`, which edge.yml publishes only
 after merge: a branch that bumps it falls back to the previous image and
 skips the subtests that need the new one (they run locally with the image
 built from the branch).
+
+### Web application firewall at the edge
+
+A service's `waf` is coraza-caddy's `coraza_waf` handler in the same
+route, after the allowlist and the rate limit, fed by two meta values
+(`flotila_waf` "mode paranoia", `flotila_waf_exclude`), so like the other
+access rules it works without the control plane. The OWASP Core Rule Set
+is compiled into the edge image (`load_owasp_crs`, the `@owasp_crs/`
+files), so the edge needs no rule files on disk and the rule set's version
+is the image's. Coraza keeps one compiled WAF per distinct configuration
+in a process-wide pool, so the template gives every service with the same
+settings byte-identical directives and they share it; the domain therefore
+does not go into the directives but into the transaction ID
+(`tx_id_req_header`, a request header the site sets and removes before the
+proxy), because the rule lines of Coraza's log carry no host. Request
+bodies over the limit are processed partially instead of rejected
+(uploads must keep working) and response bodies are not inspected (CRS
+response rules are rare wins next to buffered streams).
+
+Matches are not stored and not counted in Prometheus: the edge already
+logs every matched rule, and Caddy's metrics cannot tell a WAF 403 from
+an app's. `GET /api/edge/waf` reads the end of each edge node's log (the
+same way the certificate check reads ACME errors) and groups the lines by
+transaction. Detect mode shows what block mode would stop (the CRS
+blocking evaluation rule 949110 still matches), which is the point of
+starting there.
+
 ### Static sites
 
 `source.static` (builder `static`) is a generated Dockerfile, not a new

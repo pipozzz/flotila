@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,7 @@ type serviceModel struct {
 	Schedule     []scheduleModel   `tfsdk:"schedule"`
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
 	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
+	WAF          *wafModel         `tfsdk:"waf"`
 	Placement    *placementModel   `tfsdk:"placement"`
 	Verify       *verifyModel      `tfsdk:"verify"`
 }
@@ -185,6 +187,66 @@ type rateLimitModel struct {
 	Paths    types.List   `tfsdk:"paths"`
 }
 
+// wafModel: the OWASP Core Rule Set at the edge.
+type wafModel struct {
+	Mode     types.String `tfsdk:"mode"`
+	Paranoia types.Int64  `tfsdk:"paranoia"`
+	Exclude  types.List   `tfsdk:"exclude"`
+}
+
+type apiWAF struct {
+	Mode     string  `json:"mode"`
+	Paranoia int64   `json:"paranoia,omitempty"`
+	Exclude  []int64 `json:"exclude,omitempty"`
+}
+
+func wafBody(ctx context.Context, w *wafModel) map[string]any {
+	m := map[string]any{"mode": w.Mode.ValueString()}
+	if w.Paranoia.ValueInt64() != 0 {
+		m["paranoia"] = w.Paranoia.ValueInt64()
+	}
+	var ids []int64
+	if !w.Exclude.IsNull() && !w.Exclude.IsUnknown() {
+		w.Exclude.ElementsAs(ctx, &ids, false)
+	}
+	if len(ids) > 0 {
+		m["exclude"] = ids
+	}
+	return m
+}
+
+// wafState keeps the prior spelling: unset paranoia, and the excluded
+// rules in the configured order (the API sorts them).
+func wafState(ctx context.Context, a *apiWAF, prior *wafModel) *wafModel {
+	if a == nil {
+		return nil
+	}
+	m := &wafModel{Mode: types.StringValue(a.Mode), Paranoia: types.Int64Null(), Exclude: types.ListNull(types.Int64Type)}
+	if prior != nil && strings.EqualFold(prior.Mode.ValueString(), a.Mode) {
+		m.Mode = prior.Mode
+	}
+	if a.Paranoia != 0 {
+		m.Paranoia = types.Int64Value(a.Paranoia)
+	} else if prior != nil && prior.Paranoia.ValueInt64() == 1 {
+		m.Paranoia = prior.Paranoia
+	}
+	if len(a.Exclude) > 0 {
+		var had []int64
+		if prior != nil && !prior.Exclude.IsNull() {
+			prior.Exclude.ElementsAs(ctx, &had, false)
+		}
+		got := slices.Clone(a.Exclude)
+		if want := slices.Compact(slices.Sorted(slices.Values(had))); slices.Equal(want, got) {
+			m.Exclude = prior.Exclude
+		} else {
+			m.Exclude, _ = types.ListValueFrom(ctx, types.Int64Type, got)
+		}
+	} else if prior != nil && !prior.Exclude.IsNull() {
+		m.Exclude = prior.Exclude // [] stays []
+	}
+	return m
+}
+
 // maintenanceModel: the edge answers with a maintenance page while enabled.
 type maintenanceModel struct {
 	Enabled  types.Bool   `tfsdk:"enabled"`
@@ -281,6 +343,7 @@ type apiApp struct {
 		ScheduleTZ string        `json:"schedule_time_zone,omitempty"`
 		Placement  *apiPlacement `json:"placement,omitempty"`
 		Verify     *apiVerify    `json:"verify,omitempty"`
+		WAF        *apiWAF       `json:"waf,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
 			Per      string   `json:"per"`
@@ -371,6 +434,13 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"every":      schema.StringAttribute{Optional: true, Description: "Time between rounds, 2s-5m (default 10s)."},
 					"failures":   schema.Int64Attribute{Optional: true, Description: "Failed rounds in a row that fail the deploy, 1-20 (default 3)."},
 					"on_failure": schema.StringAttribute{Optional: true, Description: "rollback (default) or notify."},
+				}},
+			"waf": schema.SingleNestedAttribute{Optional: true,
+				Description: "Web application firewall at the edge: the OWASP Core Rule Set through Coraza (docs: Edge, Web application firewall). Needs domains and edge image 2.11-5 or later.",
+				Attributes: map[string]schema.Attribute{
+					"mode":     schema.StringAttribute{Required: true, Description: "detect (log matches only) or block (403 once the anomaly score reaches the threshold)."},
+					"paranoia": schema.Int64Attribute{Optional: true, Description: "The CRS paranoia level, 1 (default) to 4."},
+					"exclude":  schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Rule IDs to remove for this service, e.g. [942100]."},
 				}},
 			"rate_limit": schema.SingleNestedAttribute{Optional: true,
 				Description: "Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains.",
@@ -507,6 +577,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 				rm["paths"] = ps
 			}
 			sm["rate_limit"] = rm
+		}
+		if s.WAF != nil {
+			sm["waf"] = wafBody(ctx, s.WAF)
 		}
 		if s.Placement != nil {
 			sm["placement"] = placementBody(s.Placement)
@@ -704,6 +777,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			}
 			sm.RateLimit = rm
 		}
+		sm.WAF = wafState(ctx, s.WAF, p.WAF)
 		sm.Placement = placementState(s.Placement, p.Placement)
 		sm.Verify = verifyState(s.Verify, p.Verify)
 		for j, v := range s.Volumes {

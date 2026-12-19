@@ -7,7 +7,9 @@
 # flotila_maint + flotila_maint_allow (maintenance page instead of the
 # proxy), flotila_page_<502|503|504> (error page messages, already HTML
 # escaped by the control plane), flotila_rate ("<requests> <window>" per
-# client IP, 429 over it) with flotila_rate_paths;
+# client IP, 429 over it) with flotila_rate_paths, flotila_waf ("<detect|block>
+# <paranoia>": the OWASP Core Rule Set in coraza_waf) with flotila_waf_exclude
+# (rule IDs to remove);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -325,8 +327,8 @@ job "flotila-edge" {
             respond "{{ template "flotila_error_page" . }}" {{ $code }}
           }
         {{- end }}{{ end }}
-          # In this order: maintenance, IP allowlist, rate limit, basic auth,
-          # the proxy.
+          # In this order: maintenance, IP allowlist, rate limit, WAF, basic
+          # auth, the proxy.
           route {
         {{- with $m.flotila_maint }}
         {{- with $m.flotila_maint_allow }}
@@ -358,6 +360,33 @@ job "flotila-edge" {
                 window {{ index $rl 1 }}
               }
             }
+        {{- end }}
+        {{- with $m.flotila_waf }}{{ $wf := . | split " " }}
+            # OWASP Core Rule Set (compiled into the image). Detect only logs
+            # matches; block answers 403 once the anomaly score is reached.
+            # Request bodies over the limit pass with the first part checked
+            # (uploads keep working); response bodies are not inspected, so
+            # streamed responses stay streamed.
+            # The transaction ID carries the domain (the rule lines of the
+            # WAF's log have no host); the header goes no further.
+            request_header X-Flotila-Waf "{{ $d }}_{http.request.uuid}"
+            coraza_waf {
+              load_owasp_crs
+              tx_id_req_header X-Flotila-Waf
+              directives `
+                Include @coraza.conf-recommended
+                SecRuleEngine {{ if eq (index $wf 0) "block" }}On{{ else }}DetectionOnly{{ end }}
+                SecRequestBodyLimitAction ProcessPartial
+                SecResponseBodyAccess Off
+                Include @crs-setup.conf.example
+                SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level={{ index $wf 1 }}"
+                Include @owasp_crs/*.conf
+        {{- with $m.flotila_waf_exclude }}
+                SecRuleRemoveById {{ . }}
+        {{- end }}
+              `
+            }
+            request_header -X-Flotila-Waf
         {{- end }}
         {{- if $m.flotila_auth_0 }}
             basic_auth {

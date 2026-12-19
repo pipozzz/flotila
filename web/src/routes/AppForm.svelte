@@ -103,6 +103,7 @@
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
+    waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
     rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
     tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
     pl: { pool: s.placement?.pool ?? '', prefer: !!s.placement?.prefer, spread: s.placement?.spread ?? '' },
@@ -234,7 +235,7 @@
         else if (!u.password && !u.hash) e[`s${i}.a${j}`] = 'Set a password.'
         else if (u.password && (u.password.length < 8 || u.password.length > 72)) e[`s${i}.a${j}`] = 'The password needs 8 to 72 characters.'
       })
-      if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
+      if (s.web && !s.tcp && !s.domains.length && (s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode)) e[`s${i}.access`] = 'Access rules apply at the edge: add a domain.'
       if (s.web && !s.tcp && s.rl.on && !(+s.rl.requests >= 1 && +s.rl.requests <= 1000000)) e[`s${i}.rl`] = 'Requests: 1 to 1,000,000.'
       if (s.web && !s.tcp && !s.domains.length && (s.maint.on || pageCodes.some((c) => s.pages[c].trim()))) e[`s${i}.pages`] = 'The edge serves these pages: add a domain.'
       else if (s.web && !s.tcp && [s.maint.message, ...pageCodes.map((c) => s.pages[c])].some((m) => m.trim().length > 300)) e[`s${i}.pages`] = 'A message has at most 300 characters.'
@@ -306,6 +307,7 @@
         if (s.domains.length) o.domains = s.domains
         if (s.redirect_from.length) o.redirect_from = s.redirect_from
         if (s.rl.on) o.rate_limit = { requests: +s.rl.requests, per: s.rl.per, ...(s.rl.paths.length ? { paths: s.rl.paths } : {}) }
+        if (s.waf.mode) o.waf = { mode: s.waf.mode, ...(+s.waf.paranoia > 1 ? { paranoia: +s.waf.paranoia } : {}), ...(s.waf.exclude.length ? { exclude: s.waf.exclude.map(Number) } : {}) }
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
         // A new password, or the stored hash (the API never returns passwords).
         if (s.auth.length) o.basic_auth = s.auth.map((u) => (u.password ? { user: u.user, password: u.password } : { user: u.user, password_hash: u.hash }))
@@ -609,8 +611,8 @@
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
-                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on)}>
-                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, basic auth</span></summary>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode)}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, firewall, basic auth</span></summary>
                       {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
                       <div class="mt-3 grid gap-4">
                         <Field label="Redirect from" id="s{s.key}-redir" optional hint={`These domains answer with a permanent redirect (308) to ${s.domains[0] ?? 'the first domain'}, path kept.`}>
@@ -641,6 +643,27 @@
                               </Field>
                             </div>
                           {/if}
+                        </div>
+                        <div>
+                          <p class="text-[13px] font-medium">Web application firewall <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                          <p class="mt-0.5 text-[12px] text-muted">The OWASP Core Rule Set at the edge. Start with <b>Detect</b>, look at the matches on the Edge page, exclude rules that misfire, then switch to <b>Block</b> (403).</p>
+                          <div class="mt-3 grid gap-4 sm:grid-cols-[10rem_10rem_minmax(0,1fr)]">
+                            <Field label="Mode" id="s{s.key}-waf">
+                              <select id="s{s.key}-waf" class="input" bind:value={s.waf.mode}>
+                                <option value="">Off</option><option value="detect">Detect (log only)</option><option value="block">Block</option>
+                              </select>
+                            </Field>
+                            {#if s.waf.mode}
+                              <Field label="Paranoia level" id="s{s.key}-wafp" hint="Higher catches more and misfires more.">
+                                <select id="s{s.key}-wafp" class="input" bind:value={s.waf.paranoia}>
+                                  {#each [1, 2, 3, 4] as v (v)}<option value={v}>{v}{v === 1 ? ' (default)' : ''}</option>{/each}
+                                </select>
+                              </Field>
+                              <Field label="Exclude rules" id="s{s.key}-wafx" optional hint="Rule IDs that misfire for this app, e.g. 942100.">
+                                <TagInput id="s{s.key}-wafx" bind:values={s.waf.exclude} placeholder="942100" mono max={100} validate={(v) => (/^[1-9][0-9]{0,6}$/.test(v) ? '' : 'A rule ID, e.g. 942100.')} />
+                              </Field>
+                            {/if}
+                          </div>
                         </div>
                         <div>
                           <div class="mb-1.5 flex items-center justify-between">
