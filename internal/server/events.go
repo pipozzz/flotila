@@ -234,6 +234,60 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+// eventRange reads ?from= and ?to= (event numbers; 0 or none: the
+// oldest kept, the newest).
+func eventRange(w http.ResponseWriter, r *http.Request) (from, to uint64, ok bool) {
+	for k, p := range map[string]*uint64{"from": &from, "to": &to} {
+		if v := r.URL.Query().Get(k); v != "" {
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				httpErr(w, 400, fmt.Errorf("%s: an event number", k))
+				return 0, 0, false
+			}
+			*p = n
+		}
+	}
+	if to > 0 && from > to {
+		httpErr(w, 400, errors.New("from is after to"))
+		return 0, 0, false
+	}
+	return from, to, true
+}
+
+// verifyEventChain: GET /api/events/verify?from=&to= (admin). Checks the hash
+// chain over the events still kept.
+func (s *Server) verifyEventChain(w http.ResponseWriter, r *http.Request) {
+	from, to, ok := eventRange(w, r)
+	if !ok {
+		return
+	}
+	rep, err := s.store.VerifyEvents(from, to)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	writeJSON(w, rep)
+}
+
+// exportEvents: GET /api/events/export?from=&to= (admin). JSON lines,
+// oldest first, with prev and hash: a SIEM keeps the chain and can check
+// the copy flotila keeps against it.
+func (s *Server) exportEvents(w http.ResponseWriter, r *http.Request) {
+	from, to, ok := eventRange(w, r)
+	if !ok {
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Content-Disposition", `attachment; filename="flotila-events.jsonl"`)
+	enc := json.NewEncoder(w)
+	err := s.store.EventsRange(from, to, func(e store.Event) bool {
+		return enc.Encode(e) == nil
+	})
+	if err != nil {
+		slog.Warn("events export", "err", err) // the header is out: the cut-off answer shows it
+	}
+}
+
 // ---------- API: webhooks ----------
 
 var hookNameRe = chanNameRe

@@ -305,7 +305,14 @@ POST   /api/mcp                  MCP for AI agents (JSON-RPC 2.0, streamable HTT
                                  API with the caller's token; see [AI agents (MCP)](/guide/mcp)
 GET    /api/events               the event log, see [Events and webhooks](/guide/events):
                                  ?after=<seq> (oldest first) | ?before=<seq> (newest first),
-                                 &limit=1-500&type=a,b&project=p → {"events","next"[,"latest"]}
+                                 &limit=1-500&type=a,b&project=p → {"events","next"[,"latest"]};
+                                 each event has "prev" and "hash" (the hash chain)
+GET    /api/events/verify        ?from=&to= (event numbers; default: everything kept) (admin):
+                                 check the hash chain → {"ok","from","to","checked",
+                                 "unchained" (from before the chain),"head","breaks":[{"seq",
+                                 "reason"}]}
+GET    /api/events/export        ?from=&to= (admin): the events as JSON lines
+                                 (application/x-ndjson), oldest first, with prev and hash
 GET    /api/projects/{p}/webhooks  signed outgoing webhooks of a project (admin)
 GET/PUT/DELETE /api/projects/{p}/webhooks/{name}  PUT {"url","events","paused","secret",
                                  "rotate_secret"} → 201 on create; "secret" only in the answer

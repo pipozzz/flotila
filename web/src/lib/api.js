@@ -284,6 +284,9 @@ export const api = {
   requestAccess: (body) => req('POST', '/api/access', body),
   accessAction: (id, action, note) => req('POST', `/api/access/${enc(id)}/${action}`, note ? { note } : {}),
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
+  // The hash chain of the event log (admin): check it, export it as JSON lines.
+  verifyEvents: () => req('GET', '/api/events/verify'),
+  exportEvents: () => req('GET', '/api/events/export', undefined, { raw: true }).then((r) => r.text()),
   // Signed outgoing webhooks of a project (admin). The secret comes back
   // only from a create or rotate_secret.
   webhooks: (p) => req('GET', `/api/projects/${enc(p)}/webhooks`),
