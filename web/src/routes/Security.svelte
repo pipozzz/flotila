@@ -3,6 +3,7 @@
   // scan of its image), and the scanning settings (admins change them).
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
+  import TerminalSessions from '../components/TerminalSessions.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -172,4 +173,5 @@
       {#if can.admin()}<div class="mt-4 flex justify-end"><button class="btn-primary" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button></div>{/if}
     </form>
   {/if}
+  {#if can.admin()}<TerminalSessions />{/if}
 </div>

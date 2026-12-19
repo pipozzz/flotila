@@ -567,10 +567,15 @@ func (c *client) terminal(path string) error {
 			continue
 		}
 		var msg struct {
-			Exit  *int   `json:"exit"`
-			Error string `json:"error"`
+			Exit      *int   `json:"exit"`
+			Error     string `json:"error"`
+			Recording string `json:"recording"`
 		}
 		if json.Unmarshal(b, &msg) == nil {
+			if msg.Recording != "" {
+				fmt.Fprintf(os.Stderr, "flotila: this session is recorded (%s)\r\n", msg.Recording)
+				continue
+			}
 			if msg.Error != "" {
 				return errors.New(msg.Error)
 			}

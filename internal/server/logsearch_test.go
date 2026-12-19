@@ -17,7 +17,7 @@ func TestLogFilter(t *testing.T) {
 		want string // "" = an error
 	}{
 		{admin, "", `namespace:="default"`},
-		{admin, "scope=all", `*`},
+		{admin, "scope=all", `!namespace:="flotila-recordings"`},
 		{admin, "scope=platform&q=panic", `namespace:="flotila-system" i("panic")`},
 		{shopOnly, "scope=platform", ""},
 		{shopOnly, "", `namespace:="default" project:in("shop","blog")`},

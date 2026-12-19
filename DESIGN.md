@@ -1243,6 +1243,25 @@ each write, which bounds the variable's size. Requests are made only for
 projects the user can see (404 otherwise), so the endpoint does not reveal
 other projects.
 
+### Terminal recording
+
+Terminal sessions are recorded in the exec handler itself, so every way
+in (the UI terminal, `flotila exec`, interactive runs) is covered by one
+code path and no client can opt out. Recordings go to the central logs
+because those already store large, append-only, time-ordered text with a
+retention, on their own disk; Nomad Variables are kept small (Raft) and
+would need chunking and a cleanup loop. The recorder writes one log entry
+a second (a batch of asciicast events, `seq` for the order) under its own
+namespace, which the log search excludes, so only the admin-only
+recordings API reads them. The session's metadata is an event in the
+event log, which is the index (who, where, how long, the ID) and also
+the record when nothing could be recorded. Retention is a setting checked
+on list and playback, because VictoriaLogs deletes only by its own,
+global retention; the docs say to keep the two in step. Requiring
+recording is a project setting checked before the websocket upgrade (a
+health check of the logs, so a 412 is an answer the CLI can print) and
+enforced during the session: when a write fails, a required session ends.
+
 ### Deploy freezes
 Freeze windows are part of the project record (recurring: cron + duration
 in a time zone, matched on the wall clock like scheduled scaling; or a

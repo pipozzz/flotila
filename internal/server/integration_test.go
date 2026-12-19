@@ -5442,6 +5442,114 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("terminal recording", func(t *testing.T) {
+		// Terminals are recorded into the central logs (a fake VictoriaLogs
+		// here) as asciicast; a project can require it.
+		root.t = t
+		logs := newFakeLogs()
+		defer logs.Close()
+		LogsAddr = logs.addr()
+		defer func() { LogsAddr = "" }()
+		p, id := "itrec", "itrec--staging--sh"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}, "terminal": map[string]any{"require_recording": true}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(422, "PUT", "/api/recordings/settings", map[string]any{"retention_days": 0})
+		if v := root.must(200, "PUT", "/api/recordings/settings", map[string]any{"retention_days": 7}); get(v, "retention_days") != 7.0 || get(v, "recording") != true {
+			t.Fatalf("settings: %v", v)
+		}
+		var alloc string
+		if stubs, _, err := nc.Jobs().Allocations(id, false, nil); err == nil {
+			for _, st := range stubs {
+				if st.ClientStatus == "running" {
+					alloc = st.ID
+				}
+			}
+		}
+		if alloc == "" {
+			t.Fatal("no running instance")
+		}
+		u := "ws" + strings.TrimPrefix(hs.URL, "http") + "/api/apps/" + id + "/exec?alloc=" + alloc
+		dial := func() (*websocket.Conn, *http.Response, error) {
+			return (&websocket.Dialer{Subprotocols: []string{"flotila"}}).Dial(u, http.Header{"Authorization": {"Bearer " + itToken}})
+		}
+		session := func() (rec string, out string) {
+			t.Helper()
+			conn, res, err := dial()
+			if err != nil {
+				t.Fatalf("exec: %v %v", err, res)
+			}
+			defer conn.Close()
+			conn.WriteMessage(websocket.TextMessage, []byte(`{"resize":{"cols":100,"rows":30}}`))
+			conn.WriteMessage(websocket.BinaryMessage, []byte("echo rec-$((40+2)); sleep 1; exit\n"))
+			var b strings.Builder
+			conn.SetReadDeadline(time.Now().Add(time.Minute))
+			for {
+				typ, msg, err := conn.ReadMessage()
+				if err != nil {
+					t.Fatalf("exec read: %v (output %q)", err, b.String())
+				}
+				if typ == websocket.BinaryMessage {
+					b.Write(msg)
+					continue
+				}
+				var m struct {
+					Recording string `json:"recording"`
+					Exit      *int   `json:"exit"`
+					Error     string `json:"error"`
+				}
+				json.Unmarshal(msg, &m)
+				switch {
+				case m.Recording != "":
+					rec = m.Recording
+				case m.Error != "":
+					t.Fatalf("exec: %s", m.Error)
+				case m.Exit != nil:
+					return rec, b.String()
+				}
+			}
+		}
+		rec, out := session()
+		if rec == "" || !strings.Contains(out, "rec-42") {
+			t.Fatalf("session: %q %q", rec, out)
+		}
+		var listed any
+		for deadline := time.Now().Add(20 * time.Second); listed == nil && time.Now().Before(deadline); time.Sleep(time.Second) {
+			s.flushEvents()
+			for _, r := range get(root.must(200, "GET", "/api/recordings?project="+p, nil), "recordings").([]any) {
+				if get(r, "id") == rec {
+					listed = r
+				}
+			}
+		}
+		if listed == nil || get(listed, "target") != id || get(listed, "user") != "root" || !strings.Contains(fmt.Sprint(get(listed, "detail")), "recorded; exit code 0") {
+			t.Fatalf("listed: %v", listed)
+		}
+		code, cast := root.call("GET", "/api/recordings/"+rec, nil)
+		text := fmt.Sprint(cast)
+		if code != 200 || !strings.Contains(text, `"version":2`) || !strings.Contains(text, `"width":100`) || !strings.Contains(text, "rec-42") || !strings.Contains(text, `"i","echo rec-`) {
+			t.Fatalf("recording %d: %.500s", code, text)
+		}
+		root.must(404, "GET", fmt.Sprintf("/api/recordings/%010d-0000000000000000", time.Now().Unix()), nil)
+		root.must(404, "GET", "/api/recordings/not-an-id", nil)
+		root.must(410, "GET", "/api/recordings/1000000000-0123456789abcdef", nil) // older than the retention
+		// Recordings stay out of log search.
+		if f, _ := logFilter(identity{Role: "admin"}, url.Values{"scope": {"all"}}); !strings.Contains(f, "flotila-recordings") {
+			t.Fatalf("filter: %s", f)
+		}
+
+		// Without central logs a required recording refuses the terminal;
+		// without the requirement the session runs, unrecorded.
+		LogsAddr = "127.0.0.1:1"
+		if _, res, err := dial(); err == nil || res == nil || res.StatusCode != 412 {
+			t.Fatalf("required recording: %v %v", err, res)
+		}
+		LogsAddr = ""
+	})
+
 	t.Run("env groups", func(t *testing.T) {
 		// Shared env groups and ${{name.KEY}} references, resolved before
 		// each deploy; a changed group or referenced app redeploys the apps

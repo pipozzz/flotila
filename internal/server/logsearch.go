@@ -95,6 +95,9 @@ func logFilter(id identity, q url.Values) (string, error) {
 		}
 		if scope == "platform" {
 			parts = append(parts, `namespace:=`+logQuote(render.SystemNamespace))
+		} else {
+			// Terminal recordings are played back, not searched.
+			parts = append(parts, `!namespace:=`+logQuote(recordingNamespace))
 		}
 	default:
 		return "", errors.New("scope: apps, platform or all")

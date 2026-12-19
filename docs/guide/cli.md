@@ -80,7 +80,8 @@ flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from s
 ```
 
 `exec` is a real terminal (resizes with the window); piped input works
-too, and the remote shell's exit code becomes `flotila`'s.
+too, and the remote shell's exit code becomes `flotila`'s. When the
+session is [recorded](/guide/terminal-recording), `exec` says so first.
 
 ## Proxy
 

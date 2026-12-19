@@ -17,6 +17,7 @@
   import Policies from '../components/Policies.svelte'
   import ImageSignatures from '../components/ImageSignatures.svelte'
   import AccessPolicy from '../components/AccessPolicy.svelte'
+  import TerminalPolicy from '../components/TerminalPolicy.svelte'
   import GitOps from '../components/GitOps.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
@@ -315,6 +316,8 @@
   <Policies list={p.policies ?? []} envs={p.environments.filter((e) => !isPreview(e))} project={p.name} save={(policies, msg) => put({ policies }, msg)}
     intro="Rules every app and database save in this project must pass, on top of the global ones on the System page: allowed registries, tagged or pinned images, a minimum of instances, verified deploys, size limits, backups. A deny policy refuses a save that breaks it; a warn policy lets it through and says so. flotila plan lists what a change would break." />
   <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
+
+  <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">

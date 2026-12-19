@@ -37,6 +37,8 @@ resource "flotila_project" "shop" {
 
   # 500 a month for the project, 350 of it for production; alerts at 80% and 100%.
   budget = { monthly = 500, environments = { production = 350 } }
+  # No terminal into these apps unless it is recorded.
+  terminal = { require_recording = true }
 }
 ```
 
@@ -58,6 +60,7 @@ resource "flotila_project" "shop" {
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
 - `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
+- `terminal` (Attributes) Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--terminal))
 
 ### Read-Only
 
@@ -194,6 +197,15 @@ Required:
 
 - `name` (String)
 - `public_key` (String) PEM.
+
+
+
+<a id="nestedatt--terminal"></a>
+### Nested Schema for `terminal`
+
+Required:
+
+- `require_recording` (Boolean) Refuse a terminal that cannot be recorded, and end one whose recording fails.
 
 ## Import
 

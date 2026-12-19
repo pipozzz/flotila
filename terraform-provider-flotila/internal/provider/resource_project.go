@@ -147,6 +147,10 @@ type apiBudget struct {
 	Thresholds   []int64            `json:"thresholds,omitempty"`
 }
 
+type terminalModel struct {
+	RequireRecording types.Bool `tfsdk:"require_recording"`
+}
+
 type keyModel struct {
 	Name      types.String `tfsdk:"name"`
 	PublicKey types.String `tfsdk:"public_key"`
@@ -178,6 +182,7 @@ type projectModel struct {
 	Policies     []policyModel    `tfsdk:"policies"`
 	Access       *accessModel     `tfsdk:"access"`
 	Budget       *budgetModel     `tfsdk:"budget"`
+	Terminal     *terminalModel   `tfsdk:"terminal"`
 }
 
 type apiProject struct {
@@ -200,6 +205,9 @@ type apiProject struct {
 	Policies   []apiPolicy    `json:"policies,omitempty"`
 	Access     *apiAccess     `json:"access,omitempty"`
 	Budget     *apiBudget     `json:"budget,omitempty"`
+	Terminal   *struct {
+		RequireRecording bool `json:"require_recording,omitempty"`
+	} `json:"terminal,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -293,6 +301,11 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"environments": schema.MapAttribute{Optional: true, ElementType: types.Float64Type, Description: "Budget per environment, e.g. { production = 300 }."},
 					"basis":        schema.StringAttribute{Optional: true, Description: "reserved (default: what the running instances and databases reserve) or running (what they use, from the metrics)."},
 					"thresholds":   schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Percent of a budget that alert, default [80, 100]."},
+				}},
+			"terminal": schema.SingleNestedAttribute{Optional: true,
+				Description: "Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"require_recording": schema.BoolAttribute{Required: true, Description: "Refuse a terminal that cannot be recorded, and end one whose recording fails."},
 				}},
 		},
 	}
@@ -394,6 +407,13 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			bb["thresholds"] = th
 		}
 		b["budget"] = bb
+	}
+	if tm := m.Terminal; tm != nil {
+		if tm.RequireRecording.ValueBool() {
+			b["terminal"] = map[string]any{"require_recording": true}
+		} else {
+			b["terminal"] = map[string]any{} // removes it
+		}
 	}
 	return b
 }
@@ -552,6 +572,9 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		}
 	}
 	fillBudget(p.Budget, m)
+	if m.Terminal != nil { // only when managed here
+		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}
+	}
 }
 
 // fillBudget keeps the configured budget when the stored one means the

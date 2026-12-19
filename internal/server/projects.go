@@ -316,6 +316,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Terminal policy: omitted keeps it, {} removes it; admins of the
+	// project only.
+	{
+		var oldT *app.TerminalPolicy
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldT = old.Terminal
+		}
+		if p.Terminal == nil {
+			p.Terminal = oldT
+		} else if *p.Terminal == (app.TerminalPolicy{}) {
+			p.Terminal = nil
+		}
+		if !reflect.DeepEqual(oldT, p.Terminal) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("terminal: only an admin of the project can change it"))
+			return
+		}
+	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}

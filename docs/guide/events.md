@@ -22,6 +22,7 @@ without polling the whole API.
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `access_requested`, `access_decided`, `access_break_glass` | [just-in-time access](/guide/access) asked for, approved or rejected, or taken with break glass |
+| `terminal_session` | a terminal session ended: who, which app or database, `duration_s`, and `recording` (the ID when it was [recorded](/guide/terminal-recording)) |
 | `approval_requested`, `approval_decided` | a change in a [protected environment](/guide/approvals) waits, or was approved, rejected or expired |
 | `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/databases#automatic-failover) |
 | `db_rotated`, `db_rotation_failed` | a database's [password rotation](/guide/databases#password-rotation) finished or failed |

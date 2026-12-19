@@ -1950,6 +1950,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (!f.cron && !(Date.parse(f.until) > Date.parse(f.from))) fail(422, `freezes[${i}]: cron and duration, or from and until (until after from)`)
     }
     let access = body.access === undefined ? pr.access : body.access?.max_hours ? body.access : undefined
+    const terminal = body.terminal === undefined ? pr.terminal : body.terminal?.require_recording ? { require_recording: true } : undefined
     if (access && !(access.max_hours >= 1 && access.max_hours <= 168)) fail(422, 'access.max_hours: 1-168')
     let signatures = body.signatures === undefined ? pr.signatures : body.signatures
     if (signatures && !signatures.require && !signatures.sign_builds && !signatures.keys?.length && !signatures.identities?.length && !signatures.environments?.length) signatures = undefined
@@ -1964,7 +1965,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (budget && !(budget.monthly > 0) && !Object.values(budget.environments ?? {}).some((v) => v > 0)) budget = undefined
     if (budget) budget = { ...budget, basis: budget.basis || 'reserved', thresholds: [...new Set(budget.thresholds?.length ? budget.thresholds : [80, 100])].sort((x, y) => x - y) }
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget })
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/slo$/))) return { services: sloViews([decodeURIComponent(m[1])], true) }
@@ -2007,6 +2008,23 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const to = Date.now(), from = to - days * 86400e3
     const weeks = Array.from({ length: Math.ceil(days / 7) }, (_, i) => ({ start: new Date(from + i * 7 * 86400e3).toISOString(), deploys: 6 + ((i * 7) % 5), failures: i % 3 === 1 ? 1 : 0, lead_time_median_s: 4000 + ((i * 1300) % 5000), time_to_restore_mean_s: i % 3 === 1 ? 1200 : 0 }))
     return { project: pr.name, days, from: new Date(from).toISOString(), to: new Date(to).toISOString(), total: metrics(1, n), previous: metrics(1.3, Math.round(n * 0.8)), environments: envs, weeks }
+  }
+  if (p === '/api/recordings/settings') {
+    if (method === 'PUT') {
+      if (!(body.retention_days >= 1 && body.retention_days <= 3650)) fail(422, 'retention_days: 1-3650')
+      recordingDays = body.retention_days
+    }
+    return { retention_days: recordingDays, recording: true }
+  }
+  if (p === '/api/recordings') {
+    const pr = url.searchParams.get('project')
+    return { recordings: mockRecordings().filter((r) => !pr || r.project === pr), retention_days: recordingDays }
+  }
+  if ((m = p.match(/^\/api\/recordings\/([^/]+)$/))) {
+    const r = mockRecordings().find((x) => x.id === decodeURIComponent(m[1]))
+    if (!r?.id) fail(404, 'no such recording')
+    const cast = mockCast(r)
+    return raw ? new Response(cast) : cast
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
@@ -2476,6 +2494,31 @@ function uptimeMock(method, p, body) {
   fail(404, 'not found')
 }
 
+let recordingDays = 30
+function mockRecordings() {
+  const now = Date.now(), at = (h) => new Date(now - h * 3600e3).toISOString()
+  const id = (h, x) => `${Math.floor((now - h * 3600e3) / 1000)}-${x.repeat(16).slice(0, 16)}`
+  return [
+    { id: id(0.4, 'a1'), time: at(0.4), user: 'admin', project: 'shop', target: 'shop--production--api', duration_s: 74, detail: 'terminal in allocation 4f2a91c0 for 1m14s, 3.2 KB out, 41 B in; recorded; exit code 0' },
+    { id: id(5, 'b2'), time: at(5), user: 'jana', project: 'shop', target: 'shop--staging--web', duration_s: 312, detail: 'terminal in allocation 9c03e1aa for 5m12s, 18.4 KB out, 220 B in; recorded; exit code 0' },
+    { id: '', time: at(30), user: 'marek', project: 'blog', target: 'blog--production--ghost', duration_s: 41, detail: 'terminal in allocation 77d0b2f1 for 41s; not recorded (central logs are not running); exit code 0' },
+  ]
+}
+function mockCast(r) {
+  const lines = [JSON.stringify({ version: 2, width: 90, height: 18, timestamp: Math.floor(Date.parse(r.time) / 1000), title: `${r.user} in ${r.target}` })]
+  let t = 0.3
+  const o = (s, d = 0.05) => { t += d; lines.push(JSON.stringify([+t.toFixed(3), 'o', s])) }
+  const typed = (cmd, out) => {
+    for (const ch of cmd) { t += 0.12; lines.push(JSON.stringify([+t.toFixed(3), 'i', ch])); o(ch, 0.01) }
+    t += 0.3; lines.push(JSON.stringify([+t.toFixed(3), 'i', '\r'])); o('\r\n' + out + '\r\n', 0.2); o('\x1b[1;32mapp@4f2a91c0\x1b[0m:\x1b[1;34m/app\x1b[0m$ ', 0.05)
+  }
+  o('\x1b[1;32mapp@4f2a91c0\x1b[0m:\x1b[1;34m/app\x1b[0m$ ')
+  typed('ls', 'Dockerfile  bin  config  node_modules  package.json  server.js')
+  typed('node -e "console.log(process.version)"', 'v22.11.0')
+  typed('exit', 'exit')
+  return lines.join('\n') + '\n'
+}
+
 export function mockSocket(url) {
   // Parse by hand: in the demo the page origin may be data: or file:.
   const [, kind = 'apps', rawId = 'app'] = url.match(/\/api\/(apps|dbs)\/([^/?]+)\/exec/) ?? []
@@ -2521,6 +2564,7 @@ export function mockSocket(url) {
   }
   setTimeout(() => {
     s.readyState = 1; s.onopen?.()
+    s.onmessage?.({ data: JSON.stringify({ recording: `${Math.floor(Date.now() / 1000)}-0123456789abcdef` }) })
     out('\x1b[2mThis is a demo shell; nothing runs for real. Type help.\x1b[0m\r\n')
     prompt()
   }, 400)
