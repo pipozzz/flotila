@@ -44,6 +44,9 @@ func main() {
 	if v := os.Getenv("FLOTILA_PROMETHEUS"); v != "" { // a Prometheus of your own (host:port)
 		server.PrometheusAddr = v
 	}
+	// Sigstore's TUF repository for keyless signatures: a mirror's URL, or
+	// "off" for the trust root built into this release.
+	server.SigstoreTUF = os.Getenv("FLOTILA_SIGSTORE_TUF")
 	if v := os.Getenv("FLOTILA_CROWDSEC_IMAGE"); v != "" {
 		server.CrowdSecImage = v
 	}

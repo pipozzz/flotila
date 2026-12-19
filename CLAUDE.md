@@ -299,7 +299,9 @@ image signatures (a project's `signatures`: cosign key pairs verified in
 putApp and a build's deploy, images pinned to the verified digest
 `App.ImageRef`, flotila signs its builds with a project key;
 `internal/cosign`, `registry/oci.go` with the fake `registry/regtest`,
-`server/signatures.go`, docs/guide/signatures.md); cluster page (nodes, Raft servers, drain,
+`server/signatures.go`, docs/guide/signatures.md; keyless Sigstore
+identities: TUF trust root, Fulcio and Rekor checks on the stdlib,
+`internal/sigstore`, `server/sigstore.go`); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
 `server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
 agents on the edge nodes reading the edge's access log from Docker, bouncer

@@ -1862,8 +1862,15 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return structuredClone(pub(r))
   }
   // ---- projects ----
+  if (p === '/api/signatures/trust-root') return { source: 'tuf', fetched: new Date(Date.now() - 3 * 3600e3).toISOString(), root_version: 16, certificate_authorities: ['sigstore, sigstore.dev (2022-04-13 to now)'], logs: ['https://rekor.sigstore.dev (2021-01-12 to now)'] }
   if (method === 'POST' && (m = p.match(/^\/api\/projects\/([^/]+)\/signatures\/verify$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const keyless = /ghcr\.io/.test(body.image) && pr.signatures?.identities?.length
+    if (keyless) {
+      const id = pr.signatures.identities[0]
+      return { image: body.image, verified: true, digest: 'sha256:be924970ba7438c22e18067dec5637946d6566eac711f5bedd1584e7137008fb', key: '', issuer: id.issuer,
+        identity: id.issuer.includes('github') ? 'https://github.com/acme/web/.github/workflows/release.yml@refs/tags/v1.4.0' : 'release@acme.iam.gserviceaccount.com' }
+    }
     const signed = /acme|ghcr\.io/.test(body.image) && (pr.signatures?.keys?.length || pr.signatures?.public_key)
     return signed ? { image: body.image, verified: true, digest: 'sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028', key: pr.signatures.keys?.[0]?.name ?? 'flotila' }
       : { image: body.image, verified: false, error: `${body.image} (sha256:8f6bb947dbc5) is not signed` }
@@ -1888,9 +1895,10 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     let access = body.access === undefined ? pr.access : body.access?.max_hours ? body.access : undefined
     if (access && !(access.max_hours >= 1 && access.max_hours <= 168)) fail(422, 'access.max_hours: 1-168')
     let signatures = body.signatures === undefined ? pr.signatures : body.signatures
-    if (signatures && !signatures.require && !signatures.sign_builds && !signatures.keys?.length && !signatures.environments?.length) signatures = undefined
+    if (signatures && !signatures.require && !signatures.sign_builds && !signatures.keys?.length && !signatures.identities?.length && !signatures.environments?.length) signatures = undefined
     if (signatures) {
-      if (signatures.require && !signatures.keys?.length && !signatures.sign_builds && !pr.signatures?.public_key) fail(422, 'signatures: require needs a trusted key, or sign_builds')
+      if (signatures.require && !signatures.keys?.length && !signatures.identities?.length && !signatures.sign_builds && !pr.signatures?.public_key) fail(422, 'signatures: require needs a trusted key or identity, or sign_builds')
+      for (const x of signatures.identities ?? []) if (!/^https:\/\//.test(x.issuer)) fail(422, `signatures: identity issuer "${x.issuer}": an https URL`)
       signatures = { ...signatures, public_key: pr.signatures?.public_key ?? (signatures.sign_builds ? mockPublicKey : undefined) }
     }
     const policies = body.policies === undefined ? pr.policies : body.policies?.length ? body.policies : undefined
