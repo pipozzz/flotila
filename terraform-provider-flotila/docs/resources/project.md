@@ -26,6 +26,12 @@ resource "flotila_project" "shop" {
     { environments = ["production"], cron = "0 16 * * 5", duration = "64h", time_zone = "Europe/Bratislava", reason = "weekend" },
     { from = "2026-12-23T00:00:00Z", until = "2027-01-02T00:00:00Z", reason = "holidays" },
   ]
+
+  # Production: our registry, two web instances, verified deploys, backups.
+  policies = [
+    { name = "production", environments = ["production"], registries = ["ghcr.io/acme/"], min_instances = 2, verify = true, backups = true },
+    { name = "small", mode = "warn", max_memory_mb = 2048 },
+  ]
 }
 ```
 
@@ -41,6 +47,7 @@ resource "flotila_project" "shop" {
 
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
+- `policies` (Attributes List) Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--policies))
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
 - `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
@@ -61,6 +68,27 @@ Optional:
 - `reason` (String) Shown to whoever runs into the freeze.
 - `time_zone` (String) IANA time zone of cron (default UTC).
 - `until` (String) End of a one-off window (RFC 3339).
+
+
+<a id="nestedatt--policies"></a>
+### Nested Schema for `policies`
+
+Required:
+
+- `name` (String) Lowercase letters, digits and dashes; shown in every message.
+
+Optional:
+
+- `backups` (Boolean) Databases and services with volumes have a backup schedule.
+- `digest` (Boolean) Images are pinned by digest.
+- `environments` (List of String) Environments it applies to; omitted: all.
+- `max_cpu` (Number) CPU (MHz) per instance at most, apps and databases.
+- `max_memory_mb` (Number) Memory (MB) per instance at most, apps and databases.
+- `min_instances` (Number) Services with a port run at least this many instances (autoscaled: the minimum).
+- `mode` (String) deny (default) or warn.
+- `no_latest` (Boolean) Images name a tag other than latest.
+- `registries` (List of String) An app's image starts with one of these prefixes, e.g. ghcr.io/acme/ (built images are not checked).
+- `verify` (Boolean) Services with domains verify their deploys.
 
 
 <a id="nestedatt--previews"></a>

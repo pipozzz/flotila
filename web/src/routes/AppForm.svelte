@@ -367,6 +367,7 @@
     try {
       const r = await api.putApp(target, body())
       toast(r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
+      for (const w of r?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
     } catch (e) {

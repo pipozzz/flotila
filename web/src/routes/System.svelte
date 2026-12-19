@@ -6,6 +6,7 @@
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
   import BackupCopy from '../components/BackupCopy.svelte'
+  import Policies from '../components/Policies.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
   import GitConnections from '../components/GitConnections.svelte'
   import { api } from '../lib/api.js'
@@ -18,6 +19,15 @@
   let error = $state('')
   async function load() { error = ''; if (!(await loadSystem())) error = 'Could not load the system state.' }
   load()
+
+  // Global guardrail policies (every project).
+  let policies = $state([])
+  api.globalPolicies().then((r) => (policies = r.policies ?? [])).catch(() => {})
+  async function savePolicies(list, msg) {
+    const r = await api.putGlobalPolicies(list)
+    policies = r.policies ?? []
+    toast(msg)
+  }
 
   const info = $derived(sys.info)
   const backups = $derived([...(info?.backups ?? [])].sort().reverse().map((name) => ({ name, ...parseBackup(name) })))
@@ -136,6 +146,8 @@
   <GitConnections />
   <Registries />
   <BackupCopy />
+  <Policies list={policies} save={savePolicies} title="Global policies"
+    intro="Rules for every project's app and database saves, before each project's own (on its settings page). Name the environments a policy covers, or leave them empty for all. A deny policy refuses a save that breaks it; a warn policy lets it through with a warning." />
   <a href={href.edge()} class="card mt-6 flex items-center gap-3 p-4 text-[13px] hover:border-line-strong">
     <span class="flex size-9 items-center justify-center rounded-lg bg-accent/10 text-accent"><Icon name="shield" class="size-4" /></span>
     <span class="min-w-0 flex-1"><span class="font-medium">Edge DNS, the unknown-app page and CrowdSec</span> are on the <span class="text-accent">Edge</span> page, with the edge's nodes, certificates and routes.</span>

@@ -175,6 +175,16 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  admin of the project; omitted keeps it, {} removes it); the
                                  project's own key shows as "public_key", see
                                  [Image signatures](/guide/signatures)
+                                 "policies":[{"name","environments","mode","registries",
+                                 "no_latest","digest","min_instances","verify","max_cpu",
+                                 "max_memory_mb","backups"}]: guardrail policies (an admin of
+                                 the project; omitted keeps them, [] removes them), see
+                                 [Policies](/guide/policies)
+GET    /api/policies             {"policies":[…]}: the global policies, for every project
+PUT    /api/policies             {"policies":[…]}: replace them (admin)
+GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
+                                 "database","id","environment","deny":[…],"warn":[…]}]}: what
+                                 breaks the policies now (refused or warned on its next save)
 POST   /api/projects/{project}/signatures/verify  {"image"} → {"verified","digest","key"} or
                                  {"verified":false,"error"}: what a deploy would find
 GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
@@ -234,6 +244,9 @@ GET    /api/apps
 GET    /api/apps/{id}            env values and backup source are never returned
 PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" keep
                                  their values (GET never returns them), {} / null clear.
+                                 a save that breaks a deny [policy](/guide/policies) is
+                                 422 "policy: …"; a warn policy's findings come back in
+                                 "warnings":[…] (the same for PUT /api/dbs/{id})
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
@@ -267,6 +280,7 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  resolve); see [Env groups and references](/guide/env)
 GET    /api/projects/{p}/export  the project as flotila.yaml (?format=json)
 POST   /api/plan                 body: the file (YAML or JSON); ?prune=true. Returns changes + plan_id
+                                 a change that breaks a policy carries "policy":{"deny","warn"}
 POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer; 409 if the state changed)
                                  a change in a protected environment gets "approval" (its ID)
                                  instead of "done"

@@ -212,6 +212,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Guardrail policies: omitted keeps them; admins only.
+	{
+		var oldP []app.Policy
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldP = old.Policies
+		}
+		if p.Policies == nil {
+			p.Policies = keepPolicies(oldP, p.Environments)
+			oldP = p.Policies
+		} else if len(p.Policies) == 0 {
+			p.Policies = nil
+		}
+		if !reflect.DeepEqual(oldP, p.Policies) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("policies: only an admin of the project can change them"))
+			return
+		}
+	}
 	// Signature policy: omitted keeps it; admins only; the project's own
 	// public key is set here (made when the policy signs builds).
 	{

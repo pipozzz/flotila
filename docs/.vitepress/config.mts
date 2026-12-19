@@ -79,6 +79,7 @@ export default defineConfig({
           { text: 'Deploy verification', link: '/guide/verification' },
           { text: 'Deploy approvals', link: '/guide/approvals' },
           { text: 'Deploy freezes', link: '/guide/freezes' },
+          { text: 'Policies', link: '/guide/policies' },
           { text: 'App autoscaling', link: '/guide/app-autoscaling' },
           { text: 'Sleeping idle apps', link: '/guide/sleeping' },
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },

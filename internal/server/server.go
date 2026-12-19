@@ -335,6 +335,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
 	mux.HandleFunc("GET /api/apps/{name}/verification", s.need(V, s.getVerification))
+	mux.HandleFunc("GET /api/policies", s.need(V, s.getGlobalPolicies))
+	mux.HandleFunc("PUT /api/policies", s.need(A, s.putGlobalPolicies))
+	mux.HandleFunc("GET /api/projects/{project}/policies/violations", s.need(V, s.policyViolations))
 	mux.HandleFunc("GET /api/apps/{name}/rightsizing", s.need(V, s.appRightsizing))
 	mux.HandleFunc("GET /api/projects/{project}/rightsizing", s.need(V, s.projectRightsizing))
 	mux.HandleFunc("GET /api/apps/{name}/scaling", s.need(V, s.appScaling))
@@ -633,6 +636,16 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	ps, err := s.policiesFor(a.Project)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	viol := appViolations(ps, &a)
+	if err := viol.Error(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	{
 		var ps []*app.Placement
 		for _, sv := range a.Services {
@@ -749,7 +762,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 502, err)
 			return
 		}
-		writeJSON(w, map[string]string{"app": a.ID, "build_id": id})
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "build_id": id}, viol))
 		return
 	}
 	resp, err := s.deployApp(&a)
@@ -758,11 +771,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if resp == nil {
-		writeJSON(w, map[string]string{"app": a.ID, "release": "running"})
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "release": "running"}, viol))
 		return
 	}
 	slog.Info("deployed", "app", a.ID, "eval", resp.EvalID)
-	writeJSON(w, map[string]string{"app": a.ID, "eval_id": resp.EvalID})
+	writeJSON(w, withWarnings(map[string]any{"app": a.ID, "eval_id": resp.EvalID}, viol))
 }
 
 func (s *Server) syncBackup(a *app.App) error {

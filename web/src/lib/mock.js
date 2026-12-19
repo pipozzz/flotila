@@ -6,6 +6,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 
 const projects = [
   { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview'], protected: [{ environment: 'production', approvers: 'release' }],
+    policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
@@ -1075,6 +1076,38 @@ if (sysState.read_only) setTimeout(() => {
   Object.assign(sysState, { version: 'v1.0.0', schema: 3, stored_schema: 3, read_only: '' })
 }, 45000)
 function systemMock(method, p, body) {
+  if (p === '/api/policies') {
+    if (method === 'PUT') { mockCheckPolicies(body.policies, null); globalPolicies = body.policies ?? [] }
+    return { policies: structuredClone(globalPolicies) }
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/policies\/violations$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1]))
+    if (!pr) fail(404, 'project not found')
+    const ps = [...globalPolicies, ...(pr.policies ?? [])]
+    const findings = []
+    const add = (kind, x, deny, warn) => { if (deny.length || warn.length) findings.push({ kind, id: x.id, environment: x.environment, ...(deny.length ? { deny } : {}), ...(warn.length ? { warn } : {}) }) }
+    for (const a of apps.filter((x) => x.project === pr.name)) {
+      const deny = [], warn = []
+      for (const po of ps.filter((po) => !po.environments?.length || po.environments.includes(a.environment))) {
+        const out = po.mode === 'warn' ? warn : deny
+        for (const sv of a.services) {
+          if (po.min_instances && sv.port && (sv.autoscale?.min ?? sv.count) < po.min_instances) out.push(`${po.name}: service ${sv.name}: ${sv.autoscale?.min ?? sv.count} instances, at least ${po.min_instances}`)
+          if (po.max_memory_mb && sv.memory_mb > po.max_memory_mb) out.push(`${po.name}: service ${sv.name}: ${sv.memory_mb} MB memory, at most ${po.max_memory_mb}`)
+          if (po.verify && a.domains?.length && sv.port && !sv.verify) out.push(`${po.name}: service ${sv.name}: set verify (deploy verification)`)
+        }
+        if (po.no_latest && !a.source && /:latest$|^[^:]+$/.test(a.image ?? '')) out.push(`${po.name}: image ${a.image}: give a version tag, not latest`)
+      }
+      add('app', a, deny, warn)
+    }
+    for (const d of dbs.filter((x) => x.project === pr.name)) {
+      const deny = []
+      for (const po of ps.filter((po) => po.backups && po.mode !== 'warn' && (!po.environments?.length || po.environments.includes(d.environment))))
+        if (!d.backup && d.kind !== 'redis') deny.push(`${po.name}: set a backup schedule`)
+      add('database', d, deny, [])
+    }
+    findings.sort((a, b) => (!!b.deny - !!a.deny) || a.id.localeCompare(b.id))
+    return { policies: ps.length, findings }
+  }
   if (p === '/api/system') {
     const { read_only, ...rest } = sysState
     return structuredClone({ ...rest, ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }) })
@@ -1814,7 +1847,9 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (signatures.require && !signatures.keys?.length && !signatures.sign_builds && !pr.signatures?.public_key) fail(422, 'signatures: require needs a trusted key, or sign_builds')
       signatures = { ...signatures, public_key: pr.signatures?.public_key ?? (signatures.sign_builds ? mockPublicKey : undefined) }
     }
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures })
+    const policies = body.policies === undefined ? pr.policies : body.policies?.length ? body.policies : undefined
+    mockCheckPolicies(policies, envs)
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/(apps|projects)\/([^/]+)\/rightsizing$/))) {
@@ -2629,6 +2664,20 @@ export function componentsMock(method, p, body) {
     return null
   }
   return compView(d)
+}
+
+// ---- guardrail policies ----
+let globalPolicies = [{ name: 'tags', mode: 'warn', no_latest: true }]
+function mockCheckPolicies(ps, envs) {
+  const seen = new Set()
+  for (const [i, po] of (ps ?? []).entries()) {
+    if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(po.name ?? '')) fail(422, `policies[${i}]: name: lowercase letters, digits and dashes`)
+    if (seen.has(po.name)) fail(422, `policies[${i}]: name "${po.name}" twice`)
+    seen.add(po.name)
+    if (po.mode && !['deny', 'warn'].includes(po.mode)) fail(422, `policy ${po.name}: mode: deny or warn`)
+    for (const e of po.environments ?? []) if (envs && !envs.includes(e)) fail(422, `policy ${po.name}: no environment "${e}"`)
+    if (!(po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.backups)) fail(422, `policy ${po.name}: no rules`)
+  }
 }
 
 // ---- deploy freezes ----
