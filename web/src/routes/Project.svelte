@@ -136,17 +136,32 @@
     pvDomain = p.previews?.domain ?? ''
     pvMax = p.previews?.max ?? 5
     pvSleep = p.previews?.sleep_after ?? ''
+    pvData = Object.fromEntries((p.previews?.data ?? []).map((d) => [d.db, {
+      mode: d.mode, max_age: d.max_age ?? '', app: d.app ?? '',
+      command: d.command?.[0] === 'sh' && d.command?.[1] === '-c' && d.command.length === 3 ? d.command[2] : (d.command ?? []).join(' ') }]))
   })
+  // Preview data: what each database of the source environment starts
+  // with in a preview (empty, the latest backup, or a seed command).
+  let pvData = $state({}) // db name → { mode, max_age, app, command }
+  const noBackup = ['meilisearch', 'nats']
+  const pvDbs = $derived(fleet.dbs.filter((d) => d.project === project && d.environment === pvFrom))
+  const pvApps = $derived(fleet.apps.filter((a) => a.project === project && a.environment === pvFrom).map((a) => a.name))
+  const pvRow = (name) => (pvData[name] ??= { mode: 'empty', max_age: '', app: '', command: '' })
+  const dataList = () => Object.entries(pvData).filter(([, d]) => d.mode && d.mode !== 'empty').sort(([a], [b]) => a.localeCompare(b)).map(([db, d]) => ({
+    db, mode: d.mode, ...(d.mode === 'backup' && d.max_age.trim() ? { max_age: d.max_age.trim() } : {}),
+    ...(d.mode === 'seed' ? { app: d.app, command: ['sh', '-c', d.command.trim()] } : {}) }))
+  const pvDataErr = $derived(Object.entries(pvData).find(([, d]) => d.mode === 'seed' && (!d.app || !d.command.trim())) ? 'A seed needs an app and a command.' : '')
+  const sameData = (a, b) => JSON.stringify(a ?? []) === JSON.stringify([...(b ?? [])].sort((x, y) => x.db.localeCompare(y.db)))
   const pvErr = $derived(pvOn && !domainRe.test(pvDomain.trim()) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
-  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '')))))
+  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '') || !sameData(dataList(), p.previews?.data)))))
   const previewEnvs = $derived((p?.environments ?? []).filter(isPreview))
   async function savePreviews(e) {
     e.preventDefault()
     pvTried = true
-    if (pvErr) return
+    if (pvErr || pvDataErr) return
     pvBusy = true
     try {
-      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
+      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}), ...(dataList().length ? { data: dataList() } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
       pvTried = false
     } catch (e) { toast(e.message, 'bad') } finally { pvBusy = false }
   }
@@ -275,7 +290,7 @@
     </div>
     {#if pvOn}
       <div class="mt-5 grid animate-rise gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.4fr_auto_auto]">
-        <Field label="Copy of" id="pv-from" hint="Databases start empty; no backups.">
+        <Field label="Copy of" id="pv-from" hint="Databases start as set below; no backups.">
           <select id="pv-from" class="input" bind:value={pvFrom}>
             {#each p.environments.filter((e) => !isPreview(e)) as e (e)}<option value={e}>{e}</option>{/each}
           </select>
@@ -292,6 +307,42 @@
           </select>
         </Field>
       </div>
+      {#if pvDbs.length}
+        <fieldset class="mt-5">
+          <legend class="label">Data in the preview's databases</legend>
+          <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
+            {#each pvDbs as d (d.id)}
+              {@const row = pvRow(d.name)}
+              <li class="grid gap-3 px-4 py-3 sm:grid-cols-[10rem_12rem_1fr] sm:items-center">
+                <span class="mono text-[13.5px] font-medium">{d.name} <span class="font-sans text-[12px] font-normal text-faint">{d.kind}</span></span>
+                <select class="input h-9" bind:value={row.mode} aria-label="Data of {d.name} in previews">
+                  <option value="empty">Empty</option>
+                  <option value="backup" disabled={noBackup.includes(d.kind)}>Latest backup of {pvFrom}</option>
+                  <option value="seed">Seed command</option>
+                </select>
+                {#if row.mode === 'backup'}
+                  <label class="flex items-center gap-2 text-[12.5px] text-muted">No older than
+                    <input class="input mono h-9 w-24" bind:value={row.max_age} placeholder="7d" aria-label="Oldest backup used for {d.name}" />
+                    <span>{d.backup ? '' : `(${d.name} has no backup schedule)`}</span>
+                  </label>
+                {:else if row.mode === 'seed'}
+                  <div class="flex flex-wrap items-center gap-2">
+                    <select class="input h-9 w-36" bind:value={row.app} aria-label="App that runs the seed of {d.name}">
+                      <option value="">app…</option>
+                      {#each pvApps as a (a)}<option value={a}>{a}</option>{/each}
+                    </select>
+                    <input class="input mono h-9 min-w-48 flex-1" bind:value={row.command} placeholder="npm run seed" aria-label="Seed command for {d.name}" />
+                  </div>
+                {:else}
+                  <span class="text-[12.5px] text-faint">Starts without data.</span>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <p class="mt-2 text-[12.5px] text-muted">A backup is restored, or the seed runs as a one-off run of the preview's copy of the app (its image, env and links), once the preview's database is up. The database's page shows how it went.</p>
+          {#if pvTried && pvDataErr}<p role="alert" class="mt-1 text-[12.5px] text-bad">{pvDataErr}</p>{/if}
+        </fieldset>
+      {/if}
       <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>
       {#if previewEnvs.length}<p class="mt-2 text-[12.5px] text-muted">Running now: {#each previewEnvs as e, i (e)}<a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a>{i < previewEnvs.length - 1 ? ', ' : ''}{/each}</p>{/if}
     {/if}

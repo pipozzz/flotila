@@ -158,7 +158,9 @@ in-place major changes refused; `render/upgrade.go`,
 `server/dbupgrade.go`, `flotila db upgrade`);
 multi-service apps (web with domains, workers; `start_timeout` per
 service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
-PR previews (GitHub/GitLab); environment copy; users with roles
+PR previews (GitHub/GitLab; `previews.data` per database: the
+source's latest backup restored or a seed run of the preview's app, a
+loop under a lease, `server/previewdata.go`); environment copy; users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
 webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that

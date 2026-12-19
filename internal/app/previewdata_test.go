@@ -1,0 +1,52 @@
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPreviewDataValidate(t *testing.T) {
+	ok := []PreviewData{
+		{DB: "main", Mode: "backup"},
+		{DB: "cache", Mode: "empty"},
+		{DB: "search", Mode: "backup", MaxAge: "36h"},
+		{DB: "events", Mode: "seed", App: "api", Command: []string{"npm", "run", "seed"}},
+	}
+	if errs := validatePreviewData(ok); len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for _, c := range []struct {
+		d    PreviewData
+		want string
+	}{
+		{PreviewData{DB: "main", Mode: "copy"}, "mode"},
+		{PreviewData{DB: "Main", Mode: "backup"}, "db name"},
+		{PreviewData{DB: "main", Mode: "seed", Command: []string{"x"}}, "seed needs app"},
+		{PreviewData{DB: "main", Mode: "seed", App: "api"}, "seed needs a command"},
+		{PreviewData{DB: "main", Mode: "backup", App: "api"}, "for mode seed"},
+		{PreviewData{DB: "main", Mode: "backup", MaxAge: "soon"}, "max_age"},
+		{PreviewData{DB: "main", Mode: "backup", MaxAge: "120d"}, "at most 90d"},
+		{PreviewData{DB: "main", Mode: "empty", MaxAge: "7d"}, "for mode backup"},
+	} {
+		errs := validatePreviewData([]PreviewData{c.d})
+		if len(errs) == 0 || !strings.Contains(errs[0].Error(), c.want) {
+			t.Errorf("%+v: %v, want %q", c.d, errs, c.want)
+		}
+	}
+	if errs := validatePreviewData([]PreviewData{{DB: "a", Mode: "empty"}, {DB: "a", Mode: "backup"}}); len(errs) == 0 {
+		t.Error("a database twice passed")
+	}
+}
+
+func TestPreviewDataAge(t *testing.T) {
+	if a := (&PreviewData{}).Age(); a != 7*24*time.Hour {
+		t.Fatal(a)
+	}
+	if a := (&PreviewData{MaxAge: "2d"}).Age(); a != 48*time.Hour {
+		t.Fatal(a)
+	}
+	if a := (&PreviewData{MaxAge: "90m"}).Age(); a != 90*time.Minute {
+		t.Fatal(a)
+	}
+}

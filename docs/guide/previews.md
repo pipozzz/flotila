@@ -14,8 +14,8 @@ without any setup, and the pull request gets a comment with the preview's
 URLs. Otherwise point the push webhook of a git app in `staging` (its URL
 and secret are on the app page) at pull request events too. Then:
 
-- **opened**: `pr-<n>` is created as a copy of `staging`: its databases (new
-  and empty) and apps (image, env variables, services). Apps from the
+- **opened**: `pr-<n>` is created as a copy of `staging`: its databases (new,
+  empty unless [`data`](#data-in-preview-databases) says otherwise) and apps (image, env variables, services). Apps from the
   request's repository build its branch; the others deploy their staging
   version. Services with a port get `pr-<n>-<app>.<domain>` (`-<service>`
   for services other than `web`). Point a wildcard DNS record
@@ -31,3 +31,42 @@ next one (unless a service sets its own `sleep_after`).
 Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
+
+## Data in preview databases
+
+A preview's databases start empty. `previews.data` gives a database of the
+source environment, by name, something to start with:
+
+```json
+"previews": {"from": "staging", "domain": "preview.example.com",
+  "data": [
+    {"db": "main", "mode": "backup", "max_age": "2d"},
+    {"db": "events", "mode": "seed", "app": "api", "command": ["npm", "run", "seed"]}
+  ]}
+```
+
+- `backup`: the newest backup of staging's database is restored into the
+  preview's copy (the normal [restore](/guide/databases) job). It must be at
+  most `max_age` old (`36h`, `7d`; default 7d, at most 90d): an older one,
+  or none, leaves the database empty and the step failed. Not for kinds
+  without backups (meilisearch, nats).
+- `seed`: the command runs as a [one-off run](/guide/cli) of the
+  preview's copy of `app`, so with its image, env and links. A git app's
+  first build of the branch is waited for.
+- `empty` (or no entry): as before.
+
+The control plane starts the step once the preview's database is healthy
+(it waits up to 20 minutes) and follows it; the whole fill has 2 hours. The
+database's page in a preview shows how it went (`GET
+/api/dbs/{id}/preview-data`: `status` waiting, restoring, seeding, done or
+failed, with the reason, the snapshot or the run). Meanwhile the preview's
+apps may already be running against the empty database: a release command
+that migrates it is fine, since a postgres restore drops and re-creates
+the objects in the backup.
+
+A backup holds staging's real data. A preview gets staging's secrets
+anyway, but if staging holds personal data, prefer a seed (or a staging
+database without it).
+
+The UI sets this per database in the project's settings, under Pull
+request previews.

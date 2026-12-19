@@ -217,8 +217,13 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			httpErr(w, status, err)
 			return
 		}
+		data := s.queuePreviewData(p, pv.From, env)
 		slog.Info("preview opened", "project", p.Name, "env", env, "branch", pr.Branch)
-		writeJSON(w, map[string]any{"status": "created", "environment": env, "created": out})
+		res := map[string]any{"status": "created", "environment": env, "created": out}
+		if len(data) > 0 {
+			res["data"] = data
+		}
+		writeJSON(w, res)
 		return
 	}
 	// update (or a reopen of an existing preview): rebuild this repository's apps.

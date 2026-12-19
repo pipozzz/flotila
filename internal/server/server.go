@@ -361,6 +361,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
 	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
+	mux.HandleFunc("GET /api/dbs/{name}/preview-data", s.need(V, s.getPreviewData))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
 	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))

@@ -658,6 +658,9 @@ type Previews struct {
 	// SleepAfter: the previews' web services sleep after this long
 	// without requests (Service.SleepAfter), unless they set their own.
 	SleepAfter string `json:"sleep_after,omitempty"`
+	// Data: what the previews' databases start with (PreviewData);
+	// databases without an entry start empty.
+	Data []PreviewData `json:"data,omitempty"`
 }
 
 // PreviewEnv is the environment of pull request n.
@@ -728,6 +731,7 @@ func (p *Project) Validate() error {
 				errs = append(errs, errors.New("previews."+err.Error()))
 			}
 		}
+		errs = append(errs, validatePreviewData(pv.Data)...)
 	}
 	return errors.Join(errs...)
 }

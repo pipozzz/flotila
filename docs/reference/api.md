@@ -160,7 +160,8 @@ GET    /api/projects             with environments and app/database counts
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","databases","volumes"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
-                                 "previews":{"from","domain","max","sleep_after"}: see
+                                 "previews":{"from","domain","max","sleep_after","data":[{"db",
+                                 "mode":"empty"|"backup"|"seed","max_age","app","command"}]}: see
                                  [Pull request previews](/guide/previews)
                                  "protected":[{"environment","approvers"}]: deploy approvals
                                  (an admin of the project; omitted keeps them, [] removes them),
@@ -563,6 +564,10 @@ POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the se
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{id}/restore   last restore: status + logs
+GET    /api/dbs/{id}/preview-data  in a preview: how the database was filled (previews.data):
+                                 {"db","source","mode","status":"waiting"|"restoring"|"seeding"|
+                                 "done"|"failed","reason","snapshot","snapshot_time","app",
+                                 "command","run","started","finished"}; {} when it started empty
 POST   /api/dbs/{id}/backups   run the backup job now (deployer)
 GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that runs),
                                  "running","runs":[{"job","status":"succeeded|failed",
