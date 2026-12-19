@@ -1007,6 +1007,21 @@ most 48 KiB, appended with check-and-set. Restoring is a PATCH field
 (`env_restore`) rather than its own route, so approvals, freezes, audit
 and rollbacks need nothing new; a failure to record history never fails
 the change itself.
+### Keyless CI deploys
+A CI job's OIDC ID token is exchanged for a flotila token instead of
+being accepted on every request: the API keeps one kind of bearer token
+per request path, verification (discovery, JWKS, signature) happens once
+per job, and a rule's role and lifetime are applied in one place. The
+flotila token is stateless (an HMAC over project, rule, role, subject and
+expiry with the session key), so any replica accepts it without a
+write; it is checked against its rule on each request, so deleting the
+rule revokes it. Only issuers named by a rule are fetched (the token's
+`iss` is read unverified only to pick rules), which keeps the exchange
+from being a way to make flotila fetch arbitrary URLs. A rule must pin an
+identifying claim (repository, owner, project path or `sub`) to
+something narrower than `*`: GitHub's issuer is shared by every
+repository on GitHub. The verifier is a few hundred lines of standard
+library (RS/ES algorithms) rather than a JOSE dependency.
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

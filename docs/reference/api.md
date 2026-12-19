@@ -6,6 +6,15 @@ Authentication and roles: [Users and sign-in](/guide/sign-in).
 POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
                                  code: 2FA code or recovery code, needed when the user has 2FA
                                  (401 {"totp_required":true} without it)
+POST   /api/auth/ci-token    {"token","project"}: a CI job's OIDC ID token for a short-lived token
+                                 limited to the project of the CI trust rule it matches →
+                                 {"token","expires","project","role","rule","subject"}, see
+                                 [Deploys from CI](/guide/ci)
+GET    /api/projects/{p}/ci-trust  CI trust rules: {"name","issuer","audience","claims","role",
+                                 "ttl_minutes","created","created_by","last_used","last_subject"}
+PUT    /api/projects/{p}/ci-trust/{name}  {"issuer":"github"|"gitlab"|URL,"audience","claims":
+                                 {claim: pattern},"role","ttl_minutes"} (admin of the project)
+DELETE /api/projects/{p}/ci-trust/{name}  also revokes the tokens it gave
 POST   /api/logout
 GET    /api/me                   name, role (account-wide), projects (visible; none = all),
                                  project_roles (the role per project where it differs), teams

@@ -34,12 +34,32 @@ var devCommands = map[string]func(args []string) error{
 	"apps": cmdApps, "status": cmdStatus, "logs": cmdLogs, "exec": cmdExec,
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
-	"approvals": cmdApprovals,
+	"approvals": cmdApprovals, "ci-token": cmdCIToken,
+}
+
+// cmdCIToken: flotila ci-token prints a short-lived token for this CI job
+// (its OIDC ID token exchanged, see ciToken), for curl and other tools.
+func cmdCIToken([]string) error {
+	base := os.Getenv("FLOTILA_URL")
+	if base == "" {
+		base = loadConfig().URL
+	}
+	if base == "" {
+		return errors.New("ci-token: set FLOTILA_URL")
+	}
+	t, err := ciToken(base)
+	if err != nil {
+		return err
+	}
+	fmt.Println(t)
+	return nil
 }
 
 const devUsage = `
   flotila login [URL]                          store the server and an API token
   flotila logout | whoami
+  flotila ci-token                             a short-lived token for this CI job from its OIDC
+                                               ID token (or set FLOTILA_OIDC=true for any command)
   flotila apps [-p project]                    apps you can see, with their state
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-n bytes] [-f]

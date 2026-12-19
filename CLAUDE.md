@@ -296,7 +296,12 @@ for admins in the audit log, rollout batches and pushed builds wait;
 with who and which keys, values kept for restore but never returned, in
 `flotila/env-history/<id>`, recorded by `store.Put`; restore is PATCH
 `env_restore`, `flotila env history|rollback`; `store/envhistory.go`,
-`server/envhistory.go`).
+`server/envhistory.go`); keyless CI deploys (CI trust rules per project: issuer, claim
+patterns, role, TTL; `POST /api/auth/ci-token` exchanges a GitHub/GitLab
+OIDC ID token for a stateless HMAC token `flci_…` checked against its
+rule; `FLOTILA_OIDC=true`, `flotila ci-token`, Terraform
+`flotila_ci_trust`; `internal/ciauth` with the fake issuer `citest`,
+`server/citrust.go`, docs/guide/ci.md).
 
 What is planned next: the open GitHub issues.
 

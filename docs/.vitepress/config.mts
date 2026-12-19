@@ -68,6 +68,7 @@ export default defineConfig({
           { text: 'GitLab and Gitea', link: '/guide/gitlab' },
           { text: 'Private registries', link: '/guide/registries' },
           { text: 'Command line', link: '/guide/cli' },
+          { text: 'Deploys from CI', link: '/guide/ci' },
           { text: 'AI agents (MCP)', link: '/guide/mcp' },
           { text: 'Projects as code', link: '/guide/as-code' },
           { text: 'Templates', link: '/guide/templates' },
