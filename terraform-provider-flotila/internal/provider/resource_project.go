@@ -107,10 +107,16 @@ func optBool(v bool, prior types.Bool) types.Bool {
 }
 
 type signaturesModel struct {
-	Require      types.Bool `tfsdk:"require"`
-	Environments types.List `tfsdk:"environments"`
-	SignBuilds   types.Bool `tfsdk:"sign_builds"`
-	Keys         []keyModel `tfsdk:"keys"`
+	Require      types.Bool      `tfsdk:"require"`
+	Environments types.List      `tfsdk:"environments"`
+	SignBuilds   types.Bool      `tfsdk:"sign_builds"`
+	Keys         []keyModel      `tfsdk:"keys"`
+	Identities   []identityModel `tfsdk:"identities"`
+}
+
+type identityModel struct {
+	Issuer  types.String `tfsdk:"issuer"`
+	Subject types.String `tfsdk:"subject"`
 }
 
 type accessModel struct {
@@ -138,6 +144,10 @@ type apiSignatures struct {
 		Name      string `json:"name"`
 		PublicKey string `json:"public_key"`
 	} `json:"keys,omitempty"`
+	Identities []struct {
+		Issuer  string `json:"issuer"`
+		Subject string `json:"subject"`
+	} `json:"identities,omitempty"`
 }
 
 type projectModel struct {
@@ -245,6 +255,11 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 							"name":       schema.StringAttribute{Required: true},
 							"public_key": schema.StringAttribute{Required: true, Description: "PEM."},
 						}}},
+					"identities": schema.ListNestedAttribute{Optional: true, Description: "Trusted keyless signers (Sigstore): the OIDC issuer and a regular expression the certificate's identity must match in full.",
+						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+							"issuer":  schema.StringAttribute{Required: true, Description: "OIDC issuer URL, e.g. https://token.actions.githubusercontent.com."},
+							"subject": schema.StringAttribute{Required: true, Description: "Regular expression for the signer's identity (workflow URL, e-mail)."},
+						}}},
 				}},
 			"access": schema.SingleNestedAttribute{Optional: true,
 				Description: "Just-in-time access: users who see the project ask for deployer or admin here for up to max_hours with a reason; an admin of the project (or the approvers team) approves and the role ends by itself. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -320,6 +335,11 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			keys = append(keys, map[string]string{"name": k.Name.ValueString(), "public_key": k.PublicKey.ValueString()})
 		}
 		sp["keys"] = keys
+		ids := []map[string]string{}
+		for _, id := range sg.Identities {
+			ids = append(ids, map[string]string{"issuer": id.Issuer.ValueString(), "subject": id.Subject.ValueString()})
+		}
+		sp["identities"] = ids
 		b["signatures"] = sp
 	}
 	if ac := m.Access; ac != nil {
@@ -467,6 +487,12 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			}
 			if sg.Keys == nil && prior.Keys != nil {
 				sg.Keys = []keyModel{}
+			}
+			for _, id := range p.Signatures.Identities {
+				sg.Identities = append(sg.Identities, identityModel{Issuer: types.StringValue(id.Issuer), Subject: types.StringValue(id.Subject)})
+			}
+			if sg.Identities == nil && prior.Identities != nil {
+				sg.Identities = []identityModel{}
 			}
 			m.Signatures = sg
 		}

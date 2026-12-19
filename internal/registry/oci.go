@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -226,4 +227,48 @@ func (c *Client) PutManifest(ctx context.Context, image, tag, mediaType string, 
 		return httpError(s.ref.Name+":"+tag, resp)
 	}
 	return nil
+}
+
+// Referrer is a manifest that refers to another (OCI 1.1 subject), as a
+// referrers index lists it.
+type Referrer struct {
+	MediaType    string            `json:"mediaType"`
+	Digest       string            `json:"digest"`
+	Size         int64             `json:"size"`
+	ArtifactType string            `json:"artifactType"`
+	Annotations  map[string]string `json:"annotations,omitempty"`
+}
+
+// Referrers lists the manifests that refer to digest in the image's
+// repository: the OCI 1.1 referrers API, or the tag sha256-<hex> that
+// registries without it keep the index under.
+func (c *Client) Referrers(ctx context.Context, image, digest string) ([]Referrer, error) {
+	s := c.session(image)
+	var raw []byte
+	resp, err := s.do(ctx, http.MethodGet, s.base+"/referrers/"+digest, nil, map[string]string{"Accept": "application/vnd.oci.image.index.v1+json"})
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK && strings.HasPrefix(resp.Header.Get("Content-Type"), "application/vnd.oci.image.index.v1+json") {
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		resp.Body.Close()
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		resp.Body.Close()
+		raw, _, err = c.Manifest(ctx, image, strings.Replace(digest, ":", "-", 1))
+		if errors.Is(err, ErrNotFound) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	var idx struct {
+		Manifests []Referrer `json:"manifests"`
+	}
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		return nil, fmt.Errorf("referrers of %s: %w", digest, err)
+	}
+	return idx.Manifests, nil
 }

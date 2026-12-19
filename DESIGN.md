@@ -1226,9 +1226,26 @@ window.
   annotation. Reading and writing that is a few hundred lines on the
   distribution API (`registry/oci.go`), while sigstore's Go libraries pull
   in a large tree. Signatures made here verify with `cosign verify --key`
-  and the reverse (checked by hand against cosign 2.4). Keyless signing
-  (Fulcio, Rekor, the TUF root) is left out: doing it right means
-  tracking Sigstore's trust root, which is its own piece of work.
+  and the reverse (checked by hand against cosign 2.4).
+- **Keyless on the standard library too** (`internal/sigstore`): a TUF
+  client (canonical JSON, threshold signatures, root rotation, then
+  timestamp → snapshot → targets → `trusted_root.json`), the Fulcio chain
+  checked at the Rekor entry's integrated time with the code-signing
+  EKU, the issuer from Fulcio's extensions, Rekor v1's signed entry
+  timestamp, and the entry's body bound to the signature, certificate
+  and digest (hashedrekord, rekord, dsse). That covers cosign 2's
+  signatures (certificate and bundle as layer annotations) and cosign 3's
+  bundles (found through the OCI referrers API or the `sha256-<hex>` tag
+  fallback). An identity is an issuer plus an anchored regexp over the
+  certificate's identity, so `.*` has to be written on purpose.
+- **What keyless does not check yet**: SCTs in the certificate, RFC 3161
+  timestamps and Rekor v2 entries (no inclusion promise). An entry that
+  needs one of those is refused, never accepted unchecked.
+- **The trust root**: an embedded root and trusted root ship in the
+  binary; the control plane refreshes them through TUF at most daily and
+  keeps the result in `flotila/sigstore`, starting from whichever root is
+  newer, so a cluster without internet keeps working on the stored or
+  embedded one (`FLOTILA_SIGSTORE_TUF`: a mirror URL, or `off`).
 - **The check is in the control plane** (putApp, a build's deploy), where
   the 422 can explain itself, and it runs only when the image changes:
   like the scan policy, an app the policy finds running keeps running.
