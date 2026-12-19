@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -108,6 +109,16 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 	}
 
+	// A finished instance: read its log files, which end, instead of the
+	// streaming API, which may send nothing before the idle timeout when
+	// the node is slow to answer (short runs, release commands).
+	if st := al.ClientStatus; !follow && (st == "complete" || st == "failed" || st == "lost") {
+		for _, typ := range []string{"stdout", "stderr"} {
+			w.Write(s.logFiles(al, task, typ, tail))
+		}
+		return
+	}
+
 	cancel := make(chan struct{})
 	var mu sync.Mutex // one writer at a time; frames are whole chunks
 	var wg sync.WaitGroup
@@ -116,7 +127,8 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			defer wg.Done()
 			frames, errs := s.nomad.AllocFS().Logs(al, follow, task, typ, api.OriginEnd, tail, cancel, nil)
-			// Without follow, an empty stream never closes: give up quickly.
+			// Without follow, an empty stream never closes: give up when
+			// nothing came for a while (counted from the last frame).
 			var idle <-chan time.Time
 			if !follow {
 				idle = time.After(3 * time.Second)
@@ -129,6 +141,9 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 					}
 					if len(f.Data) == 0 {
 						continue
+					}
+					if !follow {
+						idle = time.After(3 * time.Second)
 					}
 					mu.Lock()
 					w.Write(f.Data)
@@ -216,4 +231,38 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 	sort.Slice(out, func(i, j int) bool { return out[i].Alloc < out[j].Alloc })
 	writeJSON(w, out)
+}
+
+// logFiles returns the last tail bytes of a task's log files (all
+// rotations, oldest first) of a finished allocation.
+func (s *Server) logFiles(al *api.Allocation, task, typ string, tail int64) []byte {
+	files, _, err := s.nomad.AllocFS().List(al, "alloc/logs", nil)
+	if err != nil {
+		return nil
+	}
+	prefix := task + "." + typ + "."
+	var idx []int
+	for _, f := range files {
+		if n, err := strconv.Atoi(strings.TrimPrefix(f.Name, prefix)); err == nil && strings.HasPrefix(f.Name, prefix) {
+			idx = append(idx, n)
+		}
+	}
+	sort.Ints(idx)
+	var out []byte
+	for _, n := range idx {
+		rc, err := s.nomad.AllocFS().Cat(al, "alloc/logs/"+prefix+strconv.Itoa(n), nil)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(rc, 64<<20))
+		rc.Close()
+		out = append(out, b...)
+		if int64(len(out)) > 2*tail {
+			out = out[int64(len(out))-tail:]
+		}
+	}
+	if int64(len(out)) > tail {
+		out = out[int64(len(out))-tail:]
+	}
+	return out
 }

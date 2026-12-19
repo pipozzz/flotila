@@ -2318,7 +2318,7 @@ done`
 			"databases": []any{map[string]any{"db": cache}},
 			"services":  []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
 			"cron": []any{map[string]any{"name": "hello", "schedule": "0 3 * * *", "time_zone": "Europe/Bratislava",
-				"command": []string{"sh", "-c", `echo "cron says $GREETING, redis ${REDIS_URL:+linked}"`}}}})
+				"command": []string{"sh", "-c", `echo "cron says $GREETING, redis ${REDIS_URL:+linked}"; sleep 1`}}}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		if j, _, err := nc.Jobs().Info(cronJob, nil); err != nil || j.Periodic == nil || *j.Periodic.TimeZone != "Europe/Bratislava" {
 			t.Fatalf("cron job: %v %v", err, j)
@@ -2971,7 +2971,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
 			"databases": []any{map[string]any{"db": db}},
 			"services":  []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
-			"cron":      []any{map[string]any{"name": "env", "schedule": "0 3 * * *", "command": []string{"sh", "-c", `echo "url=$LIBSQL_URL token=${#LIBSQL_AUTH_TOKEN}"`}}}})
+			"cron":      []any{map[string]any{"name": "env", "schedule": "0 3 * * *", "command": []string{"sh", "-c", `echo "url=$LIBSQL_URL token=${#LIBSQL_AUTH_TOKEN}"; sleep 1`}}}})
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		root.must(200, "POST", "/api/apps/"+id+"/cron/env/run", nil)
 		deadline := time.Now().Add(3 * time.Minute)
@@ -3220,7 +3220,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer root.call("DELETE", "/api/apps/"+appID, nil)
 		waitHealthy(t, root, "apps", appID, 0)
 		run := root.must(200, "POST", "/api/apps/"+appID+"/runs", map[string]any{"command": []string{"sh", "-c",
-			`echo "ch=$CLICKHOUSE_URL ms=$MEILI_URL/$MEILI_MASTER_KEY nats=$NATS_URL s3=$AWS_ENDPOINT_URL/$AWS_ACCESS_KEY_ID/$AWS_SECRET_ACCESS_KEY/$AWS_BUCKET/$AWS_REGION/$BUCKET_NAME"`}})
+			`echo "ch=$CLICKHOUSE_URL ms=$MEILI_URL/$MEILI_MASTER_KEY nats=$NATS_URL s3=$AWS_ENDPOINT_URL/$AWS_ACCESS_KEY_ID/$AWS_SECRET_ACCESS_KEY/$AWS_BUCKET/$AWS_REGION/$BUCKET_NAME"; sleep 1`}})
 		want := fmt.Sprintf("ch=%s ms=%s/%s nats=%s s3=%s/%s/%s/files/garage/files", get(ch, "url"), get(ms, "url"), get(ms, "master_key"), get(nt, "url"),
 			get(s3, "url"), get(s3, "access_key_id"), get(s3, "secret_access_key"))
 		var done any
@@ -3745,6 +3745,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 	t.Run("release command", func(t *testing.T) {
 		// A new image runs the release command (with the app's env) before
 		// it is deployed; a failed release keeps the old version.
+		root.t = t
 		root.must(200, "PUT", "/api/projects/itrel", map[string]any{"environments": []string{"staging"}})
 		id := "itrel--staging--rel"
 		body := func(image string, release ...string) map[string]any {
@@ -3753,7 +3754,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		root.must(422, "PUT", "/api/apps/"+id, body("busybox:1.37", ""))
-		if r := root.must(200, "PUT", "/api/apps/"+id, body("busybox:1.37", "sh", "-c", `test "$FOO" = bar && echo released-$FOO`)); get(r, "release") != "running" {
+		if r := root.must(200, "PUT", "/api/apps/"+id, body("busybox:1.37", "sh", "-c", `test "$FOO" = bar && echo released-$FOO && sleep 1`)); get(r, "release") != "running" {
 			t.Fatalf("put: %v", r)
 		}
 		if _, _, err := nc.Jobs().Info(id, nil); err == nil {
@@ -3819,7 +3820,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer root.call("DELETE", "/api/apps/"+id2, nil)
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
 		root.must(200, "PUT", "/api/apps/"+id2, map[string]any{"image": "busybox:1.37",
-			"release":   []string{"sh", "-c", `case "$CACHE_URL" in redis://*@*:[0-9]*) echo linked ;; *) echo "no link: $CACHE_URL"; exit 4 ;; esac`},
+			"release":   []string{"sh", "-c", `case "$CACHE_URL" in redis://*@*:[0-9]*) echo linked; sleep 1 ;; *) echo "no link: $CACHE_URL"; sleep 1; exit 4 ;; esac`},
 			"databases": []any{map[string]any{"db": db, "env": "CACHE_URL"}},
 			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		if v := root.must(200, "GET", "/api/apps/"+id2+"/release", nil); fmt.Sprint(get(v, "waiting")) != "["+db+"]" || get(v, "status") != "none" {
@@ -3993,9 +3994,9 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 
 		// Non-interactive: output and exit code.
-		r := root.must(200, "POST", runs, map[string]any{"command": []string{"sh", "-c", "echo g=$GREETING; exit 3"}})
+		r := root.must(200, "POST", runs, map[string]any{"command": []string{"sh", "-c", "echo g=$GREETING; sleep 1; exit 3"}})
 		fail := fmt.Sprint(get(r, "id"))
-		if get(r, "user") != "root" || get(r, "interactive") != false || fmt.Sprint(get(r, "command")) != "[sh -c echo g=$GREETING; exit 3]" {
+		if get(r, "user") != "root" || get(r, "interactive") != false || fmt.Sprint(get(r, "command")) != "[sh -c echo g=$GREETING; sleep 1; exit 3]" {
 			t.Fatalf("run: %v", r)
 		}
 		v := waitRun(fail, ended)
@@ -5198,6 +5199,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 
 	t.Run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
+		root.t = t
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})
 		id := "itbuild--prod--web"
 		body := func(builder string) map[string]any {
@@ -6299,6 +6301,9 @@ func ptrTo[T any](v T) *T { return &v }
 
 // logsContaining reads a log until it contains want: the log of a task that
 // just exited may not be written out yet.
+// Commands whose output a test reads end with "sleep 1": Nomad's docker
+// logger loses the output of a container that exits within milliseconds
+// ("file already closed" on the log fifo), seen on fast local machines.
 func (c *itClient) logsContaining(path, want string) string {
 	c.t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
