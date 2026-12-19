@@ -368,6 +368,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/upgrade", s.need(A, s.upgradeDB))
 	mux.HandleFunc("GET /api/dbs/{name}/upgrade", s.need(V, s.getDBUpgrade))
 	mux.HandleFunc("GET /api/dbs/{name}/members", s.need(V, s.getDBMembers))
+	mux.HandleFunc("GET /api/dbs/{name}/rotation", s.need(V, s.getRotation))
+	mux.HandleFunc("POST /api/dbs/{name}/rotate", s.need(D, s.rotateDBPassword))
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))

@@ -4398,6 +4398,110 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("password rotation", func(t *testing.T) {
+		// A database with rotation on gets a new password in the running
+		// server, its variable and the linked app's link variable; the old
+		// one stops working (postgres) or keeps working for the grace
+		// period (redis).
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itrot", map[string]any{"environments": []string{"prod"}})
+		pg, cache, web := "itrot--prod--pg", "itrot--prod--cache", "itrot--prod--web"
+		defer root.call("DELETE", "/api/projects/itrot", nil)
+		defer root.call("DELETE", "/api/dbs/"+pg, nil)
+		defer root.call("DELETE", "/api/dbs/"+cache, nil)
+		defer root.call("DELETE", "/api/apps/"+web, nil)
+		root.must(422, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "1h"}})
+		root.must(422, "PUT", "/api/dbs/itrot--prod--mongo", map[string]any{"kind": "mongodb", "rotate": map[string]any{}})
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "POST", "/api/dbs/"+pg+"/rotate", nil) // off
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "rotate": map[string]any{"every": "30d"}})
+		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "rotate": map[string]any{}})
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37",
+			"databases": []any{map[string]any{"db": pg}},
+			"services":  []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "dbs", pg, 0)
+		waitHealthy(t, root, "dbs", cache, 0)
+		pass := func(id string) string {
+			v, _, err := nc.Variables().Peek("nomad/jobs/"+id, nil)
+			if err != nil || v == nil {
+				t.Fatalf("variable of %s: %v", id, err)
+			}
+			return v.Items["PASSWORD"]
+		}
+		link := func() string {
+			v, _, _ := nc.Variables().Peek(render.LinkPath(web, "worker"), nil)
+			if v == nil {
+				return ""
+			}
+			return v.Items[pg]
+		}
+		old := pass(pg)
+		if link() != old {
+			t.Fatalf("link before: %q", link())
+		}
+		pgLogin := func(pw string) error {
+			// Not localhost: the image trusts it without a password.
+			_, err := groupExecErr(nc, pg, "db", "postgres", "sh", "-c", `PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U `+app.DBUser+` -d pg -qAtc 'SELECT 1'`, "-", pw)
+			return err
+		}
+		if err := pgLogin(old); err != nil {
+			t.Fatalf("login with the password: %v", err)
+		}
+		// The job of a moment ago may not be the one with the noop template
+		// yet: the rotation waits for it.
+		var v any
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, body := root.call("POST", "/api/dbs/"+pg+"/rotate", nil)
+			if st == 200 {
+				v = body
+				break
+			}
+			if st != 409 || time.Now().After(deadline) {
+				t.Fatalf("rotate: %d %v", st, body)
+			}
+		}
+		if get(v, "status") != "idle" || get(v, "last") == nil || get(v, "runs", 0, "ok") != true || get(v, "next") == nil {
+			t.Fatalf("rotation %v", v)
+		}
+		next := pass(pg)
+		if next == old || link() != next {
+			t.Fatalf("password not stored: db %q link %q (old %q)", next, link(), old)
+		}
+		if err := pgLogin(next); err != nil {
+			t.Fatalf("login with the new password: %v", err)
+		}
+		if err := pgLogin(old); err == nil {
+			t.Fatal("the old password still works")
+		}
+		if s := fmt.Sprint(root.must(200, "GET", "/api/dbs/"+pg+"/rotation", nil)); strings.Contains(s, next) || strings.Contains(s, old) {
+			t.Fatalf("a password in the view: %s", s)
+		}
+		// Redis keeps the old password through the grace period.
+		redisOld := pass(cache)
+		var rv any
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, body := root.call("POST", "/api/dbs/"+cache+"/rotate", nil)
+			if st == 200 {
+				rv = body
+				break
+			}
+			if st != 409 || time.Now().After(deadline) {
+				t.Fatalf("rotate redis: %d %v", st, body)
+			}
+		}
+		if get(rv, "status") != "grace" || get(rv, "grace_until") == nil {
+			t.Fatalf("redis rotation %v", rv)
+		}
+		root.must(409, "POST", "/api/dbs/"+cache+"/rotate", nil) // still in grace
+		ping := func(pw string) string {
+			out, _ := groupExecErr(nc, cache, "db", "redis", "env", "REDISCLI_AUTH="+pw, "redis-cli", "--no-auth-warning", "PING")
+			return strings.TrimSpace(out)
+		}
+		if ping(redisOld) != "PONG" || ping(pass(cache)) != "PONG" || pass(cache) == redisOld {
+			t.Fatalf("redis during grace: old %q new %q", ping(redisOld), ping(pass(cache)))
+		}
+	})
+
 	t.Run("one-off runs", func(t *testing.T) {
 		// flotila run: a command in the app's image with its env, its output
 		// and exit code; an interactive one through exec, removed after.

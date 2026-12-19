@@ -80,6 +80,10 @@
   api.pools().then((ps) => { pools = ps }).catch(() => {})
   let insights = $state(true) // pg_stat_statements; new databases get it
   let insights0 = $state(true)
+  let rotateOn = $state(false) // password rotation (rotate)
+  let rotateOn0 = $state(false)
+  let rotateEvery = $state('') // '' = on demand
+  const rotateKinds = ['postgres', 'mysql', 'mariadb', 'redis']
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
 
@@ -90,6 +94,7 @@
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       insights0 = insights = !!db.insights
+      rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
@@ -135,6 +140,7 @@
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
+    if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
     if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
     if (backupOn && !noBackup) b.backup = { schedule: schedule.trim(), keep_daily: +keep || 14, ...(+keepWeekly ? { keep_weekly: +keepWeekly } : {}), ...(+keepMonthly ? { keep_monthly: +keepMonthly } : {}), ...(copyOn ? { copy: true } : {}), ...(kind === 'postgres' && pitr ? { pitr: true } : {}),
@@ -239,6 +245,28 @@
             </Field>
           </div>
         {/if}
+      {/if}
+    {/if}
+    {#if rotateKinds.includes(kind) && !replicas}
+      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+        <div>
+          <p class="text-[14px] font-medium">Password rotation</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || kind === 'redis'} The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0} <span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
+        </div>
+        <Toggle bind:checked={rotateOn} label="Password rotation" />
+      </div>
+      {#if rotateOn}
+        <div class="mt-4 max-w-xs">
+          <label class="label" for="d-rot">Rotate</label>
+          <select id="d-rot" class="input mt-1.5" bind:value={rotateEvery}>
+            <option value="">On demand only</option>
+            <option value="7d">Every 7 days</option>
+            <option value="30d">Every 30 days</option>
+            <option value="90d">Every 90 days</option>
+            <option value="180d">Every 180 days</option>
+            {#if rotateEvery && !['7d', '30d', '90d', '180d'].includes(rotateEvery)}<option value={rotateEvery}>Every {rotateEvery}</option>{/if}
+          </select>
+        </div>
       {/if}
     {/if}
     {#if kind === 'postgres'}
