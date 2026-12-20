@@ -35,7 +35,7 @@
   let mode = $state('image')
   let image = $state('')
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
@@ -176,7 +176,7 @@
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -297,6 +297,7 @@
       b.source = mode === 'upload'
         ? { upload: true, builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim() }
         : { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim(), config_path: src.config_path.trim() }
+      if (!src.cache) b.source.cache = false
       if (src.builder === 'static') {
         b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
         if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
@@ -554,6 +555,7 @@
                 <input id="f-cfg" class="input mono" bind:value={src.config_path} placeholder="flotila.yaml" />
               </Field>
               {/if}
+              <label class="flex items-center gap-2 text-[12.5px] sm:col-span-2"><input type="checkbox" bind:checked={src.cache} class="accent-accent" />Reuse the build cache <span class="text-faint">(layers stored in the build registry; unchanged steps are not built again)</span></label>
               {#if mode === 'git' && !src.conn}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>
                   <input id="f-tok" class="input mono" type="password" bind:value={src.token} autocomplete="off" placeholder={hadSource ? 'unchanged' : ''} />

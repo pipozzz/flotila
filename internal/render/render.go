@@ -504,6 +504,47 @@ type BuildOpts struct {
 	Registry    string // host[:port][/prefix], e.g. registry.internal:5000
 	Insecure    bool   // plain-HTTP registry
 	HostNetwork bool   // run BuildKit in the host network (dev, or registry on localhost)
+	// NoCache: this build imports no cache (a rebuild from scratch); it
+	// still exports a fresh one unless the app turned the cache off.
+	NoCache bool
+}
+
+// CacheTag is the build registry tag holding an app's BuildKit cache.
+const CacheTag = "buildcache"
+
+// CacheRef is the registry ref of an app's build cache.
+func (o BuildOpts) CacheRef(appName string) string {
+	return strings.TrimSuffix(o.Registry, "/") + "/" + appName + ":" + CacheTag
+}
+
+// cacheMode is the build's cache use, in the job meta flotila.cache:
+// "registry" (import and export), "fresh" (export only) or "off".
+func cacheMode(g *app.GitSource, o BuildOpts) string {
+	switch {
+	case !g.CacheOn():
+		return "off"
+	case o.NoCache:
+		return "fresh"
+	}
+	return "registry"
+}
+
+// cacheFlags are buildctl's flags for the cache mode: a registry cache
+// with every intermediate layer (mode=max) as an OCI image manifest, which
+// any OCI registry (zot included) stores.
+func cacheFlags(mode, ref string, insecure bool) string {
+	if mode == "off" {
+		return ""
+	}
+	sec := ""
+	if insecure {
+		sec = ",registry.insecure=true"
+	}
+	f := "--export-cache type=registry,ref=" + ref + ",mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true" + sec
+	if mode == "registry" {
+		f += " --import-cache type=registry,ref=" + ref + sec
+	}
+	return f
 }
 
 // ImageFor is the image a build produces.
@@ -538,6 +579,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		"flotila.build": buildID,
 		"flotila.ref":   ref,
 		"flotila.image": image,
+		"flotila.cache": cacheMode(a.Source, o),
 	}
 	if a.Source != nil && strings.TrimLeft(a.Source.ConfigPath, "/") != "" {
 		// The build prints this file (RepoConfigMark): the control plane
@@ -553,7 +595,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	if o.Insecure {
 		output += ",registry.insecure=true"
 	}
-	script := buildScript(a.Source, ref, upload, image, output)
+	script := buildScript(a.Source, ref, upload, image, output, cacheFlags(job.Meta["flotila.cache"], o.CacheRef(a.ID), o.Insecure))
 
 	task := api.NewTask("build", "docker").
 		SetConfig("image", "moby/buildkit:v0.18.2-rootless").
@@ -611,7 +653,7 @@ const (
 // downloads the uploaded one, picks the builder (auto: the Dockerfile if the
 // context has one, Railpack otherwise) and runs BuildKit with the local
 // context.
-func buildScript(g *app.GitSource, ref, upload, image, output string) string {
+func buildScript(g *app.GitSource, ref, upload, image, output, cache string) string {
 	builder := g.Builder
 	if builder == "" { // records from before builders
 		builder = app.BuilderAuto
@@ -663,6 +705,8 @@ if [ "$B" = auto ]; then
   if [ -f "$CTX/%[6]s" ]; then B=dockerfile; else B=railpack; fi
 fi
 echo "flotila: builder $B"
+CACHE='%[12]s'
+if [ -n "$CACHE" ]; then echo "flotila: build cache %[13]s"; else echo "flotila: build cache off"; fi
 SECRET=""
 [ -n "$GIT_TOKEN" ] && SECRET="--secret id=GIT_AUTH_TOKEN,env=GIT_TOKEN"
 if [ "$B" = static ]; then
@@ -671,14 +715,14 @@ if [ "$B" = static ]; then
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$W/static" \
-    --output '%[7]s' $SECRET
+    --output '%[7]s' $CACHE $SECRET
 fi
 if [ "$B" = dockerfile ]; then
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$CTX" \
     --opt 'filename=%[6]s' \
-    --output '%[7]s' $SECRET
+    --output '%[7]s' $CACHE $SECRET
 fi
 case "$(uname -m)" in
   x86_64) A=x86_64 S=%[9]s ;;
@@ -695,8 +739,16 @@ exec buildctl-daemonless.sh build --progress=plain \
   --frontend gateway.v0 \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
-  --output '%[7]s' $SECRET`, image, fetch, "", ctx, builder, g.Dockerfile, output,
-		RailpackVersion, railpackAMD64, railpackARM64, staticB64)
+  --output '%[7]s' $CACHE $SECRET`, image, fetch, "", ctx, builder, g.Dockerfile, output,
+		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache))
+}
+
+// cacheNote is the build log line's description of the cache flags.
+func cacheNote(flags string) string {
+	if strings.Contains(flags, "--import-cache") {
+		return "from the registry (steps reused show CACHED)"
+	}
+	return "rebuilt from scratch, exported to the registry"
 }
 
 // edgeMeta is the Consul service meta the edge reads for a service's sites

@@ -782,6 +782,7 @@ func cmdDeploy(args []string) error {
 	ref := a.fs.String("ref", "", "build this branch, tag or commit (git apps; default the app's ref)")
 	dir := a.fs.String("dir", "", "build this local directory instead of the repository (git apps)")
 	wait := a.fs.Bool("wait", false, "wait until the build (if any) and the deployment finish")
+	noCache := a.fs.Bool("no-cache", false, "build every layer again instead of reusing the build cache (git apps)")
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -810,6 +811,8 @@ func cmdDeploy(args []string) error {
 		return errors.New("a git app's image comes from its builds: deploy -ref, -dir, or rollback")
 	case *dir != "" && !isGit:
 		return errors.New("-dir builds with a git app's builder; an image app deploys -image IMAGE")
+	case *noCache && (!isGit || *dir != ""):
+		return errors.New("-no-cache rebuilds a git app from its repository (-ref)")
 	case *dir != "" && *ref != "":
 		return errors.New("-dir or -ref, not both")
 	case *dir != "":
@@ -827,7 +830,11 @@ func cmdDeploy(args []string) error {
 			return err
 		}
 	case isGit:
-		b, _ := json.Marshal(map[string]string{"ref": *ref})
+		body := map[string]any{"ref": *ref}
+		if *noCache {
+			body["no_cache"] = true
+		}
+		b, _ := json.Marshal(body)
 		if out, _, err = c.do("POST", appPath(id, "/build"), b); err != nil {
 			return err
 		}

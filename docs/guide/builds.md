@@ -49,6 +49,28 @@ apps use (`skopeo sync --src docker --dest docker old/app new/` or
 `regctl image copy`), or simply build the apps again.
 :::
 
+## Build cache
+
+Each build exports its BuildKit cache (every layer, `mode=max`) to the
+build registry as the tag `<app>:buildcache` and imports it at the start of
+the next one, so steps whose inputs did not change (a base image, an
+`npm ci` with the same lock file) are reused instead of run again. The
+build log says how the cache was used (`flotila: build cache ...`), and the
+steps BuildKit took from it show as `CACHED`. The cache lives in the
+registry, not on a node, so it works whichever node runs the build. A
+failure to export it never fails the build.
+
+- **Rebuild without the cache**: the *New build* dialog on the Builds tab
+  has a checkbox, `flotila deploy -no-cache` and the API's
+  `{"no_cache": true}` do the same. Every step runs again and the new
+  layers replace the stored cache: use it when a cached step hides a change
+  (a package that changed under the same version, a `curl` of a moving URL).
+  The build shows *Rebuilt without the cache*.
+- **Turn it off** for an app with `source.cache: false` (the *Reuse the
+  build cache* checkbox in the app form, `cache = false` in Terraform):
+  builds then neither import nor export it. The tag stays in the registry
+  until zot's retention removes it.
+
 ## Builders
 
 `source.builder` picks how the image is made:
