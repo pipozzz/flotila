@@ -1,0 +1,384 @@
+package main
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Every command the CLI dispatches has a completion entry, and every
+// entry is a command.
+func TestCompletionCoversCommands(t *testing.T) {
+	for name := range devCommands {
+		if name != "__complete" && completions[name] == nil {
+			t.Errorf("command %q has no entry in completions (completion.go)", name)
+		}
+	}
+	for _, name := range cliCommands {
+		if completions[name] == nil {
+			t.Errorf("command %q has no entry in completions (completion.go)", name)
+		}
+	}
+	for name := range completions {
+		if !isCLI([]string{"flotila", name}) {
+			t.Errorf("completions names %q, which is no command", name)
+		}
+	}
+}
+
+// srcFlags is what one function of the package defines: the name of its
+// flag set and its flags (true: takes a value).
+type srcFlags struct {
+	fn     string
+	path   []string // the flag set's name, split
+	prefix bool     // "env "+sub: path is only the start
+	any    bool     // a name that is not a literal: any command
+	flags  map[string]bool
+}
+
+// parseFlagDefs reads the flag definitions of the package's commands
+// from the source: flag.NewFlagSet / newAppFlags names and fs.Bool,
+// fs.String… calls.
+func parseFlagDefs(t *testing.T) []srcFlags {
+	t.Helper()
+	files, _ := filepath.Glob("*.go")
+	fset := token.NewFileSet()
+	var out []srcFlags
+	valueKinds := map[string]bool{"Bool": false, "BoolFunc": false, "String": true, "Int": true, "Int64": true, "Uint": true, "Uint64": true, "Float64": true, "Duration": true, "Func": true, "TextVar": true}
+	varKinds := map[string]bool{"BoolVar": false, "StringVar": true, "IntVar": true, "Int64Var": true, "UintVar": true, "Uint64Var": true, "Float64Var": true, "DurationVar": true, "Var": true}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		af, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil || fd.Name.Name == "newAppFlags" || fd.Name.Name == "projectFlag" {
+				continue
+			}
+			s := srcFlags{fn: fd.Name.Name, flags: map[string]bool{}}
+			named := 0
+			setName := func(e ast.Expr) {
+				named++
+				switch x := e.(type) {
+				case *ast.BasicLit:
+					v, _ := strconv.Unquote(x.Value)
+					s.path = strings.Fields(v)
+				case *ast.BinaryExpr:
+					if l, ok := x.X.(*ast.BasicLit); ok {
+						v, _ := strconv.Unquote(l.Value)
+						s.path, s.prefix = strings.Fields(v), true
+						return
+					}
+					s.any = true
+				default:
+					s.any = true
+				}
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				switch fun := call.Fun.(type) {
+				case *ast.Ident:
+					switch fun.Name {
+					case "newAppFlags":
+						setName(call.Args[0])
+						s.flags["a"] = true
+						if id, ok := call.Args[1].(*ast.Ident); ok && id.Name == "true" {
+							s.flags["s"] = true
+						}
+					case "projectFlag":
+						s.flags["p"] = true
+					}
+				case *ast.SelectorExpr:
+					if x, ok := fun.X.(*ast.Ident); ok && x.Name == "flag" && fun.Sel.Name == "NewFlagSet" {
+						setName(call.Args[0])
+						return true
+					}
+					recv := ""
+					switch x := fun.X.(type) {
+					case *ast.Ident:
+						recv = x.Name
+					case *ast.SelectorExpr:
+						recv = x.Sel.Name
+					}
+					if recv != "fs" {
+						return true
+					}
+					arg := -1
+					value, ok := valueKinds[fun.Sel.Name]
+					if ok {
+						arg = 0
+					} else if value, ok = varKinds[fun.Sel.Name]; ok {
+						arg = 1
+					}
+					if arg >= 0 && len(call.Args) > arg {
+						if lit, ok := call.Args[arg].(*ast.BasicLit); ok {
+							name, _ := strconv.Unquote(lit.Value)
+							s.flags[name] = value
+						}
+					}
+				}
+				return true
+			})
+			if len(s.flags) == 0 && named == 0 {
+				continue
+			}
+			if named != 1 {
+				t.Errorf("%s: %d flag sets; the test expects exactly one per function", s.fn, named)
+				continue
+			}
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// The completion table's flags are the ones the commands define.
+func TestCompletionFlagsMatchSource(t *testing.T) {
+	defs := parseFlagDefs(t)
+	if len(defs) < 20 {
+		t.Fatalf("found only %d flag sets in the source", len(defs))
+	}
+	var all []*compSpec
+	var walk func(m map[string]*compSpec)
+	walk = func(m map[string]*compSpec) {
+		for _, c := range m {
+			all = append(all, c)
+			walk(c.subs)
+		}
+	}
+	walk(completions)
+	has := func(specs []*compSpec, name string, value bool) bool {
+		for _, c := range specs {
+			if f, ok := c.flagMap()[name]; ok && f.value == value {
+				return true
+			}
+		}
+		return false
+	}
+	for _, d := range defs {
+		var specs []*compSpec
+		switch {
+		case d.any:
+			specs = all
+		default:
+			c := completions[d.path[0]]
+			for _, p := range d.path[1:] {
+				if c == nil {
+					break
+				}
+				c = c.subs[p]
+			}
+			if c == nil {
+				t.Errorf("%s: no completion entry for %q", d.fn, strings.Join(d.path, " "))
+				continue
+			}
+			if d.prefix {
+				for _, sub := range c.subs {
+					specs = append(specs, sub)
+				}
+			} else {
+				specs = []*compSpec{c}
+				for name, f := range c.flagMap() {
+					if v, ok := d.flags[name]; !ok || v != f.value {
+						t.Errorf("completion of %q: flag -%s (value %v) is not what %s defines", strings.Join(d.path, " "), name, f.value, d.fn)
+					}
+				}
+			}
+		}
+		for name, value := range d.flags {
+			if !has(specs, name, value) {
+				t.Errorf("%s defines -%s (value %v), missing in the completion entry for %q", d.fn, name, value, strings.Join(d.path, " "))
+			}
+		}
+	}
+}
+
+func fakeFetch(kind string) []string {
+	return map[string][]string{
+		"app":     {"shop/prod/web", "shop/prod/worker", "blog/prod/ghost"},
+		"db":      {"shop/prod/pg"},
+		"project": {"shop", "blog"},
+		"env":     {"prod", "staging"},
+	}[kind]
+}
+
+func TestComplete(t *testing.T) {
+	cases := []struct {
+		words []string
+		want  []string
+	}{
+		{[]string{"dep"}, []string{"deploy"}},
+		{[]string{"d"}, []string{"db", "deploy", "doctor"}},
+		{[]string{"__"}, nil},
+		{[]string{"deploy", "-"}, []string{"-a", "-dir", "-image", "-no-cache", "-ref", "-wait"}},
+		{[]string{"deploy", "-a", "shop/"}, []string{"shop/prod/web", "shop/prod/worker"}},
+		{[]string{"deploy", "-a", "x", "-dir", ""}, []string{":dirs"}},
+		{[]string{"deploy", "-wait", ""}, nil},
+		{[]string{"db", ""}, []string{"connect", "dump", "upgrade"}},
+		{[]string{"db", "dump", ""}, []string{"shop/prod/pg"}},
+		{[]string{"db", "dump", "-o", ""}, []string{":files"}},
+		{[]string{"db", "dump", "-"}, []string{"-backup", "-masked", "-o", "-unmasked"}},
+		{[]string{"env", ""}, []string{"create", "delete", "diff", "extend", "history", "keep", "list", "rollback", "set", "unset"}},
+		{[]string{"env", "set", "-a", "shop/prod/web", ""}, nil},
+		{[]string{"env", "diff", "-p", "shop", "s"}, []string{"staging"}},
+		{[]string{"env", "create", ""}, []string{"blog", "shop"}},
+		{[]string{"gitops", ""}, []string{"blog", "shop"}},
+		{[]string{"gitops", "shop", ""}, []string{"sync"}},
+		{[]string{"proxy", "shop/prod/"}, []string{"shop/prod/pg", "shop/prod/web", "shop/prod/worker"}},
+		{[]string{"promote", "prod", "staging", "b"}, []string{"blog/prod/ghost"}},
+		{[]string{"promote", "-env", ""}, []string{"keys", "values"}},
+		{[]string{"init", "-db", "p"}, []string{"postgres"}},
+		{[]string{"completion", ""}, []string{"bash", "fish", "zsh"}},
+		{[]string{"open", "-l"}, []string{"-logs"}},
+		{[]string{"run", "-a", "x", "--", ""}, nil},
+		{[]string{"nope", ""}, nil},
+		{[]string{"apps", "-p="}, nil},
+	}
+	for _, c := range cases {
+		got := complete(c.words, fakeFetch)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("complete %q = %q, want %q", c.words, got, c.want)
+		}
+	}
+}
+
+func captureStdout(t *testing.T, f func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	defer func() { os.Stdout = old }()
+	done := make(chan []byte)
+	go func() { b, _ := io.ReadAll(r); done <- b }()
+	f()
+	w.Close()
+	return string(<-done)
+}
+
+// __complete lists names from the API and caches them for a minute.
+func TestCompleteFromAPI(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/apps":     `[{"id":"shop--prod--web","name":"web","project":"shop","environment":"prod"},{"id":"old","name":"old"}]`,
+		"GET /api/projects": `[{"name":"shop","environments":["prod","staging"]}]`,
+	})
+	out := captureStdout(t, func() { cmdComplete([]string{"logs", "-a", ""}) })
+	if out != "old\nshop/prod/web\n" {
+		t.Fatalf("apps: %q", out)
+	}
+	captureStdout(t, func() { cmdComplete([]string{"logs", "-a", "s"}) })
+	if n := strings.Count(strings.Join(f.calls, ","), "GET /api/apps"); n != 1 {
+		t.Fatalf("apps fetched %d times, want once (cached): %v", n, f.calls)
+	}
+	if out := captureStdout(t, func() { cmdComplete([]string{"env", "diff", ""}) }); out != "prod\nstaging\n" {
+		t.Fatalf("environments: %q", out)
+	}
+	// An error (here 404) completes nothing and prints nothing.
+	if out := captureStdout(t, func() { cmdComplete([]string{"db", "dump", ""}) }); out != "" {
+		t.Fatalf("on error: %q", out)
+	}
+	// Not logged in: nothing, no request.
+	t.Setenv("FLOTILA_URL", "")
+	t.Setenv("FLOTILA_CONFIG", filepath.Join(cache, "none.json"))
+	n := len(f.calls)
+	if out := captureStdout(t, func() { cmdComplete([]string{"apps", "-p", ""}) }); out != "" || len(f.calls) != n {
+		t.Fatalf("logged out: %q, %d calls", out, len(f.calls)-n)
+	}
+}
+
+func TestCompletionScripts(t *testing.T) {
+	for _, sh := range []string{"bash", "zsh", "fish"} {
+		out := captureStdout(t, func() {
+			if err := cmdCompletion([]string{sh}); err != nil {
+				t.Error(err)
+			}
+		})
+		if !strings.Contains(out, "__complete") || !strings.Contains(out, ":files") {
+			t.Errorf("%s script: %s", sh, out)
+		}
+	}
+	if err := cmdCompletion([]string{"tcsh"}); err == nil {
+		t.Error("tcsh: want an error")
+	}
+}
+
+func TestUIURL(t *testing.T) {
+	cases := []struct{ base, id, tab, want string }{
+		{"https://admin.example.com/", "", "", "https://admin.example.com/#/"},
+		{"https://admin.example.com", "shop--prod--web", "", "https://admin.example.com/#/apps/shop--prod--web"},
+		{"https://admin.example.com", "shop--prod--web", "logs", "https://admin.example.com/#/apps/shop--prod--web/logs"},
+		{"https://admin.example.com", "a b", "deploys", "https://admin.example.com/#/apps/a%20b/deploys"},
+	}
+	for _, c := range cases {
+		if got := uiURL(c.base, c.id, c.tab); got != c.want {
+			t.Errorf("uiURL(%q, %q, %q) = %q, want %q", c.base, c.id, c.tab, got, c.want)
+		}
+	}
+}
+
+func TestOpen(t *testing.T) {
+	newFakeAPI(t, map[string]string{
+		"GET /api/apps/shop--prod--web": `{"app":{"name":"web","services":[{"name":"web","domains":["*.shop.example.com","shop.example.com"]}]}}`,
+		"GET /api/apps/shop--prod--api": `{"app":{"name":"api","services":[{"name":"api"}]}}`,
+	})
+	base := os.Getenv("FLOTILA_URL")
+	var opened []string
+	old := openBrowser
+	openBrowser = func(u string) error { opened = append(opened, u); return nil }
+	t.Cleanup(func() { openBrowser = old })
+
+	if err := cmdOpen([]string{"shop/prod/web", "-deploys"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdOpen([]string{"-site", "-a", "shop/prod/web"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FLOTILA_APP", "shop/prod/web")
+	if err := cmdOpen([]string{"-logs"}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{base + "/#/apps/shop--prod--web/deploys", "https://shop.example.com", base + "/#/apps/shop--prod--web/logs"}
+	if !slices.Equal(opened, want) {
+		t.Fatalf("opened %q, want %q", opened, want)
+	}
+	out := captureStdout(t, func() {
+		if err := cmdOpen([]string{"-print", "-metrics"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if out != base+"/#/apps/shop--prod--web\n" || len(opened) != 3 {
+		t.Fatalf("print: %q (opened %d)", out, len(opened))
+	}
+	if err := cmdOpen([]string{"-site", "shop/prod/api"}); err == nil || !strings.Contains(err.Error(), "no domain") {
+		t.Fatalf("no domain: %v", err)
+	}
+	if err := cmdOpen([]string{"-logs", "-site"}); err == nil {
+		t.Fatal("two targets: want an error")
+	}
+	t.Setenv("FLOTILA_APP", "")
+	if err := cmdOpen([]string{"-logs"}); err == nil {
+		t.Fatal("-logs without an app: want an error")
+	}
+	if out := captureStdout(t, func() { cmdOpen([]string{"-print"}) }); out != base+"/#/\n" {
+		t.Fatalf("overview: %q", out)
+	}
+}

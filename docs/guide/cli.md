@@ -83,6 +83,44 @@ flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from s
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+## Shell completion
+
+`flotila completion bash|zsh|fish` prints a completion script for the
+commands, subcommands and flags, and for app, database, project and
+environment names where a command takes one (`-a`, `db dump`, `-p`,
+`proxy`…). Install it once:
+
+```sh
+# bash (~/.bashrc)
+source <(flotila completion bash)
+# zsh (~/.zshrc, after compinit)
+source <(flotila completion zsh)
+# fish
+flotila completion fish > ~/.config/fish/completions/flotila.fish
+```
+
+The names come from the API with the signed-in server and token (as
+`flotila login` stored them, or `FLOTILA_URL` and `FLOTILA_TOKEN`), so you
+see only what your token can see. Each list is cached for a minute in your
+cache directory (`~/.cache/flotila` on Linux). Without a server, or when
+the API does not answer within a few seconds, names are simply not
+completed; errors are never printed into the command line.
+
+## Open in the browser
+
+```sh
+flotila open                       # the UI's overview
+flotila open shop/prod/web         # the app's page (its performance charts)
+flotila open shop/prod/web -logs   # the Logs tab; -deploys: the Deploys tab
+flotila open -site                 # https:// and the app's first domain (FLOTILA_APP)
+flotila open shop/prod/web -print  # print the URL instead
+```
+
+The app is the argument, `-a`, or `FLOTILA_APP`. The browser is started
+with `xdg-open` (Linux), `open` (macOS) or `rundll32` (Windows); when that
+fails the URL is printed. `-metrics` opens the overview tab, where the
+app's metrics are.
+
 ## Doctor
 
 `flotila doctor` (admins) prints the [platform health

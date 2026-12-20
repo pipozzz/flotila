@@ -505,7 +505,13 @@ result in `flotila/signins/<user>`: 100 entries of 90 days, at most 50 failures,
 apart; `auth_new_device` for an agent + /24 or /48 not seen in 90 days, mailed to the
 user's email contacts or SSO email, `auth_failures` at the fifth failure in 15 min;
 `GET /api/me/signins`, `/api/users/{name}/signins`, Account and Users pages;
-`server/signins.go`, `store/signins.go`, docs/guide/sign-in.md).
+`server/signins.go`, `store/signins.go`, docs/guide/sign-in.md);
+shell completion (`flotila completion bash|zsh|fish`, scripts calling
+`flotila __complete`, a static table of commands and flags checked
+against the source by a go/ast test, app/db/project names from the API
+cached 60 s in the user's cache dir) and `flotila open` (the app's UI page,
+tab or `-site`; `cmd/flotila/completion.go`, `cmd/flotila/open.go`,
+docs/guide/cli.md).
 
 What is planned next: the open GitHub issues.
 
