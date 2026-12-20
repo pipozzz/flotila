@@ -428,6 +428,10 @@ export const api = {
   ciTrust: (project) => req('GET', `/api/projects/${enc(project)}/ci-trust`),
   putCITrust: (project, name, body) => req('PUT', `/api/projects/${enc(project)}/ci-trust/${enc(name)}`, body),
   deleteCITrust: (project, name) => req('DELETE', `/api/projects/${enc(project)}/ci-trust/${enc(name)}`),
+  // Status badges (admin): [{id, kind, target, metric, label, value, color}]; create returns the URL once.
+  badges: (project) => req('GET', `/api/projects/${enc(project)}/badges`),
+  createBadge: (project, body) => req('POST', `/api/projects/${enc(project)}/badges`, body),
+  deleteBadge: (project, id) => req('DELETE', `/api/projects/${enc(project)}/badges/${enc(id)}`),
   domainClaims: (project) => req('GET', `/api/projects/${enc(project)}/domains`),
   addDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains`, { domain }),
   verifyDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains/${enc(domain)}/verify`),

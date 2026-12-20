@@ -10654,6 +10654,93 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("status badges", func(t *testing.T) {
+		// Public SVG badges by token: an app's deploy state, a heartbeat
+		// check's uptime, a status page's state; revoked = grey 404.
+		root.t = t
+		const pr = "itbadge"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		appID, chk, page := pr+"--prod--web", pr+"--nightly", "itbadge-status"
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		defer root.call("DELETE", "/api/apps/"+appID, nil)
+		c := root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"type": "heartbeat", "interval_seconds": 3600})
+		defer root.call("DELETE", "/api/checks/"+chk, nil)
+		if resp, err := http.Post(root.base+fmt.Sprint(get(c, "ping_path")), "", nil); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("ping: %v %v", resp, err)
+		}
+		root.must(200, "PUT", "/api/status-pages/"+page, map[string]any{"project": pr, "title": "Badges",
+			"components": []any{map[string]any{"name": "Nightly", "check": chk}}})
+		defer root.call("DELETE", "/api/status-pages/"+page, nil)
+
+		base := "/api/projects/" + pr + "/badges"
+		root.must(422, "POST", base, map[string]any{"kind": "nope", "target": appID})
+		root.must(422, "POST", base, map[string]any{"kind": "app", "target": proj + "--staging--api"}) // another project's app
+		root.must(422, "POST", base, map[string]any{"kind": "check", "target": chk, "metric": "1y"})
+		root.must(422, "POST", base, map[string]any{"kind": "app", "target": appID, "label": "a\nb"})
+		fetch := func(url string) (int, string, http.Header) {
+			t.Helper()
+			resp, err := http.Get(url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b), resp.Header
+		}
+		made := map[string]string{} // metric → URL
+		for _, b := range []map[string]any{{"kind": "app", "target": appID, "label": "<deploy>"}, {"kind": "check", "target": chk, "metric": "7d"},
+			{"kind": "page", "target": page}} {
+			r := root.must(200, "POST", base, b)
+			u := fmt.Sprint(get(r, "url"))
+			if !strings.Contains(u, "/badge/fbg_") || !strings.HasSuffix(u, ".svg") {
+				t.Fatalf("created: %v", r)
+			}
+			if strings.HasPrefix(u, "/") {
+				u = root.base + u
+			}
+			made[b["kind"].(string)] = u
+		}
+		code, svg, hdr := fetch(made["app"])
+		if code != 200 || hdr.Get("Content-Type") != "image/svg+xml" || hdr.Get("Cache-Control") != "max-age=60" ||
+			!strings.Contains(svg, "&lt;deploy&gt;") || strings.Contains(svg, "<deploy>") || strings.Contains(svg, "itbadge") {
+			t.Fatalf("app badge %d %v: %s", code, hdr, svg)
+		}
+		if code, svg, _ := fetch(made["check"]); code != 200 || !strings.Contains(svg, "uptime 7d: 100%") || strings.Contains(svg, "nightly") {
+			t.Fatalf("check badge %d: %s", code, svg)
+		}
+		if code, svg, _ := fetch(made["page"]); code != 200 || !strings.Contains(svg, "status: operational") {
+			t.Fatalf("page badge %d: %s", code, svg)
+		}
+		l := root.must(200, "GET", base, nil).([]any)
+		if len(l) != 3 || strings.Contains(fmt.Sprint(l), "fbg_") || get(l, 1, "value") != "100%" || get(l, 2, "value") != "operational" {
+			t.Fatalf("list: %v", l)
+		}
+		// Revoked and unknown look the same: a grey "unknown" with 404.
+		root.must(204, "DELETE", base+"/"+fmt.Sprint(get(l, 2, "id")), nil)
+		_, unknown, _ := fetch(root.base + "/badge/fbg_" + strings.Repeat("0", 40) + ".svg")
+		if code, svg, _ := fetch(made["page"]); code != 404 || svg != unknown || !strings.Contains(svg, "badge: unknown") {
+			t.Fatalf("revoked badge %d: %s", code, svg)
+		}
+		if code, _, _ := fetch(root.base + "/badge/nope"); code != 404 {
+			t.Fatalf("bad token: %d", code)
+		}
+		// Deleting a check or an app takes its badges along.
+		root.must(204, "DELETE", "/api/status-pages/"+page, nil)
+		root.must(204, "DELETE", "/api/checks/"+chk, nil)
+		if bs, _ := s.store.Badges(pr); len(bs) != 1 || bs[0].Kind != "app" {
+			t.Fatalf("badges after the check: %+v", bs)
+		}
+		root.must(204, "DELETE", "/api/apps/"+appID, nil)
+		if bs, _ := s.store.Badges(pr); len(bs) != 0 {
+			t.Fatalf("badges after the app: %+v", bs)
+		}
+		if code, _, _ := fetch(made["check"]); code != 404 {
+			t.Fatalf("badge of a deleted check: %d", code)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

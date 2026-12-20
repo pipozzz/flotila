@@ -54,6 +54,7 @@ type Server struct {
 	failoverLoopState
 	sleepLoopState
 	statusPages statusCache
+	badges      badgeCache
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
@@ -169,6 +170,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.patch", s.patchEnvGroup)))
 	mux.HandleFunc("DELETE /api/projects/{project}/env-groups/{group}", s.need(D, s.gate("group.delete", s.deleteEnvGroup)))
 	mux.HandleFunc("GET /api/projects/{project}/ci-trust", s.need(V, s.listCITrust))
+	mux.HandleFunc("GET /api/projects/{project}/badges", s.need(A, s.listBadges))
+	mux.HandleFunc("POST /api/projects/{project}/badges", s.need(A, s.createBadge))
+	mux.HandleFunc("DELETE /api/projects/{project}/badges/{id}", s.need(A, s.deleteBadge))
 	mux.HandleFunc("PUT /api/projects/{project}/ci-trust/{name}", s.need(A, s.putCITrust))
 	mux.HandleFunc("DELETE /api/projects/{project}/ci-trust/{name}", s.need(A, s.deleteCITrust))
 	mux.HandleFunc("GET /api/projects/{project}/secret-stores", s.need(V, s.listSecretStores))
@@ -359,6 +363,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /ack/{token}", s.ackPage)
 	mux.HandleFunc("POST /ack/{token}", s.ackPage)
 	mux.HandleFunc("GET /dl/dump/{token}", s.downloadDump)
+	mux.HandleFunc("GET /badge/{token}", s.serveBadge) // status badges, the token is the secret
 	mux.HandleFunc("GET /status/{name}", s.publicStatusPage)
 	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
 	mux.HandleFunc("POST /status/{name}/{rest...}", s.publicStatusPage)
@@ -1011,6 +1016,9 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteDeployHooks(name)
+	if rec != nil {
+		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)
+	}
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)
 		return

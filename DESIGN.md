@@ -1743,6 +1743,20 @@ in `putApp` so an approval replays it unchanged, and the target's own next
 build replaces it, as after a rollback. Missing env keys come over empty
 unless the values are asked for: a staging secret should not land in
 production by default.
+### Status badges
+A badge is a token in a URL, stored by its hash like a deploy hook, so
+it can sit in a public README without a sign-in and be revoked alone.
+It is per project, not per app, so one card lists every public image a
+project exposes. The image carries only the label its creator wrote and
+the value: no app, check or page name, so a badge in a public repository
+does not map the cluster. A revoked token, an unknown one and a badge of
+a deleted target all answer the same grey "badge: unknown" with 404, so
+the endpoint cannot be used to test tokens. The SVG is rendered by hand
+(text widths approximated per character class, every string escaped),
+not with a library or a font file; it is cached 30 s per replica and
+60 s by clients (`max-age=60`), so a popular README costs at most a few
+Nomad reads a minute. App state comes from the job, its latest
+deployment and the allocation summary, read stale from any server.
 
 ### flotila init and upload-only apps
 `flotila init` is a client-side helper: detection reads a handful of
