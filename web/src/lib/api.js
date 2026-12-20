@@ -367,6 +367,10 @@ export const api = {
   updateIncident: (n, id, body) => req('POST', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`, body),
   // Masking rules' dry run: {db, checks:[{table,column,rule,rows,warning}]}.
   checkMasking: (id, body) => req('POST', `/api/dbs/${enc(id)}/masking/check`, body ?? {}),
+  // Temporary database credentials: creating answers {credential, password, connection} once.
+  tempCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/temp-credentials`),
+  createTempCredential: (id, body) => req('POST', `/api/dbs/${enc(id)}/temp-credentials`, body),
+  revokeTempCredential: (id, user) => req('DELETE', `/api/dbs/${enc(id)}/temp-credentials/${enc(user)}`),
   deleteIncident: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`),
   // Subscribers: [{id,kind:email|webhook,email,url,confirmed,created,by}]; adding a webhook answers its secret once.
   statusSubscribers: (n) => req('GET', `/api/status-pages/${enc(n)}/subscribers`),

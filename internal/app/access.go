@@ -16,6 +16,9 @@ type AccessPolicy struct {
 	Approvers string `json:"approvers,omitempty"` // a team, next to the project's admins
 	// BreakGlass: a request may approve itself (notified).
 	BreakGlass bool `json:"break_glass,omitempty"`
+	// Credentials: temporary database credentials need an elevation in
+	// force (and last at most until it ends).
+	Credentials bool `json:"credentials,omitempty"`
 }
 
 // MaxAccessHours is the longest elevation a policy allows.

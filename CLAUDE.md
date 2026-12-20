@@ -154,6 +154,10 @@ SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;
 `server/sqlconsole.go`);
+temporary database credentials (`POST /api/dbs/{id}/temp-credentials`: a user
+`tmp_<who>_<hex>` readonly or readwrite for 15 min-1 day, password once, dropped with its
+sessions by a loop under a lease or on revoke, access policy `credentials` needs an
+elevation, `flotila db connect`; `server/tempcreds.go`, `store/tempcreds.go`);
 password rotation per database (`rotate`: postgres, mysql, mariadb,
 redis; new password set through exec, stored in the db, backup and link
 variables, apps restarted, mysql/redis keep the old one for a grace

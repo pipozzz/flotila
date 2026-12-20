@@ -77,6 +77,7 @@ Optional:
 
 - `approvers` (String) A team whose members approve, next to the project's admins.
 - `break_glass` (Boolean) A request may approve itself (notified as access_break_glass).
+- `credentials` (Boolean) Temporary database credentials in the project need an elevation in force and end with it.
 
 
 <a id="nestedatt--budget"></a>

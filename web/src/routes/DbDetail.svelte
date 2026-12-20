@@ -22,6 +22,7 @@
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
   import DbUsers from '../components/DbUsers.svelte'
+  import TempCredentials from '../components/TempCredentials.svelte'
   import SqlConsole from '../components/SqlConsole.svelte'
   import S3Browser from '../components/S3Browser.svelte'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
@@ -310,6 +311,7 @@
           {/if}
         </section>
         <DbUsers db={id} />
+        {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}<TempCredentials db={id} />{/if}
         <section class="card p-5" aria-labelledby="h-bk">
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>
           {#if k.noBackup}

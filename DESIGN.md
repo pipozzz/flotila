@@ -1355,6 +1355,22 @@ again. A database PUT refuses a postgres major change and any downgrade,
 pointing at the upgrade instead: the old behaviour (a new image tag on
 the old volume) left postgres unable to start.
 
+### Temporary database credentials
+Real users in the database rather than a proxy that checks identities:
+any client works (psql, a GUI, a script), the database's own permission
+system does the enforcement, and its sessions show who is connected.
+The record (who, role, expiry; never the password) is written before the
+user is created, so a crash between the two leaves something the expiry
+loop cleans up rather than an unknown user. The loop is the source of
+truth for expiry (one lease, every 30 s); Postgres's `VALID UNTIL` is a
+second line in case the loop is late, and both engines get a connection
+limit. Dropping ends sessions first (MySQL keeps a dropped user's
+sessions open), and only names matching `tmp_…_<hex>` are ever dropped.
+Readwrite means rows, not schema (no owner role): changing the schema
+goes through the app's migrations. The access policy's `credentials`
+ties the credential to an elevation, capped at its end, so "who may look
+at production data" can require an approval.
+
 ### Database dumps
 
 A dump is a batch job in `flotila-system`, not a stream through the

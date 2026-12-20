@@ -235,6 +235,19 @@ Starts a dump, waits until its file is ready and downloads it through a
 short-lived link. An existing file is not overwritten. See
 [Dumps](/guide/databases#dumps).
 
+## Temporary database credentials
+
+```sh
+flotila db connect shop/production/main             # readonly, an hour, in psql or mysql
+flotila db connect shop/production/main -rw -ttl 30 # readwrite (the project's admins)
+flotila db connect shop/production/main -print      # print the URL and keep the tunnel open
+```
+
+Makes your own temporary user, opens a tunnel like `flotila proxy` and
+starts `psql` (Postgres) or `mysql`/`mariadb` with it; when the client
+exits (or Ctrl-C with `-print`) the user is revoked (`-keep`: left to
+expire). See [temporary credentials](/guide/databases#temporary-credentials).
+
 ## Approvals
 
 In a [protected environment](/guide/approvals) a deployer's `deploy`,

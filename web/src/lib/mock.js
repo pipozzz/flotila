@@ -2655,6 +2655,22 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role })))
     return { db: id, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users }
   }
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/temp-credentials(?:\/([^/]+))?$/))) {
+    const db = decodeURIComponent(m[1])
+    const list = (tempCredsMock[db] ??= db.endsWith('--db') ? [
+      { user: 'tmp_ana_3f9c2a', db, role: 'readonly', by: 'ana', reason: 'checking yesterday\'s orders', created: mins(25), expires: new Date(Date.now() + 35 * 60e3).toISOString() },
+    ] : [])
+    if (method === 'GET') return structuredClone(list)
+    if (method === 'DELETE') { list.splice(list.findIndex((c) => c.user === m[2]), 1); return null }
+    const role = body?.role || 'readonly', ttl = body?.ttl_minutes || 60
+    if (role === 'readwrite' && me.role !== 'admin') fail(403, 'readwrite credentials need the project\'s admin')
+    const c = { user: `tmp_${me.name.replace(/[^a-z0-9]/g, '').slice(0, 10)}_${Math.random().toString(16).slice(2, 8)}`, db, role, by: me.name, reason: body?.reason || undefined,
+      created: new Date().toISOString(), expires: new Date(Date.now() + ttl * 60e3).toISOString() }
+    list.push(c)
+    const pw = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+    const name = db.split('--').pop()
+    return { credential: c, password: pw, connection: { user: c.user, database: name, address: '10.0.3.12:5432', url: `postgres://${c.user}:${pw}@10.0.3.12:5432/${name}` } }
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
     const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222 }[d.kind] ?? 5432}`
@@ -2869,6 +2885,7 @@ function checkView(c, detail) {
     since: c.recent[c.recent.length - Math.max(fails, 1)]?.time, uptime, avg_ms: h.total ? h.ms / h.total : undefined }
   return detail ? structuredClone({ ...v, recent, days, hours }) : structuredClone(v)
 }
+const tempCredsMock = {}
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
   subscriptions: { email: true, via: 'ops-mail' },
