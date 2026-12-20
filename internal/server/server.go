@@ -405,6 +405,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/preview-data", s.need(V, s.getPreviewData))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
+	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB)) // SQL console; writes: admin
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
 	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))
 	mux.HandleFunc("GET /api/dbs/{name}/pitr", s.need(D, s.getPITR))

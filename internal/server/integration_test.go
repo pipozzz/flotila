@@ -5254,6 +5254,77 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("sql console", func(t *testing.T) {
+		// POST /api/dbs/{id}/query: read-only by default as a role that
+		// cannot write, writes for admins; postgres, mariadb and redis.
+		root.t = t
+		const p = "itsql"
+		pg, my, rd := p+"--prod--pg", p+"--prod--my", p+"--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{pg, my, rd} {
+			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		}
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis"})
+		for _, id := range []string{pg, my, rd} {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		q := func(code int, id, sql string, write bool) any {
+			t.Helper()
+			return root.must(code, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "write": write})
+		}
+		// The database answers once it accepts connections.
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			if st == 200 && st2 == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("databases do not answer: %d %d", st, st2)
+			}
+		}
+		q(422, pg, "", false)
+		// Postgres: writes as admin, reads as the read-only role.
+		if r := q(200, pg, "CREATE TABLE notes (id int, body text); INSERT INTO notes VALUES (1, 'a, \"b\"'), (2, 'two')", true); get(r, "message") != "INSERT 0 2" || get(r, "write") != true {
+			t.Fatalf("write: %v", r)
+		}
+		r := q(200, pg, "SELECT id, body FROM notes ORDER BY id", false)
+		if fmt.Sprint(get(r, "columns")) != "[id body]" || get(r, "rows", 0, 1) != `a, "b"` || get(r, "rows", 1, 0) != "2" {
+			t.Fatalf("read: %v", r)
+		}
+		for _, sql := range []string{"DELETE FROM notes", "SET default_transaction_read_only = off; DELETE FROM notes", "COMMIT; DROP TABLE notes"} {
+			if r := q(422, pg, sql, false); !strings.Contains(fmt.Sprint(get(r, "error")), "") {
+				t.Fatalf("%s: %v", sql, r)
+			}
+		}
+		if r := q(200, pg, "SELECT count(*) AS n FROM notes", false); get(r, "rows", 0, 0) != "2" {
+			t.Fatalf("a read-only statement changed data: %v", r)
+		}
+		if r := q(422, pg, "SELECT * FROM nope", false); !strings.Contains(fmt.Sprint(get(r, "error")), "nope") {
+			t.Fatalf("error: %v", r)
+		}
+		// MariaDB.
+		q(200, my, "CREATE TABLE t (id int, v varchar(20)); INSERT INTO t VALUES (1, 'x\ty')", true)
+		if r := q(200, my, "SELECT id, v FROM t", false); fmt.Sprint(get(r, "columns")) != "[id v]" || get(r, "rows", 0, 1) != "x\ty" {
+			t.Fatalf("mariadb read: %v", r)
+		}
+		q(422, my, "DELETE FROM t", false)
+		// Redis: read commands only, unless written.
+		q(422, rd, "SET greeting hello", false)
+		q(200, rd, `SET greeting "hello world"`, true)
+		if r := q(200, rd, "GET greeting", false); get(r, "rows", 0, 0) != "hello world" {
+			t.Fatalf("redis: %v", r)
+		}
+		// Every query is in the audit log with its text.
+		evs := root.must(200, "GET", "/api/events?type=audit&project="+p+"&limit=50", nil)
+		if !strings.Contains(fmt.Sprint(evs), "query (read-only): SELECT id, body FROM notes ORDER BY id") || !strings.Contains(fmt.Sprint(evs), "query (write): CREATE TABLE notes") {
+			t.Fatalf("audit: %v", evs)
+		}
+	})
+
 	t.Run("password rotation", func(t *testing.T) {
 		// A database with rotation on gets a new password in the running
 		// server, its variable and the linked app's link variable; the old

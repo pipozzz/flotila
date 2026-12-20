@@ -1206,6 +1206,22 @@ to the database, no password handling. Cancel and terminate go through
 the same exec and only touch `client backend` processes, so replication
 and postgres's own workers cannot be stopped from the UI.
 
+### SQL console
+
+The console runs the statement with the database's own client in the
+primary's task through exec, like insights: no connection from the
+control plane, no driver per engine. Read-only is enforced by the
+database, not by parsing SQL (a parser would have to know every engine's
+dialect and functions with side effects): postgres runs it as the role
+`flotila_console` in a `default_transaction_read_only` session with a
+`statement_timeout`, mysql/mariadb as a user with `SELECT, SHOW VIEW`
+whose password is replaced on every query (nothing to store), and only
+redis, which has no roles in the image, uses an allowlist of read
+commands. Results come as CSV (psql) or TSV (mysql) and are parsed into
+columns and rows of strings, capped at 1000 rows and 4 MiB of output. A
+write runs as the superuser and needs the project's admin; the audit
+record carries the query text, so read access to data is visible too.
+
 ### Database major version upgrades
 
 An upgrade is a copy into a new database, never an in-place change:

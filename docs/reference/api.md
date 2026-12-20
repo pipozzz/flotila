@@ -772,6 +772,13 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  state_change,wait}],"stats_since"}}; 409 when not running;
                                  see [Query insights](/guide/databases#query-insights)
 POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer)
+POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
+                                 in the primary (postgres, mysql, mariadb; redis: a command):
+                                 {"columns","rows" [[string]],"truncated" (over 1000 rows),
+                                 "message" (a statement without rows),"ms","write"}; read-only
+                                 as flotila_console unless write; 422 with the database's error,
+                                 409 when not running; in the audit log with the text; see
+                                 [SQL console](/guide/databases#sql-console)
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
