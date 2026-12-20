@@ -1,5 +1,91 @@
 [
  {
+  "name": "directus",
+  "title": "Directus",
+  "description": "Headless CMS and data platform (REST and GraphQL over your data) with a PostgreSQL database backed up daily and uploads on a volume.",
+  "notes": "Open https://${domain}/admin right away to create the first admin account (the first visitor does). Mail (password resets, invites) needs EMAIL_* env vars.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. cms.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the directus/directus image",
+    "default": "12.7.0"
+   },
+   {
+    "name": "secret",
+    "title": "Secret",
+    "description": "Signs access tokens; generated if empty",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "DB_DATABASE",
+       "host": "DB_HOST",
+       "password": "DB_PASSWORD",
+       "port": "DB_PORT",
+       "user": "DB_USER"
+      }
+     }
+    ],
+    "env": {
+     "DB_CLIENT": "pg",
+     "PUBLIC_URL": "https://${domain}",
+     "SECRET": "${secret}",
+     "STORAGE_LOCAL_ROOT": "/directus/uploads",
+     "STORAGE_LOCATIONS": "local"
+    },
+    "image": "directus/directus:${version}",
+    "labels": {
+     "template": "directus"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/server/ping",
+      "memory_mb": 768,
+      "name": "web",
+      "port": 8055,
+      "start_timeout": "5m",
+      "volumes": [
+       {
+        "name": "uploads",
+        "path": "/directus/uploads",
+        "uid": 1000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "ghost",
   "title": "Ghost",
   "description": "Publishing platform (blog, newsletter) with a MySQL database backed up daily.",
@@ -64,6 +150,254 @@
         "uid": 1000
        }
       ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "gitea",
+  "title": "Gitea",
+  "description": "Self-hosted Git service (repositories, issues, pull requests, packages) with a PostgreSQL database backed up daily and the repositories on a volume.",
+  "notes": "Open https://${domain} and register: the first account becomes the admin. Then set GITEA__service__DISABLE_REGISTRATION=true in the app's env if others should not sign up. Clone over HTTPS; SSH is off (the edge publishes HTTP only).",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. git.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the gitea/gitea image",
+    "default": "28.5.0"
+   },
+   {
+    "name": "secret_key",
+    "title": "Secret key",
+    "description": "Encrypts stored secrets (2FA, tokens); generated if empty, keep it",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "GITEA__database__NAME",
+       "hostport": "GITEA__database__HOST",
+       "password": "GITEA__database__PASSWD",
+       "user": "GITEA__database__USER"
+      }
+     }
+    ],
+    "env": {
+     "GITEA__database__DB_TYPE": "postgres",
+     "GITEA__database__SSL_MODE": "disable",
+     "GITEA__security__INSTALL_LOCK": "true",
+     "GITEA__security__SECRET_KEY": "${secret_key}",
+     "GITEA__server__DISABLE_SSH": "true",
+     "GITEA__server__DOMAIN": "${domain}",
+     "GITEA__server__HTTP_PORT": "3000",
+     "GITEA__server__ROOT_URL": "https://${domain}/",
+     "GITEA__server__SSH_DOMAIN": "${domain}"
+    },
+    "image": "gitea/gitea:${version}",
+    "labels": {
+     "template": "gitea"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/healthz",
+      "memory_mb": 512,
+      "name": "web",
+      "port": 3000,
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/data"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "listmonk",
+  "title": "listmonk",
+  "description": "Newsletter and mailing list manager with a PostgreSQL database backed up daily and uploads on a volume.",
+  "notes": "Open https://${domain} right away to create the admin account (the first visitor does). Then, under Settings: set the Root URL to https://${domain} and add an SMTP server to send mail.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. lists.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the listmonk/listmonk image",
+    "default": "v6.2.0"
+   },
+   {
+    "name": "timezone",
+    "title": "Time zone",
+    "description": "For scheduled campaigns, e.g. Europe/Bratislava",
+    "default": "Etc/UTC"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "LISTMONK_db__database",
+       "host": "LISTMONK_db__host",
+       "password": "LISTMONK_db__password",
+       "port": "LISTMONK_db__port",
+       "user": "LISTMONK_db__user"
+      }
+     }
+    ],
+    "env": {
+     "LISTMONK_app__address": "0.0.0.0:9000",
+     "LISTMONK_db__ssl_mode": "disable",
+     "TZ": "${timezone}"
+    },
+    "image": "listmonk/listmonk:${version}",
+    "labels": {
+     "template": "listmonk"
+    },
+    "release": [
+     "/bin/sh",
+     "-c",
+     "./listmonk --install --idempotent --yes --config '' \u0026\u0026 ./listmonk --upgrade --yes --config ''"
+    ],
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/health",
+      "memory_mb": 256,
+      "name": "web",
+      "port": 9000,
+      "volumes": [
+       {
+        "name": "uploads",
+        "path": "/listmonk/uploads"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "metabase",
+  "title": "Metabase",
+  "description": "Business intelligence dashboards and questions over your databases, with a PostgreSQL application database backed up daily.",
+  "notes": "Open https://${domain} right away and finish the setup wizard: the first visitor creates the admin account. Then add the databases to query under Admin settings \u003e Databases. Metabase is a JVM app: it needs about 1.5 GB of memory and a few minutes for the first start.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. bi.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the metabase/metabase image",
+    "default": "v0.66.2"
+   },
+   {
+    "name": "encryption_key",
+    "title": "Encryption key",
+    "description": "Encrypts the connection details of the databases Metabase queries; generated if empty, keep it",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "MB_DB_DBNAME",
+       "host": "MB_DB_HOST",
+       "password": "MB_DB_PASS",
+       "port": "MB_DB_PORT",
+       "user": "MB_DB_USER"
+      }
+     }
+    ],
+    "env": {
+     "JAVA_OPTS": "-XX:MaxRAMPercentage=75",
+     "MB_DB_TYPE": "postgres",
+     "MB_ENCRYPTION_SECRET_KEY": "${encryption_key}",
+     "MB_SITE_URL": "https://${domain}"
+    },
+    "image": "metabase/metabase:${version}",
+    "labels": {
+     "template": "metabase"
+    },
+    "services": [
+     {
+      "cpu": 500,
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/health",
+      "memory_mb": 1536,
+      "name": "web",
+      "port": 3000,
+      "start_timeout": "10m"
      }
     ]
    }
@@ -159,6 +493,103 @@
   "builtin": true
  },
  {
+  "name": "outline",
+  "title": "Outline",
+  "description": "Team knowledge base and wiki with PostgreSQL (backed up daily), Redis and attachments on a volume.",
+  "notes": "Outline has no passwords of its own: before anyone can sign in, add a sign-in provider to the app's env, e.g. OpenID Connect (OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_AUTH_URI, OIDC_TOKEN_URI, OIDC_USERINFO_URI, with the redirect URI https://${domain}/auth/oidc.callback), Google, Slack or Microsoft, or SMTP_* for email sign-in links. Then open https://${domain}: the first account to sign in becomes the admin.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. wiki.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the outlinewiki/outline image",
+    "default": "1.13.0"
+   },
+   {
+    "name": "secret_key",
+    "title": "Secret key",
+    "description": "Exactly 64 hex characters; encrypts stored secrets; generated if empty, keep it",
+    "secret": true
+   },
+   {
+    "name": "utils_secret",
+    "title": "Utils secret",
+    "description": "Signs internal requests; generated if empty",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   },
+   "${name}-redis": {
+    "kind": "redis"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db"
+     },
+     {
+      "db": "${name}-redis"
+     }
+    ],
+    "env": {
+     "FILE_STORAGE": "local",
+     "FILE_STORAGE_LOCAL_ROOT_DIR": "/var/lib/outline/data",
+     "PGSSLMODE": "disable",
+     "PORT": "3000",
+     "SECRET_KEY": "${secret_key}",
+     "URL": "https://${domain}",
+     "UTILS_SECRET": "${utils_secret}",
+     "WEB_CONCURRENCY": "1"
+    },
+    "image": "outlinewiki/outline:${version}",
+    "labels": {
+     "template": "outline"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       },
+       {
+        "database": "${name}-redis"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/_health",
+      "memory_mb": 1024,
+      "name": "web",
+      "port": 3000,
+      "start_timeout": "5m",
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/var/lib/outline/data",
+        "uid": 1001
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "plausible",
   "title": "Plausible Analytics",
   "description": "Privacy-friendly web analytics (Community Edition) with PostgreSQL for accounts, backed up daily, and ClickHouse for the events.",
@@ -217,7 +648,7 @@
     "release": [
      "/bin/sh",
      "-c",
-     "/entrypoint.sh db createdb && /entrypoint.sh db migrate"
+     "/entrypoint.sh db createdb \u0026\u0026 /entrypoint.sh db migrate"
     ],
     "services": [
      {
@@ -227,7 +658,8 @@
       "health_path": "/api/health",
       "memory_mb": 1024,
       "name": "web",
-      "port": 8000
+      "port": 8000,
+      "start_timeout": "5m"
      }
     ]
    }

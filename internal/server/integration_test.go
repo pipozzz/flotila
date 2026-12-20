@@ -11684,6 +11684,51 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("template listmonk", func(t *testing.T) {
+		// A built-in template end to end: listmonk with its postgres. The
+		// release command installs the schema once the database is up,
+		// then the app deploys and passes its health check.
+		root.t = t
+		const tp = "ittpl"
+		root.must(200, "PUT", "/api/projects/"+tp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+tp, nil)
+		id, db := tp+"--prod--news", tp+"--prod--news-db"
+		defer func() {
+			root.call("DELETE", "/api/apps/"+id, nil)
+			for i := 0; i < 10; i++ { // reads may lag the app's delete
+				if code, _ := root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil); code == 204 || code == 404 {
+					return
+				}
+				time.Sleep(time.Second)
+			}
+		}()
+		out := root.must(200, "POST", "/api/templates/listmonk/deploy", map[string]any{
+			"project": tp, "environment": "prod", "name": "news",
+			"params": map[string]any{"domain": "news.it.localhost"}})
+		if !strings.Contains(fmt.Sprint(get(out, "notes")), "https://news.it.localhost") {
+			t.Fatalf("deploy: %v", out)
+		}
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "labels", "template") != "listmonk" || len(get(a, "app", "release").([]any)) == 0 {
+			t.Fatalf("app %v", a)
+		}
+		waitHealthy(t, root, "dbs", db, 0)
+		for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.reconcileReleases()
+			v := root.must(200, "GET", "/api/apps/"+id+"/release", nil)
+			if get(v, "status") == "failed" {
+				t.Fatalf("listmonk install failed: %v", v)
+			}
+			if _, _, err := nc.Jobs().Info(id, nil); err == nil && get(v, "status") == "succeeded" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("not installed and deployed: %v", v)
+			}
+		}
+		waitHealthy(t, root, "apps", id, 0)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

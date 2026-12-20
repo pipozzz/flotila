@@ -209,7 +209,9 @@ viewer/deployer/admin, project limits, API tokens, audit log; terminal
 webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that
 resolve; `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
-templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, custom) and
+templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, Metabase,
+Gitea, listmonk, Outline, Directus, custom; `internal/templates/builtin/`,
+pinned tags, every one validated like a PUT in `TestBuiltinValid`) and
 template registries (index.json at a URL or a GitHub repository at a ref,
 sha256 per file, optional ed25519 signature, cached in
 `flotila/template-cache/`, refs `registry:name`, a registry template

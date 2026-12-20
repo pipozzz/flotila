@@ -3,8 +3,24 @@
 A template deploys an app with its database in one step, already labelled
 for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
 (PostgreSQL), **Plausible Analytics** (PostgreSQL and ClickHouse), **Umami**
-(PostgreSQL), **Uptime Kuma**; each database that can be backed up gets a
-daily backup.
+(PostgreSQL), **Uptime Kuma**, **Metabase**, **Gitea**, **listmonk**,
+**Outline** (PostgreSQL and Redis) and **Directus** (the last four with
+PostgreSQL); each database that can be backed up gets a daily backup.
+
+| Template | Image (default tag) | What it needs after the deploy |
+|---|---|---|
+| `metabase` | `metabase/metabase:v0.66.2` | The setup wizard at the domain creates the admin. About 1.5 GB of memory; the first start takes minutes. |
+| `gitea` | `gitea/gitea:28.5.0` | Register: the first account is the admin. Repositories on a volume; clone over HTTPS (SSH is off). |
+| `listmonk` | `listmonk/listmonk:v6.2.0` | The release command installs (`--install --idempotent`) and upgrades the schema; the first visitor creates the admin; set the Root URL and SMTP in Settings. |
+| `outline` | `outlinewiki/outline:1.13.0` | A sign-in provider in the env (OpenID Connect, Google, Slack, Microsoft, or SMTP for email links): Outline has no passwords. Attachments on a volume (`FILE_STORAGE=local`); migrations run on start. |
+| `directus` | `directus/directus:12.7.0` | `/admin` creates the first admin. Uploads on a volume; the image installs and migrates the database on start. |
+
+Secrets (encryption keys, `SECRET_KEY`s) are generated at deploy when left
+empty. The ones that encrypt stored data (Metabase's `encryption_key`,
+Gitea's and Outline's `secret_key`) stay in the app's env: keep them when
+you edit the app. Apps whose first visitor becomes the admin should be
+opened right after the deploy. The `version` param picks another tag; a
+template's notes, shown after the deploy, say where to sign in.
 
 ```
 POST /api/templates/ghost/deploy

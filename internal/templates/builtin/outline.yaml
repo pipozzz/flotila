@@ -1,0 +1,42 @@
+name: outline
+title: Outline
+version: "1.0.0"
+description: Team knowledge base and wiki with PostgreSQL (backed up daily), Redis and attachments on a volume.
+notes: "Outline has no passwords of its own: before anyone can sign in, add a sign-in provider to the app's env, e.g. OpenID Connect (OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_AUTH_URI, OIDC_TOKEN_URI, OIDC_USERINFO_URI, with the redirect URI https://${domain}/auth/oidc.callback), Google, Slack or Microsoft, or SMTP_* for email sign-in links. Then open https://${domain}: the first account to sign in becomes the admin."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. wiki.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the outlinewiki/outline image", default: "1.13.0"}
+  - {name: secret_key, title: Secret key, description: "Exactly 64 hex characters; encrypts stored secrets; generated if empty, keep it", secret: true}
+  - {name: utils_secret, title: Utils secret, description: "Signs internal requests; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+  "${name}-redis":
+    kind: redis
+apps:
+  "${name}":
+    image: "outlinewiki/outline:${version}"
+    labels: {template: outline}
+    # Outline runs its database migrations itself when it starts.
+    env:
+      URL: "https://${domain}"
+      PORT: "3000"
+      SECRET_KEY: "${secret_key}"
+      UTILS_SECRET: "${utils_secret}"
+      PGSSLMODE: disable
+      FILE_STORAGE: local
+      FILE_STORAGE_LOCAL_ROOT_DIR: /var/lib/outline/data
+      WEB_CONCURRENCY: "1"
+    databases:
+      - db: "${name}-db"          # DATABASE_URL
+      - db: "${name}-redis"       # REDIS_URL
+    services:
+      - name: web
+        port: 3000
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        health_path: /_health
+        memory_mb: 1024
+        start_timeout: 5m   # the first start migrates the database
+        volumes: [{name: data, path: /var/lib/outline/data, uid: 1001}]

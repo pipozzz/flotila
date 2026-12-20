@@ -1,0 +1,40 @@
+name: metabase
+title: Metabase
+version: "1.0.0"
+description: Business intelligence dashboards and questions over your databases, with a PostgreSQL application database backed up daily.
+notes: "Open https://${domain} right away and finish the setup wizard: the first visitor creates the admin account. Then add the databases to query under Admin settings > Databases. Metabase is a JVM app: it needs about 1.5 GB of memory and a few minutes for the first start."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. bi.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the metabase/metabase image", default: v0.66.2}
+  - {name: encryption_key, title: Encryption key, description: "Encrypts the connection details of the databases Metabase queries; generated if empty, keep it", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "metabase/metabase:${version}"
+    labels: {template: metabase}
+    env:
+      MB_DB_TYPE: postgres
+      MB_ENCRYPTION_SECRET_KEY: "${encryption_key}"
+      MB_SITE_URL: "https://${domain}"
+      # The JVM's default heap is a quarter of the memory; Metabase wants more.
+      JAVA_OPTS: "-XX:MaxRAMPercentage=75"
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          host: MB_DB_HOST
+          port: MB_DB_PORT
+          user: MB_DB_USER
+          password: MB_DB_PASS
+          database: MB_DB_DBNAME
+    services:
+      - name: web
+        port: 3000
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /api/health
+        cpu: 500
+        memory_mb: 1536
+        start_timeout: 10m   # the first start migrates the application database

@@ -1,8 +1,11 @@
 package templates
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 func TestBuiltin(t *testing.T) {
@@ -20,7 +23,7 @@ func TestBuiltin(t *testing.T) {
 			t.Fatalf("%s: notes %q apps %v", tp.Name, notes, apps)
 		}
 		for n := range dbs {
-			if n != "blog-db" && !(tp.Name == "plausible" && n == "blog-events") {
+			if n != "blog-db" && !(tp.Name == "plausible" && n == "blog-events") && !(tp.Name == "outline" && n == "blog-redis") {
 				t.Fatalf("%s: database %s", tp.Name, n)
 			}
 		}
@@ -56,5 +59,65 @@ apps:
 	}
 	if _, err := Parse([]byte("name: y\napps:\n  a: {image: \"${nope}\"}\n")); err == nil {
 		t.Fatal("unknown placeholder: no error")
+	}
+}
+
+// TestBuiltinValid: every built-in template, expanded with its defaults,
+// gives apps and databases that pass the same checks as a PUT.
+func TestBuiltinValid(t *testing.T) {
+	const proj, env = "p", "production"
+	for _, tp := range Builtin() {
+		dbs, apps, _, err := tp.Expand("x", map[string]string{"domain": "x.example.com"})
+		if err != nil {
+			t.Fatalf("%s: %v", tp.Name, err)
+		}
+		for n, raw := range dbs {
+			b, _ := json.Marshal(raw)
+			var d app.Database
+			if err := json.Unmarshal(b, &d); err != nil {
+				t.Fatalf("%s: database %s: %v", tp.Name, n, err)
+			}
+			d.ID, d.Project, d.Environment, d.Name = app.MakeID(proj, env, n), proj, env, n
+			d.Normalize()
+			d.Defaults()
+			if err := d.Validate(); err != nil {
+				t.Fatalf("%s: database %s: %v", tp.Name, n, err)
+			}
+		}
+		for n, raw := range apps {
+			b, _ := json.Marshal(raw)
+			var a app.App
+			if err := json.Unmarshal(b, &a); err != nil {
+				t.Fatalf("%s: app %s: %v", tp.Name, n, err)
+			}
+			a.ID, a.Project, a.Environment, a.Name = app.MakeID(proj, env, n), proj, env, n
+			for i := range a.Services {
+				a.Services[i].Count = -1 // omitted: the default
+			}
+			for i, l := range a.Databases {
+				if _, ok := dbs[l.DB]; !ok {
+					t.Fatalf("%s: app %s links %s, not in the template", tp.Name, n, l.DB)
+				}
+				a.Databases[i].Kind = dbs[l.DB]["kind"].(string)
+				if l.Env == "" { // as resolveLinks does
+					a.Databases[i].Env = app.Kinds[a.Databases[i].Kind].EnvVar
+				}
+				a.Databases[i].Name = l.DB
+				a.Databases[i].DB = app.MakeID(proj, env, l.DB)
+			}
+			a.Normalize()
+			a.Defaults()
+			if err := a.Validate(); err != nil {
+				t.Fatalf("%s: app %s: %v", tp.Name, n, err)
+			}
+			for _, sv := range a.Services {
+				if sv.Port > 0 && (sv.Health == "" || sv.Health == "/") && tp.Name != "ghost" && tp.Name != "uptime-kuma" {
+					t.Errorf("%s: service %s has no health path", tp.Name, sv.Name)
+				}
+			}
+		}
+		if !strings.Contains(tp.Notes, "${domain}") {
+			t.Errorf("%s: notes do not say where to sign in", tp.Name)
+		}
 	}
 }

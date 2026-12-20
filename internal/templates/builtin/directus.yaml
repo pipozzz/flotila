@@ -1,0 +1,41 @@
+name: directus
+title: Directus
+version: "1.0.0"
+description: Headless CMS and data platform (REST and GraphQL over your data) with a PostgreSQL database backed up daily and uploads on a volume.
+notes: "Open https://${domain}/admin right away to create the first admin account (the first visitor does). Mail (password resets, invites) needs EMAIL_* env vars."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. cms.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the directus/directus image", default: "12.7.0"}
+  - {name: secret, title: Secret, description: "Signs access tokens; generated if empty", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "directus/directus:${version}"
+    labels: {template: directus}
+    # The image installs and migrates the database itself when it starts.
+    env:
+      PUBLIC_URL: "https://${domain}"
+      SECRET: "${secret}"
+      DB_CLIENT: pg
+      STORAGE_LOCATIONS: local
+      STORAGE_LOCAL_ROOT: /directus/uploads
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          host: DB_HOST
+          port: DB_PORT
+          user: DB_USER
+          password: DB_PASSWORD
+          database: DB_DATABASE
+    services:
+      - name: web
+        port: 8055
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /server/ping
+        memory_mb: 768
+        start_timeout: 5m   # the first start installs the database
+        volumes: [{name: uploads, path: /directus/uploads, uid: 1000}]
