@@ -4281,6 +4281,69 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("s3 browser", func(t *testing.T) {
+		// The storage browser: buckets, folders, upload, download, usage
+		// and deletes through the control plane with the service's key.
+		root.t = t
+		id := proj + "--staging--media"
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "s3"})
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		waitHealthy(t, root, "dbs", id, 0)
+		base := "/api/dbs/" + id
+		var bs any
+		for i := 0; ; i++ { // the setup task creates the key and bucket after start
+			code, out := root.call("GET", base+"/buckets", nil)
+			if code == 200 && strings.Contains(fmt.Sprint(out), "media") {
+				bs = out
+				break
+			}
+			if i > 60 {
+				t.Fatalf("buckets: %d %v", code, out)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		if get(bs, "default") != "media" {
+			t.Fatalf("buckets: %v", bs)
+		}
+		root.must(422, "PUT", base+"/object", "x") // no key
+		root.must(422, "GET", base+"/objects?bucket=UP", nil)
+		root.must(200, "PUT", base+"/object?key=hello.txt", "hello world")
+		root.must(200, "PUT", base+"/object?key="+url.QueryEscape("img/a b+c.txt"), "12345")
+		root.must(200, "PUT", base+"/object?key=img/deep/x.bin", "123")
+		top := root.must(200, "GET", base+"/objects", nil)
+		if fmt.Sprint(get(top, "prefixes")) != "[img/]" || len(get(top, "objects").([]any)) != 1 {
+			t.Fatalf("top level: %v", top)
+		}
+		img := root.must(200, "GET", base+"/objects?prefix=img/", nil)
+		if objs := get(img, "objects").([]any); len(objs) != 1 || get(objs[0], "key") != "img/a b+c.txt" || get(objs[0], "size") != 5.0 {
+			t.Fatalf("img/: %v", img)
+		}
+		if body := root.must(200, "GET", base+"/object?key="+url.QueryEscape("img/a b+c.txt"), nil); body != 12345.0 && body != "12345" {
+			t.Fatalf("download: %v", body)
+		}
+		root.must(404, "GET", base+"/object?key=nope", nil)
+		u := root.must(200, "GET", base+"/objects/usage", nil)
+		if get(u, "objects") != 3.0 || get(u, "bytes") != 19.0 || get(u, "complete") != true {
+			t.Fatalf("usage: %v", u)
+		}
+		if d := root.must(200, "DELETE", base+"/object?prefix=img/", nil); get(d, "deleted") != 2.0 {
+			t.Fatalf("delete prefix: %v", d)
+		}
+		root.must(200, "DELETE", base+"/object?key=hello.txt", nil)
+		if u := root.must(200, "GET", base+"/objects/usage", nil); get(u, "objects") != 0.0 {
+			t.Fatalf("usage after delete: %v", u)
+		}
+		for i := 0; ; i++ { // events are written in the background
+			if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project="+proj+"&limit=50", nil)), "upload media/hello.txt") {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no upload in the audit log")
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	})
+
 	t.Run("services", func(t *testing.T) {
 		// ClickHouse, S3 storage (Garage), Meilisearch and NATS on the
 		// database model, reached directly and through an app's links;

@@ -718,6 +718,20 @@ GET    /api/dbs/{id}/credentials   user, password, database, cluster-internal ad
                                  (redis: password; nats: user, password; libsql: token;
                                  meilisearch: master_key; s3: access_key_id,
                                  secret_access_key, bucket, region)
+GET    /api/dbs/{id}/buckets   s3 (deployer): {"buckets" [{name,created}],"default" (the
+                                 service's bucket)}; 409 when not running
+GET    /api/dbs/{id}/objects   ?bucket=&prefix=&token= s3 (deployer): one level under prefix,
+                                 up to 1000: {"bucket","prefix","prefixes" (folders),"objects"
+                                 [{key,size,modified,etag}],"next_token" (more: pass as token)};
+                                 bucket defaults to the service's
+GET    /api/dbs/{id}/objects/usage   ?bucket=&prefix= {"objects","bytes","complete" (false
+                                 past 100,000 objects)}
+GET    /api/dbs/{id}/object    ?bucket=&key= the object's content (attachment)
+PUT    /api/dbs/{id}/object    ?bucket=&key= body: the content (Content-Length required, at
+                                 most 5 GiB; Content-Type kept); in the audit log
+DELETE /api/dbs/{id}/object    ?bucket=&key= one object, or ?prefix= every object under it
+                                 (up to 10,000: {"deleted","more"}); see [Browsing the
+                                 objects](/guide/databases#browsing-the-objects)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here; ?repo=copy lists
                                  the second repository)

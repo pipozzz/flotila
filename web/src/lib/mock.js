@@ -279,6 +279,26 @@ function mockQuery(id, { sql = '', write = false }) {
   }
 }
 
+// S3 storage browser: the objects of each mock s3 service, in memory.
+const s3Store = {}
+function s3Objs(id) {
+  return (s3Store[id] ??= {
+    'avatars/ada.png': { size: 48213, modified: '2026-12-18T09:12:44Z' },
+    'avatars/grace.png': { size: 51802, modified: '2026-12-17T16:03:10Z' },
+    'exports/2026-12/orders.csv': { size: 1843222, modified: '2026-12-19T02:00:05Z' },
+    'exports/2026-12/customers.csv': { size: 392117, modified: '2026-12-19T02:00:07Z' },
+    'robots.txt': { size: 24, modified: '2026-11-02T11:47:52Z' },
+  })
+}
+function mockS3(id, q) {
+  const d = dbs.find((x) => x.id === id) ?? fail(404, 'not found')
+  if (d.kind !== 's3') fail(422, `the storage browser is for s3 services, not ${d.kind}`)
+  const bucket = q.get('bucket') || d.name
+  if (bucket !== d.name) fail(404, 's3: NoSuchBucket: Bucket not found')
+  const objs = s3Objs(id)
+  return { d, bucket, objs }
+}
+
 // Postgres insights: statistics on for shop--production--main only.
 function mockInsights(id) {
   const on = id === 'shop--production--main'
@@ -2429,6 +2449,41 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(buckets|objects|objects\/usage|object)$/))) {
+    const q = url.searchParams
+    const { d, bucket, objs } = mockS3(decodeURIComponent(m[1]), q)
+    const prefix = q.get('prefix') ?? '', key = q.get('key') ?? ''
+    if (m[2] === 'buckets') return { buckets: [{ name: d.name, created: '2026-11-02T11:40:00Z' }], default: d.name }
+    if (m[2] === 'objects') {
+      const prefixes = new Set(), objects = []
+      for (const [k, o] of Object.entries(objs).sort()) {
+        if (!k.startsWith(prefix)) continue
+        const rest = k.slice(prefix.length), i = rest.indexOf('/')
+        if (i >= 0) prefixes.add(prefix + rest.slice(0, i + 1))
+        else objects.push({ key: k, size: o.size, modified: o.modified })
+      }
+      return { bucket, prefix, prefixes: [...prefixes], objects, next_token: '' }
+    }
+    if (m[2] === 'objects/usage') {
+      const sel = Object.entries(objs).filter(([k]) => k.startsWith(prefix))
+      return { bucket, prefix, objects: sel.length, bytes: sel.reduce((n, [, o]) => n + o.size, 0), complete: true }
+    }
+    if (method === 'GET') {
+      if (!objs[key]) fail(404, 's3: NoSuchKey')
+      return new Response(`mock object ${key}\n`)
+    }
+    if (method === 'PUT') {
+      if (!key) fail(422, 'key: 1-1024 bytes of UTF-8')
+      objs[key] = { size: body?.size ?? 0, modified: new Date().toISOString() }
+      return { bucket, key, size: objs[key].size }
+    }
+    if (method === 'DELETE') {
+      if (q.has('key')) { delete objs[key]; return { deleted: 1 } }
+      const ks = Object.keys(objs).filter((k) => prefix && k.startsWith(prefix))
+      ks.forEach((k) => delete objs[k])
+      return { deleted: ks.length, more: false }
+    }
+  }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }

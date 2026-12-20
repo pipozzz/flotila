@@ -38,16 +38,17 @@ let overrideFreeze = false
 export const setFreezeOverride = (on) => (overrideFreeze = on)
 export const freezeOverridden = () => overrideFreeze
 
-// text: body is a string sent as is (YAML), not JSON.
-async function req(method, path, body, { raw = false, signal, text = false } = {}) {
+// text: body is a string sent as is (YAML), not JSON. blob: body is a
+// File or Blob sent as is (uploads).
+async function req(method, path, body, { raw = false, signal, text = false, blob = false } = {}) {
   if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
     try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token }) }
     catch (e) { if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body); throw e }
   }
-  const headers = body !== undefined ? { 'Content-Type': text ? 'application/yaml' : 'application/json' } : {}
+  const headers = body !== undefined ? { 'Content-Type': blob ? (body.type || 'application/octet-stream') : text ? 'application/yaml' : 'application/json' } : {}
   if (token) headers.Authorization = `Bearer ${token}`
-  const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text ? body : JSON.stringify(body) })
+  const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text || blob ? body : JSON.stringify(body) })
   if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
@@ -153,6 +154,22 @@ export const api = {
   // Replicas (postgres, mysql, mariadb): each member's role and lag,
   // promote one, copy a replica's data again.
   dbMembers: (id) => req('GET', `/api/dbs/${enc(id)}/members`),
+  // S3 storage browser (s3 services): buckets, one folder level of
+  // objects, totals under a prefix, upload, delete (a key or a prefix).
+  s3Buckets: (id) => req('GET', `/api/dbs/${enc(id)}/buckets`),
+  s3Objects: (id, bucket, prefix = '', token = '') => req('GET', `/api/dbs/${enc(id)}/objects?bucket=${enc(bucket)}&prefix=${enc(prefix)}${token ? `&token=${enc(token)}` : ''}`),
+  s3Usage: (id, bucket, prefix = '') => req('GET', `/api/dbs/${enc(id)}/objects/usage?bucket=${enc(bucket)}&prefix=${enc(prefix)}`),
+  s3Put: (id, bucket, key, file) => req('PUT', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`, file, { blob: true }),
+  s3Delete: (id, bucket, { key, prefix }) => req('DELETE', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&${key ? `key=${enc(key)}` : `prefix=${enc(prefix)}`}`),
+  // A download: a plain link with the session cookie; with a bearer token
+  // (or the mock) fetched into a blob first.
+  s3Download: async (id, bucket, key) => {
+    const path = `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`
+    let href = path
+    if (token || isMock) href = URL.createObjectURL(await (await req('GET', path, undefined, { raw: true })).blob())
+    Object.assign(document.createElement('a'), { href, download: key.split('/').pop() }).click()
+    if (href !== path) setTimeout(() => URL.revokeObjectURL(href), 30000)
+  },
   // Postgres insights: query statistics, tables, indexes, connections.
   dbInsights: (id) => req('GET', `/api/dbs/${enc(id)}/insights`),
   resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),

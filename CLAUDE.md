@@ -130,7 +130,9 @@ databases (postgres with one optional extension: pgvector, PostGIS or TimescaleD
 redis, clickhouse on dynamic host volumes, restic backups, restore and clone (retention daily/weekly/monthly, `backup.copy`
 into the cluster's second repository, `server/backupcopy.go`);
 services on the same model: s3 object storage via Garage with a setup task
-(backed up with rclone), meilisearch and nats with JetStream (no backups,
+(backed up with rclone) and a storage browser (buckets, folders, upload, download,
+delete through the control plane with the service's key, `internal/s3client`,
+`server/s3browser.go`), meilisearch and nats with JetStream (no backups,
 `app.Kinds` `NoBackup`), link companions in `app.DBLink.Companions`;
 ClickHouse and s3 backups are directories, `render/clickhouse_*.sh`;
 postgres replicas: members as task groups on their own volumes, the

@@ -105,3 +105,8 @@ func uriEncode(s string) string {
 	}
 	return b.String()
 }
+
+// EscapePath is the path as SigV4 canonicalizes it (each segment
+// URI-encoded once): set it as a URL's RawPath so the request line and
+// the signature agree on keys with reserved characters.
+func EscapePath(p string) string { return escapePath(p) }
