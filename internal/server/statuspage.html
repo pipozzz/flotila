@@ -6,7 +6,9 @@
 <meta http-equiv="refresh" content="60">
 <title>{{ .Title }} status</title>
 {{ with .Branding.Favicon }}<link rel="icon" href="{{ . }}">
-{{ end }}<style>
+{{ end }}<link rel="alternate" type="application/atom+xml" title="{{ .Title }} status (Atom)" href="{{ .Base }}/feed.atom">
+<link rel="alternate" type="application/rss+xml" title="{{ .Title }} status (RSS)" href="{{ .Base }}/feed.rss">
+<style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2328;--muted:#57606a;--line:#d8dee4;--ok:#1a7f37;--warn:#bf8700;--bad:#cf222e;--info:#0969da;--none:#d8dee4;--accent:{{ .Branding.Accent }};color-scheme:light}
 :root[data-theme=dark]{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--muted:#9198a1;--line:#30363d;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#4493f8;--none:#30363d;color-scheme:dark}
 @media (prefers-color-scheme:dark){:root[data-theme=auto]{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--muted:#9198a1;--line:#30363d;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--info:#4493f8;--none:#30363d;color-scheme:dark}}
@@ -45,6 +47,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}foot
 .logo{display:block;max-height:40px;max-width:14rem;width:auto}
 .top nav{display:flex;gap:1rem;flex-wrap:wrap}.top nav a{color:var(--accent);text-decoration:none;font-weight:500}.top nav a:hover{text-decoration:underline}
 .sub button{background:var(--accent);border-color:var(--accent);color:#fff}
+.feeds{display:flex;align-items:center;gap:.5rem}.feeds a{color:var(--accent);display:inline-flex;font-size:.75rem;font-weight:500;text-decoration:none}.feeds a:first-of-type{margin-left:auto}.feeds a:hover{text-decoration:underline}
 @media (max-width:40rem){.bars{gap:1px}}
 </style>
 </head>
@@ -72,7 +75,7 @@ footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}foot
 <div class="card">
 {{ range .Maintenance }}
 <div class="inc">
-<h3>{{ .Title }}<span class="imp maintenance">{{ if .Active }}in progress{{ else }}scheduled{{ end }}</span></h3>
+<h3 id="maintenance-{{ .ID }}">{{ .Title }}<span class="imp maintenance">{{ if .Active }}in progress{{ else }}scheduled{{ end }}</span></h3>
 <div class="time">{{ when .From }} – {{ when .Until }}{{ with .Components }} · {{ range $i, $c := . }}{{ if $i }}, {{ end }}{{ $c }}{{ end }}{{ end }}</div>
 {{ with .Message }}<p>{{ . }}</p>{{ end }}
 </div>
@@ -80,11 +83,11 @@ footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}foot
 </div>
 {{ end }}
 
-<h2>Incidents</h2>
+<h2 class="feeds">Incidents<a href="{{ .Base }}/feed.atom" title="Atom feed of incidents and maintenance" aria-label="Atom feed"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="3" cy="13" r="2" fill="currentColor"/><path d="M1 7a8 8 0 0 1 8 8M1 2a13 13 0 0 1 13 13" fill="none" stroke="currentColor" stroke-width="2"/></svg></a><a href="{{ .Base }}/feed.rss" class="rss">RSS</a></h2>
 <div class="card">
 {{ range .Incidents }}
 <div class="inc">
-<h3>{{ .Title }}<span class="imp {{ .Impact }}">{{ .Impact }}</span></h3>
+<h3 id="incident-{{ .ID }}">{{ .Title }}<span class="imp {{ .Impact }}">{{ .Impact }}</span></h3>
 <div class="time">{{ when .Created }}{{ if not .Resolved.IsZero }} · resolved {{ when .Resolved }}{{ end }}{{ with .Components }} · {{ range $i, $c := . }}{{ if $i }}, {{ end }}{{ $c }}{{ end }}{{ end }}</div>
 {{ range .Updates }}
 <div class="upd"><b>{{ title .Status }}</b> <span class="time">{{ when .Time }}</span><p>{{ .Message }}</p></div>

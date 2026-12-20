@@ -329,7 +329,10 @@ own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,
 docs/guide/uptime.md) and branding (logo and favicon uploaded into
 `flotila/uptime/page-assets/<page>/<kind>` or by https URL, served at
 `/status/<page>/logo`, accent, theme, header links, footer; no HTML or
-scripts, `server/statusbrand.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+scripts, `server/statusbrand.go`) and feeds (`feed.atom`/`feed.rss` of
+incidents and maintenance with `tag:` ids, `status.json` `version: 1`, a
+script-free `/embed` widget framed only by the page's `embed_origins`,
+`badge.svg`; `server/statusfeeds.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page;
 hash chain `prev`/`hash` per event, `GET /api/events/verify` and

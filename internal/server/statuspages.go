@@ -164,6 +164,11 @@ func (s *Server) validStatusPage(p *store.StatusPage, name string) error {
 	case p.Domain != "" && !app.ValidDomain(p.Domain):
 		return fmt.Errorf("domain %q is not a valid domain", p.Domain)
 	}
+	origins, err := validEmbedOrigins(p.EmbedOrigins)
+	if err != nil {
+		return err
+	}
+	p.EmbedOrigins = origins
 	if _, err := s.store.GetProject(p.Project); errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("project %q does not exist", p.Project)
 	} else if err != nil {
@@ -421,6 +426,9 @@ func newIncidentID() string {
 // publicStatus is what a status page shows; nothing else leaves (no check
 // targets, no authors).
 type publicStatus struct {
+	// Version of this shape (status.json): fields are only ever added.
+	Version     int               `json:"version"`
+	Page        string            `json:"page"`
 	Title       string            `json:"title"`
 	Description string            `json:"description,omitempty"`
 	Status      string            `json:"status"` // operational | degraded | outage | maintenance
@@ -433,9 +441,14 @@ type publicStatus struct {
 	Subscribe bool `json:"subscribe,omitempty"`
 	// Branding of the HTML page (statusbrand.go).
 	Branding *store.StatusBranding `json:"-"`
+	// Feed entries (statusfeeds.go) and the origins that may embed the
+	// widget.
+	feed         []feedEntry
+	embedOrigins []string
 }
 
 type publicMaintenance struct {
+	ID         string    `json:"id"`
 	Title      string    `json:"title"`
 	Message    string    `json:"message,omitempty"`
 	Components []string  `json:"components,omitempty"`
@@ -457,6 +470,7 @@ type publicDay struct {
 }
 
 type publicIncident struct {
+	ID         string         `json:"id"`
 	Title      string         `json:"title"`
 	Impact     string         `json:"impact"`
 	Status     string         `json:"status"`
@@ -473,15 +487,16 @@ type publicUpdate struct {
 }
 
 func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
-	v := &publicStatus{Title: p.Title, Description: p.Description, Status: "operational", Components: []publicComponent{},
+	v := &publicStatus{Version: 1, Page: p.Name, Title: p.Title, Description: p.Description, Status: "operational", Components: []publicComponent{},
 		Incidents: []publicIncident{}, Maintenance: []publicMaintenance{}, Updated: now,
-		Subscribe: p.Subscriptions != nil && p.Subscriptions.Email, Branding: p.Branding}
+		Subscribe: p.Subscriptions != nil && p.Subscriptions.Email, Branding: p.Branding,
+		feed: feedEntries(p, now), embedOrigins: p.EmbedOrigins}
 	inMaint, allMaint := activeMaintenance(p, now)
 	for _, mt := range p.Maintenance {
 		if !now.Before(mt.Until) {
 			continue
 		}
-		v.Maintenance = append(v.Maintenance, publicMaintenance{Title: mt.Title, Message: mt.Message, Components: mt.Components,
+		v.Maintenance = append(v.Maintenance, publicMaintenance{ID: mt.ID, Title: mt.Title, Message: mt.Message, Components: mt.Components,
 			From: mt.From, Until: mt.Until, Active: !now.Before(mt.From)})
 	}
 	y, m, d := now.UTC().Date()
@@ -531,7 +546,7 @@ func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
 		if in.Status != "resolved" {
 			open[in.Impact] = true
 		}
-		pi := publicIncident{Title: in.Title, Impact: in.Impact, Status: in.Status, Components: in.Components, Created: in.Created, Resolved: in.Resolved}
+		pi := publicIncident{ID: in.ID, Title: in.Title, Impact: in.Impact, Status: in.Status, Components: in.Components, Created: in.Created, Resolved: in.Resolved}
 		for _, u := range in.Updates {
 			pi.Updates = append(pi.Updates, publicUpdate{Time: u.Time, Status: u.Status, Message: u.Message})
 		}
@@ -623,6 +638,7 @@ type statusPageData struct {
 	*publicStatus
 	Action   string
 	Branding brandingView
+	Base     string // "/status/<page>", or "" on the page's own domain
 }
 
 //go:embed statuspage.html
@@ -671,7 +687,7 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 		s.publicSubscription(w, r, name, rest, r.PathValue("name") == "_domain")
 		return
 	}
-	if rest != "" && rest != "status.json" && !slices.Contains(brandKinds, rest) {
+	if rest != "" && rest != "status.json" && !slices.Contains(brandKinds, rest) && !slices.Contains(feedRoutes, rest) {
 		http.NotFound(w, r)
 		return
 	}
@@ -699,10 +715,14 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 	if r.PathValue("name") == "_domain" {
 		base = ""
 	}
+	if slices.Contains(feedRoutes, rest) {
+		s.serveStatusExtra(w, r, v, name, base, rest)
+		return
+	}
 	bv := brandingFor(v.Branding, base)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", statusCSP(bv))
-	if err := statusTmpl.Execute(w, statusPageData{v, base + "/subscribe", bv}); err != nil {
+	if err := statusTmpl.Execute(w, statusPageData{v, base + "/subscribe", bv, base}); err != nil {
 		slog.Warn("status page", "err", err)
 	}
 }
