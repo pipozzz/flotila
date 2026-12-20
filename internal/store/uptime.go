@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -37,9 +38,13 @@ type Check struct {
 	Timeout  int    `json:"timeout_seconds"`
 	// HTTP: the accepted status codes ("200-399", "200,204") and a text the
 	// body must contain.
-	Expect  string    `json:"expect_status,omitempty"`
-	Keyword string    `json:"keyword,omitempty"`
-	Paused  bool      `json:"paused,omitempty"`
+	Expect  string `json:"expect_status,omitempty"`
+	Keyword string `json:"keyword,omitempty"`
+	Paused  bool   `json:"paused,omitempty"`
+	// Heartbeat (type heartbeat): no request; something pings
+	// /ping/<Token> at least every Interval seconds, Grace more allowed.
+	Grace   int       `json:"grace_seconds,omitempty"`
+	Token   string    `json:"token,omitempty"` // secret; the API shows it as ping_path to deployers
 	By      string    `json:"created_by,omitempty"`
 	Created time.Time `json:"created,omitzero"`
 }
@@ -51,6 +56,8 @@ type CheckResult struct {
 	MS    int       `json:"ms"`
 	Code  int       `json:"code,omitempty"` // HTTP status
 	Error string    `json:"error,omitempty"`
+	// Heartbeat: what the result came from (ping, fail, missed).
+	Ping string `json:"ping,omitempty"`
 }
 
 // CheckBucket sums the results of an hour or a day (Start is its UTC start).
@@ -70,6 +77,8 @@ type CheckState struct {
 	Recent   []CheckResult `json:"recent"`         // newest last
 	Hours    []CheckBucket `json:"hours"`
 	Days     []CheckBucket `json:"days"`
+	// Heartbeat: the last /start ping (a run in progress when after Last).
+	Started time.Time `json:"started,omitzero"`
 }
 
 // Add records a result.
@@ -172,6 +181,38 @@ func (s *Store) PutCheckState(id string, st *CheckState) error {
 	b, _ := json.Marshal(st)
 	_, _, err := s.c.Variables().Create(&api.Variable{Path: checkStatePrefix + id, Items: api.VariableItems{"state": string(b)}}, nil)
 	return err
+}
+
+// UpdateCheckState changes the check's results with check-and-set: pings
+// of heartbeat checks arrive at any replica, next to the lease holder's
+// runs.
+func (s *Store) UpdateCheckState(id string, fn func(*CheckState) error) error {
+	for range 10 {
+		v, _, err := s.c.Variables().Peek(checkStatePrefix+id, nil)
+		if err != nil {
+			return err
+		}
+		st := &CheckState{}
+		var idx uint64
+		if v != nil {
+			idx = v.ModifyIndex
+			if err := json.Unmarshal([]byte(v.Items["state"]), st); err != nil {
+				return err
+			}
+		}
+		if err := fn(st); err != nil {
+			return err
+		}
+		b, _ := json.Marshal(st)
+		err = s.checkedPut(&api.Variable{Path: checkStatePrefix + id, ModifyIndex: idx, Items: api.VariableItems{"state": string(b)}})
+		if err == nil {
+			return nil
+		}
+		if !errors.As(err, new(api.ErrCASConflict)) {
+			return err
+		}
+	}
+	return fmt.Errorf("check %s: state changed too often, try again", id)
 }
 
 // TakeUptimeLease makes owner the replica that runs the checks until

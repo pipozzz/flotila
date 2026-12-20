@@ -2233,6 +2233,89 @@ done`
 		}
 	})
 
+	t.Run("heartbeat checks", func(t *testing.T) {
+		// type heartbeat: jobs ping /ping/<token>[/start|/fail]; the uptime
+		// loop records a missed ping after the interval plus grace.
+		root.t = t
+		id := proj + "--it-nightly"
+		root.must(422, "PUT", "/api/checks/"+id, map[string]any{"type": "heartbeat", "target": "https://x"})
+		root.must(422, "PUT", "/api/checks/"+id, map[string]any{"type": "heartbeat", "interval_seconds": 10})
+		c := root.must(200, "PUT", "/api/checks/"+id, map[string]any{"type": "heartbeat", "interval_seconds": 3600, "grace_seconds": 600})
+		defer root.call("DELETE", "/api/checks/"+id, nil)
+		path, _ := get(c, "ping_path").(string)
+		if !strings.HasPrefix(path, "/ping/") || get(c, "token") != nil || get(c, "status") != "pending" || get(c, "grace_seconds") != 600.0 {
+			t.Fatalf("check: %v", c)
+		}
+		root.must(422, "POST", "/api/checks/"+id+"/run", nil)
+		ping := func(suffix, body string, want int) {
+			t.Helper()
+			resp, err := http.Post(root.base+path+suffix, "text/plain", strings.NewReader(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != want {
+				t.Fatalf("ping %s: %d, want %d", suffix, resp.StatusCode, want)
+			}
+		}
+		ping("/start", "", 200)
+		time.Sleep(50 * time.Millisecond)
+		ping("", "", 200)
+		c = root.must(200, "GET", "/api/checks/"+id, nil)
+		if get(c, "status") != "up" || get(c, "last", "ping") != "success" || get(c, "last", "ms").(float64) < 50 {
+			t.Fatalf("after a run: %v", c)
+		}
+		ping("/fail", "exit 3: disk full", 200)
+		c = root.must(200, "GET", "/api/checks/"+id, nil)
+		if get(c, "status") != "down" || !strings.Contains(fmt.Sprint(get(c, "last", "error")), "disk full") {
+			t.Fatalf("after a fail: %v", c)
+		}
+		ping("/nope", "", 404)
+		resp, _ := http.Get(root.base + "/ping/0123456789abcdef0123456789abcdef")
+		if resp.StatusCode != 404 {
+			t.Fatalf("unknown token: %d", resp.StatusCode)
+		}
+		resp.Body.Close()
+		// No ping for longer than the interval plus grace: missed, once per
+		// interval after that.
+		chk, err := s.store.GetCheck(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ping("", "", 200)
+		now := time.Now().UTC()
+		s.heartbeatDue(chk, now.Add(30*time.Minute)) // within the interval
+		s.heartbeatDue(chk, now.Add(61*time.Minute)) // within the grace
+		if get(root.must(200, "GET", "/api/checks/"+id, nil), "status") != "up" {
+			t.Fatal("missed too early")
+		}
+		s.heartbeatDue(chk, now.Add(71*time.Minute))
+		s.heartbeatDue(chk, now.Add(72*time.Minute)) // the same miss
+		c = root.must(200, "GET", "/api/checks/"+id, nil)
+		if get(c, "status") != "down" || get(c, "failures") != 1.0 || get(c, "last", "ping") != "missed" || !strings.Contains(fmt.Sprint(get(c, "last", "error")), "no ping since") {
+			t.Fatalf("missed: %v", c)
+		}
+		obs, _ := s.checkObservations()
+		found := false
+		for _, o := range obs {
+			found = found || o.target == id
+		}
+		if !found {
+			t.Fatalf("no check_down observation: %v", obs)
+		}
+		// A new URL: the old one stops working.
+		c = root.must(200, "PUT", "/api/checks/"+id+"?rotate_token=true", map[string]any{"type": "heartbeat", "interval_seconds": 3600, "grace_seconds": 600})
+		if get(c, "ping_path") == path {
+			t.Fatal("token not rotated")
+		}
+		ping("", "", 404)
+		path = get(c, "ping_path").(string)
+		ping("", "", 200)
+		if c = root.must(200, "PUT", "/api/checks/"+id, map[string]any{"type": "heartbeat", "interval_seconds": 7200}); get(c, "ping_path") != path {
+			t.Fatalf("an edit changed the token: %v", c)
+		}
+	})
+
 	t.Run("tcp service", func(t *testing.T) {
 		root.t = t
 		id, other := proj+"--staging--tcp", proj+"--staging--tcp2"

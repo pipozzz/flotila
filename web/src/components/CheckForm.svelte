@@ -15,11 +15,11 @@
   $effect(() => { if (open) { f = check ? fromCheck(check) : blank(); tried = false } })
 
   function blank() {
-    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false }
+    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false, grace: 300 }
   }
   function fromCheck(c) {
     return { project: c.project, name: c.name, type: c.type, target: c.target, interval: c.interval_seconds, timeout: c.timeout_seconds,
-      expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '', paused: !!c.paused }
+      expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '', paused: !!c.paused, grace: c.grace_seconds ?? 300 }
   }
   const errs = $derived.by(() => {
     const e = {}
@@ -28,8 +28,13 @@
     if (!f.project) e.project = 'Pick a project.'
     if (f.type === 'http' && !/^https?:\/\/[^/\s]+/.test(f.target)) e.target = 'An http:// or https:// URL.'
     if (f.type === 'tcp' && !/^[^\s:]+:\d{1,5}$/.test(f.target) && !/^\[[0-9a-f:]+\]:\d{1,5}$/i.test(f.target)) e.target = 'host:port, e.g. db.internal:5432'
-    if (!(f.interval >= 30 && f.interval <= 86400)) e.interval = '30 to 86400 seconds.'
-    if (!(f.timeout >= 1 && f.timeout <= 30 && f.timeout <= f.interval)) e.timeout = '1 to 30 seconds, at most the interval.'
+    if (f.type === 'heartbeat') {
+      if (!(f.interval >= 30 && f.interval <= 35 * 86400)) e.interval = '30 seconds to 35 days.'
+      if (!(f.grace >= 1 && f.grace <= 7 * 86400)) e.grace = '1 second to 7 days.'
+    } else {
+      if (!(f.interval >= 30 && f.interval <= 86400)) e.interval = '30 to 86400 seconds.'
+      if (!(f.timeout >= 1 && f.timeout <= 30 && f.timeout <= f.interval)) e.timeout = '1 to 30 seconds, at most the interval.'
+    }
     if (f.type === 'http' && !/^\s*\d{3}(\s*-\s*\d{3})?(\s*,\s*\d{3}(\s*-\s*\d{3})?)*\s*$/.test(f.expect)) e.expect = 'Codes and ranges, e.g. 200-399 or 200,204.'
     return e
   })
@@ -40,7 +45,9 @@
     if (Object.keys(errs).length) return
     saving = true
     const id = check?.id ?? `${f.project}--${f.name}`
-    const body = { type: f.type, target: f.target.trim(), interval_seconds: +f.interval, timeout_seconds: +f.timeout, paused: f.paused }
+    const body = f.type === 'heartbeat'
+      ? { type: 'heartbeat', interval_seconds: +f.interval, grace_seconds: +f.grace, paused: f.paused }
+      : { type: f.type, target: f.target.trim(), interval_seconds: +f.interval, timeout_seconds: +f.timeout, paused: f.paused }
     if (f.type === 'http') Object.assign(body, { expect_status: f.expect.replace(/\s+/g, ''), keyword: f.keyword })
     try {
       const c = await api.putCheck(id, body)
@@ -70,13 +77,27 @@
       <div>
         <p class="mb-1.5 text-[13px] font-medium">Type</p>
         <div class="flex gap-2" role="radiogroup" aria-label="Check type">
-          {#each [['http', 'HTTP(S) request'], ['tcp', 'TCP connection']] as [v, t] (v)}
+          {#each [['http', 'HTTP(S) request'], ['tcp', 'TCP connection'], ['heartbeat', 'Heartbeat (pinged)']] as [v, t] (v)}
             <button type="button" role="radio" aria-checked={f.type === v}
-              onclick={() => { if (f.type !== v) { f.type = v; f.target = v === 'http' ? 'https://' : '' } }}
+              onclick={() => { if (f.type !== v) { f.type = v; f.target = v === 'http' ? 'https://' : ''; if (v === 'heartbeat' && f.interval < 300) f.interval = 86400 } }}
               class="rounded-full border px-3 py-1.5 text-[12.5px] {f.type === v ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">{t}</button>
           {/each}
         </div>
       </div>
+      {#if f.type === 'heartbeat'}
+        <p class="rounded-lg bg-surface-2 px-3.5 py-3 text-[13px] text-muted">flotila makes no request: your job calls the check's ping URL when it ran (shown after saving). The check goes down when no ping arrives in time, or when the job pings <code class="mono">/fail</code>.</p>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label="Expected every (seconds)" id="c-int" error={tried ? errs.interval : ''} hint="How often the job runs.">
+            <input id="c-int" class="input mono" type="number" min="30" bind:value={f.interval} aria-invalid={tried && !!errs.interval} />
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              {#each [['5 min', 300], ['hourly', 3600], ['daily', 86400], ['weekly', 604800]] as [l, v] (v)}<button type="button" class="chip hover:text-ink {+f.interval === v ? '!border-accent !text-accent' : ''}" onclick={() => (f.interval = v)}>{l}</button>{/each}
+            </div>
+          </Field>
+          <Field label="Grace (seconds)" id="c-grace" error={tried ? errs.grace : ''} hint="Extra time before a late ping counts as missed, e.g. how long the job may run.">
+            <input id="c-grace" class="input mono" type="number" min="1" bind:value={f.grace} aria-invalid={tried && !!errs.grace} />
+          </Field>
+        </div>
+      {:else}
       <Field label={f.type === 'http' ? 'URL' : 'Host and port'} id="c-target" error={tried ? errs.target : ''}
         hint={f.type === 'http' ? 'Requested with GET from the control plane; redirects are followed.' : 'The control plane opens a connection and closes it.'}>
         <input id="c-target" class="input mono" bind:value={f.target} autocomplete="off" placeholder={f.type === 'http' ? 'https://shop.example.com/health' : 'db.example.com:5432'} aria-invalid={tried && !!errs.target} />
@@ -89,6 +110,7 @@
           <input id="c-to" class="input mono" type="number" min="1" max="30" bind:value={f.timeout} aria-invalid={tried && !!errs.timeout} />
         </Field>
       </div>
+      {/if}
       {#if f.type === 'http'}
         <div class="grid gap-4 sm:grid-cols-2">
           <Field label="Expected status" id="c-exp" error={tried ? errs.expect : ''} hint="Codes and ranges.">

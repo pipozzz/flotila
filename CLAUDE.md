@@ -280,7 +280,7 @@ domain traded for a per-domain HMAC cookie, `X-Flotila-User` to the app,
 `flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
 the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
 from the control plane under one lease, 90 days of results, `check_down`
-alert; `server/uptime.go`) and public status pages with incidents and an
+alert; `server/uptime.go`; heartbeat checks pinged at `/ping/<token>[/start|/fail]`, missed after interval + grace, `server/heartbeats.go`) and public status pages with incidents and an
 own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,
 docs/guide/uptime.md); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and

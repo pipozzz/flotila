@@ -409,8 +409,13 @@ GET    /api/checks               uptime checks with state and uptime (24h/7d/30d
 GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target","interval_seconds",
                                  "timeout_seconds","expect_status","keyword","paused"} (deployer);
                                  GET adds recent runs, hourly and daily sums; DELETE: 409 while
-                                 a status page shows it
-POST   /api/checks/{id}/run      run now and record the result (deployer)
+                                 a status page shows it. "type":"heartbeat" with "interval_seconds"
+                                 and "grace_seconds" (no target): views add "ping_path" (deployers),
+                                 "due", "started"; PUT ?rotate_token=true makes a new ping URL
+POST   /api/checks/{id}/run      run now and record the result (deployer; 422 for a heartbeat)
+GET|POST|HEAD /ping/{token}[/start|/fail]  heartbeat pings, no sign-in (the token is the secret):
+                                 success, start of a run, failure (body: the error, 200 bytes);
+                                 404 for an unknown token, 503 in read-only mode
 GET    /api/status-pages         GET/PUT/DELETE /api/status-pages/{name} (PUT/DELETE: deployer)
                                  PUT {"project","title","description","domain","components":
                                  [{"name","check"}]}; incidents are kept

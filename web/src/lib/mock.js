@@ -1871,7 +1871,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/template-registries')) return templateRegistriesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)
-  if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body)
+  if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body, url)
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
   if (p === '/api/events/verify') {
@@ -2466,6 +2466,7 @@ const checkDefs = [
   { id: 'shop--api', project: 'shop', name: 'api', type: 'http', target: 'https://api.shop.example.com/health', interval_seconds: 30, timeout_seconds: 5, expect_status: '200', base: 45, flaky: 0.001 },
   { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true },
   { id: 'shop--postgres', project: 'shop', name: 'postgres', type: 'tcp', target: 'db.shop.internal:5432', interval_seconds: 60, timeout_seconds: 5, base: 2, flaky: 0 },
+  { id: 'shop--nightly-export', project: 'shop', name: 'nightly-export', type: 'heartbeat', target: '', interval_seconds: 86400, grace_seconds: 1800, timeout_seconds: 0, base: 420000, flaky: 0.001, token: '3f9a1c7e5b2d40a8c6e1f7b9d3a5c8e2f014' },
 ]
 function checkState(d) {
   const now = Date.now(), step = d.interval_seconds * 1000
@@ -2497,7 +2498,8 @@ function checkView(c, detail) {
   const h = sum(c.hours, Date.now() - 864e5 - 36e5)
   if (h.total) uptime['24h'] = (100 * h.up) / h.total
   for (const [k, n] of [['7d', 7], ['30d', 30], ['90d', 90]]) { const x = sum(c.days, Date.now() - n * 864e5); if (x.total) uptime[k] = (100 * x.up) / x.total }
-  const { recent, days, hours, ...rest } = c
+  const { recent, days, hours, token, ...rest } = c
+  if (c.type === 'heartbeat') Object.assign(rest, { ping_path: '/ping/' + token, due: new Date(Date.parse(last?.time ?? c.created) + (c.interval_seconds + (c.grace_seconds ?? 300)) * 1000).toISOString() })
   const v = { ...rest, status: c.paused ? 'paused' : last ? (last.ok ? 'up' : 'down') : 'pending', last, failures: fails,
     since: c.recent[c.recent.length - Math.max(fails, 1)]?.time, uptime, avg_ms: h.total ? h.ms / h.total : undefined }
   return detail ? structuredClone({ ...v, recent, days, hours }) : structuredClone(v)
@@ -2513,7 +2515,7 @@ const statusPagesMock = [{
       updates: [{ time: mins(60 * 24 * 3 - 25), status: 'resolved', message: 'Postgres 17 is live.', by: 'admin' }, { time: mins(60 * 24 * 3), status: 'monitoring', message: 'Upgrading Postgres; the API may answer slowly for a few minutes.', by: 'admin' }] },
   ],
 }]
-function uptimeMock(method, p, body) {
+function uptimeMock(method, p, body, url) {
   let m
   if (p === '/api/checks') return checksMock.map((c) => checkView(c))
   if ((m = p.match(/^\/api\/checks\/([^/]+)(\/run)?$/))) {
@@ -2532,6 +2534,7 @@ function uptimeMock(method, p, body) {
     const [project, name] = id.split('--')
     if (!c) { c = { id, project, name, created_by: 'admin', created: new Date().toISOString(), recent: [], days: [], hours: [] }; checksMock.push(c) }
     Object.assign(c, { type: 'http', ...body })
+    if (c.type === 'heartbeat' && (!c.token || url?.searchParams.get('rotate_token') === 'true')) c.token = Math.random().toString(16).slice(2).padEnd(36, '0')
     return checkView(c)
   }
   if (p === '/api/status-pages') return structuredClone(statusPagesMock)

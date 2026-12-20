@@ -101,7 +101,7 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, now := who(r), time.Now().UTC()
-	out := []*checkView{}
+	out := []any{}
 	for _, c := range cs {
 		if !id.sees(c.Project) {
 			continue
@@ -110,7 +110,7 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			st = &store.CheckState{}
 		}
-		out = append(out, newCheckView(c, st, now, false))
+		out = append(out, checkOut(r, c, st, now, false))
 	}
 	writeJSON(w, out)
 }
@@ -137,13 +137,16 @@ func (s *Server) getCheck(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, newCheckView(c, st, time.Now().UTC(), true))
+	writeJSON(w, checkOut(r, c, st, time.Now().UTC(), true))
 }
 
 // validCheck fills the defaults and checks the fields.
 func validCheck(c *store.Check) error {
 	if c.Type == "" {
 		c.Type = "http"
+	}
+	if c.Type == "heartbeat" {
+		return validHeartbeat(c)
 	}
 	if c.Interval == 0 {
 		c.Interval = checkDefaultEvery
@@ -176,7 +179,10 @@ func validCheck(c *store.Check) error {
 			return errors.New("expect_status and keyword are for http checks")
 		}
 	default:
-		return errors.New("type: http or tcp")
+		return errors.New("type: http, tcp or heartbeat")
+	}
+	if c.Grace != 0 {
+		return errors.New("grace_seconds is for heartbeat checks")
 	}
 	if len(c.Target) > 500 {
 		return errors.New("target: at most 500 characters")
@@ -251,8 +257,15 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.ID, c.Project, c.Name, c.By, c.Created = cid, project, name, id.Name, time.Now().UTC()
+	c.Token = ""
 	if old, err := s.store.GetCheck(cid); err == nil {
 		c.By, c.Created = old.By, old.Created
+		if c.Type == "heartbeat" && r.URL.Query().Get("rotate_token") != "true" {
+			c.Token = old.Token
+		}
+	}
+	if c.Type == "heartbeat" && c.Token == "" {
+		c.Token = newPingToken()
 	}
 	if err := s.store.PutCheck(&c); err != nil {
 		httpErr(w, 500, err)
@@ -261,7 +274,11 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 	s.uptimeMu.Lock()
 	delete(s.uptimeLast, cid) // a changed check runs on the next tick
 	s.uptimeMu.Unlock()
-	writeJSON(w, newCheckView(&c, &store.CheckState{}, time.Now().UTC(), false))
+	st, _ := s.store.CheckState(cid)
+	if st == nil {
+		st = &store.CheckState{}
+	}
+	writeJSON(w, checkOut(r, &c, st, time.Now().UTC(), false))
 }
 
 func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
@@ -294,6 +311,10 @@ func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
 func (s *Server) runCheckNow(w http.ResponseWriter, r *http.Request) {
 	c := s.loadCheck(w, r)
 	if c == nil {
+		return
+	}
+	if c.Type == "heartbeat" {
+		httpErr(w, 422, errors.New("a heartbeat check runs when it is pinged: "+pingPathPrefix+"<token>"))
 		return
 	}
 	res := s.recordCheck(r.Context(), c)
@@ -435,6 +456,10 @@ func (s *Server) uptimeOnce(ctx context.Context) {
 		if c.Paused {
 			continue
 		}
+		if c.Type == "heartbeat" {
+			s.heartbeatDue(c, now)
+			continue
+		}
 		s.uptimeMu.Lock()
 		last, known := s.uptimeLast[c.ID]
 		s.uptimeMu.Unlock()
@@ -476,9 +501,13 @@ func (s *Server) checkObservations() ([]observation, error) {
 			continue
 		}
 		n, since, why := st.Failures, st.Since, st.Last.Error
+		what := c.Target
+		if c.Type == "heartbeat" {
+			what = "heartbeat"
+		}
 		out = append(out, observation{kind: "check_down", target: c.ID, name: "check " + c.ID, project: c.Project, ws: c.Name,
 			value: float64(n), detail: func(float64) string {
-				return fmt.Sprintf("check %s (%s) failed %d times in a row since %s: %s", c.Name, c.Target, n, since.Format(time.RFC3339), why)
+				return fmt.Sprintf("check %s (%s) failed %d times in a row since %s: %s", c.Name, what, n, since.Format(time.RFC3339), why)
 			}})
 	}
 	return out, nil

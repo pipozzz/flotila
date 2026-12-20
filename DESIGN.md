@@ -115,6 +115,14 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   Consul service, which picks the page by the Host header, so the admin
   UI is not reachable on that domain. The edge renders it only when no
   app serves the domain (two sites for one host would break the reload).
+- **Heartbeat checks** are the same records with `type: heartbeat`: the
+  job pings `/ping/<token>` on any replica, so pings update the check's
+  state with check-and-set (`UpdateCheckState`), and the lease holder of
+  the uptime loop records a *missed* result once the interval plus grace
+  passed (then once per interval), through the same check-and-set. A
+  random token in the URL rather than the check's ID plus a signature:
+  jobs only need `curl`, and rotation is a new token. Lookup by token
+  scans the checks (a handful per cluster), compared in constant time.
 - **MCP for AI agents** (`POST /api/mcp`) is a thin layer over the API,
   not a second one: each tool sends a request through the API's own routes
   with the caller's Authorization header, so need(...) does the role,
