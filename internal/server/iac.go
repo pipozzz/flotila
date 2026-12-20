@@ -170,7 +170,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 				for k := range a.Env {
 					c["env"].(map[string]any)[k] = nil // secrets stay on the server
 				}
-				if b, ok := c["backup"].(map[string]any); ok {
+				if b, ok := c["backup"].(map[string]any); ok && b["kind"] != app.BackupVolumes {
 					b["source"] = nil
 				}
 				ad[a.Name] = c
@@ -250,7 +250,11 @@ func canonApp(a *app.App, token string) map[string]any {
 	}
 	c["env"] = env
 	if a.Backup != nil {
-		c["backup"] = map[string]any{"kind": a.Backup.Kind, "schedule": a.Backup.Schedule, "keep_daily": a.Backup.KeepDaily, "source": a.Backup.Source}
+		bk := map[string]any{"kind": a.Backup.Kind, "schedule": a.Backup.Schedule, "keep_daily": a.Backup.KeepDaily}
+		if a.Backup.Kind != app.BackupVolumes {
+			bk["source"] = a.Backup.Source
+		}
+		c["backup"] = bk
 	}
 	links := []map[string]any{}
 	for _, l := range a.Databases {
@@ -824,7 +828,7 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 	}
 	body["env"] = envOut
 	if b, ok := body["backup"].(map[string]any); ok {
-		if src, _ := b["source"].(string); src == "" {
+		if src, _ := b["source"].(string); src == "" && b["kind"] != app.BackupVolumes {
 			if cur == nil || cur.Backup == nil || cur.Backup.Kind != b["kind"] {
 				return nil, nil, errors.New("backup.source: null keeps the current value, but there is none")
 			}

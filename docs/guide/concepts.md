@@ -166,3 +166,37 @@ losing that node takes the app down until the node returns. Keep state in a
 database where you can. A new volume is empty and hides whatever the image had
 at that path. Deleting the app keeps the data (re-creating it finds it again)
 unless you pass `?purge_data=true`.
+
+### Volume backups
+
+`"backup":{"kind":"volumes","schedule":"0 3 * * *","keep_daily":14}` backs
+up every volume of every service with restic into the cluster's backup
+repository (the same one databases use), one snapshot per service, tagged
+with the service. The backup runs on the volumes' node while the service
+keeps running, so files are as they were when restic read them: an app
+that writes a file in several steps (or an embedded database such as
+SQLite in the middle of a write) may need a quiet moment; real databases
+belong in [flotila's databases](/guide/databases), which dump consistently.
+In the UI: **What to back up → Service volumes** in the app form; the
+app's **Backups** tab lists the snapshots and has **Back up now**
+(`POST /api/apps/{id}/backups`). A [rollout](/guide/rollouts) with
+pre-change backups runs it before changing the app.
+
+A restore (admin) picks a snapshot, which names its service:
+
+1. the service is stopped (the app shows `restoring` and every deploy
+   keeps that service at zero instances meanwhile);
+2. a restore job on the volumes' node replaces each volume with the
+   snapshot's copy: files that are not in the snapshot are deleted, a
+   volume added after the snapshot is left alone;
+3. once it ends, successful or not, the service starts again (within
+   about 10 seconds; the restore's log is on the Backups tab).
+
+```sh
+curl -X POST -H "Authorization: Bearer $T" $URL/api/apps/$app/restore \
+  -d '{"snapshot":"8e0dadbf","service":"web"}'
+```
+
+The older kinds back up data outside flotila: `postgres` (`source`: a
+database URL, dumped with pg_dump) and `volume` (`source`: a host path on
+the node the backup runs on).

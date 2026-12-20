@@ -170,10 +170,10 @@ export const api = {
   // The second backup repository (admin): GET never returns the secrets.
   backupCopy: () => req('GET', '/api/backups/copy'),
   putBackupCopy: (body) => req('PUT', '/api/backups/copy', body),
-  restore: (kind, id, snapshot, node, repo) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}) }),
+  restore: (kind, id, snapshot, node, repo, service) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}) }),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
-  backupNow: (id) => req('POST', `/api/dbs/${enc(id)}/backups`),
+  backupNow: (id, kind = 'dbs') => req('POST', `/api/${kind}/${enc(id)}/backups`),
   // Restore drills (backup.drill): recorded runs, start one now.
   drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
   runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),

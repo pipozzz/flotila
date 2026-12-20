@@ -275,7 +275,8 @@
       const v = l.parts[p.k].trim()
       if (v && !envKeyRe.test(v)) e[`link.${db}.${p.k}`] = `“${v}” is not a valid variable name.`
     }
-    if (backup.kind && !backup.source.trim() && !(hadBackup && editing)) e.bsource = 'Enter what to back up.'
+    if (backup.kind && backup.kind !== 'volumes' && !backup.source.trim() && !(hadBackup && editing)) e.bsource = 'Enter what to back up.'
+    if (backup.kind === 'volumes' && !services.some((s) => s.volumes?.length)) e.bsource = 'No service has a volume: add one, or back up something else.'
     return e
   })
   const sectionErr = $derived({
@@ -373,7 +374,7 @@
     b.env_groups = envGroups
     if (envMode === 'clear') b.env = {}
     else if (envMode === 'replace') b.env = Object.fromEntries(envRows.filter((r) => r.k).map((r) => [r.k, r.v]))
-    b.backup = backup.kind ? { kind: backup.kind, source: backup.source.trim(), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
+    b.backup = backup.kind ? { kind: backup.kind, ...(backup.kind === 'volumes' ? {} : { source: backup.source.trim() }), schedule: backup.schedule.trim() || '0 3 * * *', keep_daily: +backup.keep_daily || 14 } : null
     return $state.snapshot(b) // plain data, no reactive proxies
   }
 
@@ -1182,22 +1183,27 @@
       <!-- Backup -->
       <section id="sec-backup" class="card scroll-mt-20 p-5 sm:p-6" aria-labelledby="h-bk">
         <h2 id="h-bk" class="text-[16px] font-semibold">Backup</h2>
-        <p class="mt-1 text-[13px] text-muted">For data outside flotila. Databases created in flotila have their own backups.</p>
+        <p class="mt-1 text-[13px] text-muted">The services' volumes, or data outside flotila. Databases created in flotila have their own backups.</p>
         <div class="mt-4">
           <Choice label="What to back up" bind:value={backup.kind} options={[
             { value: '', title: 'Nothing', sub: 'No backup', icon: 'x' },
+            { value: 'volumes', title: 'Service volumes', sub: 'Every volume via restic', icon: 'shield' },
             { value: 'postgres', title: 'External Postgres', sub: 'pg_dump via URL', icon: 'db' },
             { value: 'volume', title: 'Host directory', sub: 'Files via restic', icon: 'layers' },
           ]} />
         </div>
         {#if backup.kind}
           <div class="mt-5 grid gap-5 sm:grid-cols-2">
+            {#if backup.kind === 'volumes'}
+              <p class="text-[12.5px] text-muted sm:col-span-2 {err('bsource') ? '!text-bad' : ''}">{err('bsource') || 'Each service with volumes is backed up on its node while it runs (one snapshot per service). A restore stops the service, replaces its volumes and starts it again.'}</p>
+            {:else}
             <div class="sm:col-span-2">
               <Field label={backup.kind === 'postgres' ? 'Postgres URL' : 'Host path'} id="f-bsrc" error={err('bsource')} hint={hadBackup ? 'Leave empty to keep it (the value is never shown).' : ''}>
                 <input id="f-bsrc" class="input mono" type={backup.kind === 'postgres' ? 'password' : 'text'} bind:value={backup.source} autocomplete="off"
                   placeholder={hadBackup ? 'unchanged' : backup.kind === 'postgres' ? 'postgres://user:pass@host/db' : '/srv/data'} aria-invalid={!!err('bsource')} />
               </Field>
             </div>
+            {/if}
             <Field label="Schedule" id="f-bsch" hint="Cron expression, server time.">
               <input id="f-bsch" class="input mono" bind:value={backup.schedule} placeholder="0 3 * * *" />
               <div class="mt-2 flex flex-wrap gap-1.5">

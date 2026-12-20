@@ -54,6 +54,7 @@ resource "flotila_app" "api" {
 
 ### Optional
 
+- `backup` (Attributes) Periodic restic backup of the app's data into the cluster's backup repository. (see [below for nested schema](#nestedatt--backup))
 - `databases` (Attributes List) Linked databases of the same environment. (see [below for nested schema](#nestedatt--databases))
 - `env` (Map of String, Sensitive) Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values.
 - `env_groups` (List of String) Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name.
@@ -242,6 +243,20 @@ Optional:
 - `exclude` (List of Number) Rule IDs to remove for this service, e.g. [942100].
 - `paranoia` (Number) The CRS paranoia level, 1 (default) to 4.
 
+
+
+<a id="nestedatt--backup"></a>
+### Nested Schema for `backup`
+
+Required:
+
+- `kind` (String) volumes (every service volume), postgres (an external database at source) or volume (a host path at source).
+- `schedule` (String) Cron expression, e.g. 0 3 * * *.
+
+Optional:
+
+- `keep_daily` (Number) Daily snapshots to keep (default 14).
+- `source` (String, Sensitive) postgres: the database URL; volume: the host path. Write-only. Not with volumes.
 
 
 <a id="nestedatt--databases"></a>

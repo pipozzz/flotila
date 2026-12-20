@@ -244,10 +244,12 @@
         </div>
       {/if}
     {:else if tab === 'backups' && app?.backup}
-      <Backups o={{ kind: 'apps', id, name: app.name, backup: app.backup, editHref: href.editApp(id), showNode: app.backup.kind === 'volume',
-        summary: app.backup.kind === 'volume' ? 'Host directory via restic' : 'External Postgres via pg_dump',
+      <Backups o={{ kind: 'apps', id, name: app.name, backup: app.backup, editHref: href.editApp(id), showNode: app.backup.kind === 'volume', restoring: app.restoring,
+        summary: app.backup.kind === 'volumes' ? 'Service volumes via restic' : app.backup.kind === 'volume' ? 'Host directory via restic' : 'External Postgres via pg_dump',
         target: app.backup.kind === 'volume' ? 'the backed-up host path' : 'the backed-up database',
-        warn: app.backup.kind === 'volume'
+        warn: app.backup.kind === 'volumes'
+          ? 'The service stops, its volumes are replaced with the snapshot (files that are not in it are deleted), and it starts again when the restore ends.'
+          : app.backup.kind === 'volume'
           ? 'Files are written back to the host path on the node the backup ran on; files that are not in the backup are deleted. The app keeps running: restart it afterwards if it caches data.'
           : 'Tables in the backup are dropped and re-created in the database the backup reads from; current data in them is replaced.' }} />
     {:else if tab === 'builds' && hasSource}

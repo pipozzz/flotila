@@ -9,7 +9,8 @@
   import { splitId, since } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  // o: { kind, id, name, backup, peers, editHref, summary, warn, target, showNode }
+  // o: { kind, id, name, backup, peers, editHref, summary, warn, target, showNode, restoring }
+  // Snapshots of service volumes carry service: the restore stops it.
   let { o } = $props()
 
   let from = $state(untrack(() => o.id)) // the snapshot source; starts as this item
@@ -44,6 +45,12 @@
   })
   $effect(() => { last?.logs; if (logBox) queueMicrotask(() => (logBox.scrollTop = logBox.scrollHeight)) })
 
+  let backingUp = $state(false)
+  async function backupNow() {
+    backingUp = true
+    try { await api.backupNow(o.id, o.kind); toast('Backup started: the snapshot shows up here when it is done') } catch (e) { toast(e.message, 'bad') } finally { backingUp = false }
+  }
+
   // ---- restore ----
   let pick = $state(null)
   let open = $state(false)
@@ -53,7 +60,7 @@
   async function restore() {
     busy = true
     try {
-      await api.restore(o.kind, o.id, pick.id, pick.node, repo)
+      await api.restore(o.kind, o.id, pick.id, pick.node, repo, pick.service)
       toast('Restore started')
       open = false
       await poll()
@@ -84,10 +91,14 @@
           <p class="mt-1 text-[13px] text-muted">Nothing is backed up, so there is nothing to restore. A disk failure would lose the data.</p>
         {/if}
       </div>
+      {#if can.deploy(o.id) && o.backup && o.kind === 'apps'}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}
       {#if can.deploy(o.id)}<a href={o.editHref} class="btn-outline"><Icon name="settings" class="size-3.5" />{o.backup ? 'Change schedule' : 'Turn on backups'}</a>{/if}
     </div>
   </section>
 
+  {#if o.restoring}
+    <p class="flex items-center gap-2 rounded-xl border border-info/40 bg-info/[.06] px-4 py-3 text-[13px] text-info"><Icon name="rotate" class="size-4 animate-spin" />Service {o.restoring.service} is stopped while its volumes are restored from snapshot {o.restoring.snapshot.slice(0, 8)}; it starts again when the restore ends.</p>
+  {/if}
   {#if last}
     <section class="card overflow-hidden" aria-labelledby="h-rs" aria-live="polite">
       <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
@@ -139,6 +150,7 @@
                 <span class="block text-[13.5px] font-medium">{when(s.time)}{#if i === 0}<span class="ml-2 rounded-md bg-ok/10 px-1.5 py-0.5 text-[11px] font-semibold text-ok">latest</span>{/if}</span>
                 <span class="block text-[12px] text-faint"><span class="mono">{s.short_id}</span> · {since(s.time)}{#if o.showNode}{' '}· node <span class="mono">{s.node || 'unknown'}</span>{/if}</span>
               </span>
+              {#if s.service}<span class="chip" title="The volumes of this service"><Icon name="layers" class="size-3" />{s.service}</span>{/if}
               {#if can.admin(o.id)}
                 <button type="button" class="btn-outline h-8 text-[12.5px]" disabled={active} onclick={() => ask(s)}><Icon name="rotate" class="size-3.5" />Restore</button>
               {/if}
@@ -161,7 +173,7 @@
           <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface text-accent"><Icon name="shield" class="size-4" /></span>
           <span class="min-w-0">
             <span class="block font-medium">Snapshot {pick.short_id} · {when(pick.time)}</span>
-            <span class="block text-muted">{repo === 'copy' ? 'From the second repository, ' : ''}{fromPeer ? `From ${peerLabel(from)} into ${o.target}` : `Into ${o.target}`}{#if o.showNode && pick.node}{' '}on node <span class="mono">{pick.node}</span>{/if}</span>
+            <span class="block text-muted">{repo === 'copy' ? 'From the second repository, ' : ''}{fromPeer ? `From ${peerLabel(from)} into ${o.target}` : pick.service ? `Into the volumes of service ${pick.service}` : `Into ${o.target}`}{#if o.showNode && pick.node}{' '}on node <span class="mono">{pick.node}</span>{/if}</span>
           </span>
         </div>
         <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{o.warn}</span></p>

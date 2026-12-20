@@ -68,7 +68,8 @@ Nothing on the cluster helps once it is gone, so keep these somewhere else
    ```
 
    Apps whose data lives in volumes with a `backup`: save the app, then
-   restore its backup the same way (`/api/apps/{id}/backups`, `/restore`).
+   restore its backup the same way (`/api/apps/{id}/backups`, `/restore`;
+   kind `volumes` restores one service at a time: pass its `service`).
 
 4. **More nodes**: run the join command that bootstrap.sh printed (or
    `--join-command`). Cluster autoscaling groups keep working, but servers

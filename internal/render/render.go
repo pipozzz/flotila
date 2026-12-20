@@ -282,8 +282,8 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			}
 		}
 	}
-	if a.Asleep(sv.Name) {
-		// Asleep: no instance, the autoscaler off until it wakes.
+	if a.Asleep(sv.Name) || a.RestoringService(sv.Name) {
+		// Asleep, or its volumes being restored: no instance, the autoscaler off until it wakes.
 		tg.Count = ptr(0)
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
 		if tg.Scaling != nil {
@@ -357,6 +357,9 @@ func BackupJobID(appName string) string { return "flotila-backup-" + appName }
 // The backup source (DSN) is read from nomad/jobs/<job id> as SOURCE.
 func BackupJob(a *app.App) *api.Job {
 	b := a.Backup
+	if b.Kind == app.BackupVolumes {
+		panic("render: volume backups need the volumes' locations: VolumeBackupJob")
+	}
 	bj := newBackup(BackupJobID(a.ID), a.ID, b.Schedule)
 	backupPath := "/alloc/data"
 	switch b.Kind {

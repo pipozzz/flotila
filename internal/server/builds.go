@@ -476,6 +476,9 @@ func (s *Server) reconcileOnce() {
 	}
 	for _, n := range names {
 		a, err := s.store.Get(n)
+		if err == nil && a.Restoring != nil {
+			s.finishVolumeRestore(a)
+		}
 		if err != nil || a.Source == nil {
 			continue
 		}

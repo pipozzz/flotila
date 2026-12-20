@@ -451,7 +451,7 @@ function appDetail(id) {
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
           error_pages: { 503: 'Staging is starting up. Try again in a minute.' } } : {}),
       })),
-      backup: s.name === 'ghost' ? { kind: 'volume', source: '/srv/ghost/content', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+      backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
       sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
       scheduled: s.environment === 'staging' && s.services.some((v) => !v.port) ? Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 7 * * 1-5', count: 1, since: new Date(Date.now() - 3 * 3600e3).toISOString() }])) : undefined,
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
@@ -2361,7 +2361,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       ...(_def ? { failover: _def.failover } : id === 'shop--production--main' ? { failover: { after_seconds: 60 }, failovers: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), from: 1, to: 0, reason: 'node node-3 down since ' + new Date(Date.now() - 3 * 86400e3 - 75e3).toISOString().slice(0, 19) + 'Z' }] } : {}) },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
-  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
+  if (method === 'POST' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/preview-data$/))) {
@@ -2417,14 +2417,18 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
     const from = url.searchParams.get('from') || decodeURIComponent(m[2])
     await wait(700) // listing asks restic, which is slow
-    return snapshotsOf(from, m[1] === 'apps')
+    const list = snapshotsOf(from, m[1] === 'apps')
+    const def = m[1] === 'apps' ? defs[from] ?? appDetail(from)?.app : null
+    const vol = def?.backup?.kind === 'volumes' ? def.services.find((v) => v.volumes?.length) : null
+    return vol ? list.map((x) => ({ ...x, tags: [...x.tags, 'flotila-svc=' + vol.name], service: vol.name })) : list
   }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/restore$/))) {
     const id = decodeURIComponent(m[2])
     const cur = restores[id]
     if (method === 'GET') return cur ? restoreView(cur) : {}
     if (cur && restoreView(cur).status !== 'succeeded') fail(409, `restore ${cur.id} is still running`)
-    restores[id] = { id: 'r' + Date.now().toString(36), snapshot: body.snapshot, started: Date.now(), kind: m[1], target: id }
+    if (body?.service && !(defs[id] ?? appDetail(id)?.app)?.services?.find((v) => v.name === body.service)?.volumes?.length) fail(422, 'service: the service whose volumes the snapshot holds')
+    restores[id] = { id: 'r' + Date.now().toString(36), snapshot: body.snapshot, started: Date.now(), kind: m[1], target: body.service ? `${id} (service ${body.service})` : id }
     return { name: id, restore_id: restores[id].id }
   }
   throw new Error(`mock: ${method} ${p} not handled`)
