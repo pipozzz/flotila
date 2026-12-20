@@ -8880,6 +8880,55 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("health checks", func(t *testing.T) {
+		root.t = t
+		// An admin with a password and no second factor.
+		root.must(200, "PUT", "/api/users/ithealthadm", map[string]any{"role": "admin", "password": "it-password-123"})
+		defer root.must(204, "DELETE", "/api/users/ithealthadm", nil)
+		rep := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
+		byID := map[string]any{}
+		for _, c := range get(rep, "checks").([]any) {
+			byID[fmt.Sprint(get(c, "id"))] = c
+			if st := get(c, "status"); st != "ok" && st != "warn" && st != "fail" || get(c, "title") == "" || get(c, "finding") == "" {
+				t.Fatalf("check: %v", c)
+			}
+		}
+		for _, id := range []string{"raft", "versions", "nodes", "disk", "clock", "edge", "certificates", "backups", "drills", "components", "registry", "token", "two_factor", "schema"} {
+			if byID[id] == nil {
+				t.Fatalf("no check %s: %v", id, rep)
+			}
+		}
+		// One dev server: no failure tolerance.
+		if get(byID["raft"], "status") != "warn" || get(byID["nodes"], "status") != "ok" || get(byID["schema"], "status") != "ok" || get(byID["clock"], "status") != "ok" {
+			t.Fatalf("cluster checks: raft %v, nodes %v, schema %v, clock %v", byID["raft"], byID["nodes"], byID["schema"], byID["clock"])
+		}
+		if tf := byID["two_factor"]; get(tf, "status") != "warn" || !slices.Contains(get(tf, "items").([]any), any("ithealthadm")) {
+			t.Fatalf("two_factor: %v", tf)
+		}
+		if get(rep, "status") == "ok" || get(rep, "counts", "warn").(float64) < 2 {
+			t.Fatalf("report: %v %v", get(rep, "status"), get(rep, "counts"))
+		}
+		// Cached for 30 s without refresh.
+		if again := root.must(200, "GET", "/api/health/checks", nil); get(again, "checked") != get(rep, "checked") {
+			t.Fatalf("not cached: %v vs %v", get(again, "checked"), get(rep, "checked"))
+		}
+
+		// The hourly run records the statuses and reports what fails.
+		s.healthOnce(context.Background(), time.Now().UTC())
+		st, err := s.store.GetHealth()
+		if err != nil || st.Checked.IsZero() || st.Statuses["raft"] != "warn" || st.Statuses["two_factor"] != "warn" {
+			t.Fatalf("health state: %+v %v", st, err)
+		}
+		for _, f := range st.Failures {
+			if st.Statuses[f.Check] != "fail" {
+				t.Fatalf("failure of a check that does not fail: %+v", f)
+			}
+		}
+		if len(s.healthEvents(time.Now().Add(-time.Hour))) != len(st.Failures) {
+			t.Fatalf("events: %v vs %v", s.healthEvents(time.Now().Add(-time.Hour)), st.Failures)
+		}
+	})
+
 	t.Run("upgrade", func(t *testing.T) {
 		root.t = t
 		os.Setenv("FLOTILA_RELEASES_API", "off")

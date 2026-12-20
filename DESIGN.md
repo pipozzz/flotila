@@ -787,6 +787,15 @@ data, so only the project's admins get them.
   `digest` whose text is the summary, with an HTML part for email
   (multipart/alternative). The per-project state keeps only the due time
   last sent, which makes the loop idempotent across replicas and restarts.
+- **Health checks** (`server/health.go`): each check reuses what a page
+  already computes (the cluster view, the edge's certificate probes, the
+  components' state, backup job children, drill records) through the
+  handlers called in-process, so the checks and the pages cannot
+  disagree. Clocks come from each node's host stats timestamp against
+  this replica's (less half the round trip). The hourly run keeps only
+  the last statuses and the transitions to fail in `flotila/health`;
+  notifications read those like other recorded events, at most one per
+  check a day, so a flapping check does not page every hour.
 - **Password rotation** (`Database.Rotate`): the running server takes the
   new password from the rotation itself (exec on the primary: `ALTER USER`,
   `ACL SETUSER`), so with rotation on the db task's password template is

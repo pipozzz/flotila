@@ -1880,6 +1880,27 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { ...rec, apps: 0 }
   }
   if (p === '/api/cluster') { tickUpgrade(); return structuredClone(cluster) }
+  if (p === '/api/health/checks') {
+    const checks = [
+      { id: 'raft', category: 'cluster', title: 'Raft quorum', status: 'ok', finding: '3 servers, tolerates 1 failure(s)', docs: '/guide/cluster' },
+      { id: 'versions', category: 'cluster', title: 'Nomad and Consul versions', status: 'ok', finding: 'Nomad 1.11.1 (6), Consul 1.21.2 (3)', docs: '/guide/upgrading' },
+      { id: 'nodes', category: 'cluster', title: 'Nodes', status: 'ok', finding: '3 node(s) ready', docs: '/guide/cluster' },
+      { id: 'disk', category: 'cluster', title: 'Disk and memory', status: 'warn', finding: 'node-3: disk / 88%', items: ['node-3: disk / 88%'], hint: 'free space (docker system prune on the node, old volumes) or add a disk; at 100% databases stop', docs: '/guide/cluster' },
+      { id: 'clock', category: 'cluster', title: 'Clocks', status: 'ok', finding: '3 node(s) within 2s of the control plane (largest 40ms on node-2)', docs: '/guide/cluster' },
+      { id: 'edge', category: 'edge', title: 'Edge nodes', status: 'ok', finding: '2 edge nodes healthy', docs: '/guide/edge' },
+      { id: 'certificates', category: 'edge', title: 'Certificates', status: 'fail', finding: '1 of 9 certificates need attention', items: ['analytics.example.com: missing (no such host)'], hint: "check the domain's DNS points at the edge; the Edge page shows the ACME error", docs: '/guide/edge' },
+      { id: 'backups', category: 'data', title: 'Backups', status: 'warn', finding: '1 database(s) without backups', items: ['shop--staging--cache'], hint: 'set backup.schedule on each database that holds data you need', docs: '/guide/databases#backup-retention-and-a-second-repository' },
+      { id: 'drills', category: 'data', title: 'Restore drills', status: 'ok', finding: '1 database(s) drilled, the last drills passed', docs: '/guide/databases#restore-drills' },
+      { id: 'components', category: 'platform', title: 'Components', status: 'warn', finding: 'older than this release: Central logs', items: ['Central logs'], hint: 'update them on the Components page (a plan shows what changes)', docs: '/guide/components' },
+      { id: 'registry', category: 'platform', title: 'Build registry', status: 'ok', finding: 'registry.example.com answers (401)', docs: '/guide/builds' },
+      { id: 'token', category: 'security', title: 'Control plane token', status: 'ok', finding: 'workload identity (the task\'s own token)', docs: '/guide/install' },
+      { id: 'two_factor', category: 'security', title: 'Two-factor sign-in of admins', status: 'warn', finding: '1 of 2 admins sign in with a password alone: ops', items: ['ops'], hint: 'turn on two-factor sign-in (Account page: an authenticator app or a passkey)', docs: '/guide/sign-in' },
+      { id: 'schema', category: 'platform', title: 'Data schema', status: 'ok', finding: 'schema v60, flotila dev, writable', docs: '/guide/upgrading' },
+    ]
+    const counts = { ok: 0, warn: 0, fail: 0 }
+    for (const c of checks) counts[c.status]++
+    return { checked: new Date().toISOString(), status: counts.fail ? 'fail' : counts.warn ? 'warn' : 'ok', counts, checks }
+  }
   if (p === '/api/pools') {
     const by = { default: { name: 'default', nodes: 0, ready: 0 } }
     for (const n of cluster.nodes) {

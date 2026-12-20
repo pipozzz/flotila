@@ -9,6 +9,7 @@
   import Toggle from '../components/form/Toggle.svelte'
   import ClusterUpgrades from '../components/ClusterUpgrades.svelte'
   import History from '../components/History.svelte'
+  import HealthChecks from '../components/HealthChecks.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -124,6 +125,8 @@
         <p class="mt-0.5 text-[12px] {versions.length > 1 ? 'text-warn' : 'text-faint'}">{versions.length > 1 ? 'Mixed versions: an upgrade is in progress or unfinished' : 'Same version everywhere'}</p>
       </div>
     </div>
+
+    <HealthChecks />
 
     {#if !c.servers_error && c.servers.length}
       <section class="card mt-4 overflow-x-auto" aria-labelledby="h-srv">

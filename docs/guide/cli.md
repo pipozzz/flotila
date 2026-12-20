@@ -83,6 +83,13 @@ flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from s
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+## Doctor
+
+`flotila doctor` (admins) prints the [platform health
+checks](/guide/cluster#health-checks) with a fix for each problem and
+exits 0 when all pass, 1 with warnings, 2 with failures, so a cron job or
+CI can run it. `-q` prints only what is not ok, `-json` the report.
+
 ## Proxy
 
 `flotila proxy` opens a local port that tunnels to a database or an app's

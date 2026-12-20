@@ -20,6 +20,7 @@ without polling the whole API.
 | `update_available` | an image watch found a newer tag |
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
+| `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `access_requested`, `access_decided`, `access_break_glass` | [just-in-time access](/guide/access) asked for, approved or rejected, or taken with break glass |
 | `terminal_session` | a terminal session ended: who, which app or database, `duration_s`, and `recording` (the ID when it was [recorded](/guide/terminal-recording)) |

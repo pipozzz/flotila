@@ -362,7 +362,11 @@ putApp and a build's deploy, images pinned to the verified digest
 `internal/cosign`, `registry/oci.go` with the fake `registry/regtest`,
 `server/signatures.go`, docs/guide/signatures.md; keyless Sigstore
 identities: TUF trust root, Fulcio and Rekor checks on the stdlib,
-`internal/sigstore`, `server/sigstore.go`); cluster page (nodes, Raft servers, drain,
+`internal/sigstore`, `server/sigstore.go`); platform health checks (Raft, versions, nodes, disk, clocks, edge,
+certificates, backups, drills, components, registry, token, admins' 2FA,
+schema; `GET /api/health/checks`, `flotila doctor`, hourly run with
+`health_check_failed`, `server/health.go`, Health card on the Cluster
+page); cluster page (nodes, Raft servers, drain,
 eligibility, join command for client nodes, removing down nodes;
 `server/cluster.go`, `test/bootstrap/cluster.sh`); CrowdSec at the edge (Local API job and
 agents on the edge nodes reading the edge's access log from Docker, bouncer

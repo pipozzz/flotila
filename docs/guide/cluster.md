@@ -9,6 +9,45 @@
 - **Servers**: the Raft members with their version, leader, and health;
   how many servers a majority needs and how many failures the cluster
   survives.
+- **Health**: the platform checks below, problems first.
+
+## Health checks
+
+The **Health** card on the Cluster page (and `flotila doctor`, `GET
+/api/health/checks`) looks at the parts that can be quietly misconfigured
+and says what to do about each:
+
+| Check | Warns | Fails |
+| --- | --- | --- |
+| Raft quorum | fewer than 3 servers, or no failure tolerance now | Raft unhealthy |
+| Nomad and Consul versions | nodes or servers on different versions | |
+| Nodes | a node down | Docker unhealthy on a node |
+| Disk and memory | a disk at 85%, memory at 90% | a disk at 95% |
+| Clocks | a node's clock 2 s off the control plane's | 30 s off |
+| Edge nodes | one edge node only, or some unhealthy | no edge, or none healthy, while apps have domains |
+| Certificates | one expiring within 14 days | expired, untrusted or missing |
+| Backups | a database without backups, or none succeeded in 48 h on a daily schedule | the last run failed |
+| Restore drills | none run, or the last older than 45 days | the last drill failed |
+| Components | degraded, or older than this release | down |
+| Build registry | | `/v2/` not reachable or 5xx |
+| Control plane token | expires within 14 days, a management token, ACLs off | expired |
+| Two-factor sign-in | an admin with a password and no TOTP or passkey | |
+| Data schema | | the replica is read-only (schema mismatch, migration) |
+
+Databases in previews and in environment copies with a TTL need no
+backups and are skipped. The result is cached for 30 seconds; **Check
+now** (`?refresh=true`) runs them again.
+
+```sh
+flotila doctor        # every check; exit 0 ok, 1 warning, 2 failure
+flotila doctor -q     # only what is not ok
+flotila doctor -json
+```
+
+Every hour one replica runs the checks and records them; a check that
+turns to fail sends `health_check_failed` to the
+[notification channels](/guide/notifications) that subscribe to it (at
+most once a day per check).
 
 ## Maintenance: drain
 
