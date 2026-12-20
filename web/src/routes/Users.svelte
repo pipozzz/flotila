@@ -10,6 +10,7 @@
   import Teams from '../components/Teams.svelte'
   import TokenList from '../components/TokenList.svelte'
   import Sessions from '../components/Sessions.svelte'
+  import SignIns from '../components/SignIns.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
   import { api } from '../lib/api.js'
   import { session, fleet } from '../lib/data.svelte.js'
@@ -289,6 +290,10 @@
           <details class="rounded-lg border border-line px-3 py-2.5">
             <summary class="cursor-pointer text-[13px] font-medium">Sessions</summary>
             <div class="mt-3"><Sessions base="/api/users/{encodeURIComponent(ed.name)}/sessions" own={ed.self} /></div>
+          </details>
+          <details class="rounded-lg border border-line px-3 py-2.5">
+            <summary class="cursor-pointer text-[13px] font-medium">Sign-in history</summary>
+            <div class="mt-3"><SignIns base="/api/users/{encodeURIComponent(ed.name)}/signins" /></div>
           </details>
         {/if}
       </form>

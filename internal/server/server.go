@@ -237,6 +237,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/users/{name}/sessions", s.need(A, s.listSessions))
 	mux.HandleFunc("DELETE /api/users/{name}/sessions", s.need(A, s.deleteSessions))
 	mux.HandleFunc("DELETE /api/users/{name}/sessions/{id}", s.need(A, s.deleteSession))
+	mux.HandleFunc("GET /api/me/signins", s.need(V, s.listSignIns))
+	mux.HandleFunc("GET /api/users/{name}/signins", s.need(A, s.listSignIns))
 	mux.HandleFunc("GET /api/sso", s.publicSSO)
 	mux.HandleFunc("GET /api/sso/{name}/login", s.ssoLogin)
 	mux.HandleFunc("GET /api/sso/{name}/callback", s.ssoCallback)

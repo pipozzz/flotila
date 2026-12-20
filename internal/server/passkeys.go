@@ -405,12 +405,20 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var u *auth.User
 	fail := func(user string, why error) {
 		s.logins.failed("ip:" + ip)
 		if user != "" {
 			s.logins.failed("u:" + user)
 		}
 		slog.Warn("passkey sign-in failed", "user", user, "ip", ip, "why", why)
+		if u != nil { // a known account (signins.go)
+			m := "passkey"
+			if purpose == "2fa" {
+				m = "password+passkey"
+			}
+			s.recordSignIn(r, u.Name, m, "failed", "passkey not accepted: "+why.Error())
+		}
 		httpErr(w, 401, errors.New("that passkey did not sign you in"))
 	}
 	f, err := decodeFields(&body.ID, &body.ClientDat, &body.AuthData, &body.Signature, &body.Handle)
@@ -418,7 +426,6 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 400, err)
 		return
 	}
-	var u *auth.User
 	if purpose == "2fa" {
 		if s.logins.blocked("u:"+st.User, loginMaxUser) {
 			httpErr(w, http.StatusTooManyRequests, errors.New("too many failed sign-ins; try again in a few minutes"))
@@ -467,6 +474,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	if u.Disabled {
 		slog.Warn("login refused: disabled", "user", u.Name, "ip", ip)
+		s.recordSignIn(r, u.Name, "passkey", "refused", "account disabled")
 		httpErr(w, http.StatusForbidden, errors.New("this account is disabled"))
 		return
 	}
@@ -486,6 +494,7 @@ func (s *Server) passkeyLogin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.recordSignIn(r, u.Name, method, "ok", "")
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip, "with", method)
 	s.audit(u.Name, "LOGIN", r, http.StatusOK, method+" sign-in")
 	writeJSON(w, s.identityFor(u, "session", nil).view())

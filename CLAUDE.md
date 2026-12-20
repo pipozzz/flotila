@@ -497,7 +497,13 @@ service's `metrics`: port, path, interval; a Consul service `<id>-<svc>-metrics`
 `apps` with labels `flotila_app`/`flotila_service`; names, labels, charts and saved charts in
 `flotila/metric-charts/<app>` from structured queries with `flotila_app` injected, alert kind
 `metric` with `below`; `app/metrics.go`, `render/metrics.go`, `server/appmetrics.go`,
-`store/metriccharts.go`, docs/guide/app-metrics.md).
+`store/metriccharts.go`, docs/guide/app-metrics.md); sign-in history (password,
+passkey and SSO attempts on existing accounts with address, agent summary, method and
+result in `flotila/signins/<user>`: 100 entries of 90 days, at most 50 failures, devices
+apart; `auth_new_device` for an agent + /24 or /48 not seen in 90 days, mailed to the
+user's email contacts or SSO email, `auth_failures` at the fifth failure in 15 min;
+`GET /api/me/signins`, `/api/users/{name}/signins`, Account and Users pages;
+`server/signins.go`, `store/signins.go`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

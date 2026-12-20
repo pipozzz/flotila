@@ -957,6 +957,26 @@ data, so only the project's admins get them.
 - Failed logins: 5 per account and 20 per address in 5 minutes, per replica.
   (An attacker can lock an account's password login for 5 minutes; tokens and
   `FLOTILA_TOKEN` are unaffected.)
+- **Sign-in history** in `flotila/signins/<user>` (one variable per user,
+  check-and-set; `server/signins.go`, `store/signins.go`): the newest 100
+  attempts of 90 days, at most 50 of them failures, so a flood of wrong
+  passwords never pushes real sign-ins out, and up to 40 devices (agent
+  summary + /24 or /48 network, last seen) apart from the entries, so
+  failures cannot evict a known device and cause false "new device" mail;
+  about 25 KiB at worst. Only attempts on existing accounts are written:
+  a guessed username creates nothing (an attacker cannot fill Raft with
+  records), and the per-replica throttle caps the writes per account. The
+  first recorded sign-in sets the baseline (`since`) and is not "new", so
+  upgrading does not mail every user. `auth_failures` fires on the attempt
+  that makes the fifth failure since the last success within 15 minutes:
+  the check-and-set write makes that one attempt on one replica, so no
+  claim in the notify variable is needed, and both events are sent by the
+  replica that served the sign-in rather than found by the notify loop
+  (scanning every user's history every 20 s would cost more than the
+  events are worth). The user's email is their email contact methods, else
+  an SSO-linked email, through an existing email channel's SMTP: users have
+  no email field of their own. CI token exchanges are not recorded: they
+  have no account and are already `LOGIN` audit events.
 - `FLOTILA_TOKEN` stays a break-glass admin ("root"). With no token and no
   users the API is open (dev only).
 - Every write is logged: `audit user=… via=session|token|root method path`.

@@ -8,6 +8,7 @@
   import TwoFactor from '../components/TwoFactor.svelte'
   import Passkeys from '../components/Passkeys.svelte'
   import Sessions from '../components/Sessions.svelte'
+  import SignIns from '../components/SignIns.svelte'
   import McpConnect from '../components/McpConnect.svelte'
   import Contacts from '../components/Contacts.svelte'
   import { api } from '../lib/api.js'
@@ -97,6 +98,11 @@
       <h2 id="h-sess" class="text-[15px] font-semibold">Sessions</h2>
       <p class="mb-4 mt-1 text-[13px] text-muted">Browsers signed in to your account. Revoke one you do not recognise, then change your password.</p>
       <Sessions />
+    </section>
+    <section class="card mt-6 p-6" aria-labelledby="h-signins">
+      <h2 id="h-signins" class="text-[15px] font-semibold">Sign-in history</h2>
+      <p class="mb-4 mt-1 text-[13px] text-muted">Sign-ins and failed attempts of the last 90 days. A sign-in from a new device is emailed to you when you have an email contact method.</p>
+      <SignIns />
     </section>
   {/if}
 
