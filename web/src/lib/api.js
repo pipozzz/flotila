@@ -122,6 +122,12 @@ export const api = {
   // Image scanning: the app's image result; ask for a rescan (deployer).
   appScan: (id) => req('GET', `/api/apps/${enc(id)}/scan`),
   scanApp: (id) => req('POST', `/api/apps/${enc(id)}/scan`),
+  // Volume sizes (measured every hour): { volumes: [{name, service, volume, member, node, bytes, growth_per_day, measured, error, history}], last_run, every_seconds }
+  appVolumes: (id) => req('GET', `/api/apps/${enc(id)}/volumes`),
+  dbVolumes: (id) => req('GET', `/api/dbs/${enc(id)}/volumes`),
+  // Admin: every volume, the nodes' disks, the last run; measure now.
+  volumes: () => req('GET', '/api/volumes'),
+  measureVolumes: () => req('POST', '/api/volumes/measure'),
   // SBOM of the app's image (from the scan): packages, CycloneDX download,
   // and apps whose images have a package (q = name or name@version).
   appPackages: (id, q = '') => req('GET', `/api/apps/${enc(id)}/packages${q ? `?q=${encodeURIComponent(q)}` : ''}`),

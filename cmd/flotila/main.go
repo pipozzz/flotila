@@ -122,6 +122,7 @@ func main() {
 	go srv.EdgeDNS(ctx, 30*time.Second)
 	go srv.Upgrades(ctx, 5*time.Second)
 	go srv.Scans(ctx, 30*time.Second)
+	go srv.VolumeUsage(ctx, time.Minute)
 	go srv.TemplateRegistries(ctx, 5*time.Minute)
 	go func() {
 		<-ctx.Done()

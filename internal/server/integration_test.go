@@ -10550,6 +10550,110 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("volume usage", func(t *testing.T) {
+		// The hourly measuring job (asked for now): an app's volume with a
+		// 3 MiB file is sized, shown on the app, in project usage and the
+		// cluster's list, and a volume_high rule at 1 MB fires.
+		root.t = t
+		const p = "itvolsize"
+		id := p + "--prod--files"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{
+			"name": "files", "count": 1, "cpu": 50, "memory_mb": 32, "volumes": []any{map[string]any{"name": "data", "path": "/data"}},
+			"command": []string{"sh", "-c", "dd if=/dev/zero of=/data/blob bs=1024 count=3072; exec sleep 3600"}}}})
+		waitHealthy(t, root, "apps", id, 0)
+		if v := root.must(200, "GET", "/api/apps/"+id+"/volumes", nil); get(v, "volumes", 0, "name") != id+".files.data-data" ||
+			get(v, "volumes", 0, "bytes") != nil || get(v, "volumes", 0, "service") != "files" {
+			t.Fatalf("before measuring: %v", v)
+		}
+		root.must(202, "POST", "/api/volumes/measure", nil)
+		s.volumeUsageImage = "busybox:1.37"
+		defer func() { s.volumeUsageImage = "" }()
+		st, idx, _ := s.store.VolumeUsageState()
+		if !st.Requested {
+			t.Fatalf("not requested: %+v", st)
+		}
+		if st.Job != "" { // a run left over: collect it first
+			s.volumeUsageOnce(time.Now().UTC())
+			st, idx, _ = s.store.VolumeUsageState()
+			st.Requested = true
+			s.store.PutVolumeUsageState(st, idx)
+		}
+		s.volumeUsageOnce(time.Now().UTC())
+		st, _, _ = s.store.VolumeUsageState()
+		if st.Job == "" {
+			t.Fatalf("no measuring job: %+v", st)
+		}
+		job := st.Job
+		for i := 0; ; i++ {
+			j, _, err := nc.Jobs().Info(job, sysQ)
+			if err == nil && *j.Status == "dead" {
+				break
+			}
+			if i == 120 {
+				t.Fatalf("measuring job did not finish: %v", err)
+			}
+			time.Sleep(time.Second)
+		}
+		s.volumeUsageOnce(time.Now().UTC())
+		if st, _, _ = s.store.VolumeUsageState(); st.Job != "" || st.Last.IsZero() || len(st.Nodes) == 0 {
+			t.Fatalf("not collected: %+v", st)
+		}
+		if _, _, err := nc.Jobs().Info(job, sysQ); err == nil {
+			t.Fatal("measuring job not purged")
+		}
+		v := root.must(200, "GET", "/api/apps/"+id+"/volumes", nil)
+		b, _ := get(v, "volumes", 0, "bytes").(float64)
+		if b < 3<<20 || b > 8<<20 || get(v, "volumes", 0, "node") == "" || len(get(v, "volumes", 0, "history").([]any)) != 1 || get(v, "last_run") == nil {
+			t.Fatalf("measured: %v", v)
+		}
+		all := root.must(200, "GET", "/api/volumes", nil)
+		if n := get(all, "nodes", 0); get(n, "total_bytes").(float64) <= 0 || get(n, "volumes").(float64) < 1 {
+			t.Fatalf("nodes: %v", get(all, "nodes"))
+		}
+		if !strings.Contains(fmt.Sprint(get(all, "volumes")), id+".files.data-data") {
+			t.Fatalf("volumes: %v", get(all, "volumes"))
+		}
+		u := root.must(200, "GET", "/api/projects/"+p+"/usage", nil)
+		if get(u, "reserved", "volume_bytes") != b || get(u, "reserved", "volumes_sized") != 1.0 || get(u, "environments", "prod", "reserved", "volume_bytes") != b ||
+			get(u, "volumes", 0, "owner") != id {
+			t.Fatalf("usage: %v", u)
+		}
+		root.must(422, "PUT", "/api/alerts/rules/it-vol-growth", map[string]any{"kind": "memory_high", "threshold": 80, "growth": true})
+		root.must(200, "PUT", "/api/alerts/rules/it-vol", map[string]any{"kind": "volume_high", "threshold": 0.001, "project": p})
+		defer root.call("DELETE", "/api/alerts/rules/it-vol", nil)
+		cs, _ := s.alertConditions(time.Now())
+		var c *condition
+		for i := range cs {
+			if cs[i].Rule == "it-vol" {
+				c = &cs[i]
+			}
+		}
+		if c == nil || c.Key != "volume_high/"+id+".files.data-data#it-vol" || c.Project != p || !strings.Contains(c.Detail, "volume data of service files holds") {
+			t.Fatalf("condition %+v of %v", c, cs)
+		}
+		if hc := s.checkVolumes(); hc.ID != "volumes" || hc.Status == "" {
+			t.Fatalf("health check %+v", hc)
+		}
+		// Deleted with its data: the record goes on the next run.
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge_data=true", nil)
+		st, idx, _ = s.store.VolumeUsageState()
+		st.Requested = true
+		s.store.PutVolumeUsageState(st, idx)
+		for i := 0; ; i++ {
+			s.volumeUsageOnce(time.Now().UTC())
+			if _, err := s.store.VolumeUsage(id); errors.Is(err, store.ErrNotFound) {
+				break
+			}
+			if i == 120 {
+				t.Fatal("the deleted app's record stayed")
+			}
+			time.Sleep(time.Second)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

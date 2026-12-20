@@ -185,7 +185,7 @@
         {#if c.items.length > 8}<button type="button" class="btn-ghost mt-2 h-8 text-[12.5px]" onclick={() => (all = !all)}>{all ? 'Show fewer' : `Show ${c.items.length - 8} more`}</button>{/if}
       </div>
     {/if}
-    <p class="mt-3 text-[12px] text-faint">Prices: {money(c.pricing.cpu_ghz_month)} per vCPU-GHz, {money(c.pricing.memory_gb_month)} per GB of memory, {money(c.pricing.volume_gb_month)} per GB of volume ({c.pricing.volume_size_gb} GB assumed per volume), each per month{c.pricing.node ? `; from ${c.pricing.node.name || 'a server'} at ${money(c.pricing.node.monthly)}` : ''}.</p>
+    <p class="mt-3 text-[12px] text-faint">Prices: {money(c.pricing.cpu_ghz_month)} per vCPU-GHz, {money(c.pricing.memory_gb_month)} per GB of memory, {money(c.pricing.volume_gb_month)} per GB of volume (at their measured size; {c.pricing.volume_size_gb} GB for one not measured yet), each per month{c.pricing.node ? `; from ${c.pricing.node.name || 'a server'} at ${money(c.pricing.node.monthly)}` : ''}.</p>
   {:else if !error}
     <div class="mt-5 h-20 animate-pulse rounded-lg bg-surface-2"></div>
   {/if}
@@ -216,7 +216,7 @@
     {/if}
     <div class="grid gap-3 sm:grid-cols-2">
       <Field label="Per GB of volume" id="pr-vol" optional><input id="pr-vol" class="input mono" type="number" min="0" step="0.01" bind:value={f.volume} /></Field>
-      <Field label="Assumed size of a volume (GB)" id="pr-size" hint="Volumes are directories without a size."><input id="pr-size" class="input mono" type="number" min="0" step="1" bind:value={f.size} /></Field>
+      <Field label="Assumed size of a volume (GB)" id="pr-size" hint="For a volume not measured yet; measured ones count at their size."><input id="pr-size" class="input mono" type="number" min="0" step="1" bind:value={f.size} /></Field>
     </div>
   </form>
   {#snippet footer()}

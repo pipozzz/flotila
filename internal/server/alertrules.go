@@ -158,6 +158,9 @@ func (s *Server) validRule(r *store.AlertRule) error {
 	} else if r.Log != nil {
 		return errors.New("log is for log_match rules")
 	}
+	if r.Growth && r.Kind != "volume_high" {
+		return errors.New("growth is for volume_high rules")
+	}
 	if r.For < 0 || r.For > 86400 {
 		return errors.New("for_seconds: 0 to 86400")
 	}

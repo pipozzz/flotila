@@ -37,6 +37,9 @@ type AlertRule struct {
 	// Log (kind log_match): which log lines count; the threshold is their
 	// number within the window.
 	Log *LogMatch `json:"log,omitempty"`
+	// Growth (kind volume_high): the threshold is growth in GB a day,
+	// not size.
+	Growth bool `json:"growth,omitempty"`
 }
 
 // LogMatch selects log lines of apps and databases in central logs with

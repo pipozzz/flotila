@@ -25,7 +25,8 @@ the same prices:
 - `cpu_ghz_month`: per vCPU-GHz (1000 MHz of Nomad CPU) for a month.
 - `memory_gb_month`: per GB (1024 MB) of memory for a month.
 - `volume_gb_month`: per GB of volume for a month. Volumes are directories
-  on a node's disk without a size, so each volume counts as
+  on a node's disk without a fixed size: each counts at its size
+  [measured every hour](/guide/volumes), and one not measured yet as
   `volume_size_gb` (default 10).
 - Instead of the CPU and memory prices, `node` derives them from one
   server type: half of its monthly price goes to its CPU, half to its

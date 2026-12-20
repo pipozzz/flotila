@@ -37,6 +37,7 @@
   import { takeNote, linkify } from '../lib/templates.svelte.js'
   import { withTag } from '../lib/watches.js'
   import PreviewData from '../components/PreviewData.svelte'
+  import VolumeSizes from '../components/VolumeSizes.svelte'
 
   let { id, tab } = $props()
   let note = $state(takeNote(id)) // after a template deploy: what to do next
@@ -477,6 +478,7 @@
               <div class="h-40 animate-pulse rounded-xl bg-surface-2"></div>
             {/each}
           </div>
+          {#if app?.services?.some((s) => s.volumes?.length)}<VolumeSizes kind="apps" {id} class="mt-4" />{/if}
         </section>
 
         <aside class="space-y-6">

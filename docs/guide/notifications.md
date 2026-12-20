@@ -16,7 +16,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
 ([ephemeral environments](/guide/concepts#ephemeral-environments))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `log_match`), and
+`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `log_match`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -120,6 +120,7 @@ alerts.
 | `slo_fast_burn` | how fast a service burns the error budget of its [objectives](/guide/slo), over 1 hour and 5 minutes (the lower of the two) | 14.4, at once |
 | `slo_slow_burn` | the same over 6 hours and 30 minutes | 6, at once |
 | `budget` | a project's or environment's monthly cost forecast reaches a threshold of its [budget](/guide/costs#budgets) (each threshold is its own alert; no threshold in the rule) | for 15 minutes |
+| `volume_high` | size of an app's or database's volume, [measured every hour](/guide/volumes); a rule with `"growth": true` looks at what it grows by a day | 50 GB, at once |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 
 ### Rules

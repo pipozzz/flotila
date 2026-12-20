@@ -97,7 +97,7 @@ curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Beare
 |---|---|
 | `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted |
 | `apps`, `databases` | apps and databases in all environments, previews included |
-| `volumes` | service volumes and one per database; counted, not sized (flotila's volumes have no fixed size) |
+| `volumes` | service volumes and one per database; counted, not sized (flotila's volumes have no fixed size; their [measured sizes](/guide/volumes) are shown, not limited) |
 
 0 or a missing limit means none. A save of an app or database (create,
 update, scale, PATCH, templates, `flotila.yaml`, environment copies,
@@ -111,7 +111,8 @@ Terraform do not remove it); `"quota": {}` removes it.
 `GET /api/projects/{project}/usage` (and the project page) shows what is
 reserved against the limits, per environment, and what runs now (CPU and
 memory from the metrics of the [autoscaler component](/guide/components),
-when it is installed).
+when it is installed), and what the volumes hold, [measured every
+hour](/guide/volumes).
 
 ## Deploy history
 

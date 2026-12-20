@@ -642,6 +642,50 @@ function hash(s) {
   return (h >>> 0).toString(16).padStart(8, '0')
 }
 
+// Volume sizes: each app volume (ghost's content) and database data volume
+// (and a replica's) with a made-up size, 30 daily points and growth.
+const nodeOf = (id) => dbs.find((d) => d.id === id)?.node || ['node-1', 'node-2', 'node-3'][parseInt(hash(id).slice(0, 2), 16) % 3]
+function volumeMock(owner, name, extra) {
+  const h = parseInt(hash(name).slice(0, 6), 16)
+  const base = (0.2 + (h % 900) / 30) * 2 ** 30, grow = ((h >> 4) % 40) * 2 ** 24
+  const history = Array.from({ length: 30 }, (_, i) => ({ day: new Date(Date.now() - (29 - i) * 864e5).toISOString().slice(0, 10), bytes: Math.round(base + i * grow) }))
+  const bytes = history.at(-1).bytes
+  return { name, owner, node: nodeOf(owner), bytes, growth_per_day: Math.round(grow), measured: new Date(Date.now() - 23 * 60e3).toISOString(), history, ...extra }
+}
+function volumesOfMock(id) {
+  const d = dbs.find((x) => x.id === id)
+  if (d) return [volumeMock(id, `${id}-data`, { kind: 'database' }), ...Array.from({ length: d.replicas ?? 0 }, (_, i) => volumeMock(id, `${id}-data-${i + 1}`, { kind: 'database', member: i + 1 }))]
+  const a = apps.find((x) => x.id === id)
+  if (!a) return null
+  return a.services.filter((v) => v.name === 'ghost').map((v) => volumeMock(id, `${id}.${v.name === 'web' ? '' : v.name + '.'}content-data`, { kind: 'app', service: v.name, volume: 'content' }))
+}
+let volumesMeasuring = false
+const volumesRun = () => new Date(Date.now() - 23 * 60e3).toISOString()
+function volumesMock(method, p) {
+  let m
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/volumes$/))) {
+    const vols = volumesOfMock(decodeURIComponent(m[2])) ?? fail(404, 'not found')
+    return { volumes: vols, last_run: volumesRun(), every_seconds: 3600 }
+  }
+  if (p === '/api/volumes/measure') {
+    volumesMeasuring = true
+    setTimeout(() => (volumesMeasuring = false), 5000)
+    return { requested: true, running: false }
+  }
+  if (p === '/api/volumes') {
+    const all = [...apps, ...dbs].flatMap((x) => volumesOfMock(x.id) ?? []).map(({ history, ...v }) => v).sort((a, b) => b.bytes - a.bytes)
+    const nodes = ['node-1', 'node-2', 'node-3'].map((n, i) => {
+      const mine = all.filter((v) => v.node === n)
+      const vb = mine.reduce((t, v) => t + v.bytes, 0), g = mine.reduce((t, v) => t + v.growth_per_day, 0)
+      const total = [800, 800, 480][i] * 2 ** 30, free = Math.max(2 ** 30, total - vb - [22, 30, 18][i] * 2 ** 30)
+      return { id: `${hash(n)}-0000-4000-8000-${hash(n + 'x')}0000`, name: n, total_bytes: total, free_bytes: free, volumes: mine.length, volume_bytes: vb, growth_per_day: g,
+        measured: volumesRun(), ...(g > 0 ? { days_to_full: free / g } : {}) }
+    })
+    return { volumes: all, nodes, every_seconds: 3600, running: false, requested: volumesMeasuring, last_run: volumesRun() }
+  }
+  return undefined
+}
+
 const builds = {}
 function buildsFor(id) {
   return (builds[id] ??= [
@@ -984,11 +1028,13 @@ const alertKinds = [
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
+  { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
 ]
 const alertRules = [
   { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'], escalation: 'shop--urgent' },
   { name: 'memory_high', kind: 'memory_high', threshold: 85, for_seconds: 300 },
+  { name: 'shop-volume-growth', kind: 'volume_high', threshold: 2, growth: true, for_seconds: 0, project: 'shop' },
   { name: 'shop-payment-errors', kind: 'log_match', threshold: 5, for_seconds: 0, project: 'shop', environment: 'production', app: 'api', log: { text: 'payment declined', level: 'error', window_seconds: 600 }, channels: ['ops-slack'] },
 ]
 // On-call: one schedule and policy in shop, one open incident, the
@@ -1814,6 +1860,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/login/passkey') { signedIn = true; return structuredClone(me) }
   if (p === '/api/logout') { signedIn = false; return null }
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
+  { const v = volumesMock(method, p); if (v !== undefined) return v }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
     if (!name) return envGroups.filter((g) => g.project === project).map(groupView)
@@ -2586,12 +2633,19 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     for (const d of dbs.filter((x) => x.project === pr.name)) {
       const r = envs[d.environment]?.reserved
       if (!r) continue
-      r.databases++; r.volumes++; r.cpu += 500; r.memory_mb += 512
+      r.databases++; r.volumes += 1 + (d.replicas ?? 0); r.cpu += 500; r.memory_mb += 512
       envs[d.environment].running.cpu += 120; envs[d.environment].running.memory_mb += 300
     }
     const sum = (k, f) => Object.values(envs).reduce((t, e) => t + e[f][k], 0)
-    const reserved = Object.fromEntries(Object.keys(zero()).map((k) => [k, sum(k, 'reserved')]))
-    return { project: pr.name, quota: pr.quota, reserved, environments: envs, running: { cpu: sum('cpu', 'running'), memory_mb: sum('memory_mb', 'running') } }
+    const vols = [...apps, ...dbs].filter((x) => x.project === pr.name).flatMap((x) => (volumesOfMock(x.id) ?? []).map(({ history, ...v }) => ({ ...v, env: x.environment })))
+    for (const v of vols) {
+      const r = envs[v.env]?.reserved
+      if (!r) continue
+      r.volume_bytes = (r.volume_bytes ?? 0) + v.bytes; r.volumes_sized = (r.volumes_sized ?? 0) + 1
+    }
+    const reserved = Object.fromEntries([...Object.keys(zero()), 'volume_bytes', 'volumes_sized'].map((k) => [k, Object.values(envs).reduce((t, e) => t + (e.reserved[k] ?? 0), 0)]))
+    return { project: pr.name, quota: pr.quota, reserved, environments: envs, running: { cpu: sum('cpu', 'running'), memory_mb: sum('memory_mb', 'running') },
+      volumes: vols.map(({ env, ...v }) => v).sort((a, b) => b.bytes - a.bytes) }
   }
   if (method === 'DELETE' && (m = p.match(/^\/api\/projects\/([^/]+)$/))) {
     const name = decodeURIComponent(m[1])

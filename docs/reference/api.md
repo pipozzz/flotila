@@ -223,8 +223,9 @@ GET    /api/signatures/trust-root  Sigstore's trust root in use for keyless sign
                                  it from the TUF repository now
 GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, volumes against
                                  the quota, per environment, and running CPU/memory from
-                                 the metrics ("running" or "running_error"),
-                                 see [Quotas](/guide/concepts#quotas-and-usage)
+                                 the metrics ("running" or "running_error"), the measured
+                                 volume sizes (reserved.volume_bytes, volumes_sized) and
+                                 "volumes" (largest first), see [Quotas](/guide/concepts#quotas-and-usage)
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
                                  kind:edge|app|database|external,name,status,services,detail}],
                                  "edges":[{from,to,kind:route|link|reference|trace,labels,service,
@@ -428,6 +429,18 @@ GET/PUT/DELETE /api/projects/{p}/webhooks/{name}  PUT {"url","events","paused","
                                  to a create or rotate; GET adds cursor, failing, next_attempt
                                  and the recent deliveries
 POST   /api/projects/{p}/webhooks/{name}/test  send a "test" event now → the delivery
+GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",
+                                 "owner","kind","service","volume","node","bytes","growth_per_day",
+                                 "measured","error","history":[{"day","bytes"}]}],"last_run",
+                                 "every_seconds"}; bytes and growth_per_day null until known;
+                                 see [Volume usage](/guide/volumes)
+GET    /api/dbs/{id}/volumes     the same for a database's volume (and its replicas', "member")
+GET    /api/volumes              every volume (largest first, without history), the nodes'
+                                 disks {"nodes":[{"id","name","total_bytes","free_bytes",
+                                 "volumes","volume_bytes","growth_per_day","days_to_full",
+                                 "measured","error"}]},"last_run","running","requested","error"
+                                 (admin)
+POST   /api/volumes/measure      measure on the next round, within a minute (admin) → 202
 GET    /api/scanning             image scanning settings and the scan job in flight; PUT (admin)
                                  {"enabled","block_severity","rescan_hours","ignore_unfixed","image"},
                                  see [Image scanning](/guide/scanning)
@@ -704,6 +717,8 @@ PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_secon
                                  rule's name (= its kind) overrides its defaults. Kind log_match
                                  adds "log":{"text","level","service","window_seconds"} (text or
                                  level required; service needs app) and has no built-in rule
+                                 Kind volume_high (GB) adds "growth":true: the threshold is
+                                 GB a day, not size
                                  "channels":["ops-slack"],"disabled":false,"escalation":
                                  "shop--urgent"}; a built-in rule's name (= its kind)
                                  overrides its defaults; escalation: an on-call policy

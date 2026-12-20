@@ -54,6 +54,7 @@ var alertKinds = []alertKind{
 	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
 	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
 	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
+	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
 }
 
@@ -129,6 +130,7 @@ type observation struct {
 	kind, target           string // the alert key is kind/target
 	name, project, env, ws string // shown name (job ID, "node x"); scope: project, environment, app or database name
 	rule                   string // set: only this rule looks at it (log_match)
+	growth                 bool   // volume_high: growth per day (rules with growth), not size
 	value                  float64
 	detail                 func(threshold float64) string
 }
@@ -145,7 +147,7 @@ func conditions(rules []*store.AlertRule, obs []observation) []condition {
 			continue
 		}
 		for _, o := range obs {
-			if o.kind != r.Kind || (o.rule != "" && o.rule != r.Name) || (r.Project != "" && o.project != r.Project) ||
+			if o.kind != r.Kind || (o.rule != "" && o.rule != r.Name) || o.growth != r.Growth || (r.Project != "" && o.project != r.Project) ||
 				(r.Environment != "" && o.env != r.Environment) || (r.App != "" && o.ws != r.App) {
 				continue
 			}
@@ -306,6 +308,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "budget/")
 	} else {
 		out = append(out, bs...)
+	}
+
+	// Volume sizes and growth (measured every hour).
+	if vs, err := s.volumeObservations(refs); err != nil {
+		unknown = append(unknown, "volume_high/")
+	} else {
+		out = append(out, vs...)
 	}
 
 	// Memory, disk and the edge from the Prometheus of the autoscaler job.

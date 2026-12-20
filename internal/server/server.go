@@ -63,6 +63,8 @@ type Server struct {
 	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
 	doraCache
 	scanner // test overrides of the scan job
+	// volumeUsageImage replaces the measuring job's image (tests).
+	volumeUsageImage string
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -126,6 +128,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/import/compose", s.need(V, s.importCompose))
 	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
 	mux.HandleFunc("GET /api/apps/{name}/scan", s.need(V, s.getAppScan))
+	mux.HandleFunc("GET /api/apps/{name}/volumes", s.need(V, s.getAppVolumes))
+	mux.HandleFunc("GET /api/dbs/{name}/volumes", s.need(V, s.getDBVolumes))
+	mux.HandleFunc("GET /api/volumes", s.need(A, s.listVolumes))
+	mux.HandleFunc("POST /api/volumes/measure", s.need(A, s.measureVolumes))
 	mux.HandleFunc("POST /api/apps/{name}/scan", s.need(D, s.scanApp))
 	mux.HandleFunc("GET /api/scans", s.need(V, s.listScans))
 	mux.HandleFunc("GET /api/scans/packages", s.need(V, s.searchPackages))

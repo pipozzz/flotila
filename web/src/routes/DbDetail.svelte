@@ -25,6 +25,7 @@
   import TempCredentials from '../components/TempCredentials.svelte'
   import SqlConsole from '../components/SqlConsole.svelte'
   import S3Browser from '../components/S3Browser.svelte'
+  import VolumeSizes from '../components/VolumeSizes.svelte'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { credFields, dbHealth, dbKind, splitId } from '../lib/format.js'
@@ -277,6 +278,7 @@
             <p class="px-5 py-4 text-[13px] text-faint">Not running.</p>
           {/if}
         </section>
+        <VolumeSizes kind="dbs" {id} class="lg:col-span-2" />
         {#if detail?.db?.replicas}<Replicas {id} kind={detail.db.kind} failover={detail.db.failover} failovers={detail.db.failovers ?? []} onchange={load} />{/if}
         <section class="card p-5" aria-labelledby="h-conn">
           <div class="flex items-center justify-between">

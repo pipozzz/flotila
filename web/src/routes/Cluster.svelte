@@ -10,6 +10,7 @@
   import ClusterUpgrades from '../components/ClusterUpgrades.svelte'
   import History from '../components/History.svelte'
   import HealthChecks from '../components/HealthChecks.svelte'
+  import ClusterVolumes from '../components/ClusterVolumes.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -217,6 +218,8 @@
         </tbody>
       </table>
     </section>
+
+    <ClusterVolumes />
 
     <section class="mt-6" aria-labelledby="h-metrics">
       <h2 id="h-metrics" class="mb-1 text-[15px] font-semibold">Metrics</h2>
