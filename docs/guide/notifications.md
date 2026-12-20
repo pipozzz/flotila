@@ -63,6 +63,46 @@ resolve in PagerDuty. Successes, `update_available`, sleep and wake are
 sent as change events, which appear on the service without paging anyone.
 Send test opens an incident and resolves it right away.
 
+## Personal notifications
+
+Channels belong to a team; each user can also ask to hear about events
+themselves, under **Notifications** on their own **Account** page (or
+`PUT /api/me/notifications`). Only their own: admins cannot change another
+user's.
+
+A **subscription** is a project (or `*` for every project the user sees),
+events (the channels' events, plus `alerts` for every [alert](#alerts)
+kind) and where they go (`via`):
+
+- `email`: the user's email: their email [contact methods](#on-call-and-escalation),
+  or else the address of their SSO sign-in sent through the first email
+  channel;
+- `contacts`: every contact method; `contact-2`: the second one.
+
+`only_mine` narrows `deploy_failed`, `deploy_succeeded` and
+`deploy_verified` to deploys the user started (they saved the change in
+the UI, the API or the CLI; deploys of pushed builds have no user).
+
+**Quiet hours** (`from`, `to` as `HH:MM` in a `time_zone`; `to` before
+`from` spans midnight) hold notices and send them as one summary when they
+end. Alerts of a project where the user is on call right now (a schedule
+of the project) are sent anyway.
+
+```sh
+curl -X PUT $FLOTILA/api/me/notifications -H "Authorization: Bearer $TOKEN" -d '{
+  "subscriptions": [
+    {"project": "shop", "events": ["deploy_failed", "deploy_succeeded"], "only_mine": true, "via": ["email"]},
+    {"project": "*", "events": ["alerts", "approval_requested", "access_requested"], "via": ["contact-1"]}],
+  "quiet": {"from": "22:00", "to": "07:00", "time_zone": "Europe/Bratislava"}}'
+```
+
+The notify loop sends them right after the channels, from the same claimed
+list of events, so each is sent once per user. Access is checked when it
+sends: a user gets events only of projects they can see now (events of no
+project, such as `health_check_failed`, only admins), and
+`approval_requested` and `access_requested` only when they may decide
+them. Removing a user removes their preferences.
+
 ## Digests
 
 Instead of following every notification, a team can get a summary of its

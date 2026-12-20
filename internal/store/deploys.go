@@ -30,6 +30,9 @@ type Deploy struct {
 	Image      string    `json:"image"`
 	Build      string    `json:"build,omitempty"`
 	Commit     string    `json:"commit,omitempty"` // the git commit the image was built from
+	// By: who saved the change that deployed it (empty: a build, a
+	// schedule or other background work).
+	By string `json:"by,omitempty"`
 	// Spec is the app record as deployed, env values replaced by hashes
 	// (server side only).
 	Spec json.RawMessage `json:"-"`

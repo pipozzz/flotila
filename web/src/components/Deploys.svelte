@@ -50,6 +50,7 @@
             <span class="mono block truncate text-[12.5px]" title={d.image}>{shortImage(d.image)}</span>
             <span class="block text-[12px] text-muted">
               {ago(d.time)}
+              {#if d.by} · by {d.by}{/if}
               {#if d.build} · build #{d.build}{/if}
               {#if d.commit} · <span class="mono">{d.commit.slice(0, 7)}</span>{/if}
             </span>

@@ -46,6 +46,9 @@ type event struct {
 	// Lead: seconds from commit to this deploy (dora.go).
 	Lead int64 `json:"-"`
 
+	version   uint64 // deploy events: the job version (who deployed it, notifyprefs.go)
+	versioned bool   // version is set (version 0 is a job's first)
+
 	alertKey string     // the condition's key (alerts)
 	channels []string   // the rule's channels; empty = by subscription
 	html     string     // email: an HTML part next to the text (digests)
@@ -207,6 +210,7 @@ func (s *Server) notifyOnce() {
 	if s.writable() != nil {
 		return
 	}
+	s.flushHeld(time.Now().UTC())
 	st, idx, err := s.store.NotifyState()
 	if err != nil {
 		slog.Warn("notify: state", "err", err)
@@ -280,6 +284,7 @@ func (s *Server) notifyOnce() {
 	for _, e := range fresh {
 		s.dispatch(chans, e)
 	}
+	s.notifyUsers(fresh, chans, now)
 }
 
 // findEvents lists finished deployments, builds and backups since from.
@@ -342,10 +347,10 @@ func (s *Server) findEvents(from time.Time) []event {
 		switch d.Status {
 		case "failed":
 			out = append(out, event{Key: "deploy/" + d.ID, Event: "deploy_failed", Name: d.JobID, Project: p,
-				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, d.StatusDescription) + s.failedReason(d), Time: t})
+				Detail: fmt.Sprintf("version %d: %s", d.JobVersion, d.StatusDescription) + s.failedReason(d), Time: t, version: d.JobVersion, versioned: true})
 		case "successful":
 			e := event{Key: "deploy/" + d.ID, Event: "deploy_succeeded", Name: d.JobID, Project: p,
-				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t}
+				Detail: fmt.Sprintf("version %d is live", d.JobVersion), Time: t, version: d.JobVersion, versioned: true}
 			if lead, ok := s.deployLead(d, t); ok {
 				e.Lead = int64(lead.Seconds())
 			}

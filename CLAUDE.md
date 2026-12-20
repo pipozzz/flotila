@@ -514,7 +514,13 @@ shell completion (`flotila completion bash|zsh|fish`, scripts calling
 against the source by a go/ast test, app/db/project names from the API
 cached 60 s in the user's cache dir) and `flotila open` (the app's UI page,
 tab or `-site`; `cmd/flotila/completion.go`, `cmd/flotila/open.go`,
-docs/guide/cli.md).
+docs/guide/cli.md); personal notifications
+(`GET/PUT /api/me/notifications`, own only: subscriptions of a project or `*` to events or
+`alerts`, `only_mine` for deploys the user started (deploy records' `by`, stamped by putApp),
+`via` email/contacts/contact-<n>; quiet hours held in `flotila/notify-held/<user>` and sent as
+one summary, on-call alerts bypass them; delivered by the notify loop after the claim with
+access checked at delivery; `flotila/notify-prefs/<user>`, `server/notifyprefs.go`,
+`store/notifyprefs.go`, Account page, docs/guide/notifications.md).
 
 What is planned next: the open GitHub issues.
 

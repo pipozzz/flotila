@@ -43,6 +43,9 @@ type App struct {
 	// (store/envhistory.go): who made it, and the version it restores.
 	EnvBy       string `json:"-"`
 	EnvRestored int    `json:"-"`
+	// DeployBy: the user whose request deploys this record (deploy
+	// history, personal notifications of one's own deploys).
+	DeployBy string `json:"-"`
 	// EnvGroups are shared env groups of the project (EnvGroup) merged
 	// under Env, in order: a later group wins, the app's own Env wins over
 	// all. Values in either may reference other apps and databases of the

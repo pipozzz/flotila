@@ -560,6 +560,25 @@ dedup key, so its resolution closes the incident it opened, and events
 that are not failures go to the change events endpoint instead of paging
 someone. A PagerDuty test triggers and resolves at once.
 
+Personal notifications (`flotila/notify-prefs/<user>`,
+`server/notifyprefs.go`) ride on the same claim: the replica whose write
+won delivers the fresh events to the channels and then to each user who
+subscribes, so a user needs no dedup record of their own and a restart
+resends nothing. Access is checked at delivery with the user's identity
+built as for a request (`identityFor`), not when the subscription is
+saved, so a removed binding or project limit stops notices at once;
+`approval_requested` and `access_requested` go only to those who may
+decide them (`mayApprove`, `mayDecide`). "Deploys I started" needs to know
+who deployed: putApp stamps the deploy record (`flotila/deploys/<app>`)
+with the caller, and the event carries the job version to find it; builds
+and background deploys have no user. Quiet hours hold notices in
+`flotila/notify-held/<user>` (the newest 50); every replica checks each
+tick, and the check-and-set delete of that variable decides which one sends
+the summary, at most once like the rest. Alerts in a project where the user
+is on call now skip the quiet hours. There is no admin route to another
+user's preferences: they are a user's own choice, unlike contact methods,
+which on-call needs admins to fix.
+
 Alerts are conditions, not events, and use the same variable: `pending`
 (condition key → first seen) and `firing` (sent, kept to send the end).
 Each check lists the conditions (nodes, job summaries, allocations, and
