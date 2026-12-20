@@ -735,6 +735,18 @@ deployment and keeps the line in memory for an hour.
   shared user's tables reassigned; the others get default privileges for
   the tables the shared user and the owner create. Membership in the
   superuser role was not used: it would allow `SET ROLE` to the superuser.
+- **Data masking** (`Database.Masking`): the rules belong to the source
+  database and run in each copy made from it (preview data, environment
+  copies, clones with `mask`), as one more step of the preview-data loop
+  after the restore (status `masking`), so copies of every origin share
+  one path, lease and status record. The SQL is generated from validated
+  identifiers and quoted literals, runs through exec as the superuser in
+  one transaction (psql `-c` with all statements, mysql with
+  `START TRANSACTION`), and values are derived with MD5 so equal inputs
+  stay equal across tables. A failing rule fails the fill instead of
+  leaving a copy that looks done. Masking runs after the restore rather
+  than in the dump stream: the restore path stays the one backups use,
+  at the cost of a window in which the copy holds real rows.
 - **Password rotation** (`Database.Rotate`): the running server takes the
   new password from the rotation itself (exec on the primary: `ALTER USER`,
   `ACL SETUSER`), so with rotation on the db task's password template is

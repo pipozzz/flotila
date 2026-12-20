@@ -58,15 +58,16 @@ source environment, by name, something to start with:
 The control plane starts the step once the preview's database is healthy
 (it waits up to 20 minutes) and follows it; the whole fill has 2 hours. The
 database's page in a preview shows how it went (`GET
-/api/dbs/{id}/preview-data`: `status` waiting, restoring, seeding, done or
+/api/dbs/{id}/preview-data`: `status` waiting, restoring, masking, seeding, done or
 failed, with the reason, the snapshot or the run). Meanwhile the preview's
 apps may already be running against the empty database: a release command
 that migrates it is fine, since a postgres restore drops and re-creates
 the objects in the backup.
 
 A backup holds staging's real data. A preview gets staging's secrets
-anyway, but if staging holds personal data, prefer a seed (or a staging
-database without it).
+anyway, but if staging holds personal data, give staging's database
+[masking rules](/guide/databases#data-masking): the preview's copy runs
+them after the restore (status `masking`), or prefer a seed.
 
 The UI sets this per database in the project's settings, under Pull
 request previews.

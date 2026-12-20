@@ -34,6 +34,10 @@ type PreviewData struct {
 	App     string   `json:"app,omitempty"`
 	Command []string `json:"command,omitempty"`
 	Run     string   `json:"run,omitempty"`
+	// Masked: how many masking rules of the source ran on the copy
+	// (app.MaskRule); Clone: a restore with mask, not a preview.
+	Masked int  `json:"masked,omitempty"`
+	Clone  bool `json:"clone,omitempty"`
 
 	Owner      string    `json:"owner,omitempty"`
 	LeaseUntil time.Time `json:"lease_until,omitzero"`
@@ -42,7 +46,7 @@ type PreviewData struct {
 
 // Active: there is work left.
 func (p *PreviewData) Active() bool {
-	return p.Status == "waiting" || p.Status == "restoring" || p.Status == "seeding"
+	return p.Status == "waiting" || p.Status == "restoring" || p.Status == "seeding" || p.Status == "masking"
 }
 
 func (s *Store) GetPreviewData(db string) (*PreviewData, error) {

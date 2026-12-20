@@ -182,7 +182,12 @@ func (s *Server) dbMembers(ctx context.Context, d *app.Database) []dbMember {
 
 // execOut runs a command in a task and returns its output (exit code 0).
 func (s *Server) execOut(ctx context.Context, al *api.Allocation, task string, cmd []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	return s.execOutFor(ctx, al, task, cmd, 10*time.Second)
+}
+
+// execOutFor is execOut with its own time limit.
+func (s *Server) execOutFor(ctx context.Context, al *api.Allocation, task string, cmd []string, limit time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out, errOut bytes.Buffer
 	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errOut, nil, nil)

@@ -202,7 +202,7 @@ export const api = {
   // The second backup repository (admin): GET never returns the secrets.
   backupCopy: () => req('GET', '/api/backups/copy'),
   putBackupCopy: (body) => req('PUT', '/api/backups/copy', body),
-  restore: (kind, id, snapshot, node, repo, service) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}) }),
+  restore: (kind, id, snapshot, node, repo, service, maskFrom) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}) }),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
   backupNow: (id, kind = 'dbs') => req('POST', `/api/${kind}/${enc(id)}/backups`),
@@ -362,6 +362,8 @@ export const api = {
   deleteStatusPage: (n) => req('DELETE', `/api/status-pages/${enc(n)}`),
   createIncident: (n, body) => req('POST', `/api/status-pages/${enc(n)}/incidents`, body),
   updateIncident: (n, id, body) => req('POST', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`, body),
+  // Masking rules' dry run: {db, checks:[{table,column,rule,rows,warning}]}.
+  checkMasking: (id, body) => req('POST', `/api/dbs/${enc(id)}/masking/check`, body ?? {}),
   deleteIncident: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`),
   // Image watches: look for newer tags of labelled apps, notify or roll out.
   watches: () => req('GET', '/api/watches'),

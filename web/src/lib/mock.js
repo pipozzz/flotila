@@ -55,7 +55,7 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true , masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
@@ -2643,11 +2643,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {
+    const known = { users: ['email', 'name', 'phone', 'password_hash'], orders: ['address', 'note'], audit_log: [] }
+    return { db: decodeURIComponent(m[1]), checks: (body?.masking ?? []).map((r) => {
+      const cols = known[r.table]
+      if (!cols) return { ...r, warning: `relation "${r.table}" does not exist` }
+      if (r.rule !== 'truncate' && !cols.includes(r.column)) return { ...r, warning: `column "${r.column}" does not exist` }
+      return { ...r, rows: r.table === 'users' ? 18234 : r.table === 'orders' ? 92311 : 410552 }
+    }) }
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/preview-data$/))) {
     const id = decodeURIComponent(m[1])
     if (id !== 'shop--pr-412--main') return {}
     const started = new Date(Date.now() - 3 * 3600e3)
-    return { db: id, source: 'shop--staging--main', mode: 'backup', status: 'done', started: started.toISOString(),
+    return { db: id, source: 'shop--staging--main', mode: 'backup', status: 'done', masked: 3, started: started.toISOString(),
       finished: new Date(started.getTime() + 140e3).toISOString(), snapshot: '4f1c2a9e', snapshot_time: new Date(Date.now() - 9 * 3600e3).toISOString() }
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(rotation|rotate)$/))) return rotation(decodeURIComponent(m[1]), method)

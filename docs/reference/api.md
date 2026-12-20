@@ -715,6 +715,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "insights":true|false (postgres: preload pg_stat_statements;
                                  new databases default to true, omitted keeps it, a change
                                  restarts postgres),
+                                 "masking":[{"table","column","rule"}] (postgres, mysql,
+                                 mariadb: rules copies of this database run after their
+                                 restore; null, fixed:<v>, email, hash, name, phone, truncate;
+                                 omitted keeps them, [] removes them),
                                  "pooler":{"mode":"transaction","pool_size":20,
                                  "max_clients":1000} (PgBouncer, service <id>--pool; 409
                                  when removed while apps link with "pooled"),
@@ -782,15 +786,23 @@ GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists 
                                  database of the same kind, to clone it here; ?repo=copy lists
                                  the second repository)
 POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the second
-                                 repository): load the backup into the running db
+                                 repository; + "from":"<db>","mask":true runs that
+                                 database's masking rules after the restore, 422 without
+                                 rules): load the backup into the running db
+                                 → {"name","restore_id","masked"}
                                  (422 for kinds without backups)
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
 GET    /api/dbs/{id}/restore   last restore: status + logs
 GET    /api/dbs/{id}/preview-data  in a preview: how the database was filled (previews.data):
-                                 {"db","source","mode","status":"waiting"|"restoring"|"seeding"|
-                                 "done"|"failed","reason","snapshot","snapshot_time","app",
-                                 "command","run","started","finished"}; {} when it started empty
+                                 {"db","source","mode","status":"waiting"|"restoring"|"masking"|
+                                 "seeding"|"done"|"failed","reason","snapshot","snapshot_time",
+                                 "app","command","run","started","finished","masked" (rules
+                                 run),"clone"}; {} when it started empty
+POST   /api/dbs/{id}/masking/check  {"masking":[...]} (optional; default: the stored rules):
+                                 dry run in this database → {"db","checks":[{"table","column",
+                                 "rule","rows","warning"}]} (deployer; see [Data
+                                 masking](/guide/databases#data-masking))
 POST   /api/dbs/{id}/backups   run the backup job now (deployer)
 GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that runs),
                                  "running","runs":[{"job","status":"succeeded|failed",

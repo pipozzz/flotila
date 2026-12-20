@@ -164,6 +164,10 @@ mysql, mariadb) gives the app its own user `app.LinkUser`, password in
 `flotila/db-users/<db>` and the link variable item `user--<db>`, created,
 granted and dropped through exec on every save, rotated with the
 database; `app/linkuser.go`, `server/dbusers.go`;
+data masking per database (`masking` rules: null, fixed, email, hash,
+name, phone, truncate; run in copies after the restore by the preview
+data loop, status `masking`, dry-run check, clones with `mask`;
+`app/masking.go`, `server/masking.go`, docs/guide/databases.md);
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`); dumps per database (live or from a backup, a batch

@@ -56,12 +56,13 @@
   let open = $state(false)
   let typed = $state('')
   let busy = $state(false)
-  function ask(s) { pick = s; typed = ''; open = true }
+  let mask = $state(false) // databases: run the source's masking rules after
+  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'dbs'; open = true }
   async function restore() {
     busy = true
     try {
-      await api.restore(o.kind, o.id, pick.id, pick.node, repo, pick.service)
-      toast('Restore started')
+      await api.restore(o.kind, o.id, pick.id, pick.node, repo, pick.service, mask ? from : '')
+      toast(mask ? 'Restore started; masked when it ends' : 'Restore started')
       open = false
       await poll()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
@@ -177,6 +178,10 @@
           </span>
         </div>
         <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{o.warn}</span></p>
+        {#if o.kind === 'dbs' && !pick.service}
+          <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={mask} />
+            <span>Mask the data after the restore <span class="block text-[12px] text-faint">Runs the masking rules of {from === o.id ? 'this database' : peerLabel(from)} on the restored copy. Refused when it has none.</span></span></label>
+        {/if}
         <label class="text-[13px] text-muted" for="rs-confirm">To confirm, type <b class="mono text-ink">{o.name}</b></label>
         <!-- svelte-ignore a11y_autofocus -->
         <input id="rs-confirm" class="input mono -mt-2" bind:value={typed} autocomplete="off" autofocus />

@@ -5553,6 +5553,90 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("data masking", func(t *testing.T) {
+		// The source's rules run on a copy after its restore (here a fill
+		// record whose restore has ended); a dry run counts rows and warns
+		// about unknown columns; a masked restore needs rules.
+		root.t = t
+		const p = "itmask"
+		src, cp, my := p+"--prod--pg", p+"--pr-1--pg", p+"--prod--my"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod", "pr-1"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{src, cp, my} {
+			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		}
+		rules := []any{map[string]any{"table": "users", "column": "email", "rule": "email"}, map[string]any{"table": "users", "column": "name", "rule": "name"},
+			map[string]any{"table": "users", "column": "phone", "rule": "phone"}, map[string]any{"table": "users", "column": "note", "rule": "fixed:redacted"},
+			map[string]any{"table": "audit", "rule": "truncate"}}
+		root.must(422, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "masking": []any{map[string]any{"table": "users;x", "column": "email", "rule": "email"}}})
+		root.must(422, "PUT", "/api/dbs/"+p+"--prod--cache", map[string]any{"kind": "redis", "masking": rules})
+		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "masking": rules})
+		root.must(200, "PUT", "/api/dbs/"+cp, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256, "masking": rules[:1]})
+		for _, id := range []string{src, cp, my} {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			a, _ := root.call("POST", "/api/dbs/"+src+"/query", map[string]any{"sql": "SELECT 1"})
+			b, _ := root.call("POST", "/api/dbs/"+cp+"/query", map[string]any{"sql": "SELECT 1"})
+			c, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			if a == 200 && b == 200 && c == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("databases do not answer: %d %d %d", a, b, c)
+			}
+		}
+		schema := "CREATE TABLE users (id int, email text, name text, phone text, note text); CREATE TABLE audit (id int);" +
+			" INSERT INTO users VALUES (1, 'ana@shop.example', 'Ana Novak', '+421 900 123 456', 'VIP'), (2, NULL, 'Ben', NULL, NULL); INSERT INTO audit VALUES (1), (2)"
+		for _, id := range []string{src, cp} {
+			root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": schema, "write": true})
+		}
+		// The dry run: rows per rule, unknown columns as warnings.
+		chk := root.must(200, "POST", "/api/dbs/"+src+"/masking/check", map[string]any{"masking": append(rules, map[string]any{"table": "users", "column": "nope", "rule": "null"})})
+		if get(chk, "checks", 0, "rows") != 1.0 || get(chk, "checks", 4, "rows") != 2.0 || get(chk, "checks", 5, "warning") == nil {
+			t.Fatalf("check: %v", chk)
+		}
+		// A copy whose restore ended: the loop masks it with the source's rules.
+		rec := &store.PreviewData{DB: cp, Source: src, Mode: app.PreviewDataBackup, Status: "masking", Reason: "succeeded", Started: time.Now().UTC()}
+		if err := s.store.PutPreviewData(rec); err != nil {
+			t.Fatal(err)
+		}
+		s.previewDataOnce()
+		v := root.must(200, "GET", "/api/dbs/"+cp+"/preview-data", nil)
+		if get(v, "status") != "done" || get(v, "masked") != 5.0 {
+			t.Fatalf("fill: %v", v)
+		}
+		r := root.must(200, "POST", "/api/dbs/"+cp+"/query", map[string]any{"sql": "SELECT email, name, phone, note FROM users ORDER BY id"})
+		row := fmt.Sprint(get(r, "rows", 0))
+		if strings.Contains(row, "ana@") || strings.Contains(row, "Novak") || strings.Contains(row, "900") || !strings.Contains(row, "@example.com") ||
+			!strings.Contains(row, "Person ") || !strings.Contains(row, "+1555") || !strings.Contains(row, "redacted") {
+			t.Fatalf("masked row: %v", row)
+		}
+		if row2 := fmt.Sprint(get(r, "rows", 1)); !strings.Contains(row2, "Person ") || strings.Contains(row2, "redacted") {
+			t.Fatalf("nulls stay null: %v", row2) // the NULL note stays NULL
+		}
+		if r := root.must(200, "POST", "/api/dbs/"+cp+"/query", map[string]any{"sql": "SELECT count(*) FROM audit"}); get(r, "rows", 0, 0) != "0" {
+			t.Fatalf("truncate: %v", r)
+		}
+		// The source is never touched.
+		if r := root.must(200, "POST", "/api/dbs/"+src+"/query", map[string]any{"sql": "SELECT email FROM users WHERE id = 1"}); get(r, "rows", 0, 0) != "ana@shop.example" {
+			t.Fatalf("source changed: %v", r)
+		}
+		// MariaDB rules run too.
+		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "CREATE TABLE users (id int, email varchar(200)); INSERT INTO users VALUES (1, 'ana@shop.example')", "write": true})
+		d, _ := s.store.GetDB(my)
+		if err := s.applyMasking(context.Background(), d, d.Masking); err != nil {
+			t.Fatal(err)
+		}
+		if r := root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT email FROM users"}); !strings.HasSuffix(fmt.Sprint(get(r, "rows", 0, 0)), "@example.com") {
+			t.Fatalf("mariadb masked: %v", r)
+		}
+		// A masked restore needs rules where they come from.
+		root.must(422, "POST", "/api/dbs/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true})
+		root.must(422, "POST", "/api/dbs/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true, "from": my})
+	})
+
 	t.Run("password rotation", func(t *testing.T) {
 		// A database with rotation on gets a new password in the running
 		// server, its variable and the linked app's link variable; the old

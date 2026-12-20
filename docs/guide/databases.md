@@ -835,3 +835,59 @@ it is the link's `role`.
 - Removing the role or the link, or deleting the app, drops its user.
   Postgres hands what an owner owned back to the shared user first.
 - [Password rotation](#password-rotation) renews these passwords too.
+
+## Data masking
+
+A copy of production data (a preview's `backup` data, an
+[environment copy](/guide/concepts) with `data`, a clone) should not
+carry personal data into less protected places. A database's `masking`
+lists rules; every copy *made from* that database runs them after its
+restore, in the copy, before it is marked done:
+
+```json
+"masking": [
+  {"table": "users", "column": "email", "rule": "email"},
+  {"table": "users", "column": "full_name", "rule": "name"},
+  {"table": "users", "column": "phone", "rule": "phone"},
+  {"table": "users", "column": "password_hash", "rule": "fixed:x"},
+  {"table": "billing.cards", "column": "last4", "rule": "null"},
+  {"table": "audit_log", "rule": "truncate"}
+]
+```
+
+| Rule | What the column gets |
+| --- | --- |
+| `null` | NULL |
+| `fixed:<value>` | the value (non-null rows) |
+| `email` | `user+<10 hex>@example.com` |
+| `hash` | the MD5 of the value |
+| `name` | `Person <6 HEX>` |
+| `phone` | `+1555` and 7 digits |
+| `truncate` | the table is emptied (no column; postgres `TRUNCATE … CASCADE`, mysql/mariadb `DELETE`) |
+
+- Postgres, MySQL and MariaDB; at most 200 rules, one per column. The
+  table is `name` or `schema.name`.
+- The values are derived from the original (MD5), so the same email masks
+  to the same address in every table: joins on it and uniqueness mostly
+  survive. NULLs stay NULL.
+- All rules run in one transaction as the database's superuser (mysql and
+  mariadb with foreign key checks off); a failing rule (an unknown column
+  after a migration) rolls the whole masking back and the fill is
+  `failed`, with the error, so an unmasked copy is never reported done.
+- The rules belong to the source database and apply to copies of it, not
+  to the database itself. A preview's copy shows the status `masking` and
+  then how many rules ran.
+- **Check** (`POST /api/dbs/{id}/masking/check`, the button in the form)
+  counts the rows each rule would touch in the database itself, without
+  changing anything, and warns about tables or columns that do not exist.
+- A clone with masking: restoring another database's backup (the Backups
+  tab, *Mask the data after the restore*, or `{"snapshot", "from",
+  "mask": true}`) runs the source's rules after the restore. The page then
+  shows it like a preview's fill.
+
+While the restore runs, the copy's apps may already read the restored,
+not yet masked rows (for minutes on a large database). Apps that send
+email or call out on startup should wait for the fill, or the copy's
+data should come from a seed instead.
+
+Dumps (`flotila db dump`) are not masked.
