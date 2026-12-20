@@ -29,6 +29,11 @@ type snapshot struct {
 	Node    string    `json:"node,omitempty"` // where the backup ran
 	// Service: whose volumes the snapshot holds (backup kind volumes).
 	Service string `json:"service,omitempty"`
+	// Size: the bytes backed up (restic 0.17+ records it in the summary).
+	Size    int64 `json:"size,omitempty"`
+	Summary *struct {
+		Bytes int64 `json:"total_bytes_processed"`
+	} `json:"summary,omitempty"`
 }
 
 // listBackups returns the snapshots of a database (or of ?from=<other db
@@ -106,6 +111,9 @@ func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]sn
 		return nil, 502, fmt.Errorf("restic output: %w", err)
 	}
 	for i := range snaps {
+		if snaps[i].Summary != nil {
+			snaps[i].Size, snaps[i].Summary = snaps[i].Summary.Bytes, nil
+		}
 		for _, t := range snaps[i].Tags {
 			if n, ok := strings.CutPrefix(t, render.NodeTag); ok {
 				snaps[i].Node = n

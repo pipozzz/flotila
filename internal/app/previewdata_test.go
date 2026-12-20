@@ -12,6 +12,8 @@ func TestPreviewDataValidate(t *testing.T) {
 		{DB: "cache", Mode: "empty"},
 		{DB: "search", Mode: "backup", MaxAge: "36h"},
 		{DB: "events", Mode: "seed", App: "api", Command: []string{"npm", "run", "seed"}},
+		{Mode: "volumes", App: "files", MaxAge: "2d", SkipServices: []string{"cache"}},
+		{Mode: "volumes", App: "api"}, // an app may also seed a database
 	}
 	if errs := validatePreviewData(ok); len(errs) > 0 {
 		t.Fatal(errs)
@@ -24,10 +26,14 @@ func TestPreviewDataValidate(t *testing.T) {
 		{PreviewData{DB: "Main", Mode: "backup"}, "db name"},
 		{PreviewData{DB: "main", Mode: "seed", Command: []string{"x"}}, "seed needs app"},
 		{PreviewData{DB: "main", Mode: "seed", App: "api"}, "seed needs a command"},
-		{PreviewData{DB: "main", Mode: "backup", App: "api"}, "for mode seed"},
+		{PreviewData{DB: "main", Mode: "backup", App: "api"}, "app is for modes seed and volumes"},
 		{PreviewData{DB: "main", Mode: "backup", MaxAge: "soon"}, "max_age"},
 		{PreviewData{DB: "main", Mode: "backup", MaxAge: "120d"}, "at most 90d"},
-		{PreviewData{DB: "main", Mode: "empty", MaxAge: "7d"}, "for mode backup"},
+		{PreviewData{DB: "main", Mode: "empty", MaxAge: "7d"}, "max_age is for modes backup and volumes"},
+		{PreviewData{DB: "main", Mode: "volumes", App: "files"}, "takes an app, not a db"},
+		{PreviewData{Mode: "volumes"}, "volumes needs app"},
+		{PreviewData{DB: "main", Mode: "backup", SkipServices: []string{"web"}}, "skip_services is for mode volumes"},
+		{PreviewData{Mode: "volumes", App: "files", Command: []string{"x"}}, "command for seed"},
 	} {
 		errs := validatePreviewData([]PreviewData{c.d})
 		if len(errs) == 0 || !strings.Contains(errs[0].Error(), c.want) {

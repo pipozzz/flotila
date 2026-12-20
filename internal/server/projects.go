@@ -513,6 +513,10 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var vdata map[string]string
+	if len(data) > 0 && app.ValidSegment("environment", body.Name) == nil && !slices.Contains(p.Environments, body.Name) {
+		vdata = s.queueVolumeData(p, data, body.From, body.Name) // before the copy: its apps start held
+	}
 	out, status, err := s.copyEnvironment(r, p, body.From, body.Name, copyOpts{})
 	if err != nil {
 		httpErr(w, status, err)
@@ -528,7 +532,9 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 		resp["ephemeral"] = viewEphemeral(e)
 	}
 	if len(data) > 0 {
-		resp["data"] = s.queueEnvData(p, data, body.From, body.Name)
+		d := s.queueEnvData(p, data, body.From, body.Name)
+		maps.Copy(d, vdata)
+		resp["data"] = d
 	}
 	writeJSON(w, resp)
 }

@@ -49,8 +49,8 @@ func (s *Server) queueEnvData(p *app.Project, data []app.PreviewData, from, env 
 	out := map[string]string{}
 	now := time.Now().UTC()
 	for _, d := range data {
-		if d.Mode == "" || d.Mode == app.PreviewDataEmpty {
-			continue
+		if d.Mode == "" || d.Mode == app.PreviewDataEmpty || d.Mode == app.PreviewDataVolume {
+			continue // volumes: queueVolumeData, before the copy
 		}
 		rec := &store.PreviewData{DB: app.MakeID(p.Name, env, d.DB), Source: app.MakeID(p.Name, from, d.DB), Mode: d.Mode,
 			Status: "waiting", Started: now, MaxAge: int64(d.Age().Seconds())}
@@ -109,7 +109,13 @@ func (s *Server) previewDataOnce() {
 		if err != nil {
 			continue
 		}
-		if _, err := s.store.GetDB(rec.DB); errors.Is(err, store.ErrNotFound) {
+		if rec.Mode == app.PreviewDataVolume {
+			// The copy app (created just after the record was queued).
+			if _, err := s.store.Get(rec.DB); errors.Is(err, store.ErrNotFound) && (!rec.Active() || now.After(rec.Started.Add(volumeDataGrace))) {
+				s.store.DeletePreviewData(rec.DB) // the preview was closed
+				continue
+			}
+		} else if _, err := s.store.GetDB(rec.DB); errors.Is(err, store.ErrNotFound) {
 			s.store.DeletePreviewData(rec.DB) // the preview was closed
 			continue
 		}
@@ -120,7 +126,11 @@ func (s *Server) previewDataOnce() {
 		if err := s.store.PutPreviewData(rec); err != nil {
 			continue // another replica took it
 		}
-		s.stepPreviewData(rec)
+		if rec.Mode == app.PreviewDataVolume {
+			s.stepVolumeData(rec)
+		} else {
+			s.stepPreviewData(rec)
+		}
 		rec.LeaseUntil = time.Time{}
 		if err := s.store.PutPreviewData(rec); err != nil {
 			slog.Info("preview data: state not written", "db", n, "err", err)
@@ -316,6 +326,38 @@ type previewDataView struct {
 	Run          string    `json:"run,omitempty"`
 	Masked       int       `json:"masked,omitempty"` // masking rules of the source that ran
 	Clone        bool      `json:"clone,omitempty"`  // a restore with mask
+	// Mode volumes: services left, the one being restored, filled and
+	// skipped ones, and the snapshots' size.
+	Services []string `json:"services,omitempty"`
+	Service  string   `json:"service,omitempty"`
+	Filled   []string `json:"filled,omitempty"`
+	Skipped  []string `json:"skipped,omitempty"`
+	Size     int64    `json:"size,omitempty"`
+}
+
+func viewPreviewData(rec *store.PreviewData) previewDataView {
+	return previewDataView{DB: rec.DB, Source: rec.Source, Mode: rec.Mode, Status: rec.Status, Reason: rec.Reason,
+		Started: rec.Started, Finished: rec.Finished, Snapshot: rec.Snapshot, SnapshotTime: rec.SnapshotTime,
+		App: rec.App, Command: rec.Command, Run: rec.Run,
+		Masked: rec.Masked, Clone: rec.Clone,
+		Services: rec.Services, Service: rec.Service, Filled: rec.Filled, Skipped: rec.Skipped, Size: rec.Size}
+}
+
+// getAppPreviewData: GET /api/apps/{name}/preview-data, how a copy's
+// volumes were filled ({} when they were not).
+func (s *Server) getAppPreviewData(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.loadApp(w, r.PathValue("name")); !ok {
+		return
+	}
+	rec, err := s.store.GetPreviewData(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) || err == nil && rec.Mode != app.PreviewDataVolume {
+		writeJSON(w, map[string]any{})
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	writeJSON(w, viewPreviewData(rec))
 }
 
 // getPreviewData: GET /api/dbs/{name}/preview-data, how a preview
@@ -332,9 +374,7 @@ func (s *Server) getPreviewData(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, previewDataView{DB: rec.DB, Source: rec.Source, Mode: rec.Mode, Status: rec.Status, Reason: rec.Reason,
-		Started: rec.Started, Finished: rec.Finished, Snapshot: rec.Snapshot, SnapshotTime: rec.SnapshotTime,
-		App: rec.App, Command: rec.Command, Run: rec.Run, Masked: rec.Masked, Clone: rec.Clone})
+	writeJSON(w, viewPreviewData(rec))
 }
 
 // runOutput is the end of a run's stderr (else stdout), for a reason.

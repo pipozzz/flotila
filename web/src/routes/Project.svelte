@@ -172,7 +172,8 @@
     pvDomain = p.previews?.domain ?? ''
     pvMax = p.previews?.max ?? 5
     pvSleep = p.previews?.sleep_after ?? ''
-    pvData = Object.fromEntries((p.previews?.data ?? []).map((d) => [d.db, {
+    pvVol = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode === 'volumes').map((d) => [d.app, { on: true, max_age: d.max_age ?? '', skip: [...(d.skip_services ?? [])] }]))
+    pvData = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode !== 'volumes').map((d) => [d.db, {
       mode: d.mode, max_age: d.max_age ?? '', app: d.app ?? '',
       command: d.command?.[0] === 'sh' && d.command?.[1] === '-c' && d.command.length === 3 ? d.command[2] : (d.command ?? []).join(' ') }]))
   })
@@ -183,11 +184,29 @@
   const pvDbs = $derived(fleet.dbs.filter((d) => d.project === project && d.environment === pvFrom))
   const pvApps = $derived(fleet.apps.filter((a) => a.project === project && a.environment === pvFrom).map((a) => a.name))
   const pvRow = (name) => (pvData[name] ??= { mode: 'empty', max_age: '', app: '', command: '' })
-  const dataList = () => Object.entries(pvData).filter(([, d]) => d.mode && d.mode !== 'empty').sort(([a], [b]) => a.localeCompare(b)).map(([db, d]) => ({
+  // Volumes: apps of the source environment with volume backups start
+  // from their latest backup (services can be skipped).
+  let pvVol = $state({}) // app name → { on, max_age, skip: [service] }
+  let pvSizes = $state({}) // app name → { service: bytes } (loaded on demand)
+  const pvVolApps = $derived(fleet.apps.filter((a) => a.project === project && a.environment === pvFrom && a.volume_backups))
+  const pvVolRow = (name) => (pvVol[name] ??= { on: false, max_age: '', skip: [] })
+  async function loadSizes(a) {
+    try {
+      const snaps = await api.backups('apps', a.id)
+      const out = {}
+      for (const sn of snaps) if (sn.service && !(sn.service in out)) out[sn.service] = sn.size ?? 0
+      pvSizes[a.name] = out
+    } catch (e) { toast(e.message, 'bad') }
+  }
+  const bytes = (n) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`)
+  const dataList = () => [...Object.entries(pvData).filter(([, d]) => d.mode && d.mode !== 'empty').sort(([a], [b]) => a.localeCompare(b)).map(([db, d]) => ({
     db, mode: d.mode, ...(d.mode === 'backup' && d.max_age.trim() ? { max_age: d.max_age.trim() } : {}),
-    ...(d.mode === 'seed' ? { app: d.app, command: ['sh', '-c', d.command.trim()] } : {}) }))
+    ...(d.mode === 'seed' ? { app: d.app, command: ['sh', '-c', d.command.trim()] } : {}) })),
+  ...Object.entries(pvVol).filter(([, v]) => v.on).sort(([a], [b]) => a.localeCompare(b)).map(([a, v]) => ({
+    mode: 'volumes', app: a, ...(v.max_age.trim() ? { max_age: v.max_age.trim() } : {}), ...(v.skip.length ? { skip_services: [...v.skip].sort() } : {}) }))]
   const pvDataErr = $derived(Object.entries(pvData).find(([, d]) => d.mode === 'seed' && (!d.app || !d.command.trim())) ? 'A seed needs an app and a command.' : '')
-  const sameData = (a, b) => JSON.stringify(a ?? []) === JSON.stringify([...(b ?? [])].sort((x, y) => x.db.localeCompare(y.db)))
+  const dataKey = (d) => (d.mode === 'volumes' ? '~' + d.app : d.db)
+  const sameData = (a, b) => JSON.stringify(a ?? []) === JSON.stringify([...(b ?? [])].sort((x, y) => dataKey(x).localeCompare(dataKey(y))))
   const pvErr = $derived(pvOn && !domainRe.test(pvDomain.trim()) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
   const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '') || !sameData(dataList(), p.previews?.data)))))
   const previewEnvs = $derived((p?.environments ?? []).filter(isPreview))
@@ -393,6 +412,46 @@
           </ul>
           <p class="mt-2 text-[12.5px] text-muted">A backup is restored, or the seed runs as a one-off run of the preview's copy of the app (its image, env and links), once the preview's database is up. The database's page shows how it went.</p>
           {#if pvTried && pvDataErr}<p role="alert" class="mt-1 text-[12.5px] text-bad">{pvDataErr}</p>{/if}
+        </fieldset>
+      {/if}
+      {#if pvVolApps.length}
+        <fieldset class="mt-5">
+          <legend class="label">Data in the preview's volumes</legend>
+          <ul class="mt-2 divide-y divide-line rounded-lg border border-line">
+            {#each pvVolApps as a (a.id)}
+              {@const row = pvVolRow(a.name)}
+              {@const vsvc = a.services.filter((s) => s.volumes > 0)}
+              <li class="px-4 py-3">
+                <div class="grid gap-3 sm:grid-cols-[10rem_12rem_1fr] sm:items-center">
+                  <span class="mono text-[13.5px] font-medium">{a.name}</span>
+                  <select class="input h-9" value={row.on ? 'volumes' : 'empty'} onchange={(e) => (row.on = e.currentTarget.value === 'volumes')} aria-label="Volumes of {a.name} in previews">
+                    <option value="empty">Empty</option>
+                    <option value="volumes">Latest backup of {pvFrom}</option>
+                  </select>
+                  {#if row.on}
+                    <label class="flex items-center gap-2 text-[12.5px] text-muted">No older than
+                      <input class="input mono h-9 w-24" bind:value={row.max_age} placeholder="7d" aria-label="Oldest volume backup used for {a.name}" />
+                      {#if !pvSizes[a.name]}<button type="button" class="text-accent hover:underline" onclick={() => loadSizes(a)}>Show sizes</button>{/if}
+                    </label>
+                  {:else}
+                    <span class="text-[12.5px] text-faint">Volumes start empty.</span>
+                  {/if}
+                </div>
+                {#if row.on}
+                  <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1 sm:pl-[10.75rem]">
+                    {#each vsvc as s (s.name)}
+                      <label class="flex items-center gap-1.5 text-[12.5px]">
+                        <input type="checkbox" checked={!row.skip.includes(s.name)} onchange={(e) => (row.skip = e.currentTarget.checked ? row.skip.filter((x) => x !== s.name) : [...row.skip, s.name])} />
+                        <span class="mono">{s.name}</span>
+                        {#if pvSizes[a.name]}<span class="text-faint">{s.name in pvSizes[a.name] ? (pvSizes[a.name][s.name] ? bytes(pvSizes[a.name][s.name]) : 'size unknown') : 'no backup yet'}</span>{/if}
+                      </label>
+                    {/each}
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <p class="mt-2 text-[12.5px] text-muted">The preview's copy of the app starts its services with volumes only after each one's newest backup is restored into its volumes; unchecked services start empty. The app's page shows how it went.</p>
         </fieldset>
       {/if}
       <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>

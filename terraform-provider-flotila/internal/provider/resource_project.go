@@ -37,14 +37,16 @@ type previewDataModel struct {
 	MaxAge  types.String `tfsdk:"max_age"`
 	App     types.String `tfsdk:"app"`
 	Command types.List   `tfsdk:"command"`
+	Skip    types.List   `tfsdk:"skip_services"`
 }
 
 type apiPreviewData struct {
-	DB      string   `json:"db"`
+	DB      string   `json:"db,omitempty"`
 	Mode    string   `json:"mode"`
 	MaxAge  string   `json:"max_age,omitempty"`
 	App     string   `json:"app,omitempty"`
 	Command []string `json:"command,omitempty"`
+	Skip    []string `json:"skip_services,omitempty"`
 }
 
 type protectedModel struct {
@@ -231,13 +233,14 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"domain":      schema.StringAttribute{Required: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>."},
 					"max":         schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
 					"sleep_after": schema.StringAttribute{Optional: true, Description: "The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after."},
-					"data": schema.ListNestedAttribute{Optional: true, Description: "What a preview's databases start with; a database without an entry starts empty.",
+					"data": schema.ListNestedAttribute{Optional: true, Description: "What a preview's databases (and apps' volumes) start with; without an entry they start empty.",
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-							"db":      schema.StringAttribute{Required: true, Description: "The database's name in the source environment."},
-							"mode":    schema.StringAttribute{Required: true, Description: "empty, backup (the source's newest backup restored) or seed (command run by app)."},
-							"max_age": schema.StringAttribute{Optional: true, Description: "backup: the newest backup is at most this old, e.g. 36h or 7d (default 7d)."},
-							"app":     schema.StringAttribute{Optional: true, Description: "seed: the app (name) whose preview copy runs the command."},
-							"command": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "seed: the command, e.g. [\"npm\", \"run\", \"seed\"]."},
+							"db":            schema.StringAttribute{Optional: true, Description: "The database's name in the source environment (not for mode volumes)."},
+							"mode":          schema.StringAttribute{Required: true, Description: "empty, backup (the source's newest backup restored), seed (command run by app) or volumes (app's newest volume backups restored into its copy's volumes before its services start)."},
+							"max_age":       schema.StringAttribute{Optional: true, Description: "backup, volumes: the newest backup is at most this old, e.g. 36h or 7d (default 7d)."},
+							"app":           schema.StringAttribute{Optional: true, Description: "seed: the app (name) whose preview copy runs the command; volumes: the app whose volumes are copied."},
+							"command":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "seed: the command, e.g. [\"npm\", \"run\", \"seed\"]."},
+							"skip_services": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "volumes: services whose volumes start empty."},
 						}}},
 				}},
 			"protected": schema.ListNestedAttribute{Optional: true,
@@ -332,7 +335,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			data := []apiPreviewData{}
 			for _, d := range m.Previews.Data {
 				data = append(data, apiPreviewData{DB: d.DB.ValueString(), Mode: d.Mode.ValueString(), MaxAge: d.MaxAge.ValueString(),
-					App: d.App.ValueString(), Command: strList(ctx, d.Command)})
+					App: d.App.ValueString(), Command: strList(ctx, d.Command), Skip: strList(ctx, d.Skip)})
 			}
 			p["data"] = data
 		}
@@ -468,7 +471,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		if priorData != nil || len(p.Previews.Data) > 0 {
 			data = []previewDataModel{}
 			for i, d := range p.Previews.Data {
-				prior := previewDataModel{MaxAge: types.StringNull(), App: types.StringNull(), Command: types.ListNull(types.StringType)}
+				prior := previewDataModel{DB: types.StringNull(), MaxAge: types.StringNull(), App: types.StringNull(), Command: types.ListNull(types.StringType), Skip: types.ListNull(types.StringType)}
 				if i < len(priorData) {
 					prior = priorData[i]
 				}
@@ -476,8 +479,12 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 				if len(d.Command) > 0 || !cmd.IsNull() {
 					cmd = listOf(d.Command, prior.Command)
 				}
-				data = append(data, previewDataModel{DB: types.StringValue(d.DB), Mode: types.StringValue(d.Mode), MaxAge: optString(d.MaxAge, prior.MaxAge),
-					App: optString(d.App, prior.App), Command: cmd})
+				skip := prior.Skip
+				if len(d.Skip) > 0 || !skip.IsNull() {
+					skip = listOf(d.Skip, prior.Skip)
+				}
+				data = append(data, previewDataModel{DB: optString(d.DB, prior.DB), Mode: types.StringValue(d.Mode), MaxAge: optString(d.MaxAge, prior.MaxAge),
+					App: optString(d.App, prior.App), Command: cmd, Skip: skip})
 			}
 		}
 		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: types.StringValue(p.Previews.Domain), Max: types.Int64Value(p.Previews.Max),

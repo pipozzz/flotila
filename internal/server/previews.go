@@ -214,6 +214,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			return
 		}
 		pv := p.Previews
+		vdata := s.queueVolumeData(p, pv.Data, pv.From, env)
 		out, status, err := s.copyEnvironment(r, p, pv.From, env, copyOpts{
 			Refs:       map[string]string{a.Source.Repo: pr.Branch},
 			Domains:    func(an, svc string) []string { return []string{pv.PreviewDomain(pr.Number, an, svc)} },
@@ -224,6 +225,12 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			return
 		}
 		data := s.queuePreviewData(p, pv.From, env)
+		for k, v := range vdata {
+			if data == nil {
+				data = map[string]string{}
+			}
+			data[k] = v
+		}
 		slog.Info("preview opened", "project", p.Name, "env", env, "branch", pr.Branch)
 		res := map[string]any{"status": "created", "environment": env, "created": out}
 		if len(data) > 0 {

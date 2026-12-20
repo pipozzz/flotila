@@ -7192,6 +7192,108 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("volume data in copies", func(t *testing.T) {
+		// An environment copy with data mode volumes: the copy's service
+		// with volumes starts held (no instance) until the source app's
+		// newest volume snapshot is restored into its volume. With
+		// FLOTILA_IT_RESTIC a backup runs and its file arrives in the
+		// copy; without a repository the fill fails and the service starts
+		// empty.
+		root.t = t
+		const p = "itvoldata"
+		src := p + "--prod--files"
+		cp := p + "--qa--files"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+src+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/apps/"+cp+"?purge_data=true", nil)
+		svc := map[string]any{"name": "files", "count": 1, "cpu": 50, "memory_mb": 32,
+			"command": []string{"sh", "-c", "[ -f /data/f ] || echo empty > /data/f; exec sleep 3600"},
+			"volumes": []any{map[string]any{"name": "data", "path": "/data"}}}
+		root.must(200, "PUT", "/api/apps/"+src, map[string]any{"image": "busybox:1.37", "services": []any{svc},
+			"backup": map[string]any{"kind": "volumes", "schedule": "0 3 * * *", "keep_daily": 3}})
+		waitHealthy(t, root, "apps", src, 0)
+		a, _ := s.store.Get(src)
+		locs, err := s.volumeLocs(a)
+		if err != nil || len(locs) != 1 {
+			t.Fatalf("locs %v %v", locs, err)
+		}
+		if repo != "" {
+			os.Remove(filepath.Join(locs[0].HostPath, "f"))
+			if err := os.WriteFile(filepath.Join(locs[0].HostPath, "f"), []byte("from prod\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			root.must(200, "POST", "/api/apps/"+src+"/backups", nil)
+			for deadline := time.Now().Add(3 * time.Minute); len(root.must(200, "GET", "/api/apps/"+src+"/backups", nil).([]any)) == 0; time.Sleep(3 * time.Second) {
+				if time.Now().After(deadline) {
+					t.Fatal("no snapshot after 3 minutes")
+				}
+			}
+		}
+
+		copyBody := func(data any) map[string]any {
+			return map[string]any{"name": "qa", "from": "prod", "data": data}
+		}
+		root.must(422, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"mode": "volumes"}}))                            // no app
+		root.must(422, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"db": "x", "mode": "volumes", "app": "files"}})) // db
+		res := root.must(200, "POST", "/api/projects/"+p+"/environments", copyBody([]any{map[string]any{"app": "files", "mode": "volumes", "max_age": "1d"}}))
+		if get(res, "data", "files") != "waiting" {
+			t.Fatalf("copy: %v", res)
+		}
+		// Held: no instance until its volume is filled.
+		if f := get(root.must(200, "GET", "/api/apps/"+cp, nil), "app", "filling"); fmt.Sprint(f) != "[files]" {
+			t.Fatalf("filling: %v", f)
+		}
+		if j, _, err := nc.Jobs().Info(cp, nil); err != nil || *j.TaskGroups[0].Count != 0 {
+			t.Fatalf("copy not held: %v %v", j, err)
+		}
+		if pd := root.must(200, "GET", "/api/apps/"+cp+"/preview-data", nil); get(pd, "mode") != "volumes" || get(pd, "status") != "waiting" {
+			t.Fatalf("preview data: %v", pd)
+		}
+		var pd any
+		for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.previewDataOnce()
+			pd = root.must(200, "GET", "/api/apps/"+cp+"/preview-data", nil)
+			if st := get(pd, "status"); st == "done" || st == "failed" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("fill did not end: %v", pd)
+			}
+		}
+		if f := get(root.must(200, "GET", "/api/apps/"+cp, nil), "app", "filling"); f != nil {
+			t.Fatalf("still held: %v", f)
+		}
+		if j, _, _ := nc.Jobs().Info(cp, nil); *j.TaskGroups[0].Count != 1 {
+			t.Fatalf("copy not started: count %d", *j.TaskGroups[0].Count)
+		}
+		if repo == "" {
+			if get(pd, "status") != "failed" {
+				t.Fatalf("without a repository: %v", pd)
+			}
+			return
+		}
+		if get(pd, "status") != "done" || fmt.Sprint(get(pd, "filled")) != "[files]" {
+			t.Fatalf("fill: %v", pd)
+		}
+		ca, _ := s.store.Get(cp)
+		cl, err := s.volumeLocs(ca)
+		if err != nil || len(cl) != 1 {
+			t.Fatalf("copy locs %v %v", cl, err)
+		}
+		if b, _ := os.ReadFile(filepath.Join(cl[0].HostPath, "f")); string(b) != "from prod\n" {
+			t.Fatalf("copy's file %q", b)
+		}
+	})
+
 	t.Run("backup copy", func(t *testing.T) {
 		// The second repository: an admin sets it, a database opts in with
 		// backup.copy, its backup job carries the keys and copies each

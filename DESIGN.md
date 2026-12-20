@@ -787,6 +787,16 @@ data, so only the project's admins get them.
   `digest` whose text is the summary, with an HTML part for email
   (multipart/alternative). The per-project state keeps only the due time
   last sent, which makes the loop idempotent across replicas and restarts.
+- **Volume data in copies** (preview data mode `volumes`,
+  `server/volumedata.go`): the record is queued before the copy is made,
+  and putApp creates an app with a waiting record already held
+  (`App.Filling`, rendered like a volume restore: count 0), so no
+  instance ever writes into a volume that is about to be overwritten and
+  the deploy of the copy simply waits. The restore is the existing
+  volume restore job pointed at the source app's snapshot: snapshots
+  store paths as `/data/<service>/<volume>`, not host paths, so they
+  restore into any app with the same service and volume names. Services
+  are filled one at a time because an app has one restore job ID.
 - **Password rotation** (`Database.Rotate`): the running server takes the
   new password from the rotation itself (exec on the primary: `ALTER USER`,
   `ACL SETUSER`), so with rotation on the db task's password template is

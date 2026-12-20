@@ -166,7 +166,8 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "apps","databases","volumes"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after","data":[{"db",
-                                 "mode":"empty"|"backup"|"seed","max_age","app","command"}]}: see
+                                 "mode":"empty"|"backup"|"seed","max_age","app","command"} or
+                                 {"app","mode":"volumes","max_age","skip_services"}]}: see
                                  [Pull request previews](/guide/previews)
                                  "protected":[{"environment","approvers"}]: deploy approvals
                                  (an admin of the project; omitted keeps them, [] removes them),
@@ -721,7 +722,7 @@ GET    /api/slos?project=        every service with objectives the caller sees, 
                                  /api/apps/{id}/slo without history, worst budget first
 GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first
 GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node; kind volumes:
-                                 its "service")
+                                 its "service"; "size": bytes backed up, restic 0.17+)
 POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id"}
 POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the service, restores
                                  its volumes (--delete), starts it again (app "restoring":
@@ -852,6 +853,15 @@ POST   /api/dbs/{id}/masking/check  {"masking":[...]} (optional; default: the st
                                  dry run in this database → {"db","checks":[{"table","column",
                                  "rule","rows","warning"}]} (deployer; see [Data
                                  masking](/guide/databases#data-masking))
+                                 {"db","source","mode","status":"waiting"|"restoring"|"seeding"|
+                                 "done"|"failed","reason","snapshot","snapshot_time","app",
+                                 "command","run","started","finished"}; {} when it started empty
+GET    /api/apps/{id}/preview-data  a copy's volumes filled from the source app's volume backups
+                                 (data mode volumes): {"db" (the app),"source","mode":"volumes",
+                                 "status","reason","services" (left),"service" (restoring),
+                                 "filled","skipped" ["svc: why"],"size","started","finished"};
+                                 {} without; while filling, the app's "filling" lists the held
+                                 services
 POST   /api/dbs/{id}/backups   run the backup job now (deployer)
 GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that runs),
                                  "running","runs":[{"job","status":"succeeded|failed",
