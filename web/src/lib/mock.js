@@ -2310,7 +2310,9 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (budget && !(budget.monthly > 0) && !Object.values(budget.environments ?? {}).some((v) => v > 0)) budget = undefined
     if (budget) budget = { ...budget, basis: budget.basis || 'reserved', thresholds: [...new Set(budget.thresholds?.length ? budget.thresholds : [80, 100])].sort((x, y) => x - y) }
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal })
+    const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
+    if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/slo$/))) return { services: sloViews([decodeURIComponent(m[1])], true) }
@@ -2401,6 +2403,26 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     trace(`${pr.name}--${e}--api`, 'ext:api.stripe.com', 3.1, 6.5)
     trace(`${pr.name}--${e}--cron`, 'ext:smtp.postmarkapp.com', 0.4, 0)
     return { project: pr.name, environment: env, environments: pr.environments, nodes, edges, traces: 'on', range: url.searchParams.get('range') || '1h' }
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/digest$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const day = url.searchParams.get('period') === 'day'
+    const to = new Date(), from = new Date(to - (day ? 1 : 7) * 86400e3)
+    const fmt = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    const lines = [`Deploys: ${day ? 3 : 18}, 1 failed (change failure rate ${day ? '33.33' : '5.56'}%)`, `Builds: ${day ? 4 : 21}, 2 failed`,
+      'Alerts: 3 fired, 3 resolved in 12 min on average (service_down shop/production/api ×2, error_rate shop/production/web ×1)',
+      'Incidents: 1 opened, 1 resolved', 'Uptime: api 99.98%, home 100%', 'SLOs: shop/production/web availability 99.9%: 71% budget left',
+      'Cost: 184.20 EUR a month (92.1% of the 200.00 budget)', 'Expires: environment qa-42 on ' + new Date(Date.now() + 2 * 86400e3).toUTCString().slice(0, 22), 'Approvals waiting: 1']
+    const title = `${day ? 'Daily' : 'Weekly'} digest: ${pr.name} (${fmt(from)} – ${fmt(to)})`
+    const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;color:#1f2328;padding:16px"><h2 style="font-size:18px">${esc(title)}</h2><table style="border-collapse:collapse;width:100%;font-size:14px">` +
+      lines.map((l) => { const [k, ...v] = l.split(': '); return `<tr><td style="padding:6px 12px 6px 0;border-top:1px solid #d1d9e0;color:#59636e">${esc(k)}</td><td style="padding:6px 0;border-top:1px solid #d1d9e0">${esc(v.join(': '))}</td></tr>` }).join('') + '</table></body></html>'
+    return { title, text: lines.join('\n'), html, digest: pr.digest ?? null, report: { project: pr.name, period: day ? 'day' : 'week' }, ...(pr.digest ? { last_sent: new Date(Date.now() - 2 * 86400e3).toISOString() } : {}) }
+  }
+  if (method === 'POST' && (m = p.match(/^\/api\/projects\/([^/]+)\/digest\/send$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    if (!pr.digest) fail(422, 'the project has no digest; set its frequency and channels first')
+    return { sent: pr.digest.channels.length, errors: [] }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')

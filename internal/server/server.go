@@ -100,6 +100,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/costs", s.need(V, s.getProjectCosts))
 	mux.HandleFunc("GET /api/projects/{project}/traffic", s.need(V, s.getProjectTraffic))
 	mux.HandleFunc("GET /api/projects/{project}/dora", s.need(V, s.getDORA))
+	mux.HandleFunc("GET /api/projects/{project}/digest", s.need(V, s.getDigest))
+	mux.HandleFunc("POST /api/projects/{project}/digest/send", s.need(A, s.sendDigestNow))
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
 	mux.HandleFunc("GET /api/projects/{project}/domains", s.need(V, s.listDomainClaims))
 	mux.HandleFunc("POST /api/projects/{project}/domains", s.need(A, s.addDomainClaim))

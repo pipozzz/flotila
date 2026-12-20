@@ -21,6 +21,7 @@
   import ImageSignatures from '../components/ImageSignatures.svelte'
   import AccessPolicy from '../components/AccessPolicy.svelte'
   import TerminalPolicy from '../components/TerminalPolicy.svelte'
+  import ProjectDigest from '../components/ProjectDigest.svelte'
   import GitOps from '../components/GitOps.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
@@ -326,6 +327,8 @@
   <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
 
   <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
+
+  <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">

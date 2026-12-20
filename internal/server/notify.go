@@ -48,10 +48,14 @@ type event struct {
 
 	alertKey string   // the condition's key (alerts)
 	channels []string // the rule's channels; empty = by subscription
+	html     string   // email: an HTML part next to the text (digests)
 	silenced bool     // recorded, not sent
 }
 
 func (e event) text() string {
+	if e.Event == "digest" { // Name: its title, Detail: the summary
+		return "📊 flotila: " + e.Name + "\n" + e.Detail
+	}
 	icon, what := "❌", strings.ReplaceAll(e.Event, "_", " ")
 	if strings.HasSuffix(e.Event, "_succeeded") {
 		icon = "✅"

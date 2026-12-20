@@ -283,6 +283,10 @@ reserved and used cost per project, environment and app, right-sizing
 savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md; a
 project's `budget`: monthly amounts against the forecast, thresholds as
 `budget` alerts, `app/budget.go`, `server/budgets.go`);
+project digests (a project's `digest`: weekly/daily at an hour in a time
+zone to channels, deploys, builds, alerts, incidents, uptime, SLOs, cost,
+vulnerabilities, what expires, approvals; HTML email, text chat; preview
+and send now; `app/digest.go`, `server/digest.go`, `store/digest.go`);
 DORA metrics per project (deploy frequency, lead time, change failure
 rate, time to restore from the event log; builds print the commit time,
 kept per build in `flotila/dora/<app>`, job meta `flotila.build`, the

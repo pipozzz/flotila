@@ -61,6 +61,43 @@ resolve in PagerDuty. Successes, `update_available`, sleep and wake are
 sent as change events, which appear on the service without paging anyone.
 Send test opens an incident and resolves it right away.
 
+## Digests
+
+Instead of following every notification, a team can get a summary of its
+project once a week or once a day. The project's settings (Digest) choose
+when and where:
+
+```json
+"digest": {"frequency": "weekly", "day": "monday", "hour": 9,
+           "time_zone": "Europe/Bratislava", "channels": ["team-mail", "team-slack"]}
+```
+
+It covers the period that ends at the hour:
+
+- deploys, failures and the change failure rate, rollbacks, time to restore
+  ([delivery metrics](/guide/dora));
+- builds and failed builds;
+- alerts fired and resolved with the mean time to resolve, the most
+  frequent ones; on-call incidents opened and resolved;
+- [uptime](/guide/uptime) of the project's checks;
+- [SLO](/guide/slo) error budget left;
+- the [cost](/guide/costs) forecast for the month against the budget;
+- new [vulnerabilities](/guide/scanning);
+- environment copies and certificates of the project's domains that expire
+  within 7 days; [approvals](/guide/approvals) waiting.
+
+Email channels get an HTML table with a plain-text part; chat channels
+(Slack, Discord, Telegram, Teams, ntfy, webhook) a short text, the webhook
+as an event `digest` with `text`. PagerDuty channels cannot take a digest.
+A channel limited to projects must include this one.
+
+One replica sends the digests (a lease), each once per due time; one
+missed by more than half its period (the control plane was down) is
+skipped until the next. **Preview** shows the digest of the period ending
+now, **Send now** sends it (`GET /api/projects/{p}/digest`, `POST
+…/digest/send`). Parts that cannot be read (no metrics for SLOs, no
+pricing for costs) are left out and named at the end.
+
 ## Alerts
 
 Besides events (something finished), a channel can get alerts: conditions

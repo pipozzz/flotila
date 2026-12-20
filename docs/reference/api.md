@@ -197,6 +197,11 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "terminal":{"require_recording":true}: refuse terminals that
                                  cannot be recorded (an admin of the project; omitted keeps it,
                                  {} removes it), see [Terminal recording](/guide/terminal-recording)
+                                 "digest":{"frequency":"weekly|daily","day":"monday","hour":9,
+                                 "time_zone":"Europe/Bratislava","channels":["ops"]}: the
+                                 project's summary (an admin of the project; channels must
+                                 exist, take the project, not PagerDuty; omitted keeps it, {}
+                                 removes it), see [Digests](/guide/notifications#digests)
 GET    /api/policies             {"policies":[…]}: the global policies, for every project
 PUT    /api/policies             {"policies":[…]}: replace them (admin)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
@@ -235,6 +240,13 @@ GET    /api/projects/{project}/dora?days=30  DORA metrics over 7, 30 or 90 days:
                                  rollbacks, change_failure_rate, lead_time_median_s,
                                  time_to_restore_mean_s, ratings; see
                                  [Delivery metrics](/guide/dora)
+GET    /api/projects/{project}/digest[?period=day|week]  the digest of the period ending now
+                                 (default: the digest's own): {"title","text","html","report":
+                                 {deploys,builds,alerts,incidents,uptime,slos,cost,
+                                 vulnerabilities,expiring,approvals_waiting,errors},"digest",
+                                 "last_sent","last_error"}
+POST   /api/projects/{project}/digest/send  send it now to the digest's channels (admin of the
+                                 project): {"sent","errors"}; 422 without a digest
                                  running_cost}],"savings":{range,cpu,memory_mb,cost},"budget":
                                  {currency,basis,thresholds,project:{budget,forecast,percent,
                                  reached},environments:{env:{…}}}} (costs absent without prices,
