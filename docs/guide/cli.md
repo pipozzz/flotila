@@ -177,7 +177,9 @@ flotila rollback 20261210-141501-ab12                # or a given one
 builder and its settings (see [Git builds](/guide/builds#from-a-local-directory)).
 
 `-wait` follows the build, the [release command](/guide/concepts#release-command)
-and the deployment, and fails when one of them fails. `rollback` is for git
+and the deployment, and fails when one of them fails; a failed deployment
+prints [why](/guide/concepts#why-a-deploy-failed), a hint and the last log
+lines of the failing instance. `rollback` is for git
 apps; an image app rolls back with `deploy -image` of the earlier tag.
 
 With a [canary or blue-green](/guide/canary) service, `-wait` returns

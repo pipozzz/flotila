@@ -26,6 +26,7 @@
   import EnvHistory from '../components/EnvHistory.svelte'
   import Deploys from '../components/Deploys.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
+  import DeployProblem from '../components/DeployProblem.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -211,6 +212,7 @@
     </div>
   {/each}
 
+  {#key id}<DeployProblem {id} />{/key}
   <FreezeBanner {id} />
   <PendingChanges {id} />
 

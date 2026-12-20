@@ -928,7 +928,11 @@ func (c *client) waitDeployment(id string, before int64) error {
 				fmt.Fprintf(os.Stderr, ": version %d is live", *d.Version)
 				return nil
 			case "failed", "cancelled":
-				return fmt.Errorf("deployment %s: %s", d.Deployment.Status, d.Deployment.Description)
+				err := fmt.Errorf("deployment %s: %s", d.Deployment.Status, d.Deployment.Description)
+				if why := c.explain(id, *d.Version); why != "" {
+					err = fmt.Errorf("%w\n%s", err, why)
+				}
+				return err
 			case "running":
 				// A canary or blue-green version waiting for promotion: done
 				// waiting once every new instance is healthy.
@@ -942,6 +946,30 @@ func (c *client) waitDeployment(id string, before int64) error {
 		fmt.Fprint(os.Stderr, ".")
 	}
 	return errors.New("the deployment did not finish in 30 minutes")
+}
+
+// explain: why version v of an app failed, as indented lines ("" when
+// flotila knows nothing more specific).
+func (c *client) explain(id string, v int64) string {
+	var e struct {
+		Kind, Reason, Hint string
+		Logs               []string
+	}
+	if c.getJSON(appPath(id, fmt.Sprintf("/explain?version=%d", v)), &e) != nil || e.Reason == "" {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "  why: %s\n", e.Reason)
+	if e.Hint != "" {
+		fmt.Fprintf(&b, "  hint: %s\n", e.Hint)
+	}
+	if len(e.Logs) > 0 {
+		b.WriteString("  last log lines:\n")
+		for _, l := range e.Logs {
+			fmt.Fprintf(&b, "    %s\n", l)
+		}
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 type canaryState struct {

@@ -551,6 +551,22 @@ repository connection's compare API at request time (nothing about the
 repository is stored). Approvals reuse the same diff by applying the
 waiting body to the current record the way the handler would.
 
+### Deploy failure explanations
+
+"deploy_failed: Failed due to unhealthy allocations" is what Nomad says,
+and finding the cause means reading placement metrics, task events and
+logs. flotila does that reading on request (`GET …/explain`) instead of
+storing anything: the deployment, the job's evaluations and allocations
+hold the answer while they exist, and an explanation computed from them
+cannot drift from Nomad's state. The causes are checked from the most
+specific down: a blocked evaluation (placement, only for the job's
+current version: a newer version replaces it), a driver failure that
+mentions the image, an OOM kill, a non-zero exit, an instance running but
+unhealthy, and only then the deadline itself. The hint is a sentence per
+cause, filled with the service's own numbers (its memory, its check's path)
+so it points at the setting to change. The notify loop asks once per failed
+deployment and keeps the line in memory for an hour.
+
 ### Volume backups
 - `backup.kind: volumes` backs up the services' dynamic host volumes. The
   volumes live in the `default` namespace and the running service holds

@@ -370,6 +370,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/apps/{name}", s.need(D, s.gate("app.delete", s.deleteApp)))
 	mux.HandleFunc("GET /api/apps/{name}/status", s.need(V, s.status))
 	mux.HandleFunc("GET /api/apps/{name}/deployment", s.need(V, s.deployment))
+	mux.HandleFunc("GET /api/apps/{name}/explain", s.need(V, s.explainApp))
 	mux.HandleFunc("GET /api/apps/{name}/canary", s.need(V, s.getCanary))
 	mux.HandleFunc("POST /api/apps/{name}/canary/promote", s.need(D, s.promoteCanary))
 	mux.HandleFunc("POST /api/apps/{name}/sleep", s.need(D, s.sleepApp))

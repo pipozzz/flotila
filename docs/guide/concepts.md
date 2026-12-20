@@ -127,6 +127,27 @@ Changes that do not touch the job (labels, say) are not deploys and are
 not listed. Builds made before flotila recorded commits, or from an
 uploaded directory, have no commit list.
 
+## Why a deploy failed
+
+When a deploy fails or does not get healthy, the app's page says why in
+one line, with a hint, above its tabs (and each deploy on the **Deploys**
+tab has the same for its version). flotila reads Nomad's deployment,
+placement and task events and picks the most specific cause:
+
+| Kind | What it means | Hint |
+|------|---------------|------|
+| No room (`placement`) | no node can take an instance: memory or CPU exhausted, a constraint or node pool, the volume's node | the resources asked for, the placement to check |
+| Image (`image_pull`) | the image cannot be pulled | registry credentials, the name and tag, or the node's network |
+| Out of memory (`oom`) | an instance was killed for using more memory than reserved | raise the memory |
+| Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |
+| Health check (`health_check`) | it runs but its check does not pass | the check's path and port, listening on 0.0.0.0 |
+| Deadline (`deadline`) | the deployment failed on its progress deadline | a longer `start_timeout` |
+
+`deploy_failed` notifications carry the same line and hint, and
+`flotila deploy -wait` prints them with the last log lines. From the
+API: `GET /api/apps/{id}/explain` (the latest deployment) or
+`?version=N` for a job version.
+
 ## Release command
 
 An app's `release` runs once for every new image before that image is

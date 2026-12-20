@@ -221,6 +221,19 @@ var mcpTools = []*mcpTool{
 			}
 			return map[string]any{"instances": ins, "job": dep}, nil
 		}},
+	{Name: "app_explain", Title: "Why a deploy failed", ReadOnly: true, Role: auth.Viewer,
+		Description: "Why an app's latest deploy (or job version) failed or is stuck: placement, image pull, OOM, crash, health check or deadline, a hint and the last log lines. kind is empty when all is well.",
+		Props:       map[string]any{"app": pApp, "version": pStr("job version (default: the latest deployment)")}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			q := ""
+			if v := a.str("version"); v != "" {
+				q = "?version=" + url.QueryEscape(v)
+			}
+			return c.api("GET", appEP(a.str("app"), "/explain"+q), nil)
+		}},
 	{Name: "app_logs", Title: "App logs", ReadOnly: true, Role: auth.Viewer,
 		Description: "Recent stdout and stderr of one instance of an app (the first running one of the service unless instance is given).",
 		Props: map[string]any{"app": pApp, "service": pStr("service name (default: the first)"),

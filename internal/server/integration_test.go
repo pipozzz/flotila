@@ -9128,6 +9128,42 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("deploy explain", func(t *testing.T) {
+		// A deploy that cannot be placed and one whose image cannot be
+		// pulled are explained in one line, with a hint.
+		root.t = t
+		explainUntil := func(id, kind string) any {
+			var e any
+			for i := 0; i < 60; i++ {
+				e = root.must(200, "GET", "/api/apps/"+id+"/explain", nil)
+				if get(e, "kind") == kind {
+					t.Logf("%s: %v", id, e)
+					return e
+				}
+				time.Sleep(time.Second)
+			}
+			t.Fatalf("%s: want %s, got %v", id, kind, e)
+			return nil
+		}
+		big := proj + "--staging--toobig"
+		defer root.call("DELETE", "/api/apps/"+big, nil)
+		root.must(200, "PUT", "/api/apps/"+big, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 900000, "command": []string{"sleep", "3600"}}}})
+		e := explainUntil(big, "placement")
+		if get(e, "service") != "worker" || !strings.Contains(get(e, "reason").(string), "memory exhausted") || !strings.Contains(get(e, "hint").(string), "900000 MB") {
+			t.Fatalf("placement: %v", e)
+		}
+		pull := proj + "--staging--nopull"
+		defer root.call("DELETE", "/api/apps/"+pull, nil)
+		root.must(200, "PUT", "/api/apps/"+pull, map[string]any{"image": "127.0.0.1:1/flotila-it/none:1",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32}}})
+		e = explainUntil(pull, "image_pull")
+		if !strings.Contains(get(e, "reason").(string), "127.0.0.1:1/flotila-it/none:1") {
+			t.Fatalf("image: %v", e)
+		}
+		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/explain", nil)
+	})
+
 	t.Run("env history", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--envh"

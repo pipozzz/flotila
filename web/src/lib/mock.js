@@ -643,6 +643,16 @@ function buildsFor(id) {
   ])
 }
 
+// Deploy explanations: plausible crashes on a missing secret; the other
+// apps are fine. A version (Deploys tab) explains plausible's deploy 3.
+function explainMock(id, version) {
+  appDetail(id) ?? fail(404, 'not found')
+  if (id !== 'analytics--production--plausible' || (version !== null && version !== '3')) return { version: +(version ?? 1), status: 'successful' }
+  return { version: 3, status: 'failed', kind: 'crash', service: 'plausible', reason: 'service plausible exited with code 1 (restarted 3 times)',
+    hint: 'the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)',
+    logs: ['Loading plausible..', 'Starting dependencies..', '** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', '    (plausible 3.0.1) config/runtime.exs:58: (file)', '    (elixir 1.17.3) lib/config.ex:296: Config.__eval__!/3'] }
+}
+
 // Deploy history (GET /api/apps/{id}/deploys): git apps deployed builds
 // 4, 5 and 7 (commits known), image apps three image bumps.
 const deploysMock = {}
@@ -2588,6 +2598,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
@@ -3070,7 +3081,7 @@ function mcpMock(body) {
   const ro = (name, description) => ({ name, description, annotations: { readOnlyHint: true } })
   const rw = (name, description) => ({ name, description, annotations: { readOnlyHint: false } })
   const tools = [ro('whoami', 'The user of this token'), ro('list_projects', 'Projects'), ro('list_apps', 'Apps'), ro('get_app', 'An app'),
-    ro('app_status', 'Instances and deployment'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
+    ro('app_status', 'Instances and deployment'), ro('app_explain', 'Why a deploy failed'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
     ro('list_databases', 'Databases'), ro('list_events', 'The event log'), ro('env_keys', 'Env variable names'),
     ...(me.role !== 'viewer' ? [rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
   if (body?.method === 'tools/list') return { jsonrpc: '2.0', id: body.id, result: { tools } }

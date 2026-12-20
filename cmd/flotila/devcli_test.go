@@ -290,3 +290,19 @@ func TestDBDump(t *testing.T) {
 		t.Fatal("an existing file: no error")
 	}
 }
+
+func TestWaitDeploymentExplains(t *testing.T) {
+	newFakeAPI(t, map[string]string{
+		"GET /api/apps/shop--prod--web/release":    `{}`,
+		"GET /api/apps/shop--prod--web/deployment": `{"version":4,"deployment":{"version":4,"status":"failed","description":"Failed due to unhealthy allocations"}}`,
+		"GET /api/apps/shop--prod--web/explain":    `{"kind":"crash","reason":"service web exited with code 1","hint":"read the logs","logs":["Error: DATABASE_URL is not set"]}`,
+	})
+	c, err := newClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.waitDeployment("shop--prod--web", 3)
+	if err == nil || !strings.Contains(err.Error(), "why: service web exited with code 1") || !strings.Contains(err.Error(), "    Error: DATABASE_URL is not set") {
+		t.Fatalf("got %v", err)
+	}
+}

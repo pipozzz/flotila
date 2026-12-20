@@ -432,6 +432,10 @@ GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluste
 GET/PUT/DELETE /api/autoscaling/{name}  PUT: checked against the cloud project when "cloud"/"hetzner" change (422); DELETE: 409 while it has servers
 POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
+GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
+                                 failed or is stuck: {"version","status","kind":
+                                 "placement|image_pull|oom|crash|health_check|deadline"
+                                 ("" when all is well),"service","reason","hint","logs"}
 GET    /api/apps/{id}/canary     the version waiting for promotion → {"active","ready","version",
                                  "deployment","started","header","cookie","services":[{service,
                                  strategy,weight,desired,placed,healthy,unhealthy,healthy_since,

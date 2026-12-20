@@ -1,0 +1,482 @@
+package server
+
+// Deploy failure explanations: why a deploy failed (or is stuck), in one
+// line, with a hint and the last log lines. Read from Nomad's deployment,
+// evaluations (placement), allocations and task events; nothing is stored.
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+)
+
+// explanation of a deployment; Kind "" means nothing is wrong (yet).
+type explanation struct {
+	Version uint64   `json:"version"`
+	Status  string   `json:"status"`         // the deployment's: running, failed, successful…; "" without one
+	Kind    string   `json:"kind,omitempty"` // placement | image_pull | oom | crash | health_check | deadline
+	Service string   `json:"service,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	Hint    string   `json:"hint,omitempty"`
+	Logs    []string `json:"logs,omitempty"` // the last lines of the failing instance
+	alloc   string
+	task    string
+}
+
+// explainLogLines is how many log lines an explanation carries.
+const explainLogLines = 20
+
+// explainApp: GET /api/apps/{name}/explain[?version=N] (the latest
+// deployment without a version).
+func (s *Server) explainApp(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Get(r.PathValue("name"))
+	if err != nil {
+		httpErr(w, 404, err)
+		return
+	}
+	var version *uint64
+	if v := r.URL.Query().Get("version"); v != "" {
+		n, err := strconv.ParseUint(v, 10, 64)
+		if err != nil {
+			httpErr(w, 400, fmt.Errorf("version: %v", err))
+			return
+		}
+		version = &n
+	}
+	e, err := s.explain(a, version)
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	writeJSON(w, e)
+}
+
+// explain reads the job's state for one version (nil: the job's latest
+// deployment, or the current version without one) and fetches the logs.
+func (s *Server) explain(a *app.App, version *uint64) (*explanation, error) {
+	job, _, err := s.nomad.Jobs().Info(a.ID, nil)
+	if err != nil {
+		return nil, err
+	}
+	var dep *api.Deployment
+	if version == nil {
+		dep, _, _ = s.nomad.Jobs().LatestDeployment(a.ID, nil)
+	} else {
+		deps, _, err := s.nomad.Jobs().Deployments(a.ID, false, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range deps {
+			if d.JobVersion == *version && (dep == nil || d.CreateIndex > dep.CreateIndex) {
+				dep = d
+			}
+		}
+	}
+	v := *job.Version
+	switch {
+	case version != nil:
+		v = *version
+	case dep != nil:
+		v = dep.JobVersion
+	}
+	evals, _, err := s.nomad.Jobs().Evaluations(a.ID, nil)
+	if err != nil {
+		return nil, err
+	}
+	allocs, _, err := s.nomad.Jobs().Allocations(a.ID, true, nil)
+	if err != nil {
+		return nil, err
+	}
+	e := explainFrom(job, v, dep, evals, allocs)
+	if e.alloc != "" {
+		e.Logs = s.lastLogLines(e.alloc, e.task, explainLogLines)
+	}
+	return e, nil
+}
+
+// explainFrom classifies, most specific cause first: an instance that
+// cannot be placed, an image that cannot be pulled, an OOM kill, a crash,
+// a failing health check, then the progress deadline on its own.
+func explainFrom(job *api.Job, version uint64, dep *api.Deployment, evals []*api.Evaluation, allocs []*api.AllocationListStub) *explanation {
+	e := &explanation{Version: version}
+	if dep != nil {
+		e.Status = dep.Status
+		if dep.Status == "successful" {
+			return e
+		}
+	}
+	if job.Version != nil && *job.Version == version && blockedPlacement(e, job, evals) {
+		return e
+	}
+	mine := []*api.AllocationListStub{}
+	for _, al := range allocs {
+		if al.JobVersion == version && (dep == nil || al.DeploymentStatus != nil || al.CreateIndex >= dep.CreateIndex) {
+			mine = append(mine, al)
+		}
+	}
+	sort.Slice(mine, func(i, j int) bool { return mine[i].CreateIndex > mine[j].CreateIndex })
+	for _, check := range []func(*explanation, *api.Job, *api.AllocationListStub) bool{imageFailure, oomFailure, crashFailure} {
+		for _, al := range mine {
+			if check(e, job, al) {
+				return e
+			}
+		}
+	}
+	for _, al := range mine {
+		if healthFailure(e, job, dep, al) {
+			return e
+		}
+	}
+	if dep != nil && dep.Status == "failed" {
+		e.Kind = "deadline"
+		e.Reason = "the deployment failed: " + dep.StatusDescription
+		if strings.Contains(strings.ToLower(dep.StatusDescription), "deadline") {
+			e.Reason = "the new instances did not become healthy before the deadline"
+			e.Hint = "a slow start (migrations, a large image) needs a longer start_timeout on the service"
+		}
+	}
+	return e
+}
+
+// blockedPlacement: an evaluation that could not place some instances
+// and whose blocked evaluation still waits (so only for the job's
+// current version: a newer one replaces the blocked evaluation).
+func blockedPlacement(e *explanation, job *api.Job, evals []*api.Evaluation) bool {
+	blocked := map[string]bool{}
+	for _, ev := range evals {
+		if ev.Status == "blocked" {
+			blocked[ev.ID] = true
+		}
+	}
+	var failed *api.Evaluation
+	for _, ev := range evals {
+		if len(ev.FailedTGAllocs) == 0 || !blocked[ev.BlockedEval] {
+			continue
+		}
+		if failed == nil || ev.CreateIndex > failed.CreateIndex {
+			failed = ev
+		}
+	}
+	if failed == nil {
+		return false
+	}
+	groups := make([]string, 0, len(failed.FailedTGAllocs))
+	for g := range failed.FailedTGAllocs {
+		groups = append(groups, g)
+	}
+	sort.Strings(groups)
+	g := groups[0]
+	m := failed.FailedTGAllocs[g]
+	e.Kind, e.Service = "placement", g
+	why := []string{}
+	exhausted := sortedCounts(m.DimensionExhausted)
+	for _, d := range exhausted {
+		why = append(why, fmt.Sprintf("%s exhausted on %d %s", d.key, d.n, plural(d.n, "node")))
+	}
+	filtered := sortedCounts(m.ConstraintFiltered)
+	for _, c := range filtered {
+		why = append(why, fmt.Sprintf("%d %s filtered by %s", c.n, plural(c.n, "node"), c.key))
+	}
+	for _, c := range sortedCounts(m.ClassFiltered) {
+		why = append(why, fmt.Sprintf("%d %s of class %s filtered", c.n, plural(c.n, "node"), c.key))
+	}
+	switch {
+	case m.NodesEvaluated == 0 && m.NodesInPool == 0:
+		why = append(why, "no ready node in node pool "+orDefault(m.NodePool, "default"))
+	case m.NodesEvaluated == 0:
+		why = append(why, "no node in the pool is ready and eligible")
+	}
+	if len(why) == 0 {
+		why = append(why, fmt.Sprintf("%d of %d nodes evaluated could not take it", m.NodesExhausted+m.NodesFiltered, m.NodesEvaluated))
+	}
+	e.Reason = fmt.Sprintf("no node can run service %s: %s", g, strings.Join(why, ", "))
+	res := groupResources(job, g)
+	switch {
+	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "memory"):
+		e.Hint = fmt.Sprintf("the service asks for %s of memory per instance: lower it, scale down something else or add a node", res.mem)
+	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "cpu"):
+		e.Hint = fmt.Sprintf("the service asks for %s of CPU per instance: lower it, scale down something else or add a node", res.cpu)
+	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "port"):
+		e.Hint = "a static port the service needs is taken on every node: TCP ports and host networking need a free node"
+	case len(filtered) > 0 && strings.Contains(filtered[0].key, "volume"):
+		e.Hint = "the service's volume lives on one node, which cannot take it now: free that node or check it is up"
+	case len(filtered) > 0:
+		e.Hint = "check the service's placement (node pool, spread and constraints) against the nodes on the Cluster page"
+	case m.NodesEvaluated == 0:
+		e.Hint = "join a node to that pool or change the service's placement (Cluster page)"
+	}
+	return true
+}
+
+func imageFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool {
+	for task, ts := range al.TaskStates {
+		for i := len(ts.Events) - 1; i >= 0; i-- {
+			ev := ts.Events[i]
+			if ev.Type != api.TaskDriverFailure {
+				continue
+			}
+			msg := orDefault(ev.DriverError, ev.DisplayMessage)
+			low := strings.ToLower(msg)
+			if !strings.Contains(low, "pull") && !strings.Contains(low, "image") && !strings.Contains(low, "manifest") {
+				continue
+			}
+			e.Kind, e.Service = "image_pull", al.TaskGroup
+			e.Reason = fmt.Sprintf("the image %s of service %s could not be pulled: %s", taskImage(job, al.TaskGroup, task), al.TaskGroup, firstLine(msg))
+			switch {
+			case strings.Contains(low, "unauthorized") || strings.Contains(low, "denied") || strings.Contains(low, "authentication"):
+				e.Hint = "the registry refused: add credentials for its host under Registries (or check they are still valid)"
+			case strings.Contains(low, "not found") || strings.Contains(low, "manifest unknown") || strings.Contains(low, "does not exist"):
+				e.Hint = "check the image name and tag: the registry has no such image"
+			case strings.Contains(low, "timeout") || strings.Contains(low, "no such host") || strings.Contains(low, "connection"):
+				e.Hint = "the node could not reach the registry: check its DNS and network"
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func oomFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool {
+	for task, ts := range al.TaskStates {
+		for i := len(ts.Events) - 1; i >= 0; i-- {
+			ev := ts.Events[i]
+			if ev.Type != api.TaskTerminated || (ev.Details["oom_killed"] != "true" && !strings.Contains(ev.DisplayMessage, "OOM")) {
+				continue
+			}
+			res := groupResources(job, al.TaskGroup)
+			e.Kind, e.Service, e.alloc, e.task = "oom", al.TaskGroup, al.ID, task
+			e.Reason = fmt.Sprintf("service %s ran out of memory (%s) and was killed", al.TaskGroup, res.mem)
+			e.Hint = "raise the service's memory, or look for a leak or a too large cache or worker count in the app"
+			return true
+		}
+	}
+	return false
+}
+
+func crashFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool {
+	for task, ts := range al.TaskStates {
+		for i := len(ts.Events) - 1; i >= 0; i-- {
+			ev := ts.Events[i]
+			if ev.Type != api.TaskTerminated || (ev.ExitCode == 0 && ev.Signal == 0) {
+				continue
+			}
+			e.Kind, e.Service, e.alloc, e.task = "crash", al.TaskGroup, al.ID, task
+			how := fmt.Sprintf("exited with code %d", ev.ExitCode)
+			if ev.ExitCode == 0 {
+				how = fmt.Sprintf("was stopped by signal %d", ev.Signal)
+			}
+			e.Reason = fmt.Sprintf("service %s %s", al.TaskGroup, how)
+			if ts.Restarts > 0 {
+				e.Reason += fmt.Sprintf(" (restarted %d %s)", ts.Restarts, plural(int(ts.Restarts), "time"))
+			}
+			switch ev.ExitCode {
+			case 126, 127:
+				e.Hint = "the command was not found or not executable: check the service's command and the image's entrypoint"
+			case 137:
+				e.Hint = "killed (SIGKILL): usually memory, or a stop that took too long"
+			default:
+				e.Hint = "the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)"
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// healthFailure: an instance running but not healthy for its deployment.
+func healthFailure(e *explanation, job *api.Job, dep *api.Deployment, al *api.AllocationListStub) bool {
+	if al.ClientStatus != "running" {
+		return false
+	}
+	unhealthy := al.DeploymentStatus != nil && al.DeploymentStatus.Healthy != nil && !*al.DeploymentStatus.Healthy
+	failedDep := dep != nil && dep.Status == "failed" && (al.DeploymentStatus == nil || al.DeploymentStatus.Healthy == nil)
+	if !unhealthy && !failedDep {
+		return false
+	}
+	task := "app"
+	for t := range al.TaskStates {
+		task = t
+		break
+	}
+	e.Kind, e.Service, e.alloc, e.task = "health_check", al.TaskGroup, al.ID, task
+	check := groupCheck(job, al.TaskGroup)
+	e.Reason = fmt.Sprintf("service %s runs, but its health check (%s) did not pass", al.TaskGroup, check)
+	e.Hint = "the app must answer on the service's port on 0.0.0.0, not localhost; checks send X-Forwarded-Proto: https, so an https redirect passes. A slow start needs a longer start_timeout"
+	return true
+}
+
+type count struct {
+	key string
+	n   int
+}
+
+func sortedCounts(m map[string]int) []count {
+	out := make([]count, 0, len(m))
+	for k, n := range m {
+		out = append(out, count{k, n})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].n != out[j].n {
+			return out[i].n > out[j].n
+		}
+		return out[i].key < out[j].key
+	})
+	return out
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
+}
+
+func orDefault(s, d string) string {
+	if strings.TrimSpace(s) == "" {
+		return d
+	}
+	return s
+}
+
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	if len(s) > 300 {
+		s = s[:300] + "…"
+	}
+	return s
+}
+
+func findGroup(job *api.Job, name string) *api.TaskGroup {
+	if job == nil {
+		return nil
+	}
+	for _, g := range job.TaskGroups {
+		if g.Name != nil && *g.Name == name {
+			return g
+		}
+	}
+	return nil
+}
+
+type groupRes struct{ cpu, mem string }
+
+func groupResources(job *api.Job, group string) groupRes {
+	r := groupRes{cpu: "its share", mem: "its limit"}
+	g := findGroup(job, group)
+	if g == nil {
+		return r
+	}
+	for _, t := range g.Tasks {
+		if t.Resources == nil {
+			continue
+		}
+		if t.Resources.CPU != nil {
+			r.cpu = fmt.Sprintf("%d MHz", *t.Resources.CPU)
+		}
+		if t.Resources.MemoryMB != nil {
+			r.mem = fmt.Sprintf("%d MB", *t.Resources.MemoryMB)
+		}
+		return r
+	}
+	return r
+}
+
+func taskImage(job *api.Job, group, task string) string {
+	if g := findGroup(job, group); g != nil {
+		for _, t := range g.Tasks {
+			if t.Name == task {
+				if img, ok := t.Config["image"].(string); ok {
+					return img
+				}
+			}
+		}
+	}
+	return "(unknown)"
+}
+
+func groupCheck(job *api.Job, group string) string {
+	g := findGroup(job, group)
+	if g == nil {
+		return "unknown"
+	}
+	for _, sv := range g.Services {
+		for _, c := range sv.Checks {
+			if c.Type == "http" {
+				return fmt.Sprintf("HTTP GET %s on port %s, timeout %s", orDefault(c.Path, "/"), orDefault(c.PortLabel, sv.PortLabel), c.Timeout)
+			}
+			return fmt.Sprintf("%s on port %s", c.Type, orDefault(c.PortLabel, sv.PortLabel))
+		}
+	}
+	return "none"
+}
+
+// lastLogLines: the last n lines of a task's stderr and stdout (stderr
+// first: that is where apps say why they stop).
+func (s *Server) lastLogLines(allocID, task string, n int) []string {
+	al, _, err := s.nomad.Allocations().Info(allocID, nil)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, typ := range []string{"stderr", "stdout"} {
+		rc, err := s.nomad.AllocFS().Cat(al, fmt.Sprintf("alloc/logs/%s.%s.0", task, typ), nil)
+		if err != nil {
+			continue
+		}
+		b, _ := io.ReadAll(io.LimitReader(rc, 1<<20))
+		rc.Close()
+		if strings.HasPrefix(string(b), "stat ") {
+			continue
+		}
+		lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
+		lines = slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" })
+		if len(lines) > n-len(out) {
+			lines = lines[len(lines)-(n-len(out)):]
+		}
+		out = append(out, lines...)
+		if len(out) >= n {
+			break
+		}
+	}
+	return out
+}
+
+// explainCache keeps the explanation of finished (failed) deployments
+// for the notify loop, which sees the same deployment every 20 s.
+var explainCache sync.Map // deployment ID -> string
+
+// failedReason: " — <reason>. <hint>" for a failed deployment's
+// notification, or "" when nothing more specific is known.
+func (s *Server) failedReason(d *api.Deployment) string {
+	if v, ok := explainCache.Load(d.ID); ok {
+		return v.(string)
+	}
+	a, err := s.store.Get(d.JobID)
+	if err != nil {
+		return ""
+	}
+	v := d.JobVersion
+	e, err := s.explain(a, &v)
+	if err != nil {
+		return "" // retried on the next loop
+	}
+	out := ""
+	if e.Kind != "" && e.Kind != "deadline" || e.Hint != "" {
+		out = " — " + e.Reason
+		if e.Hint != "" {
+			out += ". " + e.Hint
+		}
+	}
+	explainCache.Store(d.ID, out)
+	time.AfterFunc(time.Hour, func() { explainCache.Delete(d.ID) })
+	return out
+}
