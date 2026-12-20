@@ -37,7 +37,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "doctor": cmdDoctor,
-	"promote": cmdPromote,
+	"promote": cmdPromote, "open": cmdOpen, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -155,6 +155,12 @@ const devUsage = `
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]
                                                ask for a higher role in a project
   flotila access approve|reject|revoke|cancel ID [-m NOTE]
+  flotila open [APP] [-logs|-metrics|-deploys|-site] [-print]
+                                               the app's page in the UI (no APP: the
+                                               overview), or its first domain (-site),
+                                               in the browser; -print only prints it
+  flotila completion bash|zsh|fish             the shell completion script (commands,
+                                               flags, app/database/project names)
   flotila gitops PROJECT [sync [-apply]]      the project's sync from flotila.yaml in
                                                git: source, status, drift, recent runs;
                                                sync checks now (-apply: also apply

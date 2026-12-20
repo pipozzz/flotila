@@ -1919,6 +1919,27 @@ repository: a git source with no repo, built only by `deploy -dir`.
 Refusing builds from a ref (409) and previews keeps every other path
 honest about there being nothing to clone.
 
+### Shell completion and flotila open
+Each command keeps its own `flag.FlagSet` built inside the command's
+function, so completion cannot ask the commands for their flags without
+running them (and several act before they parse). Instead a static table
+(`cmd/flotila/completion.go`) lists commands, subcommands, flags and the
+kind of each value, and a unit test parses the package's source
+(`go/ast`: `flag.NewFlagSet`/`newAppFlags` names and `fs.Bool`,
+`fs.String`… calls) and fails when the table and the definitions differ
+or a dispatched command has no entry. That keeps the commands untouched.
+The shell scripts are thin: they hand the words to `flotila __complete`,
+so all three shells share one Go implementation, and `:files`/`:dirs`
+hand path completion back to the shell. Names (apps, databases,
+projects, environments) come from the list endpoints with the stored
+login, a 5 s timeout and a one-minute cache per server and token in the
+user's cache directory; any failure completes nothing, since an error
+printed there would land in the command line. `__complete` never does
+the OIDC exchange `newClient` may do. `flotila open` builds the hash
+route the UI uses (`#/apps/<id>/<tab>`, `web/src/lib/router.svelte.js`)
+from the configured server without an API call; only `-site` reads the
+app for its first non-wildcard domain.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

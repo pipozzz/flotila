@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -52,8 +53,11 @@ func isCLI(args []string) bool {
 		return false
 	}
 	_, dev := devCommands[args[1]]
-	return dev || args[1] == "export" || args[1] == "plan" || args[1] == "apply" || args[1] == "import" || args[1] == "templates" || args[1] == "help"
+	return dev || slices.Contains(cliCommands, args[1])
 }
+
+// cliCommands: the commands cli handles itself (the rest are devCommands).
+var cliCommands = []string{"export", "plan", "apply", "import", "templates", "help"}
 
 func runCLI(args []string) int {
 	if err := cli(args); err != nil {

@@ -1,0 +1,402 @@
+package main
+
+// Shell completion: flotila completion bash|zsh|fish prints a script that
+// asks flotila __complete WORDS... for the candidates of the last word.
+// Commands, subcommands and flags come from the completions table below
+// (completion_test.go checks it against the flag definitions in the source,
+// so a new command or flag without an entry fails the tests); app,
+// database and project IDs come from the API, cached for a minute.
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/app"
+)
+
+// compSpec describes one command (or subcommand) for completion.
+type compSpec struct {
+	// flags: space-separated names; "name=" takes a value, "name=KIND" a
+	// value completed as KIND (see compValues).
+	flags string
+	// args: the KIND of each positional argument in order; a KIND ending
+	// in "..." repeats.
+	args []string
+	// subs: subcommands with flag sets of their own (db dump, env diff).
+	// Subcommands that share the parent's flags are a choice in args[0].
+	subs map[string]*compSpec
+}
+
+// completions: every CLI command (the server itself takes no command).
+var completions = map[string]*compSpec{
+	"login":    {args: []string{""}},
+	"logout":   {},
+	"whoami":   {},
+	"ci-token": {},
+	"help":     {},
+	"doctor":   {flags: "json q refresh"},
+	"apps":     {flags: "p=project"},
+	"status":   {flags: "a=app s="},
+	"logs":     {flags: "a=app s= f n= run="},
+	"exec":     {flags: "a=app s= i="},
+	"proxy":    {flags: "p= bind= i= pool member=", args: []string{"target"}},
+	"env": {flags: "a=app g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
+		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
+		"create": {flags: "from=env ttl= data=previews", args: []string{"project"}},
+		"extend": {flags: "ttl=", args: []string{"project", "env"}},
+		"keep":   {args: []string{"project", "env"}},
+		"delete": {flags: "purge", args: []string{"project", "env"}},
+	}},
+	"deploy":      {flags: "a=app image= ref= dir=dir wait no-cache"},
+	"promote":     {flags: "p=project resources env=keys|values no-image dry-run", args: []string{"env", "env", "app..."}},
+	"rollback":    {flags: "a=app"},
+	"release":     {flags: "a=app", args: []string{"retry"}},
+	"run":         {flags: "a=app i timeout= d"},
+	"canary":      {flags: "a=app s=", args: []string{"promote|abort|weight"}},
+	"maintenance": {flags: "a=app s= m= allow=", args: []string{"on|off"}},
+	"approvals":   {flags: "all m= force", args: []string{"approve|reject"}},
+	"access":      {flags: "all p=project role=deployer|admin for= reason= break-glass m=", args: []string{"request|approve|reject|revoke|cancel"}},
+	"db": {subs: map[string]*compSpec{
+		"upgrade": {flags: "name= switch nowait", args: []string{"db"}},
+		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"db"}},
+		"connect": {flags: "rw ttl= m= print keep", args: []string{"db"}},
+	}},
+	"init":   {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
+	"gitops": {flags: "apply runs=", args: []string{"project", "sync"}},
+	"hooks":  {flags: "a=app", args: []string{"create|delete"}},
+	"export": {flags: "o=file", args: []string{"project"}},
+	"plan":   {flags: "f=file prune"},
+	"apply":  {flags: "f=file prune yes"},
+	"import": {subs: map[string]*compSpec{"compose": {flags: "f=file project=project env=env o=file"}}},
+	"templates": {subs: map[string]*compSpec{
+		"index":  {flags: "dir=dir key=file"},
+		"keygen": {flags: "o=file"},
+		"save":   {flags: "a=app name= values replace o=file", args: []string{"app"}},
+	}},
+	"completion": {args: []string{"bash|zsh|fish"}},
+	"open":       {flags: "a=app logs metrics deploys site print", args: []string{"app"}},
+}
+
+type compFlag struct {
+	value bool   // takes a value
+	kind  string // how to complete the value
+}
+
+func (c *compSpec) flagMap() map[string]compFlag {
+	m := map[string]compFlag{}
+	for _, f := range strings.Fields(c.flags) {
+		name, kind, value := strings.Cut(f, "=")
+		m[name] = compFlag{value: value, kind: kind}
+	}
+	return m
+}
+
+// complete returns the candidates for the last of words (the words after
+// "flotila"; the last one is the word being typed, maybe empty). fetch
+// lists app, db, project and env names; it is called only when needed.
+// ":files" and ":dirs" ask the shell for its own path completion.
+func complete(words []string, fetch func(kind string) []string) []string {
+	if len(words) == 0 {
+		words = []string{""}
+	}
+	cur, prev := words[len(words)-1], words[:len(words)-1]
+	if len(prev) == 0 {
+		var names []string
+		for n := range completions {
+			names = append(names, n)
+		}
+		return prefixed(names, cur)
+	}
+	spec := completions[prev[0]]
+	if spec == nil {
+		return nil
+	}
+	flags := spec.flagMap()
+	pos := 0
+	for i := 1; i < len(prev); i++ {
+		w := prev[i]
+		if w == "--" {
+			return nil // the rest is a command (flotila run -- …)
+		}
+		if strings.HasPrefix(w, "-") && len(w) > 1 {
+			name := strings.TrimLeft(w, "-")
+			if strings.Contains(name, "=") {
+				continue
+			}
+			if f, ok := flags[name]; ok && f.value {
+				if i == len(prev)-1 {
+					return compValues(f.kind, cur, fetch)
+				}
+				i++
+			}
+			continue
+		}
+		if pos == 0 && spec.subs[w] != nil {
+			spec = spec.subs[w]
+			flags = spec.flagMap()
+			continue
+		}
+		pos++
+	}
+	if strings.HasPrefix(cur, "-") {
+		if strings.Contains(cur, "=") {
+			return nil
+		}
+		var names []string
+		for n := range flags {
+			names = append(names, "-"+n)
+		}
+		return prefixed(names, cur)
+	}
+	var out []string
+	if pos == 0 {
+		for n := range spec.subs {
+			out = append(out, n)
+		}
+		out = prefixed(out, cur)
+	}
+	kind := ""
+	if pos < len(spec.args) {
+		kind = spec.args[pos]
+	} else if n := len(spec.args); n > 0 && strings.HasSuffix(spec.args[n-1], "...") {
+		kind = spec.args[n-1]
+	}
+	vals := compValues(strings.TrimSuffix(kind, "..."), cur, fetch)
+	if len(vals) == 1 && strings.HasPrefix(vals[0], ":") {
+		if len(out) > 0 {
+			return out // subcommands win over path completion
+		}
+		return vals
+	}
+	return prefixed(append(out, vals...), "")
+}
+
+// compValues: the candidates for a value of kind (a|b|c lists choices).
+func compValues(kind, cur string, fetch func(string) []string) []string {
+	switch kind {
+	case "":
+		return nil
+	case "file":
+		return []string{":files"}
+	case "dir":
+		return []string{":dirs"}
+	case "dbkind":
+		var ks []string
+		for k := range app.Kinds {
+			ks = append(ks, k)
+		}
+		return prefixed(append(ks, "none"), cur)
+	case "app", "db", "project", "env":
+		return prefixed(fetch(kind), cur)
+	case "target":
+		return prefixed(append(fetch("app"), fetch("db")...), cur)
+	}
+	return prefixed(strings.Split(kind, "|"), cur)
+}
+
+// prefixed: the names starting with p, sorted and without duplicates.
+func prefixed(names []string, p string) []string {
+	var out []string
+	for _, n := range names {
+		if strings.HasPrefix(n, p) {
+			out = append(out, n)
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
+// cmdComplete: flotila __complete WORDS... prints one candidate a line.
+// It never prints an error: a shell would show it as a candidate.
+func cmdComplete(args []string) error {
+	defer func() { recover() }()
+	for _, c := range complete(args, newCompFetcher().fetch) {
+		fmt.Println(c)
+	}
+	return nil
+}
+
+// compFetcher lists names from the API with the logged-in server, each
+// answer cached for compCacheTTL in the user's cache directory.
+type compFetcher struct {
+	c   *client
+	dir string // cache directory; empty: no cache
+	key string // per server and token
+	mem map[string][]string
+}
+
+const compCacheTTL = time.Minute
+
+func newCompFetcher() *compFetcher {
+	f := &compFetcher{mem: map[string][]string{}}
+	cfg := loadConfig()
+	base, token := os.Getenv("FLOTILA_URL"), os.Getenv("FLOTILA_TOKEN")
+	if base == "" {
+		base, token = cfg.URL, cfg.Token
+		if t := os.Getenv("FLOTILA_TOKEN"); t != "" {
+			token = t
+		}
+	}
+	if base == "" {
+		return f // not logged in: no names (and no OIDC exchange here)
+	}
+	f.c = newClientFrom(base, token)
+	f.c.http.Timeout = 5 * time.Second
+	sum := sha256.Sum256([]byte(base + "\n" + token))
+	f.key = hex.EncodeToString(sum[:8])
+	if d, err := os.UserCacheDir(); err == nil {
+		f.dir = filepath.Join(d, "flotila")
+	}
+	return f
+}
+
+func (f *compFetcher) fetch(kind string) []string {
+	if f.c == nil {
+		return nil
+	}
+	res := map[string]string{"app": "apps", "db": "dbs", "project": "projects", "env": "projects"}[kind]
+	if res == "" {
+		return nil
+	}
+	b, ok := f.cached(res)
+	if !ok {
+		var err error
+		if b, _, err = f.c.do("GET", "/api/"+res, nil); err != nil {
+			return nil
+		}
+		f.store(res, b)
+	}
+	return compNames(kind, b)
+}
+
+func (f *compFetcher) cachePath(res string) string {
+	return filepath.Join(f.dir, "complete-"+f.key+"-"+res+".json")
+}
+
+func (f *compFetcher) cached(res string) ([]byte, bool) {
+	if f.dir == "" {
+		return nil, false
+	}
+	p := f.cachePath(res)
+	st, err := os.Stat(p)
+	if err != nil || time.Since(st.ModTime()) > compCacheTTL {
+		return nil, false
+	}
+	b, err := os.ReadFile(p)
+	return b, err == nil
+}
+
+func (f *compFetcher) store(res string, b []byte) {
+	if f.dir == "" || !json.Valid(b) {
+		return
+	}
+	if os.MkdirAll(f.dir, 0o700) != nil {
+		return
+	}
+	tmp := f.cachePath(res) + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		os.Rename(tmp, f.cachePath(res))
+	}
+}
+
+// compNames turns a list answer of the API into names: apps and
+// databases as project/environment/name, projects by name, environments
+// of every project.
+func compNames(kind string, b []byte) []string {
+	var items []struct {
+		ID           string   `json:"id"`
+		Name         string   `json:"name"`
+		Project      string   `json:"project"`
+		Environment  string   `json:"environment"`
+		Environments []string `json:"environments"`
+	}
+	if json.Unmarshal(b, &items) != nil {
+		return nil
+	}
+	var out []string
+	for _, it := range items {
+		switch {
+		case kind == "env":
+			out = append(out, it.Environments...)
+		case kind == "project":
+			out = append(out, it.Name)
+		case it.Project != "" && it.Environment != "":
+			out = append(out, it.Project+"/"+it.Environment+"/"+it.Name)
+		case it.ID != "":
+			out = append(out, it.ID)
+		}
+	}
+	return out
+}
+
+// cmdCompletion: flotila completion bash|zsh|fish prints the script.
+func cmdCompletion(args []string) error {
+	if len(args) != 1 {
+		return errors.New("completion: want bash, zsh or fish")
+	}
+	s, ok := completionScripts[args[0]]
+	if !ok {
+		return fmt.Errorf("completion: no script for %q (bash, zsh or fish)", args[0])
+	}
+	fmt.Print(s)
+	return nil
+}
+
+var completionScripts = map[string]string{
+	"bash": `# flotila completion for bash: source <(flotila completion bash)
+_flotila() {
+  local cur="${COMP_WORDS[COMP_CWORD]}" out
+  out=$("${COMP_WORDS[0]}" __complete "${COMP_WORDS[@]:1:COMP_CWORD}" 2>/dev/null)
+  case "$out" in
+    :files) compopt -o filenames 2>/dev/null; COMPREPLY=($(compgen -f -- "$cur")) ;;
+    :dirs) compopt -o filenames 2>/dev/null; COMPREPLY=($(compgen -d -- "$cur")) ;;
+    *) local IFS=$'\n'; COMPREPLY=($(compgen -W "$out" -- "$cur")) ;;
+  esac
+}
+complete -F _flotila flotila
+`,
+	"zsh": `#compdef flotila
+# flotila completion for zsh: source <(flotila completion zsh) after compinit,
+# or save it as _flotila in a directory of $fpath.
+_flotila() {
+  local out
+  local -a cands
+  out=$("${words[1]}" __complete "${(@)words[2,CURRENT]}" 2>/dev/null)
+  case "$out" in
+    :files) _files ;;
+    :dirs) _files -/ ;;
+    *) cands=(${(f)out}); compadd -- "${cands[@]}" ;;
+  esac
+}
+if [ "$funcstack[1]" = "_flotila" ]; then
+  _flotila "$@"
+else
+  compdef _flotila flotila
+fi
+`,
+	"fish": `# flotila completion for fish: flotila completion fish | source
+function __flotila_complete
+    set -l cur (commandline -ct)
+    set -l words (commandline -opc) "$cur"
+    set -l out ($words[1] __complete $words[2..-1] 2>/dev/null)
+    switch "$out"
+        case ':files'
+            __fish_complete_path "$cur"
+        case ':dirs'
+            __fish_complete_directories "$cur"
+        case '*'
+            printf '%s\n' $out
+    end
+end
+complete -c flotila -f -a '(__flotila_complete)'
+`,
+}
