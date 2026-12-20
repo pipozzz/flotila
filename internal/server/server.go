@@ -496,6 +496,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/dbs/{name}/dumps/{id}", s.need(D, s.deleteDump))
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
+	mux.HandleFunc("GET /api/dbs/{name}/insights/keys", s.need(D, s.redisBigKeys))
 	mux.HandleFunc("POST /api/dbs/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))
 	mux.HandleFunc("POST /api/dbs/{name}/promote", s.need(A, s.promoteDB))
 	mux.HandleFunc("POST /api/dbs/{name}/resync", s.need(A, s.resyncDB))

@@ -195,6 +195,8 @@ export const api = {
   // Postgres insights: query statistics, tables, indexes, connections.
   dbInsights: (id) => req('GET', `/api/dbs/${enc(id)}/insights`),
   resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),
+  // Redis: the biggest keys of a database number, a sample within a time budget.
+  redisKeys: (id, db = 0) => req('GET', `/api/dbs/${enc(id)}/insights/keys?db=${db}`),
   // SQL console: a read-only query (or a write, admins) in the primary.
   dbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/query`, body),
   stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),

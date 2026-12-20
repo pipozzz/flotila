@@ -325,6 +325,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Rotate != nil {
 		c["rotate"] = d.Rotate
 	}
+	if d.Redis != nil {
+		c["redis"] = d.Redis
+	}
 	return c
 }
 

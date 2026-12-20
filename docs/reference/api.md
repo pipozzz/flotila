@@ -857,6 +857,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "failover":{"after_seconds":60} (with replicas: promote
                                  a replica when the primary's node is down that long,
                                  30-3600; GET also has "failovers", the latest ones),
+                                 "redis":{"maxmemory":"200mb","maxmemory_policy":
+                                 "allkeys-lru"} (redis: the limit in redis's notation,
+                                 at most memory_mb, and the eviction policy, on the
+                                 command line; a change restarts redis),
                                  "rotate":{"every":"30d"} (postgres, mysql 8+, mariadb,
                                  redis without replicas: password rotation, {} = on
                                  demand only, every 1d-365d; turning it on restarts the
@@ -1011,8 +1015,26 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  unique,primary}],"connections" [{pid,user,database,
                                  application,client,state,query,started,query_start,
                                  state_change,wait}],"stats_since"}}; 409 when not running;
-                                 see [Query insights](/guide/databases#query-insights)
-POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer)
+                                 see [Query insights](/guide/databases#query-insights);
+                                 redis: {"kind":"redis","data":{"version","uptime_s","role",
+                                 "memory":{used,peak,rss,fragmentation,maxmemory,policy},
+                                 "stats":{ops_per_sec,commands,hits,misses,hit_rate (null
+                                 before a lookup),evicted,expired,connected_clients,
+                                 blocked_clients,max_clients,connections_received,
+                                 connections_rejected},"persistence":{aof,aof_status,
+                                 aof_rewriting,rdb_status,rdb_saving,last_save,
+                                 changes_since_save,loading},"keyspace" [{db,keys,expires,
+                                 avg_ttl_ms}],"clients" [{id,addr,name,user,age_s,idle_s,db,
+                                 cmd,flags,mem_bytes}],"slowlog" [{id,time,duration_us,
+                                 command,client,name}] (null before redis 7)}}; see
+                                 [Redis insights](/guide/databases#redis-insights)
+POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer); redis:
+                                 CONFIG RESETSTAT and SLOWLOG RESET
+GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
+                                 database number by MEMORY USAGE, a sample: the scan stops
+                                 after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,
+                                 ttl_ms (-1: none)}] (top 50),"scanned","total","sampled"
+                                 (stopped before the end),"ms"}
 POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
                                  in the primary (postgres, mysql, mariadb; redis: a command):
                                  {"columns","rows" [[string]],"truncated" (over 1000 rows),
@@ -1021,7 +1043,8 @@ POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's a
                                  409 when not running; in the audit log with the text; see
                                  [SQL console](/guide/databases#sql-console)
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
-                                 connection's query or close it; 404 for other processes
+                                 connection's query or close it; 404 for other processes;
+                                 redis: /connections/{client id}/kill (CLIENT KILL ID)
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
                                  "access_key_id","region","databases" (that copy to it)}; the
                                  password and secret key are never returned

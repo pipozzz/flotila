@@ -88,6 +88,16 @@
   api.pools().then((ps) => { pools = ps }).catch(() => {})
   let insights = $state(true) // pg_stat_statements; new databases get it
   let insights0 = $state(true)
+  let maxmemory = $state('') // redis: maxmemory ('' = no limit) and maxmemory-policy
+  let maxPolicy = $state('')
+  let redis0 = $state('')
+  const redisPolicies = [['noeviction', 'errors on writes when full (default)'], ['allkeys-lru', 'least recently used key'], ['allkeys-lfu', 'least frequently used key'], ['allkeys-random', 'any key'], ['volatile-lru', 'least recently used key with a TTL'], ['volatile-lfu', 'least frequently used key with a TTL'], ['volatile-random', 'any key with a TTL'], ['volatile-ttl', 'key with the nearest expiry']]
+  // Redis's notation: bytes or k/kb/m/mb/g/gb (k = 1000, kb = 1024).
+  function redisBytes(s) {
+    const m = s.trim().toLowerCase().match(/^([0-9]{1,15})(b|k|kb|m|mb|g|gb)?$/)
+    if (!m) return null
+    return +m[1] * ({ '': 1, b: 1, k: 1e3, kb: 1024, m: 1e6, mb: 2 ** 20, g: 1e9, gb: 2 ** 30 })[m[2] ?? '']
+  }
   let rotateOn = $state(false) // password rotation (rotate)
   let rotateOn0 = $state(false)
   let rotateEvery = $state('') // '' = on demand
@@ -115,6 +125,7 @@
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       insights0 = insights = !!db.insights
+      maxmemory = db.redis?.maxmemory ?? ''; maxPolicy = db.redis?.maxmemory_policy ?? ''; redis0 = `${maxmemory}|${maxPolicy}`
       masking = (db.masking ?? []).map((r) => ({ table: r.table, column: r.column ?? '', kind: r.rule.startsWith('fixed:') ? 'fixed' : r.rule, value: r.rule.startsWith('fixed:') ? r.rule.slice(6) : '' }))
       rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
@@ -147,6 +158,12 @@
     }
     if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
     if (replicas > 0) { const v = replicaVersionError(kind, version.trim() || defaults[kind].version); if (v) e.version = v }
+    if (kind === 'redis' && maxmemory.trim()) {
+      const n = redisBytes(maxmemory)
+      if (n == null) e.maxmemory = 'Bytes or a number with k, kb, m, mb, g or gb, e.g. 200mb.'
+      else if (n < 2 ** 20) e.maxmemory = 'At least 1mb.'
+      else if (+memory && n > +memory * 2 ** 20) e.maxmemory = `More than the memory (${memory} MB): redis would be killed before it evicts.`
+    }
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
   })
@@ -165,6 +182,7 @@
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
+    if (kind === 'redis' && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
     if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
@@ -303,6 +321,23 @@
           </select>
         </div>
       {/if}
+    {/if}
+    {#if kind === 'redis'}
+      <div class="mt-6 border-t border-line pt-5">
+        <p class="text-[14px] font-medium">Memory limit</p>
+        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Redis's own limit and what it does when the data reaches it. Without a limit redis grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0} <span class="text-warn">Saving restarts redis (it reloads its data from the append-only file).</span>{/if}</p>
+        <div class="mt-4 grid gap-5 sm:grid-cols-2">
+          <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for redis itself.">
+            <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
+          </Field>
+          <Field label="maxmemory-policy" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>
+            <select id="d-maxpol" class="input mono" bind:value={maxPolicy}>
+              <option value="">default (noeviction)</option>
+              {#each redisPolicies as [p] (p)}<option value={p}>{p}</option>{/each}
+            </select>
+          </Field>
+        </div>
+      </div>
     {/if}
     {#if kind === 'postgres'}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">

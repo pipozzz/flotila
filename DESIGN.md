@@ -1427,6 +1427,23 @@ to the database, no password handling. Cancel and terminate go through
 the same exec and only touch `client backend` processes, so replication
 and postgres's own workers cannot be stopped from the UI.
 
+### Redis insights
+
+Redis insights use the same routes and the same exec, with `redis-cli`
+authenticating through `REDISCLI_AUTH` with the stored password (the task's
+`REDIS_PASSWORD` can be stale after a rotation). One exec prints `INFO`,
+`CLIENT LIST` and `SLOWLOG GET` between separators; the slow log uses
+`redis-cli --json` (7+), because the nested arrays are ambiguous in raw
+output, and is null on older images rather than guessed. The biggest-keys
+scan is a separate request so the tab stays fast: a Lua script measures
+up to 500 keys per `EVAL` (`SCAN` + `MEMORY USAGE … SAMPLES 0`) and the
+server loops over the cursor until 2 s or 20,000 keys, keeping the top 50.
+A batch blocks redis briefly; one script for the whole keyspace would
+block it for as long as the scan takes. The answer says when it stopped
+early (`sampled`), since a bigger key may be beyond the budget.
+`maxmemory` and the policy are command-line options, not `CONFIG SET`:
+the job spec stays the truth, and a restart is cheap with the AOF.
+
 ### SQL console
 
 The console runs the statement with the database's own client in the
