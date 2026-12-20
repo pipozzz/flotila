@@ -622,7 +622,9 @@ GET    /api/alerts               {"kinds":[{kind,title,unit,default_threshold,
 PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_seconds":600,
                                  "project":"shop","environment":"production","app":"web",
                                  "channels":["ops-slack"],"disabled":false}; a built-in
-                                 rule's name (= its kind) overrides its defaults
+                                 rule's name (= its kind) overrides its defaults. Kind log_match
+                                 adds "log":{"text","level","service","window_seconds"} (text or
+                                 level required; service needs app) and has no built-in rule
 DELETE /api/alerts/rules/{name}  delete a rule; a built-in one goes back to its defaults
 POST   /api/alerts/silences      {"rule":"disk_high"} or {"key":"<an alert's key>"},
                                  "minutes":60,"reason":"…" → {"id","until",…}

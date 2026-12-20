@@ -31,6 +31,18 @@ type AlertRule struct {
 	App         string `json:"app,omitempty"` // app or database name
 	// Channels to send to; empty = the channels subscribed to the kind.
 	Channels []string `json:"channels,omitempty"`
+	// Log (kind log_match): which log lines count; the threshold is their
+	// number within the window.
+	Log *LogMatch `json:"log,omitempty"`
+}
+
+// LogMatch selects log lines of apps and databases in central logs with
+// the log search's filters (no LogsQL of the caller's own).
+type LogMatch struct {
+	Text    string `json:"text,omitempty"`    // case-insensitive text in the line
+	Level   string `json:"level,omitempty"`   // error | warn | info: that level and worse
+	Service string `json:"service,omitempty"` // a service (task group) of the scoped app
+	Window  int    `json:"window_seconds"`    // counted over this long, 60 to 86400
 }
 
 func (s *Store) GetAlertRule(name string) (*AlertRule, error) {

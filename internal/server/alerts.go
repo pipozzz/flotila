@@ -54,7 +54,11 @@ var alertKinds = []alertKind{
 	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
 	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
 	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
+	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
 }
+
+// customKinds have no built-in rule: each rule says what it looks for.
+var customKinds = map[string]bool{"log_match": true}
 
 // alertEvents are the kinds: channels subscribe to them like to events.
 var alertEvents = func() []string {
@@ -77,9 +81,11 @@ func kindOf(kind string) (alertKind, bool) {
 // builtinRules are the rules that exist without being stored: one per
 // kind, named after it, with the kind's defaults.
 func builtinRules() []*store.AlertRule {
-	out := make([]*store.AlertRule, len(alertKinds))
-	for i, k := range alertKinds {
-		out[i] = &store.AlertRule{Name: k.Kind, Kind: k.Kind, Threshold: k.Threshold, For: k.For}
+	var out []*store.AlertRule
+	for _, k := range alertKinds {
+		if !customKinds[k.Kind] {
+			out = append(out, &store.AlertRule{Name: k.Kind, Kind: k.Kind, Threshold: k.Threshold, For: k.For})
+		}
 	}
 	return out
 }
@@ -122,6 +128,7 @@ type condition struct {
 type observation struct {
 	kind, target           string // the alert key is kind/target
 	name, project, env, ws string // shown name (job ID, "node x"); scope: project, environment, app or database name
+	rule                   string // set: only this rule looks at it (log_match)
 	value                  float64
 	detail                 func(threshold float64) string
 }
@@ -138,7 +145,7 @@ func conditions(rules []*store.AlertRule, obs []observation) []condition {
 			continue
 		}
 		for _, o := range obs {
-			if o.kind != r.Kind || (r.Project != "" && o.project != r.Project) ||
+			if o.kind != r.Kind || (o.rule != "" && o.rule != r.Name) || (r.Project != "" && o.project != r.Project) ||
 				(r.Environment != "" && o.env != r.Environment) || (r.App != "" && o.ws != r.App) {
 				continue
 			}
@@ -169,7 +176,8 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 		return nil, []string{""} // everything unknown
 	}
 	obs, unknown := s.observe(now)
-	return conditions(rules, obs), unknown
+	logObs, logUnknown := s.logObservations(rules, now)
+	return conditions(rules, append(obs, logObs...)), append(unknown, logUnknown...)
 }
 
 // observe gathers what the rules look at.

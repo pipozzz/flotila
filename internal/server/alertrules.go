@@ -148,6 +148,16 @@ func (s *Server) validRule(r *store.AlertRule) error {
 	} else if k.Unit == "percent" && r.Threshold > 100 {
 		return errors.New("threshold is a percentage: at most 100")
 	}
+	if r.Kind == "log_match" {
+		if r.Name == r.Kind {
+			return errors.New("a log_match rule needs a name of its own")
+		}
+		if err := validLogMatch(r); err != nil {
+			return err
+		}
+	} else if r.Log != nil {
+		return errors.New("log is for log_match rules")
+	}
 	if r.For < 0 || r.For > 86400 {
 		return errors.New("for_seconds: 0 to 86400")
 	}

@@ -15,7 +15,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
 ([ephemeral environments](/guide/concepts#ephemeral-environments))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`), and
+`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `log_match`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -82,6 +82,7 @@ alerts.
 | `slo_fast_burn` | how fast a service burns the error budget of its [objectives](/guide/slo), over 1 hour and 5 minutes (the lower of the two) | 14.4, at once |
 | `slo_slow_burn` | the same over 6 hours and 30 minutes | 6, at once |
 | `budget` | a project's or environment's monthly cost forecast reaches a threshold of its [budget](/guide/costs#budgets) (each threshold is its own alert; no threshold in the rule) | for 15 minutes |
+| `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 
 ### Rules
 
@@ -100,6 +101,29 @@ built-in rule's scope or turn it off when your own rule should replace it.
 curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"memory_high","threshold":75,"for_seconds":600,"project":"shop","channels":["shop-team"]}'
 ```
+
+### Log rules
+
+A `log_match` rule watches [central logs](/guide/logs): it counts the lines
+of the apps and databases in its scope that contain a **text** (any case)
+and/or are at a **level** or worse (error, warning, info), optionally of
+one **service** of the rule's app, within a **window** (1 minute to a
+day). At the threshold (lines, default 1) it fires, and the notification
+carries the newest three lines; it resolves when the count drops under
+the threshold. There is no built-in rule: each rule says what it looks
+for. Like the log search, flotila builds the query from these fields, so
+a rule never runs LogsQL of its own (and only reads app and database
+logs, not the platform's).
+
+```sh
+curl -X PUT $FLOTILA/api/alerts/rules/shop-payments -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"log_match","threshold":5,"project":"shop","environment":"production","app":"api",
+       "log":{"text":"payment declined","level":"error","window_seconds":600},"channels":["shop-team"]}'
+```
+
+The rule is checked with the other alerts (about every 20 s) by one
+query per rule; while central logs cannot be reached its state stays as
+it was.
 
 ### Muting
 

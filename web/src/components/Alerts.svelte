@@ -31,7 +31,9 @@
   const unitLabel = { percent: '%', ms: 'ms', count: '×', burn: '× budget' }
   const threshold = (r) => (kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}` : '')
   const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
-  const scope = (r) => [r.project, r.environment, r.app].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
+  const scope = (r) => [r.project, r.environment, r.app, r.log?.service].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
+  // A log rule's lines, e.g. "“timeout” · error+ · 5 min".
+  const logDesc = (l) => [l.text ? `“${l.text}”` : '', l.level ? `${l.level}+` : '', `in ${dur(l.window_seconds)}`].filter(Boolean).join(' · ')
   const show = (name) => (name ?? '').replace(/--/g, '/')
   const until = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const silenceOf = (rule, key) => a?.silences.find((m) => (key ? m.key === key : m.rule === rule))
@@ -71,15 +73,20 @@
     ...(edKind?.unit === 'percent' && +ed.threshold > 100 ? { threshold: 'At most 100%.' } : {}),
     ...(!(+ed.minutes >= 0 && +ed.minutes <= 1440) ? { minutes: '0 to 1440 minutes.' } : {}),
     ...((ed.environment || ed.app) && !ed.project ? { project: 'An environment or app needs its project.' } : {}),
+    ...(ed.kind === 'log_match' && !ed.logText.trim() && !ed.logLevel ? { log: 'A text or a level: otherwise every line counts.' } : {}),
+    ...(ed.kind === 'log_match' && !(+ed.logWindow >= 1 && +ed.logWindow <= 1440) ? { logWindow: '1 to 1440 minutes.' } : {}),
+    ...(ed.kind === 'log_match' && ed.logService && !ed.app ? { logService: 'A service needs the app.' } : {}),
+    ...(ed.kind === 'log_match' && ed.isNew && ed.name === 'log_match' ? { name: 'Pick a name of its own.' } : {}),
   })
   function openNew() {
     const k = a.kinds.find((x) => x.kind === 'memory_high') ?? a.kinds[0]
-    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [] }
+    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5 }
     tried = false; open = true
   }
   function openEdit(r) {
     ed = { isNew: false, builtin: r.builtin, name: r.name, kind: r.kind, threshold: r.threshold ?? '', minutes: r.for_seconds / 60, enabled: !r.disabled,
-      project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])] }
+      project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])],
+      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60 }
     tried = false; open = true
   }
   function pickKind(k) {
@@ -96,6 +103,7 @@
     const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels }
     if (edKind.unit) body.threshold = +ed.threshold
     if (edKind.scoped) Object.assign(body, { project: ed.project, environment: ed.environment, app: ed.app })
+    if (ed.kind === 'log_match') body.log = { text: ed.logText.trim(), level: ed.logLevel, service: ed.logService.trim(), window_seconds: Math.round(+ed.logWindow * 60) }
     try {
       await api.putAlertRule(ed.name, body)
       toast(ed.isNew ? `Rule ${ed.name} added` : `Saved ${ed.name}`)
@@ -163,7 +171,7 @@
                 <p class="mono font-medium">{r.name}</p>
                 <p class="mt-0.5 text-[12px] text-faint">{kind(r.kind).title}{r.builtin ? (r.modified ? ' · built-in, changed' : ' · built-in') : ''}{r.disabled ? ' · off' : ''}{m ? ` · muted until ${until(m.until)}` : ''}</p>
               </td>
-              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">for {dur(r.for_seconds)}</span></td>
+              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : `for ${dur(r.for_seconds)}`}</span></td>
               <td class="px-5 py-3 text-muted">{scope(r)}</td>
               <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}</td>
               <td class="whitespace-nowrap px-5 py-2 text-right">
@@ -228,7 +236,7 @@
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           {#if edKind.unit}
-            <Field label="Threshold ({edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
+            <Field label="Threshold ({ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
               <input id="r-th" class="input mono" type="number" min="0" step="any" bind:value={ed.threshold} aria-invalid={tried && !!errs.threshold} />
             </Field>
           {/if}
@@ -254,6 +262,28 @@
               <input id="r-app" class="input mono" bind:value={ed.app} disabled={!ed.project} placeholder="all" />
             </Field>
           </div>
+        {/if}
+        {#if ed.kind === 'log_match'}
+          <fieldset class="grid gap-4 rounded-xl border border-line p-4">
+            <legend class="px-1 text-[13px] font-medium">Log lines to count</legend>
+            <p class="-mt-1 text-[12px] text-faint">From central logs, of the apps and databases in the scope below. {tried && errs.log ? '' : 'At least a text or a level.'}{#if tried && errs.log}<span class="text-bad">{errs.log}</span>{/if}</p>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <Field label="Containing" id="r-ltext" optional hint="Any case, e.g. connection refused.">
+                <input id="r-ltext" class="input mono" bind:value={ed.logText} maxlength="200" autocomplete="off" />
+              </Field>
+              <Field label="Level" id="r-llevel" optional>
+                <select id="r-llevel" class="input" bind:value={ed.logLevel}>
+                  <option value="">Any</option><option value="error">Error</option><option value="warn">Warning or worse</option><option value="info">Info or worse</option>
+                </select>
+              </Field>
+              <Field label="Within (minutes)" id="r-lwin" error={tried ? errs.logWindow : ''} hint="Lines are counted over this window.">
+                <input id="r-lwin" class="input mono" type="number" min="1" max="1440" bind:value={ed.logWindow} />
+              </Field>
+              <Field label="Service" id="r-lsvc" optional error={tried ? errs.logService : ''} hint="Of the app above, e.g. worker.">
+                <input id="r-lsvc" class="input mono" bind:value={ed.logService} disabled={!ed.app} placeholder="all" />
+              </Field>
+            </div>
+          </fieldset>
         {/if}
         <div>
           <p class="mb-1.5 text-[13px] font-medium">Send to</p>
