@@ -279,6 +279,19 @@ export const api = {
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),
   policyViolations: (name) => req('GET', `/api/projects/${enc(name)}/policies/violations`),
   projectCosts: (name) => req('GET', `/api/projects/${enc(name)}/costs`),
+  // Monthly cost reports (project admins): months per project, one month
+  // as JSON, the running month generated now, a CSV download of either.
+  costReports: (project = '') => req('GET', `/api/costs/reports${project ? `?project=${enc(project)}` : ''}`),
+  costReport: (project, month) => req('GET', `/api/projects/${enc(project)}/cost-reports/${enc(month)}`),
+  generateCostReport: (project) => req('POST', `/api/projects/${enc(project)}/cost-reports`),
+  // month '' = the running month generated now (POST).
+  downloadCostReport: async (project, month) => {
+    const path = month ? `/api/projects/${enc(project)}/cost-reports/${enc(month)}?format=csv` : `/api/projects/${enc(project)}/cost-reports?format=csv`
+    let href = path
+    if (!month || token || isMock) href = URL.createObjectURL(await (await req(month ? 'GET' : 'POST', path, undefined, { raw: true })).blob())
+    Object.assign(document.createElement('a'), { href, download: `cost-${project}-${month || new Date().toISOString().slice(0, 7)}.csv` }).click()
+    if (href !== path) setTimeout(() => URL.revokeObjectURL(href), 30000)
+  },
   // Digest: {report, title, text, html, digest, last_sent, last_error}; send now (admin of the project).
   projectDigest: (name, period) => req('GET', `/api/projects/${enc(name)}/digest` + (period ? `?period=${period}` : '')),
   sendDigest: (name) => req('POST', `/api/projects/${enc(name)}/digest/send`),

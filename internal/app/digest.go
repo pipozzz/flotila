@@ -19,6 +19,9 @@ type Digest struct {
 	TimeZone  string `json:"time_zone,omitempty"` // IANA name; default UTC
 	// Channels: notification channel names (not PagerDuty).
 	Channels []string `json:"channels"`
+	// CostReport: also send each finished month's cost report to the
+	// channels (email with the CSV attached), on the 1st.
+	CostReport bool `json:"cost_report,omitempty"`
 }
 
 // DigestDays are the weekdays, as time.Weekday.

@@ -20,6 +20,7 @@
   let hour = $state(9)
   let tz = $state(localTZ)
   let chans = $state([])
+  let costReport = $state(false)
   let busy = $state(false)
   let known = $state([])
   $effect(() => {
@@ -30,10 +31,11 @@
     hour = d?.hour ?? 9
     tz = d?.time_zone || localTZ
     chans = [...(d?.channels ?? [])]
+    costReport = !!d?.cost_report
   })
   if (can.admin()) api.notifications().then((n) => (known = n.channels.filter((c) => c.kind !== 'pagerduty').map((c) => c.name))).catch(() => {})
   const editable = $derived(can.admin(p.name))
-  const body = () => ({ frequency: freq, ...(freq === 'weekly' ? { day } : {}), hour: +hour, time_zone: tz, channels: chans })
+  const body = () => ({ frequency: freq, ...(freq === 'weekly' ? { day } : {}), hour: +hour, time_zone: tz, channels: chans, ...(costReport ? { cost_report: true } : {}) })
 
   async function submit(e) {
     e.preventDefault()
@@ -95,6 +97,10 @@
         <p class="mt-1 flex flex-wrap gap-1.5 text-[12px] text-faint">Channels: {#each known.filter((k) => !chans.includes(k)) as k (k)}<button type="button" class="chip mono hover:text-ink" onclick={() => chans.push(k)}>+ {k}</button>{/each}</p>
       {/if}
     </div>
+    <label class="mt-3 flex items-center gap-2 text-[12.5px]">
+      <input type="checkbox" bind:checked={costReport} disabled={!editable} />
+      Also send each month's cost report on the 1st <span class="text-faint">(email gets the CSV attached)</span>
+    </label>
   {/if}
   <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
     <button type="button" class="btn-outline" onclick={preview}><Icon name="eye" class="size-3.5" />Preview</button>

@@ -1947,6 +1947,22 @@ by itself when the forecast drops. The thresholds live in the budget, not
 in an alert rule, because they are percentages of that project's amount.
 Forecasts cost a job summary per app and a metrics query, so the alert
 loop computes them at most every 5 minutes per replica.
+Monthly cost reports are the one place costs are kept, because a past
+month cannot be priced from what runs now and Prometheus keeps 15 days
+by default. Rather than a ledger of changes, a loop under a lease samples each
+project's estimate once an hour and adds it to running sums in one
+variable per project and month (`flotila/cost-reports/<p>/<YYYY-MM>`,
+short JSON keys so a few hundred apps fit in 64 KiB); a report is the
+average of the samples applied to the share of the month they cover.
+Sums instead of hourly points keep the variable small and make a missed
+hour (no replica up) shrink the sample count rather than bias the
+average; each sample is priced at the prices of its hour, so a price
+change mid-month is weighted by time. Generating the running month on
+request merges a fresh sample in memory and never stores it, so asking
+often cannot skew the average. The month is finalized on the 1st by the
+same loop, which is also when the report goes to the digest's channels
+(email gets a multipart/mixed with the CSV attached); records outlive
+their project and age out after 24 months.
 The service map is derived on request, never stored: routes, links and
 references come from the app and database records (references through
 the same resolver that deploys use, so the map shows what a deploy would

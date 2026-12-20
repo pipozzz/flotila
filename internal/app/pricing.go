@@ -112,3 +112,10 @@ func round2(f float64) float64 { return math.Round(f*100) / 100 }
 func (c Cost) Add(o Cost) Cost {
 	return Cost{round2(c.CPU + o.CPU), round2(c.Memory + o.Memory), round2(c.Volumes + o.Volumes), round2(c.Total + o.Total)}
 }
+
+// Scale multiplies a cost (a share of a month, an average).
+func (c Cost) Scale(f float64) Cost {
+	o := Cost{CPU: round2(c.CPU * f), Memory: round2(c.Memory * f), Volumes: round2(c.Volumes * f)}
+	o.Total = round2(o.CPU + o.Memory + o.Volumes)
+	return o
+}

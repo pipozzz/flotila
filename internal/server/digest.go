@@ -58,8 +58,9 @@ type digestReport struct {
 	Uptime          []digestUptime `json:"uptime"`
 	SLOs            []digestSLO    `json:"slos"`
 	Cost            *digestCost    `json:"cost,omitempty"`
-	Vulnerabilities []string       `json:"vulnerabilities"` // the scans' findings in the period
-	Expiring        []digestExpiry `json:"expiring"`        // environments and certificates in the next 7 days
+	LastMonth       *digestMonth   `json:"last_month_cost,omitempty"` // the previous month's cost report
+	Vulnerabilities []string       `json:"vulnerabilities"`           // the scans' findings in the period
+	Expiring        []digestExpiry `json:"expiring"`                  // environments and certificates in the next 7 days
 	Approvals       int            `json:"approvals_waiting"`
 	Errors          []string       `json:"errors,omitempty"` // parts that could not be read
 }
@@ -82,6 +83,15 @@ type digestCost struct {
 	Forecast float64  `json:"forecast"` // monthly
 	Budget   *float64 `json:"budget,omitempty"`
 	Percent  float64  `json:"percent,omitempty"`
+}
+
+// digestMonth is the previous month's cost report in short.
+type digestMonth struct {
+	Month    string   `json:"month"`
+	Status   string   `json:"status"`
+	Currency string   `json:"currency"`
+	Reserved float64  `json:"reserved"`
+	Used     *float64 `json:"used,omitempty"`
 }
 
 type digestExpiry struct {
@@ -249,6 +259,13 @@ scan:
 		r.Cost = c
 	}
 	cancel()
+	if m := s.lastMonthCost(project, to); m != nil {
+		r.LastMonth = &digestMonth{Month: m.Month, Status: m.Status, Currency: m.Currency, Reserved: m.Total.Reserved.Total}
+		if m.Total.Used != nil {
+			u := m.Total.Used.Total
+			r.LastMonth.Used = &u
+		}
+	}
 
 	// What expires in the next 7 days: environment copies and the
 	// certificates of the project's domains (from the last check).
@@ -372,6 +389,17 @@ func (r *digestReport) lines() []string {
 			cl += fmt.Sprintf(" (%s%% of the %.2f budget)", pct(c.Percent), *c.Budget)
 		}
 		l = append(l, cl)
+	}
+	if m := r.LastMonth; m != nil {
+		t, _ := monthStart(m.Month)
+		ml := fmt.Sprintf("Last month's cost (%s): %.2f %s reserved", t.Format("January 2006"), m.Reserved, m.Currency)
+		if m.Used != nil {
+			ml += fmt.Sprintf(", %.2f %s used", *m.Used, m.Currency)
+		}
+		if m.Status != "final" {
+			ml += " (not final yet)"
+		}
+		l = append(l, ml)
 	}
 	if len(r.Vulnerabilities) > 0 {
 		l = append(l, fmt.Sprintf("Vulnerabilities: %d new finding(s): %s", len(r.Vulnerabilities), strings.Join(r.Vulnerabilities[:min(3, len(r.Vulnerabilities))], "; ")))

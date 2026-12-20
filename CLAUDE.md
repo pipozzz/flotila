@@ -287,7 +287,12 @@ GB memory and GB volume or from a server's price in `flotila/pricing`,
 reserved and used cost per project, environment and app, right-sizing
 savings; `app/pricing.go`, `server/costs.go`, docs/guide/costs.md; a
 project's `budget`: monthly amounts against the forecast, thresholds as
-`budget` alerts, `app/budget.go`, `server/budgets.go`);
+`budget` alerts, `app/budget.go`, `server/budgets.go`; monthly cost
+reports: hourly samples summed per month in
+`flotila/cost-reports/<project>/<YYYY-MM>` under a lease, final on the
+1st, 24 months, JSON/CSV per month for project admins, the running month
+on demand, sent with the CSV attached through the digest's channels with
+`digest.cost_report`; `server/costreports.go`, `store/costreports.go`);
 project digests (a project's `digest`: weekly/daily at an hour in a time
 zone to channels, deploys, builds, alerts, incidents, uptime, SLOs, cost,
 vulnerabilities, what expires, approvals; HTML email, text chat; preview

@@ -87,6 +87,11 @@ It covers the period that ends at the hour:
 - environment copies and certificates of the project's domains that expire
   within 7 days; [approvals](/guide/approvals) waiting.
 
+With `"cost_report": true` the channels also get each finished month's
+[cost report](/guide/costs#monthly-reports) on the 1st (UTC): email with
+the CSV attached, chat channels the totals; the digest shows last month's
+total as a line.
+
 Email channels get an HTML table with a plain-text part; chat channels
 (Slack, Discord, Telegram, Teams, ntfy, webhook) a short text, the webhook
 as an event `digest` with `text`. PagerDuty channels cannot take a digest.
