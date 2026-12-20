@@ -1884,6 +1884,39 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/approvals')) return approvalsMock(method, p, body, url)
   if (p === '/api/access' || p.startsWith('/api/access/')) return accessMock(method, p, body)
+  if (p === '/api/domain-settings') {
+    if (method === 'PUT') {
+      const free = [...new Set((body.free_suffixes ?? []).map((x) => x.toLowerCase()))].sort()
+      if (free.some((x) => !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(x))) fail(422, 'free_suffixes: invalid domain')
+      const was = domainSettings.require
+      domainSettings = { require: !!body.require, free_suffixes: free, ...(body.require ? { since: was ? domainSettings.since : new Date().toISOString(), by: was ? domainSettings.by : me.name } : {}) }
+    }
+    return structuredClone(domainSettings)
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/domains(?:\/([^/]+)(\/verify)?)?$/))) {
+    const pj = decodeURIComponent(m[1]), list = (domainClaims[pj] ??= [])
+    const usedBy = (c) => apps.filter((a) => a.project === pj && a.domains.some((d) => c.status === 'verified' && (c.domain === d || (c.domain.startsWith('*.') && d.endsWith(c.domain.slice(1)))))).map((a) => a.id)
+    const view = (c) => ({ ...structuredClone(c), used_by: usedBy(c), ...(c.status !== 'verified' ? { record: { type: 'TXT', name: '_flotila-challenge.' + c.domain.replace(/^\*\./, ''), value: 'flotila-verification=' + c.token } } : {}) })
+    if (!m[2] && method === 'GET') return { settings: structuredClone(domainSettings), claims: list.map(view).sort((a, b) => a.domain.localeCompare(b.domain)), unverified_in_use: [] }
+    if (!m[2]) {
+      const d = (body.domain ?? '').trim().toLowerCase()
+      if (!/^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(d)) fail(422, `invalid domain "${body.domain}"`)
+      if (list.some((c) => c.domain === d)) fail(409, `${d} is already on this project's list`)
+      const c = { domain: d, token: Math.random().toString(16).slice(2).padEnd(32, '7'), status: 'pending', created: new Date().toISOString(), created_by: me.name, tries: 0 }
+      list.push(c)
+      return view(c)
+    }
+    const d = decodeURIComponent(m[2]), c = list.find((x) => x.domain === d) ?? fail(404, `no claim on ${d} in this project`)
+    if (m[3]) {
+      c.checked = new Date().toISOString()
+      if (c.status !== 'verified' && c.tries++ === 0) c.error = `no TXT record at _flotila-challenge.${d.replace(/^\*\./, '')} yet`
+      else if (c.status !== 'verified') { c.status = 'verified'; c.verified = c.checked; delete c.error }
+      return view(c)
+    }
+    if (domainSettings.require && usedBy(c).length) fail(409, `used by ${usedBy(c).join(', ')}: remove those domains first`)
+    domainClaims[pj] = list.filter((x) => x !== c)
+    return null
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/ci-trust(?:\/([^/]+))?$/))) {
     const pj = decodeURIComponent(m[1]), list = (ciTrust[pj] ??= [])
     if (!m[2]) return structuredClone(list)
@@ -3008,6 +3041,16 @@ function freezeView(pr) {
 }
 
 // ---- CI trust rules ----
+// Domain verification (Edge page) and each project's claims.
+let domainSettings = { require: true, free_suffixes: ['apps.example.com'], since: new Date(Date.now() - 40 * 86400e3).toISOString(), by: 'admin' }
+const domainClaims = {
+  shop: [
+    { domain: 'shop.example.com', status: 'verified', grandfathered: true, created: new Date(Date.now() - 40 * 86400e3).toISOString(), verified: new Date(Date.now() - 40 * 86400e3).toISOString() },
+    { domain: '*.shop.example.com', status: 'verified', token: 'a3f9c1d2e4b5', created: new Date(Date.now() - 30 * 86400e3).toISOString(), created_by: 'admin', verified: new Date(Date.now() - 30 * 86400e3).toISOString() },
+    { domain: 'shop.example.org', status: 'pending', token: '5d1e8f0a7c2b4e6f9a3d1c8b0e7f2a4d', created: new Date(Date.now() - 3600e3).toISOString(), created_by: 'admin', tries: 0 },
+  ],
+}
+
 const ciTrust = {
   shop: [{ name: 'web-main', project: 'shop', issuer: 'https://token.actions.githubusercontent.com', audience: 'flotila', claims: { repository: 'acme/shop-web', ref: 'refs/heads/main' },
     role: 'deployer', ttl_minutes: 15, created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',

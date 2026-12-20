@@ -210,6 +210,27 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   missing comes from Caddy's own log of that node (JSON lines of the `tls`
   loggers), read through Nomad. Results are cached for 2 minutes and one
   check runs at a time.
+- **Domain verification** (`flotila/domain-settings`, claims in
+  `flotila/domain-claims/<project>`) is enforced where names enter the
+  system, putApp (domains and `redirect_from`) and putProject
+  (`*.<previews.domain>`), not in the edge: every path that writes an app
+  (UI, API, apply, GitOps, repository config, templates, previews) goes
+  through putApp, so the edge's template and its ACME requests only ever see
+  proven names and need no second copy of the rule. The proof is a TXT
+  record `_flotila-challenge.<domain>` with a random value per claim,
+  looked up once from the control plane when the user presses Verify. It is
+  not polled: a TXT name holds several values, so per-claim values let two
+  claims (and two projects racing for one name) prove independently, and a
+  one-time proof is what other platforms ask for too. Wildcards are proven at
+  their apex because `_flotila-challenge.*.example.com` cannot be created in
+  most DNS providers. Ownership is the most specific verified claim (an
+  exact name beats a wildcard, a longer wildcard a shorter one), which
+  lets a zone's owner delegate one subdomain to another project without a
+  separate grant. Turning it on writes grandfathered exact claims for the
+  names in use, and putApp always lets an app keep the names it already
+  has, so switching it on never stops a running site; a claim an app's
+  names depend on cannot be deleted while verification is on. Off by
+  default: a single-team cluster gains nothing from it.
 - **TCP services** (a service's `tcp_port`) use caddy-l4 in the same edge:
   tag `flotila.tcp=<port>` and a TCP health check instead of the HTTP one;
   the template renders a global `layer4` block with a listener per port,

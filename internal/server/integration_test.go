@@ -1476,6 +1476,94 @@ done`
 		}
 	})
 
+	t.Run("domain verification", func(t *testing.T) {
+		root.t = t
+		var txtMu sync.Mutex
+		txt := map[string][]string{}
+		s.lookupTXT = func(_ context.Context, name string) ([]string, error) {
+			txtMu.Lock()
+			defer txtMu.Unlock()
+			return txt[name], nil
+		}
+		defer func() { s.lookupTXT = nil }()
+		id := proj + "--staging--domained"
+		web := func(domains ...string) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 1, "domains": domains}}}
+		}
+		// In use before verification is turned on: grandfathered.
+		root.must(200, "PUT", "/api/apps/"+id, web("old.dv.test"))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		defer root.call("PUT", "/api/domain-settings", map[string]any{"require": false})
+		root.must(422, "PUT", "/api/domain-settings", map[string]any{"require": true, "free_suffixes": []string{"*.x.test"}})
+		set := root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": true, "free_suffixes": []string{"Free.DV.test"}})
+		if get(set, "require") != true || get(set, "since") == nil || get(set, "free_suffixes").([]any)[0] != "free.dv.test" {
+			t.Fatalf("settings: %v", set)
+		}
+		claimOf := func(project, d string) any {
+			l := root.must(200, "GET", "/api/projects/"+project+"/domains", nil)
+			for _, c := range get(l, "claims").([]any) {
+				if get(c, "domain") == d {
+					return c
+				}
+			}
+			return nil
+		}
+		if c := claimOf(proj, "old.dv.test"); c == nil || get(c, "grandfathered") != true || get(c, "status") != "verified" || get(c, "used_by").([]any)[0] != id {
+			t.Fatalf("grandfathered: %v", c)
+		}
+		// A new name needs a claim; free suffixes do not.
+		root.must(422, "PUT", "/api/apps/"+id, web("old.dv.test", "new.dv.test"))
+		root.must(200, "PUT", "/api/apps/"+id, web("old.dv.test", "a.free.dv.test"))
+		root.must(422, "POST", "/api/projects/"+proj+"/domains", map[string]any{"domain": "not a domain"})
+		c := root.must(201, "POST", "/api/projects/"+proj+"/domains", map[string]any{"domain": "*.New.dv.test"})
+		rec := get(c, "record")
+		if get(c, "status") != "pending" || get(rec, "name") != "_flotila-challenge.new.dv.test" || !strings.HasPrefix(get(rec, "value").(string), "flotila-verification=") {
+			t.Fatalf("claim: %v", c)
+		}
+		root.must(409, "POST", "/api/projects/"+proj+"/domains", map[string]any{"domain": "*.new.dv.test"})
+		v := root.must(200, "POST", "/api/projects/"+proj+"/domains/*.new.dv.test/verify", nil)
+		if get(v, "status") != "pending" || !strings.Contains(get(v, "error").(string), "no TXT record") {
+			t.Fatalf("no record: %v", v)
+		}
+		txtMu.Lock()
+		txt["_flotila-challenge.new.dv.test"] = []string{"something else", get(rec, "value").(string)}
+		txtMu.Unlock()
+		if v := root.must(200, "POST", "/api/projects/"+proj+"/domains/*.new.dv.test/verify", nil); get(v, "status") != "verified" {
+			t.Fatalf("verify: %v", v)
+		}
+		root.must(422, "PUT", "/api/apps/"+id, web("old.dv.test", "new.dv.test")) // the wildcard is not the apex
+		root.must(200, "PUT", "/api/apps/"+id, web("old.dv.test", "www.new.dv.test"))
+		// Another project cannot use the name nor verify it again.
+		other := "itdomains"
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"production"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+		root.must(422, "PUT", "/api/apps/"+other+"--production--web", web("www.new.dv.test"))
+		root.must(409, "POST", "/api/projects/"+other+"/domains", map[string]any{"domain": "*.new.dv.test"})
+		// A narrower claim of the other project takes that name over.
+		c2 := root.must(201, "POST", "/api/projects/"+other+"/domains", map[string]any{"domain": "shop.new.dv.test"})
+		txtMu.Lock()
+		txt["_flotila-challenge.shop.new.dv.test"] = []string{get(c2, "record", "value").(string)}
+		txtMu.Unlock()
+		root.must(200, "POST", "/api/projects/"+other+"/domains/shop.new.dv.test/verify", nil)
+		root.must(422, "PUT", "/api/apps/"+id, web("old.dv.test", "www.new.dv.test", "shop.new.dv.test"))
+		root.must(204, "DELETE", "/api/projects/"+other+"/domains/shop.new.dv.test", nil)
+		// previews.domain is a wildcard too.
+		root.must(422, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"production"},
+			"previews": map[string]any{"from": "production", "domain": "pr.other.test"}})
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"production"},
+			"previews": map[string]any{"from": "production", "domain": "pr.free.dv.test"}})
+		// A claim in use stays; unused it goes.
+		root.must(409, "DELETE", "/api/projects/"+proj+"/domains/*.new.dv.test", nil)
+		root.must(200, "PUT", "/api/apps/"+id, web("old.dv.test"))
+		root.must(204, "DELETE", "/api/projects/"+proj+"/domains/*.new.dv.test", nil)
+		root.must(404, "DELETE", "/api/projects/"+proj+"/domains/*.new.dv.test", nil)
+		root.must(409, "DELETE", "/api/projects/"+proj+"/domains/old.dv.test", nil)
+		root.must(200, "PUT", "/api/domain-settings", map[string]any{"require": false})
+		root.must(200, "PUT", "/api/apps/"+id, web("old.dv.test", "anything.dv.test"))
+		root.must(204, "DELETE", "/api/projects/"+proj+"/domains/old.dv.test", nil)
+	})
+
 	t.Run("deploy verification", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--verified"

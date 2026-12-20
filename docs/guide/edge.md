@@ -17,6 +17,9 @@ example.org=digitalocean {env.DO_AUTH_TOKEN}' \
 Changing the variable restarts the edge allocs (each after a random delay of up to 30 s, so they rarely restart together).
 Without any DNS settings Caddy uses HTTP-01. Details in [Design](/reference/design).
 
+A cluster that hosts other people's domains can require each project to prove a domain
+with a TXT record first: [Custom domains](/guide/domains).
+
 ## The Edge page
 
 **Edge** in the UI (admin) shows the edge in one place:

@@ -290,7 +290,10 @@ memory_high, disk_high, error_rate, latency_high, check_down: conditions with
 pending/firing state in the notify variable, `server/alerts.go`; rules
 with thresholds, scope and channels, silences and history,
 `server/alertrules.go`); edge client IP behind a CDN
-(`TRUSTED_PROXIES`); TCP services at the edge (a service's
+(`TRUSTED_PROXIES`); custom domain verification (TXT `_flotila-challenge.<domain>` per
+project claim, wildcards proven at the apex, most specific claim owns a
+name, checked in putApp/putProject, in-use names grandfathered, free
+suffixes; `app/domains.go`, `server/domains.go`, docs/guide/domains.md); TCP services at the edge (a service's
 `tcp_port`, caddy-l4 `layer4` block, ports 10000-10999, `server/tcp.go`);
 disaster recovery (`bootstrap.sh --restore`, drill
 in `test/bootstrap/dr.sh`, docs/guide/disaster-recovery.md); edge DNS
