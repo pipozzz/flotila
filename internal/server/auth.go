@@ -491,11 +491,15 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.logins.failed("u:" + name)
 		s.logins.failed("ip:" + ip)
 		slog.Warn("login failed", "user", name, "ip", ip)
+		if u != nil { // unknown names are not recorded (signins.go)
+			s.recordSignIn(r, u.Name, "password", "failed", "wrong password")
+		}
 		httpErr(w, http.StatusUnauthorized, errors.New("wrong username or password"))
 		return
 	}
 	if u.Disabled {
 		slog.Warn("login refused: disabled", "user", name, "ip", ip)
+		s.recordSignIn(r, u.Name, "password", "refused", "account disabled")
 		httpErr(w, http.StatusForbidden, errors.New("this account is disabled"))
 		return
 	}
@@ -528,6 +532,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			s.logins.failed("u:" + name)
 			s.logins.failed("ip:" + ip)
 			slog.Warn("login failed: two-factor code", "user", name, "ip", ip)
+			s.recordSignIn(r, u.Name, "password+totp", "failed", "wrong two-factor code")
 			httpErr(w, http.StatusUnauthorized, errors.New("wrong two-factor code"))
 			return
 		}
@@ -536,6 +541,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	method := "password"
+	if u.TOTP != "" {
+		method = "password+totp"
+	}
+	s.recordSignIn(r, u.Name, method, "ok", "")
 	slog.Info("audit", "user", u.Name, "via", "session", "method", "LOGIN", "ip", ip)
 	s.audit(u.Name, "LOGIN", r, http.StatusOK, "password sign-in")
 	writeJSON(w, s.identityFor(u, "session", nil).view())

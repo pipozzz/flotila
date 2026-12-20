@@ -50,6 +50,11 @@ DELETE /api/me/sessions/{id}     revoke one
 DELETE /api/me/sessions          revoke all (also those without a record: moves the user's
                                  session generation); ?others=true keeps the caller's own
 GET|DELETE /api/users/{name}/sessions[/{id}]  the same for any user (admin)
+GET    /api/me/signins           sign-in history, 90 days, newest first [{"time","ip","agent",
+                                 "method","result","reason","new_device"}]; method: password,
+                                 password+totp, passkey, password+passkey, sso:<provider>;
+                                 result: ok, failed, refused
+GET    /api/users/{name}/signins the same for any user (admin)
 GET    /api/sso                  sign-in buttons (no auth)
 GET|PUT|DELETE /api/sso/providers[/{name}]               (admin); kind oidc, github or saml
                                  (metadata_url or metadata, email/name/groups_attribute); views

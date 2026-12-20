@@ -11619,6 +11619,71 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("sign-in history", func(t *testing.T) {
+		root.t = t
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/itsignin", map[string]any{"role": "viewer", "password": pw})
+		defer root.call("DELETE", "/api/users/itsignin", nil)
+		// Two browsers: a user agent and an address each (the edge sets
+		// X-Forwarded-For).
+		from := func(ua, ip string) *browser {
+			b := sessionClient(t, hs.URL)
+			b.http.Transport = signInRT{ua: ua, ip: ip}
+			return b
+		}
+		a := from("Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", "198.51.100.7")
+		a.must(200, "POST", "/api/login", map[string]any{"username": "itsignin", "password": pw})
+		a.must(200, "POST", "/api/login", map[string]any{"username": "itsignin", "password": pw}) // same device
+		b := from("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1", "203.0.113.9")
+		b.must(200, "POST", "/api/login", map[string]any{"username": "itsignin", "password": pw})
+		// Wrong passwords: recorded; the fifth is auth_failures, then throttled.
+		c := from("curl/8.5.0", "192.0.2.50")
+		for range 5 {
+			c.must(401, "POST", "/api/login", map[string]any{"username": "itsignin", "password": "wrong-password"})
+		}
+		c.must(429, "POST", "/api/login", map[string]any{"username": "itsignin", "password": "wrong-password"})
+		// Unknown names are not recorded.
+		from("curl/8.5.0", "192.0.2.51").must(401, "POST", "/api/login", map[string]any{"username": "itnobody", "password": "wrong-password"})
+		if h, err := s.store.SignIns("itnobody"); err != nil || len(h.Entries) != 0 {
+			t.Fatalf("unknown user recorded: %+v %v", h, err)
+		}
+
+		list := a.must(200, "GET", "/api/me/signins", nil).([]any)
+		if len(list) != 8 {
+			t.Fatalf("sign-ins: %v", list)
+		}
+		if get(list[0], "result") != "failed" || get(list[0], "ip") != "192.0.2.50" || get(list[0], "agent") != "Script" {
+			t.Fatalf("newest: %v", list[0])
+		}
+		news := 0
+		for _, x := range list {
+			if get(x, "new_device") == true {
+				news++
+				if get(x, "agent") != "Safari on iOS" || get(x, "method") != "password" {
+					t.Fatalf("new device: %v", x)
+				}
+			}
+		}
+		if news != 1 {
+			t.Fatalf("new devices: %d in %v", news, list)
+		}
+		if n := len(root.must(200, "GET", "/api/users/itsignin/signins", nil).([]any)); n != 8 {
+			t.Fatalf("admin view: %d", n)
+		}
+		a.must(403, "GET", "/api/users/itsignin/signins", nil) // admins only
+
+		s.flushEvents()
+		for _, typ := range []string{"auth_new_device", "auth_failures"} {
+			if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type="+typ+"&limit=20", nil)); !strings.Contains(ev, "itsignin") {
+				t.Fatalf("%s: %s", typ, ev)
+			}
+		}
+		root.must(204, "DELETE", "/api/users/itsignin", nil)
+		if h, err := s.store.SignIns("itsignin"); err != nil || len(h.Entries) != 0 {
+			t.Fatalf("history after the user: %+v %v", h, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -11762,6 +11827,16 @@ func waitHealthy(t *testing.T, c *itClient, kind, id string, version uint64) {
 type browser struct {
 	*itClient
 	http *http.Client
+}
+
+// signInRT sends requests with a user agent and X-Forwarded-For.
+type signInRT struct{ ua, ip string }
+
+func (rt signInRT) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("User-Agent", rt.ua)
+	r.Header.Set("X-Forwarded-For", rt.ip)
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 func sessionClient(t *testing.T, base string) *browser {

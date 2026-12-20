@@ -57,6 +57,9 @@ func (s *Store) DeleteUser(name string) error {
 	if err := s.DeleteSessions(name); err != nil {
 		return err
 	}
+	if err := s.DeleteSignIns(name); err != nil {
+		return err
+	}
 	_, err = s.c.Variables().Delete(userPrefix+name, nil)
 	return err
 }

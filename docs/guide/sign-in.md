@@ -42,6 +42,37 @@ revokes one or all others. An admin does the same for any user under Users
 revocation reaches every control-plane replica within 10 seconds. Signing out,
 changing the password and turning on two-factor end sessions too.
 
+**Sign-in history.** Account lists your sign-ins of the last 90 days:
+when, the address (the client's, from the edge's `X-Forwarded-For`, which
+honours [`TRUSTED_PROXIES`](/guide/edge#behind-a-cdn-or-load-balancer) behind a CDN), the browser
+("Firefox on Linux"), how (password, password + code, passkey, password +
+passkey, single sign-on) and the result: signed in, failed (a wrong
+password, code or passkey) or refused (a disabled account). Admins see any
+user's under Users (*Sign-in history*), or with
+`GET /api/users/{name}/signins`. A user keeps the newest 100 entries of
+90 days, at most 50 of them failures, so a flood of wrong passwords cannot
+push the real sign-ins out.
+
+- **New device.** A sign-in from a browser and network (the /24 of an IPv4
+  address, the /48 of an IPv6 one) the account has not signed in from in
+  90 days is marked *new device* and sent as the `auth_new_device` event:
+  to the event log, to the channels that subscribe to it, and by email to
+  the user: to their email [contact methods](/guide/notifications#on-call-and-escalation)
+  (through the email channel each names), or else to the email an SSO link
+  names, through the first email channel. Without an email channel no
+  email is sent; the event still is. An account's very first recorded
+  sign-in is not "new" (nothing is known before it).
+- **Repeated failures.** The fifth failed attempt on an account within 15
+  minutes (since its last successful sign-in) is one `auth_failures`
+  event (sent by default to new channels). The fifth is also where sign-in
+  throttling starts.
+- **Not recorded:** attempts on usernames that do not exist (an attacker
+  could otherwise create a record per guessed name; they are throttled and
+  logged by the control plane only), sign-ins refused by an SSO provider
+  or its limits (they rarely name an account), API tokens, and
+  [CI token exchanges](/guide/ci), which have no user account and are
+  `LOGIN` audit events of `ci:<project>/<rule>`.
+
 **Single sign-on.** Admins add providers under Users (or
 `PUT /api/sso/providers/{name}`): any OpenID Connect issuer (Google,
 Microsoft, GitLab, Keycloak, Authentik, …), GitHub, or a SAML 2.0

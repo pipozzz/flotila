@@ -2027,6 +2027,17 @@ const sessionsOf = {
   ],
   eva: [{ id: 's-eva', created: hoursAgo(3), last_seen: hoursAgo(0.3), expires: hoursAgo(-9), ip: '31.220.5.77', user_agent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0', method: 'password+passkey', current: false }],
 }
+const signInsOf = {
+  peter: [
+    { time: hoursAgo(2), ip: '178.41.22.10', agent: 'Safari on macOS', method: 'passkey', result: 'ok' },
+    { time: hoursAgo(7), ip: '89.173.4.201', agent: 'Safari on iOS', method: 'password+totp', result: 'ok', new_device: true },
+    { time: hoursAgo(7.1), ip: '89.173.4.201', agent: 'Safari on iOS', method: 'password+totp', result: 'failed', reason: 'wrong two-factor code' },
+    { time: hoursAgo(11), ip: '10.8.0.14', agent: 'Firefox on Linux', method: 'sso:google', result: 'ok' },
+    ...[1, 2, 3, 4, 5].map((i) => ({ time: hoursAgo(30 + i * 0.01), ip: '45.155.205.' + (100 + i), agent: 'Script', method: 'password', result: 'failed', reason: 'wrong password' })),
+    ...Array.from({ length: 8 }, (_, i) => ({ time: hoursAgo(48 + i * 24), ip: '178.41.22.10', agent: 'Safari on macOS', method: 'passkey', result: 'ok' })),
+  ],
+  eva: [{ time: hoursAgo(3), ip: '31.220.5.77', agent: 'Edge on Windows', method: 'password+passkey', result: 'ok' }],
+}
 const mockCodes = () => Array.from({ length: 10 }, () => [5, 5].map((n) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('')).join('-'))
 
 export async function handle(method, path, body, { raw, signal, token } = {}) {
@@ -2347,6 +2358,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (method === 'DELETE') { passkeys.splice(i, 1); return null }
     passkeys[i].name = body.name; return structuredClone(passkeys[i])
   }
+  if ((m = p.match(/^\/api\/(?:me|users\/([^/]+))\/signins$/))) return structuredClone(signInsOf[m[1] ? decodeURIComponent(m[1]) : me.name] ?? [])
   if ((m = p.match(/^\/api\/(?:me|users\/([^/]+))\/sessions(?:\/([^/]+))?$/))) {
     const who = m[1] ? decodeURIComponent(m[1]) : me.name
     const list = (sessionsOf[who] ??= [])

@@ -520,6 +520,9 @@ export const api = {
   sessions: (base) => req('GET', base),                            // [{id, created, last_seen, expires, ip, user_agent, method, current}]
   revokeSession: (base, id) => req('DELETE', `${base}/${enc(id)}`),
   revokeSessions: (base, others = false) => req('DELETE', others ? `${base}?others=true` : base),
+  // Sign-in history (90 days, newest first): own /api/me/signins, a
+  // user's (admin) /api/users/<name>/signins.
+  signIns: (base) => req('GET', base),                             // [{time, ip, agent, method, result, reason, new_device}]
   // Teams: members and their roles in projects (bindings).
   teams: () => req('GET', '/api/teams'),
   putTeam: (name, body) => req('PUT', `/api/teams/${enc(name)}`, body),
