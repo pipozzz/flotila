@@ -300,8 +300,8 @@ signed outgoing webhooks per project with retries (`server/events.go`,
 memory_high, disk_high, error_rate, latency_high, check_down: conditions with
 pending/firing state in the notify variable, `server/alerts.go`; rules
 with thresholds, scope and channels, silences and history,
-`server/alertrules.go`; `log_match` rules count lines in central logs per rule, `server/logalerts.go`); edge client IP behind a CDN
-`server/alertrules.go`; on-call: schedules with layers and overrides,
+`server/alertrules.go`; `log_match` rules count lines in central logs per
+rule, `server/logalerts.go`; on-call: schedules with layers and overrides,
 escalation policies per project, user contact methods, incidents opened by
 a rule's `escalation`, escalated under a lease, acknowledged in the UI or
 through `/ack/{token}`; `server/oncall.go`, `server/oncall_api.go`,
