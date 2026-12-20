@@ -2,8 +2,9 @@ package server
 
 // Platform health checks (admin): one place that looks at the parts of
 // the platform that can be quietly misconfigured (Raft, versions, nodes,
-// clocks, the edge and its certificates, backups, drills, components, the
-// build registry, the control plane's token, 2FA of admins, the schema)
+// clocks, the edge and its certificates, backups, drills, volumes' disk
+// space, components, the build registry, the control plane's token, 2FA
+// of admins, the schema)
 // and says what to do. GET /api/health/checks, `flotila doctor`, the
 // Cluster → Health page; an hourly run under a lease records the statuses
 // and reports checks that turn to fail (health_check_failed).
@@ -132,6 +133,7 @@ func (s *Server) runHealthChecks(parent context.Context) *healthReport {
 		func() []healthCheck { return s.checkEdge(ctx) },
 		func() []healthCheck { return s.checkBackups(ctx) },
 		func() []healthCheck { return []healthCheck{s.checkDrills()} },
+		func() []healthCheck { return []healthCheck{s.checkVolumes()} },
 		func() []healthCheck { return []healthCheck{s.checkComponents(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkRegistry(ctx)} },
 		func() []healthCheck { return []healthCheck{s.checkToken(ctx)} },

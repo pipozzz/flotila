@@ -452,7 +452,15 @@ start order (a service's `depends_on`: services of the app with a port and
 linked databases by name, `healthy`/`started`, a busybox prestart task
 `depends-on` watching their Consul services through templates until the
 start timeout, cycles refused, compose `depends_on` mapped, explain kind
-`depends_on`; `app/depends.go`, `render/depends.go`, docs/guide/concepts.md).
+`depends_on`; `app/depends.go`, `render/depends.go`, docs/guide/concepts.md);
+volume usage (an hourly batch job `flotila-volume-usage-<time>` under a
+lease runs du/df per node over the host volumes' paths bind-mounted
+read-only, sizes and 30 daily points per owner in
+`flotila/volumes/usage/<id>`, nodes' disks in `flotila/volumes/state`;
+app/database Volume sizes cards, project usage, Cluster → Volumes,
+costs at measured sizes, `volume_high` alert with `growth`, health check
+`volumes`; `render/volumeusage.go`, `server/volumeusage.go`,
+`store/volumeusage.go`, docs/guide/volumes.md).
 
 What is planned next: the open GitHub issues.
 

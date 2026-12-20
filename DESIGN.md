@@ -632,6 +632,29 @@ data, so only the project's admins get them.
   pausing it for every backup was rejected: a nightly outage for every
   stateful app.
 
+### Volume usage
+- Sizes come from an hourly batch job (`flotila-volume-usage-<time>` in
+  `flotila-system`, under a lease), one task group per node running `du`
+  and `df` over the volumes' host paths bind-mounted read-only, read back
+  from its log like image scans. Rejected: Nomad's host volume API (its
+  `CapacityBytes` is what the plugin reported at creation; `mkdir`
+  reports nothing, and there is no usage field); `du` through exec in the
+  services' containers (distroless and scratch images lack it, and a
+  stopped or sleeping service's volume would never be measured); a
+  sysbatch job writing a variable (it would need a policy of its own to
+  write outside its job's path, and a variable per node to avoid races).
+  The bind mounts need what volume backups already need (Docker
+  `volumes.enabled`) and no ACL change: the control plane registers jobs
+  in `flotila-system` and reads their logs already.
+- One variable per owner (`flotila/volumes/usage/<app or db>`): costs,
+  project usage and alerts read a project's or every owner's sizes with a
+  prefix list, and one variable for everything would hit the variable size
+  limit at a few dozen volumes. History is one point per UTC day (the
+  day's last measurement), 30 days; growth is over up to a week of it, so
+  an hourly spike does not read as a trend.
+- Volumes still on disk after their app was deleted keep their record
+  (they fill the node all the same); the record goes with the volume.
+
 ### Builds
 - `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
   version (meta: build id, ref, target image), so build history is Nomad's
@@ -987,7 +1010,8 @@ it grows a resource past the limit, so lowering a limit never blocks
 unrelated changes or stops anything. Two saves at the same moment can both
 pass (no lock across records); the limit is a guard rail, not
 accounting. Volumes are counted, not sized: dynamic host volumes have no
-size flotila controls. Running usage comes from the autoscaler's
+size flotila controls (the measured sizes are shown beside the count,
+not limited: a write cannot be refused for data an app already wrote). Running usage comes from the autoscaler's
 Prometheus when it is there.
 
 ### Image watches
@@ -1878,8 +1902,8 @@ grow to; the estimate counts what runs because it answers "what does
 this cost now". Prices can come from one server's monthly price split
 half and half between its CPU and memory, which makes a full node cost
 exactly its price and spares admins from inventing unit prices. Volumes
-have no size in flotila (host volumes are directories), so an assumed
-size per volume is a setting rather than a measurement. Savings reuse
+are priced at their measured size (volume usage, hourly); the assumed
+size per volume is only for one not measured yet. Savings reuse
 the right-sizing computation, priced the same way.
 
 DORA metrics are computed from the event log rather than from a store of

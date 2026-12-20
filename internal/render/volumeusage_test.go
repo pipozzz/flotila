@@ -1,0 +1,40 @@
+package render
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestVolumeUsageJob(t *testing.T) {
+	job := VolumeUsageJob(VolumeUsageJobID(time.Unix(100, 0)), "", map[string][]VolumeMount{
+		"node-b": {{Name: "p--prod--pg-data", HostPath: "/opt/nomad/host_volumes/2"}},
+		"node-a": {{Name: "p--prod--web.data-data", HostPath: "/opt/nomad/host_volumes/1"}, {Name: "p--prod--web.cache-data", HostPath: "/opt/nomad/host_volumes/3"}},
+	})
+	if *job.ID != "flotila-volume-usage-100" || *job.Namespace != SystemNamespace || *job.NodePool != "all" || len(job.TaskGroups) != 2 {
+		t.Fatalf("job %s %s %d", *job.ID, *job.Namespace, len(job.TaskGroups))
+	}
+	tg := job.TaskGroups[0]
+	if *tg.Name != "node-node-a" || tg.Constraints[0].RTarget != "node-a" {
+		t.Fatalf("group %s %+v", *tg.Name, tg.Constraints[0])
+	}
+	task := tg.Tasks[0]
+	binds := task.Config["volumes"].([]string)
+	if len(binds) != 2 || binds[0] != "/opt/nomad/host_volumes/3:/v/p--prod--web.cache-data:ro" {
+		t.Fatalf("binds %v", binds)
+	}
+	script := task.Config["args"].([]string)[0]
+	if !strings.Contains(script, "for n in p--prod--web.cache-data p--prod--web.data-data;") || !strings.Contains(script, "$${k:-?}") {
+		t.Fatalf("script %s", script)
+	}
+}
+
+func TestParseVolumeUsage(t *testing.T) {
+	r := ParseVolumeUsage("noise\n@@vol a-data 12\n@@vol b-data ?\n@@disk 1000 400\n")
+	if r.KiB["a-data"] != 12 || r.KiB["b-data"] != -1 || !r.DiskParsed || r.TotalKiB != 1000 || r.AvailKiB != 400 {
+		t.Fatalf("%+v", r)
+	}
+	if r := ParseVolumeUsage(""); len(r.KiB) != 0 || r.DiskParsed {
+		t.Fatalf("empty %+v", r)
+	}
+}

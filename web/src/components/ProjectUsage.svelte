@@ -9,6 +9,7 @@
   import { can, fleet, refresh } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { bytes } from '../lib/format.js'
 
   let { project } = $props()
   let u = $state(null)
@@ -79,6 +80,7 @@
             </div>
           {/if}
           {#if u.running && (d.key === 'cpu' || d.key === 'memory_mb')}<p class="mt-1.5 text-[11.5px] text-faint">running now {fmt(u.running[d.key], d.unit)}</p>{/if}
+          {#if d.key === 'volumes' && u.reserved.volumes_sized}<p class="mt-1.5 text-[11.5px] text-faint">holding {bytes(u.reserved.volume_bytes)}{u.reserved.volumes_sized < u.reserved.volumes ? ` (${u.reserved.volumes_sized} measured)` : ''}</p>{/if}
         </div>
       {/each}
     </dl>
@@ -92,12 +94,28 @@
               <tr class="border-t border-line">
                 <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a></td>
                 <td class="pr-3">{fmt(x.reserved.cpu, 'MHz')}</td><td class="pr-3">{fmt(x.reserved.memory_mb, 'MB')}</td>
-                <td class="pr-3">{x.reserved.apps}</td><td class="pr-3">{x.reserved.databases}</td><td class="pr-3">{x.reserved.volumes}</td>
+                <td class="pr-3">{x.reserved.apps}</td><td class="pr-3">{x.reserved.databases}</td><td class="pr-3">{x.reserved.volumes}{#if x.reserved.volumes_sized}<span class="text-faint"> · {bytes(x.reserved.volume_bytes)}</span>{/if}</td>
                 <td class="text-faint">{x.running ? `${fmt(x.running.cpu, 'MHz')} / ${fmt(x.running.memory_mb, 'MB')}` : '—'}</td>
               </tr>
             {/each}
           </tbody>
         </table>
+      </div>
+    {/if}
+    {#if u.volumes?.some((v) => v.bytes != null)}
+      {@const top = u.volumes.filter((v) => v.bytes != null).slice(0, 5)}
+      <div class="mt-4">
+        <h3 class="text-[12.5px] font-medium text-muted">Largest volumes <span class="font-normal text-faint">(measured every hour)</span></h3>
+        <ul class="mt-1.5 divide-y divide-line text-[12.5px]">
+          {#each top as v (v.name)}
+            <li class="flex items-center gap-3 py-1.5">
+              <a class="mono min-w-0 flex-1 truncate text-accent hover:underline" href={v.kind === 'app' ? href.app(v.owner) : href.db(v.owner)}>{v.owner.split('--').slice(1).join('/')}{v.volume ? ` · ${v.service}/${v.volume}` : v.member ? ` · member ${v.member}` : ''}</a>
+              <span class="text-faint">{v.node}</span>
+              {#if v.growth_per_day > 0}<span class="tabular-nums text-warn">+{bytes(v.growth_per_day)}/day</span>{/if}
+              <span class="w-20 text-right font-medium tabular-nums">{bytes(v.bytes)}</span>
+            </li>
+          {/each}
+        </ul>
       </div>
     {/if}
   {:else if !error}
@@ -113,7 +131,7 @@
       </Field>
     {/each}
   </form>
-  <p class="mt-3 text-[12.5px] text-muted">Empty or 0: no limit. Volumes are counted, not sized.</p>
+  <p class="mt-3 text-[12.5px] text-muted">Empty or 0: no limit. Volumes are counted, not sized (their measured sizes are shown, not limited).</p>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="submit" form="quota-form" class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>

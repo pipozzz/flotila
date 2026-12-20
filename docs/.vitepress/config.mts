@@ -91,6 +91,7 @@ export default defineConfig({
           { text: 'Traffic analytics', link: '/guide/traffic' },
           { text: 'Service level objectives', link: '/guide/slo' },
           { text: 'Cost estimates', link: '/guide/costs' },
+          { text: 'Volume usage', link: '/guide/volumes' },
           { text: 'Delivery metrics (DORA)', link: '/guide/dora' },
         ],
       },

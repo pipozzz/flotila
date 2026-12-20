@@ -31,8 +31,8 @@
   })
 
   const kind = (k) => a?.kinds.find((x) => x.kind === k) ?? { kind: k, title: k }
-  const unitLabel = { percent: '%', ms: 'ms', count: '×', burn: '× budget' }
-  const threshold = (r) => (kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}` : '')
+  const unitLabel = { percent: '%', ms: 'ms', count: '×', burn: '× budget', GB: 'GB' }
+  const threshold = (r) => (kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}${r.growth ? ' a day' : ''}` : '')
   const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
   const scope = (r) => [r.project, r.environment, r.app, r.log?.service].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
   // A log rule's lines, e.g. "“timeout” · error+ · 5 min".
@@ -83,13 +83,13 @@
   })
   function openNew() {
     const k = a.kinds.find((x) => x.kind === 'memory_high') ?? a.kinds[0]
-    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '' }
+    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '', growth: false }
     tried = false; open = true
   }
   function openEdit(r) {
     ed = { isNew: false, builtin: r.builtin, name: r.name, kind: r.kind, threshold: r.threshold ?? '', minutes: r.for_seconds / 60, enabled: !r.disabled,
       project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])],
-      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '' }
+      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '', growth: !!r.growth }
     tried = false; open = true
   }
   function pickKind(k) {
@@ -106,6 +106,7 @@
     const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels, escalation: ed.escalation }
     if (edKind.unit) body.threshold = +ed.threshold
     if (edKind.scoped) Object.assign(body, { project: ed.project, environment: ed.environment, app: ed.app })
+    if (ed.kind === 'volume_high' && ed.growth) body.growth = true
     if (ed.kind === 'log_match') body.log = { text: ed.logText.trim(), level: ed.logLevel, service: ed.logService.trim(), window_seconds: Math.round(+ed.logWindow * 60) }
     try {
       await api.putAlertRule(ed.name, body)
@@ -239,7 +240,7 @@
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           {#if edKind.unit}
-            <Field label="Threshold ({ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
+            <Field label="Threshold ({ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : ed.kind === 'volume_high' && ed.growth ? 'GB a day' : edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
               <input id="r-th" class="input mono" type="number" min="0" step="any" bind:value={ed.threshold} aria-invalid={tried && !!errs.threshold} />
             </Field>
           {/if}
@@ -265,6 +266,12 @@
               <input id="r-app" class="input mono" bind:value={ed.app} disabled={!ed.project} placeholder="all" />
             </Field>
           </div>
+        {/if}
+        {#if ed.kind === 'volume_high'}
+          <label class="flex items-center gap-2 text-[13px]">
+            <input type="checkbox" bind:checked={ed.growth} disabled={ed.builtin} />
+            Growth: the threshold is what a volume grows by a day, not its size
+          </label>
         {/if}
         {#if ed.kind === 'log_match'}
           <fieldset class="grid gap-4 rounded-xl border border-line p-4">

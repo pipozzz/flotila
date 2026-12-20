@@ -28,6 +28,7 @@ and says what to do about each:
 | Certificates | one expiring within 14 days | expired, untrusted or missing |
 | Backups | a database without backups, or none succeeded in 48 h on a daily schedule | the last run failed |
 | Restore drills | none run, or the last older than 45 days | the last drill failed |
+| Volume disk space | a disk with volumes 85% full or full within 14 days at the volumes' growth, measuring failed on a node, or no measurement in 3 hours | 95% full, or full within 3 days ([volume usage](/guide/volumes)) |
 | Components | degraded, or older than this release | down |
 | Build registry | | `/v2/` not reachable or 5xx |
 | Control plane token | expires within 14 days, a management token, ACLs off | expired |

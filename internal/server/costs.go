@@ -139,9 +139,11 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 		if pricing == nil {
 			return nil
 		}
-		c := pricing.Monthly(u.CPU, u.MemoryMB, u.Volumes)
+		c := pricing.Monthly(u.CPU, u.MemoryMB, pricing.VolumeGB(u))
 		return &c
 	}
+	// Measured volume sizes (when known) price the volumes.
+	sizes := s.volumeSizes(project + app.Sep)
 
 	rep := &costReport{Pricing: pricing, Items: []costItem{}}
 	apps, err := s.projectApps(project)
@@ -156,6 +158,7 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 		rep.Sized = append(rep.Sized, a)
 		run, _ := summary(a.ID)
 		u, n := reservedNow(a, run)
+		sizes.apply(a.ID, &u)
 		rep.Items = append(rep.Items, costItem{ID: a.ID, Kind: "app", Environment: a.Environment, Instances: n, Reserved: u, Cost: price(u)})
 	}
 	ids, err := s.store.ListDBs()
@@ -169,6 +172,7 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 		}
 		d.Defaults()
 		u := app.DBUsage(d)
+		sizes.apply(d.ID, &u)
 		_, n := summary(d.ID)
 		if n == 0 { // stopped or not placed: only its volumes
 			u.CPU, u.MemoryMB = 0, 0
@@ -186,7 +190,7 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 				ru = runningUsage{}
 			}
 			items[i].Running = &ru
-			items[i].RunningCost = price(app.Usage{CPU: ru.CPU, MemoryMB: ru.MemoryMB, Volumes: items[i].Reserved.Volumes})
+			items[i].RunningCost = price(withCompute(items[i].Reserved, ru))
 		}
 	}
 	slices.SortFunc(items, func(a, b costItem) int {
@@ -219,7 +223,7 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 	for _, t := range append(mapValues(envs), total) {
 		t.Cost = price(t.Reserved)
 		if t.Running != nil {
-			t.RunningCost = price(app.Usage{CPU: t.Running.CPU, MemoryMB: t.Running.MemoryMB, Volumes: t.Reserved.Volumes})
+			t.RunningCost = price(withCompute(t.Reserved, *t.Running))
 		}
 	}
 	rep.Envs, rep.Total = envs, total
@@ -262,6 +266,12 @@ func (s *Server) getProjectCosts(w http.ResponseWriter, r *http.Request) {
 		out["savings"] = cs
 	}
 	writeJSON(w, out)
+}
+
+// withCompute is u (its volumes) with the CPU and memory in use.
+func withCompute(u app.Usage, ru runningUsage) app.Usage {
+	u.CPU, u.MemoryMB = ru.CPU, ru.MemoryMB
+	return u
 }
 
 func mapValues[K comparable, V any](m map[K]V) []V {

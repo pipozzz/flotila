@@ -11,14 +11,15 @@ import (
 // estimate (server/costs.go): a price per vCPU-GHz (1000 MHz of Nomad CPU),
 // per GB of memory and per GB of volume, each for a month. Node derives
 // the CPU and memory prices from one server's monthly price instead (half
-// of it for its CPU, half for its memory). Volumes have no size in
-// flotila (host volumes are directories), so each counts as VolumeSizeGB.
+// of it for its CPU, half for its memory). A volume counts with its
+// measured size (server/volumeusage.go), one not measured yet as
+// VolumeSizeGB.
 type Pricing struct {
 	Currency     string     `json:"currency"`             // e.g. EUR, USD
 	CPU          float64    `json:"cpu_ghz_month"`        // per 1000 MHz
 	Memory       float64    `json:"memory_gb_month"`      // per GB (1024 MB)
 	Volume       float64    `json:"volume_gb_month"`      // per GB
-	VolumeSizeGB float64    `json:"volume_size_gb"`       // assumed size of a volume (default 10)
+	VolumeSizeGB float64    `json:"volume_size_gb"`       // assumed size of a volume not measured yet (default 10)
 	Node         *NodePrice `json:"node,omitempty"`       // or: derived from a server's price
 	UpdatedBy    string     `json:"updated_by,omitempty"` //
 }
@@ -85,12 +86,21 @@ type Cost struct {
 	Total   float64 `json:"total"`
 }
 
-// Monthly prices cpu MHz, memory MB and volumes for a month.
-func (p *Pricing) Monthly(cpuMHz, memMB, volumes int) Cost {
+// GiB is the GB prices are per (like memory: 1024 MB).
+const GiB = 1 << 30
+
+// VolumeGB is the size the volumes of u are priced at: the measured ones
+// as measured, the others as VolumeSizeGB each.
+func (p *Pricing) VolumeGB(u Usage) float64 {
+	return float64(u.VolumeBytes)/GiB + float64(max(0, u.Volumes-u.VolumesSized))*p.VolumeSizeGB
+}
+
+// Monthly prices cpu MHz, memory MB and volumes of volumeGB for a month.
+func (p *Pricing) Monthly(cpuMHz, memMB int, volumeGB float64) Cost {
 	c := Cost{
 		CPU:     round2(float64(cpuMHz) / 1000 * p.CPU),
 		Memory:  round2(float64(memMB) / 1024 * p.Memory),
-		Volumes: round2(float64(volumes) * p.VolumeSizeGB * p.Volume),
+		Volumes: round2(volumeGB * p.Volume),
 	}
 	c.Total = round2(c.CPU + c.Memory + c.Volumes)
 	return c

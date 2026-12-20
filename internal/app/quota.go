@@ -26,6 +26,10 @@ type Usage struct {
 	Apps      int `json:"apps"`
 	Databases int `json:"databases"`
 	Volumes   int `json:"volumes"`
+	// VolumeBytes: what the measured volumes hold (VolumesSized of
+	// Volumes; server/volumeusage.go). Not limited by quotas.
+	VolumeBytes  int64 `json:"volume_bytes,omitempty"`
+	VolumesSized int   `json:"volumes_sized,omitempty"`
 }
 
 // Empty: no limit at all.
@@ -39,7 +43,8 @@ func (q Quota) Validate() error {
 }
 
 func (u Usage) Add(o Usage) Usage {
-	return Usage{u.CPU + o.CPU, u.MemoryMB + o.MemoryMB, u.Apps + o.Apps, u.Databases + o.Databases, u.Volumes + o.Volumes}
+	return Usage{CPU: u.CPU + o.CPU, MemoryMB: u.MemoryMB + o.MemoryMB, Apps: u.Apps + o.Apps, Databases: u.Databases + o.Databases,
+		Volumes: u.Volumes + o.Volumes, VolumeBytes: u.VolumeBytes + o.VolumeBytes, VolumesSized: u.VolumesSized + o.VolumesSized}
 }
 
 // AppUsage is what an app reserves (after Defaults). Cron jobs, release

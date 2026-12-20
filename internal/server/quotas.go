@@ -159,6 +159,9 @@ type usageView struct {
 	// Running: what runs now, from the metrics (absent without them).
 	Running      *runningUsage `json:"running,omitempty"`
 	RunningError string        `json:"running_error,omitempty"`
+	// Volumes: the measured volumes, largest first (reserved.volume_bytes
+	// is their sum).
+	Volumes []volumeView `json:"volumes"`
 }
 
 type envUsageView struct {
@@ -189,6 +192,24 @@ func (s *Server) getProjectUsage(w http.ResponseWriter, r *http.Request) {
 		if _, ok := v.Environments[e]; !ok {
 			v.Environments[e] = envUsageView{Reserved: u}
 		}
+	}
+	if vols, err := s.projectVolumes(p.Name); err == nil {
+		v.Volumes = vols
+		for _, vv := range vols {
+			if vv.Bytes == nil {
+				continue
+			}
+			v.Reserved.VolumeBytes += *vv.Bytes
+			v.Reserved.VolumesSized++
+			if parts := strings.Split(vv.Owner, app.Sep); len(parts) == 3 {
+				ev := v.Environments[parts[1]]
+				ev.Reserved.VolumeBytes += *vv.Bytes
+				ev.Reserved.VolumesSized++
+				v.Environments[parts[1]] = ev
+			}
+		}
+	} else {
+		v.Volumes = []volumeView{}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
