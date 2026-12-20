@@ -253,11 +253,7 @@ func (s *Server) badgeValue(b *store.Badge) (string, string) {
 		if err != nil {
 			return "unknown", badgeGrey
 		}
-		st, err := s.store.CheckState(c.ID)
-		if err != nil {
-			st = &store.CheckState{}
-		}
-		return checkBadge(newCheckView(c, st, time.Now().UTC(), false), b.Metric)
+		return checkBadge(newCheckView(c, s.locStatesOr(c), time.Now().UTC(), false), b.Metric)
 	case store.BadgePage:
 		v, err := s.publicStatusFor(b.Target)
 		if err != nil || v == nil {

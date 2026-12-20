@@ -50,46 +50,37 @@ type checkView struct {
 	Failures int                `json:"failures"`
 	Uptime   map[string]float64 `json:"uptime"`           // "24h", "7d", "30d" → percent; missing: no data
 	AvgMS    *float64           `json:"avg_ms,omitempty"` // over 24h
+	// Per location (control-plane, edge:<node>), and the failing ones
+	// that count.
+	Results []locationView `json:"results"`
+	Failing []string       `json:"failing,omitempty"`
 	// Detail only.
 	Recent []store.CheckResult `json:"recent,omitempty"`
 	Hours  []store.CheckBucket `json:"hours,omitempty"`
 	Days   []store.CheckBucket `json:"days,omitempty"`
 }
 
-func newCheckView(c *store.Check, st *store.CheckState, now time.Time, detail bool) *checkView {
-	v := &checkView{Check: c, Status: "pending", Last: st.Last, Since: st.Since, Failures: st.Failures, Uptime: map[string]float64{}}
-	switch {
-	case c.Paused:
+// newCheckView judges the check over its locations' states (locStates).
+func newCheckView(c *store.Check, ls map[string]*store.CheckState, now time.Time, detail bool) *checkView {
+	vd := judge(c, ls, now)
+	v := &checkView{Check: c, Status: vd.status, Last: vd.last, Since: vd.since, Failures: vd.failures, Results: vd.locs, Failing: vd.failing}
+	if c.Paused {
 		v.Status = "paused"
-	case st.Last != nil && st.Last.OK:
-		v.Status = "up"
-	case st.Last != nil:
-		v.Status = "down"
 	}
-	sum := func(bs []store.CheckBucket, from time.Time) (up, total int, ms int64) {
-		for _, b := range bs {
-			if !b.Start.Before(from) {
-				up, total, ms = up+b.Up, total+b.Total, ms+b.MS
-			}
-		}
-		return
+	if v.Results == nil {
+		v.Results = []locationView{}
 	}
-	if up, total, ms := sum(st.Hours, now.Add(-24*time.Hour).Truncate(time.Hour)); total > 0 {
-		v.Uptime["24h"] = 100 * float64(up) / float64(total)
-		avg := float64(ms) / float64(total)
-		v.AvgMS = &avg
+	var sts []*store.CheckState
+	for _, st := range ls {
+		sts = append(sts, st)
 	}
-	day := func(n int) time.Time {
-		y, m, d := now.UTC().AddDate(0, 0, -n+1).Date()
-		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-	}
-	for k, n := range map[string]int{"7d": 7, "30d": 30, "90d": 90} {
-		if up, total, _ := sum(st.Days, day(n)); total > 0 {
-			v.Uptime[k] = 100 * float64(up) / float64(total)
-		}
-	}
+	v.Uptime, v.AvgMS = uptimeOf(sts, now)
 	if detail {
-		v.Recent, v.Hours, v.Days = st.Recent, st.Hours, st.Days
+		if st, one := ls[locControlPlane]; one && len(ls) == 1 {
+			v.Recent, v.Hours, v.Days = st.Recent, st.Hours, st.Days
+		} else {
+			v.Recent, v.Hours, v.Days = mergeStates(ls)
+		}
 	}
 	return v
 }
@@ -106,11 +97,7 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 		if !id.sees(c.Project) {
 			continue
 		}
-		st, err := s.store.CheckState(c.ID)
-		if err != nil {
-			st = &store.CheckState{}
-		}
-		out = append(out, checkOut(r, c, st, now, false))
+		out = append(out, checkOut(r, c, s.locStatesOr(c), now, false))
 	}
 	writeJSON(w, out)
 }
@@ -132,18 +119,21 @@ func (s *Server) getCheck(w http.ResponseWriter, r *http.Request) {
 	if c == nil {
 		return
 	}
-	st, err := s.store.CheckState(c.ID)
+	ls, err := s.locStates(c)
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, checkOut(r, c, st, time.Now().UTC(), true))
+	writeJSON(w, checkOut(r, c, ls, time.Now().UTC(), true))
 }
 
 // validCheck fills the defaults and checks the fields.
 func validCheck(c *store.Check) error {
 	if c.Type == "" {
 		c.Type = "http"
+	}
+	if err := validLocations(c); err != nil {
+		return err
 	}
 	if c.Type == "heartbeat" {
 		return validHeartbeat(c)
@@ -267,18 +257,25 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 	if c.Type == "heartbeat" && c.Token == "" {
 		c.Token = newPingToken()
 	}
+	if checkUsesEdge(&c) {
+		if err := s.ensureProbeToken(); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+	}
 	if err := s.store.PutCheck(&c); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
+	if !checkUsesEdge(&c) { // results of nodes that no longer run it
+		if err := s.store.DeleteEdgeCheckStates(cid); err != nil {
+			slog.Warn("uptime: remove edge results", "check", cid, "err", err)
+		}
+	}
 	s.uptimeMu.Lock()
 	delete(s.uptimeLast, cid) // a changed check runs on the next tick
 	s.uptimeMu.Unlock()
-	st, _ := s.store.CheckState(cid)
-	if st == nil {
-		st = &store.CheckState{}
-	}
-	writeJSON(w, checkOut(r, &c, st, time.Now().UTC(), false))
+	writeJSON(w, checkOut(r, &c, s.locStatesOr(&c), time.Now().UTC(), false))
 }
 
 func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
@@ -316,6 +313,10 @@ func (s *Server) runCheckNow(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Type == "heartbeat" {
 		httpErr(w, 422, errors.New("a heartbeat check runs when it is pinged: "+pingPathPrefix+"<token>"))
+		return
+	}
+	if !checkOnControlPlane(c) {
+		httpErr(w, 422, errors.New("this check runs from the edge nodes only; they run it at its interval"))
 		return
 	}
 	res := s.recordCheck(r.Context(), c)
@@ -381,6 +382,13 @@ func probe(ctx context.Context, c *store.Check) store.CheckResult {
 		}
 	}
 	res.MS = int(time.Since(start).Milliseconds())
+	res.OK, res.Error = judgeHTTP(c, res.Code, c.Keyword == "" || strings.Contains(string(body), c.Keyword))
+	return res
+}
+
+// judgeHTTP: whether the status is one the check expects and the body
+// had its keyword, else why not.
+func judgeHTTP(c *store.Check, code int, hasKeyword bool) (bool, string) {
 	expect := c.Expect
 	if expect == "" {
 		expect = defaultExpect
@@ -388,17 +396,15 @@ func probe(ctx context.Context, c *store.Check) store.CheckResult {
 	ranges, _ := parseExpect(expect)
 	ok := false
 	for _, rg := range ranges {
-		ok = ok || (res.Code >= rg[0] && res.Code <= rg[1])
+		ok = ok || (code >= rg[0] && code <= rg[1])
 	}
 	switch {
 	case !ok:
-		res.Error = fmt.Sprintf("status %d, expected %s", res.Code, expect)
-	case c.Keyword != "" && !strings.Contains(string(body), c.Keyword):
-		res.Error = fmt.Sprintf("response does not contain %q", truncate(c.Keyword, 60))
-	default:
-		res.OK = true
+		return false, fmt.Sprintf("status %d, expected %s", code, expect)
+	case !hasKeyword:
+		return false, fmt.Sprintf("response does not contain %q", truncate(c.Keyword, 60))
 	}
-	return res
+	return true, ""
 }
 
 // checkHTTP keeps no connections: each run measures a fresh request.
@@ -412,6 +418,11 @@ type uptimeState struct {
 	uptimeMu   sync.Mutex
 	uptimeLast map[string]time.Time // check ID → last run, on the lease holder
 	uptimeHeld bool
+	// The edge probes' token (edgechecks.go), cached; probeTokOK: this
+	// replica made sure it exists.
+	probeTok   string
+	probeTokAt time.Time
+	probeTokOK bool
 }
 
 // Uptime runs on every replica; the one holding the lease runs the checks
@@ -455,11 +466,24 @@ func (s *Server) uptimeOnce(ctx context.Context) {
 	var wg sync.WaitGroup
 	maint := s.maintenanceChecks(now)
 	for _, c := range cs {
+		if checkUsesEdge(c) {
+			s.uptimeMu.Lock()
+			ok := s.probeTokOK
+			s.uptimeMu.Unlock()
+			if !ok {
+				if err := s.ensureProbeToken(); err != nil {
+					slog.Warn("uptime: probe token", "err", err)
+				}
+			}
+		}
 		if c.Paused || maint[c.ID] { // in a status page's maintenance window: no runs
 			continue
 		}
 		if c.Type == "heartbeat" {
 			s.heartbeatDue(c, now)
+			continue
+		}
+		if !checkOnControlPlane(c) { // the edge nodes run it
 			continue
 		}
 		s.uptimeMu.Lock()
@@ -483,34 +507,41 @@ func (s *Server) uptimeOnce(ctx context.Context) {
 	wg.Wait()
 }
 
-// checkObservations feeds the check_down alerts: checks failing now, with
-// the number of consecutive failures.
+// checkObservations feeds the check_down alerts: checks down now (by
+// their down_when over the locations), with the number of consecutive
+// failures and the failing locations.
 func (s *Server) checkObservations() ([]observation, error) {
 	cs, err := s.store.ListChecks()
 	if err != nil {
 		return nil, err
 	}
 	var out []observation
-	maint := s.maintenanceChecks(time.Now().UTC())
+	now := time.Now().UTC()
+	maint := s.maintenanceChecks(now)
 	for _, c := range cs {
 		if c.Paused || maint[c.ID] {
 			continue
 		}
-		st, err := s.store.CheckState(c.ID)
+		ls, err := s.locStates(c)
 		if err != nil {
 			return nil, err
 		}
-		if st.Failures == 0 || st.Last == nil {
+		vd := judge(c, ls, now)
+		if vd.status != "down" || vd.failures == 0 || vd.last == nil {
 			continue
 		}
-		n, since, why := st.Failures, st.Since, st.Last.Error
+		n, since, why := vd.failures, vd.since, vd.last.Error
 		what := c.Target
 		if c.Type == "heartbeat" {
 			what = "heartbeat"
 		}
+		where := ""
+		if len(c.Locations) > 0 {
+			where = fmt.Sprintf(" from %s (%d of %d locations, down when %s)", strings.Join(vd.failing, ", "), len(vd.failing), vd.counted, c.DownWhen)
+		}
 		out = append(out, observation{kind: "check_down", target: c.ID, name: "check " + c.ID, project: c.Project, ws: c.Name,
 			value: float64(n), detail: func(float64) string {
-				return fmt.Sprintf("check %s (%s) failed %d times in a row since %s: %s", c.Name, what, n, since.Format(time.RFC3339), why)
+				return fmt.Sprintf("check %s (%s) failed %d times in a row since %s%s: %s", c.Name, what, n, since.Format(time.RFC3339), where, why)
 			}})
 	}
 	return out, nil

@@ -105,7 +105,7 @@ func TestCheckStateAndView(t *testing.T) {
 	if st.Failures != 0 || !st.Since.Equal(last.Add(14*time.Hour)) {
 		t.Fatalf("failures %d since %s", st.Failures, st.Since)
 	}
-	v := newCheckView(&store.Check{ID: "p--c"}, st, last.Add(23*time.Hour+30*time.Minute), true)
+	v := newCheckView(&store.Check{ID: "p--c"}, map[string]*store.CheckState{locControlPlane: st}, last.Add(23*time.Hour+30*time.Minute), true)
 	if v.Status != "up" || v.AvgMS == nil || *v.AvgMS != 100 {
 		t.Fatalf("view: %+v", v)
 	}
@@ -120,7 +120,7 @@ func TestCheckStateAndView(t *testing.T) {
 	if st.Failures != 2 || !st.Since.Equal(last.Add(24*time.Hour)) {
 		t.Fatalf("failures %d since %s", st.Failures, st.Since)
 	}
-	if v := newCheckView(&store.Check{Paused: true}, st, last, false); v.Status != "paused" || v.Recent != nil {
+	if v := newCheckView(&store.Check{Paused: true}, map[string]*store.CheckState{locControlPlane: st}, last, false); v.Status != "paused" || v.Recent != nil {
 		t.Fatalf("paused view: %+v", v)
 	}
 }

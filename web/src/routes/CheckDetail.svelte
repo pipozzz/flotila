@@ -28,12 +28,16 @@
 
   const st = $derived(c ? checkStatus[c.status] ?? checkStatus.pending : null)
   const days = $derived(lastDays(c?.days ?? []))
-  // Response times of the recent runs, and the failed ones as a second series.
+  // Several locations (control plane, edge nodes): a row and a series each.
+  const multi = $derived((c?.results?.length ?? 0) > 1 || (c?.locations ?? []).some((l) => l.startsWith('edge')))
+  const locLabel = (l) => (l === 'control-plane' ? 'Control plane' : l?.startsWith('edge:') ? l.slice(5) : l)
+  // Response times of the successful recent runs, a series per location.
   const chart = $derived.by(() => {
-    const rs = c?.recent ?? []
+    const rs = (c?.recent ?? []).filter((r) => r.ok)
+    const locs = [...new Set(rs.map((r) => r.location ?? ''))]
     return {
       title: 'Response time', unit: 'seconds',
-      series: [{ name: 'Response', points: rs.filter((r) => r.ok).map((r) => [Date.parse(r.time) / 1000, r.ms / 1000]) }],
+      series: locs.map((l) => ({ name: l ? locLabel(l) : 'Response', points: rs.filter((r) => (r.location ?? '') === l).map((r) => [Date.parse(r.time) / 1000, r.ms / 1000]) })),
     }
   })
   const span = $derived.by(() => {
@@ -54,9 +58,9 @@
   }
   async function setPaused(paused) {
     busy = 'pause'
-    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, grace_seconds } = c
+    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, grace_seconds, locations, down_when } = c
     try {
-      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, paused })
+      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, locations, down_when, paused })
       toast(paused ? 'Paused' : 'Resumed')
       await load()
     } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
@@ -98,12 +102,12 @@
           <p class="mt-1 text-[12.5px] text-faint">{c.project} · heartbeat, expected {every(c.interval_seconds)} · grace {c.grace_seconds} s{c.due && !c.paused ? ` · next ping due ${new Date(c.due).toLocaleString()}` : ''}{c.started && (!c.last || c.started > c.last.time) ? ` · running since ${ago(c.started)}` : ''}</p>
         {:else}
         <p class="mono mt-1 break-all text-[12.5px] text-muted">{c.type === 'tcp' ? 'tcp://' : 'GET '}{c.target}</p>
-        <p class="mt-1 text-[12.5px] text-faint">{c.project} · {every(c.interval_seconds)} · timeout {c.timeout_seconds} s{c.type === 'http' ? ` · expects ${c.expect_status}` : ''}{c.keyword ? ` · contains “${c.keyword}”` : ''}</p>
+        <p class="mt-1 text-[12.5px] text-faint">{c.project} · {every(c.interval_seconds)} · timeout {c.timeout_seconds} s{c.type === 'http' ? ` · expects ${c.expect_status}` : ''}{c.keyword ? ` · contains “${c.keyword}”` : ''}{multi ? ` · from ${(c.locations ?? []).map((l) => (l === 'edge' ? 'every edge node' : l === 'control-plane' ? 'the control plane' : l.slice(5))).join(', ')} · down when ${c.down_when === 'all' ? 'all fail' : c.down_when === 'majority' ? 'most fail' : 'any fails'}` : ''}</p>
         {/if}
       </div>
       {#if can.deploy(c?.project)}
         <div class="flex flex-wrap gap-2">
-          {#if c.type !== 'heartbeat'}<button type="button" class="btn-outline" onclick={run} disabled={!!busy}><Icon name="play" class="size-3.5" />{busy === 'run' ? 'Running…' : 'Run now'}</button>{/if}
+          {#if c.type !== 'heartbeat' && (!c.locations?.length || c.locations.includes('control-plane'))}<button type="button" class="btn-outline" onclick={run} disabled={!!busy}><Icon name="play" class="size-3.5" />{busy === 'run' ? 'Running…' : 'Run now'}</button>{/if}
           <button type="button" class="btn-outline" onclick={() => setPaused(!c.paused)} disabled={!!busy}><Icon name={c.paused ? 'play' : 'pause'} class="size-3.5" />{c.paused ? 'Resume' : 'Pause'}</button>
           <button type="button" class="btn-outline" onclick={() => (editOpen = true)}><Icon name="settings" class="size-3.5" />Edit</button>
           <button type="button" class="btn-ghost text-bad" onclick={() => (delOpen = true)} aria-label="Delete check"><Icon name="x" class="size-4" /></button>
@@ -114,7 +118,7 @@
     {#if c.status === 'down' && c.last}
       <div role="status" class="mt-5 flex items-start gap-2.5 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-[13px]">
         <span class="text-bad"><Icon name="alert" class="size-4" /></span>
-        <p><b class="font-semibold">Down for {took(c.since)}</b>, {c.failures} failed run{c.failures === 1 ? '' : 's'} in a row. <span class="text-muted">{c.last.error}</span></p>
+        <p><b class="font-semibold">Down for {took(c.since)}</b>, {c.failures} failed run{c.failures === 1 ? '' : 's'} in a row{multi && c.failing?.length ? ` from ${c.failing.map(locLabel).join(', ')}` : ''}. <span class="text-muted">{c.last.error}</span></p>
       </div>
     {/if}
 
@@ -140,6 +144,40 @@
       {/each}
     </div>
 
+    {#if multi}
+      <section class="card mt-4 overflow-x-auto" aria-labelledby="locs-h">
+        <h2 id="locs-h" class="px-5 pb-2 pt-4 text-[14px] font-semibold">Locations <span class="font-normal text-faint">· {c.results.length} reporting</span></h2>
+        <table class="w-full min-w-[560px] border-t border-line text-[12.5px]">
+          <thead class="text-left text-[11px] uppercase tracking-wide text-faint">
+            <tr class="border-b border-line">
+              <th class="px-5 py-2 font-medium">Location</th>
+              <th class="px-3 py-2 text-right font-medium">24 hours</th>
+              <th class="px-3 py-2 text-right font-medium">30 days</th>
+              <th class="px-3 py-2 text-right font-medium">Response</th>
+              <th class="px-5 py-2 text-right font-medium">Last run</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {#each c.results as l (l.location)}
+              {@const ls = l.status === 'stale' ? { dot: 'bg-line-strong', label: 'Not reporting' } : checkStatus[l.status] ?? checkStatus.pending}
+              <tr>
+                <td class="max-w-0 px-5 py-2.5">
+                  <span class="flex items-center gap-2"><span class="size-2 shrink-0 rounded-full {ls.dot}" title={ls.label}></span><span class="truncate font-medium">{locLabel(l.location)}</span>{#if l.location.startsWith('edge:')}<span class="chip">edge</span>{/if}{#if l.status === 'stale'}<span class="text-faint">not reporting</span>{/if}</span>
+                  {#if l.status === 'down' && l.last?.error}<p class="mt-0.5 truncate pl-4 text-bad" title={l.last.error}>{l.last.error}{l.failures > 1 ? ` · ${l.failures} in a row` : ''}</p>{/if}
+                </td>
+                <td class="px-3 py-2.5 text-right tabular-nums">{fmtUptime(l.uptime?.['24h'])}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums">{fmtUptime(l.uptime?.['30d'])}</td>
+                <td class="px-3 py-2.5 text-right tabular-nums text-muted">{fmtMs(l.avg_ms)}</td>
+                <td class="px-5 py-2.5 text-right text-muted">{l.last ? ago(l.last.time) : '—'}</td>
+              </tr>
+            {:else}
+              <tr><td colspan="5" class="px-5 py-3 text-faint">No location has reported yet. Edge nodes run the check with the edge job's probe group.</td></tr>
+            {/each}
+          </tbody>
+        </table>
+      </section>
+    {/if}
+
     <section class="card mt-4 p-5" aria-labelledby="days-h">
       <h2 id="days-h" class="mb-3 text-[14px] font-semibold">Daily uptime</h2>
       <UptimeBars {days} />
@@ -157,11 +195,12 @@
     <section class="card mt-4 overflow-hidden" aria-labelledby="runs-h">
       <h2 id="runs-h" class="px-5 pb-2 pt-4 text-[14px] font-semibold">Recent runs</h2>
       <ul class="divide-y divide-line border-t border-line">
-        {#each recent as r (r.time)}
+        {#each recent as r (r.time + (r.location ?? ''))}
           <li class="flex flex-wrap items-baseline gap-x-3 px-5 py-2 text-[12.5px]">
             <span class="w-24 shrink-0 text-faint tabular-nums" title={new Date(r.time).toLocaleString()}>{ago(r.time)}</span>
             <span class="inline-flex w-14 items-center gap-1 font-medium {r.ok ? 'text-ok' : 'text-bad'}"><Icon name={r.ok ? 'check' : 'x'} class="size-3" />{r.ok ? 'Up' : 'Down'}</span>
             <span class="w-16 tabular-nums text-muted">{fmtMs(r.ms)}</span>
+            {#if multi}<span class="w-28 truncate text-muted" title={r.location}>{locLabel(r.location)}</span>{/if}
             {#if r.code}<span class="mono w-10 text-muted">{r.code}</span>{/if}
             {#if r.error}<span class="min-w-0 flex-1 truncate text-bad" title={r.error}>{r.error}</span>{/if}
           </li>

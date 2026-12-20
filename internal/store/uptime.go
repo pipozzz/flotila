@@ -15,7 +15,14 @@ const (
 	checkPrefix      = "flotila/uptime/checks/"
 	checkStatePrefix = "flotila/uptime/state/"
 	statusPagePrefix = "flotila/uptime/pages/"
-	uptimeLeasePath  = "flotila/uptime/lease"
+	// Results from the edge nodes: flotila/uptime/edge/<check>/<node key>,
+	// one variable per node (a node's state is as large as the control
+	// plane's, and the nodes report at the same time).
+	edgeStatePrefix = "flotila/uptime/edge/"
+	// ProbeVarPath is the edge job's probe group's variable (namespace
+	// default; server/edgechecks.go): the token its reports carry.
+	ProbeVarPath    = "nomad/jobs/flotila-edge/probe"
+	uptimeLeasePath = "flotila/uptime/lease"
 
 	// Kept per check (a variable holds at most 64 KiB).
 	CheckRecentMax = 120 // single results
@@ -41,6 +48,11 @@ type Check struct {
 	Expect  string `json:"expect_status,omitempty"`
 	Keyword string `json:"keyword,omitempty"`
 	Paused  bool   `json:"paused,omitempty"`
+	// Where the check runs from: "control-plane", "edge" (every edge node)
+	// or "edge:<node>"; empty: the control plane. DownWhen says how many of
+	// the reporting locations must fail: any (empty), majority or all.
+	Locations []string `json:"locations,omitempty"`
+	DownWhen  string   `json:"down_when,omitempty"`
 	// Heartbeat (type heartbeat): no request; something pings
 	// /ping/<Token> at least every Interval seconds, Grace more allowed.
 	Grace   int       `json:"grace_seconds,omitempty"`
@@ -58,6 +70,8 @@ type CheckResult struct {
 	Error string    `json:"error,omitempty"`
 	// Heartbeat: what the result came from (ping, fail, missed).
 	Ping string `json:"ping,omitempty"`
+	// In views merging several locations: where it ran.
+	Location string `json:"location,omitempty"`
 }
 
 // CheckBucket sums the results of an hour or a day (Start is its UTC start).
@@ -79,6 +93,8 @@ type CheckState struct {
 	Days     []CheckBucket `json:"days"`
 	// Heartbeat: the last /start ping (a run in progress when after Last).
 	Started time.Time `json:"started,omitzero"`
+	// Edge results: the node that ran them.
+	Node string `json:"node,omitempty"`
 }
 
 // Add records a result.
@@ -140,6 +156,9 @@ func (s *Store) PutCheck(c *Check) error {
 
 // DeleteCheck removes the check and its results.
 func (s *Store) DeleteCheck(id string) error {
+	if err := s.DeleteEdgeCheckStates(id); err != nil {
+		return err
+	}
 	if _, err := s.c.Variables().Delete(checkStatePrefix+id, nil); err != nil {
 		return err
 	}
@@ -187,8 +206,12 @@ func (s *Store) PutCheckState(id string, st *CheckState) error {
 // of heartbeat checks arrive at any replica, next to the lease holder's
 // runs.
 func (s *Store) UpdateCheckState(id string, fn func(*CheckState) error) error {
+	return s.updateStateAt(checkStatePrefix+id, id, fn)
+}
+
+func (s *Store) updateStateAt(path, id string, fn func(*CheckState) error) error {
 	for range 10 {
-		v, _, err := s.c.Variables().Peek(checkStatePrefix+id, nil)
+		v, _, err := s.c.Variables().Peek(path, nil)
 		if err != nil {
 			return err
 		}
@@ -204,7 +227,7 @@ func (s *Store) UpdateCheckState(id string, fn func(*CheckState) error) error {
 			return err
 		}
 		b, _ := json.Marshal(st)
-		err = s.checkedPut(&api.Variable{Path: checkStatePrefix + id, ModifyIndex: idx, Items: api.VariableItems{"state": string(b)}})
+		err = s.checkedPut(&api.Variable{Path: path, ModifyIndex: idx, Items: api.VariableItems{"state": string(b)}})
 		if err == nil {
 			return nil
 		}
@@ -213,6 +236,100 @@ func (s *Store) UpdateCheckState(id string, fn func(*CheckState) error) error {
 		}
 	}
 	return fmt.Errorf("check %s: state changed too often, try again", id)
+}
+
+// EdgeNodeKey is a node's name as a variable path segment.
+func EdgeNodeKey(node string) string {
+	b := []byte(node)
+	for i, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			b[i] = '_'
+		}
+	}
+	return string(b[:min(len(b), 40)])
+}
+
+// EdgeCheckStates returns the check's results from the edge nodes, by
+// node name.
+func (s *Store) EdgeCheckStates(id string) (map[string]*CheckState, error) {
+	metas, _, err := s.c.Variables().PrefixList(edgeStatePrefix+id+"/", &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*CheckState{}
+	for _, m := range metas {
+		v, _, err := s.c.Variables().Peek(m.Path, Stale)
+		if err != nil {
+			return nil, err
+		}
+		if v == nil {
+			continue
+		}
+		st := &CheckState{}
+		if err := json.Unmarshal([]byte(v.Items["state"]), st); err != nil {
+			return nil, fmt.Errorf("decode %s: %w", m.Path, err)
+		}
+		if st.Node == "" {
+			st.Node = strings.TrimPrefix(m.Path, edgeStatePrefix+id+"/")
+		}
+		out[st.Node] = st
+	}
+	return out, nil
+}
+
+// UpdateEdgeCheckState changes the results of the check from one edge
+// node (check-and-set: any replica takes the node's report).
+func (s *Store) UpdateEdgeCheckState(id, node string, fn func(*CheckState) error) error {
+	return s.updateStateAt(edgeStatePrefix+id+"/"+EdgeNodeKey(node), id, func(st *CheckState) error {
+		st.Node = node
+		return fn(st)
+	})
+}
+
+// DeleteEdgeCheckStates removes the check's results from the edge nodes.
+func (s *Store) DeleteEdgeCheckStates(id string) error {
+	metas, _, err := s.c.Variables().PrefixList(edgeStatePrefix+id+"/", &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return err
+	}
+	for _, m := range metas {
+		if _, err := s.c.Variables().Delete(m.Path, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ProbeToken reads the token the edge probes send ("" when there is none).
+func (s *Store) ProbeToken() (string, error) {
+	v, _, err := s.c.Variables().Peek(ProbeVarPath, &api.QueryOptions{Namespace: "default"})
+	if err != nil || v == nil {
+		return "", err
+	}
+	return v.Items["FLOTILA_PROBE_TOKEN"], nil
+}
+
+// EnsureProbeToken creates the probe's variable with token when it has
+// none, and returns the token in force.
+func (s *Store) EnsureProbeToken(token string) (string, error) {
+	v, _, err := s.c.Variables().Peek(ProbeVarPath, &api.QueryOptions{Namespace: "default"})
+	if err != nil {
+		return "", err
+	}
+	if v != nil && v.Items["FLOTILA_PROBE_TOKEN"] != "" {
+		return v.Items["FLOTILA_PROBE_TOKEN"], nil
+	}
+	w := &api.WriteOptions{Namespace: "default"}
+	if v == nil {
+		_, _, err = s.c.Variables().CheckedCreate(&api.Variable{Namespace: "default", Path: ProbeVarPath, Items: api.VariableItems{"FLOTILA_PROBE_TOKEN": token}}, w)
+	} else {
+		v.Items["FLOTILA_PROBE_TOKEN"] = token
+		_, _, err = s.c.Variables().CheckedUpdate(v, w)
+	}
+	if err != nil {
+		return s.ProbeToken() // another replica made it first
+	}
+	return token, nil
 }
 
 // TakeUptimeLease makes owner the replica that runs the checks until

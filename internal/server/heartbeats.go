@@ -61,12 +61,16 @@ func newPingToken() string {
 
 // checkOut is the API view of a check: the token never leaves the server
 // except as the ping path, for those who may change the check.
-func checkOut(r *http.Request, c *store.Check, st *store.CheckState, now time.Time, detail bool) any {
+func checkOut(r *http.Request, c *store.Check, ls map[string]*store.CheckState, now time.Time, detail bool) any {
 	cp := *c
 	cp.Token = ""
-	v := newCheckView(&cp, st, now, detail)
+	v := newCheckView(&cp, ls, now, detail)
 	if c.Type != "heartbeat" {
 		return v
+	}
+	st := ls[locControlPlane]
+	if st == nil {
+		st = &store.CheckState{}
 	}
 	out := struct {
 		*checkView

@@ -69,7 +69,7 @@
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
       <h1 class="text-[26px] font-semibold tracking-tight">Uptime</h1>
-      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The control plane requests a URL or opens a TCP connection on a schedule and keeps 90 days of results. Failing checks raise the <b class="font-medium">Check down</b> alert; status pages show them to your users.</p>
+      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">The control plane, or every edge node, requests a URL or opens a TCP connection on a schedule and keeps 90 days of results. Failing checks raise the <b class="font-medium">Check down</b> alert; status pages show them to your users.</p>
     </div>
     {#if can.deployAny()}<button type="button" class="btn-primary" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
   </div>
@@ -109,10 +109,10 @@
                     <span class="size-2.5 shrink-0 rounded-full {st.dot}" title={st.label}></span>
                     <span class="min-w-0">
                       <span class="block truncate font-medium group-hover:text-accent">{c.name} <span class="font-normal text-faint">· {c.project}</span></span>
-                      <span class="mono block truncate text-[11.5px] text-faint">{#if c.type === 'heartbeat'}heartbeat · expected {every(c.interval_seconds)}{:else}{c.type === 'tcp' ? 'tcp://' : ''}{c.target} · {every(c.interval_seconds)}{/if}</span>
+                      <span class="mono block truncate text-[11.5px] text-faint">{#if c.type === 'heartbeat'}heartbeat · expected {every(c.interval_seconds)}{:else}{c.type === 'tcp' ? 'tcp://' : ''}{c.target} · {every(c.interval_seconds)}{#if c.locations?.some((l) => l.startsWith('edge'))} · {c.results?.length ?? 0} location{c.results?.length === 1 ? '' : 's'}{/if}{/if}</span>
                     </span>
                   </a>
-                  {#if c.status === 'down' && c.last?.error}<p class="mt-1 truncate pl-5 text-[12px] text-bad">{c.last.error}</p>{/if}
+                  {#if c.status === 'down' && c.last?.error}<p class="mt-1 truncate pl-5 text-[12px] text-bad">{#if c.locations?.length && c.failing?.length}{c.failing.map((l) => (l === 'control-plane' ? 'control plane' : l.replace(/^edge:/, ''))).join(', ')}: {/if}{c.last.error}</p>{/if}
                 </td>
                 <td class="px-3 py-3 text-right tabular-nums">{fmtUptime(c.uptime?.['24h'])}</td>
                 <td class="px-3 py-3 text-right tabular-nums">{fmtUptime(c.uptime?.['30d'])}</td>

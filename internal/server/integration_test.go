@@ -11008,6 +11008,165 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("edge checks", func(t *testing.T) {
+		// Uptime checks from the edge nodes: a check from the control plane
+		// and the edge with down_when; reports of two fake edge nodes
+		// through the probe's endpoints; then the edge job's real probe
+		// group on this node reporting a run of its own.
+		root.t = t
+		const ep = "itedgechk"
+		root.must(200, "PUT", "/api/projects/"+ep, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+ep, nil)
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "edge pong") }))
+		defer target.Close()
+		chk := ep + "--web"
+		root.must(422, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "locations": []string{"moon"}})
+		root.must(422, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "locations": []string{"edge"}, "down_when": "most"})
+		c := root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "keyword": "pong", "interval_seconds": 30,
+			"locations": []string{"control-plane", "edge"}, "down_when": "majority"})
+		defer root.call("DELETE", "/api/checks/"+chk, nil)
+		if fmt.Sprint(get(c, "locations")) != "[control-plane edge]" || get(c, "down_when") != "majority" {
+			t.Fatalf("check %v", c)
+		}
+		pv, _, err := nc.Variables().Peek(store.ProbeVarPath, nil)
+		if err != nil || pv == nil || len(pv.Items["FLOTILA_PROBE_TOKEN"]) < 32 {
+			t.Fatalf("probe variable %v %v", pv, err)
+		}
+		token := pv.Items["FLOTILA_PROBE_TOKEN"]
+		probe := func(method, path, node, tok, body string) (int, string) {
+			req, _ := http.NewRequest(method, hs.URL+path, strings.NewReader(body))
+			req.Header.Set("X-Flotila-Probe-Token", tok)
+			req.Header.Set("X-Flotila-Node", node)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b)
+		}
+		if code, _ := probe("GET", "/_flotila/probe/checks", "it-edge-1", "wrong", ""); code != 401 {
+			t.Fatalf("wrong token: %d", code)
+		}
+		if code, list := probe("GET", "/_flotila/probe/checks", "it-edge-1", token, ""); code != 200 ||
+			!strings.Contains(list, chk+" http 30 10 cG9uZw== "+target.URL+"\n") {
+			t.Fatalf("list (%d): %q", code, list)
+		}
+		// The control plane's run passes; two edge nodes fail twice.
+		root.must(200, "POST", "/api/checks/"+chk+"/run", nil)
+		for range 2 {
+			for _, n := range []string{"it-edge-1", "it-edge-2"} {
+				code, out := probe("POST", "/_flotila/probe/results", n, token,
+					chk+" 7 000 0 0.002 - curl: (7) Failed to connect to "+n+"\nnope--x 0 200 0.1 0.2 -\n")
+				if code != 200 || !strings.Contains(out, `"recorded":1`) || !strings.Contains(out, `"skipped":1`) {
+					t.Fatalf("results (%d): %s", code, out)
+				}
+			}
+		}
+		v := root.must(200, "GET", "/api/checks/"+chk, nil)
+		if get(v, "status") != "down" || get(v, "failures") != 2.0 || fmt.Sprint(get(v, "failing")) != "[edge:it-edge-1 edge:it-edge-2]" ||
+			len(get(v, "results").([]any)) != 3 || get(v, "results", 0, "status") != "up" || len(get(v, "recent").([]any)) != 5 {
+			t.Fatalf("view %v", v)
+		}
+		obs, err := s.checkObservations()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mine *observation
+		for i := range obs {
+			if obs[i].target == chk {
+				mine = &obs[i]
+			}
+		}
+		if mine == nil || mine.value != 2 || !strings.Contains(mine.detail(2), "from edge:it-edge-1, edge:it-edge-2 (2 of 3 locations, down when majority)") ||
+			!strings.Contains(mine.detail(2), "Failed to connect to it-edge-") {
+			t.Fatalf("observation %+v", mine)
+		}
+		// All must fail: up.
+		root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "keyword": "pong", "interval_seconds": 30,
+			"locations": []string{"control-plane", "edge"}, "down_when": "all"})
+		if v := root.must(200, "GET", "/api/checks/"+chk, nil); get(v, "status") != "up" {
+			t.Fatalf("down_when all: %v", v)
+		}
+		// Edge only: no run from the control plane; a node it does not name is skipped.
+		root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "keyword": "pong", "interval_seconds": 30,
+			"locations": []string{"edge:it-edge-2"}})
+		root.must(422, "POST", "/api/checks/"+chk+"/run", nil)
+		if _, out := probe("POST", "/_flotila/probe/results", "it-edge-1", token, chk+" 0 200 0.01 0.02 1\n"); !strings.Contains(out, `"skipped":1`) {
+			t.Fatalf("other node: %s", out)
+		}
+		probe("POST", "/_flotila/probe/results", "it-edge-2", token, chk+" 0 200 0.01 0.02 1\n")
+		if v := root.must(200, "GET", "/api/checks/"+chk, nil); get(v, "status") != "up" || len(get(v, "results").([]any)) != 1 {
+			t.Fatalf("edge only: %v", v)
+		}
+
+		// The real probe: the edge job's probe group on this node (an edge
+		// node for the moment), sent to this control plane.
+		root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "keyword": "pong", "interval_seconds": 30,
+			"locations": []string{"edge"}})
+		if err := s.store.DeleteEdgeCheckStates(chk); err != nil { // the fake nodes'
+			t.Fatal(err)
+		}
+		pv.Items["FLOTILA_CONTROL_PLANE"] = hs.URL
+		if _, _, err := nc.Variables().Update(pv, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if pv, _, _ := nc.Variables().Peek(store.ProbeVarPath, nil); pv != nil {
+				delete(pv.Items, "FLOTILA_CONTROL_PLANE")
+				nc.Variables().Update(pv, nil)
+			}
+		}()
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		yes := "true"
+		if _, err := nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: nodes[0].ID, Meta: map[string]*string{"flotila_edge": &yes}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		defer nc.Nodes().Meta().Apply(&api.NodeMetaApplyRequest{NodeID: nodes[0].ID, Meta: map[string]*string{"flotila_edge": nil}}, nil)
+		src, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.purgeJob("flotila-edge", nil)
+		for i := 0; ; i++ { // dynamic node meta reaches the scheduler in a few seconds
+			job, err := nc.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: string(src), Canonicalize: true, Variables: `caddy_image = "unused"`})
+			if err != nil {
+				t.Fatal(err)
+			}
+			job.TaskGroups = slices.DeleteFunc(job.TaskGroups, func(g *api.TaskGroup) bool { return *g.Name != "probe" })
+			if _, _, err := nc.Jobs().Register(job, nil); err != nil {
+				t.Fatal(err)
+			}
+			if n, _, err := nc.Nodes().Info(nodes[0].ID, nil); err == nil && n.Meta["flotila_edge"] == "true" || i > 30 {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		node := nodes[0].Name
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(3 * time.Second) {
+			es, _ := s.store.EdgeCheckStates(chk)
+			if st := es[node]; st != nil && st.Last != nil {
+				if !st.Last.OK || st.Last.Code != 200 {
+					t.Fatalf("probe result %+v", st.Last)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				allocs, _, _ := nc.Jobs().Allocations("flotila-edge", false, nil)
+				for _, a := range allocs {
+					t.Logf("alloc %s %s %v", a.TaskGroup, a.ClientStatus, a.TaskStates)
+				}
+				t.Fatalf("no result from the edge probe on %s", node)
+			}
+		}
+		if v := root.must(200, "GET", "/api/checks/"+chk, nil); get(v, "status") != "up" || get(v, "results", 0, "location") != "edge:"+node {
+			t.Fatalf("probe view: %v", v)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

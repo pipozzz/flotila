@@ -314,7 +314,7 @@ domain traded for a per-domain HMAC cookie, `X-Flotila-User` to the app,
 `flotila_maint`, `flotila_page_<code>`, `flotila maintenance on|off`) and
 the edge's unknown app page (`server/edgepages.go`); uptime checks (HTTP/TCP
 from the control plane under one lease, 90 days of results, `check_down`
-alert; `server/uptime.go`; heartbeat checks pinged at `/ping/<token>[/start|/fail]`, missed after interval + grace, `server/heartbeats.go`) and public status pages with incidents, scheduled maintenance (checks paused in a window) and
+alert; `server/uptime.go`; heartbeat checks pinged at `/ping/<token>[/start|/fail]`, missed after interval + grace, `server/heartbeats.go`; a check's `locations`: `control-plane`, `edge`, `edge:<node>`, run by the edge job's `probe` group (curl in a shell loop, token in `nomad/jobs/flotila-edge/probe`, `/_flotila/probe/checks|results`), results per location in `flotila/uptime/edge/<check>/<node>`, `down_when` any/majority/all, `server/edgechecks.go`) and public status pages with incidents, scheduled maintenance (checks paused in a window) and
 subscribers (email double opt-in through an email channel, signed webhooks; an outbox sent by a
 loop under a lease, `server/statussubs.go`, `store/statussubs.go`) and an
 own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,

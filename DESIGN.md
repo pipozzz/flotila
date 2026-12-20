@@ -163,6 +163,27 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   random token in the URL rather than the check's ID plus a signature:
   jobs only need `curl`, and rotation is a new token. Lookup by token
   scans the checks (a handful per cluster), compared in constant time.
+- **Uptime checks from the edge** run in a group of the edge job, not in
+  per-round batch jobs (too slow for 30 s intervals) nor in Caddy's group
+  (a crashing probe would restart the allocation that routes traffic).
+  The probe is curl in a shell loop (an image flotila already uses, so the
+  edge job does not follow the control plane's version): it pulls the
+  node's checks from the control plane every minute and posts what curl
+  saw (exit code, status, times, keyword found), and the control plane
+  judges it with the same `judgeHTTP` as its own runs, so expect and
+  keyword rules live in Go once. Talking to the control plane rather than
+  writing variables: the edge's workload identity can only read its own
+  `nomad/jobs/flotila-edge/*`. The token is one shared secret in the probe
+  group's variable (not the edge's, whose change would restart Caddy),
+  written by the control plane on the first edge check; a per-node token
+  would add nothing, as any edge node already holds the edge's secrets.
+  Results are one variable per check and node
+  (`flotila/uptime/edge/<check>/<node>`), each capped like the control
+  plane's, and written with check-and-set since any replica takes a
+  report. `down_when` counts only locations with a current result, so a
+  node leaving the edge does not hold a check down; the failures in a
+  row are those of the location that tipped the verdict, so `check_down`
+  thresholds keep their meaning with one location.
 - **MCP for AI agents** (`POST /api/mcp`) is a thin layer over the API,
   not a second one: each tool sends a request through the API's own routes
   with the caller's Authorization header, so need(...) does the role,

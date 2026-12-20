@@ -483,8 +483,20 @@ GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target",
                                  GET adds recent runs, hourly and daily sums; DELETE: 409 while
                                  a status page shows it. "type":"heartbeat" with "interval_seconds"
                                  and "grace_seconds" (no target): views add "ping_path" (deployers),
-                                 "due", "started"; PUT ?rotate_token=true makes a new ping URL
-POST   /api/checks/{id}/run      run now and record the result (deployer; 422 for a heartbeat)
+                                 "due", "started"; PUT ?rotate_token=true makes a new ping URL.
+                                 "locations": ["control-plane","edge","edge:<node>"] (default the
+                                 control plane), "down_when": "any"|"majority"|"all"; views add
+                                 "results" (per location: "location","status" up|down|stale|
+                                 pending,"last","since","failures","uptime","avg_ms") and
+                                 "failing"; merged "recent" runs carry their "location"
+POST   /api/checks/{id}/run      run now from the control plane and record the result (deployer;
+                                 422 for a heartbeat or a check that runs from the edge only)
+GET    /_flotila/probe/checks    the edge probe (header X-Flotila-Probe-Token, X-Flotila-Node):
+                                 the node's checks, one per line "<id> <type> <interval> <timeout>
+                                 <keyword base64|-> <target>"; 401 with a wrong token
+POST   /_flotila/probe/results   the same headers; body lines "<id> <curl exit> <status> <connect s>
+                                 <total s> <keyword 1|0|-> <error>" → {"recorded","skipped"};
+                                 503 in read-only mode
 GET|POST|HEAD /ping/{token}[/start|/fail]  heartbeat pings, no sign-in (the token is the secret):
                                  success, start of a run, failure (body: the error, 200 bytes);
                                  404 for an unknown token, 503 in read-only mode

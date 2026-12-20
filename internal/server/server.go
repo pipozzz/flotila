@@ -374,6 +374,9 @@ func (s *Server) Handler() http.Handler {
 	// A sleeping service's domain, through the edge (sleep.go).
 	mux.HandleFunc("GET /wake/_domain/{rest...}", s.wakePage)
 	mux.HandleFunc("GET /_flotila/auth/check", s.edgeAuthCheck)
+	// Uptime checks from the edge nodes: the probe's token (edgechecks.go).
+	mux.HandleFunc("GET /_flotila/probe/checks", s.probeChecks)
+	mux.HandleFunc("POST /_flotila/probe/results", s.probeResults)
 	mux.HandleFunc("GET /_flotila/auth/start", s.edgeAuthStart)
 	mux.HandleFunc("GET /_flotila/auth/callback", s.edgeAuthCallback)
 	mux.HandleFunc("GET /_flotila/auth/logout", s.edgeAuthLogout)

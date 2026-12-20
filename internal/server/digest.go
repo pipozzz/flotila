@@ -204,11 +204,7 @@ scan:
 			if c.Project != project {
 				continue
 			}
-			st, err := s.store.CheckState(c.ID)
-			if err != nil {
-				st = &store.CheckState{}
-			}
-			v := newCheckView(c, st, now, false)
+			v := newCheckView(c, s.locStatesOr(c), now, false)
 			u := digestUptime{Check: c.Name, Status: v.Status}
 			if p, ok := v.Uptime[window]; ok {
 				u.Uptime = &p

@@ -60,9 +60,25 @@
 #   Shortcut: CF_API_TOKEN without ACME_DNS means Cloudflare.
 #
 # Providers in the image: deploy/caddy/Dockerfile (DNS_MODULES build arg).
+#
+# Uptime checks from the edge (group "probe", server/edgechecks.go): curl in
+# a shell loop asks the control plane which checks this node runs, runs the
+# due ones from the node's own network and posts the results. Its variable
+# nomad/jobs/flotila-edge/probe (written by the control plane once a check
+# uses the edge):
+#   FLOTILA_PROBE_TOKEN    the token its requests carry
+#   FLOTILA_CONTROL_PLANE  optional: the control plane's addresses (host:port
+#                          or URLs, space separated) instead of the Consul
+#                          service "flotila"
 
 variable "caddy_image" {
   type = string
+}
+
+# The probe group's image (a shell and curl).
+variable "probe_image" {
+  type    = string
+  default = "curlimages/curl:8.11.1"
 }
 
 variable "http_port" {
@@ -566,6 +582,135 @@ job "flotila-edge" {
       resources {
         cpu    = 300
         memory = 256
+      }
+    }
+  }
+
+  # Uptime checks from this node (server/edgechecks.go). A group of its own:
+  # a failing probe never touches Caddy.
+  group "probe" {
+    network {
+      mode = "host"
+    }
+
+    task "probe" {
+      driver = "docker"
+
+      # A Consul token for the template's service lookup when ACLs are on.
+      consul {}
+
+      config {
+        image        = var.probe_image
+        network_mode = "host"
+        entrypoint   = ["/bin/sh", "/local/probe.sh"]
+      }
+
+      env {
+        FLOTILA_NODE = "${node.unique.name}"
+      }
+
+      template {
+        destination = "secrets/probe.env"
+        env         = true
+        change_mode = "restart"
+        data        = <<-EOT
+        {{- if nomadVarExists "nomad/jobs/flotila-edge/probe" }}{{ with nomadVar "nomad/jobs/flotila-edge/probe" }}
+        FLOTILA_PROBE_TOKEN={{ .FLOTILA_PROBE_TOKEN.Value | toJSON }}
+        FLOTILA_CONTROL_PLANE={{ .FLOTILA_CONTROL_PLANE.Value | toJSON }}
+        {{- end }}{{ end }}
+        {{- $cp := "" }}{{ range service "flotila" }}{{ $cp = printf "%s%s:%d " $cp .Address .Port }}{{ end }}
+        FLOTILA_CP={{ $cp | toJSON }}
+        EOT
+      }
+
+      # probe.sh begin (internal/server/edgechecks_test.go runs it)
+      template {
+        destination = "local/probe.sh"
+        change_mode = "restart"
+        data        = <<-EOT
+        # The checks of this node: every 60 s from the control plane, one
+        # line each: <id> <type> <interval> <timeout> <keyword base64|-> <target>.
+        # Each due check runs in the background; the results go back in one
+        # request per round: <id> <curl exit> <status> <connect s> <total s>
+        # <keyword 1|0|-> <error>. The control plane judges them.
+        st=$FLOTILA_PROBE_DIR
+        [ -n "$st" ] || st=/tmp/flotila-probe
+        mkdir -p "$st/last"
+        addrs=$FLOTILA_CONTROL_PLANE
+        [ -n "$addrs" ] || addrs=$FLOTILA_CP
+        fmt='%%{http_code} %%{time_connect} %%{time_total}'
+
+        # ctl PATH CURL-ARGS...: to the first control plane that answers.
+        ctl() {
+          p=$1
+          shift
+          for a in $addrs; do
+            case $a in *://*) ;; *) a=http://$a ;; esac
+            if curl -fsS --max-time 15 -H "X-Flotila-Probe-Token: $FLOTILA_PROBE_TOKEN" \
+              -H "X-Flotila-Node: $FLOTILA_NODE" "$@" "$a$p"; then
+              return 0
+            fi
+          done
+          return 1
+        }
+
+        # run ID TYPE TIMEOUT KEYWORD TARGET: one run, its line into results.
+        run() {
+          b=$st/body.$1
+          e=$st/err.$1
+          k=-
+          if [ "$2" = tcp ]; then
+            w=$(curl -sS --max-time "$3" -o /dev/null -w "$fmt" "telnet://$5" </dev/null 2>"$e")
+            rc=$?
+          else
+            w=$(curl -sS -L --max-redirs 10 --max-time "$3" -A flotila-uptime -o "$b" -w "$fmt" "$5" 2>"$e")
+            rc=$?
+            if [ "$4" != - ]; then
+              if grep -qF -- "$(printf %s "$4" | base64 -d)" "$b" 2>/dev/null; then k=1; else k=0; fi
+            fi
+          fi
+          [ -n "$w" ] || w="000 0 0"
+          msg=$(head -n 1 "$e" 2>/dev/null | tr -d '\r')
+          rm -f "$b" "$e"
+          echo "$1 $rc $w $k $msg" >>"$st/results"
+        }
+
+        fetched=0
+        while :; do
+          if [ -z "$FLOTILA_PROBE_TOKEN" ] || [ -z "$addrs" ]; then
+            sleep 60
+            continue
+          fi
+          now=$(date +%s)
+          if [ $((now - fetched)) -ge 60 ] && ctl /_flotila/probe/checks >"$st/list.new"; then
+            mv "$st/list.new" "$st/list"
+            fetched=$now
+          fi
+          : >"$st/results"
+          if [ -f "$st/list" ]; then
+            while read -r id type every timeout kw target; do
+              [ -n "$target" ] || continue
+              last=$(cat "$st/last/$id" 2>/dev/null || echo 0)
+              [ $((now - last)) -ge "$every" ] || continue
+              echo "$now" >"$st/last/$id"
+              run "$id" "$type" "$timeout" "$kw" "$target" &
+            done <"$st/list"
+            wait
+          fi
+          if [ -s "$st/results" ]; then
+            ctl /_flotila/probe/results -H "Content-Type: text/plain" --data-binary "@$st/results" >/dev/null ||
+              echo "probe: results not delivered" >&2
+          fi
+          [ -z "$FLOTILA_PROBE_ONCE" ] || exit 0
+          sleep 10
+        done
+        EOT
+      }
+      # probe.sh end
+
+      resources {
+        cpu    = 50
+        memory = 32
       }
     }
   }

@@ -15,12 +15,20 @@
   $effect(() => { if (open) { f = check ? fromCheck(check) : blank(); tried = false } })
 
   function blank() {
-    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false, grace: 300 }
+    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any' }
   }
   function fromCheck(c) {
     return { project: c.project, name: c.name, type: c.type, target: c.target, interval: c.interval_seconds, timeout: c.timeout_seconds,
-      expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '', paused: !!c.paused, grace: c.grace_seconds ?? 300 }
+      expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '', paused: !!c.paused, grace: c.grace_seconds ?? 300,
+      ...fromLocations(c.locations), downWhen: c.down_when || 'any' }
   }
+  // locations: control-plane (the default when empty), edge (every edge
+  // node) or edge:<node> (kept as they are).
+  function fromLocations(ls) {
+    ls = ls?.length ? ls : ['control-plane']
+    return { cp: ls.includes('control-plane'), edge: ls.includes('edge'), nodes: ls.filter((l) => l.startsWith('edge:')) }
+  }
+  const locations = $derived([...(f.cp ? ['control-plane'] : []), ...(f.edge ? ['edge'] : f.nodes)])
   const errs = $derived.by(() => {
     const e = {}
     if (!check && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.name)) e.name = 'Lowercase letters, digits and single dashes.'
@@ -35,6 +43,7 @@
       if (!(f.interval >= 30 && f.interval <= 86400)) e.interval = '30 to 86400 seconds.'
       if (!(f.timeout >= 1 && f.timeout <= 30 && f.timeout <= f.interval)) e.timeout = '1 to 30 seconds, at most the interval.'
     }
+    if (f.type !== 'heartbeat' && !locations.length) e.locations = 'Pick at least one place.'
     if (f.type === 'http' && !/^\s*\d{3}(\s*-\s*\d{3})?(\s*,\s*\d{3}(\s*-\s*\d{3})?)*\s*$/.test(f.expect)) e.expect = 'Codes and ranges, e.g. 200-399 or 200,204.'
     return e
   })
@@ -48,6 +57,7 @@
     const body = f.type === 'heartbeat'
       ? { type: 'heartbeat', interval_seconds: +f.interval, grace_seconds: +f.grace, paused: f.paused }
       : { type: f.type, target: f.target.trim(), interval_seconds: +f.interval, timeout_seconds: +f.timeout, paused: f.paused }
+    if (f.type !== 'heartbeat') Object.assign(body, { locations, down_when: f.downWhen })
     if (f.type === 'http') Object.assign(body, { expect_status: f.expect.replace(/\s+/g, ''), keyword: f.keyword })
     try {
       const c = await api.putCheck(id, body)
@@ -99,7 +109,7 @@
         </div>
       {:else}
       <Field label={f.type === 'http' ? 'URL' : 'Host and port'} id="c-target" error={tried ? errs.target : ''}
-        hint={f.type === 'http' ? 'Requested with GET from the control plane; redirects are followed.' : 'The control plane opens a connection and closes it.'}>
+        hint={f.type === 'http' ? 'Requested with GET; redirects are followed.' : 'A connection is opened and closed.'}>
         <input id="c-target" class="input mono" bind:value={f.target} autocomplete="off" placeholder={f.type === 'http' ? 'https://shop.example.com/health' : 'db.example.com:5432'} aria-invalid={tried && !!errs.target} />
       </Field>
       <div class="grid gap-4 sm:grid-cols-2">
@@ -110,6 +120,30 @@
           <input id="c-to" class="input mono" type="number" min="1" max="30" bind:value={f.timeout} aria-invalid={tried && !!errs.timeout} />
         </Field>
       </div>
+      {/if}
+      {#if f.type !== 'heartbeat'}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div>
+            <p class="mb-1.5 text-[13px] font-medium">Run from</p>
+            <div class="flex flex-wrap gap-2" role="group" aria-label="Run from">
+              <button type="button" aria-pressed={f.cp} onclick={() => (f.cp = !f.cp)}
+                class="rounded-full border px-3 py-1.5 text-[12.5px] {f.cp ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">Control plane</button>
+              <button type="button" aria-pressed={f.edge} onclick={() => (f.edge = !f.edge)}
+                class="rounded-full border px-3 py-1.5 text-[12.5px] {f.edge ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">Every edge node</button>
+            </div>
+            {#if !f.edge && f.nodes.length}<p class="mt-1.5 text-[12px] text-muted">Also from {f.nodes.map((n) => n.slice(5)).join(', ')}</p>{/if}
+            {#if tried && errs.locations}<p class="mt-1.5 text-[12px] text-bad">{errs.locations}</p>{:else}<p class="mt-1.5 text-[12px] text-faint">Edge nodes probe from their own network, as your users reach them.</p>{/if}
+          </div>
+          {#if locations.length > 1 || f.edge}
+            <Field label="Down when" id="c-down" hint="How many of the places reporting must fail.">
+              <select id="c-down" class="input" bind:value={f.downWhen}>
+                <option value="any">Any place fails</option>
+                <option value="majority">Most places fail</option>
+                <option value="all">Every place fails</option>
+              </select>
+            </Field>
+          {/if}
+        </div>
       {/if}
       {#if f.type === 'http'}
         <div class="grid gap-4 sm:grid-cols-2">

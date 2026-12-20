@@ -490,19 +490,18 @@ func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
 	for _, comp := range p.Components {
 		pc := publicComponent{Name: comp.Name, Status: "pending"}
 		chk, err := s.store.GetCheck(comp.Check)
-		st := &store.CheckState{}
+		var days []store.CheckBucket
 		if err == nil {
-			if st, err = s.store.CheckState(chk.ID); err != nil {
-				st = &store.CheckState{}
-			}
-			pc.Status = newCheckView(chk, st, now, false).Status
+			ls := s.locStatesOr(chk)
+			pc.Status = newCheckView(chk, ls, now, false).Status
+			_, _, days = mergeStates(ls)
 		}
 		if allMaint || inMaint[comp.Name] {
 			pc.Status = "maintenance"
 		}
 		by := map[time.Time]store.CheckBucket{}
 		up, total := 0, 0
-		for _, b := range st.Days {
+		for _, b := range days {
 			by[b.Start] = b
 		}
 		for i := 89; i >= 0; i-- {
