@@ -304,6 +304,11 @@ export const api = {
   copyEnv: (project, name, from, opts = {}) => req('POST', `/api/projects/${enc(project)}/environments`, { name, from, ...opts }),
   // ttl: expire this long from now; '' keeps the environment for good.
   envTTL: (project, env, ttl) => req('PATCH', `/api/projects/${enc(project)}/environments/${enc(env)}`, { ttl }),
+  // Two environments side by side (apps and databases by name; env keys
+  // only as equal or different) and promoting apps from one to the other:
+  // body { from, to, apps?, image?, resources?, env?: 'keys'|'values', dry_run? }.
+  compareEnvs: (project, from, to) => req('GET', `/api/projects/${enc(project)}/compare?from=${enc(from)}&to=${enc(to)}`),
+  promote: (project, body) => req('POST', `/api/projects/${enc(project)}/promote`, body),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
 
   // Projects as code. Export: YAML text (or JSON with format "json"). Plan and

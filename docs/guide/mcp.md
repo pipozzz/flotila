@@ -59,6 +59,8 @@ gets.
 | `deploy` | deployer | an image app: a new image; a git app: build the branch or a ref and deploy |
 | `rollback` | deployer | a git app: deploy the previous successful build (or the given one) |
 | `set_env` | deployer | set or remove env variables and redeploy |
+| `compare_environments` | viewer | two environments side by side: images, settings, env keys (values only equal or not) |
+| `promote` | deployer | the source environment's images (optionally cpu/memory, missing env keys) to the same apps of another; `dry_run` |
 
 `tools/list` only lists what the token's role may use. Each tool is a
 request to the normal API with the agent's token, so the
@@ -78,5 +80,5 @@ In the event log, an agent's writes carry the token's user and
 - Protocol versions 2025-06-18, 2025-03-26 and 2024-11-05.
 - A request with an `Origin` header from another site is refused, so a web
   page cannot use a browser's session against the endpoint.
-- Tools that only read are marked `readOnlyHint`; `rollback` and `set_env`
+- Tools that only read are marked `readOnlyHint`; `rollback`, `set_env` and `promote`
   are marked `destructiveHint`, so clients can ask before running them.

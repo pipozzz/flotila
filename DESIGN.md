@@ -1683,6 +1683,27 @@ Kubernetes `restartedAt` idea), kept by writes that omit it so an apply
 or a full PUT does not restart the app again. The answer carries only
 what happened, not the app's record: the token is not a sign-in.
 
+### Compare and promote
+Environments are compared by name, app with app and database with
+database, rather than by a stored link between them: environment copies,
+`flotila apply` and hand-made apps all line up the same way. Records are
+flattened like the deploy diff, with env values (and a backup's DSN)
+replaced by a short SHA-256 on both sides, so the answer says whether two
+values are equal without the server ever returning one; links compare by
+database name because their IDs carry the environment. Git apps' images
+always differ by name (each app builds into its own repository), so the
+commit recorded for each image decides whether they run the same code. A
+promotion is not a new code path but one `PATCH` per app through
+`gate()`, called in-process as the caller: approvals hold it, freezes
+refuse it, policies and signatures check it, and the deploy and env
+histories record it like any change. A git app's image normally belongs
+to its builds (a `PUT` keeps the stored one); `?promote_from=<app>` lets
+it take an image of that app's repository from the same project, checked
+in `putApp` so an approval replays it unchanged, and the target's own next
+build replaces it, as after a rollback. Missing env keys come over empty
+unless the values are asked for: a staging secret should not land in
+production by default.
+
 ### flotila init and upload-only apps
 `flotila init` is a client-side helper: detection reads a handful of
 files (no code runs, nothing leaves the machine but the API calls), and

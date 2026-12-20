@@ -142,6 +142,16 @@ flotila env keep shop qa-42
 flotila env delete shop qa-42 [-purge]
 ```
 
+Compare two environments of a project and promote apps from one to the
+other ([Compare and promote](/guide/promote)); `-p` defaults to the project
+of `FLOTILA_APP`:
+
+```sh
+flotila env diff -p shop staging production    # apps and databases by name; env keys, never values
+flotila promote -p shop staging production web -dry-run
+flotila promote -p shop staging production [APP...] [-resources] [-env keys|values] [-no-image]
+```
+
 `-g` works on an [env group](/guide/env) instead of an app:
 `project/name` for a project-wide group, `project/environment/name` for an
 environment's own. `set` creates the group when there is none; the apps

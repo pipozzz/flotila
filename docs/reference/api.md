@@ -269,6 +269,19 @@ PATCH  /api/projects/{project}/environments/{env}  {"ttl":"1d"}: expires that lo
                                  (also for an existing environment); {"ttl":""} keeps it (admin)
 DELETE /api/projects/{project}/environments/{env}  delete it with its apps and databases
                                  (admin); ?purge_data=true also their volumes
+GET    /api/projects/{project}/compare?from=staging&to=production  two environments side by
+                                 side, matched by name → {"apps":[{name,status (same|different|
+                                 only_from|only_to),image (same|different),from:{id,image,commit,
+                                 ref},to,changes:[{path,kind,from,to}]}],"databases":[…],"summary"};
+                                 env keys only as equal or not, never values; see
+                                 [Compare and promote](/guide/promote)
+POST   /api/projects/{project}/promote[?override_freeze=true]  {"from","to","apps":[names]
+                                 (default: all),"image":true,"resources":false,"env":""|"keys"|
+                                 "values","dry_run"} (deployer): each app a PATCH as the caller
+                                 (approvals, freezes, policies apply) → {"results":[{app,id,
+                                 status (promoted|pending approval|unchanged|skipped|failed|
+                                 planned),image:{from,to,from_commit,to_commit},services,
+                                 env_keys,approval,error}]}
 GET    /api/projects/{project}/env-groups  env groups: project, environment (none = every
                                  environment), name, description, env_keys, apps taking it
 GET    /api/projects/{project}/env-groups/{name}[?environment=e]  one group

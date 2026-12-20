@@ -10385,6 +10385,109 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", base+"/"+dumpID, nil)
 	})
 
+	run("promote environments", func(t *testing.T) {
+		// Compare two environments by app name (env values only as equal or
+		// not) and promote images through the normal PATCH: a protected
+		// environment holds it, a freeze refuses it.
+		root.t = t
+		const pr = "itprom"
+		stg, prod, lab := pr+"--staging--w", pr+"--prod--w", pr+"--staging--lab"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, id := range []string{stg, prod, lab} {
+			defer root.call("DELETE", "/api/apps/"+id+"?override_freeze=true", nil)
+		}
+		w := func(image string, env map[string]string, mem int) map[string]any {
+			return map[string]any{"image": image, "env": env,
+				"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": mem, "command": []string{"sleep", "1"}}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+stg, w("busybox:1.37", map[string]string{"SAME": "x", "DIFF": "stg-secret", "NEW": "new-secret"}, 64))
+		root.must(200, "PUT", "/api/apps/"+prod, w("busybox:1.36", map[string]string{"SAME": "x", "DIFF": "prod-secret"}, 32))
+		root.must(200, "PUT", "/api/apps/"+lab, w("busybox:1.37", nil, 32))
+		root.must(422, "GET", "/api/projects/"+pr+"/compare?from=staging&to=staging", nil)
+		root.must(422, "GET", "/api/projects/"+pr+"/compare?from=staging&to=nope", nil)
+		c := root.must(200, "GET", "/api/projects/"+pr+"/compare?from=staging&to=prod", nil)
+		if strings.Contains(fmt.Sprint(c), "secret") {
+			t.Fatalf("env values in the comparison: %v", c)
+		}
+		if get(c, "summary", "different") != 1.0 || get(c, "summary", "only_from") != 1.0 {
+			t.Fatalf("summary: %v", get(c, "summary"))
+		}
+		var wc any
+		for _, a := range get(c, "apps").([]any) {
+			if get(a, "name") == "w" {
+				wc = a
+			}
+		}
+		kinds := map[string]string{}
+		for _, ch := range get(wc, "changes").([]any) {
+			kinds[get(ch, "path").(string)] = fmt.Sprint(get(ch, "kind"))
+		}
+		if get(wc, "image") != "different" || kinds["env.DIFF"] != "different" || kinds["env.NEW"] != "only_from" || kinds["env.SAME"] != "" ||
+			kinds["services[worker].memory_mb"] != "different" {
+			t.Fatalf("w compared: %v", wc)
+		}
+		// A dry run changes nothing; an unknown app is refused.
+		root.must(422, "POST", "/api/projects/"+pr+"/promote", map[string]any{"from": "staging", "to": "prod", "apps": []string{"nope"}})
+		d := root.must(200, "POST", "/api/projects/"+pr+"/promote", map[string]any{"from": "staging", "to": "prod", "dry_run": true, "env": "keys"})
+		res := map[string]any{}
+		for _, r := range get(d, "results").([]any) {
+			res[get(r, "app").(string)] = r
+		}
+		if get(res["w"], "status") != "planned" || get(res["w"], "image", "to") != "busybox:1.37" || get(res["lab"], "status") != "skipped" ||
+			fmt.Sprint(get(res["w"], "env_keys")) != "[NEW]" {
+			t.Fatalf("dry run: %v", d)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+prod, nil); get(a, "app", "image") != "busybox:1.36" {
+			t.Fatalf("dry run changed the image: %v", get(a, "app", "image"))
+		}
+		// A deployer in a protected environment: the promotion waits.
+		root.must(200, "PUT", "/api/users/itpromdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itpromdep", nil)
+		tok := root.must(200, "POST", "/api/users/itpromdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "protected": []any{map[string]any{"environment": "prod"}}})
+		p := dep.must(200, "POST", "/api/projects/"+pr+"/promote", map[string]any{"from": "staging", "to": "prod", "apps": []string{"w"}})
+		if get(p, "results", 0, "status") != "pending approval" || get(p, "results", 0, "approval") == nil {
+			t.Fatalf("protected: %v", p)
+		}
+		if r := root.must(200, "POST", "/api/approvals/"+fmt.Sprint(get(p, "results", 0, "approval"))+"/approve", nil); get(r, "approval", "status") != "approved" {
+			t.Fatalf("approve: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+prod, nil); get(a, "app", "image") != "busybox:1.37" {
+			t.Fatalf("image after the approval: %v", get(a, "app", "image"))
+		}
+		// A freeze refuses it; the rest of the settings come along on request.
+		now := time.Now().UTC()
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "protected": []any{},
+			"freezes": []any{map[string]any{"environments": []string{"prod"}, "from": now.Add(-time.Hour), "until": now.Add(time.Hour), "reason": "it promote"}}})
+		p = dep.must(200, "POST", "/api/projects/"+pr+"/promote", map[string]any{"from": "staging", "to": "prod", "apps": []string{"w"}, "resources": true, "env": "keys"})
+		if get(p, "results", 0, "status") != "failed" || !strings.Contains(fmt.Sprint(get(p, "results", 0, "error")), "it promote") {
+			t.Fatalf("frozen: %v", p)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}, "freezes": []any{}})
+		p = dep.must(200, "POST", "/api/projects/"+pr+"/promote", map[string]any{"from": "staging", "to": "prod", "apps": []string{"w"}, "resources": true, "env": "keys"})
+		if get(p, "results", 0, "status") != "promoted" || fmt.Sprint(get(p, "results", 0, "services")) != "[worker]" {
+			t.Fatalf("resources and keys: %v", p)
+		}
+		a := root.must(200, "GET", "/api/apps/"+prod, nil)
+		if fmt.Sprint(get(a, "env_keys")) != "[DIFF NEW SAME]" || get(a, "app", "services", 0, "memory_mb") != 64.0 {
+			t.Fatalf("after the promotion: %v", a)
+		}
+		if got, _ := s.store.Get(prod); got.Env["NEW"] != "" || got.Env["DIFF"] != "prod-secret" {
+			t.Fatalf("env values: NEW=%q DIFF=%q", got.Env["NEW"], got.Env["DIFF"])
+		}
+		c = root.must(200, "GET", "/api/projects/"+pr+"/compare?from=staging&to=prod", nil)
+		for _, x := range get(c, "apps").([]any) {
+			if get(x, "name") == "w" && (get(x, "image") != "same" || strings.Contains(fmt.Sprint(get(x, "changes")), "memory_mb")) {
+				t.Fatalf("w after the promotion: %v", x)
+			}
+		}
+		if p := root.must(200, "POST", "/api/projects/"+pr+"/promote", map[string]any{"from": "staging", "to": "prod", "apps": []string{"w"}}); get(p, "results", 0, "status") != "unchanged" {
+			t.Fatalf("again: %v", p)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

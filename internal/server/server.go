@@ -104,6 +104,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/digest", s.need(V, s.getDigest))
 	mux.HandleFunc("POST /api/projects/{project}/digest/send", s.need(A, s.sendDigestNow))
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
+	mux.HandleFunc("GET /api/projects/{project}/compare", s.need(V, s.compareEnvironments))
+	mux.HandleFunc("POST /api/projects/{project}/promote", s.need(D, s.promoteApps))
 	mux.HandleFunc("GET /api/projects/{project}/domains", s.need(V, s.listDomainClaims))
 	mux.HandleFunc("POST /api/projects/{project}/domains", s.need(A, s.addDomainClaim))
 	mux.HandleFunc("POST /api/projects/{project}/domains/{domain}/verify", s.need(A, s.verifyDomainClaim))
@@ -702,9 +704,18 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		// For git apps the image is owned by the platform: keep the last build.
+		// For git apps the image is owned by the platform: keep the last
+		// build, unless a promotion brings another app's (promote.go).
 		if old != nil && old.Source != nil {
-			a.Image, a.Build = old.Image, old.Build
+			promoted, err := s.promotedImage(r, &a, old)
+			if err != nil {
+				httpErr(w, 422, err)
+				return
+			}
+			if !promoted {
+				a.Image = old.Image
+			}
+			a.Build = old.Build
 		} else {
 			a.Image = ""
 		}

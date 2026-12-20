@@ -77,6 +77,9 @@ environment `from`, `created_by`, `created`, `expires`, `status`.
 - Notifications: `env_expiring` an hour before (once per expiry) and
   `env_expired` when it was removed or the removal failed.
 
+To see how two environments differ and move a tested image from one to
+the other, see [Compare and promote](/guide/promote).
+
 ## Quotas and usage
 
 An admin can limit what a project's apps and databases reserve in Nomad

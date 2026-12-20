@@ -37,6 +37,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "doctor": cmdDoctor,
+	"promote": cmdPromote,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -93,11 +94,20 @@ const devUsage = `
   flotila env create PROJECT NAME -from ENV [-ttl 8h] [-data previews]
                                                a copy of an environment; with -ttl it
                                                is removed when that runs out
+  flotila env diff [-p PROJECT] FROM TO [-json]
+                                               two environments side by side: apps
+                                               and databases by name, images, settings,
+                                               env keys (values only equal/different)
   flotila env extend PROJECT NAME -ttl 4h      expire 4h from now
   flotila env keep|delete PROJECT NAME         no expiry; remove now (-purge: volumes)
   flotila deploy  -a APP [-image IMAGE] [-ref REF] [-dir DIR] [-wait]
                                                new image, or build a git app (ref, or
                                                the local directory DIR as it is)
+  flotila promote [-p PROJECT] FROM TO [APP...] [-resources] [-env keys|values]
+                  [-no-image] [-dry-run]       the source's images (and optionally cpu/
+                                               memory, missing env keys) to the same
+                                               apps of TO, as PATCHes: approvals and
+                                               freezes apply
   flotila rollback -a APP [BUILD]              deploy the previous (or that) build
   flotila release -a APP [retry]               the release command's last run
   flotila run     -a APP [-i] [-timeout D] [-d] -- COMMAND [ARGS...]
@@ -616,6 +626,9 @@ type exitCode int
 func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
 func cmdEnv(args []string) error {
+	if len(args) > 0 && args[0] == "diff" {
+		return cmdEnvDiff(args[1:])
+	}
 	if len(args) > 0 && (args[0] == "create" || args[0] == "extend" || args[0] == "keep" || args[0] == "delete") {
 		return cmdEnvironment(args[0], args[1:])
 	}

@@ -1,6 +1,6 @@
 <script>
   // Project settings (admin): description, environments (add empty, copy,
-  // tear down), protected environments, deploy freezes, PR preview environments, delete
+  // tear down, compare and promote), protected environments, deploy freezes, PR preview environments, delete
   // the project.
   import { untrack } from 'svelte'
   import EnvGroups from '../components/EnvGroups.svelte'
@@ -14,6 +14,7 @@
   import ProjectDORA from '../components/ProjectDORA.svelte'
   import ProjectTraffic from '../components/ProjectTraffic.svelte'
   import ServiceMap from '../components/ServiceMap.svelte'
+  import EnvCompare from '../components/EnvCompare.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
@@ -287,6 +288,8 @@
       {/each}
     </ul>
   </section>
+
+  <EnvCompare {project} environments={p.environments.filter((e) => !isPreview(e))} />
 
   <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
 
