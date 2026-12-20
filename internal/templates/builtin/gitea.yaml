@@ -1,0 +1,44 @@
+name: gitea
+title: Gitea
+version: "1.0.0"
+description: Self-hosted Git service (repositories, issues, pull requests, packages) with a PostgreSQL database backed up daily and the repositories on a volume.
+notes: "Open https://${domain} and register: the first account becomes the admin. Then set GITEA__service__DISABLE_REGISTRATION=true in the app's env if others should not sign up. Clone over HTTPS; SSH is off (the edge publishes HTTP only)."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. git.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the gitea/gitea image", default: "28.5.0"}
+  - {name: secret_key, title: Secret key, description: "Encrypts stored secrets (2FA, tokens); generated if empty, keep it", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "gitea/gitea:${version}"
+    labels: {template: gitea}
+    # GITEA__<section>__<KEY> sets app.ini (written on the volume).
+    env:
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__SSL_MODE: disable
+      GITEA__server__DOMAIN: "${domain}"
+      GITEA__server__SSH_DOMAIN: "${domain}"
+      GITEA__server__ROOT_URL: "https://${domain}/"
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__DISABLE_SSH: "true"
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__security__SECRET_KEY: "${secret_key}"
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          hostport: GITEA__database__HOST
+          user: GITEA__database__USER
+          password: GITEA__database__PASSWD
+          database: GITEA__database__NAME
+    services:
+      - name: web
+        port: 3000
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /api/healthz
+        memory_mb: 512
+        # Repositories, LFS, attachments and app.ini; the image chowns it to git.
+        volumes: [{name: data, path: /data}]

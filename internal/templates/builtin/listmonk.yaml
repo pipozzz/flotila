@@ -1,0 +1,40 @@
+name: listmonk
+title: listmonk
+version: "1.0.0"
+description: Newsletter and mailing list manager with a PostgreSQL database backed up daily and uploads on a volume.
+notes: "Open https://${domain} right away to create the admin account (the first visitor does). Then, under Settings: set the Root URL to https://${domain} and add an SMTP server to send mail."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. lists.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the listmonk/listmonk image", default: v6.2.0}
+  - {name: timezone, title: Time zone, description: "For scheduled campaigns, e.g. Europe/Bratislava", default: Etc/UTC}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "listmonk/listmonk:${version}"
+    labels: {template: listmonk}
+    # LISTMONK_<section>__<key> sets config.toml values.
+    env:
+      LISTMONK_app__address: "0.0.0.0:9000"
+      LISTMONK_db__ssl_mode: disable
+      TZ: "${timezone}"
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          host: LISTMONK_db__host
+          port: LISTMONK_db__port
+          user: LISTMONK_db__user
+          password: LISTMONK_db__password
+          database: LISTMONK_db__database
+    # Installs the schema on an empty database (once), then migrates it
+    # before each new image starts.
+    release: ["/bin/sh", "-c", "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config ''"]
+    services:
+      - name: web
+        port: 9000
+        domains: ["${domain}"]
+        health_path: /health
+        memory_mb: 256
+        volumes: [{name: uploads, path: /listmonk/uploads}]

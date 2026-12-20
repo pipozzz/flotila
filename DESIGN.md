@@ -1108,6 +1108,20 @@ and creates nothing a plan would not. New host volumes are pinned to the
 node with the most free CPU and memory: the job follows its volume, and
 Nomad alone may pick a full node, leaving the job unplaceable.
 
+Built-in templates pin an image tag (the `version` param) rather than
+`latest`, so a deploy today and one next month run the same code until a
+rollout by the `template` label moves them. They never generate an admin
+password: a secret param is never shown again, so a generated password
+would lock the owner out; the apps whose first visitor becomes the admin
+(Metabase, Gitea, listmonk, Directus) say so in their notes. Schema setup
+runs where the app expects it: listmonk's install is a release command
+(it waits for the new database and runs once per image), the others
+migrate on start, with `depends_on` their database so the first start
+does not crash-loop while it comes up. Outline keeps attachments on a
+volume (`FILE_STORAGE=local`) instead of an s3 service: one fewer moving
+part, and volume backups (`backup.kind: volumes`) cover it. Gitea's SSH stays off
+because a `tcp_port` service cannot share the web service's volume.
+
 Template registries are read over plain HTTPS (a GitHub repository through
 raw.githubusercontent.com at a ref), not git: the control plane image has
 no git and a registry is just `index.json` plus files. The index carries a
