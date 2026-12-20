@@ -2810,6 +2810,9 @@ function checkView(c, detail) {
 }
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
+  subscriptions: { email: true, via: 'ops-mail' },
+  maintenance: [{ id: '9a8b7c6d5e4f', title: 'Payment provider migration', message: 'Card payments may fail for a few minutes; invoices keep working.', components: ['Payments'],
+    from: new Date(Date.now() + 2 * 864e5).toISOString(), until: new Date(Date.now() + 2 * 864e5 + 2 * 36e5).toISOString(), by: 'admin', created: mins(60), told: 'announced' }],
   components: [{ name: 'Storefront', check: 'shop--storefront' }, { name: 'API', check: 'shop--api' }, { name: 'Payments', check: 'shop--payments' }],
   incidents: [
     { id: 'a1b2c3d4e5f6', title: 'Payments time out', impact: 'minor', components: ['Payments'], status: 'identified', created: mins(9),
@@ -2819,8 +2822,43 @@ const statusPagesMock = [{
       updates: [{ time: mins(60 * 24 * 3 - 25), status: 'resolved', message: 'Postgres 17 is live.', by: 'admin' }, { time: mins(60 * 24 * 3), status: 'monitoring', message: 'Upgrading Postgres; the API may answer slowly for a few minutes.', by: 'admin' }] },
   ],
 }]
+const statusSubsMock = {
+  shop: [
+    { id: 's1', kind: 'email', email: 'ana@example.com', confirmed: true, created: mins(60 * 24 * 12) },
+    { id: 's2', kind: 'email', email: 'ben@example.org', confirmed: true, created: mins(60 * 24 * 5) },
+    { id: 's3', kind: 'email', email: 'cleo@example.net', confirmed: false, created: mins(4) },
+    { id: 's4', kind: 'webhook', url: 'https://hooks.partner.example/flotila', confirmed: true, created: mins(60 * 24 * 30), by: 'admin' },
+  ],
+}
 function uptimeMock(method, p, body, url) {
   let m
+  if ((m = p.match(/^\/api\/status-pages\/([^/]+)\/subscribers(?:\/([^/]+))?$/))) {
+    const list = (statusSubsMock[m[1]] ??= [])
+    if (method === 'GET') return structuredClone(list)
+    if (method === 'DELETE') { list.splice(list.findIndex((x) => x.id === m[2]), 1); return null }
+    const now = new Date().toISOString(), id = Math.random().toString(16).slice(2, 14)
+    if (body.webhook) {
+      if (!/^https?:\/\/./.test(body.webhook)) fail(422, 'webhook: an http(s) URL')
+      const sub = { id, kind: 'webhook', url: body.webhook, confirmed: true, created: now, by: 'admin' }
+      list.push(sub)
+      return { subscriber: sub, secret: Math.random().toString(16).slice(2).repeat(3).slice(0, 48) }
+    }
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email ?? '')) fail(422, 'email: an email address')
+    const sub = list.find((x) => x.email === body.email.toLowerCase()) ?? { id, kind: 'email', email: body.email.toLowerCase(), confirmed: false, created: now, by: 'admin' }
+    if (!list.includes(sub)) list.push(sub)
+    return { subscriber: sub }
+  }
+  if ((m = p.match(/^\/api\/status-pages\/([^/]+)\/maintenance(?:\/([^/]+))?$/))) {
+    const sp = statusPagesMock.find((x) => x.name === decodeURIComponent(m[1]))
+    if (!sp) fail(404, 'not found')
+    sp.maintenance ??= []
+    if (method === 'DELETE') { sp.maintenance = sp.maintenance.filter((x) => x.id !== m[2]); return structuredClone(sp) }
+    if (!body.title?.trim()) fail(422, 'title: 1 to 100 characters')
+    if (!(Date.parse(body.until) > Date.parse(body.from))) fail(422, 'from and until: a window, until after from')
+    sp.maintenance.push({ ...body, id: Math.random().toString(16).slice(2, 14), by: 'admin', created: new Date().toISOString() })
+    sp.maintenance.sort((a, b) => Date.parse(a.from) - Date.parse(b.from))
+    return structuredClone(sp)
+  }
   if (p === '/api/checks') return checksMock.map((c) => checkView(c))
   if ((m = p.match(/^\/api\/checks\/([^/]+)(\/run)?$/))) {
     const id = decodeURIComponent(m[1])

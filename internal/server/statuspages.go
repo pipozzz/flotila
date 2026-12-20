@@ -99,6 +99,10 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.validSubscriptions(&b); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	for range 5 {
 		old, err := s.store.GetStatusPage(name)
 		switch {
@@ -107,9 +111,9 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 				httpErr(w, 404, store.ErrNotFound)
 				return
 			}
-			b.Index, b.Incidents = old.Index, old.Incidents
+			b.Index, b.Incidents, b.Maintenance = old.Index, old.Incidents, old.Maintenance
 		case errors.Is(err, store.ErrNotFound):
-			b.Index, b.Incidents = 0, []store.Incident{}
+			b.Index, b.Incidents, b.Maintenance = 0, []store.Incident{}, nil
 		default:
 			httpErr(w, 500, err)
 			return
@@ -222,6 +226,7 @@ func (s *Server) deleteStatusPage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.store.DeleteStatusPageData(p.Name)
 	s.statusPages.forget()
 	if err := s.syncStatusDomains(); err != nil {
 		slog.Warn("status pages: edge domains", "err", err)
@@ -239,16 +244,17 @@ type incidentBody struct {
 }
 
 // changeIncidents loads the page, applies f and writes it (check-and-set,
-// retried), dropping the oldest resolved incidents to stay in size.
-func (s *Server) changeIncidents(w http.ResponseWriter, r *http.Request, f func(p *store.StatusPage) (int, error)) {
+// retried), dropping the oldest resolved incidents to stay in size. It
+// tells whether the page was written.
+func (s *Server) changeIncidents(w http.ResponseWriter, r *http.Request, f func(p *store.StatusPage) (int, error)) bool {
 	for range 5 {
 		p := s.loadStatusPage(w, r)
 		if p == nil {
-			return
+			return false
 		}
 		if code, err := f(p); err != nil {
 			httpErr(w, code, err)
-			return
+			return false
 		}
 		for len(p.Incidents) > store.IncidentsMax || pageSize(p) > statusPageMax {
 			oldest := -1 // newest first: the last resolved one
@@ -259,17 +265,18 @@ func (s *Server) changeIncidents(w http.ResponseWriter, r *http.Request, f func(
 			}
 			if oldest < 0 {
 				httpErr(w, 422, errors.New("too many open incidents on this page; resolve some first"))
-				return
+				return false
 			}
 			p.Incidents = slices.Delete(p.Incidents, oldest, oldest+1)
 		}
 		if err := s.store.PutStatusPage(p); err == nil {
 			s.statusPages.forget()
 			writeJSON(w, p)
-			return
+			return true
 		}
 	}
 	httpErr(w, 409, errors.New("status page keeps changing; try again"))
+	return false
 }
 
 func pageSize(p *store.StatusPage) int {
@@ -315,13 +322,14 @@ func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	s.changeIncidents(w, r, func(p *store.StatusPage) (int, error) {
+	var in store.Incident
+	ok := s.changeIncidents(w, r, func(p *store.StatusPage) (int, error) {
 		for _, c := range b.Components {
 			if !slices.ContainsFunc(p.Components, func(x store.Component) bool { return x.Name == c }) {
 				return 422, fmt.Errorf("components: no component %q on this page", c)
 			}
 		}
-		in := store.Incident{ID: newIncidentID(), Title: b.Title, Impact: b.Impact, Components: b.Components, Status: b.Status, Created: now,
+		in = store.Incident{ID: newIncidentID(), Title: b.Title, Impact: b.Impact, Components: b.Components, Status: b.Status, Created: now,
 			Updates: []store.IncidentUpdate{{Time: now, Status: b.Status, Message: b.Message, By: who(r).Name}}}
 		if b.Status == "resolved" {
 			in.Resolved = now
@@ -329,6 +337,9 @@ func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 		p.Incidents = append([]store.Incident{in}, p.Incidents...)
 		return 0, nil
 	})
+	if ok {
+		s.queueStatus(r.PathValue("name"), incidentMessage(&in, true))
+	}
 }
 
 // updateIncident: POST /api/status-pages/{name}/incidents/{id} adds an
@@ -344,12 +355,14 @@ func (s *Server) updateIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	s.changeIncidents(w, r, func(p *store.StatusPage) (int, error) {
+	var changed store.Incident
+	ok := s.changeIncidents(w, r, func(p *store.StatusPage) (int, error) {
 		i := slices.IndexFunc(p.Incidents, func(in store.Incident) bool { return in.ID == r.PathValue("id") })
 		if i < 0 {
 			return 404, store.ErrNotFound
 		}
 		in := &p.Incidents[i]
+		defer func() { changed = *in }()
 		in.Status = b.Status
 		in.Updates = append([]store.IncidentUpdate{{Time: now, Status: b.Status, Message: b.Message, By: who(r).Name}}, in.Updates...)
 		if b.Status == "resolved" {
@@ -359,6 +372,9 @@ func (s *Server) updateIncident(w http.ResponseWriter, r *http.Request) {
 		}
 		return 0, nil
 	})
+	if ok {
+		s.queueStatus(r.PathValue("name"), incidentMessage(&changed, false))
+	}
 }
 
 // deleteIncident: DELETE /api/status-pages/{name}/incidents/{id}
@@ -387,12 +403,25 @@ type publicStatus struct {
 	Status      string            `json:"status"` // operational | degraded | outage | maintenance
 	Components  []publicComponent `json:"components"`
 	Incidents   []publicIncident  `json:"incidents"`
-	Updated     time.Time         `json:"updated"`
+	// Maintenance windows in progress or ahead.
+	Maintenance []publicMaintenance `json:"maintenance"`
+	Updated     time.Time           `json:"updated"`
+	// Subscribe: visitors can subscribe by email (the page's form).
+	Subscribe bool `json:"subscribe,omitempty"`
+}
+
+type publicMaintenance struct {
+	Title      string    `json:"title"`
+	Message    string    `json:"message,omitempty"`
+	Components []string  `json:"components,omitempty"`
+	From       time.Time `json:"from"`
+	Until      time.Time `json:"until"`
+	Active     bool      `json:"active"`
 }
 
 type publicComponent struct {
 	Name   string      `json:"name"`
-	Status string      `json:"status"` // up | down | paused | pending
+	Status string      `json:"status"` // up | down | paused | pending | maintenance
 	Uptime *float64    `json:"uptime_90d,omitempty"`
 	Days   []publicDay `json:"days"` // oldest first, 90
 }
@@ -420,7 +449,16 @@ type publicUpdate struct {
 
 func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
 	v := &publicStatus{Title: p.Title, Description: p.Description, Status: "operational", Components: []publicComponent{},
-		Incidents: []publicIncident{}, Updated: now}
+		Incidents: []publicIncident{}, Maintenance: []publicMaintenance{}, Updated: now,
+		Subscribe: p.Subscriptions != nil && p.Subscriptions.Email}
+	inMaint, allMaint := activeMaintenance(p, now)
+	for _, mt := range p.Maintenance {
+		if !now.Before(mt.Until) {
+			continue
+		}
+		v.Maintenance = append(v.Maintenance, publicMaintenance{Title: mt.Title, Message: mt.Message, Components: mt.Components,
+			From: mt.From, Until: mt.Until, Active: !now.Before(mt.From)})
+	}
 	y, m, d := now.UTC().Date()
 	today := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	down := 0
@@ -433,6 +471,9 @@ func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
 				st = &store.CheckState{}
 			}
 			pc.Status = newCheckView(chk, st, now, false).Status
+		}
+		if allMaint || inMaint[comp.Name] {
+			pc.Status = "maintenance"
 		}
 		by := map[time.Time]store.CheckBucket{}
 		up, total := 0, 0
@@ -477,7 +518,7 @@ func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
 		v.Status = "outage"
 	case open["minor"] || down > 0:
 		v.Status = "degraded"
-	case open["maintenance"]:
+	case open["maintenance"] || allMaint || len(inMaint) > 0:
 		v.Status = "maintenance"
 	}
 	return v
@@ -594,6 +635,10 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.Method == http.MethodPost || rest == "subscribe" || strings.HasPrefix(rest, "confirm/") || strings.HasPrefix(rest, "unsubscribe/") {
+		s.publicSubscription(w, r, name, rest, r.PathValue("name") == "_domain")
+		return
+	}
 	if rest != "" && rest != "status.json" {
 		http.NotFound(w, r)
 		return
@@ -615,8 +660,15 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'")
-	if err := statusTmpl.Execute(w, v); err != nil {
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'")
+	action := "/status/" + name + "/subscribe"
+	if r.PathValue("name") == "_domain" {
+		action = "/subscribe"
+	}
+	if err := statusTmpl.Execute(w, struct {
+		*publicStatus
+		Action string
+	}{v, action}); err != nil {
 		slog.Warn("status page", "err", err)
 	}
 }

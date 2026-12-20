@@ -252,7 +252,34 @@ type StatusPage struct {
 	Domain      string      `json:"domain,omitempty"`
 	Components  []Component `json:"components"`
 	Incidents   []Incident  `json:"incidents"` // newest first
-	Index       uint64      `json:"-"`
+	// Subscriptions: whether visitors can subscribe by email, and the
+	// email channel whose SMTP settings send the messages.
+	Subscriptions *PageSubscriptions `json:"subscriptions,omitempty"`
+	// Maintenance windows, by start (managed through their own endpoints).
+	Maintenance []Maintenance `json:"maintenance,omitempty"`
+	Index       uint64        `json:"-"`
+}
+
+type PageSubscriptions struct {
+	Email bool   `json:"email"`
+	Via   string `json:"via,omitempty"` // an email notification channel
+}
+
+// Maintenance is a planned window: its components show "maintenance",
+// their checks do not run (nor count) during it, subscribers are told
+// when it is scheduled, starts and ends.
+type Maintenance struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Message    string    `json:"message,omitempty"`
+	Components []string  `json:"components,omitempty"` // empty: all
+	From       time.Time `json:"from"`
+	Until      time.Time `json:"until"`
+	By         string    `json:"by,omitempty"`
+	Created    time.Time `json:"created"`
+	// What subscribers were told (the status page loop): announced,
+	// started, completed.
+	Told string `json:"told,omitempty"`
 }
 
 // Component is a line of the page: a check under a public name.
