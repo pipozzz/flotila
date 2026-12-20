@@ -582,6 +582,20 @@ unhealthy, and only then the deadline itself. The hint is a sentence per
 cause, filled with the service's own numbers (its memory, its check's path)
 so it points at the setting to change. The notify loop asks once per failed
 deployment and keeps the line in memory for an hour.
+### Traffic analytics
+
+Request counts per app could come from the edge's Prometheus metrics, but
+those are per host and status only: paths, referrers and user agents need
+the access log. flotila already ships every container's output to
+VictoriaLogs, so the edge only has to write the log (`ACCESS_LOG`, or
+CrowdSec's) and the control plane asks LogsQL for the numbers
+(`unpack_json` of Caddy's line, a host regexp for the app's domains, then
+`stats`). No second store, no ingestion pipeline of its own and no
+retention to manage: the logs component's retention is the traffic
+history. Paths are normalised after the query (the top 500 raw URIs
+merged into `:id` forms) because LogsQL has no per-segment rewrite;
+referrers are grouped by host for the same reason. Client IPs are personal
+data, so only the project's admins get them.
 
 ### Volume backups
 - `backup.kind: volumes` backs up the services' dynamic host volumes. The

@@ -1398,6 +1398,142 @@ done`
 		waitOutcome("would_block")
 	})
 
+	t.Run("traffic analytics", func(t *testing.T) {
+		// The edge writes its access log (Edge setting), the lines reach a
+		// real VictoriaLogs (fed here as the log collector would) and the
+		// app's traffic is counted from them.
+		root.t = t
+		id, host := proj+"--staging--counted", "counted.it.localhost"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if v := root.must(200, "GET", "/api/apps/"+id+"/traffic?range=1h", nil); get(v, "available") != false || get(v, "reason") == nil {
+			t.Fatalf("without central logs: %v", v)
+		}
+		root.must(400, "GET", "/api/apps/"+id+"/traffic?range=2y", nil)
+
+		var vl string
+		for i := 0; vl == ""; i++ {
+			l, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			port := l.Addr().(*net.TCPAddr).Port
+			l.Close()
+			exec.Command("docker", "rm", "-f", "flotila-it-vlogs").Run()
+			out, err := exec.Command("docker", "run", "-d", "--name", "flotila-it-vlogs", "-p", fmt.Sprintf("127.0.0.1:%d:9428", port), "victoriametrics/victoria-logs:v1.55.0").CombinedOutput()
+			switch {
+			case err == nil:
+				vl = fmt.Sprintf("127.0.0.1:%d", port)
+			case i == 4 || !strings.Contains(string(out), "address already in use"):
+				t.Fatalf("docker run victoria-logs: %v %s", err, out)
+			}
+		}
+		defer docker(t, "rm", "-f", "flotila-it-vlogs")
+		LogsAddr = vl
+		defer func() { LogsAddr = "" }()
+		if v := root.must(200, "GET", "/api/apps/"+id+"/traffic?range=1h", nil); get(v, "available") != false || !strings.Contains(fmt.Sprint(get(v, "reason")), "access log") {
+			t.Fatalf("without the access log: %v", v)
+		}
+		if st := root.must(200, "PUT", "/api/edge/settings", map[string]any{"access_log": true}); get(st, "access_log") != true {
+			t.Fatalf("settings: %v", st)
+		}
+		defer root.call("PUT", "/api/edge/settings", map[string]any{"access_log": false})
+
+		defer runEdge(t)()
+		waitHealthy(t, root, "apps", id, 0)
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		get200 := func(path string) bool {
+			req, _ := http.NewRequest("GET", "https://"+host+path, nil)
+			req.Header.Set("Referer", "https://news.example.org/story")
+			req.Header.Set("User-Agent", "it-browser/1.0")
+			resp, err := hc.Do(req)
+			if err != nil {
+				return false
+			}
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			return resp.StatusCode == 200
+		}
+		for deadline := time.Now().Add(3 * time.Minute); !get200("/"); time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatal("the app is not reachable through the edge")
+			}
+		}
+		for _, p := range []string{"/orders/123", "/orders/456?x=1", "/cart"} {
+			if !get200(p) {
+				t.Fatalf("%s through the edge", p)
+			}
+		}
+
+		// The log collector's part: the edge's access lines into the store.
+		var lines []string
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			lines = lines[:0]
+			allocs, _, _ := nc.Jobs().Allocations("flotila-edge", false, nil)
+			for _, stub := range allocs {
+				al, _, err := nc.Allocations().Info(stub.ID, nil)
+				if err != nil || stub.ClientStatus != "running" {
+					continue
+				}
+				rc, err := nc.AllocFS().Cat(al, "alloc/logs/caddy.stderr.0", nil)
+				if err != nil {
+					continue
+				}
+				b, _ := io.ReadAll(rc)
+				rc.Close()
+				for _, l := range strings.Split(string(b), "\n") {
+					if strings.Contains(l, "http.log.access") && strings.Contains(l, host) {
+						lines = append(lines, l)
+					}
+				}
+			}
+			if len(lines) >= 4 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("access lines in the edge's log: %d", len(lines))
+			}
+		}
+		var body strings.Builder
+		for _, l := range lines {
+			e, _ := json.Marshal(map[string]string{"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "message": l,
+				"namespace": "default", "job": "flotila-edge", "group": "edge", "task": "caddy", "level": "info"})
+			body.Write(append(e, '\n'))
+		}
+		req, _ := http.NewRequest("POST", "http://"+vl+"/insert/jsonline?_stream_fields=namespace,job,group,task&_msg_field=message&_time_field=timestamp", strings.NewReader(body.String()))
+		req.Header.Set("Content-Type", "application/stream+json")
+		if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+			t.Fatalf("insert: %v %v", resp, err)
+		}
+
+		var v any
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			v = root.must(200, "GET", "/api/apps/"+id+"/traffic?range=1h", nil)
+			if n, _ := get(v, "totals", "requests").(float64); n >= 4 || time.Now().After(deadline) {
+				break
+			}
+		}
+		paths := map[string]float64{}
+		for _, p := range get(v, "paths").([]any) {
+			paths[get(p, "key").(string)] = get(p, "count").(float64)
+		}
+		if get(v, "available") != true || get(v, "errors") != nil || paths["/orders/:id"] != 2 || paths["/cart"] != 1 ||
+			get(v, "referrers", 0, "key") != "news.example.org" || get(v, "agents", 0, "key") != "it-browser/1.0" ||
+			get(v, "status", 0, "key") != "200" || get(v, "clients") == nil || len(get(v, "series").([]any)) < 50 {
+			t.Fatalf("traffic: %v", v)
+		}
+		pt := root.must(200, "GET", "/api/projects/"+proj+"/traffic?range=1h", nil)
+		if !strings.Contains(fmt.Sprint(get(pt, "apps")), id) {
+			t.Fatalf("project traffic: %v", pt)
+		}
+	})
+
 	t.Run("costs", func(t *testing.T) {
 		root.t = t
 		root.must(422, "PUT", "/api/pricing", map[string]any{"currency": "euro", "cpu_ghz_month": 4})

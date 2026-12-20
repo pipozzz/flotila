@@ -40,7 +40,8 @@ with a TXT record first: [Custom domains](/guide/domains).
   auth, error pages and wildcard certificates marked, running instances,
   and the TCP ports. Two apps claiming one domain are marked as a conflict.
 - **Settings**: the ACME email, the trusted proxies and client IP headers
-  (see [Behind a CDN](#behind-a-cdn-or-load-balancer)) can be changed there;
+  (see [Behind a CDN](#behind-a-cdn-or-load-balancer)) and the access log
+  ([traffic analytics](/guide/traffic)) can be changed there;
   the certificate authority, DNS provider, zones, wildcards and the names of
   the credentials in the variable are shown (never their values).
 - **Web application firewall**: the requests the [WAF](#web-application-firewall)

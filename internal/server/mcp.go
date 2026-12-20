@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -233,6 +234,19 @@ var mcpTools = []*mcpTool{
 				q = "?version=" + url.QueryEscape(v)
 			}
 			return c.api("GET", appEP(a.str("app"), "/explain"+q), nil)
+		}},
+	{Name: "app_traffic", Title: "App traffic", ReadOnly: true, Role: auth.Viewer,
+		Description: "Traffic of an app through the edge from its access log: requests, status classes over time, latency p50/p95/p99, top paths, status codes, referrers, user agents (and client IPs for project admins).",
+		Props:       map[string]any{"app": pApp, "range": pStr("1h, 6h, 24h (default) or 7d"), "service": pStr("one service's domains only")}, Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			q := url.Values{"range": {cmp.Or(a.str("range"), "24h")}}
+			if sv := a.str("service"); sv != "" {
+				q.Set("service", sv)
+			}
+			return c.api("GET", appEP(a.str("app"), "/traffic?"+q.Encode()), nil)
 		}},
 	{Name: "app_logs", Title: "App logs", ReadOnly: true, Role: auth.Viewer,
 		Description: "Recent stdout and stderr of one instance of an app (the first running one of the service unless instance is given).",

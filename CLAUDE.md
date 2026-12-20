@@ -267,7 +267,11 @@ Apply per service, `app/rightsize.go`, `server/rightsizing.go`,
 docs/guide/rightsizing.md); service level objectives (a web
 service's `slo`: availability and latency at the edge over 7d/28d, error
 budget, multi-window burn alerts `slo_fast_burn`/`slo_slow_burn`,
-`app/slo.go`, `server/slo.go`, docs/guide/slo.md); service map per project and environment (routes, links, env
+`app/slo.go`, `server/slo.go`, docs/guide/slo.md); traffic analytics (an
+app's requests, status classes, latency, top paths, referrers, user agents,
+client IPs for admins, and per app of a project, from the edge's access log
+in central logs through LogsQL `unpack_json` + `stats`; the edge variable's
+`ACCESS_LOG`; `server/traffic.go`, docs/guide/traffic.md); service map per project and environment (routes, links, env
 references and traced client spans as a graph, `server/servicemap.go`,
 docs/guide/service-map.md); cost estimates (cluster prices per vCPU-GHz,
 GB memory and GB volume or from a server's price in `flotila/pricing`,

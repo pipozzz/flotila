@@ -49,6 +49,7 @@ gets.
 | `get_app` | viewer | an app's definition and env variable names |
 | `app_status` | viewer | instances (state, health, version, node) and the latest deployment |
 | `app_explain` | viewer | [why a deploy failed](/guide/concepts#why-a-deploy-failed) or is stuck, with a hint and the last log lines |
+| `app_traffic` | viewer | [traffic through the edge](/guide/traffic): requests, errors, latency, top paths, referrers, user agents |
 | `app_logs` | viewer | the end of one instance's output (the first running one by default), up to 64 KiB |
 | `search_logs` | viewer | [central logs](/guide/logs): text, level, range |
 | `app_metrics` | viewer | CPU and memory now, or a history range |
