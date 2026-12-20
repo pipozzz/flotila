@@ -177,6 +177,9 @@ type Service struct {
 	// DependsOn: services and linked databases the service waits for
 	// before it starts (depends.go, render/depends.go).
 	DependsOn []Dependency `json:"depends_on,omitempty"`
+	// Metrics: a Prometheus endpoint the cluster's Prometheus scrapes
+	// (metrics.go).
+	Metrics *Metrics `json:"metrics,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -485,6 +488,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateSchedule(pre)...)
 	errs = append(errs, sv.validateVerify(pre)...)
 	errs = append(errs, sv.validateSLO(pre)...)
+	errs = append(errs, sv.validateMetrics(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

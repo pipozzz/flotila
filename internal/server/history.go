@@ -170,15 +170,23 @@ func clusterCharts(win time.Duration) []chartSpec {
 // runHistory runs every query of the charts over the range, in parallel.
 // A failing query marks its chart; Prometheus being away is a 503.
 func (s *Server) runHistory(w http.ResponseWriter, r *http.Request, specs func(step, win time.Duration) []chartSpec) {
+	h, code, err := s.historyOf(r, specs)
+	if err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	writeJSON(w, h)
+}
+
+// historyOf runs the charts' queries; an error comes with its status.
+func (s *Server) historyOf(r *http.Request, specs func(step, win time.Duration) []chartSpec) (*history, int, error) {
 	name, rng, step, win, ok := historyWindow(r)
 	if !ok {
-		httpErr(w, 422, fmt.Errorf("range must be one of 1h, 6h, 24h, 7d, 15d"))
-		return
+		return nil, 422, fmt.Errorf("range must be one of 1h, 6h, 24h, 7d, 15d")
 	}
 	prom, err := s.prometheus()
 	if err != nil {
-		httpErr(w, 503, fmt.Errorf("metrics history needs the Prometheus of app autoscaling: %w", err))
-		return
+		return nil, 503, fmt.Errorf("metrics history needs the Prometheus of app autoscaling: %w", err)
 	}
 	end := time.Now().Truncate(time.Second)
 	start := end.Add(-rng)
@@ -216,7 +224,7 @@ func (s *Server) runHistory(w http.ResponseWriter, r *http.Request, specs func(s
 	for i := range out.Charts {
 		sort.Slice(out.Charts[i].Series, func(a, b int) bool { return out.Charts[i].Series[a].Name < out.Charts[i].Series[b].Name })
 	}
-	writeJSON(w, out)
+	return &out, 0, nil
 }
 
 // appHistory: GET /api/apps/{name}/metrics/history?range=1h.

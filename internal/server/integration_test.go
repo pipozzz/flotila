@@ -11312,6 +11312,167 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("app metrics", func(t *testing.T) {
+		// Custom app metrics in a project of its own: the service's metrics
+		// endpoint registered in Consul for scraping (tag and meta), the
+		// API's validation, and the names, labels, charts and a metric
+		// alert rule against a fake Prometheus that checks every query is
+		// the app's own (the dev setup runs no autoscaler job).
+		root.t = t
+		const mp = "itmetrics"
+		root.must(200, "PUT", "/api/projects/"+mp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+mp, nil)
+		id := mp + "--prod--web"
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 100, "memory_mb": 64, "metrics": map[string]any{"interval": "15s"}}
+		worker := map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}, "metrics": map[string]any{}}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web, worker}}) // a worker without a port
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 100, "memory_mb": 64, "metrics": map[string]any{"interval": "1s"}}}})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitHealthy(t, root, "apps", id, 0)
+
+		// Consul has the metrics service of the instance, with what the
+		// Prometheus job's template reads.
+		var regs []struct {
+			ServiceTags []string
+			ServiceMeta map[string]string
+			ServicePort int
+		}
+		for i := 0; i < 30; i++ {
+			if resp, err := http.Get("http://127.0.0.1:18500/v1/catalog/service/" + id + "-web-metrics"); err == nil {
+				json.NewDecoder(resp.Body).Decode(&regs)
+				resp.Body.Close()
+				if len(regs) > 0 {
+					break
+				}
+			}
+			time.Sleep(time.Second)
+		}
+		if len(regs) != 1 || !slices.Equal(regs[0].ServiceTags, []string{"flotila.metrics"}) || regs[0].ServicePort == 0 ||
+			regs[0].ServiceMeta["flotila_app"] != id || regs[0].ServiceMeta["flotila_project"] != mp || regs[0].ServiceMeta["flotila_service"] != "web" ||
+			regs[0].ServiceMeta["flotila_metrics_path"] != "/metrics" || regs[0].ServiceMeta["flotila_metrics_interval"] != "15s" {
+			t.Fatalf("consul registration %+v", regs)
+		}
+
+		// The fake Prometheus answers only what selects this app.
+		var mu sync.Mutex
+		var queries []string
+		own := `flotila_app="` + id + `"`
+		fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query().Get("query") + strings.Join(r.URL.Query()["match[]"], " ")
+			mu.Lock()
+			queries = append(queries, q)
+			mu.Unlock()
+			ok := func(data any) { json.NewEncoder(w).Encode(map[string]any{"status": "success", "data": data}) }
+			if !strings.Contains(q, own) {
+				ok([]any{})
+				return
+			}
+			switch r.URL.Path {
+			case "/api/v1/label/__name__/values":
+				ok([]string{"http_requests_total", "scrape_duration_seconds", "up", "queue_depth"})
+			case "/api/v1/series":
+				ok([]map[string]string{{"__name__": "http_requests_total", "code": "200", "flotila_app": id, "instance": "x"},
+					{"__name__": "http_requests_total", "code": "500", "flotila_app": id, "instance": "x"}})
+			case "/api/v1/query":
+				v := "1"
+				if strings.Contains(q, "queue_depth") {
+					v = "42"
+				}
+				ok(map[string]any{"resultType": "vector", "result": []any{map[string]any{"metric": map[string]string{"flotila_service": "web", "instance": "10.0.0.1:1"}, "value": []any{1, v}}}})
+			case "/api/v1/query_range":
+				ok(map[string]any{"resultType": "matrix", "result": []any{
+					map[string]any{"metric": map[string]string{"code": "200"}, "values": []any{[]any{1, "3"}, []any{2, "4"}}},
+					map[string]any{"metric": map[string]string{"code": "500"}, "values": []any{[]any{1, "0.1"}}}}})
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer fake.Close()
+		PrometheusAddr = strings.TrimPrefix(fake.URL, "http://")
+		defer func() { PrometheusAddr = "" }()
+
+		base := "/api/apps/" + id + "/metrics/custom"
+		n := root.must(200, "GET", base+"/names", nil)
+		if fmt.Sprint(get(n, "names")) != "[http_requests_total queue_depth]" || get(n, "targets", 0, "up") != true || fmt.Sprint(get(n, "services")) != "[web]" {
+			t.Fatalf("names %v", n)
+		}
+		l := root.must(200, "GET", base+"/labels?metric=http_requests_total", nil)
+		if get(l, "labels", 0, "name") != "code" || fmt.Sprint(get(l, "labels", 0, "values")) != "[200 500]" || len(get(l, "labels").([]any)) != 1 {
+			t.Fatalf("labels %v", l)
+		}
+		root.must(422, "GET", base+"/labels?metric=a{b}", nil)
+		for _, bad := range []string{
+			"metric=http_requests_total&func=irate",
+			"metric=http_requests_total&func=rate&label=flotila_app%3Dother--prod--web",
+			"metric=http_requests_total&func=rate&service=nope",
+			"metric=http_requests_total&func=rate&unit=furlongs",
+			`metric=x%7Bflotila_app%3D%22other%22%7D&func=rate`,
+			"metric=http_requests_total&func=histogram_quantile&quantile=0.9",
+		} {
+			root.must(422, "GET", base+"/query?"+bad, nil)
+		}
+		h := root.must(200, "GET", base+"/query?range=6h&metric=http_requests_total&func=rate&by=code&label=method%3DGET&unit=per_second", nil)
+		if get(h, "charts", 0, "unit") != "per_second" || get(h, "charts", 0, "series", 1, "name") != "500" || get(h, "step") != 90.0 {
+			t.Fatalf("query %v", h)
+		}
+
+		// Saved charts.
+		root.must(422, "PUT", base+"/charts", map[string]any{"charts": []any{map[string]any{"title": "x", "unit": "furlongs",
+			"query": map[string]any{"metric": "queue_depth", "func": "max"}}}})
+		root.must(422, "PUT", base+"/charts", map[string]any{"charts": []any{map[string]any{"query": map[string]any{"metric": "queue_depth", "func": "max",
+			"labels": map[string]string{"flotila_project": "x"}}}}})
+		sv := root.must(200, "PUT", base+"/charts", map[string]any{"charts": []any{
+			map[string]any{"title": "Requests", "unit": "per_second", "query": map[string]any{"metric": "http_requests_total", "func": "rate", "by": "code"}},
+			map[string]any{"query": map[string]any{"metric": "queue_depth", "func": "max", "window_seconds": 300}}}})
+		if get(sv, "saved", 1, "title") != "max of queue_depth" || get(sv, "saved", 0, "id") == "" || get(sv, "saved", 0, "by") != "root" {
+			t.Fatalf("saved %v", sv)
+		}
+		c := root.must(200, "GET", base+"?range=1h", nil)
+		if len(get(c, "saved").([]any)) != 2 || get(c, "charts", 0, "key") != get(sv, "saved", 0, "id") || get(c, "charts", 1, "title") != "max of queue_depth" ||
+			len(get(c, "charts", 0, "series").([]any)) != 2 {
+			t.Fatalf("charts %v", c)
+		}
+
+		// A metric alert rule: its app is needed, the query is validated,
+		// and the condition carries the value.
+		rule := map[string]any{"kind": "metric", "threshold": 10, "for_seconds": 0, "project": mp, "environment": "prod", "app": "web",
+			"metric": map[string]any{"metric": "queue_depth", "func": "max"}}
+		for _, bad := range []map[string]any{
+			{"kind": "metric", "threshold": 10, "metric": map[string]any{"metric": "queue_depth", "func": "max"}},
+			{"kind": "metric", "threshold": 10, "project": mp, "environment": "prod", "app": "web"},
+			{"kind": "metric", "threshold": 10, "project": mp, "environment": "prod", "app": "nope", "metric": map[string]any{"metric": "queue_depth", "func": "max"}},
+			{"kind": "metric", "threshold": 10, "project": mp, "environment": "prod", "app": "web", "metric": map[string]any{"metric": "queue_depth", "func": "max", "by": "__name__"}},
+			{"kind": "crash_loop", "threshold": 1, "metric": map[string]any{"metric": "queue_depth", "func": "max"}},
+		} {
+			root.must(422, "PUT", "/api/alerts/rules/it-metric", bad)
+		}
+		root.must(422, "PUT", "/api/alerts/rules/metric", rule) // a name of its own
+		root.must(200, "PUT", "/api/alerts/rules/it-metric", rule)
+		defer root.call("DELETE", "/api/alerts/rules/it-metric", nil)
+		mu.Lock()
+		for _, q := range queries {
+			if !strings.Contains(q, own) {
+				t.Errorf("a query without the app's label: %s", q)
+			}
+		}
+		mu.Unlock()
+		// The other alerts ask this Prometheus too; the fake answers the
+		// rule only with the app's label in the query.
+		cs, _ := s.alertConditions(time.Now())
+		i := slices.IndexFunc(cs, func(c condition) bool { return c.Rule == "it-metric" })
+		if i < 0 || cs[i].Key != "metric/it-metric#it-metric" || !strings.Contains(cs[i].Detail, "is 42, at or above the threshold 10") {
+			t.Fatalf("conditions %+v", cs)
+		}
+
+		// Deleting the app takes its charts along.
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if ch, _ := s.store.MetricCharts(id); len(ch) != 0 {
+			t.Fatalf("charts after the app: %+v", ch)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -90,6 +90,7 @@ export default defineConfig({
           { text: 'Service map', link: '/guide/service-map' },
           { text: 'Traffic analytics', link: '/guide/traffic' },
           { text: 'Service level objectives', link: '/guide/slo' },
+          { text: 'Custom app metrics', link: '/guide/app-metrics' },
           { text: 'Cost estimates', link: '/guide/costs' },
           { text: 'Volume usage', link: '/guide/volumes' },
           { text: 'Delivery metrics (DORA)', link: '/guide/dora' },

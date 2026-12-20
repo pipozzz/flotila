@@ -78,6 +78,45 @@ type serviceModel struct {
 	Verify       *verifyModel      `tfsdk:"verify"`
 	SLO          *sloModel         `tfsdk:"slo"`
 	DependsOn    []dependsModel    `tfsdk:"depends_on"`
+	Metrics      *metricsModel     `tfsdk:"metrics"`
+}
+
+// metricsModel: a Prometheus endpoint the cluster's Prometheus scrapes.
+type metricsModel struct {
+	Port     types.Int64  `tfsdk:"port"`
+	Path     types.String `tfsdk:"path"`
+	Interval types.String `tfsdk:"interval"`
+}
+
+type apiMetrics struct {
+	Port     int64  `json:"port,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Interval string `json:"interval,omitempty"`
+}
+
+func metricsBody(m *metricsModel) map[string]any {
+	out := map[string]any{}
+	if m.Port.ValueInt64() != 0 {
+		out["port"] = m.Port.ValueInt64()
+	}
+	for k, x := range map[string]types.String{"path": m.Path, "interval": m.Interval} {
+		if x.ValueString() != "" {
+			out[k] = x.ValueString()
+		}
+	}
+	return out
+}
+
+// metricsState keeps the prior spelling of unset optional fields.
+func metricsState(a *apiMetrics, prior *metricsModel) *metricsModel {
+	if a == nil {
+		return nil
+	}
+	p := prior
+	if p == nil {
+		p = &metricsModel{Port: types.Int64Null(), Path: types.StringNull(), Interval: types.StringNull()}
+	}
+	return &metricsModel{Port: optInt(a.Port, p.Port), Path: optString(a.Path, p.Path), Interval: optString(a.Interval, p.Interval)}
 }
 
 // dependsModel: a service or linked database the service waits for.
@@ -494,6 +533,7 @@ type apiApp struct {
 		Verify     *apiVerify    `json:"verify,omitempty"`
 		SLO        *apiSLO       `json:"slo,omitempty"`
 		DependsOn  []apiDepends  `json:"depends_on,omitempty"`
+		Metrics    *apiMetrics   `json:"metrics,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
@@ -594,6 +634,13 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
 				}}},
+			"metrics": schema.SingleNestedAttribute{Optional: true,
+				Description: "A Prometheus endpoint of the service that the cluster's Prometheus scrapes, for charts and metric alert rules (docs: Custom app metrics).",
+				Attributes: map[string]schema.Attribute{
+					"port":     schema.Int64Attribute{Optional: true, Description: "The container port of the metrics; default the service's port (required for a worker)."},
+					"path":     schema.StringAttribute{Optional: true, Description: "The path of the metrics; default /metrics."},
+					"interval": schema.StringAttribute{Optional: true, Description: "Time between scrapes, 10s-5m (default 30s)."},
+				}},
 			"verify": schema.SingleNestedAttribute{Optional: true,
 				Description: "After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port.",
 				Attributes: map[string]schema.Attribute{
@@ -795,6 +842,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.Verify != nil {
 			sm["verify"] = verifyBody(s.Verify)
+		}
+		if s.Metrics != nil {
+			sm["metrics"] = metricsBody(s.Metrics)
 		}
 		if s.SLO != nil {
 			sm["slo"] = sloBody(s.SLO)
@@ -1019,6 +1069,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.Verify = verifyState(s.Verify, p.Verify)
 		sm.SLO = sloState(s.SLO, p.SLO)
 		sm.DependsOn = dependsState(s.DependsOn, p.DependsOn)
+		sm.Metrics = metricsState(s.Metrics, p.Metrics)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

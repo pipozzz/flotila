@@ -16,7 +16,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
 ([ephemeral environments](/guide/concepts#ephemeral-environments))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `quota_exceeded`, `log_match`), and
+`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `quota_exceeded`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -128,6 +128,7 @@ alerts.
 | `volume_high` | size of an app's or database's volume, [measured every hour](/guide/volumes); a rule with `"growth": true` looks at what it grows by a day | 50 GB, at once |
 | `quota_exceeded` | how full a project's `volume_gb` [quota](/guide/concepts#volume-size) is, in percent of the volumes' measured sizes; at 100% new volumes are refused | 100%, at once |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
+| `metric` | a value of an app's own Prometheus metrics: a metric, a function and a window, at or above the threshold or below it ([metric rules](/guide/app-metrics#alert-rules); no built-in rule) | the rule's threshold, for 5 minutes |
 
 ### Rules
 

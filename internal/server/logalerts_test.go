@@ -88,7 +88,7 @@ func TestLogMatchRules(t *testing.T) {
 	if _, unknown := s.logObservations([]*store.AlertRule{r}, time.Now()); len(unknown) != 1 || unknown[0] != "log_match/pay" {
 		t.Fatalf("unknown %v", unknown)
 	}
-	if bs := builtinRules(); len(bs) != len(alertKinds)-1 {
-		t.Fatalf("a built-in log_match rule: %d", len(bs))
+	if bs := builtinRules(); len(bs) != len(alertKinds)-len(customKinds) {
+		t.Fatalf("a built-in log_match or metric rule: %d", len(bs))
 	}
 }

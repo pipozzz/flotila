@@ -432,6 +432,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
+	mux.HandleFunc("GET /api/apps/{name}/metrics/custom", s.need(V, s.appMetricCharts))
+	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/names", s.need(V, s.appMetricNames))
+	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/labels", s.need(V, s.appMetricLabels))
+	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/query", s.need(V, s.appMetricQuery))
+	mux.HandleFunc("PUT /api/apps/{name}/metrics/custom/charts", s.need(D, s.putAppMetricCharts))
 	mux.HandleFunc("GET /api/apps/{name}/verification", s.need(V, s.getVerification))
 	mux.HandleFunc("GET /api/policies", s.need(V, s.getGlobalPolicies))
 	mux.HandleFunc("PUT /api/policies", s.need(A, s.putGlobalPolicies))
@@ -1024,6 +1029,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteDeployHooks(name)
+	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
 	if rec != nil {
 		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)
 	}

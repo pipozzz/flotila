@@ -141,7 +141,9 @@ func (s *Server) validRule(r *store.AlertRule) error {
 	if _, builtin := kindOf(r.Name); builtin && r.Kind != r.Name {
 		return fmt.Errorf("rule %s is built in: its kind is %s", r.Name, r.Name)
 	}
-	if k.Unit == "" {
+	if r.Kind == "metric" {
+		// any number: the metric's own unit, either direction
+	} else if k.Unit == "" {
 		r.Threshold = 0
 	} else if r.Threshold <= 0 {
 		return fmt.Errorf("threshold (%s) must be above 0", k.Unit)
@@ -157,6 +159,16 @@ func (s *Server) validRule(r *store.AlertRule) error {
 		}
 	} else if r.Log != nil {
 		return errors.New("log is for log_match rules")
+	}
+	if r.Kind == "metric" {
+		if r.Name == r.Kind {
+			return errors.New("a metric rule needs a name of its own")
+		}
+		if err := s.validMetricRule(r); err != nil {
+			return err
+		}
+	} else if r.Metric != nil {
+		return errors.New("metric is for metric rules")
 	}
 	if r.Growth && r.Kind != "volume_high" {
 		return errors.New("growth is for volume_high rules")

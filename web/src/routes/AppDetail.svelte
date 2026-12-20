@@ -14,6 +14,7 @@
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
   import History from '../components/History.svelte'
+  import AppMetrics from '../components/AppMetrics.svelte'
   import Verification from '../components/Verification.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import SLOCard from '../components/SLOCard.svelte'
@@ -393,6 +394,11 @@
       <section class="mt-8" aria-labelledby="h-hist">
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
         <History kind="apps" {id} />
+      </section>
+
+      <section class="mt-8" aria-labelledby="h-cm">
+        <h2 id="h-cm" class="mb-1 text-[15px] font-semibold">Custom metrics</h2>
+        <AppMetrics {id} services={detail?.app?.services ?? []} />
       </section>
 
       <div class="mt-8"><Rightsizing {id} onchange={reload} /></div>

@@ -486,7 +486,13 @@ the app and its linked databases as `${name}`/`${name}-<suffix>`, env values as
 params (secret-looking keys generated, values only with `include_values` for the
 project's admin), domains as required params, `save` stores a custom template
 (admin); "Save as template" on the app page, `flotila templates save`;
-`templates/fromapp.go`, `server/templates.go`, docs/guide/templates.md).
+`templates/fromapp.go`, `server/templates.go`, docs/guide/templates.md); custom app metrics (a
+service's `metrics`: port, path, interval; a Consul service `<id>-<svc>-metrics` tagged
+`flotila.metrics` with the app in its meta, scraped by the autoscaler's Prometheus as job
+`apps` with labels `flotila_app`/`flotila_service`; names, labels, charts and saved charts in
+`flotila/metric-charts/<app>` from structured queries with `flotila_app` injected, alert kind
+`metric` with `below`; `app/metrics.go`, `render/metrics.go`, `server/appmetrics.go`,
+`store/metriccharts.go`, docs/guide/app-metrics.md).
 
 What is planned next: the open GitHub issues.
 

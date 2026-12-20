@@ -59,7 +59,9 @@ the `flotila-system` namespace (`APP_AUTOSCALING=false` leaves it out):
   CPU and restarts, which also counts a service's running instances; per
   node CPU, memory and disk). Targets come from the Consul catalog. The same
   Prometheus keeps the [metrics history](/guide/ui#metrics-history) the UI
-  charts (15 days by default) and feeds the memory and disk alerts.
+  charts (15 days by default) and feeds the memory and disk alerts. It
+  also scrapes the apps' own metrics endpoints
+  ([custom app metrics](/guide/app-metrics)).
 
 Nomad agents need Prometheus metrics on (bootstrap.sh sets it; on your own
 cluster):
