@@ -166,6 +166,9 @@ with the target version filled by a copy job in its image, pre-upgrade
 backup, row counts per table checked, apps switched; the old one stays;
 in-place major changes refused; `render/upgrade.go`,
 `server/dbupgrade.go`, `flotila db upgrade`);
+backups of service volumes (`backup.kind: volumes`, a restic group per
+service on its node, restore stops the service via `App.Restoring`;
+`render/volumebackup.go`, `server/volumebackup.go`);
 multi-service apps (web with domains, workers; `start_timeout` per
 service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
 PR previews (GitHub/GitLab; `previews.data` per database: the

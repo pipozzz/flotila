@@ -6038,6 +6038,115 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	t.Run("volume backups", func(t *testing.T) {
+		// backup kind volumes: a backup group per service on its volumes'
+		// node; a restore stops the service, restores and starts it again.
+		// With FLOTILA_IT_RESTIC a backup runs and a changed file comes back.
+		root.t = t
+		const p = "itvolbk"
+		id := p + "--prod--files"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge_data=true", nil)
+		svc := map[string]any{"name": "files", "count": 1, "cpu": 50, "memory_mb": 32,
+			"command": []string{"sh", "-c", "[ -f /data/f ] || echo v1 > /data/f; exec sleep 3600"}}
+		body := func(backup map[string]any) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{svc}, "backup": backup}
+		}
+		bk := map[string]any{"kind": "volumes", "schedule": "0 3 * * *", "keep_daily": 3}
+		root.must(422, "PUT", "/api/apps/"+id, body(bk)) // no volume
+		svc["volumes"] = []any{map[string]any{"name": "data", "path": "/data"}}
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"kind": "volumes", "schedule": "0 3 * * *", "source": "/srv"}))
+		root.must(200, "PUT", "/api/apps/"+id, body(bk))
+		if b := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "backup"); get(b, "kind") != "volumes" || get(b, "source") != nil {
+			t.Fatalf("backup: %v", b)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		bj, _, err := nc.Jobs().Info(render.BackupJobID(id), sysq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, _ := s.store.Get(id)
+		locs, err := s.volumeLocs(a)
+		if err != nil || len(locs) != 1 {
+			t.Fatalf("locs %v %v", locs, err)
+		}
+		if len(bj.TaskGroups) != 1 || *bj.TaskGroups[0].Name != "files" || bj.TaskGroups[0].Constraints[0].RTarget != locs[0].NodeID ||
+			fmt.Sprint(bj.TaskGroups[0].Tasks[0].Config["volumes"]) != "["+locs[0].HostPath+":/data/files/data:ro]" {
+			t.Fatalf("backup job: %+v", bj.TaskGroups[0])
+		}
+		snap := "deadbeef"
+		file := filepath.Join(locs[0].HostPath, "f")
+		if repo != "" {
+			root.must(200, "POST", "/api/apps/"+id+"/backups", nil)
+			var list []any
+			for deadline := time.Now().Add(3 * time.Minute); len(list) == 0; time.Sleep(3 * time.Second) {
+				if time.Now().After(deadline) {
+					t.Fatal("no snapshot after 3 minutes")
+				}
+				list = root.must(200, "GET", "/api/apps/"+id+"/backups", nil).([]any)
+			}
+			if get(list[0], "service") != "files" {
+				t.Fatalf("snapshots: %v", list)
+			}
+			snap = get(list[0], "id").(string)
+			// The data changes after the backup (the test owns the volume
+			// directory: replace the container's file).
+			os.Remove(file)
+			if err := os.WriteFile(file, []byte("v2\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		root.must(422, "POST", "/api/apps/"+id+"/restore", map[string]any{"snapshot": snap})                    // which service
+		root.must(422, "POST", "/api/apps/"+id+"/restore", map[string]any{"snapshot": snap, "service": "nope"}) // unknown
+		root.must(200, "POST", "/api/apps/"+id+"/restore", map[string]any{"snapshot": snap, "service": "files"})
+		if r := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "restoring"); get(r, "service") != "files" || get(r, "snapshot") != snap {
+			t.Fatalf("restoring: %v", r)
+		}
+		if j, _, _ := nc.Jobs().Info(id, nil); *j.TaskGroups[0].Count != 0 {
+			t.Fatalf("service not stopped: count %d", *j.TaskGroups[0].Count)
+		}
+		// A save meanwhile keeps the restore (and the service stopped).
+		root.must(200, "PUT", "/api/apps/"+id, body(bk))
+		root.must(409, "POST", "/api/apps/"+id+"/restore", map[string]any{"snapshot": snap, "service": "files"})
+		var status string
+		for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.reconcileOnce()
+			st := root.must(200, "GET", "/api/apps/"+id+"/restore", nil)
+			if get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "restoring") == nil {
+				status = fmt.Sprint(get(st, "status"))
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("restore did not end: %v", st)
+			}
+		}
+		if j, _, _ := nc.Jobs().Info(id, nil); *j.TaskGroups[0].Count != 1 {
+			t.Fatalf("service not started again: count %d", *j.TaskGroups[0].Count)
+		}
+		if repo == "" {
+			if status != "failed" { // no repository here
+				t.Fatalf("restore without a repository: %s", status)
+			}
+			return
+		}
+		if status != "succeeded" {
+			t.Fatalf("restore %s: %v", status, root.must(200, "GET", "/api/apps/"+id+"/restore", nil))
+		}
+		if b, _ := os.ReadFile(file); string(b) != "v1\n" {
+			t.Fatalf("restored file %q", b)
+		}
+	})
+
 	t.Run("backup copy", func(t *testing.T) {
 		// The second repository: an admin sets it, a database opts in with
 		// backup.copy, its backup job carries the keys and copies each

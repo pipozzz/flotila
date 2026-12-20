@@ -27,6 +27,8 @@ type snapshot struct {
 	Time    time.Time `json:"time"`
 	Tags    []string  `json:"tags"`
 	Node    string    `json:"node,omitempty"` // where the backup ran
+	// Service: whose volumes the snapshot holds (backup kind volumes).
+	Service string `json:"service,omitempty"`
 }
 
 // listBackups returns the snapshots of a database (or of ?from=<other db
@@ -108,6 +110,9 @@ func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]sn
 			if n, ok := strings.CutPrefix(t, render.NodeTag); ok {
 				snaps[i].Node = n
 			}
+			if n, ok := strings.CutPrefix(t, render.ServiceTag); ok {
+				snaps[i].Service = n
+			}
 		}
 	}
 	sort.Slice(snaps, func(i, j int) bool { return snaps[i].Time.After(snaps[j].Time) })
@@ -116,8 +121,9 @@ func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]sn
 
 type restoreReq struct {
 	Snapshot string `json:"snapshot"`
-	Node     string `json:"node"` // volume backups: the snapshot's node
-	Repo     string `json:"repo"` // databases: "copy" restores from the second repository
+	Node     string `json:"node"`    // volume backups: the snapshot's node
+	Service  string `json:"service"` // backup kind volumes: the service to restore
+	Repo     string `json:"repo"`    // databases: "copy" restores from the second repository
 }
 
 // restoreBody parses the request and refuses a second restore in flight.
@@ -230,6 +236,10 @@ func (s *Server) restoreApp(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := s.restoreBody(w, r, name)
 	if !ok {
+		return
+	}
+	if a.Backup.Kind == app.BackupVolumes {
+		s.restoreVolumes(w, r, a, body)
 		return
 	}
 	secrets := map[string]string{"SOURCE": a.Backup.Source}

@@ -374,6 +374,14 @@ type appModel struct {
 	Databases      []linkModel    `tfsdk:"databases"`
 	Services       []serviceModel `tfsdk:"services"`
 	WaitForHealthy types.Bool     `tfsdk:"wait_for_healthy"`
+	Backup         *backupModel   `tfsdk:"backup"`
+}
+
+type backupModel struct {
+	Kind      types.String `tfsdk:"kind"`
+	Schedule  types.String `tfsdk:"schedule"`
+	KeepDaily types.Int64  `tfsdk:"keep_daily"`
+	Source    types.String `tfsdk:"source"`
 }
 
 type apiApp struct {
@@ -395,6 +403,11 @@ type apiApp struct {
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
+	Backup    *struct {
+		Kind      string `json:"kind"`
+		Schedule  string `json:"schedule"`
+		KeepDaily int64  `json:"keep_daily"`
+	} `json:"backup,omitempty"`
 	Databases []struct {
 		DB       string            `json:"db"`
 		Env      string            `json:"env,omitempty"`
@@ -485,6 +498,13 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		}}
 	attrs["env"] = schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
 		Description: "Environment variables. flotila never returns values: a refresh detects added or removed keys, not changed values."}
+	attrs["backup"] = schema.SingleNestedAttribute{Optional: true, Description: "Periodic restic backup of the app's data into the cluster's backup repository.",
+		Attributes: map[string]schema.Attribute{
+			"kind":       schema.StringAttribute{Required: true, Description: "volumes (every service volume), postgres (an external database at source) or volume (a host path at source)."},
+			"schedule":   schema.StringAttribute{Required: true, Description: "Cron expression, e.g. 0 3 * * *."},
+			"keep_daily": schema.Int64Attribute{Optional: true, Computed: true, Description: "Daily snapshots to keep (default 14).", PlanModifiers: []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}},
+			"source":     schema.StringAttribute{Optional: true, Sensitive: true, Description: "postgres: the database URL; volume: the host path. Write-only. Not with volumes."},
+		}}
 	attrs["env_groups"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Env groups the app takes (flotila_env_group names), merged under its own env in this order; the environment's own group wins over a project-wide one of the same name."}
 	attrs["labels"] = schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Select apps for rollouts and watches."}
@@ -611,6 +631,16 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	}
 	if env := strMap(ctx, m.Env); env != nil {
 		b["env"] = env
+	}
+	if bk := m.Backup; bk != nil {
+		v := map[string]any{"kind": bk.Kind.ValueString(), "schedule": bk.Schedule.ValueString()}
+		if p := intPtr(bk.KeepDaily); p != nil {
+			v["keep_daily"] = *p
+		}
+		if p := strPtr(bk.Source); p != nil && *p != "" {
+			v["source"] = *p
+		}
+		b["backup"] = v
 	}
 	if m.Source != nil {
 		src := map[string]any{}
@@ -855,6 +885,16 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 	m.Env = mapOf(env, m.Env)
 	m.Labels = mapOf(a.Labels, m.Labels)
 	m.EnvGroups = listOf(a.EnvGroups, m.EnvGroups)
+	if a.Backup == nil {
+		m.Backup = nil
+	} else {
+		src := types.StringNull() // write-only: kept from the prior state
+		if m.Backup != nil {
+			src = m.Backup.Source
+		}
+		m.Backup = &backupModel{Kind: types.StringValue(a.Backup.Kind), Schedule: types.StringValue(a.Backup.Schedule),
+			KeepDaily: types.Int64Value(a.Backup.KeepDaily), Source: src}
+	}
 
 	links := make([]linkModel, 0, len(a.Databases))
 	for i, l := range a.Databases {

@@ -494,6 +494,25 @@ history as muted and not sent, and its resolution stays unsent too.
 History is one variable of the last 100 records (a variable holds 64 KiB),
 written by the replica that won the state write.
 
+### Volume backups
+- `backup.kind: volumes` backs up the services' dynamic host volumes. The
+  volumes live in the `default` namespace and the running service holds
+  their single-writer claim, so the backup job (in `flotila-system`) cannot
+  claim them: it bind-mounts their host paths read-only (Docker
+  `volumes.enabled`, as the older host path backups) with a constraint to
+  the volumes' node, both read from Nomad's host volume API when the app is
+  saved. One task group per service, one snapshot each (tag
+  `flotila-svc=<service>`); groups run at once, so the first run's
+  `restic init` may race and prunes use `--retry-lock`.
+- Restore: `App.Restoring` renders the service at count 0 (kept across
+  saves like the schedule state), the handler waits for its allocations to
+  stop, then a restore job writes into the bind-mounted host paths. The
+  build reconcile loop ends the restore when the job is terminal (or none
+  started within an hour, or after 6 hours) and registers the app again.
+  The data is read while the service runs (crash-consistent at best);
+  pausing it for every backup was rejected: a nightly outage for every
+  stateful app.
+
 ### Builds
 - `flotila-build-<app>` batch job in `flotila-system`; every build is a new job
   version (meta: build id, ref, target image), so build history is Nomad's

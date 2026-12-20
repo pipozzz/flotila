@@ -89,6 +89,10 @@ type App struct {
 	// Scheduled is the schedule entry in force per service (schedule.go),
 	// set by the control plane.
 	Scheduled map[string]Scheduled `json:"scheduled,omitempty"`
+	// Restoring is a volume restore in progress: its service runs no
+	// instance until the restore job ends (server/volumebackup.go). Set by
+	// the platform, never by a PUT.
+	Restoring *VolumeRestore `json:"restoring,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -542,10 +546,40 @@ var HostPathRe = regexp.MustCompile(`^(/[A-Za-z0-9._-]+)+$`)
 
 // Backup configures a periodic backup job for the app.
 type Backup struct {
-	Kind      string `json:"kind"`                 // "postgres" | "volume" (mysql: v1)
+	// Kind: "volumes" (the services' volumes), "postgres" (an external
+	// database at Source) or "volume" (a host path at Source, from before
+	// service volumes).
+	Kind      string `json:"kind"`
 	Schedule  string `json:"schedule"`             // cron, e.g. "0 3 * * *"
-	Source    string `json:"source"`               // DSN for databases, host path for volume
+	Source    string `json:"source,omitempty"`     // DSN for postgres, host path for volume
 	KeepDaily int    `json:"keep_daily,omitempty"` // restic retention
+}
+
+// BackupVolumes backs up every volume of every service.
+const BackupVolumes = "volumes"
+
+// VolumeRestore is a restore of a service's volumes from a snapshot.
+type VolumeRestore struct {
+	Service  string    `json:"service"`
+	Snapshot string    `json:"snapshot"`
+	Restore  string    `json:"restore"` // the restore job's ID (flotila.restore)
+	Started  time.Time `json:"started"`
+	By       string    `json:"by,omitempty"`
+}
+
+// Restoring reports whether the service waits for a volume restore.
+func (a *App) RestoringService(svc string) bool {
+	return a.Restoring != nil && a.Restoring.Service == svc
+}
+
+// HasVolumes reports whether any service has a volume.
+func (a *App) HasVolumes() bool {
+	for _, sv := range a.Services {
+		if len(sv.Volumes) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // A service's reservation when it sets none.
@@ -748,11 +782,21 @@ func (a *App) Validate() error {
 	if b := a.Backup; b != nil {
 		switch b.Kind {
 		case "postgres", "volume":
+			if b.Source == "" {
+				errs = append(errs, fmt.Errorf("backup kind %s needs source", b.Kind))
+			}
+		case BackupVolumes:
+			if b.Source != "" {
+				errs = append(errs, errors.New("backup kind volumes takes no source: it backs up the services' volumes"))
+			}
+			if !a.HasVolumes() {
+				errs = append(errs, errors.New("backup kind volumes: no service has a volume"))
+			}
 		default:
-			errs = append(errs, fmt.Errorf("backup kind %q unsupported", b.Kind))
+			errs = append(errs, fmt.Errorf("backup kind %q unsupported (volumes, postgres or volume)", b.Kind))
 		}
-		if b.Schedule == "" || b.Source == "" {
-			errs = append(errs, errors.New("backup needs schedule and source"))
+		if b.Schedule == "" {
+			errs = append(errs, errors.New("backup needs a schedule"))
 		}
 		if b.Kind == "volume" && !HostPathRe.MatchString(b.Source) {
 			errs = append(errs, errors.New("backup source must be an absolute host path (letters, digits, . _ - /)"))

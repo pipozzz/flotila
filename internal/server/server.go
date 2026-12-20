@@ -397,6 +397,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/deployment", s.need(V, s.deployment))
 	mux.HandleFunc("GET /api/dbs/{name}/credentials", s.need(D, s.dbCredentials))
 	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
+	mux.HandleFunc("POST /api/apps/{name}/backups", s.need(D, s.backupApp))
 	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.restoreApp))
 	mux.HandleFunc("GET /api/apps/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
@@ -522,7 +523,7 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(keys)
 	a.Env = nil
-	if a.Backup != nil {
+	if a.Backup != nil && a.Backup.Source != "" {
 		a.Backup.Source = "(hidden)"
 	}
 	out := map[string]any{"app": a, "env_keys": keys}
@@ -662,8 +663,12 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	a.KeepSleep(old)  // the sleep state too
 	a.Scheduled = nil // owned by the platform: the entries in force
+	a.Restoring = nil // and a volume restore in progress
 	if old != nil {
 		a.Scheduled = old.Scheduled
+		if old.Restoring != nil && a.Service(old.Restoring.Service) != nil {
+			a.Restoring = old.Restoring
+		}
 	}
 	a.ApplySchedule(time.Now().UTC()) // the schedule entry in force
 	for i := range a.Services {
@@ -797,15 +802,15 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.syncBackup(&a); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
 	if err := s.syncCron(&a, old, linkPw); err != nil {
 		httpErr(w, 502, err)
 		return
 	}
 	if err := s.ensureAppVolumes(&a); err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	if err := s.syncBackup(&a); err != nil { // after the volumes: kind volumes backs them up
 		httpErr(w, 502, err)
 		return
 	}
@@ -845,6 +850,17 @@ func (s *Server) syncBackup(a *app.App) error {
 			return err
 		}
 		return s.store.DeleteBackupSource(render.SystemNamespace, id)
+	}
+	if a.Backup.Kind == app.BackupVolumes {
+		locs, err := s.volumeLocs(a)
+		if err != nil {
+			return err
+		}
+		if err := s.store.DeleteBackupSource(render.SystemNamespace, id); err != nil {
+			return err
+		}
+		_, _, err = s.nomad.Jobs().Register(render.VolumeBackupJob(a, locs), sys)
+		return err
 	}
 	if err := s.store.PutBackupSource(render.SystemNamespace, id, a.Backup.Source); err != nil {
 		return err

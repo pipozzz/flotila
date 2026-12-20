@@ -625,8 +625,13 @@ DELETE /api/alerts/silences/{id} end a silence now
 GET    /api/slos?project=        every service with objectives the caller sees, as in
                                  /api/apps/{id}/slo without history, worst budget first
 GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first
-GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node)
-POST   /api/apps/{id}/restore  {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
+GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node; kind volumes:
+                                 its "service")
+POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id"}
+POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the service, restores
+                                 its volumes (--delete), starts it again (app "restoring":
+                                 {service, snapshot, restore, started, by} meanwhile; 409 while one
+                                 runs). Other kinds: {"snapshot": "<id>", "node": "<from the snapshot>"}: postgres dump back
                                  into the backup source; host path back onto that node (node: volume only)
 GET    /api/apps/{id}/restore  last restore: status + logs
 GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, error (a succeeded
