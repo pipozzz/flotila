@@ -11,6 +11,7 @@
   import DangerZone from '../components/DangerZone.svelte'
   import PointInTime from '../components/PointInTime.svelte'
   import RestoreDrills from '../components/RestoreDrills.svelte'
+  import Dumps from '../components/Dumps.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import DbUpgrade from '../components/DbUpgrade.svelte'
   import Replicas from '../components/Replicas.svelte'
@@ -234,6 +235,9 @@
           <div class="mt-6"><PointInTime {id} name={detail.db.name} /></div>
         {/if}
         <div class="mt-6"><RestoreDrills {id} hasBackup={!!detail.db.backup} /></div>
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'libsql'].includes(detail.db.kind)}
+          <div class="mt-6"><Dumps {id} hasBackup={!!detail.db.backup} /></div>
+        {/if}
       {:else}
         <div class="card h-40 animate-pulse"></div>
       {/if}

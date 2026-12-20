@@ -221,6 +221,18 @@ A new database with the new major version is filled from the old one
 (backup first, dump and restore, row counts compared); the old one stays.
 See [Major version upgrades](/guide/databases#major-version-upgrades).
 
+## Database dumps
+
+```sh
+flotila db dump shop/production/main                        # the live database
+flotila db dump shop/production/main -backup latest -o main.dump
+flotila db dump shop/production/main -o - | gunzip | less   # mysql/mariadb SQL to stdout
+```
+
+Starts a dump, waits until its file is ready and downloads it through a
+short-lived link. An existing file is not overwritten. See
+[Dumps](/guide/databases#dumps).
+
 ## Approvals
 
 In a [protected environment](/guide/approvals) a deployer's `deploy`,

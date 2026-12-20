@@ -166,7 +166,9 @@ granted and dropped through exec on every save, rotated with the
 database; `app/linkuser.go`, `server/dbusers.go`;
 restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
-`server/drills.go`);
+`server/drills.go`); dumps per database (live or from a backup, a batch
+job keeps the file an hour, a 15-minute download link `/dl/dump/<token>`,
+`flotila db dump`; `render/dump.go`, `server/dumps.go`);
 major version upgrades of postgres, mysql and mariadb (a new database
 with the target version filled by a copy job in its image, pre-upgrade
 backup, row counts per table checked, apps switched; the old one stays;

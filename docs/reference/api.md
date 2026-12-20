@@ -794,6 +794,20 @@ GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that
                                  "finished"}]}, the last 20, newest first
 POST   /api/dbs/{id}/drills    start a restore drill now (deployer; 422 without
                                  backup.drill)
+GET    /api/dbs/{id}/dumps     dumps (deployer): [{"id","source":"live|latest|<snapshot>",
+                                 "status":"running|ready|failed|expired","error","file",
+                                 "size","by","created","ready","expires"}], the last 10
+POST   /api/dbs/{id}/dumps     start a dump (deployer): {"snapshot":""|"latest"|ID};
+                                 "" dumps the running database; 409 while one runs,
+                                 422 for clickhouse/s3 or a snapshot without backups
+POST   /api/dbs/{id}/dumps/{dump}/link
+                               a download link for a ready dump (deployer):
+                                 {"url":"/dl/dump/<token>","file","size","expires"}
+                                 (15 minutes)
+DELETE /api/dbs/{id}/dumps/{dump}
+                               remove a dump and its file (deployer)
+GET    /dl/dump/{token}        download a dump, without signing in, while the
+                                 link is valid
 GET    /api/dbs/{id}/rotation  password rotation: {"enabled","every","status":
                                  "idle|rotating|grace","started","grace_until","last",
                                  "next","error","runs":[{"time","by","ok","error"}]}

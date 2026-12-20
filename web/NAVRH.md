@@ -37,6 +37,11 @@ mock dátach (dev server nemá restic úložisko).
   (plán, kontrola, posledné behy so stavom, snapshotom, výsledkom kontroly
   alebo chybou; „Run drill now“ pre deployera, kým beží, obnovuje sa každých
   5 s). Prehľad DB ukazuje plán skúšky v karte Backups.
+- Dumpy (postgres, mysql, mariadb, mongodb, redis, libsql): karta „Dumps“
+  v záložke Backups pod skúškami obnovy. „Dump now“ (živá DB) a „From latest
+  backup“ (ak má zálohy) pre deployera; zoznam posledných 10 so stavom,
+  zdrojom, autorom a veľkosťou, kým beží, obnovuje sa každé 4 s; „Download“
+  vypýta 15-minútový odkaz a stiahne súbor, X ho zmaže.
 - Rotácia hesla (`rotate`, postgres/mysql/mariadb/redis bez replík): vo
   formulári DB prepínač „Password rotation“ s výberom On demand only /
   every 7/30/90/180 days (pri zapnutí/vypnutí varovanie o jednom reštarte).
