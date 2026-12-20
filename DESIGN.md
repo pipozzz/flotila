@@ -777,16 +777,6 @@ data, so only the project's admins get them.
   leaving a copy that looks done. Masking runs after the restore rather
   than in the dump stream: the restore path stays the one backups use,
   at the cost of a window in which the copy holds real rows.
-- **Project digests** (`Project.Digest`, `server/digest.go`): the
-  summary is computed from what is already recorded (the event log for
-  deploys, builds, alerts and incidents with the DORA code for the
-  delivery numbers, uptime sums, SLO measurement, the cost estimate, the
-  edge's last certificate check) at send time, not collected as it
-  happens, so a digest can be previewed for any period and adds no
-  bookkeeping to the other loops. Delivery reuses the channels: an event
-  `digest` whose text is the summary, with an HTML part for email
-  (multipart/alternative). The per-project state keeps only the due time
-  last sent, which makes the loop idempotent across replicas and restarts.
 - **Volume data in copies** (preview data mode `volumes`,
   `server/volumedata.go`): the record is queued before the copy is made,
   and putApp creates an app with a waiting record already held
@@ -797,6 +787,16 @@ data, so only the project's admins get them.
   store paths as `/data/<service>/<volume>`, not host paths, so they
   restore into any app with the same service and volume names. Services
   are filled one at a time because an app has one restore job ID.
+- **Project digests** (`Project.Digest`, `server/digest.go`): the
+  summary is computed from what is already recorded (the event log for
+  deploys, builds, alerts and incidents with the DORA code for the
+  delivery numbers, uptime sums, SLO measurement, the cost estimate, the
+  edge's last certificate check) at send time, not collected as it
+  happens, so a digest can be previewed for any period and adds no
+  bookkeeping to the other loops. Delivery reuses the channels: an event
+  `digest` whose text is the summary, with an HTML part for email
+  (multipart/alternative). The per-project state keeps only the due time
+  last sent, which makes the loop idempotent across replicas and restarts.
 - **Password rotation** (`Database.Rotate`): the running server takes the
   new password from the rotation itself (exec on the primary: `ALTER USER`,
   `ACL SETUSER`), so with rotation on the db task's password template is
