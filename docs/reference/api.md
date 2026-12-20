@@ -612,6 +612,18 @@ GET    /api/apps/{id}/hooks    deploy hooks [{"id","app","name","created","by","
                                  "last_action","last_status","last_error"}]
 POST   /api/apps/{id}/hooks    {"name"} (deployer) → {"hook","token","url"}: the token only now
 DELETE /api/apps/{id}/hooks/{name}  (deployer; name or id)
+GET    /api/projects/{p}/badges  status badges (admin of the project): [{"id","project","kind",
+                                 "target","metric","label","created","by","value","color"}] (value
+                                 and color: what it shows now; never the URL)
+POST   /api/projects/{p}/badges  {"kind":"app|check|page","target":app ID|check ID|status page name
+                                 (in the project),"metric","label"} (admin) → {"badge","url"}: the
+                                 URL only now. metric: app status|version, check 30d|7d|90d|24h|
+                                 status, page status (default the first); label default generic
+DELETE /api/projects/{p}/badges/{id}  revoke (admin); the URL turns grey
+GET    /badge/{token}[.svg]    no sign-in (the token is the secret): a shields-style SVG with the
+                                 badge's label and value, Cache-Control max-age=60; revoked or
+                                 unknown tokens: the same grey "badge: unknown" with 404, see
+                                 [Status badges](/guide/badges)
 POST   /hooks/deploy/{token}   no sign-in (the token is the secret): ?tag= (image apps) or ?ref=
                                  (git apps), or a JSON body {"tag"} / {"ref"}; without either an
                                  image app is redeployed ("restarted" set), a git app built →

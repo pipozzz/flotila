@@ -227,6 +227,7 @@ func (s *Server) deleteStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.DeleteStatusPageData(p.Name)
+	s.deleteBadgesOf(p.Project, store.BadgePage, p.Name)
 	s.statusPages.forget()
 	if err := s.syncStatusDomains(); err != nil {
 		slog.Warn("status pages: edge domains", "err", err)

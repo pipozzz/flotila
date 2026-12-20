@@ -460,7 +460,12 @@ read-only, sizes and 30 daily points per owner in
 app/database Volume sizes cards, project usage, Cluster → Volumes,
 costs at measured sizes, `volume_high` alert with `growth`, health check
 `volumes`; `render/volumeusage.go`, `server/volumeusage.go`,
-`store/volumeusage.go`, docs/guide/volumes.md).
+`store/volumeusage.go`, docs/guide/volumes.md); status badges
+(shields-style SVG at `GET /badge/<token>.svg` without sign-in: an app's deploy state or
+version, a check's uptime, a status page's state; per project (admin), stored by the token's
+hash in `flotila/badges/`, label and value only, unknown/revoked = grey 404, cached 30 s +
+`max-age=60`; Badges card in project settings; `server/badges.go`, `store/badges.go`,
+docs/guide/badges.md).
 
 What is planned next: the open GitHub issues.
 

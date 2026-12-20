@@ -303,6 +303,7 @@ func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.deleteBadgesOf(c.Project, store.BadgeCheck, c.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 

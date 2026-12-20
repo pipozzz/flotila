@@ -6,6 +6,8 @@ raises the `check_down` [alert](/guide/notifications#alerts) when it keeps
 failing. A **status page** shows chosen checks to your users, with 90 days
 of daily uptime and the incidents you write, at `/status/<name>` or on its
 own domain.
+[Status badges](/guide/badges) put a check's uptime or a page's state into
+a README.
 
 ## Checks
 

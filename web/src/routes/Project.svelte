@@ -7,6 +7,7 @@
   import SecretStores from '../components/SecretStores.svelte'
   import LogDrains from '../components/LogDrains.svelte'
   import CITrust from '../components/CITrust.svelte'
+  import Badges from '../components/Badges.svelte'
   import ProjectDomains from '../components/ProjectDomains.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
@@ -304,6 +305,8 @@
   <LogDrains {project} environments={p.environments.filter((e) => !isPreview(e))} />
 
   <CITrust {project} />
+
+  <Badges {project} />
 
   <ProjectUsage {project} />
   <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />

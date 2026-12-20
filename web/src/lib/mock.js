@@ -2314,6 +2314,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     ciTrust[pj] = [...list.filter((x) => x.name !== name), t].sort((a, b) => a.name.localeCompare(b.name))
     return structuredClone(t)
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/badges(?:\/([^/]+))?$/))) return badgesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if (p.startsWith('/api/autoscaling') || p.startsWith('/api/clouds')) return groupsMock(method, p, body, url)
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/)) && method !== 'GET' && !url.searchParams.has('override_freeze')) {
     const [pj, env] = decodeURIComponent(m[2]).split('--')
@@ -3682,6 +3683,51 @@ const ciTrust = {
   shop: [{ name: 'web-main', project: 'shop', issuer: 'https://token.actions.githubusercontent.com', audience: 'flotila', claims: { repository: 'acme/shop-web', ref: 'refs/heads/main' },
     role: 'deployer', ttl_minutes: 15, created: new Date(Date.now() - 30 * 864e5).toISOString(), created_by: 'peter',
     last_used: new Date(Date.now() - 2 * 3600e3).toISOString(), last_subject: 'repo:acme/shop-web:ref:refs/heads/main' }],
+}
+
+// ---- status badges ----
+function badgeValue(b) {
+  if (b.kind === 'app') {
+    const a = apps.find((x) => x.id === b.target)
+    if (!a) return { value: 'unknown', color: '#9f9f9f' }
+    if (b.metric === 'version') { const i = a.image.lastIndexOf(':'); return { value: i > a.image.lastIndexOf('/') ? a.image.slice(i + 1) : 'latest', color: '#4c1' } }
+    return { value: 'running', color: '#4c1' }
+  }
+  if (b.kind === 'check') {
+    const c = checksMock.find((x) => x.id === b.target)
+    if (!c) return { value: 'unknown', color: '#9f9f9f' }
+    const v = checkView(c)
+    if (b.metric === 'status') return { value: v.status, color: v.status === 'up' ? '#4c1' : v.status === 'down' ? '#e05d44' : '#9f9f9f' }
+    const u = v.uptime[b.metric]
+    if (u == null) return { value: 'no data', color: '#9f9f9f' }
+    return { value: Math.floor(u * 100) / 100 + '%', color: u >= 99.9 ? '#4c1' : u >= 99 ? '#97ca00' : u >= 95 ? '#dfb317' : u >= 90 ? '#fe7d37' : '#e05d44' }
+  }
+  const sp = statusPagesMock.find((x) => x.name === b.target)
+  if (!sp) return { value: 'unknown', color: '#9f9f9f' }
+  const down = sp.components.filter((c) => checkView(checksMock.find((x) => x.id === c.check)).status === 'down').length
+  return down ? { value: 'degraded', color: '#dfb317' } : { value: 'operational', color: '#4c1' }
+}
+const badgeStore = (() => {
+  const b = (id, kind, target, metric, label, days) => ({ id, project: 'shop', kind, target, metric, label, created: mins(60 * 24 * days), by: 'admin' })
+  return { shop: [b('b1a2c3d4e5f6', 'app', 'shop--production--web', 'status', 'deploy', 30), b('b2b3c4d5e6f7', 'check', 'shop--storefront', '30d', 'uptime 30d', 12), b('b3c4d5e6f7a8', 'page', 'shop', 'status', 'status', 2)] }
+})()
+function badgesMock(method, project, id, body) {
+  const list = (badgeStore[project] ??= [])
+  if (method === 'GET') return list.map((b) => ({ ...structuredClone(b), ...badgeValue(b) }))
+  if (method === 'DELETE') { badgeStore[project] = list.filter((b) => b.id !== id); return null }
+  const metrics = { app: ['status', 'version'], check: ['30d', '7d', '90d', '24h', 'status'], page: ['status'] }[body.kind]
+  if (!metrics) fail(422, 'kind: app, check or page')
+  const metric = body.metric || metrics[0]
+  if (!metrics.includes(metric)) fail(422, `metric: one of ${metrics.join(', ')} for a ${body.kind} badge`)
+  const known = body.kind === 'app' ? apps.some((a) => a.id === body.target && a.project === project)
+    : body.kind === 'check' ? checksMock.some((c) => c.id === body.target && c.project === project) : statusPagesMock.some((x) => x.name === body.target && x.project === project)
+  if (!known) fail(422, `target: no ${body.kind} "${body.target ?? ''}" in project ${project}`)
+  const label = (body.label ?? '').trim() || (body.kind === 'app' ? (metric === 'version' ? 'version' : 'deploy') : body.kind === 'check' ? (metric === 'status' ? 'check' : 'uptime ' + metric) : 'status')
+  if (label.length > 40) fail(422, 'label: 1-40 characters')
+  const badge = { id: Math.random().toString(16).slice(2, 14), project, kind: body.kind, target: body.target, metric, label, created: new Date().toISOString(), by: 'admin' }
+  list.push(badge)
+  const token = 'fbg_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+  return { badge: { ...badge, ...badgeValue(badge) }, url: '/badge/' + token + '.svg' }
 }
 
 // ---- approvals (protected environments) ----

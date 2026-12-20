@@ -103,6 +103,7 @@ export default defineConfig({
           { text: 'Terminal recording', link: '/guide/terminal-recording' },
           { text: 'Notifications', link: '/guide/notifications' },
           { text: 'Uptime and status pages', link: '/guide/uptime' },
+          { text: 'Status badges', link: '/guide/badges' },
           { text: 'Events and webhooks', link: '/guide/events' },
           { text: 'Image scanning', link: '/guide/scanning' },
           { text: 'Image signatures', link: '/guide/signatures' },
