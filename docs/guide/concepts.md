@@ -106,6 +106,27 @@ reserved against the limits, per environment, and what runs now (CPU and
 memory from the metrics of the [autoscaler component](/guide/components),
 when it is installed).
 
+## Deploy history
+
+Every deploy that changes an app's job is recorded: when, the image, and
+for git builds the build and its commit. The app's **Deploys** tab lists
+the last 30 with what each changed against the one before, setting by
+setting (`image`, `services[web].cpu`, `services[web].domains`,
+`env.API_KEY`…). Env values are never shown: only that a key was added,
+removed or changed (flotila keeps a hash of each value, not the value).
+
+For apps built from a repository with a [GitHub App](/guide/github) or
+[GitLab/Gitea](/guide/gitlab) connection, a deploy also lists the
+**commits** since the previous one, with a link to the comparison on the
+forge. **Compare with current** shows what going back to an older deploy
+would change, and rolling back to an older build shows the same before
+you confirm, including the commits it takes out. Changes waiting for an
+[approval](/guide/approvals) show the same diff.
+
+Changes that do not touch the job (labels, say) are not deploys and are
+not listed. Builds made before flotila recorded commits, or from an
+uploaded directory, have no commit list.
+
 ## Release command
 
 An app's `release` runs once for every new image before that image is

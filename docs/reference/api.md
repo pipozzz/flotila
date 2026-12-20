@@ -474,6 +474,8 @@ GET    /api/approvals/{id}       one: {"id","project","environment","kind","targ
                                  "summary","fields","requested_by","requested","status","expires",
                                  "decided_by","decided","comment","error","approvers","stale"};
                                  stale: the target changed since the request
+GET    /api/approvals/{id}/diff  a waiting change to an app or a pushed build: {"changes",
+                                 "commits"} as in /api/apps/{id}/deploys/diff
 POST   /api/approvals/{id}/approve  {"comment","force"}: apply it as it was asked for → {"approval",
                                  "result"} (an admin of the project or a member of the approvers
                                  team, not who asked; the change's status code when it fails);
@@ -498,6 +500,15 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"env_restore":N}: the env of history version N (not with "env")
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
                                  "added","changed","removed","keys","restored"}; never values
+GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
+                                 "image","build","commit","current","changes" (against the one
+                                 before: [{path,kind: added|removed|changed,from,to}]; env.*
+                                 without values)}; see [Deploy history](/guide/concepts#deploy-history)
+GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the one before):
+                                 {"from","to","changes","commits":{"available","reason","back"
+                                 (to is older: the commits are undone),"commits" [{sha,message,
+                                 author,time,url}],"total","url"}} through the repository's
+                                 connection
 DELETE /api/apps/{id}
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
 POST   /api/apps/{id}/cron/{name}/run   start a cron run now (deployer)

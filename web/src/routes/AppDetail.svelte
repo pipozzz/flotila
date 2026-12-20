@@ -24,6 +24,8 @@
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
+  import Deploys from '../components/Deploys.svelte'
+  import DeployDiff from '../components/DeployDiff.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -74,6 +76,7 @@
     ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
     ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
+    { key: 'deploys', label: 'Deploys', icon: 'rollout', href: href.app(id, 'deploys') },
     { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
     ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
     ...(app?.image ? [{ key: 'security', label: 'Security', icon: 'alert', href: href.app(id, 'security') }] : []),
@@ -123,6 +126,19 @@
   }
   let deployB = $state(null) // build waiting for confirmation
   let deployOpen = $state(false)
+  // What deploying that build changes: the deploy record that ran it
+  // compared with the current one (none recorded: nothing shown).
+  let deployDiff = $state(null)
+  $effect(() => {
+    const b = deployB
+    deployDiff = null
+    if (!deployOpen || !b) return
+    api.appDeploys(id).then((ds) => {
+      const cur = ds.find((d) => d.current) ?? ds[0]
+      const to = ds.find((d) => d.build === b.id)
+      if (cur && to && cur.seq !== to.seq) return api.deployDiff(id, cur.seq, to.seq).then((r) => { if (deployB === b) deployDiff = r })
+    }).catch(() => {})
+  })
   async function deploy(b) {
     busy = true
     try { await api.deploy(id, b.id); toast(`Deploying build #${b.id}`); deployOpen = false; loadBuilds(); refresh() } catch (e) { toast(e.message, 'bad') } finally { busy = false }
@@ -228,6 +244,8 @@
       <Release {id} />
     {:else if tab === 'security' && app?.image}
       <Vulnerabilities {id} />
+    {:else if tab === 'deploys'}
+      <Deploys {id} />
     {:else if tab === 'runs'}
       <Runs {id} hasImage={!!app?.image} />
     {:else if tab === 'shell' && can.deploy(id)}
@@ -502,6 +520,9 @@
 
 <Modal bind:open={deployOpen} title="Deploy build #{deployB?.id}?">
   Instances are replaced one by one, a canary first. {#if deployB?.ref}It runs the code of <span class="mono">{deployB.ref}</span>.{/if}
+  {#if deployDiff}
+    <div class="mt-3"><p class="label mb-1.5">Compared with the current deploy</p><DeployDiff changes={deployDiff.changes} commits={deployDiff.commits} /></div>
+  {/if}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (deployOpen = false)}>Cancel</button>
     <button type="button" class="btn-primary" disabled={busy} onclick={() => deploy(deployB)}><Icon name="rotate" class="size-3.5" />{busy ? 'Deploying…' : 'Deploy'}</button>

@@ -611,6 +611,65 @@ function buildsFor(id) {
   ])
 }
 
+// Deploy history (GET /api/apps/{id}/deploys): git apps deployed builds
+// 4, 5 and 7 (commits known), image apps three image bumps.
+const deploysMock = {}
+const mockCommits = [
+  { sha: 'a41f0c9e2b7d4e1f8a6c3b5d7e9f0a1b2c3d4e5f', message: 'Fix the cart total for discounted bundles', author: 'Dana Novak' },
+  { sha: 'b7e2d19c4f6a8b0c2d4e6f8a0b1c3d5e7f9a1b3c', message: 'Add Apple Pay to the checkout', author: 'Marek Hudak' },
+  { sha: 'c93a5e7b1d2f4a6c8e0b2d4f6a8c0e1f3a5b7c9d', message: 'Bump stripe-go to v82', author: 'Dana Novak' },
+]
+function deploysFor(id) {
+  if (deploysMock[id]) return deploysMock[id]
+  const a = appDetail(id)?.app
+  const git = !!a?.source
+  const img = a?.image ?? 'ghcr.io/acme/app:1.0.0'
+  const base = img.replace(/:[^:/]+$/, '')
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+  const list = git ? [
+    { seq: 1, time: at(120), job_version: 3, image: base + ':1.13.9', build: '4', commit: mockCommits[0].sha.replace(/^a/, 'f'), changes: null },
+    { seq: 2, time: at(52), job_version: 4, image: base + ':1.14.0', build: '5', commit: mockCommits[0].sha, changes: [
+      { path: 'image', kind: 'changed', from: base + ':1.13.9', to: base + ':1.14.0' },
+      { path: 'env.FEATURE_APPLE_PAY', kind: 'added' },
+      { path: 'services[web].memory_mb', kind: 'changed', from: '256', to: '384' }] },
+    { seq: 3, time: at(3), job_version: 6, image: img, build: '7', commit: mockCommits[2].sha, changes: [
+      { path: 'image', kind: 'changed', from: base + ':1.14.0', to: img },
+      { path: 'env.STRIPE_KEY', kind: 'changed' },
+      { path: 'services[web].count', kind: 'changed', from: '2', to: '3' }] },
+  ] : [
+    { seq: 1, time: at(200), job_version: 1, image: base + ':old', changes: null },
+    { seq: 2, time: at(80), job_version: 2, image: img, changes: [
+      { path: 'image', kind: 'changed', from: base + ':old', to: img },
+      { path: 'env.LOG_LEVEL', kind: 'added' }] },
+    { seq: 3, time: at(6), job_version: 3, image: img, changes: [
+      { path: 'services[' + (a?.services?.[0]?.name ?? 'web') + '].cpu', kind: 'changed', from: '100', to: '200' },
+      { path: 'env.OLD_FLAG', kind: 'removed' }] },
+  ]
+  return (deploysMock[id] = list)
+}
+function deployDiffMock(id, q) {
+  const ds = deploysFor(id)
+  const last = ds[ds.length - 1].seq
+  const to = ds.find((d) => d.seq === +(q.get('to') || last)) ?? fail(404, `no deploy ${q.get('to')}`)
+  const from = ds.find((d) => d.seq === +(q.get('from') || to.seq - 1)) ?? fail(404, `no deploy ${q.get('from') || to.seq - 1}`)
+  const back = from.seq > to.seq
+  const [lo, hi] = back ? [to, from] : [from, to]
+  const byPath = new Map()
+  for (const d of ds) if (d.seq > lo.seq && d.seq <= hi.seq) for (const c of d.changes ?? []) {
+    const prev = byPath.get(c.path)
+    byPath.set(c.path, prev ? { ...c, from: prev.from, kind: prev.kind === 'added' ? 'added' : c.kind } : { ...c })
+  }
+  const changes = [...byPath.values()].map((c) => (back ? { ...c, from: c.to, to: c.from, kind: c.kind === 'added' ? 'removed' : c.kind === 'removed' ? 'added' : c.kind } : c))
+    .sort((a, b) => a.path.localeCompare(b.path))
+  let commits = { available: false, reason: 'the app is not built from a repository' }
+  if (from.commit && to.commit) {
+    const i = mockCommits.findIndex((c) => c.sha === lo.commit), j = mockCommits.findIndex((c) => c.sha === hi.commit)
+    const list = mockCommits.slice(i + 1, j + 1).map((c, k) => ({ ...c, time: new Date(Date.now() - (60 - k * 20) * 3600e3).toISOString(), url: `https://github.com/acme/shop-web/commit/${c.sha}` }))
+    commits = { available: true, back, commits: list, total: list.length, url: `https://github.com/acme/shop-web/compare/${lo.commit.slice(0, 7)}...${hi.commit.slice(0, 7)}` }
+  }
+  return { from: structuredClone(from), to: structuredClone(to), changes, commits }
+}
+
 const t0 = Date.now()
 function metrics(id) {
   const t = (Date.now() - t0) / 1000
@@ -2497,6 +2556,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
     const list = buildsFor(decodeURIComponent(m[1]))
     const b = { id: String(Number(list[0]?.id ?? 0) + 1), ref: body?.ref || 'main', image: '', status: 'running', deployed: false, cache: body?.no_cache ? 'fresh' : 'registry' }
@@ -3293,6 +3354,15 @@ const approvals = [
     requested_by: 'marek', via: 'session', requested: hoursAgo(50), status: 'rejected', decided_by: 'admin', decided: hoursAgo(49), comment: 'needs a maintenance window', approvers: 'release' },
 ]
 function approvalsMock(method, p, body, url) {
+  let dm
+  if ((dm = p.match(/^\/api\/approvals\/([^/]+)\/diff$/))) {
+    const a = approvals.find((x) => x.id === decodeURIComponent(dm[1])) ?? fail(404, 'no such approval')
+    if (a.kind === 'build') return { changes: [{ path: 'image', kind: 'changed', from: 'ghcr.io/acme/shop:1.14.2', to: 'ghcr.io/acme/shop:1.15.0' }],
+      commits: { available: true, commits: mockCommits.map((c, k) => ({ ...c, time: new Date(Date.now() - (3 - k) * 3600e3).toISOString(), url: `https://github.com/acme/shop-web/commit/${c.sha}` })), total: 5, url: 'https://github.com/acme/shop-web/compare/7c1e2a9...4f2a8b1' } }
+    if (a.kind !== 'app') return { changes: null, commits: { available: false, reason: 'only changes to existing apps have a diff' } }
+    return { changes: (a.fields ?? []).map((f) => (f.startsWith('env.') ? { path: f, kind: 'changed' } : f === 'image' ? { path: 'image', kind: 'changed', from: 'ghcr.io/acme/shop-api:2.3.0', to: 'ghcr.io/acme/shop-api:2.4.0' } : { path: f === 'services' ? 'services[worker].count' : f, kind: 'changed', from: '1', to: '2' })),
+      commits: { available: false, reason: 'the app is not built from a repository' } }
+  }
   const view = (a) => ({ ...structuredClone(a), ...(a.status === 'pending' ? { expires: new Date(Date.parse(a.requested) + 7 * 86400e3).toISOString() } : {}) })
   if (p === '/api/approvals') {
     const q = url.searchParams

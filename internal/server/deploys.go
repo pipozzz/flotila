@@ -1,0 +1,420 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/github"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// Deploy diff: every deploy of an app is recorded (store.Deploy: the
+// image, the build's commit, the record with env values hashed), so the
+// API can say what changed between two deploys: the settings, value by
+// value (env values only as changed), and for git builds the commits in
+// between, from the repository's connection.
+
+// deployVolatile are record fields that are not configuration.
+var deployVolatile = []string{"id", "name", "project", "environment", "build", "released", "restoring"}
+
+// deploySpec is the app as deployed, env values replaced by hashes.
+func deploySpec(a *app.App) json.RawMessage {
+	b, _ := json.Marshal(a)
+	var m map[string]any
+	json.Unmarshal(b, &m)
+	for _, k := range deployVolatile {
+		delete(m, k)
+	}
+	if src, ok := m["source"].(map[string]any); ok {
+		delete(src, "token")
+	}
+	if env, ok := m["env"].(map[string]any); ok {
+		for k, v := range env {
+			sum := sha256.Sum256([]byte(fmt.Sprint(v)))
+			env[k] = "sha256:" + hex.EncodeToString(sum[:8])
+		}
+	}
+	out, _ := json.Marshal(m)
+	return out
+}
+
+// recordDeploy notes a deploy that registered a new job version.
+func (s *Server) recordDeploy(a *app.App) {
+	v := s.jobVersion(a.ID)
+	rs, err := s.store.Deploys(a.ID)
+	if err != nil {
+		slog.Warn("deploys: list", "app", a.ID, "err", err)
+		return
+	}
+	spec := deploySpec(a)
+	if n := len(rs); n > 0 && (rs[n-1].JobVersion == v || (rs[n-1].Image == a.Image && bytes.Equal(rs[n-1].Spec, spec))) {
+		return // nothing new deployed
+	}
+	r := &store.Deploy{Time: time.Now().UTC(), JobVersion: v, Image: a.Image, Build: a.Build, Spec: spec}
+	if a.Source != nil {
+		r.Commit = s.store.ImageCommit(a.ID, a.Image)
+	}
+	if err := s.store.AddDeploy(a.ID, r); err != nil {
+		slog.Warn("deploys: record", "app", a.ID, "err", err)
+	}
+}
+
+// specChange is one setting that differs.
+type specChange struct {
+	Path string `json:"path"`           // services[web].cpu, env.API_KEY
+	Kind string `json:"kind"`           // added | removed | changed
+	From string `json:"from,omitempty"` // env values never
+	To   string `json:"to,omitempty"`
+}
+
+// flatten turns a record into path → value: objects by key, lists of
+// named objects by name, other lists as one value.
+func flatten(prefix string, v any, out map[string]string) {
+	switch x := v.(type) {
+	case map[string]any:
+		if len(x) == 0 && prefix != "" {
+			return
+		}
+		for k, e := range x {
+			p := k
+			if prefix != "" {
+				p = prefix + "." + k
+			}
+			flatten(p, e, out)
+		}
+	case []any:
+		named := len(x) > 0
+		for _, e := range x {
+			if m, ok := e.(map[string]any); !ok || itemName(m) == "" {
+				named = false
+				break
+			}
+		}
+		if named {
+			for _, e := range x {
+				m := e.(map[string]any)
+				flatten(prefix+"["+itemName(m)+"]", m, out)
+			}
+			return
+		}
+		if len(x) == 0 {
+			return
+		}
+		b, _ := json.Marshal(x)
+		out[prefix] = string(b)
+	case nil:
+	case string:
+		if x != "" {
+			out[prefix] = x
+		}
+	default:
+		b, _ := json.Marshal(x)
+		if s := string(b); s != "false" && s != "0" {
+			out[prefix] = s
+		}
+	}
+}
+
+// itemName names a list item: services, crons and links by name or db.
+func itemName(m map[string]any) string {
+	for _, k := range []string{"name", "db"} {
+		if v, ok := m[k].(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func clip(s string) string {
+	if len(s) > 300 {
+		return s[:300] + "…"
+	}
+	return s
+}
+
+// specChanges lists what differs between two specs (deploySpec form).
+func specChanges(old, new json.RawMessage) []specChange {
+	var om, nm map[string]any
+	json.Unmarshal(old, &om)
+	json.Unmarshal(new, &nm)
+	of, nf := map[string]string{}, map[string]string{}
+	flatten("", om, of)
+	flatten("", nm, nf)
+	keys := map[string]bool{}
+	for k := range of {
+		keys[k] = true
+	}
+	for k := range nf {
+		keys[k] = true
+	}
+	out := []specChange{}
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		o, inOld := of[k]
+		n, inNew := nf[k]
+		c := specChange{Path: k}
+		switch {
+		case !inOld:
+			c.Kind, c.To = "added", clip(n)
+		case !inNew:
+			c.Kind, c.From = "removed", clip(o)
+		case o != n:
+			c.Kind, c.From, c.To = "changed", clip(o), clip(n)
+		default:
+			continue
+		}
+		if strings.HasPrefix(k, "env.") { // values stay secret
+			c.From, c.To = "", ""
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// deployView is a deploy as the API shows it.
+type deployView struct {
+	*store.Deploy
+	Current bool         `json:"current"`
+	Changes []specChange `json:"changes"` // against the deploy before (nil: the first)
+}
+
+// listDeploys: GET /api/apps/{name}/deploys, newest first.
+func (s *Server) listDeploys(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.loadApp(w, r.PathValue("name"))
+	if !ok {
+		return
+	}
+	rs, err := s.store.Deploys(a.ID)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	cur := s.jobVersion(a.ID)
+	out := []deployView{}
+	for i := len(rs) - 1; i >= 0; i-- {
+		v := deployView{Deploy: rs[i], Current: i == len(rs)-1 && rs[i].JobVersion <= cur}
+		if i > 0 {
+			v.Changes = specChanges(rs[i-1].Spec, rs[i].Spec)
+		}
+		out = append(out, v)
+	}
+	writeJSON(w, out)
+}
+
+// commitRange is the commits between two deploys.
+type commitRange struct {
+	Available bool                   `json:"available"`
+	Reason    string                 `json:"reason,omitempty"` // why not
+	Back      bool                   `json:"back,omitempty"`   // the target is older: these commits are undone
+	Commits   []github.CompareCommit `json:"commits,omitempty"`
+	Total     int                    `json:"total,omitempty"`
+	URL       string                 `json:"url,omitempty"`
+}
+
+// deployDiff: GET /api/apps/{name}/deploys/diff?from=&to= (sequence
+// numbers; to: the latest, from: the one before to).
+func (s *Server) deployDiff(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.loadApp(w, r.PathValue("name"))
+	if !ok {
+		return
+	}
+	rs, err := s.store.Deploys(a.ID)
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if len(rs) == 0 {
+		httpErr(w, 404, errors.New("no deploys recorded yet"))
+		return
+	}
+	find := func(q string, def int) (*store.Deploy, error) {
+		seq := def
+		if q != "" {
+			n, err := strconv.Atoi(q)
+			if err != nil {
+				return nil, fmt.Errorf("%q: a deploy number", q)
+			}
+			seq = n
+		}
+		for _, x := range rs {
+			if x.Seq == seq {
+				return x, nil
+			}
+		}
+		return nil, fmt.Errorf("no deploy %d (the last %d are kept)", seq, store.DeploysKeep)
+	}
+	to, err := find(r.URL.Query().Get("to"), rs[len(rs)-1].Seq)
+	if err != nil {
+		httpErr(w, 404, err)
+		return
+	}
+	from, err := find(r.URL.Query().Get("from"), to.Seq-1)
+	if err != nil {
+		httpErr(w, 404, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	writeJSON(w, map[string]any{"from": from, "to": to, "changes": specChanges(from.Spec, to.Spec),
+		"commits": s.commitsBetween(ctx, a, from.Commit, to.Commit, from.Seq > to.Seq)})
+}
+
+// commitsBetween asks the app's repository connection for the commits
+// from one deploy's commit to another's (back: to is older).
+func (s *Server) commitsBetween(ctx context.Context, a *app.App, from, to string, back bool) commitRange {
+	switch {
+	case a.Source == nil || a.Source.Repo == "":
+		return commitRange{Reason: "the app is not built from a repository"}
+	case from == "" || to == "":
+		return commitRange{Reason: "a deploy's commit is not known (built before flotila recorded commits, or uploaded)"}
+	case from == to:
+		return commitRange{Available: true, Commits: []github.CompareCommit{}}
+	}
+	base, head := from, to
+	if back {
+		base, head = to, from
+	}
+	cmp, err := s.compare(ctx, a, base, head)
+	if err != nil {
+		return commitRange{Reason: err.Error()}
+	}
+	return commitRange{Available: true, Back: back, Commits: cmp.Commits, Total: cmp.Total, URL: cmp.URL}
+}
+
+// compare calls the repository's GitHub App or git connection.
+func (s *Server) compare(ctx context.Context, a *app.App, base, head string) (*github.Comparison, error) {
+	if a.Source.GitHub != "" {
+		g, err := s.connected(a.Source.GitHub)
+		if err != nil {
+			return nil, fmt.Errorf("GitHub connection %s: %w", a.Source.GitHub, err)
+		}
+		owner, repo, ok := github.ParseRepo(a.Source.Repo)
+		if !ok {
+			return nil, errors.New("not a GitHub repository")
+		}
+		t, err := ghApp(g).RepoToken(ctx, owner, repo, map[string]string{"contents": "read"})
+		if err != nil {
+			return nil, err
+		}
+		return github.Compare(ctx, ghClient(), t.Token, owner, repo, base, head)
+	}
+	if a.Source.Git == "" {
+		return nil, errors.New("the repository has no connection to ask (GitHub App, GitLab or Gitea)")
+	}
+	g, err := s.gitConn(a.Source.Git)
+	if err != nil {
+		return nil, fmt.Errorf("git connection %s: %w", a.Source.Git, err)
+	}
+	f := forgeOf(g)
+	full, ok := f.ParseRepo(a.Source.Repo)
+	if !ok {
+		return nil, errors.New("not a repository of that connection")
+	}
+	c, err := f.Compare(ctx, full, base, head)
+	if err != nil {
+		return nil, err
+	}
+	out := &github.Comparison{Total: c.Total, URL: c.URL}
+	for _, x := range c.Commits {
+		out.Commits = append(out.Commits, github.CompareCommit(x))
+	}
+	return out, nil
+}
+
+// approvalDiff: GET /api/approvals/{id}/diff, what a waiting change to an
+// app would change (a PUT, a PATCH or a pushed build), as a deploy diff
+// against the app as it is.
+func (s *Server) approvalDiff(w http.ResponseWriter, r *http.Request) {
+	ap, _, ok := s.loadApproval(w, r)
+	if !ok {
+		return
+	}
+	cur, err := s.store.Get(ap.Target)
+	if ap.Kind != "app" && ap.Kind != "build" || err != nil {
+		writeJSON(w, map[string]any{"changes": nil, "commits": commitRange{Reason: "only changes to existing apps have a diff"}})
+		return
+	}
+	var next *app.App
+	switch {
+	case ap.Kind == "build":
+		next = cloneApp(cur)
+		bid := ap.PathValues["id"]
+		bs, err := s.builds(cur.ID)
+		if err != nil {
+			httpErr(w, 502, err)
+			return
+		}
+		for _, b := range bs {
+			if b.ID == bid {
+				next.Image = b.Image
+			}
+		}
+	case ap.Method == http.MethodPatch:
+		var patch map[string]any
+		if err := json.Unmarshal([]byte(ap.Body), &patch); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		b, err := mergedApp(cur, patch)
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		next = &app.App{}
+		json.Unmarshal(b, next)
+	case ap.Method == http.MethodPut:
+		// A PUT keeps what it omits, and env keys it does not name.
+		base, _ := json.Marshal(cur)
+		var m, body map[string]any
+		json.Unmarshal(base, &m)
+		if err := json.Unmarshal([]byte(ap.Body), &body); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		for k, v := range body {
+			if e, ok := v.(map[string]any); ok && k == "env" {
+				old, _ := m["env"].(map[string]any)
+				if old == nil {
+					old = map[string]any{}
+				}
+				maps.Copy(old, e)
+				v = old
+			}
+			m[k] = v
+		}
+		b, _ := json.Marshal(m)
+		next = &app.App{}
+		json.Unmarshal(b, next)
+	default:
+		writeJSON(w, map[string]any{"changes": nil, "commits": commitRange{Reason: "deleting an app has no diff"}})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	from, to := "", ""
+	if cur.Source != nil {
+		from, to = s.store.ImageCommit(cur.ID, cur.Image), s.store.ImageCommit(cur.ID, next.Image)
+	}
+	writeJSON(w, map[string]any{"changes": specChanges(deploySpec(cur), deploySpec(next)),
+		"commits": s.commitsBetween(ctx, next, from, to, false)})
+}
+
+func cloneApp(a *app.App) *app.App {
+	b, _ := json.Marshal(a)
+	var c app.App
+	json.Unmarshal(b, &c)
+	c.Env = maps.Clone(a.Env)
+	return &c
+}

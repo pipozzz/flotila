@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -253,6 +254,114 @@ func (f *Forge) Commit(ctx context.Context, full, ref string) (string, error) {
 		return "", &Error{Status: 404, Message: "no commit " + ref}
 	}
 	return cs[0].SHA, nil
+}
+
+// CompareCommit is one commit between two revisions.
+type CompareCommit struct {
+	SHA     string    `json:"sha"`
+	Message string    `json:"message"` // the first line
+	Author  string    `json:"author"`
+	Time    time.Time `json:"time"`
+	URL     string    `json:"url,omitempty"`
+}
+
+// Comparison is the commits after base up to head, oldest first.
+type Comparison struct {
+	Commits []CompareCommit `json:"commits"`
+	Total   int             `json:"total"`            // may exceed len(Commits)
+	URL     string          `json:"url,omitempty"`    // the compare page
+	Behind  int             `json:"behind,omitempty"` // head is behind base by this many (not reported by GitLab or Gitea)
+}
+
+// Compare lists the commits after base up to head (branches, tags or SHAs).
+func (f *Forge) Compare(ctx context.Context, full, base, head string) (*Comparison, error) {
+	out := &Comparison{Commits: []CompareCommit{}}
+	if f.Kind == GitLab {
+		var res struct {
+			WebURL  string `json:"web_url"`
+			Commits []struct {
+				ID            string    `json:"id"`
+				Title         string    `json:"title"`
+				Message       string    `json:"message"`
+				AuthorName    string    `json:"author_name"`
+				AuthoredDate  time.Time `json:"authored_date"`
+				CreatedAt     time.Time `json:"created_at"`
+				CommittedDate time.Time `json:"committed_date"`
+				WebURL        string    `json:"web_url"`
+			} `json:"commits"`
+		}
+		q := url.Values{"from": {base}, "to": {head}}
+		if err := f.call(ctx, "GET", f.repoPath(full)+"/repository/compare?"+q.Encode(), nil, &res); err != nil {
+			return nil, err
+		}
+		for _, c := range res.Commits {
+			msg := c.Title
+			if msg == "" {
+				msg = c.Message
+			}
+			when := c.AuthoredDate
+			for _, t := range []time.Time{c.CreatedAt, c.CommittedDate} {
+				if when.IsZero() {
+					when = t
+				}
+			}
+			out.Commits = append(out.Commits, CompareCommit{SHA: c.ID, Message: firstLine(msg), Author: c.AuthorName, Time: when, URL: c.WebURL})
+		}
+		out.URL = res.WebURL
+		if out.URL == "" {
+			out.URL = f.URL + "/" + full + "/-/compare/" + base + "..." + head
+		}
+	} else {
+		var res struct {
+			Total   int `json:"total_commits"`
+			Commits []struct {
+				SHA     string `json:"sha"`
+				HTMLURL string `json:"html_url"`
+				Commit  struct {
+					Message string `json:"message"`
+					Author  struct {
+						Name string    `json:"name"`
+						Date time.Time `json:"date"`
+					} `json:"author"`
+				} `json:"commit"`
+			} `json:"commits"`
+		}
+		if err := f.call(ctx, "GET", f.repoPath(full)+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, &res); err != nil {
+			return nil, err
+		}
+		for _, c := range res.Commits {
+			out.Commits = append(out.Commits, CompareCommit{SHA: c.SHA, Message: firstLine(c.Commit.Message), Author: c.Commit.Author.Name, Time: c.Commit.Author.Date, URL: c.HTMLURL})
+		}
+		out.Total = res.Total
+		out.URL = f.URL + "/" + full + "/compare/" + base + "..." + head
+	}
+	if out.Total < len(out.Commits) {
+		out.Total = len(out.Commits)
+	}
+	oldestFirst(out.Commits, head)
+	return out, nil
+}
+
+// oldestFirst puts commits in order oldest first: head (included) is the
+// last; when head is not a SHA prefix (a branch), the times decide.
+func oldestFirst(cs []CompareCommit, head string) {
+	n := len(cs)
+	if n < 2 {
+		return
+	}
+	isHead := func(sha string) bool {
+		return len(head) >= 7 && strings.HasPrefix(strings.ToLower(sha), strings.ToLower(head))
+	}
+	switch {
+	case isHead(cs[n-1].SHA):
+	case isHead(cs[0].SHA), cs[0].Time.After(cs[n-1].Time):
+		slices.Reverse(cs)
+	}
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(line)
 }
 
 // File reads a file of the repository at ref (a branch, tag or SHA).

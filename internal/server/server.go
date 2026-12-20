@@ -360,6 +360,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/access/{id}/{action}", s.needAny(V, s.decideAccess))
 	mux.HandleFunc("GET /api/approvals", s.needAny(V, s.listApprovals))
 	mux.HandleFunc("GET /api/approvals/{id}", s.needAny(V, s.getApproval))
+	mux.HandleFunc("GET /api/approvals/{id}/diff", s.needAny(V, s.approvalDiff))
 	mux.HandleFunc("POST /api/approvals/{id}/approve", s.needAny(V, s.approve))
 	mux.HandleFunc("POST /api/approvals/{id}/reject", s.needAny(V, s.reject))
 	mux.HandleFunc("POST /api/rollouts", s.needAny(D, s.gate("rollout", s.createRollout)))
@@ -388,6 +389,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/builds/{id}/logs", s.need(V, s.buildLogs))
 	mux.HandleFunc("POST /api/apps/{name}/builds/{id}/deploy", s.need(D, s.gate("build.deploy", s.deployBuild)))
 	mux.HandleFunc("GET /api/apps/{name}/logs", s.need(V, s.logs))
+	mux.HandleFunc("GET /api/apps/{name}/deploys", s.need(V, s.listDeploys))
+	mux.HandleFunc("GET /api/apps/{name}/deploys/diff", s.need(V, s.deployDiff))
 	mux.HandleFunc("GET /api/apps/{name}/env/history", s.need(V, s.envHistory))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
@@ -947,6 +950,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.purgeJob(render.SnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
+	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)
 		return

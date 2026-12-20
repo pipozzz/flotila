@@ -65,7 +65,10 @@ not go on as if it were deployed.
 
 The **Approvals** page lists what waits (the sidebar shows how many),
 with who asked, when, and the fields the change touches (names only:
-env values are secrets and are never shown). Who may decide:
+env values are secrets and are never shown). **Show changes** on a
+change to an app or a pushed build shows the
+[deploy diff](/guide/concepts#deploy-history): each setting's old and new
+value, and for a build the commits it brings. Who may decide:
 
 - an admin of the project, or
 - a member of the environment's approvers team,

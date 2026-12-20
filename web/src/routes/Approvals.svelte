@@ -1,4 +1,5 @@
 <script>
+  import DeployDiff from '../components/DeployDiff.svelte'
   // Changes waiting in protected environments (deploy approvals): approve
   // (applies the change as it was asked for), reject, or withdraw your own.
   import { onDestroy } from 'svelte'
@@ -54,6 +55,13 @@
   const targetHref = (a) => (a.kind === 'database' ? href.db(a.target) : ['app', 'release', 'build'].includes(a.kind) && a.action !== 'create' ? href.app(a.target) : null)
   const fullTime = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
   $effect(() => { if (list) shared.pending = pending.length })
+  // What a waiting app change or pushed build would change (loaded on demand).
+  let diffs = $state({})
+  async function toggleDiff(a) {
+    if (diffs[a.id]) { delete diffs[a.id]; return }
+    diffs[a.id] = { loading: true }
+    try { diffs[a.id] = await api.approvalDiff(a.id) } catch (e) { diffs[a.id] = { error: e.message } }
+  }
 </script>
 
 <div class="mx-auto max-w-5xl">
@@ -90,6 +98,12 @@
               </p>
               {#if a.fields?.length}
                 <p class="mt-1.5 flex flex-wrap gap-1">{#each a.fields as f (f)}<span class="chip mono !text-[11px]">{f}</span>{/each}</p>
+              {/if}
+              {#if (a.kind === 'app' || a.kind === 'build') && a.action !== 'create' && a.action !== 'delete'}
+                <button type="button" class="mt-1.5 text-[12.5px] text-accent hover:underline" aria-expanded={!!diffs[a.id]} onclick={() => toggleDiff(a)}>{diffs[a.id] ? 'Hide changes' : 'Show changes'}</button>
+                {#if diffs[a.id]?.error}<p class="mt-1 text-[12.5px] text-bad">{diffs[a.id].error}</p>
+                {:else if diffs[a.id]?.loading}<p class="mt-1 text-[12.5px] text-faint">Loading…</p>
+                {:else if diffs[a.id]}<div class="mt-2"><DeployDiff changes={diffs[a.id].changes ?? []} commits={diffs[a.id].commits} /></div>{/if}
               {/if}
               {#if a.stale}
                 <p class="mt-1.5 flex items-start gap-1.5 text-[12.5px] text-warn">
