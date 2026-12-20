@@ -794,21 +794,24 @@ const alertKinds = [
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
+  { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
 ]
 const alertRules = [
   { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'] },
   { name: 'memory_high', kind: 'memory_high', threshold: 85, for_seconds: 300 },
+  { name: 'shop-payment-errors', kind: 'log_match', threshold: 5, for_seconds: 0, project: 'shop', environment: 'production', app: 'api', log: { text: 'payment declined', level: 'error', window_seconds: 600 }, channels: ['ops-slack'] },
 ]
 const silences = [{ id: 'a1b2c3d4', rule: 'disk_high', until: new Date(Date.now() + 3 * 3600e3).toISOString(), by: 'admin', reason: 'resizing volumes', created: new Date(Date.now() - 600e3).toISOString() }]
 const mins = (n) => new Date(Date.now() - n * 60e3).toISOString()
 const alertHist = [
+  { time: mins(4), key: 'log_match/shop-payment-errors#shop-payment-errors', rule: 'shop-payment-errors', kind: 'log_match', name: 'log rule shop-payment-errors', project: 'shop', detail: '7 log lines containing "payment declined" at level error or worse of shop/api in the last 10m0s (threshold 5); latest:\nshop--production--api/api: payment declined: card_expired (order 88412)' },
   { time: mins(12), key: 'latency_high/shop--production--web/web#shop-latency', rule: 'shop-latency', kind: 'latency_high', name: 'shop--production--web', project: 'shop', detail: 'service web responds in 1240 ms at the 95th percentile at the edge (alert at 800 ms)' },
   { time: mins(95), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', resolved: true, detail: 'service worker crashed 4 times in 15m0s, last 2m ago; see its logs (for 21m)' },
   { time: mins(116), key: 'crash_loop/shop--staging--worker/worker', rule: 'crash_loop', kind: 'crash_loop', name: 'shop--staging--worker', project: 'shop', detail: 'service worker crashed 4 times in 15m0s, last 2m ago; see its logs' },
   { time: mins(400), key: 'disk_high/fsn1-2/sda1', rule: 'disk_high', kind: 'disk_high', name: 'node fsn1-2', silenced: true, detail: 'disk sda1 on node fsn1-2 is 91% full (alert at 90%)' },
 ]
 function alertsView() {
-  const rules = alertKinds.filter((k) => !alertRules.some((r) => r.name === k.kind)).map((k) => ({ name: k.kind, kind: k.kind, threshold: k.default_threshold, for_seconds: k.default_for_seconds }))
+  const rules = alertKinds.filter((k) => k.kind !== 'log_match' && !alertRules.some((r) => r.name === k.kind)).map((k) => ({ name: k.kind, kind: k.kind, threshold: k.default_threshold, for_seconds: k.default_for_seconds }))
     .concat(alertRules).map((r) => ({ ...r, builtin: r.name === r.kind, modified: r.name === r.kind && alertRules.includes(r) }))
     .sort((a, b) => a.name.localeCompare(b.name))
   return {

@@ -2529,6 +2529,47 @@ done`
 		root.must(404, "DELETE", "/api/alerts/silences/"+silID, nil)
 	})
 
+	t.Run("log alerts", func(t *testing.T) {
+		// log_match rules count matching lines in central logs (a fake
+		// store here) and fire with sample lines.
+		root.t = t
+		rule := map[string]any{"kind": "log_match", "threshold": 3, "project": proj, "app": "it-web",
+			"log": map[string]any{"text": "payment declined", "level": "error", "window_seconds": 600}}
+		root.must(422, "PUT", "/api/alerts/rules/log_match", rule)                                                                           // needs a name of its own
+		root.must(422, "PUT", "/api/alerts/rules/it-logs", map[string]any{"kind": "log_match", "log": map[string]any{"window_seconds": 60}}) // no text or level
+		root.must(422, "PUT", "/api/alerts/rules/it-logs", map[string]any{"kind": "memory_high", "threshold": 90, "log": map[string]any{"text": "x"}})
+		root.must(200, "PUT", "/api/alerts/rules/it-logs", rule)
+		defer root.call("DELETE", "/api/alerts/rules/it-logs", nil)
+		a := root.must(200, "GET", "/api/alerts", nil)
+		var found any
+		for _, r := range get(a, "rules").([]any) {
+			if get(r, "name") == "it-logs" {
+				found = r
+			}
+			if get(r, "name") == "log_match" {
+				t.Fatalf("a built-in log_match rule: %v", r)
+			}
+		}
+		if get(found, "log", "text") != "payment declined" || get(found, "log", "window_seconds") != 600.0 {
+			t.Fatalf("rule: %v", found)
+		}
+		queries, done := fakeLogStore(t, 5)
+		defer done()
+		cs, _ := s.alertConditions(time.Now())
+		var c *condition
+		for i := range cs {
+			if cs[i].Rule == "it-logs" {
+				c = &cs[i]
+			}
+		}
+		if c == nil || c.Key != "log_match/it-logs#it-logs" || c.Project != proj || !strings.Contains(c.Detail, "5 log lines") || !strings.Contains(c.Detail, "card_expired") {
+			t.Fatalf("condition %+v of %v", c, cs)
+		}
+		if q := strings.Join(*queries, "\n"); !strings.Contains(q, `project:=`+logQuote(proj)) || !strings.Contains(q, `app:="it-web"`) {
+			t.Fatalf("queries: %s", q)
+		}
+	})
+
 	t.Run("audit chain", func(t *testing.T) {
 		// Every event carries the hash of the one before: verify checks the
 		// chain, export hands it out as JSON lines, and a changed event

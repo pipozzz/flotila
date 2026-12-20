@@ -97,6 +97,16 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   (`UNKNOWN_APP_PAGE`, kept out of the edge's env) and goes into a
   Caddyfile heredoc; `{$…}`, `{env.…}`, `{file.…}` and the heredoc marker
   are refused.
+- **Log alerts** (`log_match`) are a kind of alert whose observations are
+  per rule (`observation.rule`): every rule has its own filter, so a rule
+  must not match another rule's lines in the same scope. The filter comes
+  from fields through the log search's `logFilter` (apps and databases
+  only), never from LogsQL in the rule: rules are admin-only today, but a
+  stored query would be the one place a user's LogsQL runs. One stats
+  query per rule per alert check (20 s) instead of a stream: VictoriaLogs
+  answers counts over a window cheaply, and the alert machinery already
+  handles pending, firing, resolving and an unreachable source (unknown
+  keys keep their state).
 - **Uptime checks and status pages** run in the control plane, not in a
   job: a check is a small HTTP request or TCP dial, and the control plane
   already has the lease machinery to run each one exactly once. One lease
