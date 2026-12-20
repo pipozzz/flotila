@@ -36,6 +36,7 @@
   import { toast } from '../lib/toast.svelte.js'
   import { takeNote, linkify } from '../lib/templates.svelte.js'
   import { withTag } from '../lib/watches.js'
+  import PreviewData from '../components/PreviewData.svelte'
 
   let { id, tab } = $props()
   let note = $state(takeNote(id)) // after a template deploy: what to do next
@@ -235,6 +236,8 @@
       <button type="button" class="btn-ghost -my-1 size-7 px-0" aria-label="Dismiss" onclick={() => (note = '')}><Icon name="x" class="size-3.5" /></button>
     </div>
   {/if}
+
+  <div class="mt-5 empty:hidden"><PreviewData {id} kind="apps" /></div>
 
   <div class="mt-6"><Tabs {tabs} active={tab} /></div>
 

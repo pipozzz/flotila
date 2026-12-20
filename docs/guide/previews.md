@@ -55,6 +55,24 @@ source environment, by name, something to start with:
   first build of the branch is waited for.
 - `empty` (or no entry): as before.
 
+Apps with [volume backups](/guide/databases) (`backup.kind: volumes`)
+can bring their files along: an entry with `app` and mode `volumes`.
+
+```json
+{"app": "cms", "mode": "volumes", "max_age": "2d", "skip_services": ["cache"]}
+```
+
+The preview's copy of the app is created with its services that have
+volumes held without instances (the app's `filling`); each service's
+newest snapshot (at most `max_age` old) is restored into the copy's
+volumes with the normal volume restore job, one service after the other,
+and the service starts once its restore ends. A service without a recent
+enough backup, in `skip_services`, or whose restore fails starts with
+empty volumes. The app's page shows how it went (`GET
+/api/apps/{id}/preview-data`: filled and skipped services, the
+snapshots' size); the project settings show each service's latest
+backup size before you turn it on.
+
 The control plane starts the step once the preview's database is healthy
 (it waits up to 20 minutes) and follows it; the whole fill has 2 hours. The
 database's page in a preview shows how it went (`GET

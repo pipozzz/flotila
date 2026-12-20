@@ -2767,6 +2767,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       return { ...r, rows: r.table === 'users' ? 18234 : r.table === 'orders' ? 92311 : 410552 }
     }) }
   }
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/preview-data$/))) {
+    const id = decodeURIComponent(m[1])
+    if (!id.startsWith('shop--pr-412--')) return {}
+    const started = new Date(Date.now() - 3 * 3600e3)
+    return { db: id, source: id.replace('pr-412', 'staging'), mode: 'volumes', status: 'done', started: started.toISOString(),
+      finished: new Date(started.getTime() + 95e3).toISOString(), filled: ['web'], skipped: ['worker: skipped'], size: 734003200 }
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/preview-data$/))) {
     const id = decodeURIComponent(m[1])
     if (id !== 'shop--pr-412--main') return {}

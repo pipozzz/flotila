@@ -38,6 +38,15 @@ type PreviewData struct {
 	// (app.MaskRule); Clone: a restore with mask, not a preview.
 	Masked int  `json:"masked,omitempty"`
 	Clone  bool `json:"clone,omitempty"`
+	// Mode volumes (DB is then the copy app's ID, Source the source
+	// app's): Services left to fill, the one being restored (Service, with
+	// RestoreID), and what came of each: Filled, Skipped ("svc: why").
+	Services  []string          `json:"services,omitempty"`
+	Snapshots map[string]string `json:"snapshots,omitempty"` // service → snapshot ID
+	Service   string            `json:"service,omitempty"`
+	Filled    []string          `json:"filled,omitempty"`
+	Skipped   []string          `json:"skipped,omitempty"`
+	Size      int64             `json:"size,omitempty"` // bytes in the snapshots used
 
 	Owner      string    `json:"owner,omitempty"`
 	LeaseUntil time.Time `json:"lease_until,omitzero"`

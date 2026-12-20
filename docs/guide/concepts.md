@@ -67,8 +67,9 @@ environment `from`, `created_by`, `created`, `expires`, `status`.
   given one the same way.
 - `data` fills the copied databases the way
   [preview data](/guide/previews) does: `"previews"` uses the project's
-  `previews.data` (latest backup restored, or a seed command), or give a
-  list in the same form. Without it the databases start empty.
+  `previews.data` (latest backup restored, or a seed command; apps'
+  volumes too with mode `volumes`), or give a list in the same form.
+  Without it the databases and volumes start empty.
 - A control-plane loop removes expired environments (as the worker
   `ttl`, recorded in the event log). The environment previews are copied
   from, or a project's last environment, is not removed; the attempt

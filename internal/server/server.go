@@ -449,6 +449,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/preview-data", s.need(V, s.getPreviewData))
+	mux.HandleFunc("GET /api/apps/{name}/preview-data", s.need(V, s.getAppPreviewData))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
 	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB)) // SQL console; writes: admin
 	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
@@ -508,6 +509,8 @@ type appSummary struct {
 	Status      string            `json:"status"`
 	Services    []svcSummary      `json:"services"`
 	Labels      map[string]string `json:"labels,omitempty"`
+	// VolumeBackups: backup kind volumes (copies can start from it).
+	VolumeBackups bool `json:"volume_backups,omitempty"`
 }
 
 type svcSummary struct {
@@ -516,6 +519,7 @@ type svcSummary struct {
 	Count    int    `json:"count"`
 	Running  int    `json:"running"`
 	Sleeping bool   `json:"sleeping,omitempty"`
+	Volumes  int    `json:"volumes,omitempty"`
 }
 
 func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
@@ -531,7 +535,8 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
-			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels}
+			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels,
+			VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes}
 		if a.Image == "" && a.Source != nil {
 			sum.Status = "awaiting build"
 		}
@@ -546,7 +551,7 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		}
 		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
 		for _, sv := range a.Services {
-			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count, Sleeping: a.Asleep(sv.Name)}
+			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count, Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes)}
 			if sc, ok := a.Scheduled[sv.Name]; ok && (sv.Autoscale == nil || sc.Off()) {
 				ss.Count = sc.Count // the schedule's entry in force
 			}
@@ -725,11 +730,19 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	a.KeepSleep(old)  // the sleep state too
 	a.Scheduled = nil // owned by the platform: the entries in force
 	a.Restoring = nil // and a volume restore in progress
+	a.Filling = nil   // and services waiting for their volumes' data
 	if old != nil {
 		a.Scheduled = old.Scheduled
 		if old.Restoring != nil && a.Service(old.Restoring.Service) != nil {
 			a.Restoring = old.Restoring
 		}
+		for _, sv := range old.Filling {
+			if a.Service(sv) != nil {
+				a.Filling = append(a.Filling, sv)
+			}
+		}
+	} else {
+		a.Filling = s.volumeDataHold(&a) // a copy whose volumes get data
 	}
 	if a.Restarted == "" && old != nil {
 		a.Restarted = old.Restarted // set by a redeploy; a full PUT need not repeat it

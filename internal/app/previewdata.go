@@ -26,12 +26,19 @@ type PreviewData struct {
 	// links), e.g. ["npm", "run", "seed"].
 	App     string   `json:"app,omitempty"`
 	Command []string `json:"command,omitempty"`
+	// Mode volumes: App is an app of the source environment with volume
+	// backups (backup kind volumes); its copy's services with volumes are
+	// held without instances until each service's newest snapshot (at
+	// most MaxAge old) is restored into the copy's volumes. SkipServices
+	// start empty instead.
+	SkipServices []string `json:"skip_services,omitempty"`
 }
 
 const (
 	PreviewDataEmpty  = "empty"
 	PreviewDataBackup = "backup"
 	PreviewDataSeed   = "seed"
+	PreviewDataVolume = "volumes"
 
 	DefaultPreviewDataAge = 7 * 24 * time.Hour
 )
@@ -65,16 +72,37 @@ func validatePreviewData(ds []PreviewData) []error {
 	seen := map[string]bool{}
 	for i, d := range ds {
 		pre := fmt.Sprintf("previews.data[%d]: ", i)
-		if err := ValidSegment("db", d.DB); err != nil {
-			errs = append(errs, errors.New(pre+err.Error()))
+		if d.Mode == PreviewDataVolume {
+			if d.DB != "" {
+				errs = append(errs, errors.New(pre+"mode volumes takes an app, not a db"))
+			}
+			if err := ValidSegment("app", d.App); err != nil {
+				errs = append(errs, errors.New(pre+"volumes needs app: "+err.Error()))
+			}
+			if seen["app:"+d.App] {
+				errs = append(errs, fmt.Errorf(pre+"app %q twice", d.App))
+			}
+			seen["app:"+d.App] = true
+		} else {
+			if err := ValidSegment("db", d.DB); err != nil {
+				errs = append(errs, errors.New(pre+err.Error()))
+			}
+			if seen[d.DB] {
+				errs = append(errs, fmt.Errorf(pre+"database %q twice", d.DB))
+			}
+			seen[d.DB] = true
 		}
-		if seen[d.DB] {
-			errs = append(errs, fmt.Errorf(pre+"database %q twice", d.DB))
+		if d.Mode != PreviewDataVolume && len(d.SkipServices) > 0 {
+			errs = append(errs, errors.New(pre+"skip_services is for mode volumes"))
 		}
-		seen[d.DB] = true
+		for _, sv := range d.SkipServices {
+			if err := ValidSegment("service", sv); err != nil {
+				errs = append(errs, errors.New(pre+"skip_services: "+err.Error()))
+			}
+		}
 		switch d.Mode {
 		case PreviewDataEmpty:
-		case PreviewDataBackup:
+		case PreviewDataBackup, PreviewDataVolume:
 			if d.MaxAge != "" {
 				if a, err := ParseAge(d.MaxAge); err != nil {
 					errs = append(errs, errors.New(pre+"max_age: "+err.Error()))
@@ -90,13 +118,13 @@ func validatePreviewData(ds []PreviewData) []error {
 				errs = append(errs, errors.New(pre+"seed needs a command"))
 			}
 		default:
-			errs = append(errs, fmt.Errorf(pre+"mode: empty, backup or seed (got %q)", d.Mode))
+			errs = append(errs, fmt.Errorf(pre+"mode: empty, backup, seed or volumes (got %q)", d.Mode))
 		}
-		if d.Mode != PreviewDataSeed && (d.App != "" || len(d.Command) > 0) {
-			errs = append(errs, errors.New(pre+"app and command are for mode seed"))
+		if d.Mode != PreviewDataSeed && len(d.Command) > 0 || d.Mode != PreviewDataSeed && d.Mode != PreviewDataVolume && d.App != "" {
+			errs = append(errs, errors.New(pre+"app is for modes seed and volumes, command for seed"))
 		}
-		if d.Mode != PreviewDataBackup && d.MaxAge != "" {
-			errs = append(errs, errors.New(pre+"max_age is for mode backup"))
+		if d.Mode != PreviewDataBackup && d.Mode != PreviewDataVolume && d.MaxAge != "" {
+			errs = append(errs, errors.New(pre+"max_age is for modes backup and volumes"))
 		}
 	}
 	return errs

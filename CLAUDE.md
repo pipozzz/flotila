@@ -191,7 +191,9 @@ PR previews (GitHub/GitLab; `previews.data` per database: the
 source's latest backup restored or a seed run of the preview's app, a
 loop under a lease, `server/previewdata.go`); environment copy (with a
 `ttl`: ephemeral, removed by a loop under a lease when it expires, PATCH
-moves the expiry, `data` fills like previews, `flotila env create|extend|keep|delete`,
+moves the expiry, `data` fills like previews, `flotila env create|extend|keep|delete`, data mode `volumes`: an app's
+volume backups restored into the copy while its services are held,
+`App.Filling`, `server/volumedata.go`,
 `server/ephemeral.go`, `store/ephemeral.go`); users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,

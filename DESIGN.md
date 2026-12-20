@@ -777,6 +777,16 @@ data, so only the project's admins get them.
   leaving a copy that looks done. Masking runs after the restore rather
   than in the dump stream: the restore path stays the one backups use,
   at the cost of a window in which the copy holds real rows.
+- **Volume data in copies** (preview data mode `volumes`,
+  `server/volumedata.go`): the record is queued before the copy is made,
+  and putApp creates an app with a waiting record already held
+  (`App.Filling`, rendered like a volume restore: count 0), so no
+  instance ever writes into a volume that is about to be overwritten and
+  the deploy of the copy simply waits. The restore is the existing
+  volume restore job pointed at the source app's snapshot: snapshots
+  store paths as `/data/<service>/<volume>`, not host paths, so they
+  restore into any app with the same service and volume names. Services
+  are filled one at a time because an app has one restore job ID.
 - **Project digests** (`Project.Digest`, `server/digest.go`): the
   summary is computed from what is already recorded (the event log for
   deploys, builds, alerts and incidents with the DORA code for the

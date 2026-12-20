@@ -97,6 +97,10 @@ type App struct {
 	// rolled out like any change; an image tagged latest is pulled again).
 	// Deploy hooks set it; a write without it keeps the stored one.
 	Restarted string `json:"restarted,omitempty"`
+	// Filling: services of a copy (preview, environment copy) held without
+	// instances until their volumes are filled from the source app's
+	// backup (server/volumedata.go). Set by the platform, never by a PUT.
+	Filling []string `json:"filling,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.
@@ -573,7 +577,7 @@ type VolumeRestore struct {
 
 // Restoring reports whether the service waits for a volume restore.
 func (a *App) RestoringService(svc string) bool {
-	return a.Restoring != nil && a.Restoring.Service == svc
+	return a.Restoring != nil && a.Restoring.Service == svc || slices.Contains(a.Filling, svc)
 }
 
 // HasVolumes reports whether any service has a volume.
