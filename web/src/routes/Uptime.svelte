@@ -85,7 +85,7 @@
       <div class="card mt-3 flex flex-col items-center px-6 py-12 text-center">
         <span class="flex size-12 items-center justify-center rounded-2xl bg-accent/10 text-accent"><Icon name="globe" class="size-5" /></span>
         <h3 class="mt-4 text-[16px] font-semibold">No checks yet</h3>
-        <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: request <code class="mono">https://shop.example.com/health</code> every minute and expect a 2xx, or open a connection to a database port.</p>
+        <p class="mt-1 max-w-md text-[13.5px] text-muted">For example: request <code class="mono">https://shop.example.com/health</code> every minute and expect a 2xx, open a connection to a database port, or expect a nightly job to ping a heartbeat URL.</p>
         {#if can.deployAny()}<button type="button" class="btn-primary mt-5" onclick={() => (formOpen = true)}><Icon name="plus" class="size-3.5" />New check</button>{/if}
       </div>
     {:else}
@@ -109,7 +109,7 @@
                     <span class="size-2.5 shrink-0 rounded-full {st.dot}" title={st.label}></span>
                     <span class="min-w-0">
                       <span class="block truncate font-medium group-hover:text-accent">{c.name} <span class="font-normal text-faint">· {c.project}</span></span>
-                      <span class="mono block truncate text-[11.5px] text-faint">{c.type === 'tcp' ? 'tcp://' : ''}{c.target} · {every(c.interval_seconds)}</span>
+                      <span class="mono block truncate text-[11.5px] text-faint">{#if c.type === 'heartbeat'}heartbeat · expected {every(c.interval_seconds)}{:else}{c.type === 'tcp' ? 'tcp://' : ''}{c.target} · {every(c.interval_seconds)}{/if}</span>
                     </span>
                   </a>
                   {#if c.status === 'down' && c.last?.error}<p class="mt-1 truncate pl-5 text-[12px] text-bad">{c.last.error}</p>{/if}

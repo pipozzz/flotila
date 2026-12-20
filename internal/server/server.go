@@ -423,6 +423,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/resync", s.need(A, s.resyncDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.
 	mux.HandleFunc("POST /hooks/{name}", s.webhook)
+	for _, m := range []string{"GET", "POST", "HEAD"} { // heartbeat checks, the token is the secret
+		mux.HandleFunc(m+" /ping/{token}", s.ping)
+		mux.HandleFunc(m+" /ping/{token}/{kind}", s.ping)
+	}
 	mux.HandleFunc("POST /hooks/github/{name}", s.githubWebhook) // HMAC with the GitHub App's secret
 	mux.HandleFunc("POST /hooks/git/{name}", s.gitWebhook)       // GitLab token or Gitea HMAC
 	// MCP for AI agents: authenticates itself, its tools go through need(...).

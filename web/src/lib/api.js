@@ -315,7 +315,7 @@ export const api = {
   // Uptime checks and public status pages.
   checks: () => req('GET', '/api/checks'),
   check: (id) => req('GET', `/api/checks/${enc(id)}`),
-  putCheck: (id, body) => req('PUT', `/api/checks/${enc(id)}`, body),
+  putCheck: (id, body, rotateToken) => req('PUT', `/api/checks/${enc(id)}${rotateToken ? '?rotate_token=true' : ''}`, body),
   deleteCheck: (id) => req('DELETE', `/api/checks/${enc(id)}`),
   runCheck: (id) => req('POST', `/api/checks/${enc(id)}/run`),
   statusPages: () => req('GET', '/api/status-pages'),

@@ -43,6 +43,44 @@ the internet would see only for public URLs going through the edge. A
 check of an internal address (a database port, a service on a private
 network) works as well, but does not prove the edge or DNS work.
 
+### Heartbeats
+
+A **heartbeat** check makes no request: a job pings its URL when it ran,
+and the check goes down when the ping does not come. Use it for cron jobs
+(flotila's or any other), backups and reports that run outside flotila, or
+a CI pipeline that must run every night: a job that silently stops running
+is noticed.
+
+```sh
+curl -X PUT -H "Authorization: Bearer $T" $URL/api/checks/shop--nightly-export \
+  -d '{"type":"heartbeat","interval_seconds":86400,"grace_seconds":1800}'
+# → "ping_path": "/ping/3f9a…"
+```
+
+- `interval_seconds` is how often the job runs (30 seconds to 35 days,
+  default a day) and `grace_seconds` how late a ping may be (default 5
+  minutes, at most 7 days). No ping within interval + grace after the
+  last one (or after the check was created) records a failure, *missed*,
+  and another one every interval while none comes.
+- `GET|POST|HEAD <flotila>/ping/<token>` records a successful run.
+  `/start` before the job runs lets the success ping record how long the
+  run took (the chart shows run times), and a missed ping after a start
+  says the run did not finish. `/fail` records a failed run; the request
+  body (its first 200 bytes) becomes the error.
+- The token is the only secret: the API never returns it, only the
+  `ping_path` to deployers of the check's project (the check page shows
+  the full URL with a copy button and a crontab example). **New URL** on
+  the check page (`PUT …?rotate_token=true`) replaces it; the old one
+  answers 404 from then on.
+- A paused heartbeat records pings but never a missed one. Alerts and
+  status pages treat it like any other check.
+
+```sh
+0 3 * * * curl -fsS -m 10 https://flotila.example.com/ping/3f9a…/start; \
+  ./export.sh && curl -fsS -m 10 https://flotila.example.com/ping/3f9a… \
+  || curl -fsS -m 10 --data-raw "exit $?" https://flotila.example.com/ping/3f9a…/fail
+```
+
 ### Alerts
 
 `check_down` fires when a check failed a number of times in a row:
