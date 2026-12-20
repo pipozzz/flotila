@@ -46,6 +46,50 @@ user: DB_USER, password: DB_PASSWORD, database: DB_NAME}}]` (also
 A template may carry a `version:` (quoted, e.g. `"1.2.0"`). Apps deployed
 from it then also get the label `template-version`.
 
+## Save an app as a template
+
+An app that is set up well (services, resources, env keys, databases,
+volumes, health checks) can become a template to stamp it out again: in
+the app's menu, *Save as template*, or
+
+```
+POST /api/apps/{id}/template
+{"name": "shop", "env": {"LOG_LEVEL": "input", "SENTRY_DSN": "omit"},
+ "include_values": false, "save": true}
+```
+
+The answer is the template's YAML, its inputs (`inputs`: each param with
+where it comes from) and `notes` on what was left out. Without `save` it
+is only a preview; with `save: true` (admin, like `PUT
+/api/templates/{name}`) it is stored as a custom template (409 if one of
+that name exists, unless `replace: true`). From the command line:
+`flotila templates save project/env/app [-name N] [-o file]` (`-o`
+writes the file instead of saving it).
+
+What the template gets:
+
+- The app as `${name}`: its image (or git source, without a token),
+  services, resources, volumes, health checks, cron jobs, release command,
+  labels (a new `template` label), volume backups.
+- Its linked databases, renamed after the instance: `shop-db` of the app
+  `shop` becomes `${name}-db`, with their kind, version, resources and
+  backup settings. Data is not copied.
+- Every domain (and `redirect_from`) as a required input.
+- Every env value as an input. Keys that look secret (`PASSWORD`,
+  `SECRET`, `TOKEN`, `KEY`, `DSN`, `SALT`, ...) become secret inputs,
+  generated at deploy; the others plain inputs. `env` sets the choice per
+  key: `input`, `secret` or `omit`.
+- Env values stay on the server: an input has no default unless the
+  request asks for `include_values: true`, which only a project admin may.
+  Then a plain input's default is the app's current value; secret inputs
+  never carry one. A saved template is readable by every user, so only
+  include values that may be shared.
+- Left out, with a note: env groups (they belong to the project), a
+  `tcp_port` (unique in the cluster), `basic_auth` (password hashes), a
+  backup of kind `postgres`/`volume` (its source), maintenance mode.
+
+Deploying the template gives an equivalent app under the new name.
+
 ## Registries
 
 A registry is a repository of templates that flotila fetches, so a new

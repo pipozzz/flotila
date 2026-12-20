@@ -36,6 +36,9 @@ const cliUsage = `usage:
   flotila templates index [-dir .] [-key FILE]  write index.json (and index.json.sig
                                                with -key) for a template registry
   flotila templates keygen [-o FILE]            new signing key; prints the public key
+  flotila templates save APP [-name N] [-values] [-replace] [-o FILE]
+                                               save an app (project/env/name) as a
+                                               custom template; -o writes the file instead
 
 FLOTILA_URL (https://admin.example.com) and FLOTILA_TOKEN (an API token)
 select the server (or what flotila login stored); FLOTILA_INSECURE=true
@@ -230,9 +233,12 @@ func importCompose(args []string) error {
 
 // templatesCmd: tools for maintainers of a template registry. Offline.
 func templatesCmd(args []string) error {
+	if len(args) > 0 && args[0] == "save" {
+		return templatesSave(args[1:])
+	}
 	if len(args) == 0 || (args[0] != "index" && args[0] != "keygen") {
 		fmt.Fprint(os.Stderr, cliUsage)
-		return errors.New("templates: index or keygen")
+		return errors.New("templates: index, keygen or save")
 	}
 	fs := flag.NewFlagSet("templates "+args[0], flag.ContinueOnError)
 	dir := fs.String("dir", ".", "registry repository (templates/<name>/template.yaml)")
@@ -280,6 +286,60 @@ func templatesCmd(args []string) error {
 		}
 	}
 	fmt.Fprintln(os.Stderr, "wrote", filepath.Join(*dir, "index.json"))
+	return nil
+}
+
+// templatesSave: flotila templates save APP: the app as a template, saved
+// on the server or (-o) written to a file.
+func templatesSave(args []string) error {
+	a := newAppFlags("templates save", false)
+	name := a.fs.String("name", "", "template name (default: the app's name)")
+	values := a.fs.Bool("values", false, "current env values as the inputs' defaults (project admin; never secret keys)")
+	replace := a.fs.Bool("replace", false, "replace a custom template of that name")
+	out := a.fs.String("o", "", "write the YAML to this file (- for stdout) instead of saving it")
+	a.fs.Usage = func() { fmt.Fprint(os.Stderr, cliUsage) }
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 1 {
+		*a.app = pos[0]
+	} else if len(pos) > 1 {
+		return errors.New("templates save: one app")
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var res struct {
+		Name  string   `json:"name"`
+		YAML  string   `json:"yaml"`
+		Notes []string `json:"notes"`
+		Saved bool     `json:"saved"`
+	}
+	body := map[string]any{"name": *name, "include_values": *values, "save": *out == "", "replace": *replace}
+	if err := c.doJSON("POST", appPath(id, "/template"), body, &res); err != nil {
+		return err
+	}
+	for _, n := range res.Notes {
+		fmt.Fprintln(os.Stderr, "note:", n)
+	}
+	switch {
+	case *out == "-":
+		_, err = os.Stdout.WriteString(res.YAML)
+		return err
+	case *out != "":
+		if err := os.WriteFile(*out, []byte(res.YAML), 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "wrote %s; add it with PUT /api/templates/%s\n", *out, res.Name)
+		return nil
+	}
+	fmt.Printf("saved the template %s; deploy it from the Templates page or POST /api/templates/%s/deploy\n", res.Name, res.Name)
 	return nil
 }
 

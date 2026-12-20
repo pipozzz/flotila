@@ -422,6 +422,10 @@ GET    /api/templates            custom, registry and built-in ones, each with s
                                  GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)
 POST   /api/templates/{ref}/deploy  {"project","environment","name","params","dry_run"} (deployer);
                                  ref: "registry:name", or a name (custom, then registries, then built in)
+POST   /api/apps/{id}/template  {"name","title","description","env":{KEY:"input"|"secret"|"omit"},
+                                 "include_values","save","replace"} → {name, yaml, inputs, notes, saved}:
+                                 the app and its databases as a template (include_values: project admin;
+                                 save: admin); see [Save an app as a template](/guide/templates#save-an-app-as-a-template)
 GET    /api/template-registries  registries with their last refresh; GET /api/template-registries/{name}
 PUT    /api/template-registries/{name}  {"url","ref","public_key","refresh_hours"} (admin): saves and
                                  fetches at once (the result's error says if that failed)

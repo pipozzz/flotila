@@ -38,8 +38,10 @@
   import { withTag } from '../lib/watches.js'
   import PreviewData from '../components/PreviewData.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
+  import SaveTemplate from '../components/SaveTemplate.svelte'
 
   let { id, tab } = $props()
+  let templateOpen = $state(false)
   let note = $state(takeNote(id)) // after a template deploy: what to do next
   // A watch that found a newer image for this app.
   let updates = $state([]) // [{ watch, newest, image, rollout, status }]
@@ -200,6 +202,7 @@
           <a class="btn-outline" href="https://{d}" target="_blank" rel="noopener"><Icon name="external" class="size-3.5" />Open</a>
         {/each}
         {#if can.deploy(id)}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
+        {#if app}<button type="button" class="btn-outline" title="Make a template of this app and its databases" onclick={() => (templateOpen = true)}><Icon name="template" class="size-3.5" />Save as template</button>{/if}
         {#if hasSource && can.deploy(id)}
           <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
         {/if}
@@ -516,6 +519,8 @@
     {/if}
   </div>
 {/if}
+
+{#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
 
 <Modal bind:open={buildOpen} title="New build">
   <form id="build-form" onsubmit={build}>

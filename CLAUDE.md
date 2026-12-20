@@ -470,7 +470,12 @@ costs at measured sizes, `volume_high` alert with `growth`, health check
 version, a check's uptime, a status page's state; per project (admin), stored by the token's
 hash in `flotila/badges/`, label and value only, unknown/revoked = grey 404, cached 30 s +
 `max-age=60`; Badges card in project settings; `server/badges.go`, `store/badges.go`,
-docs/guide/badges.md).
+docs/guide/badges.md); apps saved as templates (`POST /api/apps/{id}/template`:
+the app and its linked databases as `${name}`/`${name}-<suffix>`, env values as
+params (secret-looking keys generated, values only with `include_values` for the
+project's admin), domains as required params, `save` stores a custom template
+(admin); "Save as template" on the app page, `flotila templates save`;
+`templates/fromapp.go`, `server/templates.go`, docs/guide/templates.md).
 
 What is planned next: the open GitHub issues.
 
