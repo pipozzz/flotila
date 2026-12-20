@@ -425,6 +425,10 @@ export const api = {
   putTemplate: (n, src) => req('PUT', `/api/templates/${enc(n)}`, src, { text: true }),
   deleteTemplate: (n) => req('DELETE', `/api/templates/${enc(n)}`),
   deployTemplate: (n, body) => req('POST', `/api/templates/${enc(n)}/deploy`, body),
+  // An app (with its linked databases) as a template: {name, title,
+  // description, env: {KEY: input|secret|omit}, include_values, save,
+  // replace} → {name, yaml, inputs, notes, saved}.
+  appTemplate: (id, body) => req('POST', `/api/apps/${enc(id)}/template`, body),
   // Template registries (index.json at a URL, cached in Nomad Variables);
   // their templates are "registry:name". Refresh: 502 with {error, registry}.
   templateRegistries: () => req('GET', '/api/template-registries'),

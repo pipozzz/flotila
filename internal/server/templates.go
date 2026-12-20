@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/templates"
 )
@@ -267,6 +268,85 @@ func (s *Server) deployTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.runPlan(r, pl) {
 		w.WriteHeader(http.StatusUnprocessableEntity)
+	}
+	writeJSON(w, out)
+}
+
+type appTemplateBody struct {
+	Name          string            `json:"name"`
+	Title         string            `json:"title"`
+	Description   string            `json:"description"`
+	IncludeValues bool              `json:"include_values"`
+	Env           map[string]string `json:"env"`
+	Save          bool              `json:"save"`
+	Replace       bool              `json:"replace"`
+}
+
+// appTemplate: POST /api/apps/{name}/template makes a template of an app
+// and the databases it links: the YAML and its inputs, stored as a custom
+// template with save. Env values go in only with include_values, for the
+// project's admins; saving needs the account's admin role, as PUT
+// /api/templates does.
+func (s *Server) appTemplate(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.Get(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	var b appTemplateBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil && !errors.Is(err, io.EOF) {
+		httpErr(w, 400, err)
+		return
+	}
+	id := who(r)
+	if b.IncludeValues && !id.roleIn(a.Project).Allows(auth.Admin) {
+		httpErr(w, 403, errors.New("include_values: env values are for the project's admins"))
+		return
+	}
+	if b.Save && !id.global().Allows(auth.Admin) {
+		httpErr(w, 403, errors.New("save: custom templates are for admins"))
+		return
+	}
+	dbs := map[string]*app.Database{}
+	for _, l := range a.Databases {
+		d, err := s.store.GetDB(l.DB)
+		if err != nil {
+			httpErr(w, 500, fmt.Errorf("database %s: %w", l.DB, err))
+			return
+		}
+		dbs[l.DB] = d
+	}
+	if b.Description == "" {
+		b.Description = "Made from the app " + a.Name + "."
+	}
+	d, err := templates.FromApp(a, dbs, templates.FromAppOptions{Name: b.Name, Title: b.Title,
+		Description: b.Description, IncludeValues: b.IncludeValues, Env: b.Env})
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	out := map[string]any{"name": d.Template.Name, "yaml": d.YAML, "inputs": d.Inputs, "notes": d.Notes, "saved": false}
+	if b.Save {
+		n := d.Template.Name
+		if slices.ContainsFunc(templates.Builtin(), func(t *templates.Template) bool { return t.Name == n }) {
+			httpErr(w, 409, fmt.Errorf("%s is a built-in template; pick another name", n))
+			return
+		}
+		if _, err := s.store.GetTemplate(n); err == nil && !b.Replace {
+			httpErr(w, 409, fmt.Errorf("a custom template %s exists; pick another name or replace it", n))
+			return
+		} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+			httpErr(w, 500, err)
+			return
+		}
+		if err := s.store.PutTemplate(n, []byte(d.YAML)); err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+		out["saved"] = true
 	}
 	writeJSON(w, out)
 }

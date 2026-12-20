@@ -161,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/templates/{name}", s.need(A, s.putTemplate))
 	mux.HandleFunc("DELETE /api/templates/{name}", s.need(A, s.deleteTemplate))
 	mux.HandleFunc("POST /api/templates/{name}/deploy", s.needAny(D, s.deployTemplate))
+	mux.HandleFunc("POST /api/apps/{name}/template", s.need(V, s.appTemplate))
 	mux.HandleFunc("GET /api/template-registries", s.need(V, s.listTemplateRegistries))
 	mux.HandleFunc("GET /api/template-registries/{name}", s.need(V, s.getTemplateRegistry))
 	mux.HandleFunc("PUT /api/template-registries/{name}", s.need(A, s.putTemplateRegistry))

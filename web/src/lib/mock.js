@@ -1253,6 +1253,70 @@ function templateRegistriesMock(method, p, body) {
   else templateRegistries.push(r)
   return structuredClone(templateRegistries.find((x) => x.name === name))
 }
+// Save an app as a template (POST /api/apps/{id}/template): the app and its
+// linked databases with env values as inputs, secret-looking keys generated.
+const secretKeyRe = /PASSWORD|PASSWD|PASSPHRASE|SECRET|TOKEN|KEY|PRIVATE|CREDENTIAL|SALT|SIGNING|DSN|(^|_)PASS($|_)|(^|_)AUTH($|_)/
+function appTemplateMock(id, b = {}) {
+  const d = appDetail(id), a = d.app
+  const name = b.name || a.name
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) || name.length > 30) fail(422, `template name "${name}": lowercase letters, digits and single dashes, at most 30 characters`)
+  if (b.include_values && !['admin'].includes(me.role)) fail(403, "include_values: env values are for the project's admins")
+  for (const [k, m] of Object.entries(b.env ?? {})) {
+    if (!d.env_keys.includes(k)) fail(422, `env ${k}: the app has no such key`)
+    if (!['input', 'secret', 'omit'].includes(m)) fail(422, `env ${k}: input, secret or omit`)
+  }
+  const used = new Set(['name']), inputs = [], notes = []
+  const param = (base) => { base = base.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, ''); let n = base; for (let i = 2; used.has(n); i++) n = `${base}_${i}`; used.add(n); return n }
+  const body = a.source ? { source: { ...a.source } } : { image: a.image }
+  const labels = { ...(a.labels ?? {}) }; delete labels.template; delete labels['template-version']
+  if (Object.keys(labels).length) body.labels = labels
+  if (a.release?.length) body.release = a.release
+  if (a.cron?.length) body.cron = a.cron
+  if (a.backup?.kind === 'volumes') body.backup = a.backup
+  const databases = {}, renamed = {}
+  const links = (a.databases ?? []).map((l) => {
+    const db = dbs.find((x) => x.id === l.db)
+    const n = db.name.startsWith(a.name + '-') ? '${name}' + db.name.slice(a.name.length) : '${name}-' + db.name
+    renamed[db.name] = n
+    databases[n] = { kind: db.kind, ...(db.version ? { version: db.version } : {}), ...(db.backup ? { backup: typeof db.backup === 'object' ? db.backup : { schedule: '0 3 * * *' } } : {}) }
+    return { db: n, ...(l.env && l.env !== 'DATABASE_URL' && l.env !== 'REDIS_URL' ? { env: l.env } : {}), ...(l.pooled ? { pooled: true } : {}), ...(l.replica ? { replica: true } : {}), ...(l.role ? { role: l.role } : {}) }
+  })
+  if (links.length) body.databases = links
+  const domain = (dom, title) => { const n = param('domain'); inputs.push({ name: n, title, description: 'was ' + dom, required: true, kind: 'domain', key: dom }); return '${' + n + '}' }
+  body.services = a.services.map((sv) => {
+    const o = JSON.parse(JSON.stringify(sv))
+    if (o.domains) o.domains = o.domains.map((x) => domain(x, 'Domain of ' + sv.name))
+    if (o.redirect_from) o.redirect_from = o.redirect_from.map((x) => domain(x, 'Redirect to ' + sv.name + ' from'))
+    if (o.tcp_port) { notes.push(`service ${sv.name}: tcp_port ${o.tcp_port} is unique in the cluster: left out`); delete o.tcp_port }
+    if (o.basic_auth) { notes.push(`service ${sv.name}: basic_auth (password hashes) left out`); delete o.basic_auth }
+    delete o.maintenance
+    for (const dep of o.depends_on ?? []) if (renamed[dep.database]) dep.database = renamed[dep.database]
+    return o
+  })
+  const env = {}
+  for (const k of [...d.env_keys].sort()) {
+    const mode = b.env?.[k] || (secretKeyRe.test(k.toUpperCase()) ? 'secret' : 'input')
+    if (mode === 'omit') continue
+    const n = param(k)
+    env[k] = '${' + n + '}'
+    inputs.push(mode === 'secret' ? { name: n, title: k, description: 'generated when empty', secret: true, kind: 'secret', key: k }
+      : { name: n, title: k, kind: 'env', key: k, has_value: true, ...(b.include_values ? { default: `demo-${k.toLowerCase()}` } : {}) })
+  }
+  if (Object.keys(env).length) body.env = env
+  const params = inputs.map(({ kind, key, has_value, ...q }) => q)
+  const t = { name, title: b.title || name, description: b.description || `Made from the app ${a.name}.`, params,
+    ...(Object.keys(databases).length ? { databases } : {}), apps: { '${name}': body } }
+  let saved = false
+  if (b.save) {
+    if (builtinTemplates.some((x) => x.name === name)) fail(409, `${name} is a built-in template; pick another name`)
+    const i = customTemplates.findIndex((x) => x.name === name)
+    if (i >= 0 && !b.replace) fail(409, `a custom template ${name} exists; pick another name or replace it`)
+    const t2 = { ...structuredClone(t), builtin: false, source: 'custom', ref: name }
+    if (i >= 0) customTemplates[i] = t2; else customTemplates.push(t2)
+    saved = true
+  }
+  return { name, yaml: toYAML(t), inputs, notes, saved }
+}
 function templatesMock(method, p, body) {
   if (p === '/api/templates') return structuredClone(allTemplates())
   const m = p.match(/^\/api\/templates\/([^/]+)(\/deploy)?$/) ?? fail(404, 'not found')
@@ -2326,6 +2390,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     dbs: Object.fromEntries(pr.environments.map((e) => [e, dbs.filter((d) => d.project === pr.name && d.environment === e).length])) }))
   if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
   if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return patchApp(decodeURIComponent(m[1]), body).res
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/template$/))) return appTemplateMock(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
   // ---- rollouts ----
   if (p === '/api/rollouts' && method === 'GET') return structuredClone(rollouts.map(pub))

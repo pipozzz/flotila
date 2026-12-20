@@ -1047,6 +1047,20 @@ find every Ghost) while the built-in templates are the offline fallback.
 Changing a registry's URL, ref or key drops its cache: nothing fetched
 under the old trust may stay.
 
+An app saved as a template (`templates.FromApp`) carries no env value by
+default: every value becomes a param, secret-looking keys a generated
+secret, and only a project admin may ask for current values as defaults,
+because a saved template is readable by every user (the gallery is
+global) and the API otherwise never returns env values. Values sit in
+the params' defaults, never in the app's body: Expand fills once, so a
+value that looks like `${x}` stays literal; a `${x}` already in the app's
+settings becomes a param `x` whose default is `${x}` for the same reason.
+Linked databases are renamed after the instance (`shop-db` of `shop` is
+`${name}-db`, depends_on follows) and domains are required params with no
+default, since the current ones are taken. What names this app's place or
+holds secrets (tcp_port, basic_auth, env groups, a backup source) is left
+out with a note rather than copied into something another project deploys.
+
 ### Projects as code
 Plan compares a canonical form of each app and database (defaults filled,
 links by name, env by key) built from the file and from the stored record;

@@ -33,6 +33,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -10833,6 +10834,96 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 		if _, err := s.store.GetCostRecord(cp, store.CostMonth(next)); err != nil {
 			t.Fatalf("next month: %v", err)
+		}
+	})
+
+	run("app as template", func(t *testing.T) {
+		// An app with a linked database saved as a template in a project of
+		// its own: env values stay out unless asked for (admins), secret
+		// keys are generated, the domain is an input, and deploying the
+		// template gives an equivalent app with its own database.
+		root.t = t
+		const tp = "ittpl"
+		root.must(200, "PUT", "/api/projects/"+tp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+tp, nil)
+		dropDB := func(id string) {
+			for i := 0; i < 10; i++ { // reads may lag the app's delete
+				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+					return
+				}
+				time.Sleep(time.Second)
+			}
+		}
+		db, id := tp+"--prod--shop-cache", tp+"--prod--shop"
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		defer dropDB(db)
+		svc := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 100, "memory_mb": 128,
+			"health_path": "/", "domains": []string{"shop.ittpl.localhost"}}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10",
+			"env":       map[string]string{"LOG_LEVEL": "verbose-xyz", "API_TOKEN": "tok-secret-xyz"},
+			"databases": []any{map[string]any{"db": db}}, "services": []any{svc}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+
+		pv := root.must(200, "POST", "/api/apps/"+id+"/template", map[string]any{"name": "itshop"})
+		y := fmt.Sprint(get(pv, "yaml"))
+		if get(pv, "saved") != false || strings.Contains(y, "xyz") || !strings.Contains(y, "${name}-cache") || !strings.Contains(y, "traefik/whoami:v1.10") {
+			t.Fatalf("preview: %v", pv)
+		}
+		kinds := map[string]any{}
+		for _, in := range get(pv, "inputs").([]any) {
+			kinds[fmt.Sprint(get(in, "key"))] = get(in, "kind")
+		}
+		if kinds["LOG_LEVEL"] != "env" || kinds["API_TOKEN"] != "secret" || kinds["shop.ittpl.localhost"] != "domain" {
+			t.Fatalf("inputs: %v", kinds)
+		}
+		withValues := fmt.Sprint(get(root.must(200, "POST", "/api/apps/"+id+"/template", map[string]any{"include_values": true}), "yaml"))
+		if !strings.Contains(withValues, "verbose-xyz") || strings.Contains(withValues, "tok-secret-xyz") {
+			t.Fatalf("with values:\n%s", withValues)
+		}
+		// A deployer of the project previews, but gets no values and saves nothing.
+		root.must(200, "PUT", "/api/users/ittpl", map[string]any{"role": "deployer", "projects": []string{tp}})
+		defer root.call("DELETE", "/api/users/ittpl", nil)
+		tok := root.must(200, "POST", "/api/users/ittpl/tokens", map[string]any{"name": "d"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(200, "POST", "/api/apps/"+id+"/template", nil)
+		dep.must(403, "POST", "/api/apps/"+id+"/template", map[string]any{"include_values": true})
+		dep.must(403, "POST", "/api/apps/"+id+"/template", map[string]any{"save": true})
+
+		root.must(200, "POST", "/api/apps/"+id+"/template", map[string]any{"name": "itshop", "save": true})
+		defer root.call("DELETE", "/api/templates/itshop", nil)
+		root.must(409, "POST", "/api/apps/"+id+"/template", map[string]any{"name": "itshop", "save": true})
+		root.must(200, "POST", "/api/apps/"+id+"/template", map[string]any{"name": "itshop", "save": true, "replace": true,
+			"env": map[string]string{"LOG_LEVEL": "omit"}})
+		root.must(409, "POST", "/api/apps/"+id+"/template", map[string]any{"name": "ghost", "save": true})
+		if g := root.must(200, "GET", "/api/templates/itshop", nil); get(g, "source") != "custom" {
+			t.Fatalf("saved: %v", g)
+		}
+
+		// Round trip: the template deploys an equivalent app.
+		cid, cdb := tp+"--prod--copy", tp+"--prod--copy-cache"
+		defer dropDB(cdb)
+		defer root.call("DELETE", "/api/apps/"+cid, nil)
+		out := root.must(200, "POST", "/api/templates/itshop/deploy", map[string]any{"project": tp, "environment": "prod",
+			"name": "copy", "params": map[string]any{"domain": "copy.ittpl.localhost"}})
+		if !strings.Contains(fmt.Sprint(out), cdb) {
+			t.Fatalf("deploy: %v", out)
+		}
+		orig, cp := root.must(200, "GET", "/api/apps/"+id, nil), root.must(200, "GET", "/api/apps/"+cid, nil)
+		if fmt.Sprint(get(cp, "env_keys")) != "[API_TOKEN]" || get(cp, "app", "image") != "traefik/whoami:v1.10" ||
+			get(cp, "app", "databases", 0, "db") != cdb || get(cp, "app", "labels", "template") != "itshop" {
+			t.Fatalf("copy: %v", cp)
+		}
+		ov, cs := get(orig, "app", "services", 0).(map[string]any), get(cp, "app", "services", 0).(map[string]any)
+		if fmt.Sprint(get(cs, "domains")) != "[copy.ittpl.localhost]" {
+			t.Fatalf("copy's domains: %v", cs)
+		}
+		delete(ov, "domains")
+		delete(cs, "domains")
+		if !reflect.DeepEqual(ov, cs) {
+			t.Fatalf("services differ:\n%v\n%v", ov, cs)
+		}
+		if d := root.must(200, "GET", "/api/dbs/"+cdb, nil); fmt.Sprint(d) == "" || !strings.Contains(fmt.Sprint(d), "redis") {
+			t.Fatalf("copy's database: %v", d)
 		}
 	})
 

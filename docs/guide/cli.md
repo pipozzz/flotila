@@ -318,3 +318,10 @@ checks now (`-apply`: also apply drift, admin).
 keygen [-o FILE]` build and sign the `index.json` of a template registry.
 They work offline, without a server: see
 [Making a registry](/guide/templates#making-a-registry).
+
+`flotila templates save project/env/app [-name N] [-values] [-replace]`
+saves an app with its linked databases as a custom template (admin);
+`-o FILE` (`-` for stdout) writes the YAML instead of saving it, and
+`-values` puts the current values of non-secret env keys in as defaults
+(project admin). See
+[Save an app as a template](/guide/templates#save-an-app-as-a-template).
