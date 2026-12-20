@@ -18,22 +18,54 @@ hero:
       text: GitHub
       link: https://github.com/pipozzz/flotila
 features:
-  - title: No database
-    details: State lives in Nomad Variables (Raft-replicated). The control plane is stateless; run two or more replicas.
+  - title: No database of its own
+    details: State lives in Nomad Variables (Raft-replicated). The control plane is stateless with two or more replicas, and apps, routing, TLS and backups keep working when it is down.
+    link: /guide/concepts
+    linkText: Read more
+  - title: Apps from images, git or a folder
+    details: Dockerfile or Railpack builds with BuildKit and a build cache, static sites, uploads with flotila deploy -dir. GitHub, GitLab and Gitea connections with pull request previews.
+    link: /guide/builds
+    linkText: Read more
+  - title: Deploys you can trust
+    details: Canary and blue-green deploys, verification that rolls back, approvals, freezes, policies, image scanning and signatures, deploy history with diffs and why a deploy failed.
+    link: /guide/canary
+    linkText: Read more
+  - title: Databases and services
+    details: Postgres (pgvector, PostGIS, TimescaleDB), MySQL, MariaDB, MongoDB, Redis, ClickHouse, libSQL, S3, Meilisearch and NATS. Replicas with failover, a pooler, query insights and a SQL console.
+    link: /guide/databases
+    linkText: Read more
+  - title: Backups and copies of data
+    details: restic backups of databases and volumes with retention and a second repository, point-in-time recovery, restore drills and dumps. Previews and environment copies get masked data.
+    link: /guide/previews
+    linkText: Read more
   - title: HA edge and TLS
-    details: Caddy on every edge node, routes rendered from the Consul catalog (healthy instances only). Certificates shared in Consul; HTTP-01 or DNS-01, wildcards.
-  - title: Apps from images or git
-    details: Zero-downtime deploys with canaries and auto-revert. Builds with rootless BuildKit, push webhooks, one-click rollback.
-  - title: Databases
-    details: Postgres, MySQL and Redis in one click, linked into apps without the password in the job spec. restic backups, restore and prod → staging clones.
+    details: Caddy on every edge node with ACME certificates and wildcards, edge DNS, a WAF, rate limits, sign-in in front of apps, CrowdSec, TCP services and sleeping apps.
+    link: /guide/edge
+    linkText: Read more
+  - title: See what runs
+    details: Central logs, tracing, metrics history, traffic analytics, a service map, SLOs, uptime checks and public status pages with subscribers.
+    link: /guide/logs
+    linkText: Read more
+  - title: Alerts and on-call
+    details: Alert rules to Slack, Teams, email, PagerDuty and more, on-call schedules with escalation, daily or weekly digests, and platform health checks with flotila doctor.
+    link: /guide/notifications
+    linkText: Read more
+  - title: Scaling and cost
+    details: App autoscaling and scheduled scaling, cluster autoscaling on Hetzner Cloud, placement, quotas, right-sizing, cost estimates and budgets.
+    link: /guide/costs
+    linkText: Read more
   - title: Projects as code
-    details: Export, plan and apply a flotila.yaml, a Terraform provider, and import from docker-compose.
-  - title: Fleet operations
-    details: Labels and batched rollouts with pre-change backups, image watches, templates (Ghost, WordPress, n8n …), pull request previews.
-  - title: Users and sign-in
-    details: Roles and project limits, API tokens, audit log, two-factor sign-in and single sign-on (OpenID Connect, GitHub).
+    details: A flotila.yaml to export, plan and apply, GitOps from a repository, a Terraform provider, docker-compose import, a CLI, keyless CI deploys and an MCP endpoint for AI agents.
+    link: /guide/as-code
+    linkText: Read more
+  - title: Users and access
+    details: Roles per project and teams, single sign-on (OpenID Connect, GitHub, SAML) with SCIM, passkeys and two-factor sign-in, just-in-time access, an audit log and terminal recording.
+    link: /guide/access
+    linkText: Read more
   - title: From a bare server
-    details: One command turns a fresh Debian or Ubuntu server into a Nomad + Consul + flotila node, and prints the command for the next one.
+    details: One command turns a fresh Debian or Ubuntu server into a Nomad + Consul + flotila node. Rolling upgrades node by node and disaster recovery from backups.
+    link: /guide/install
+    linkText: Read more
 ---
 
 <section class="shots">
@@ -58,7 +90,7 @@ features:
     <figure>
       <a class="shot-light" href="/screenshots/database-light.webp" target="_blank"><img src="/screenshots/database-light.webp" width="1440" height="900" alt="A database" loading="lazy"></a>
       <a class="shot-dark" href="/screenshots/database-dark.webp" target="_blank"><img src="/screenshots/database-dark.webp" width="1440" height="900" alt="A database" loading="lazy"></a>
-      <figcaption><b>A database.</b> Postgres, MySQL or Redis with backups, credentials on request and linked apps.</figcaption>
+      <figcaption><b>A database.</b> Postgres, MySQL, Redis and more, with backups, credentials on request and linked apps.</figcaption>
     </figure>
     <figure>
       <a class="shot-light" href="/screenshots/templates-light.webp" target="_blank"><img src="/screenshots/templates-light.webp" width="1440" height="900" alt="Templates" loading="lazy"></a>
