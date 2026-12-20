@@ -132,6 +132,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	if p.Terminal != nil {
 		doc["terminal"] = p.Terminal
 	}
+	if p.Quota != nil {
+		doc["quota"] = p.Quota
+	}
 	groups, err := s.store.ListEnvGroups(name)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -486,7 +489,13 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	// Project: environments are added, never removed (that deletes data:
 	// DELETE /api/projects/{p}/environments/{e}).
 	envs := slices.Sorted(maps.Keys(d.Environments))
-	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal}
+	want := app.Project{Name: d.Project, Description: d.Description, Previews: d.Previews, Protected: d.Protected, Freezes: d.Freezes, Policies: d.Policies, Budget: d.Budget, Terminal: d.Terminal, Quota: d.Quota}
+	if want.Quota != nil { // {} removes it (sent as {}: omitted would keep it)
+		if err := want.Quota.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	quotaChanged := false
 	if want.Budget.Empty() {
 		want.Budget = nil // {} removes it
 	}
@@ -556,6 +565,12 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				fields = append(fields, "terminal")
 			}
 		}
+		if d.Quota == nil {
+			want.Quota = old.Quota // omitted: kept
+		} else if (old.Quota == nil || old.Quota.Empty()) != want.Quota.Empty() || (old.Quota != nil && *old.Quota != *want.Quota) {
+			fields = append(fields, "quota")
+			quotaChanged = true
+		}
 		if err := want.Validate(); err != nil {
 			return nil, err
 		}
@@ -565,6 +580,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	}
 	if len(pl.Changes) > 0 && !admin {
 		return nil, errors.New("creating or changing a project needs the admin role")
+	}
+	if quotaChanged && !id.global().Allows(auth.Admin) {
+		return nil, errors.New("quota: only a global admin can change it")
 	}
 	// Policies the file's apps and databases are checked against: the
 	// global ones and the project's as the file leaves them.

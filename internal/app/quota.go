@@ -9,14 +9,19 @@ import (
 // Quota limits what a project's apps and databases may reserve (0: no
 // limit). CPU and memory are what Nomad reserves for them: every
 // instance of every service (an autoscaled service at its max) plus
-// every database. Volumes are counted, not sized: flotila's host volumes
-// have no fixed size.
+// every database. Volumes are counted by Volumes; flotila's host volumes
+// have no fixed size, so VolumeGB caps what they hold as measured (every
+// hour, server/volumeusage.go): a project at or over it gets no new
+// volumes, while the ones it has keep growing (no filesystem limit).
 type Quota struct {
 	CPU       int `json:"cpu,omitempty"` // MHz
 	MemoryMB  int `json:"memory_mb,omitempty"`
 	Apps      int `json:"apps,omitempty"`
 	Databases int `json:"databases,omitempty"`
 	Volumes   int `json:"volumes,omitempty"`
+	// VolumeGB: the sum of the measured sizes of the project's volumes
+	// (apps' and databases'); a volume not measured yet counts 0.
+	VolumeGB int `json:"volume_gb,omitempty"`
 }
 
 // Usage is what apps and databases reserve, in the quota's units.
@@ -27,7 +32,7 @@ type Usage struct {
 	Databases int `json:"databases"`
 	Volumes   int `json:"volumes"`
 	// VolumeBytes: what the measured volumes hold (VolumesSized of
-	// Volumes; server/volumeusage.go). Not limited by quotas.
+	// Volumes; server/volumeusage.go), limited by Quota.VolumeGB.
 	VolumeBytes  int64 `json:"volume_bytes,omitempty"`
 	VolumesSized int   `json:"volumes_sized,omitempty"`
 }
@@ -36,7 +41,7 @@ type Usage struct {
 func (q Quota) Empty() bool { return q == Quota{} }
 
 func (q Quota) Validate() error {
-	if q.CPU < 0 || q.MemoryMB < 0 || q.Apps < 0 || q.Databases < 0 || q.Volumes < 0 {
+	if q.CPU < 0 || q.MemoryMB < 0 || q.Apps < 0 || q.Databases < 0 || q.Volumes < 0 || q.VolumeGB < 0 {
 		return errors.New("quota: limits are 0 (none) or more")
 	}
 	return nil
@@ -93,7 +98,9 @@ func DBUsage(d *Database) Usage {
 // Check refuses a change of one app or database (before → after) that
 // grows something past the limit with total, the project's usage after
 // the change. A change that does not grow a resource passes even when the
-// project is over (a limit lowered below what runs).
+// project is over (a limit lowered below what runs). Volume size is
+// measured, not reserved: total.VolumeBytes is the last measurement, and a
+// change adding volumes is refused while it is at or over VolumeGB.
 func (q Quota) Check(total, before, after Usage) error {
 	var over []string
 	check := func(name, unit string, limit, total, before, after int) {
@@ -106,8 +113,20 @@ func (q Quota) Check(total, before, after Usage) error {
 	check("apps", "", q.Apps, total.Apps, before.Apps, after.Apps)
 	check("databases", "", q.Databases, total.Databases, before.Databases, after.Databases)
 	check("volumes", "", q.Volumes, total.Volumes, before.Volumes, after.Volumes)
+	if q.VolumeGB > 0 && after.Volumes > before.Volumes && total.VolumeBytes >= q.VolumeBytes() {
+		over = append(over, fmt.Sprintf("volume size %s of %d GB measured (new volumes are refused until it is under)",
+			FmtGB(total.VolumeBytes), q.VolumeGB))
+	}
 	if len(over) > 0 {
 		return fmt.Errorf("over the project's quota: %s", strings.Join(over, ", "))
 	}
 	return nil
+}
+
+// VolumeBytes is VolumeGB in bytes (GB: 1024³ like the prices).
+func (q Quota) VolumeBytes() int64 { return int64(q.VolumeGB) * GiB }
+
+// FmtGB shows bytes as GB with up to two decimals ("12.34 GB", "0 GB").
+func FmtGB(b int64) string {
+	return strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.2f", float64(b)/GiB), "0"), ".") + " GB"
 }

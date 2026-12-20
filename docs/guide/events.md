@@ -28,7 +28,7 @@ without polling the whole API.
 | `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/databases#automatic-failover) |
 | `db_rotated`, `db_rotation_failed` | a database's [password rotation](/guide/databases#password-rotation) finished or failed |
 | `db_upgrade`, `db_upgrade_failed` | a [major version upgrade](/guide/databases#major-version-upgrades) started, was copied and checked, or failed |
-| `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down`, `slo_fast_burn`, `slo_slow_burn`, `volume_high` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
+| `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down`, `slo_fast_burn`, `slo_slow_burn`, `volume_high`, `quota_exceeded` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
 
 Everything except `audit` comes from the same loop that sends
 [notifications](/guide/notifications) (about every 20 seconds), so an event

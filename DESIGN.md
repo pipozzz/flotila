@@ -1044,9 +1044,15 @@ short jobs (cron, release, runs) are left out. A save is refused only when
 it grows a resource past the limit, so lowering a limit never blocks
 unrelated changes or stops anything. Two saves at the same moment can both
 pass (no lock across records); the limit is a guard rail, not
-accounting. Volumes are counted, not sized: dynamic host volumes have no
-size flotila controls (the measured sizes are shown beside the count,
-not limited: a write cannot be refused for data an app already wrote). Running usage comes from the autoscaler's
+accounting. Dynamic host volumes have no size flotila controls, so
+`volume_gb` limits what they hold as last measured (hourly), and only new
+volumes are refused at it: a write cannot be refused for data an app
+already wrote, and stopping a service for its disk use would be an outage
+the quota was meant to prevent. A volume not measured yet counts 0 rather
+than a guess, so the check never refuses on an invented size; the price is
+up to an hour in which the sum can pass the limit. The same numbers feed
+the `quota_exceeded` alert (percent of the quota, 100 by default) so the
+owner hears about it before the next new volume is refused. Running usage comes from the autoscaler's
 Prometheus when it is there.
 
 ### Image watches

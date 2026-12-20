@@ -390,7 +390,9 @@ Nomad/Consul and flotila node by node through a node agent bootstrap.sh
 installs (`flotila-agent`, `server/upgrades.go`, `test/bootstrap/upgrade.sh`);
 project quotas (CPU, memory, apps, databases, volumes; checked on every
 app/database save, usage per environment with running CPU/memory from
-the metrics; `app/quota.go`, `server/quotas.go`); roles per project
+the metrics; `app/quota.go`, `server/quotas.go`; `volume_gb` against the
+last volume measurement: new volumes refused at it, `quota_exceeded`
+alert, in `flotila.yaml` and Terraform `flotila_project`); roles per project
 (bindings on users and teams raise the account role in one project,
 `need()` checks the role in the request's project, `identity.sees`
 also checks the route's role, `needAny` for deployer routes with the

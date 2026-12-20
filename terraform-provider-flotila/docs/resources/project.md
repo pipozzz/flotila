@@ -39,6 +39,8 @@ resource "flotila_project" "shop" {
   budget = { monthly = 500, environments = { production = 350 } }
   # No terminal into these apps unless it is recorded.
   terminal = { require_recording = true }
+  # At most 50 apps, and 500 GB of measured volume sizes (set by a global admin).
+  quota = { apps = 50, volume_gb = 500 }
 }
 ```
 
@@ -59,6 +61,7 @@ resource "flotila_project" "shop" {
 - `policies` (Attributes List) Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--policies))
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
+- `quota` (Attributes) Limits on what the project's apps and databases reserve; a save that grows a resource past its limit is refused. 0 or omitted: no limit. Omitted keeps what the project has; all limits 0 removes it. Setting it needs a global admin. (see [below for nested schema](#nestedatt--quota))
 - `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
 - `terminal` (Attributes) Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--terminal))
 
@@ -167,6 +170,19 @@ Required:
 Optional:
 
 - `approvers` (String) A team whose members approve too (project admins always do).
+
+
+<a id="nestedatt--quota"></a>
+### Nested Schema for `quota`
+
+Optional:
+
+- `apps` (Number) Apps in all environments, previews included.
+- `cpu` (Number) CPU in MHz: every instance of every service (an autoscaled one at its max) plus every database.
+- `databases` (Number) Databases in all environments, previews included.
+- `memory_mb` (Number) Memory in MB, counted like cpu.
+- `volume_gb` (Number) The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running.
+- `volumes` (Number) Service volumes and one per database, counted.
 
 
 <a id="nestedatt--signatures"></a>

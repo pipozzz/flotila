@@ -37,7 +37,9 @@ or sleeping services' volumes are measured too.
   with its node, size, growth per day and a 30-day sparkline.
 - **Database page**: the same for the data volume (and each replica's).
 - **Project → Quota and usage**: the measured size next to the volume
-  count, per environment, and the project's largest volumes.
+  count, per environment, against the project's `volume_gb`
+  [quota](/guide/concepts#volume-size) when it has one, and the project's
+  largest volumes.
 - **Cluster → Volumes** (admin): each node's disk (used, free), the
   volumes on it with their growth and **days until full** at that growth,
   the largest volumes, and **Measure now** (measures within a minute
@@ -64,6 +66,11 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-volumes -H "Authorization: Bearer $TO
 curl -X PUT $FLOTILA/api/alerts/rules/shop-volume-growth -H "Authorization: Bearer $TOKEN" \
   -d '{"kind":"volume_high","threshold":5,"growth":true,"project":"shop"}'
 ```
+
+A project's total is limited by its quota's `volume_gb` (new volumes are
+refused at the limit, and the `quota_exceeded` alert fires): see
+[Volume size](/guide/concepts#volume-size). It uses the last measurement,
+and a volume not measured yet counts 0.
 
 Rules are scoped like other app and database alerts (project, environment,
 app or database name). The values change once an hour, so `for_seconds`

@@ -1028,6 +1028,7 @@ const alertKinds = [
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
+  { kind: 'quota_exceeded', title: 'Quota exceeded', unit: 'percent', default_threshold: 100, default_for_seconds: 0, scoped: true, metrics: false, help: "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before." },
   { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
 ]
@@ -2724,6 +2725,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       r.volume_bytes = (r.volume_bytes ?? 0) + v.bytes; r.volumes_sized = (r.volumes_sized ?? 0) + 1
     }
     const reserved = Object.fromEntries([...Object.keys(zero()), 'volume_bytes', 'volumes_sized'].map((k) => [k, Object.values(envs).reduce((t, e) => t + (e.reserved[k] ?? 0), 0)]))
+    // shop's volume size quota starts at about 92% of what its volumes hold (the near-limit warning).
+    if (pr.name === 'shop' && pr.quota && !('volume_gb' in pr.quota)) pr.quota.volume_gb = Math.ceil((reserved.volume_bytes ?? 0) / 2 ** 30 / 0.92) || 10
     return { project: pr.name, quota: pr.quota, reserved, environments: envs, running: { cpu: sum('cpu', 'running'), memory_mb: sum('memory_mb', 'running') },
       volumes: vols.map(({ env, ...v }) => v).sort((a, b) => b.bytes - a.bytes) }
   }

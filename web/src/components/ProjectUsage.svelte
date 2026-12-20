@@ -28,10 +28,18 @@
     { key: 'apps', label: 'Apps', unit: '' },
     { key: 'databases', label: 'Databases', unit: '' },
     { key: 'volumes', label: 'Volumes', unit: '' },
+    { key: 'volume_gb', label: 'Volume size', unit: 'GB' },
   ]
-  const fmt = (v, unit) => (unit === 'MB' && v >= 1024 ? `${(v / 1024).toFixed(v % 1024 ? 1 : 0)} GB` : `${v}${unit ? ' ' + unit : ''}`)
+  const GiB = 1024 ** 3
+  // volume_gb is measured (every hour), not reserved: the volumes' sizes.
+  const val = (r, key) => (key === 'volume_gb' ? (r.volume_bytes ?? 0) / GiB : r[key])
+  const fmt = (v, unit) =>
+    unit === 'GB' ? `${+v.toFixed(v && v < 10 ? 2 : 1)} GB` : unit === 'MB' && v >= 1024 ? `${(v / 1024).toFixed(v % 1024 ? 1 : 0)} GB` : `${v}${unit ? ' ' + unit : ''}`
   const pct = (v, lim) => Math.min(100, Math.round((100 * v) / lim))
   const tone = (v, lim) => (v > lim ? 'bg-bad' : v >= 0.9 * lim ? 'bg-warn' : 'bg-accent')
+  // The volume size quota: refused new volumes at 100%, a warning from 90%.
+  const volLim = $derived(u?.quota?.volume_gb || 0)
+  const volNow = $derived(u ? val(u.reserved, 'volume_gb') : 0)
   const envs = $derived(u ? Object.entries(u.environments).sort(([a], [b]) => a.localeCompare(b)) : [])
 
   let open = $state(false)
@@ -61,15 +69,21 @@
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="cpu" class="size-5" /></span>
     <div class="min-w-0 flex-1">
       <h2 id="h-usage" class="text-[15px] font-semibold">Quota and usage</h2>
-      <p class="mt-0.5 text-[13px] text-muted">What the project's apps and databases reserve in Nomad: every instance (an autoscaled service at its max) and every database. A save that grows past a limit is refused; lowering a limit stops nothing that runs.</p>
+      <p class="mt-0.5 text-[13px] text-muted">What the project's apps and databases reserve in Nomad: every instance (an autoscaled service at its max) and every database, and what their volumes hold (measured hourly). A save that grows past a limit is refused; lowering a limit stops nothing that runs.</p>
     </div>
     {#if u && can.admin()}<button type="button" class="btn-ghost border border-line" onclick={edit}><Icon name="settings" class="size-3.5" />{u.quota ? 'Edit quota' : 'Set quota'}</button>{/if}
   </div>
   {#if error}<p role="alert" class="mt-3 text-[13px] text-bad">{error}</p>{/if}
   {#if u}
-    <dl class="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    {#if volLim && volNow >= 0.9 * volLim}
+      <p role="status" class="mt-4 rounded-lg border px-3 py-2 text-[12.5px] {volNow >= volLim ? 'border-bad/40 bg-bad/5 text-bad' : 'border-warn/40 bg-warn/5 text-warn'}">
+        <Icon name="alert" class="mr-1 inline size-3.5" />The volumes hold {fmt(volNow, 'GB')} of the {volLim} GB quota ({Math.round((100 * volNow) / volLim)}%).
+        {volNow >= volLim ? 'New volumes are refused until it is under; existing services keep running.' : 'At the limit new volumes are refused.'}
+      </p>
+    {/if}
+    <dl class="mt-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
       {#each dims as d (d.key)}
-        {@const v = u.reserved[d.key]}
+        {@const v = val(u.reserved, d.key)}
         {@const lim = u.quota?.[d.key]}
         <div class="rounded-lg border border-line p-3">
           <dt class="text-[12px] text-muted">{d.label}</dt>
@@ -81,6 +95,7 @@
           {/if}
           {#if u.running && (d.key === 'cpu' || d.key === 'memory_mb')}<p class="mt-1.5 text-[11.5px] text-faint">running now {fmt(u.running[d.key], d.unit)}</p>{/if}
           {#if d.key === 'volumes' && u.reserved.volumes_sized}<p class="mt-1.5 text-[11.5px] text-faint">holding {bytes(u.reserved.volume_bytes)}{u.reserved.volumes_sized < u.reserved.volumes ? ` (${u.reserved.volumes_sized} measured)` : ''}</p>{/if}
+          {#if d.key === 'volume_gb'}<p class="mt-1.5 text-[11.5px] text-faint">measured hourly{(u.reserved.volumes_sized ?? 0) < u.reserved.volumes ? `; ${u.reserved.volumes - (u.reserved.volumes_sized ?? 0)} not measured yet (count 0)` : ''}</p>{/if}
         </div>
       {/each}
     </dl>
@@ -88,13 +103,14 @@
     {#if envs.length}
       <div class="mt-4 overflow-x-auto">
         <table class="w-full text-[12.5px]">
-          <thead class="text-left text-muted"><tr><th class="py-1.5 pr-3 font-medium">Environment</th><th class="pr-3 font-medium">CPU</th><th class="pr-3 font-medium">Memory</th><th class="pr-3 font-medium">Apps</th><th class="pr-3 font-medium">Databases</th><th class="pr-3 font-medium">Volumes</th><th class="font-medium">Running CPU / memory</th></tr></thead>
+          <thead class="text-left text-muted"><tr><th class="py-1.5 pr-3 font-medium">Environment</th><th class="pr-3 font-medium">CPU</th><th class="pr-3 font-medium">Memory</th><th class="pr-3 font-medium">Apps</th><th class="pr-3 font-medium">Databases</th><th class="pr-3 font-medium">Volumes</th><th class="pr-3 font-medium">Volume size</th><th class="font-medium">Running CPU / memory</th></tr></thead>
           <tbody class="tabular-nums">
             {#each envs as [e, x] (e)}
               <tr class="border-t border-line">
                 <td class="py-1.5 pr-3"><a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a></td>
                 <td class="pr-3">{fmt(x.reserved.cpu, 'MHz')}</td><td class="pr-3">{fmt(x.reserved.memory_mb, 'MB')}</td>
-                <td class="pr-3">{x.reserved.apps}</td><td class="pr-3">{x.reserved.databases}</td><td class="pr-3">{x.reserved.volumes}{#if x.reserved.volumes_sized}<span class="text-faint"> · {bytes(x.reserved.volume_bytes)}</span>{/if}</td>
+                <td class="pr-3">{x.reserved.apps}</td><td class="pr-3">{x.reserved.databases}</td><td class="pr-3">{x.reserved.volumes}</td>
+                <td class="pr-3">{x.reserved.volumes_sized ? bytes(x.reserved.volume_bytes) : '—'}{#if volLim && x.reserved.volume_bytes}<span class="text-faint"> · {Math.round((100 * val(x.reserved, 'volume_gb')) / volLim)}% of quota</span>{/if}</td>
                 <td class="text-faint">{x.running ? `${fmt(x.running.cpu, 'MHz')} / ${fmt(x.running.memory_mb, 'MB')}` : '—'}</td>
               </tr>
             {/each}
@@ -126,12 +142,12 @@
 <Modal bind:open title="Quota of {project}">
   <form id="quota-form" class="grid gap-3 sm:grid-cols-2" onsubmit={save} novalidate>
     {#each dims as d (d.key)}
-      <Field label="{d.label}{d.unit ? ` (${d.unit})` : ''}" id="q-{d.key}" hint={u ? `Reserved now: ${fmt(u.reserved[d.key], d.unit)}` : ''}>
+      <Field label="{d.label}{d.unit ? ` (${d.unit})` : ''}" id="q-{d.key}" hint={u ? `${d.key === 'volume_gb' ? 'Measured' : 'Reserved'} now: ${fmt(val(u.reserved, d.key), d.unit)}` : ''}>
         <input id="q-{d.key}" class="input mono" type="number" min="0" bind:value={q[d.key]} placeholder="no limit" />
       </Field>
     {/each}
   </form>
-  <p class="mt-3 text-[12.5px] text-muted">Empty or 0: no limit. Volumes are counted, not sized (their measured sizes are shown, not limited).</p>
+  <p class="mt-3 text-[12.5px] text-muted">Empty or 0: no limit. Volume size is the sum of the volumes' sizes as measured every hour (one not measured yet counts 0): at the limit new volumes are refused, existing ones keep running and growing.</p>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="submit" form="quota-form" class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>

@@ -90,20 +90,50 @@ An admin can limit what a project's apps and databases reserve in Nomad
 
 ```sh
 curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Bearer $TOKEN" \
-  -d '{"environments":["production","staging"],"quota":{"cpu":8000,"memory_mb":16384,"apps":20,"databases":5,"volumes":10}}'
+  -d '{"environments":["production","staging"],"quota":{"cpu":8000,"memory_mb":16384,"apps":20,"databases":5,"volumes":10,"volume_gb":200}}'
 ```
 
 | Limit | Counts |
 |---|---|
 | `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted |
 | `apps`, `databases` | apps and databases in all environments, previews included |
-| `volumes` | service volumes and one per database; counted, not sized (flotila's volumes have no fixed size; their [measured sizes](/guide/volumes) are shown, not limited) |
+| `volumes` | service volumes and one per database, counted |
+| `volume_gb` | the sum of the project's volume sizes (apps' and databases'), as [measured every hour](/guide/volumes); see below |
 
 0 or a missing limit means none. A save of an app or database (create,
 update, scale, PATCH, templates, `flotila.yaml`, environment copies,
 previews, point-in-time restores) that grows a resource past its limit is
 refused with 422 and says which. A change that does not grow anything still
 passes when a lower limit was set later: nothing that runs is stopped.
+
+### Volume size
+
+flotila's volumes have no fixed size, so `volume_gb` is checked against
+the **last measurement**: the sizes the hourly measuring job recorded
+(GB are 1024³ bytes). A volume not measured yet (a new one, or one whose
+node the job could not reach) counts **0**, so the size can run past the
+limit for up to an hour, and a volume created right after another may
+still pass.
+
+When the measured sum reaches `volume_gb`:
+
+- a save that adds a volume (a new database, a database replica, a service
+  volume, a clone, a restore into a new database, a preview or environment
+  copy with volumes) is refused with 422 and the usage, e.g.
+  `over the project's quota: volume size 201.5 GB of 200 GB measured (new
+  volumes are refused until it is under)`;
+- existing services keep running and their volumes keep growing: there is
+  no limit on the filesystem;
+- the `quota_exceeded` [alert](/guide/notifications#alerts) fires (in
+  percent of the quota, 100 by default; a rule at 90 warns before):
+
+```sh
+curl -X PUT $FLOTILA/api/alerts/rules/shop-quota -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"quota_exceeded","threshold":90,"project":"shop"}'
+```
+
+The project page shows the measured size against the limit, per
+environment, and marks it from 90%.
 
 A `PUT` of the project without `quota` keeps it (so `flotila.yaml` and
 Terraform do not remove it); `"quota": {}` removes it.
