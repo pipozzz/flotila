@@ -625,10 +625,41 @@ PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_secon
                                  rule's name (= its kind) overrides its defaults. Kind log_match
                                  adds "log":{"text","level","service","window_seconds"} (text or
                                  level required; service needs app) and has no built-in rule
+                                 "channels":["ops-slack"],"disabled":false,"escalation":
+                                 "shop--urgent"}; a built-in rule's name (= its kind)
+                                 overrides its defaults; escalation: an on-call policy
 DELETE /api/alerts/rules/{name}  delete a rule; a built-in one goes back to its defaults
 POST   /api/alerts/silences      {"rule":"disk_high"} or {"key":"<an alert's key>"},
                                  "minutes":60,"reason":"…" → {"id","until",…}
 DELETE /api/alerts/silences/{id} end a silence now
+GET    /api/oncall/schedules   schedules in the caller's projects, each with "on_call" {user,
+                                 source,start,end} and "used_by" (policies)
+GET    /api/oncall/schedules/{project}--{name}   one, with "shifts" for ?days= (14, at most 31)
+PUT    /api/oncall/schedules/{project}--{name}   {"time_zone","layers":[{name,users,start,
+                                 rotation_days,days ["mon"…],from,to ("HH:MM")}],"overrides":
+                                 [{user,from,until}]} (the project's admin)
+PUT    /api/oncall/schedules/{id}/overrides   {"overrides":[…]} replaces them (deployer)
+DELETE /api/oncall/schedules/{id}   (admin) 409 while a policy pages it
+GET    /api/oncall/policies    policies with the "rules" that use them
+PUT    /api/oncall/policies/{project}--{name}   {"levels":[{"delay_minutes","targets":[{"type":
+                                 "schedule|user|channel","name"}]}],"repeat":0-5} (admin)
+DELETE /api/oncall/policies/{id}   (admin) 409 while an alert rule uses it
+GET    /api/oncall/incidents   open incidents (?all=true: resolved too, kept 30 days):
+                                 {id,project,policy,alert_key,rule,event,name,detail,started,
+                                 level,round,next_at,acked,acked_by,resolved,paged,log}
+GET    /api/oncall/incidents/{id}
+POST   /api/oncall/incidents/{id}/ack|resolve   (deployer) 409 when already done
+GET    /api/oncall/settings    {"public_url","ack_base" (in use: FLOTILA_PUBLIC_URL wins)}
+PUT    /api/oncall/settings    {"public_url"} (admin): where acknowledge links point
+GET    /api/me/contacts        the caller's contact methods (URLs and tokens as "url_set")
+PUT    /api/me/contacts        [{kind: email|slack|discord|teams|telegram|ntfy|webhook, url,
+                                 token,chat,topic,to,via (email: the email channel that
+                                 sends)}], at most 5; an omitted url/token keeps the stored one
+POST   /api/me/contacts/test   a test page to them → {"errors"}
+GET|PUT /api/users/{name}/contacts   the same for a user (admin)
+GET    /ack/{token}            public: the incident with an Acknowledge button; POST
+                                 acknowledges (the link in on-call messages); see
+                                 [On-call](/guide/notifications#on-call-and-escalation)
 GET    /api/slos?project=        every service with objectives the caller sees, as in
                                  /api/apps/{id}/slo without history, worst budget first
 GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first

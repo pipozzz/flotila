@@ -103,6 +103,7 @@ func main() {
 	go srv.PreviewData(ctx, 10*time.Second)
 	go srv.Watches(ctx, time.Minute)
 	go srv.Uptime(ctx, 10*time.Second)
+	go srv.Oncall(ctx, 20*time.Second)
 	go srv.SecretRefresh(ctx, time.Minute)
 	go srv.LogDrainSync(ctx, time.Minute)
 	go srv.Canary(ctx, 10*time.Second)

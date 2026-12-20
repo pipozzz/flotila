@@ -22,6 +22,7 @@
       { group: 'Navigation', icon: 'upload', title: 'Import from docker-compose', run: () => go(href.importCompose()) },
       { group: 'Navigation', icon: 'eye', title: 'Image watches', run: () => go(href.watches()) },
       { group: 'Navigation', icon: 'globe', title: 'Uptime checks and status pages', run: () => go(href.uptime()) },
+      { group: 'Navigation', icon: 'bell', title: 'On-call schedules and incidents', run: () => go(href.oncall()) },
       { group: 'Navigation', icon: 'list', title: 'Events: deploys, builds, alerts, changes', run: () => go(href.events()) },
       { group: 'Navigation', icon: 'alert', title: 'Security: image vulnerabilities', run: () => go(href.security()) },
       ...(can.deployAny() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),

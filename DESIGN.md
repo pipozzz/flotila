@@ -512,6 +512,28 @@ history as muted and not sent, and its resolution stays unsent too.
 History is one variable of the last 100 records (a variable holds 64 KiB),
 written by the replica that won the state write.
 
+### On-call and escalation
+
+Channels answer "where does this go"; on-call answers "who has to wake
+up". A rule's `escalation` names a policy (per project), the policy's
+levels name schedules, users or channels, and users are reached through
+contact methods they set themselves (a channel of their own; email goes
+through an email channel's SMTP server so users need no SMTP settings).
+Incidents are opened and resolved by the replica that won the notify
+state write, right where alerts are sent, so an alert pages exactly once;
+the escalation is a separate loop under its own lease that only touches
+open, unacknowledged incidents whose next level is due. Each incident is
+one variable written with check-and-set: an acknowledgement racing the
+escalation wins (the escalation's write fails and is not retried). Who is
+on call is computed, not stored: layers of rotations (a later layer wins
+where its weekly window applies), overrides above them, evaluated in the
+schedule's time zone; the timeline is the same function sampled per
+minute. The acknowledge link carries a random token kept apart from the
+incident JSON the API returns; its GET only shows a button because chat
+apps fetch links for previews. Links need the address flotila is reached
+at (`FLOTILA_PUBLIC_URL` or the on-call settings); without it messages
+have no link and people acknowledge in the UI.
+
 ### Volume backups
 - `backup.kind: volumes` backs up the services' dynamic host volumes. The
   volumes live in the `default` namespace and the running service holds

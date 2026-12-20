@@ -31,6 +31,9 @@ type AlertRule struct {
 	App         string `json:"app,omitempty"` // app or database name
 	// Channels to send to; empty = the channels subscribed to the kind.
 	Channels []string `json:"channels,omitempty"`
+	// Escalation: an escalation policy (<project>--<name>) that pages
+	// on-call people until one acknowledges.
+	Escalation string `json:"escalation,omitempty"`
 	// Log (kind log_match): which log lines count; the threshold is their
 	// number within the window.
 	Log *LogMatch `json:"log,omitempty"`

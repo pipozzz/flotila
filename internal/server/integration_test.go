@@ -2088,6 +2088,171 @@ done`
 		}
 	})
 
+	t.Run("on-call", func(t *testing.T) {
+		// A check_down rule with an escalation policy: the schedule's
+		// on-call user is paged, the next level after its delay, the ack
+		// link stops it, and the alert clearing resolves the incident.
+		root.t = t
+		var mu sync.Mutex
+		var got []event // Key: the URL path (/<user>)
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var e event
+			json.NewDecoder(r.Body).Decode(&e)
+			e.Key = r.URL.Path
+			mu.Lock()
+			got = append(got, e)
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		pages := func(path string) []event {
+			mu.Lock()
+			defer mu.Unlock()
+			var out []event
+			for _, e := range got {
+				if e.Key == path && e.Event == "check_down" {
+					out = append(out, e)
+				}
+			}
+			return out
+		}
+		for _, u := range []string{"itana", "itben"} {
+			root.must(200, "PUT", "/api/users/"+u, map[string]any{"role": "deployer", "password": "it-password-123", "projects": []string{proj}})
+			defer root.call("DELETE", "/api/users/"+u, nil)
+		}
+		root.must(422, "PUT", "/api/users/itana/contacts", []any{map[string]any{"kind": "sms"}})
+		root.must(422, "PUT", "/api/users/itana/contacts", []any{map[string]any{"kind": "email", "to": []string{"ana@example.com"}, "via": "nope"}})
+		root.must(200, "PUT", "/api/users/itana/contacts", []any{map[string]any{"kind": "webhook", "url": hook.URL + "/ana"}})
+		root.must(200, "PUT", "/api/users/itben/contacts", []any{map[string]any{"kind": "webhook", "url": hook.URL + "/ben"}})
+		if c := root.must(200, "GET", "/api/users/itana/contacts", nil).([]any); len(c) != 1 || get(c[0], "url_set") != true || get(c[0], "url") != nil {
+			t.Fatalf("contacts: %v", c)
+		}
+
+		sched, pol := proj+"--primary", proj+"--urgent"
+		start := time.Now().UTC().Add(-time.Hour).Truncate(time.Minute)
+		layer := func(users ...string) map[string]any {
+			return map[string]any{"users": users, "start": start, "rotation_days": 7}
+		}
+		root.must(422, "PUT", "/api/oncall/schedules/"+sched, map[string]any{"layers": []any{layer("nobody")}})
+		root.must(422, "PUT", "/api/oncall/schedules/nope--x", map[string]any{"layers": []any{layer("itana")}})
+		v := root.must(200, "PUT", "/api/oncall/schedules/"+sched, map[string]any{"time_zone": "Europe/Bratislava", "layers": []any{layer("itana", "itben")}})
+		defer root.call("DELETE", "/api/oncall/schedules/"+sched, nil)
+		if get(v, "on_call", "user") != "itana" {
+			t.Fatalf("schedule: %v", v)
+		}
+		// An override (a deployer's swap) and back.
+		now := time.Now().UTC()
+		root.must(200, "PUT", "/api/oncall/schedules/"+sched+"/overrides", map[string]any{"overrides": []any{map[string]any{"user": "itben", "from": now.Add(-time.Minute), "until": now.Add(time.Hour)}}})
+		if d := root.must(200, "GET", "/api/oncall/schedules/"+sched+"?days=2", nil); get(d, "on_call", "user") != "itben" || get(d, "on_call", "source") != "override" || len(get(d, "shifts").([]any)) != 2 {
+			t.Fatalf("override: %v", d)
+		}
+		root.must(200, "PUT", "/api/oncall/schedules/"+sched+"/overrides", map[string]any{"overrides": []any{}})
+
+		root.must(422, "PUT", "/api/oncall/policies/"+pol, map[string]any{"levels": []any{map[string]any{"targets": []any{map[string]any{"type": "schedule", "name": "other--x"}}}}})
+		root.must(200, "PUT", "/api/oncall/policies/"+pol, map[string]any{"levels": []any{
+			map[string]any{"targets": []any{map[string]any{"type": "schedule", "name": sched}}},
+			map[string]any{"delay_minutes": 5, "targets": []any{map[string]any{"type": "user", "name": "itben"}}},
+		}})
+		defer root.call("DELETE", "/api/oncall/policies/"+pol, nil)
+		root.must(409, "DELETE", "/api/oncall/schedules/"+sched, nil) // the policy pages it
+		root.must(200, "PUT", "/api/oncall/settings", map[string]any{"public_url": root.base})
+		defer root.call("PUT", "/api/oncall/settings", map[string]any{})
+
+		root.must(422, "PUT", "/api/alerts/rules/it-page", map[string]any{"kind": "check_down", "threshold": 1, "project": proj, "escalation": "nope--x"})
+		root.must(200, "PUT", "/api/alerts/rules/it-page", map[string]any{"kind": "check_down", "threshold": 1, "for_seconds": 0,
+			"project": proj, "app": "it-pager", "escalation": pol, "channels": []string{}})
+		defer root.call("DELETE", "/api/alerts/rules/it-page", nil)
+		root.must(409, "DELETE", "/api/oncall/policies/"+pol, nil) // the rule uses it
+
+		l, _ := net.Listen("tcp", "127.0.0.1:0")
+		closed := l.Addr().String()
+		l.Close()
+		chk := proj + "--it-pager"
+		root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"type": "tcp", "target": closed, "interval_seconds": 30, "timeout_seconds": 2})
+		defer root.call("DELETE", "/api/checks/"+chk, nil)
+		root.must(200, "POST", "/api/checks/"+chk+"/run", nil)
+		s.notifyOnce()
+		ana := pages("/ana")
+		if len(ana) != 1 || !strings.HasPrefix(ana[0].AckURL, root.base+"/ack/") || ana[0].Incident == "" || len(pages("/ben")) != 0 {
+			t.Fatalf("first level: %+v / %+v", got, ana)
+		}
+		inc := ana[0].Incident
+		ins := root.must(200, "GET", "/api/oncall/incidents", nil).([]any)
+		if len(ins) != 1 || get(ins[0], "id") != inc || get(ins[0], "level") != 0.0 || get(ins[0], "token") != nil {
+			t.Fatalf("incidents: %v", ins)
+		}
+		s.notifyOnce() // still firing: no second incident
+		if n := len(root.must(200, "GET", "/api/oncall/incidents", nil).([]any)); n != 1 {
+			t.Fatalf("%d incidents", n)
+		}
+
+		// Five minutes later nobody acknowledged: the second level.
+		s.escalateOnce(time.Now().UTC().Add(6 * time.Minute))
+		if len(pages("/ben")) != 1 {
+			t.Fatalf("second level not paged: %+v", got)
+		}
+		// The link: GET only shows it, POST acknowledges.
+		res, err := http.Get(ana[0].AckURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || !strings.Contains(string(b), `<form method="post">`) {
+			t.Fatalf("ack page: %d %s", res.StatusCode, b)
+		}
+		res, err = http.Post(ana[0].AckURL, "application/x-www-form-urlencoded", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ = io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || !strings.Contains(string(b), "Acknowledged.") {
+			t.Fatalf("ack: %d %s", res.StatusCode, b)
+		}
+		if res, _ := http.Get(root.base + "/ack/" + strings.Repeat("0", 32)); res.StatusCode != 404 {
+			t.Fatalf("unknown ack link: %d", res.StatusCode)
+		}
+		in := root.must(200, "GET", "/api/oncall/incidents/"+inc, nil)
+		if get(in, "acked_by") != "ack link" || get(in, "next_at") != nil {
+			t.Fatalf("acknowledged incident: %v", in)
+		}
+		root.must(409, "POST", "/api/oncall/incidents/"+inc+"/ack", nil)
+		before := len(pages("/ben"))
+		s.escalateOnce(time.Now().UTC().Add(30 * time.Minute))
+		if len(pages("/ben")) != before || !strings.Contains(fmt.Sprint(pages("/ben")[before-1].Detail), "Acknowledged by ack link") {
+			t.Fatalf("paged after the ack: %+v", pages("/ben"))
+		}
+
+		// The check comes back: the incident resolves and both hear it.
+		up, _ := net.Listen("tcp", "127.0.0.1:0")
+		defer up.Close()
+		root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"type": "tcp", "target": up.Addr().String(), "interval_seconds": 30, "timeout_seconds": 2})
+		root.must(200, "POST", "/api/checks/"+chk+"/run", nil)
+		s.notifyOnce()
+		for _, who := range []string{"/ana", "/ben"} {
+			p := pages(who)
+			if !p[len(p)-1].Resolved {
+				t.Fatalf("%s: no resolution: %+v", who, p)
+			}
+		}
+		if n := len(root.must(200, "GET", "/api/oncall/incidents", nil).([]any)); n != 0 {
+			t.Fatalf("%d open incidents", n)
+		}
+		if all := root.must(200, "GET", "/api/oncall/incidents?all=true", nil).([]any); len(all) != 1 || get(all[0], "resolved") == nil {
+			t.Fatalf("all incidents: %v", all)
+		}
+		root.must(409, "POST", "/api/oncall/incidents/"+inc+"/resolve", nil)
+		for i := 0; ; i++ { // events are written in the background
+			if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=incident_acknowledged&project="+proj, nil)); strings.Contains(ev, inc) {
+				break
+			}
+			if i == 20 {
+				t.Fatal("no incident_acknowledged event")
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+	})
+
 	t.Run("uptime checks and status pages", func(t *testing.T) {
 		root.t = t
 		up := true
