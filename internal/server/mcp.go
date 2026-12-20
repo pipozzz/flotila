@@ -439,6 +439,40 @@ var mcpTools = []*mcpTool{
 			}
 			return v, err
 		}},
+	{Name: "compare_environments", Title: "Compare environments", ReadOnly: true, Role: auth.Viewer,
+		Description: "Two environments of a project side by side, apps and databases matched by name: image or build commit, services, resources, domains, links, env keys (values only as equal or different, never shown) and what only one side has.",
+		Props:       map[string]any{"project": pStr("project name"), "from": pStr("source environment, e.g. staging"), "to": pStr("target environment, e.g. production")},
+		Required:    []string{"project", "from", "to"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("project", "from", "to"); err != nil {
+				return nil, err
+			}
+			q := url.Values{"from": {a.str("from")}, "to": {a.str("to")}}
+			return c.api("GET", "/api/projects/"+url.PathEscape(a.str("project"))+"/compare?"+q.Encode(), nil)
+		}},
+	{Name: "promote", Title: "Promote apps", Role: auth.Deployer, Destructive: true,
+		Description: "Promote apps from one environment to the same-named apps of another: the source's image (git apps: its build), optionally the services' cpu and memory and the env keys the target lacks. Each app is a normal PATCH, so approvals, freezes, policies and signatures apply. dry_run shows what would change.",
+		Props: map[string]any{"project": pStr("project name"), "from": pStr("source environment"), "to": pStr("target environment"),
+			"apps":      map[string]any{"type": "array", "description": "app names (default: every app both environments have)", "items": map[string]any{"type": "string"}},
+			"resources": map[string]any{"type": "boolean", "description": "also copy each service's cpu and memory_mb"},
+			"env":       pStr(`"keys": add env keys the target lacks with empty values; "values": with the source's values`),
+			"dry_run":   map[string]any{"type": "boolean", "description": "only show what would change"}},
+		Required: []string{"project", "from", "to"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("project", "from", "to"); err != nil {
+				return nil, err
+			}
+			body := map[string]any{"from": a.str("from"), "to": a.str("to"), "env": a.str("env")}
+			if list, ok := a["apps"].([]any); ok {
+				body["apps"] = list
+			}
+			for _, k := range []string{"resources", "dry_run"} {
+				if v, ok := a[k].(bool); ok {
+					body[k] = v
+				}
+			}
+			return c.api("POST", "/api/projects/"+url.PathEscape(a.str("project"))+"/promote", body)
+		}},
 }
 
 func mcpToolByName(name string) *mcpTool {

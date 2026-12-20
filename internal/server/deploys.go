@@ -43,12 +43,18 @@ func deploySpec(a *app.App) json.RawMessage {
 	}
 	if env, ok := m["env"].(map[string]any); ok {
 		for k, v := range env {
-			sum := sha256.Sum256([]byte(fmt.Sprint(v)))
-			env[k] = "sha256:" + hex.EncodeToString(sum[:8])
+			env[k] = valueHash(fmt.Sprint(v))
 		}
 	}
 	out, _ := json.Marshal(m)
 	return out
+}
+
+// valueHash is how deploy records (and environment comparisons) keep a
+// secret value: equal values, equal hashes.
+func valueHash(v string) string {
+	sum := sha256.Sum256([]byte(v))
+	return "sha256:" + hex.EncodeToString(sum[:8])
 }
 
 // recordDeploy notes a deploy that registered a new job version.

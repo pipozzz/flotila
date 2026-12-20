@@ -2402,6 +2402,76 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const cast = mockCast(r)
     return raw ? new Response(cast) : cast
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/(compare|promote)$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const q = m[2] === 'compare' ? { from: url.searchParams.get('from'), to: url.searchParams.get('to') } : body
+    if (!q.from || !q.to || q.from === q.to) fail(422, 'from and to: two environments of the project')
+    for (const e of [q.from, q.to]) if (!pr.environments.includes(e)) fail(422, `project ${pr.name} has no environment "${e}"`)
+    const envKeys = (a) => (a.name === 'web' ? (a.environment === 'production' ? ['DATABASE_URL', 'SECRET_KEY', 'STRIPE_KEY'] : ['DATABASE_URL', 'SECRET_KEY', 'STRIPE_KEY', 'FEATURE_CHECKOUT_V2']) : ['SECRET_KEY'])
+    const side = (a) => a && { id: a.id, image: a.image, ...(a.name === 'api' ? { commit: a.image ? '4f2c9e1a77d0' : '', ref: 'main' } : {}) }
+    const appsIn = (e) => apps.filter((a) => a.project === pr.name && a.environment === e)
+    const fa = appsIn(q.from), ta = appsIn(q.to)
+    const names = [...new Set([...fa, ...ta].map((a) => a.name))].sort()
+    if (m[2] === 'promote') {
+      if (body.env && !['keys', 'values'].includes(body.env)) fail(422, 'env: "keys" or "values"')
+      const want = body.apps?.length ? body.apps : fa.map((a) => a.name).sort()
+      for (const n of want) if (!fa.some((a) => a.name === n)) fail(422, `no app "${n}" in ${q.from}`)
+      const frozen = (pr.freezes ?? []).some((f) => f.from && (!f.environments || f.environments.includes(q.to)) && new Date(f.from) <= Date.now() && Date.now() < new Date(f.until))
+      const held = (pr.protected ?? []).some((x) => x.environment === q.to) && me.role !== 'admin'
+      const results = want.map((n) => {
+        const s = fa.find((a) => a.name === n), d = ta.find((a) => a.name === n)
+        if (!d) return { app: n, status: 'skipped', error: `no app ${n} in ${q.to} (copy the environment, or create it)` }
+        const r = { app: n, id: d.id }
+        if (body.image !== false && s.image && s.image !== d.image) r.image = { from: d.image, to: s.image }
+        if (body.resources) r.services = d.services.filter((x) => s.services.some((y) => y.name === x.name)).map((x) => x.name).slice(0, 1)
+        if (body.env) r.env_keys = envKeys(s).filter((k) => !envKeys(d).includes(k))
+        if (!r.services?.length) delete r.services
+        if (!r.env_keys?.length) delete r.env_keys
+        if (!r.image && !r.services && !r.env_keys) return { ...r, status: 'unchanged' }
+        if (body.dry_run) return { ...r, status: 'planned' }
+        if (frozen) return { ...r, status: 'failed', error: `environment ${q.to} of ${pr.name} is frozen: deploys wait for the window to end; an admin of the project can override it` }
+        if (held) return { ...r, status: 'pending approval', approval: 'apr-' + n }
+        if (r.image) d.image = s.image
+        return { ...r, status: 'promoted' }
+      })
+      return { project: pr.name, from: q.from, to: q.to, dry_run: !!body.dry_run, results }
+    }
+    const out = names.map((n) => {
+      const f = fa.find((a) => a.name === n), t = ta.find((a) => a.name === n)
+      if (!t) return { name: n, status: 'only_from', from: side(f) }
+      if (!f) return { name: n, status: 'only_to', to: side(t) }
+      const changes = []
+      const image = f.image === t.image || (n === 'api' && f.image && t.image) ? 'same' : 'different'
+      for (const sv of new Set([...f.services, ...t.services].map((x) => x.name))) {
+        const a = f.services.find((x) => x.name === sv), b = t.services.find((x) => x.name === sv)
+        if (!b) { changes.push({ path: `services[${sv}]`, kind: 'only_from' }); continue }
+        if (!a) { changes.push({ path: `services[${sv}]`, kind: 'only_to' }); continue }
+        if (a.count !== b.count) changes.push({ path: `services[${sv}].count`, kind: 'different', from: String(a.count), to: String(b.count) })
+      }
+      if (String(f.domains) !== String(t.domains)) changes.push({ path: 'services[' + f.services[0].name + '].domains', kind: 'different', from: JSON.stringify(f.domains), to: JSON.stringify(t.domains) })
+      for (const k of envKeys(f)) if (!envKeys(t).includes(k)) changes.push({ path: `env.${k}`, kind: 'only_from' })
+      for (const k of envKeys(t)) if (!envKeys(f).includes(k)) changes.push({ path: `env.${k}`, kind: 'only_to' })
+      if (n === 'web') changes.push({ path: 'env.STRIPE_KEY', kind: 'different' })
+      changes.sort((x, y) => x.path.localeCompare(y.path))
+      return { name: n, status: image === 'same' && !changes.length ? 'same' : 'different', image, from: side(f), to: side(t), changes }
+    })
+    const dbsIn = (e) => dbs.filter((d) => d.project === pr.name && d.environment === e)
+    const fd = dbsIn(q.from), td = dbsIn(q.to)
+    const databases = [...new Set([...fd, ...td].map((d) => d.name))].sort().map((n) => {
+      const f = fd.find((d) => d.name === n), t = td.find((d) => d.name === n)
+      const ds = (d) => d && { id: d.id, kind: d.kind, version: d.version }
+      if (!t) return { name: n, status: 'only_from', from: ds(f) }
+      if (!f) return { name: n, status: 'only_to', to: ds(t) }
+      const changes = []
+      if (f.version !== t.version) changes.push({ path: 'version', kind: 'different', from: f.version, to: t.version })
+      for (const k of ['replicas', 'pooler', 'insights']) if (!!f[k] !== !!t[k]) changes.push({ path: k, kind: f[k] ? 'only_from' : 'only_to', ...(f[k] ? { from: String(f[k]) } : { to: String(t[k]) }) })
+      if (!!f.backup !== !!t.backup) changes.push({ path: 'backup.schedule', kind: f.backup ? 'only_from' : 'only_to', ...(f.backup ? { from: '0 3 * * *' } : { to: '0 3 * * *' }) })
+      return { name: n, status: changes.length ? 'different' : 'same', from: ds(f), to: ds(t), changes }
+    })
+    const summary = { same: 0, different: 0, only_from: 0, only_to: 0 }
+    for (const a of out) summary[a.status]++
+    return { project: pr.name, from: q.from, to: q.to, apps: out, databases, summary }
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/map$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     const env = url.searchParams.get('environment')
