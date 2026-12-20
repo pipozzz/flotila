@@ -5839,6 +5839,117 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(422, "POST", "/api/dbs/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true, "from": my})
 	})
 
+	t.Run("temporary database credentials", func(t *testing.T) {
+		// A person's own user for a while: readonly by default, readwrite
+		// for admins, dropped on revoke or expiry with its sessions; a
+		// project's access policy can require an elevation.
+		root.t = t
+		ctx := context.Background()
+		const p = "ittmp"
+		pg, my := p+"--prod--pg", p+"--prod--my"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{pg, my} {
+			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		}
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		for _, id := range []string{pg, my} {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			if st == 200 && st2 == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("databases do not answer: %d %d", st, st2)
+			}
+		}
+		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
+		root.must(200, "POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
+		root.must(200, "PUT", "/api/users/ittmpdep", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/ittmpdep", nil)
+		tok := root.must(200, "POST", "/api/users/ittmpdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+
+		base := "/api/dbs/" + pg + "/temp-credentials"
+		root.must(422, "POST", base, map[string]any{"role": "owner"})
+		root.must(422, "POST", base, map[string]any{"ttl_minutes": 5})
+		dep.must(403, "POST", base, map[string]any{"role": "readwrite"})
+		ro := dep.must(200, "POST", base, map[string]any{"ttl_minutes": 30, "reason": "it debugging"})
+		roUser, roPw := get(ro, "credential", "user").(string), get(ro, "password").(string)
+		if !strings.HasPrefix(roUser, "tmp_ittmpdep_") || get(ro, "credential", "role") != "readonly" || !strings.Contains(fmt.Sprint(get(ro, "connection", "url")), roUser+":"+roPw+"@") {
+			t.Fatalf("created: %v", ro)
+		}
+		psql := func(user, pw, sql string) (string, error) {
+			return groupExecErr(nc, pg, "db", "postgres", "env", "PGPASSWORD="+pw, "psql", "-h", "127.0.0.1", "-U", user, "-d", "pg", "-qAtc", sql)
+		}
+		if out, err := psql(roUser, roPw, "SELECT count(*) FROM notes"); err != nil || strings.TrimSpace(out) != "1" {
+			t.Fatalf("readonly select: %q %v", out, err)
+		}
+		if _, err := psql(roUser, roPw, "INSERT INTO notes VALUES (2)"); err == nil {
+			t.Fatal("readonly user inserted")
+		}
+		rw := root.must(200, "POST", base, map[string]any{"role": "readwrite"})
+		rwUser, rwPw := get(rw, "credential", "user").(string), get(rw, "password").(string)
+		if _, err := psql(rwUser, rwPw, "INSERT INTO notes VALUES (2)"); err != nil {
+			t.Fatalf("readwrite insert: %v", err)
+		}
+		list := root.must(200, "GET", base, nil).([]any)
+		if len(list) != 2 || strings.Contains(fmt.Sprint(list), roPw) || get(list, 0, "by") != "ittmpdep" || get(list, 0, "reason") != "it debugging" {
+			t.Fatalf("list: %v", list)
+		}
+		// Revoked: gone at once.
+		root.must(204, "DELETE", base+"/"+rwUser, nil)
+		if _, err := psql(rwUser, rwPw, "SELECT 1"); err == nil {
+			t.Fatal("revoked user still signs in")
+		}
+		root.must(404, "DELETE", base+"/"+rwUser, nil)
+		// Expired: the loop drops it.
+		s.tempCredsOnce(ctx, time.Now().UTC().Add(29*time.Minute))
+		if _, err := psql(roUser, roPw, "SELECT 1"); err != nil {
+			t.Fatalf("dropped before it expired: %v", err)
+		}
+		s.tempCredsOnce(ctx, time.Now().UTC().Add(31*time.Minute))
+		if _, err := psql(roUser, roPw, "SELECT 1"); err == nil {
+			t.Fatal("expired user still signs in")
+		}
+		if list := root.must(200, "GET", base, nil).([]any); len(list) != 0 {
+			t.Fatalf("after expiry: %v", list)
+		}
+		evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=db_credential&project="+p+"&limit=20", nil))
+		if !strings.Contains(evs, roUser+" (made by ittmpdep) expired") || !strings.Contains(evs, "revoked "+rwUser) {
+			t.Fatalf("events: %v", evs)
+		}
+
+		// MariaDB.
+		m := dep.must(200, "POST", "/api/dbs/"+my+"/temp-credentials", nil)
+		mUser, mPw := get(m, "credential", "user").(string), get(m, "password").(string)
+		mysql := func(sql string) (string, error) {
+			return groupExecErr(nc, my, "db", "mariadb", "env", "MYSQL_PWD="+mPw, "mariadb", "-h127.0.0.1", "-u"+mUser, "-N", "-e", sql, "my")
+		}
+		if out, err := mysql("SELECT count(*) FROM notes"); err != nil || strings.TrimSpace(out) != "1" {
+			t.Fatalf("mariadb select: %q %v", out, err)
+		}
+		if _, err := mysql("INSERT INTO notes VALUES (2)"); err == nil {
+			t.Fatal("mariadb readonly user inserted")
+		}
+		dep.must(204, "DELETE", "/api/dbs/"+my+"/temp-credentials/"+mUser, nil)
+		if _, err := mysql("SELECT 1"); err == nil {
+			t.Fatal("revoked mariadb user still signs in")
+		}
+
+		// With the policy, an elevation is needed.
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "access": map[string]any{"max_hours": 4, "credentials": true}})
+		if r := dep.must(403, "POST", base, nil); !strings.Contains(fmt.Sprint(get(r, "error")), "just-in-time") {
+			t.Fatalf("without an elevation: %v", r)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "access": map[string]any{}})
+		root.must(404, "POST", "/api/dbs/"+p+"--prod--nope/temp-credentials", nil)
+	})
+
 	t.Run("password rotation", func(t *testing.T) {
 		// A database with rotation on gets a new password in the running
 		// server, its variable and the linked app's link variable; the old

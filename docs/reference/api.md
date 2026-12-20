@@ -775,6 +775,13 @@ GET    /api/traces/{id}         one trace (?start=<its start> narrows the search
 GET    /api/traces/status       {"available","collector","reason"}: whether the trace
                                  store and the collectors run
 GET    /api/dbs/{id}/credentials   user, password, database, cluster-internal address and URL
+GET    /api/dbs/{id}/temp-credentials   temporary users [{"user","db","role","by","reason","created",
+                                 "expires"}] (deployer; postgres, mysql, mariadb)
+POST   /api/dbs/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minutes":15-1440,"reason"}
+                                 (deployer; readwrite: the project's admin; 403 without an elevation
+                                 when the access policy has "credentials") → {"credential","password",
+                                 "connection"}: the password only now
+DELETE /api/dbs/{id}/temp-credentials/{user}   revoke: drop the user, end its sessions
                                  (redis: password; nats: user, password; libsql: token;
                                  meilisearch: master_key; s3: access_key_id,
                                  secret_access_key, bucket, region)

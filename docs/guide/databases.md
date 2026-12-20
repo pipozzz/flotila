@@ -525,6 +525,44 @@ curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
   -d '{"sql":"SELECT id, email FROM users ORDER BY id DESC LIMIT 5"}'
 ```
 
+## Temporary credentials
+
+Instead of handing out the app's password, a Postgres, MySQL or MariaDB
+database gives a person their own user for a while: **Temporary
+credentials** on the database page (deployer), `flotila db connect`, or
+the API.
+
+- The user is `tmp_<you>_<random>`, **readonly** by default (`SELECT` on
+  the `public` schema, Postgres sessions read-only too; MySQL `SELECT`,
+  `SHOW VIEW`). Admins of the project may ask for **readwrite** (rows,
+  not the schema).
+- It lasts 15 minutes to a day (default an hour) and takes at most 5
+  connections. Postgres also gets `VALID UNTIL`, so the password stops
+  working on time on its own.
+- The password is shown once and not stored. A loop drops expired users
+  and ends their open sessions; **Revoke** does it at once. A database
+  keeps at most 50.
+- Creating, revoking and expiry are `db_credential` events with who and
+  the optional reason; the requests are in the audit log.
+- With the project's [access policy](/guide/access) set to
+  `credentials`, only someone with an elevation in force gets one, and it
+  ends with the elevation.
+
+```sh
+flotila db connect shop/production/main        # psql (or mysql) through a tunnel; revoked on exit
+flotila db connect shop/production/main -rw -ttl 30 -m "fix order 1234"
+flotila db connect shop/production/main -print # the URL, for a GUI; Ctrl-C revokes it
+```
+
+```sh
+curl -X POST https://admin.example.com/api/dbs/shop--production--main/temp-credentials \
+  -H "Authorization: Bearer $FLOTILA_TOKEN" -d '{"ttl_minutes":60,"reason":"checking yesterday's orders"}'
+# → {"credential":{"user":"tmp_ana_3f9c2a","role":"readonly","expires":…},"password":"…","connection":{…}}
+```
+
+The users are made in the primary; replicas get them through
+replication.
+
 ## Point-in-time recovery
 
 A nightly dump loses up to a day of writes. With `backup.pitr` on, a

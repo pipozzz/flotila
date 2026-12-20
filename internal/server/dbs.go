@@ -593,6 +593,11 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	// A listing of the second repository leaves its job and keys behind.
 	s.purgeJob(render.CopySnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.CopySnapshotsJobID(name)), nil)
+	if cs, err := s.store.TempCredentials(name); err == nil { // its users went with it
+		for _, c := range cs {
+			s.store.DeleteTempCredential(name, c.User)
+		}
+	}
 	if err := s.removePITRJob(name); err != nil {
 		httpErr(w, 502, err)
 		return

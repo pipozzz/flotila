@@ -122,6 +122,10 @@ const devUsage = `
                                                the live database or a backup, to FILE
                                                (default: the name the server gives;
                                                - for stdout)
+  flotila db connect DB [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]
+                                               your own temporary user (readonly;
+                                               -rw for admins) through a tunnel, in
+                                               psql or mysql; revoked when it exits
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
@@ -1473,8 +1477,11 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "dump" {
 		return cmdDBDump(args[1:])
 	}
+	if len(args) > 0 && args[0] == "connect" {
+		return cmdDBConnect(args[1:])
+	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait] or dump DB [-o FILE] [-backup latest|ID]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] or connect DB [-rw] [-ttl MIN] [-m REASON] [-print]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }

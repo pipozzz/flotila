@@ -122,15 +122,17 @@ type identityModel struct {
 }
 
 type accessModel struct {
-	MaxHours   types.Int64  `tfsdk:"max_hours"`
-	Approvers  types.String `tfsdk:"approvers"`
-	BreakGlass types.Bool   `tfsdk:"break_glass"`
+	MaxHours    types.Int64  `tfsdk:"max_hours"`
+	Approvers   types.String `tfsdk:"approvers"`
+	BreakGlass  types.Bool   `tfsdk:"break_glass"`
+	Credentials types.Bool   `tfsdk:"credentials"`
 }
 
 type apiAccess struct {
-	MaxHours   int64  `json:"max_hours"`
-	Approvers  string `json:"approvers,omitempty"`
-	BreakGlass bool   `json:"break_glass,omitempty"`
+	MaxHours    int64  `json:"max_hours"`
+	Approvers   string `json:"approvers,omitempty"`
+	BreakGlass  bool   `json:"break_glass,omitempty"`
+	Credentials bool   `json:"credentials,omitempty"`
 }
 
 type budgetModel struct {
@@ -293,6 +295,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"max_hours":   schema.Int64Attribute{Required: true, Description: "The longest request, 1-168 hours."},
 					"approvers":   schema.StringAttribute{Optional: true, Description: "A team whose members approve, next to the project's admins."},
 					"break_glass": schema.BoolAttribute{Optional: true, Description: "A request may approve itself (notified as access_break_glass)."},
+					"credentials": schema.BoolAttribute{Optional: true, Description: "Temporary database credentials in the project need an elevation in force and end with it."},
 				}},
 			"budget": schema.SingleNestedAttribute{Optional: true,
 				Description: "Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -388,6 +391,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		}
 		if ac.BreakGlass.ValueBool() {
 			a["break_glass"] = true
+		}
+		if ac.Credentials.ValueBool() {
+			a["credentials"] = true
 		}
 		b["access"] = a
 	}
@@ -568,6 +574,10 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			m.Access = &accessModel{MaxHours: types.Int64Value(p.Access.MaxHours), Approvers: optString(p.Access.Approvers, prior.Approvers), BreakGlass: prior.BreakGlass}
 			if p.Access.BreakGlass || !prior.BreakGlass.IsNull() {
 				m.Access.BreakGlass = types.BoolValue(p.Access.BreakGlass)
+			}
+			m.Access.Credentials = prior.Credentials
+			if p.Access.Credentials || !prior.Credentials.IsNull() {
+				m.Access.Credentials = types.BoolValue(p.Access.Credentials)
 			}
 		}
 	}

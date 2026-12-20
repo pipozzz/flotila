@@ -9,7 +9,7 @@
 
   let { p, teams = [], save } = $props() // save(access, message); {} removes it
   const cur = $derived(p.access ?? null)
-  const toForm = (a) => ({ on: !!a, max_hours: a?.max_hours ?? 8, approvers: a?.approvers ?? '', break_glass: !!a?.break_glass })
+  const toForm = (a) => ({ on: !!a, max_hours: a?.max_hours ?? 8, approvers: a?.approvers ?? '', break_glass: !!a?.break_glass, credentials: !!a?.credentials })
   let form = $state(toForm(null))
   let seen = $state('')
   $effect(() => { const k = JSON.stringify(cur); if (k !== seen) { seen = k; form = toForm(cur) } })
@@ -21,7 +21,7 @@
     e.preventDefault()
     if (err) return
     busy = true
-    const a = form.on ? { max_hours: +form.max_hours, ...(form.approvers.trim() ? { approvers: form.approvers.trim() } : {}), ...(form.break_glass ? { break_glass: true } : {}) } : {}
+    const a = form.on ? { max_hours: +form.max_hours, ...(form.approvers.trim() ? { approvers: form.approvers.trim() } : {}), ...(form.break_glass ? { break_glass: true } : {}), ...(form.credentials ? { credentials: true } : {}) } : {}
     try { await save(a, form.on ? 'Access requests on' : 'Access requests off') } catch (x) { toast(x.message, 'bad', 6000) } finally { busy = false }
   }
 </script>
@@ -44,6 +44,7 @@
         <input class="input mono mt-1.5" list="jit-teams" bind:value={form.approvers} placeholder="admins only" />
         <datalist id="jit-teams">{#each teams as t (t)}<option value={t}></option>{/each}</datalist></label>
       <label class="flex items-center gap-3 self-end pb-2 text-[13px]"><Toggle bind:checked={form.break_glass} label="Allow break glass" /> Allow break glass</label>
+      <label class="flex items-center gap-3 pb-2 text-[13px] sm:col-span-3"><Toggle bind:checked={form.credentials} label="Database credentials need access" /> Temporary database credentials only with access in force <span class="text-faint">(they end with it)</span></label>
     </div>
     {#if form.break_glass}<p class="mt-2 text-[12.5px] text-warn">Break glass puts a request in force at once without an approval, and sends <span class="mono">access_break_glass</span> to the notification channels.</p>{/if}
   {/if}

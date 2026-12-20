@@ -104,6 +104,7 @@ func main() {
 	go srv.Watches(ctx, time.Minute)
 	go srv.Uptime(ctx, 10*time.Second)
 	go srv.StatusSubscriptions(ctx, 20*time.Second)
+	go srv.TempCredentials(ctx, 30*time.Second)
 	go srv.Oncall(ctx, 20*time.Second)
 	go srv.SecretRefresh(ctx, time.Minute)
 	go srv.LogDrainSync(ctx, time.Minute)
