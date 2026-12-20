@@ -16,6 +16,7 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -27,6 +28,11 @@ import (
 // the control plane, without signing in, so a browser or curl can fetch
 // it. Asking for a link is in the audit log, and so is each download.
 // The job and its file go away after render.DumpHoldSeconds.
+//
+// A database with masking rules dumps masked by default: the rules run on
+// a throwaway copy inside the dump job (render.DumpJob), so no unmasked
+// file is ever downloadable. Only an admin of the project may ask for an
+// unmasked dump of such a database ("masked": false).
 
 const (
 	dumpsPrefix = "flotila/dumps/"
@@ -41,6 +47,7 @@ type dumpRec struct {
 	ID       string    `json:"id"`
 	Source   string    `json:"source"` // live | latest | a snapshot ID
 	Status   string    `json:"status"` // running | ready | failed | expired
+	Masked   bool      `json:"masked,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	File     string    `json:"file"`
 	Size     int64     `json:"size,omitempty"`
@@ -112,13 +119,19 @@ func (s *Server) refreshDump(db *app.Database, d *dumpRec, now time.Time) {
 		}
 	}
 	d.Alloc = st.ID
-	dumpTask, hold := st.TaskStates["dump"], st.TaskStates["hold"]
+	failed := ""
+	for _, name := range []string{"dump", "mask"} { // mask: masked dumps
+		if ts := st.TaskStates[name]; ts != nil && ts.Failed && failed == "" {
+			failed = name
+		}
+	}
+	hold := st.TaskStates["hold"]
 	switch {
-	case dumpTask != nil && dumpTask.Failed:
+	case failed != "":
 		d.Status = "failed"
 		s.store.PutVar(render.SystemNamespace, store.EnvPath(render.DumpJobID(db.ID)), nil)
 		if al, _, err := s.nomad.Allocations().Info(st.ID, sysQ); err == nil {
-			d.Error = lastLines(string(s.logFiles(al, "dump", "stderr", 8<<10)), 5)
+			d.Error = lastLines(string(s.logFiles(al, failed, "stderr", 8<<10)), 5)
 		}
 		if d.Error == "" {
 			d.Error = "the dump failed"
@@ -173,10 +186,29 @@ func (s *Server) listDumps(w http.ResponseWriter, r *http.Request) {
 	out := slices.Clone(ds)
 	slices.Reverse(out)
 	writeJSON(w, map[string]any{"dumps": out, "supported": slices.Contains(render.DumpKinds, db.Kind),
-		"backups": db.Backup != nil})
+		"backups": db.Backup != nil, "masking": len(db.Masking) > 0,
+		"can_unmask": len(db.Masking) > 0 && who(r).roleIn(db.Project).Allows(auth.Admin)})
 }
 
-// createDump: POST /api/dbs/{name}/dumps {"snapshot": "" | "latest" | ID}.
+// dumpMasked decides whether a dump is masked: by default when the
+// database has masking rules; unmasked dumps of such a database are for
+// the project's admins.
+func dumpMasked(db *app.Database, asked *bool, admin bool) (bool, int, error) {
+	rules := len(db.Masking) > 0
+	if asked == nil {
+		return rules, 0, nil
+	}
+	switch {
+	case *asked && !rules:
+		return false, 422, errors.New("the database has no masking rules (set masking in its settings)")
+	case !*asked && rules && !admin:
+		return false, 403, errors.New("the database has masking rules: an unmasked dump needs the project's admin")
+	}
+	return *asked, 0, nil
+}
+
+// createDump: POST /api/dbs/{name}/dumps {"snapshot": "" | "latest" | ID,
+// "masked": bool (default: whether the database has masking rules)}.
 func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	db, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -184,6 +216,7 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Snapshot string `json:"snapshot"`
+		Masked   *bool  `json:"masked"`
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil {
@@ -203,6 +236,11 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("the database has no backups"))
 		return
 	}
+	masked, code, err := dumpMasked(db, body.Masked, who(r).roleIn(db.Project).Allows(auth.Admin))
+	if err != nil {
+		httpErr(w, code, err)
+		return
+	}
 	ds, err := s.dumps(db.ID)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -217,22 +255,33 @@ func (s *Server) createDump(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	d := &dumpRec{ID: "dump-" + now.Format("20060102-150405") + "-" + randomHex(2), Source: "live", Status: "running",
-		File: render.DumpFileOf(db.Kind), By: who(r).Name, Created: now}
+		File: render.DumpFileOf(db.Kind), By: who(r).Name, Created: now, Masked: masked}
 	if body.Snapshot != "" {
 		d.Source = body.Snapshot
 	}
-	addAuditNote(r, "dump "+d.ID+" from "+d.Source)
+	note := "dump " + d.ID + " from " + d.Source
+	if masked {
+		note = "masked " + note
+	} else if len(db.Masking) > 0 {
+		note = "unmasked " + note
+	}
+	addAuditNote(r, note)
 	snap := body.Snapshot
-	job, err := render.DumpJob(db, d.ID, snap)
+	job, err := render.DumpJob(db, d.ID, snap, masked)
 	if err != nil {
 		httpErr(w, 422, err)
 		return
 	}
-	if snap == "" {
-		pw, err := s.store.DBPassword(db.ID)
-		if err != nil {
-			httpErr(w, 500, err)
-			return
+	if snap == "" || masked {
+		// The live dump reads the database's password; a masked dump's
+		// throwaway database starts with it too (from a backup, with a
+		// password of its own: the real one is not needed).
+		pw := randomHex(16)
+		if snap == "" {
+			if pw, err = s.store.DBPassword(db.ID); err != nil {
+				httpErr(w, 500, err)
+				return
+			}
 		}
 		if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(render.DumpJobID(db.ID)), map[string]string{"PASSWORD": pw}); err != nil {
 			httpErr(w, 500, err)
@@ -317,10 +366,14 @@ func (s *Server) deleteDump(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// dumpName is the download's file name: <db>-<time>.<ext>.
+// dumpName is the download's file name: <db>[-masked]-<time>.<ext>.
 func dumpName(db *app.Database, d *dumpRec) string {
 	ext := strings.TrimPrefix(d.File, "dump")
-	return strings.ReplaceAll(db.ID, app.Sep, "-") + "-" + d.Created.Format("20060102-1504") + ext
+	name := strings.ReplaceAll(db.ID, app.Sep, "-")
+	if d.Masked {
+		name += "-masked"
+	}
+	return name + "-" + d.Created.Format("20060102-1504") + ext
 }
 
 // downloadDump: GET /dl/dump/{token}, without signing in: streams the

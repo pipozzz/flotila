@@ -120,12 +120,14 @@ const devUsage = `
                                                backup, copy, row counts checked;
                                                -switch moves the apps over when the
                                                check passed (else POST …/switch)
-  flotila db dump DB [-o FILE] [-backup latest|ID]
+  flotila db dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked]
                                                a dump (pg_dump, gzipped mysqldump,
                                                mongodump, redis RDB, libSQL file) of
                                                the live database or a backup, to FILE
                                                (default: the name the server gives;
-                                               - for stdout)
+                                               - for stdout); masked by the database's
+                                               masking rules when it has any
+                                               (-unmasked: the project's admins)
   flotila db connect DB [-rw] [-ttl MIN] [-m REASON] [-print] [-keep]
                                                your own temporary user (readonly;
                                                -rw for admins) through a tunnel, in
@@ -1489,7 +1491,7 @@ func cmdDB(args []string) error {
 		return cmdDBConnect(args[1:])
 	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] or connect DB [-rw] [-ttl MIN] [-m REASON] [-print]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked] or connect DB [-rw] [-ttl MIN] [-m REASON] [-print]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
@@ -1574,20 +1576,29 @@ func cmdDB(args []string) error {
 // dumpPoll is how often db dump asks whether the file is ready.
 var dumpPoll = 3 * time.Second
 
-// cmdDBDump: flotila db dump DB [-o FILE] [-backup latest|ID] starts a
-// dump, waits until its file is ready and downloads it through a
-// short-lived link.
+// cmdDBDump: flotila db dump DB [-o FILE] [-backup latest|ID]
+// [-masked|-unmasked] starts a dump, waits until its file is ready and
+// downloads it through a short-lived link.
 func cmdDBDump(args []string) error {
 	fs := flag.NewFlagSet("db dump", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	out := fs.String("o", "", "the file (default: the server's name; - for stdout)")
 	backup := fs.String("backup", "", "from a backup instead of the live database: latest or a snapshot ID")
+	masked := fs.Bool("masked", false, "apply the database's masking rules (the default when it has any)")
+	unmasked := fs.Bool("unmasked", false, "without the masking rules (the project's admins)")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
 		return errors.New("db dump: want DB")
+	}
+	if *masked && *unmasked {
+		return errors.New("db dump: -masked or -unmasked, not both")
+	}
+	req := map[string]any{"snapshot": *backup}
+	if *masked || *unmasked {
+		req["masked"] = *masked
 	}
 	id := pos[0]
 	if strings.Count(id, "/") == 2 {
@@ -1603,23 +1614,30 @@ func cmdDBDump(args []string) error {
 		Status string `json:"status"`
 		Error  string `json:"error"`
 		Size   int64  `json:"size"`
+		Masked bool   `json:"masked"`
 	}
 	var d dump
-	if err := c.doJSON("POST", base, map[string]string{"snapshot": *backup}, &d); err != nil {
+	if err := c.doJSON("POST", base, req, &d); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "dump %s started\n", d.ID)
+	what := "dump"
+	if d.Masked {
+		what = "masked dump"
+	}
+	fmt.Fprintf(os.Stderr, "%s %s started\n", what, d.ID)
 	for d.Status == "running" {
 		time.Sleep(dumpPoll)
-		var ds []dump
-		if err := c.getJSON(base, &ds); err != nil {
+		var l struct {
+			Dumps []dump `json:"dumps"`
+		}
+		if err := c.getJSON(base, &l); err != nil {
 			return err
 		}
-		i := slices.IndexFunc(ds, func(x dump) bool { return x.ID == d.ID })
+		i := slices.IndexFunc(l.Dumps, func(x dump) bool { return x.ID == d.ID })
 		if i < 0 {
 			return fmt.Errorf("dump %s is gone", d.ID)
 		}
-		d = ds[i]
+		d = l.Dumps[i]
 	}
 	if d.Status != "ready" {
 		return fmt.Errorf("dump %s: %s", d.Status, d.Error)

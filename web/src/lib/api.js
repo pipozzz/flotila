@@ -215,7 +215,7 @@ export const api = {
   // Dumps: a logical dump of the live database or a backup, downloaded
   // through a short-lived link (url without signing in).
   dumps: (id) => req('GET', `/api/dbs/${enc(id)}/dumps`),
-  createDump: (id, snapshot) => req('POST', `/api/dbs/${enc(id)}/dumps`, { snapshot: snapshot || '' }),
+  createDump: (id, snapshot, masked) => req('POST', `/api/dbs/${enc(id)}/dumps`, { snapshot: snapshot || '', ...(masked === undefined ? {} : { masked }) }),
   dumpLink: (id, dump) => req('POST', `/api/dbs/${enc(id)}/dumps/${enc(dump)}/link`),
   deleteDump: (id, dump) => req('DELETE', `/api/dbs/${enc(id)}/dumps/${enc(dump)}`),
   // Password rotation (rotate): state and recent runs, rotate now.

@@ -176,7 +176,10 @@ restore drills per database: latest backup into a throwaway database,
 a check, results recorded and notified; `render/drill.go`,
 `server/drills.go`); dumps per database (live or from a backup, a batch
 job keeps the file an hour, a 15-minute download link `/dl/dump/<token>`,
-`flotila db dump`; `render/dump.go`, `server/dumps.go`);
+`flotila db dump`; `render/dump.go`, `server/dumps.go`; masked by default
+for a database with `masking` rules: loaded into a throwaway database in the
+dump job, rules run, re-dumped; unmasked needs the project's admin,
+`maskTasks`, `dumpMasked`);
 major version upgrades of postgres, mysql and mariadb (a new database
 with the target version filled by a copy job in its image, pre-upgrade
 backup, row counts per table checked, apps switched; the old one stays;

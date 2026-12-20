@@ -1419,6 +1419,27 @@ deployer write in the audit log, the download an audit event of its own.
 The live dump's password variable is deleted as soon as the dump is ready
 or failed.
 
+- **Masked dumps** run the source's masking rules inside the dump job, on
+  a throwaway database in the same allocation (the drill's pattern: the
+  database's image as a prestart sidecar without a volume, the mask task
+  in its network namespace), not through a clone made with the copy
+  machinery (`restore` with `mask` and the preview-data loop): a clone
+  would be a real database record with a volume, a link target, quota and
+  a lifecycle the dump would have to clean up after a failure, while the
+  allocation disappears on its own. Masking the dump file itself (sed over
+  SQL) was rejected: pg_dump's custom format is binary, and the rules are
+  SQL that must see the schema. The unmasked file never sits under the
+  download name: the mask task moves it to `/alloc/tmp` first and deletes
+  it after the load (a trap deletes it on failure too); the hold task,
+  which marks the dump ready, is poststop and refuses without the mask
+  task's marker file, so a failed masking can never become a ready dump.
+  The default follows the rules (a database with rules dumps masked) and
+  an unmasked dump of such a database needs the project's admin: the
+  rules say which columns are personal, a deployer's laptop is the least
+  protected place, and the role check is the existing `roleIn` (no new
+  policy knob; an admin who needs one more person to take raw dumps grants
+  admin through just-in-time access).
+
 ### Backup retention and the second repository
 
 Retention is restic's own forget policy (`--keep-daily/weekly/monthly`),
