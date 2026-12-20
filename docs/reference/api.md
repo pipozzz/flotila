@@ -624,7 +624,8 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
                                  "added","changed","removed","keys","restored"}; never values
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
-                                 "image","build","commit","current","changes" (against the one
+                                 "image","build","commit","by" (who saved the change; none for builds
+                                 and background work),"current","changes" (against the one
                                  before: [{path,kind: added|removed|changed,from,to}]; env.*
                                  without values)}; see [Deploy history](/guide/concepts#deploy-history)
 GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the one before):
@@ -856,6 +857,17 @@ PUT    /api/me/contacts        [{kind: email|slack|discord|teams|telegram|ntfy|w
                                  sends)}], at most 5; an omitted url/token keeps the stored one
 POST   /api/me/contacts/test   a test page to them → {"errors"}
 GET|PUT /api/users/{name}/contacts   the same for a user (admin)
+GET    /api/me/notifications   the caller's own personal notifications (a user account; 422
+                                 for the install token): {"subscriptions":[{"project" (* = all),
+                                 "events","only_mine","via"}],"quiet":{"from","to","time_zone"},
+                                 "events" (what may be subscribed to, "alerts" = every alert
+                                 kind),"contacts" (kinds of the caller's contact methods),
+                                 "email" (true: "email" reaches the caller)}
+PUT    /api/me/notifications   {"subscriptions","quiet"}: at most 20; via email|contacts|
+                                 contact-<n> (default email); only projects the caller sees;
+                                 no quiet = none; empty removes them; 422 invalid. Own only:
+                                 no admin route for another user's. See [Personal
+                                 notifications](/guide/notifications#personal-notifications)
 GET    /ack/{token}            public: the incident with an Acknowledge button; POST
                                  acknowledges (the link in on-call messages); see
                                  [On-call](/guide/notifications#on-call-and-escalation)

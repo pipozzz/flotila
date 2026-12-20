@@ -69,7 +69,7 @@ func (s *Server) recordDeploy(a *app.App) {
 	if n := len(rs); n > 0 && (rs[n-1].JobVersion == v || (rs[n-1].Image == a.Image && bytes.Equal(rs[n-1].Spec, spec))) {
 		return // nothing new deployed
 	}
-	r := &store.Deploy{Time: time.Now().UTC(), JobVersion: v, Image: a.Image, Build: a.Build, Spec: spec}
+	r := &store.Deploy{Time: time.Now().UTC(), JobVersion: v, Image: a.Image, Build: a.Build, Spec: spec, By: a.DeployBy}
 	if a.Source != nil {
 		r.Commit = s.store.ImageCommit(a.ID, a.Image)
 	}

@@ -856,6 +856,9 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.PutContacts(name, nil); err != nil {
 		slog.Warn("users: contact methods not removed", "user", name, "err", err)
 	}
+	if err := s.store.DeleteNotifyPrefs(name); err != nil {
+		slog.Warn("users: notification preferences not removed", "user", name, "err", err)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

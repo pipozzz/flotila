@@ -398,7 +398,7 @@ func (s *Server) verifyEvents(from time.Time) []event {
 		if err != nil || rec.Finished.Before(from) {
 			continue
 		}
-		e := event{Key: fmt.Sprintf("verify/%s/%d", rec.App, rec.Version), Name: rec.App, Project: rec.Project, Time: rec.Finished}
+		e := event{Key: fmt.Sprintf("verify/%s/%d", rec.App, rec.Version), Name: rec.App, Project: rec.Project, Time: rec.Finished, version: rec.Version, versioned: true}
 		switch rec.Status {
 		case "passed":
 			e.Event, e.Detail = "deploy_verified", fmt.Sprintf("version %d passed its checks (%s)", rec.Version, rec.Reason)

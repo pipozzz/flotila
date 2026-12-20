@@ -812,10 +812,10 @@ function deploysFor(id) {
       { path: 'services[web].count', kind: 'changed', from: '2', to: '3' }] },
   ] : [
     { seq: 1, time: at(200), job_version: 1, image: base + ':old', changes: null },
-    { seq: 2, time: at(80), job_version: 2, image: img, changes: [
+    { seq: 2, time: at(80), job_version: 2, image: img, by: 'peter', changes: [
       { path: 'image', kind: 'changed', from: base + ':old', to: img },
       { path: 'env.LOG_LEVEL', kind: 'added' }] },
-    { seq: 3, time: at(6), job_version: 3, image: img, changes: [
+    { seq: 3, time: at(6), job_version: 3, image: img, by: 'ana', changes: [
       { path: 'services[' + (a?.services?.[0]?.name ?? 'web') + '].cpu', kind: 'changed', from: '100', to: '200' },
       { path: 'env.OLD_FLAG', kind: 'removed' }] },
   ]
@@ -1285,7 +1285,29 @@ function mockOncall(method, p, url, body) {
       : c.kind === 'ntfy' ? { kind: c.kind, url: c.url, topic: c.topic } : { kind: c.kind, url_set: !!c.url })
   }
   if (p === '/api/me/contacts/test') return { errors: [] }
+  if (p === '/api/me/notifications') {
+    if (method === 'PUT') {
+      for (const [i, s] of (body.subscriptions ?? []).entries()) {
+        if (!s.events?.length) fail(422, `subscription ${i + 1}: events: at least one`)
+        for (const v of s.via ?? []) {
+          const n = +(v.match(/^contact-(\d+)$/)?.[1] ?? 0)
+          if (v !== 'email' && v !== 'contacts' && (n < 1 || n > myContacts.length)) fail(422, `subscription ${i + 1}: via "${v}": you have ${myContacts.length} contact methods`)
+        }
+      }
+      if (body.quiet && body.quiet.from === body.quiet.to) fail(422, 'quiet: from and to as HH:MM, not equal')
+      myNotify = { subscriptions: (body.subscriptions ?? []).map((s) => ({ ...s, via: s.via?.length ? s.via : ['email'] })), ...(body.quiet ? { quiet: body.quiet } : {}) }
+    }
+    return { ...structuredClone(myNotify), events: ['alerts', 'deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_failed', 'update_available', 'vulnerabilities_found', 'approval_requested', 'approval_decided', 'deploy_verified', 'access_requested', 'access_decided', 'gitops_failed', 'env_expiring'],
+      contacts: myContacts.map((c) => c.kind), email: myContacts.some((c) => c.kind === 'email') }
+  }
   return undefined
+}
+let myNotify = {
+  subscriptions: [
+    { project: 'shop', events: ['deploy_failed', 'deploy_succeeded'], only_mine: true, via: ['email'] },
+    { project: '*', events: ['alerts', 'approval_requested'], via: ['contact-1'] },
+  ],
+  quiet: { from: '22:00', to: '07:00', time_zone: 'Europe/Bratislava' },
 }
 
 const silences = [{ id: 'a1b2c3d4', rule: 'disk_high', until: new Date(Date.now() + 3 * 3600e3).toISOString(), by: 'admin', reason: 'resizing volumes', created: new Date(Date.now() - 600e3).toISOString() }]
@@ -2935,7 +2957,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
     fail(404, 'no such trace (or none of its spans are yours)')
   }
-  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts')) {
+  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts') || p === '/api/me/notifications') {
     const r = mockOncall(method, p, url, body)
     if (r !== undefined) return r
   }

@@ -198,6 +198,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/me/contacts", s.need(V, s.getContacts))
 	mux.HandleFunc("PUT /api/me/contacts", s.need(V, s.putContacts))
 	mux.HandleFunc("POST /api/me/contacts/test", s.need(V, s.testContacts))
+	mux.HandleFunc("GET /api/me/notifications", s.need(V, s.getNotifyPrefs))
+	mux.HandleFunc("PUT /api/me/notifications", s.need(V, s.putNotifyPrefs))
 	mux.HandleFunc("GET /api/users/{name}/contacts", s.need(A, s.getContacts))
 	mux.HandleFunc("PUT /api/users/{name}/contacts", s.need(A, s.putContacts))
 	mux.HandleFunc("GET /api/oncall/schedules", s.need(V, s.listSchedules))
@@ -850,7 +852,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	// Who changes the env, for its history (store/envhistory.go).
 	if id := who(r); id.Name != "" {
-		a.EnvBy = id.Name
+		a.EnvBy, a.DeployBy = id.Name, id.Name
 		if id.Via != "" && id.Via != "session" && id.Via != id.Name {
 			a.EnvBy += " (" + id.Via + ")"
 		}

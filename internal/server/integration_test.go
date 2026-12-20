@@ -11824,6 +11824,100 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("notification preferences", func(t *testing.T) {
+		// A deployer subscribes to deploy_failed of their own deploys in a
+		// project; a deploy of theirs that crashes reaches their webhook
+		// contact method through the notify loop, once.
+		root.t = t
+		p, other := "itnprefs", "itnprefs-other"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/itnprefs", map[string]any{"role": "deployer", "password": pw, "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itnprefs", nil)
+		u := sessionClient(t, hs.URL)
+		u.must(200, "POST", "/api/login", map[string]any{"username": "itnprefs", "password": pw})
+
+		var mu sync.Mutex
+		var got []event
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var e event
+			json.NewDecoder(r.Body).Decode(&e)
+			mu.Lock()
+			got = append(got, e)
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		u.must(200, "PUT", "/api/me/contacts", []any{map[string]any{"kind": "webhook", "url": hook.URL + "/me"}})
+
+		// Own only: root has no account; projects the user cannot see and
+		// contact methods they do not have are refused.
+		root.must(422, "GET", "/api/me/notifications", nil)
+		sub := func(project string, via ...string) map[string]any {
+			return map[string]any{"subscriptions": []any{map[string]any{"project": project, "events": []string{"deploy_failed"}, "only_mine": true, "via": via}}}
+		}
+		u.must(422, "PUT", "/api/me/notifications", sub(other, "contact-1"))
+		u.must(422, "PUT", "/api/me/notifications", sub(p, "contact-2"))
+		u.must(422, "PUT", "/api/me/notifications", map[string]any{"quiet": map[string]any{"from": "22:00", "to": "07:00", "time_zone": "Nowhere/Else"}})
+		u.must(200, "PUT", "/api/me/notifications", sub(p, "contact-1"))
+		v := u.must(200, "GET", "/api/me/notifications", nil)
+		if get(v, "subscriptions", 0, "project") != p || get(v, "subscriptions", 0, "via", 0) != "contact-1" || get(v, "contacts", 0) != "webhook" {
+			t.Fatalf("prefs %v", v)
+		}
+
+		// The user's own deploy of an image that exits 1.
+		id := p + "--staging--crash"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		u.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sh", "-c", "sleep 1; exit 1"}}}})
+		if ds, err := s.store.Deploys(id); err != nil || len(ds) != 1 || ds[0].By != "itnprefs" {
+			t.Fatalf("deploy record %+v %v", ds, err)
+		}
+		// A first deploy gets 10 minutes before Nomad gives up on it: fail
+		// its deployment right away instead of waiting.
+		failed := false
+		var e event
+		for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline) && e.Event == ""; time.Sleep(3 * time.Second) {
+			if !failed {
+				if d, _, err := nc.Jobs().LatestDeployment(id, nil); err == nil && d != nil {
+					_, _, err = nc.Deployments().Fail(d.ID, nil)
+					failed = err == nil
+				}
+			}
+			s.notifyOnce()
+			mu.Lock()
+			for _, x := range got {
+				if x.Name == id && x.Event == "deploy_failed" {
+					e = x
+				}
+			}
+			mu.Unlock()
+		}
+		if e.Event == "" || e.Project != p || !strings.Contains(e.Detail, "version 0") {
+			t.Fatalf("not delivered: %+v (got %+v)", e, got)
+		}
+		// Once: the next rounds do not send it again.
+		s.notifyOnce()
+		s.notifyOnce()
+		mu.Lock()
+		n := 0
+		for _, x := range got {
+			if x.Name == id && x.Event == "deploy_failed" {
+				n++
+			}
+		}
+		mu.Unlock()
+		if n != 1 {
+			t.Fatalf("delivered %d times", n)
+		}
+		root.must(204, "DELETE", "/api/users/itnprefs", nil)
+		if pr, err := s.store.NotifyPrefsOf("itnprefs"); err != nil || len(pr.Subscriptions) != 0 {
+			t.Fatalf("prefs after the user: %+v %v", pr, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

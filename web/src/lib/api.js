@@ -509,6 +509,11 @@ export const api = {
   myContacts: () => req('GET', '/api/me/contacts'),
   putMyContacts: (list) => req('PUT', '/api/me/contacts', list),
   testMyContacts: () => req('POST', '/api/me/contacts/test'),
+  // Personal notifications (own only): {subscriptions: [{project ('*' = all),
+  // events, only_mine, via: ['email' | 'contacts' | 'contact-<n>']}],
+  // quiet: {from, to, time_zone}}; the GET adds events, contacts (kinds), email.
+  myNotifications: () => req('GET', '/api/me/notifications'),
+  putMyNotifications: (body) => req('PUT', '/api/me/notifications', body),
   // Omitted fields keep their value; projects [] = every project.
   putUser: (name, body) => req('PUT', `/api/users/${enc(name)}`, body),
   deleteUser: (name) => req('DELETE', `/api/users/${enc(name)}`),

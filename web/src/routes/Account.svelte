@@ -1,6 +1,6 @@
 <script>
   // Own account: who am I, change password, on-call contact methods,
-  // personal API tokens.
+  // personal notifications, personal API tokens.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
@@ -11,6 +11,7 @@
   import SignIns from '../components/SignIns.svelte'
   import McpConnect from '../components/McpConnect.svelte'
   import Contacts from '../components/Contacts.svelte'
+  import NotifyPrefs from '../components/NotifyPrefs.svelte'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -91,6 +92,7 @@
 
   {#if hasAccount}
     <Contacts />
+    <NotifyPrefs />
   {/if}
 
   {#if hasAccount}
