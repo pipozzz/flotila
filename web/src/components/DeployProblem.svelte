@@ -19,7 +19,7 @@
     return () => clearInterval(t)
   })
   const title = $derived(e?.status === 'failed' ? 'Why the deploy failed' : e?.kind === 'placement' ? 'The deploy cannot start' : 'The deploy is not healthy yet')
-  const kindLabel = { placement: 'No room', image_pull: 'Image', oom: 'Out of memory', crash: 'Crash', health_check: 'Health check', deadline: 'Deadline' }
+  const kindLabel = { placement: 'No room', image_pull: 'Image', oom: 'Out of memory', crash: 'Crash', depends_on: 'Depends on', health_check: 'Health check', deadline: 'Deadline' }
 </script>
 
 {#if e?.kind}

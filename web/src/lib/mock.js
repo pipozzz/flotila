@@ -524,6 +524,7 @@ function appDetail(id) {
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] }, waf: { mode: 'block', exclude: [920350] } } : {}),
+        ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 }, slo: { window: '28d', availability: 99.95 } } : {}),
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { slo: { availability: 99.9, latency: { percentile: 95, ms: 500 } } } : {}),

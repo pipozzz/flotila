@@ -659,6 +659,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			}
 			c.Databases = append(c.Databases, app.DBLink{DB: newID(src.Name), Env: l.Env})
 		}
+		c.DropUnlinkedDependencies()
 		if a.Source != nil {
 			src := *a.Source
 			if src.GitHub == "" && src.Git == "" { // connection sources get their token per build

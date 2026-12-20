@@ -107,6 +107,12 @@ docker-compose* in the UI return them too).
   domains. `build:` with a git URL becomes `source`; a local one leaves
   `image: ""` and plan fails until you set it. Services with the same image
   and env become one app (web + worker); `restart: "no"` gets count 0.
+- `depends_on` becomes the service's [start order](/guide/concepts#start-order):
+  a database, or a service of the same app with a port. The list form and
+  `condition: service_started` wait until it has started,
+  `service_healthy` until it is healthy;
+  `service_completed_successfully` and services that became other apps
+  are warnings (apps start on their own).
 - Apps have no private network between them: `http://api:3000` becomes
   `https://<api's domain>` when api has one, otherwise a warning.
 - `${VAR:-default}` takes the default; `${VAR}` stays and `flotila plan`

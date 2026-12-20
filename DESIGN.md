@@ -380,6 +380,22 @@ check and the flotila tags; a worker has neither and is healthy once running.
 Linked database passwords are written once per service to
 `nomad/jobs/<id>/<service>`, the only sub-path a task group can read.
 
+Start order (`Service.DependsOn`, `app/depends.go`, `render/depends.go`):
+a prestart task `depends-on` (busybox) per group with dependencies, one
+Nomad template per dependency over its Consul service (`service "x"` =
+passing instances, `"x|any"` for `started`). A template with no instance
+renders empty and renders again when one appears (`change_mode noop`), so
+the script only waits for a non-empty file: the container needs no Consul
+address or token, and the task's Consul identity (`consulReader`) covers
+ACLs like the link template's. A prestart task rather than a delay in the
+app's own entrypoint, because it holds on every start and works with any
+image; Nomad's own lifecycle orders tasks only within a group. Workers
+have no Consul service, so only services with a port can be waited for.
+Databases are named by their environment name, not ID, so the field means
+the same in a copied environment and in `flotila.yaml`; the PITR/upgrade
+switch renames it with the link. The waiter gives up after the start
+timeout and the group's healthy deadline gets that much more.
+
 Names exclude `--` and `.`, so IDs never collide and volume names stay
 unique. Records from before projects keep their ID (= name), Consul name and
 volume names; on load they are normalised (one `web` service, project

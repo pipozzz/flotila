@@ -28,6 +28,9 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   nothing is cached on the node yet, and a new database registering
   restarts the instance once to render its links. Raise it for large
   images or slow starts (JVM apps, migrations on start).
+- **Start order**: a service can wait for other services of the app and
+  its linked databases before it starts (`depends_on`,
+  [below](#start-order)).
 - **Cron job**: a command of the app on a schedule, with the app's image,
   env and links ([Cron jobs](/guide/cron)).
 - **Release command**: a command of the app that runs once for every new
@@ -145,6 +148,7 @@ placement and task events and picks the most specific cause:
 | Out of memory (`oom`) | an instance was killed for using more memory than reserved | raise the memory |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |
 | Health check (`health_check`) | it runs but its check does not pass | the check's path and port, listening on 0.0.0.0 |
+| Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service or database it waited for (its log names it) |
 | Deadline (`deadline`) | the deployment failed on its progress deadline | a longer `start_timeout` |
 
 `deploy_failed` notifications carry the same line and hint, and
@@ -181,6 +185,55 @@ apps:
 - [Rollouts](/guide/rollouts) wait for it (target state `releasing`) and
   fail the target when it fails. A copied environment and every
   [preview](/guide/previews) run it for their first image.
+
+## Start order
+
+A worker that must wait for the web service's migrations, or any service
+that crashes when its database is not up yet, lists what it waits for in
+`depends_on`:
+
+```yaml
+apps:
+  web:
+    image: ghcr.io/acme/shop:1.5.0
+    databases: [{ db: pg }, { db: cache }]
+    services:
+      - name: web
+        port: 8080
+        depends_on: [{ database: pg }]
+      - name: worker
+        command: [bin/worker]
+        depends_on:
+          - service: web                            # healthy (the default)
+          - database: cache
+            condition: started
+```
+
+- An entry names a **service** of the same app, which needs a port (a
+  worker registers nothing to wait for), or a linked **database** by its
+  name in the environment (`pg`, not `shop--production--pg`); a pooled or
+  replica link waits for the pooler or the replicas.
+- `condition`: `healthy` (default) waits until an instance passes its
+  health check; `started` until one is registered, checks or not.
+- Each instance of the service gets a small prestart task (`depends-on`,
+  busybox) that watches the dependencies' Consul services and logs
+  `flotila: waiting for service web …` every 30 seconds. After the
+  service's start timeout it gives up and fails, so Nomad restarts the
+  instance, and the deploy explanation says *Depends on*. The healthy
+  deadline of a service with `depends_on` is twice its start timeout:
+  one for the wait, one for its own start.
+- The order holds on every start (a restart, a new node), not only on the
+  first deploy. A rolling deploy where the dependency is already running
+  does not wait.
+- Saving refuses unknown names, a service waiting for itself and cycles
+  (`web` waits for `admin`, `admin` for `web`). An app switched to a
+  [restored](/guide/databases#point-in-time-recovery) or
+  [upgraded](/guide/databases#major-version-upgrades) database
+  waits for the new one.
+- Apps do not wait for other apps: each starts on its own.
+
+In the UI: the service's **Start after** in the app form; flotila.yaml,
+Terraform (`services.depends_on`) and the [compose import](/guide/as-code#from-docker-compose) carry it too.
 
 ## One-off runs
 

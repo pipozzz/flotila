@@ -294,6 +294,14 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 	}
 	tg.Tasks = []*api.Task{task}
+	if len(sv.DependsOn) > 0 {
+		// The waiter may take the whole start timeout, and the service
+		// still needs its own after it.
+		wait := startTimeout(a, &sv)
+		tg.Tasks = []*api.Task{dependsTask(a, &sv, wait), task}
+		tg.Update.HealthyDeadline = ptr(*tg.Update.HealthyDeadline + wait)
+		tg.Update.ProgressDeadline = ptr(max(*tg.Update.ProgressDeadline, *tg.Update.HealthyDeadline+5*time.Minute))
+	}
 	return tg
 }
 

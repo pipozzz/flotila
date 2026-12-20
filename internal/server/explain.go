@@ -17,13 +17,14 @@ import (
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/render"
 )
 
 // explanation of a deployment; Kind "" means nothing is wrong (yet).
 type explanation struct {
 	Version uint64   `json:"version"`
 	Status  string   `json:"status"`         // the deployment's: running, failed, successful…; "" without one
-	Kind    string   `json:"kind,omitempty"` // placement | image_pull | oom | crash | health_check | deadline
+	Kind    string   `json:"kind,omitempty"` // placement | image_pull | oom | crash | depends_on | health_check | deadline
 	Service string   `json:"service,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
 	Hint    string   `json:"hint,omitempty"`
@@ -270,6 +271,12 @@ func crashFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 				continue
 			}
 			e.Kind, e.Service, e.alloc, e.task = "crash", al.TaskGroup, al.ID, task
+			if task == render.DependsTask {
+				e.Kind = "depends_on"
+				e.Reason = fmt.Sprintf("service %s gave up waiting for its depends_on", al.TaskGroup)
+				e.Hint = "a service or database it waits for did not come up (healthy) within the service's start_timeout: the log lines below name it; check that one first"
+				return true
+			}
 			how := fmt.Sprintf("exited with code %d", ev.ExitCode)
 			if ev.ExitCode == 0 {
 				how = fmt.Sprintf("was stopped by signal %d", ev.Signal)
@@ -303,9 +310,11 @@ func healthFailure(e *explanation, job *api.Job, dep *api.Deployment, al *api.Al
 		return false
 	}
 	task := "app"
-	for t := range al.TaskStates {
-		task = t
-		break
+	if _, ok := al.TaskStates[task]; !ok {
+		for t := range al.TaskStates {
+			task = t
+			break
+		}
 	}
 	e.Kind, e.Service, e.alloc, e.task = "health_check", al.TaskGroup, al.ID, task
 	check := groupCheck(job, al.TaskGroup)
@@ -376,7 +385,7 @@ func groupResources(job *api.Job, group string) groupRes {
 		return r
 	}
 	for _, t := range g.Tasks {
-		if t.Resources == nil {
+		if t.Resources == nil || t.Name == render.DependsTask {
 			continue
 		}
 		if t.Resources.CPU != nil {

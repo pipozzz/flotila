@@ -10488,6 +10488,68 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("depends on", func(t *testing.T) {
+		// Start order: a worker waits for the web service (a prestart task
+		// over its Consul service); unknown names and cycles are refused.
+		root.t = t
+		const pr = "itdeps"
+		id := pr + "--staging--shop"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		svcs := func(webDeps, workerDeps []map[string]any) map[string]any {
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+				map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "depends_on": webDeps},
+				map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "depends_on": workerDeps},
+			}}
+		}
+		for _, bad := range [][2][]map[string]any{
+			{nil, {{"service": "api"}}},                    // no such service
+			{{{"service": "worker"}}, nil},                 // a worker registers nothing
+			{nil, {{"database": "pg"}}},                    // not linked
+			{{{"service": "web"}}, nil},                    // itself
+			{nil, {{"service": "web", "condition": "up"}}}, // condition
+		} {
+			root.must(422, "PUT", "/api/apps/"+id, svcs(bad[0], bad[1]))
+		}
+		root.must(200, "PUT", "/api/apps/"+id, svcs(nil, []map[string]any{{"service": "web"}}))
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "services", 1, "depends_on", 0, "service") != "web" {
+			t.Fatalf("depends_on not stored: %v", get(a, "app", "services"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var worker *api.TaskGroup
+		for _, tg := range job.TaskGroups {
+			if *tg.Name == "worker" {
+				worker = tg
+			}
+		}
+		if worker == nil || len(worker.Tasks) != 2 || worker.Tasks[0].Name != render.DependsTask ||
+			worker.Tasks[0].Lifecycle == nil || worker.Tasks[0].Lifecycle.Hook != "prestart" {
+			t.Fatalf("worker group: %+v", worker)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		allocs, _, err := nc.Jobs().Allocations(id, false, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waited := false
+		for _, al := range allocs {
+			if ts := al.TaskStates[render.DependsTask]; al.TaskGroup == "worker" && al.ClientStatus == "running" && ts != nil {
+				if ts.State != "dead" || ts.Failed {
+					t.Fatalf("waiter %s failed=%v", ts.State, ts.Failed)
+				}
+				waited = true
+			}
+		}
+		if !waited {
+			t.Fatalf("no running worker with a finished waiter: %v", allocs)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
