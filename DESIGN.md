@@ -1830,6 +1830,30 @@ not with a library or a font file; it is cached 30 s per replica and
 Nomad reads a minute. App state comes from the job, its latest
 deployment and the allocation summary, read stale from any server.
 
+### Custom app metrics
+An app's own metrics are scraped by the Prometheus flotila already runs
+(the autoscaler job), not by a Prometheus per project or an agent per
+app: one more scrape job, its targets rendered from the Consul catalog by
+a template like the edge's, so Prometheus still needs no Consul access of
+its own. A service with `metrics` registers a second Consul service
+(tag `flotila.metrics`, not the edge's `flotila`) whose meta carries the
+app, project, environment, service, path and interval; Prometheus takes
+them as target labels with `honor_labels` off, so an app's own
+`flotila_app` label is renamed (`exported_flotila_app`), never trusted.
+That label is the whole scoping: callers pick a metric name, a function
+from a fixed list (rate, avg, sum, max, min, histogram_quantile), a
+window, a service and exact label matchers, all checked against narrow
+patterns, and the control plane writes the PromQL with
+`flotila_app="<the app in the URL>"` in the selector. No free PromQL is
+accepted, not even from admins: a parser that proved a user's expression
+only touches one app's series would be far more code than this form,
+and charts and alert rules need nothing more. The same query builder
+serves alert rules of kind `metric`, which, unlike the other kinds, may
+fire below a threshold (`below`) and take any number, because the unit
+is the app's. Per-target `sample_limit` and `label_limit` keep one app
+from filling the shared Prometheus. Saved charts are one variable per
+app, replaced whole on save (a list edited by a few people, rarely).
+
 ### flotila init and upload-only apps
 `flotila init` is a client-side helper: detection reads a handful of
 files (no code runs, nothing leaves the machine but the API calls), and

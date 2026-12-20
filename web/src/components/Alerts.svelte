@@ -32,11 +32,16 @@
 
   const kind = (k) => a?.kinds.find((x) => x.kind === k) ?? { kind: k, title: k }
   const unitLabel = { percent: '%', ms: 'ms', count: '×', burn: '× budget', GB: 'GB' }
-  const threshold = (r) => (kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}${r.growth ? ' a day' : ''}` : '')
+  const threshold = (r) => (r.metric ? `${r.metric.below ? '<' : '≥'} ${r.threshold}` : kind(r.kind).unit ? `≥ ${r.threshold}${unitLabel[kind(r.kind).unit] === '%' ? '%' : ' ' + unitLabel[kind(r.kind).unit]}${r.growth ? ' a day' : ''}` : '')
   const dur = (s) => (!s ? 'at once' : s % 3600 === 0 ? `${s / 3600} h` : s % 60 === 0 ? `${s / 60} min` : `${s} s`)
-  const scope = (r) => [r.project, r.environment, r.app, r.log?.service].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
+  const scope = (r) => [r.project, r.environment, r.app, r.log?.service ?? r.metric?.service].filter(Boolean).join(' / ') || (kind(r.kind).scoped ? 'everything' : 'all nodes')
   // A log rule's lines, e.g. "“timeout” · error+ · 5 min".
   const logDesc = (l) => [l.text ? `“${l.text}”` : '', l.level ? `${l.level}+` : '', `in ${dur(l.window_seconds)}`].filter(Boolean).join(' · ')
+  // A metric rule's query, e.g. "rate of jobs_failed_total {queue=mail} · 5 min".
+  const metricDesc = (m) => [`${m.func === 'histogram_quantile' ? `p${m.quantile * 100} of ${m.metric.replace(/_bucket$/, '')}` : `${m.func} of ${m.metric}`}${Object.keys(m.labels ?? {}).length ? ` {${Object.entries(m.labels).map(([k, v]) => `${k}=${v}`).join(', ')}}` : ''}${m.by ? ` by ${m.by}` : ''}`,
+    `over ${dur(m.window_seconds || 300)}`].join(' · ')
+  // "a=1, b=2" as labels.
+  const parseLabels = (t) => Object.fromEntries(t.split(',').map((x) => x.trim()).filter(Boolean).map((x) => { const i = x.indexOf('='); return i < 0 ? [x, ''] : [x.slice(0, i).trim(), x.slice(i + 1).trim()] }))
   const show = (name) => (name ?? '').replace(/--/g, '/')
   const until = (t) => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
   const silenceOf = (rule, key) => a?.silences.find((m) => (key ? m.key === key : m.rule === rule))
@@ -72,7 +77,13 @@
   const errs = $derived(!ed ? {} : {
     ...(ed.isNew && !nameRe.test(ed.name) ? { name: 'Lowercase letters, digits, dashes and underscores; starts with a letter.' } : {}),
     ...(ed.isNew && a?.rules.some((r) => r.name === ed.name) ? { name: 'A rule with this name exists.' } : {}),
-    ...(edKind?.unit && !(+ed.threshold > 0) ? { threshold: 'Above 0.' } : {}),
+    ...(edKind?.unit && ed.kind !== 'metric' && !(+ed.threshold > 0) ? { threshold: 'Above 0.' } : {}),
+    ...(ed.kind === 'metric' && (ed.threshold === '' || !Number.isFinite(+ed.threshold)) ? { threshold: 'A number.' } : {}),
+    ...(ed.kind === 'metric' && !/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(ed.mx.metric) ? { mxMetric: 'A metric name, e.g. jobs_failed_total.' } : {}),
+    ...(ed.kind === 'metric' && (!ed.project || !ed.environment || !ed.app) ? { project: 'A metric rule reads one app: pick its project, environment and app.' } : {}),
+    ...(ed.kind === 'metric' && ed.mx.window !== '' && !(+ed.mx.window >= 1 && +ed.mx.window <= 1440) ? { mxWindow: '1 to 1440 minutes.' } : {}),
+    ...(ed.kind === 'metric' && Object.keys(parseLabels(ed.mx.labels)).some((k) => !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(k) || k.startsWith('__') || k.startsWith('flotila_')) ? { mxLabels: 'name=value, separated by commas (not flotila_* or __*).' } : {}),
+    ...(ed.kind === 'metric' && ed.isNew && ed.name === 'metric' ? { name: 'Pick a name of its own.' } : {}),
     ...(edKind?.unit === 'percent' && +ed.threshold > 100 ? { threshold: 'At most 100%.' } : {}),
     ...(!(+ed.minutes >= 0 && +ed.minutes <= 1440) ? { minutes: '0 to 1440 minutes.' } : {}),
     ...((ed.environment || ed.app) && !ed.project ? { project: 'An environment or app needs its project.' } : {}),
@@ -83,14 +94,18 @@
   })
   function openNew() {
     const k = a.kinds.find((x) => x.kind === 'memory_high') ?? a.kinds[0]
-    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '', growth: false }
+    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '', growth: false, mx: metricForm(null) }
     tried = false; open = true
   }
   function openEdit(r) {
     ed = { isNew: false, builtin: r.builtin, name: r.name, kind: r.kind, threshold: r.threshold ?? '', minutes: r.for_seconds / 60, enabled: !r.disabled,
       project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])],
-      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '', growth: !!r.growth }
+      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '', growth: !!r.growth, mx: metricForm(r.metric) }
     tried = false; open = true
+  }
+  function metricForm(m) {
+    return { metric: m?.metric ?? '', func: m?.func ?? 'rate', quantile: m?.quantile ?? 0.95, window: m?.window_seconds ? String(m.window_seconds / 60) : '',
+      service: m?.service ?? '', by: m?.by ?? '', labels: Object.entries(m?.labels ?? {}).map(([k, v]) => `${k}=${v}`).join(', '), below: !!m?.below }
   }
   function pickKind(k) {
     const d = kind(k)
@@ -105,6 +120,12 @@
     saving = true
     const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels, escalation: ed.escalation }
     if (edKind.unit) body.threshold = +ed.threshold
+    if (ed.kind === 'metric') {
+      const m = ed.mx, labels = parseLabels(m.labels)
+      body.metric = { metric: m.metric.trim(), func: m.func, ...(m.func === 'histogram_quantile' ? { quantile: +m.quantile } : {}),
+        ...(m.window !== '' ? { window_seconds: Math.round(+m.window * 60) } : {}), ...(m.service.trim() ? { service: m.service.trim() } : {}),
+        ...(m.by.trim() ? { by: m.by.trim() } : {}), ...(Object.keys(labels).length ? { labels } : {}), ...(m.below ? { below: true } : {}) }
+    }
     if (edKind.scoped) Object.assign(body, { project: ed.project, environment: ed.environment, app: ed.app })
     if (ed.kind === 'volume_high' && ed.growth) body.growth = true
     if (ed.kind === 'log_match') body.log = { text: ed.logText.trim(), level: ed.logLevel, service: ed.logService.trim(), window_seconds: Math.round(+ed.logWindow * 60) }
@@ -175,7 +196,7 @@
                 <p class="mono font-medium">{r.name}</p>
                 <p class="mt-0.5 text-[12px] text-faint">{kind(r.kind).title}{r.builtin ? (r.modified ? ' · built-in, changed' : ' · built-in') : ''}{r.disabled ? ' · off' : ''}{m ? ` · muted until ${until(m.until)}` : ''}</p>
               </td>
-              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : `for ${dur(r.for_seconds)}`}</span></td>
+              <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : r.metric ? metricDesc(r.metric) : `for ${dur(r.for_seconds)}`}</span></td>
               <td class="px-5 py-3 text-muted">{scope(r)}</td>
               <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}{#if r.escalation}<span class="mt-0.5 block text-[12px] text-faint"><Icon name="bell" class="mr-1 inline size-3" />pages {r.escalation.replace('--', '/')}</span>{/if}</td>
               <td class="whitespace-nowrap px-5 py-2 text-right">
@@ -240,8 +261,8 @@
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           {#if edKind.unit}
-            <Field label="Threshold ({ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : ed.kind === 'volume_high' && ed.growth ? 'GB a day' : edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
-              <input id="r-th" class="input mono" type="number" min="0" step="any" bind:value={ed.threshold} aria-invalid={tried && !!errs.threshold} />
+            <Field label="Threshold ({ed.kind === 'metric' ? 'the metric\'s unit' : ed.kind === 'log_match' ? 'lines' : ed.kind === 'check_down' ? 'failed runs' : ed.kind === 'volume_high' && ed.growth ? 'GB a day' : edKind.unit === 'count' ? 'crashes' : edKind.unit})" id="r-th" error={tried ? errs.threshold : ''}>
+              <input id="r-th" class="input mono" type="number" min={ed.kind === 'metric' ? undefined : 0} step="any" bind:value={ed.threshold} aria-invalid={tried && !!errs.threshold} />
             </Field>
           {/if}
           <Field label="For (minutes)" id="r-for" error={tried ? errs.minutes : ''} hint="How long it must last before it is sent; 0 = at once.">
@@ -272,6 +293,41 @@
             <input type="checkbox" bind:checked={ed.growth} disabled={ed.builtin} />
             Growth: the threshold is what a volume grows by a day, not its size
           </label>
+        {/if}
+        {#if ed.kind === 'metric'}
+          <fieldset class="grid gap-4 rounded-xl border border-line p-4">
+            <legend class="px-1 text-[13px] font-medium">Metric of the app</legend>
+            <p class="-mt-1 text-[12px] text-faint">From the app's own metrics endpoint (a service's Prometheus metrics). The query only reads the app picked below.</p>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <Field label="Metric" id="r-mm" error={tried ? errs.mxMetric : ''} hint="As the app exposes it, e.g. jobs_failed_total.">
+                <input id="r-mm" class="input mono" bind:value={ed.mx.metric} autocomplete="off" />
+              </Field>
+              <Field label="Function" id="r-mf">
+                <select id="r-mf" class="input" bind:value={ed.mx.func}>
+                  <option value="rate">rate (per second)</option><option value="avg">avg</option><option value="sum">sum</option>
+                  <option value="max">max</option><option value="min">min</option><option value="histogram_quantile">quantile (histogram)</option>
+                </select>
+              </Field>
+              {#if ed.mx.func === 'histogram_quantile'}
+                <Field label="Quantile" id="r-mq">
+                  <select id="r-mq" class="input" bind:value={ed.mx.quantile}>{#each [0.5, 0.9, 0.95, 0.99] as q (q)}<option value={q}>p{q * 100}</option>{/each}</select>
+                </Field>
+              {/if}
+              <Field label="Over (minutes)" id="r-mw" optional error={tried ? errs.mxWindow : ''} hint="Empty = 5 minutes.">
+                <input id="r-mw" class="input mono" type="number" min="1" max="1440" bind:value={ed.mx.window} placeholder="5" />
+              </Field>
+              <Field label="Service" id="r-ms" optional hint="Of the app, e.g. worker.">
+                <input id="r-ms" class="input mono" bind:value={ed.mx.service} placeholder="all" autocomplete="off" />
+              </Field>
+              <Field label="Labels" id="r-ml" optional error={tried ? errs.mxLabels : ''} hint="e.g. queue=mail, status=failed">
+                <input id="r-ml" class="input mono" bind:value={ed.mx.labels} autocomplete="off" />
+              </Field>
+              <Field label="One alert per" id="r-mb" optional hint="A label: each of its values alerts on its own.">
+                <input id="r-mb" class="input mono" bind:value={ed.mx.by} placeholder="(one alert)" autocomplete="off" />
+              </Field>
+            </div>
+            <label class="flex items-center gap-2 text-[13px]"><input type="checkbox" bind:checked={ed.mx.below} />Fire below the threshold (not at or above it)</label>
+          </fieldset>
         {/if}
         {#if ed.kind === 'log_match'}
           <fieldset class="grid gap-4 rounded-xl border border-line p-4">

@@ -690,6 +690,28 @@ GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 1
                                  traffic_out, traffic_in for services with domains;
                                  503 without the autoscaler's Prometheus. See
                                  [Metrics history](/guide/ui#metrics-history)
+GET    /api/apps/{id}/metrics/custom/names  the app's own metrics: {"names":[…] (series of the
+                                 last day; up and scrape_* left out),"targets":[{"service",
+                                 "instance","up"}],"services":[services with metrics]}; 503
+                                 without the autoscaler's Prometheus. See
+                                 [Custom app metrics](/guide/app-metrics)
+GET    /api/apps/{id}/metrics/custom/labels?metric=x  {"metric","series","labels":[{"name",
+                                 "values":[…]}]} of the metric's series in the last hour
+                                 (flotila_*, job and instance left out; 50 values a label)
+GET    /api/apps/{id}/metrics/custom/query?range=1h&metric=x&func=rate  one chart of the
+                                 app's series, in the metrics history's format; also
+                                 quantile (histogram_quantile), window_seconds (60-86400),
+                                 service, by (a label), label=name=value (repeated) and
+                                 unit; 422 for anything else. The query always selects
+                                 flotila_app="{id}"
+GET    /api/apps/{id}/metrics/custom?range=1h  the saved charts with their data:
+                                 {"saved":[{"id","title","unit","query":{"metric","func",
+                                 "quantile","window_seconds","service","labels","by"},
+                                 "saved","by"}],"range","start","end","step","charts":[…
+                                 key = the chart's id]}
+PUT    /api/apps/{id}/metrics/custom/charts  {"charts":[{"id"?,"title"?,"unit"?,"query":{…}}]}
+                                 replaces the saved charts (deployer; at most 20; a
+                                 missing id is made, a missing title describes the query)
 GET    /api/apps/{id}/rightsizing?range=7d  the app's services: {"range","services":[{"service",
                                  "count","cpu","memory":{"reserved","busy","peak","suggested",
                                  "verdict","reason"},"oom_kills","throttled","hours","verdict"}],
@@ -771,7 +793,11 @@ PUT    /api/alerts/rules/{name}  {"kind":"memory_high","threshold":80,"for_secon
                                  adds "log":{"text","level","service","window_seconds"} (text or
                                  level required; service needs app) and has no built-in rule
                                  Kind volume_high (GB) adds "growth":true: the threshold is
-                                 GB a day, not size
+                                 GB a day, not size. Kind metric needs project,
+                                 environment and app and adds "metric":{"metric","func",
+                                 "quantile","window_seconds","service","labels","by",
+                                 "below"}: the app's own metrics, any number as threshold
+                                 ([metric rules](/guide/app-metrics#alert-rules))
                                  "channels":["ops-slack"],"disabled":false,"escalation":
                                  "shop--urgent"}; a built-in rule's name (= its kind)
                                  overrides its defaults; escalation: an on-call policy

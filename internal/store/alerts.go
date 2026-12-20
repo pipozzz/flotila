@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 const (
@@ -40,6 +41,17 @@ type AlertRule struct {
 	// Growth (kind volume_high): the threshold is growth in GB a day,
 	// not size.
 	Growth bool `json:"growth,omitempty"`
+	// Metric (kind metric): a query over the rule's app's own metrics;
+	// the threshold is in the metric's unit.
+	Metric *MetricMatch `json:"metric,omitempty"`
+}
+
+// MetricMatch is a metric rule's query (built into PromQL by the control
+// plane with the app's label, app.MetricQuery) and its direction.
+type MetricMatch struct {
+	app.MetricQuery
+	// Below: fire when the value is under the threshold (not at or above).
+	Below bool `json:"below,omitempty"`
 }
 
 // LogMatch selects log lines of apps and databases in central logs with

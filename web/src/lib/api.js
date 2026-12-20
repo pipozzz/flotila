@@ -105,6 +105,20 @@ export const api = {
   metrics: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/metrics`),
   // Charts over a range (1h 6h 24h 7d 15d); kind "cluster" for the nodes.
   metricsHistory: (kind, id, range) => req('GET', kind === 'cluster' ? `/api/cluster/metrics?range=${range}` : `/api/${kind}/${enc(id)}/metrics/history?range=${range}`),
+  // Custom app metrics (a service's "metrics" endpoint): names and targets,
+  // a metric's labels, one query as a chart, the saved charts with data.
+  // q: { metric, func, quantile, window_seconds, service, by, labels: {k: v} }
+  appMetricNames: (id) => req('GET', `/api/apps/${enc(id)}/metrics/custom/names`),
+  appMetricLabels: (id, metric) => req('GET', `/api/apps/${enc(id)}/metrics/custom/labels?metric=${enc(metric)}`),
+  appMetricQuery: (id, q, range, unit = '') => {
+    const p = new URLSearchParams({ range, metric: q.metric, func: q.func })
+    for (const k of ['quantile', 'window_seconds', 'service', 'by']) if (q[k]) p.set(k, q[k])
+    for (const [k, v] of Object.entries(q.labels ?? {})) p.append('label', `${k}=${v}`)
+    if (unit) p.set('unit', unit)
+    return req('GET', `/api/apps/${enc(id)}/metrics/custom/query?${p}`)
+  },
+  appMetricCharts: (id, range) => req('GET', `/api/apps/${enc(id)}/metrics/custom?range=${range}`),
+  putAppMetricCharts: (id, charts) => req('PUT', `/api/apps/${enc(id)}/metrics/custom/charts`, { charts }),
   // Live count and recent events of autoscaled services (Nomad Autoscaler).
   appScaling: (id) => req('GET', `/api/apps/${enc(id)}/scaling`),
   logs: (kind, id, alloc, { follow = true, tail = 32768, signal } = {}) =>

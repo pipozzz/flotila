@@ -13,7 +13,9 @@
 #    which finds this Prometheus as Nomad service flotila-prometheus.
 # It also keeps the metrics history the UI charts (internal/server/
 # history.go): per node CPU, memory and disk; per allocation CPU, memory and
-# restarts; per host at the edge requests, latency, status codes and bytes.
+# restarts; per host at the edge requests, latency, status codes and bytes;
+# and the apps' own metrics (a service's "metrics", internal/server/
+# appmetrics.go).
 # Targets come from the Consul catalog through templates: no Consul access
 # from Prometheus itself. History is kept for var.retention (at most
 # var.retention_size on disk) on a sticky ephemeral disk: it survives job
@@ -132,6 +134,15 @@ job "flotila-autoscaler" {
             metric_relabel_configs:
               - {source_labels: [__name__], regex: "nomad_client_allocs_(memory_(usage|allocated)|cpu_(total_ticks|allocated)|restart)|nomad_client_host_(disk_used_percent|cpu_total_percent|memory_(used|total))", action: keep}
         {{- end }}
+          # Apps' own metrics (a service's "metrics"; internal/app/metrics.go):
+          # the labels flotila_app, flotila_project, flotila_environment and
+          # flotila_service come from the target; honor_labels stays off, so
+          # an app's own labels of those names become exported_*. The limits
+          # keep one app from filling this Prometheus.
+          - job_name: apps
+            file_sd_configs: [{files: [/local/apps.yml]}]
+            sample_limit: 5000
+            label_limit: 30
         EOT
       }
 
@@ -141,6 +152,26 @@ job "flotila-autoscaler" {
         change_mode = "noop"
         data        = <<-EOT
         - targets: [{{ range $i, $s := service "flotila-edge-metrics" }}{{ if $i }}, {{ end }}"{{ .Address }}:{{ .Port }}"{{ end }}]
+        EOT
+      }
+
+      # Services with metrics (tag flotila.metrics, internal/render/
+      # metrics.go): path, interval and labels from their meta.
+      template {
+        destination = "local/apps.yml"
+        change_mode = "noop"
+        data        = <<-EOT
+        - targets: []
+        {{- range services }}{{ if .Tags | contains "flotila.metrics" }}{{ range service .Name }}{{ if .Tags | contains "flotila.metrics" }}
+        - targets: ["{{ .Address }}:{{ .Port }}"]
+          labels:
+            __metrics_path__: {{ or .ServiceMeta.flotila_metrics_path "/metrics" | toJSON }}
+            __scrape_interval__: {{ or .ServiceMeta.flotila_metrics_interval "30s" | toJSON }}
+            flotila_app: {{ .ServiceMeta.flotila_app | toJSON }}
+            flotila_project: {{ .ServiceMeta.flotila_project | toJSON }}
+            flotila_environment: {{ .ServiceMeta.flotila_environment | toJSON }}
+            flotila_service: {{ .ServiceMeta.flotila_service | toJSON }}
+        {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
       }
 

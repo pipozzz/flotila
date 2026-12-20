@@ -566,6 +566,8 @@ function appDetail(id) {
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 }, slo: { window: '28d', availability: 99.95 } } : {}),
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { slo: { availability: 99.9, latency: { percentile: 95, ms: 500 } } } : {}),
+        ...(s.id === 'shop--production--web' && v.name === 'web' ? { metrics: {} } : {}),
+        ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -892,6 +894,53 @@ function sizeSavings(list) {
 
 // Metrics history: smooth made-up curves with a daily rhythm.
 const histRanges = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '15d': 1296000 }
+// Custom app metrics: what shop/production/web exposes, its saved charts.
+const customNames = ['http_requests_total', 'http_request_duration_seconds_bucket', 'jobs_enqueued_total', 'jobs_failed_total', 'queue_depth', 'db_pool_in_use']
+const customLabels = { http_requests_total: { code: ['200', '302', '404', '500'], method: ['GET', 'POST'] }, http_request_duration_seconds_bucket: { le: ['0.1', '0.5', '1', '+Inf'], route: ['/', '/cart', '/checkout'] },
+  jobs_enqueued_total: { queue: ['default', 'mail', 'pdf'] }, jobs_failed_total: { queue: ['default', 'mail', 'pdf'] }, queue_depth: { queue: ['default', 'mail', 'pdf'] }, db_pool_in_use: {} }
+const customCharts = { 'shop--production--web': [
+  { id: '3f9a01c2', title: 'Requests by status', unit: 'per_second', query: { metric: 'http_requests_total', func: 'rate', by: 'code' } },
+  { id: '7b20e4d1', title: 'Checkout latency (p95)', unit: 'seconds', query: { metric: 'http_request_duration_seconds_bucket', func: 'histogram_quantile', quantile: 0.95, labels: { route: '/checkout' } } },
+  { id: 'c41d9e07', title: 'Queue depth', unit: 'count', query: { metric: 'queue_depth', func: 'max', service: 'worker', by: 'queue' } },
+] }
+function customDescribe(q) {
+  let d = q.func === 'histogram_quantile' ? `p${q.quantile * 100} of ${q.metric.replace(/_bucket$/, '')}` : `${q.func} of ${q.metric}`
+  const parts = [...(q.service ? [`service=${q.service}`] : []), ...Object.entries(q.labels ?? {}).map(([k, v]) => `${k}=${v}`)]
+  if (parts.length) d += ` {${parts.join(', ')}}`
+  return q.by ? `${d} by ${q.by}` : d
+}
+function customMetrics(method, id, sub, url, body) {
+  const def = appDetail(id).app
+  const svcs = def.services.filter((v) => v.metrics).map((v) => v.name)
+  if (!svcs.length && sub !== '/charts') return sub === '/names' ? { names: [], targets: [], services: [] } : { saved: [], charts: [], ...history('apps', id, url.searchParams.get('range')), charts: [] }
+  const wave = (h, seed, base, amp) => h.charts[0].series[0].points.map(([t], i) => [t, Math.max(0, base + amp * Math.sin(t / 1800 + seed) + amp * 0.3 * Math.sin(i + seed))])
+  const chartOf = (key, title, unit, q, h) => {
+    const vals = q.by === 'flotila_service' ? svcs : q.by ? (customLabels[q.metric]?.[q.by] ?? ['a', 'b']) : [q.metric]
+    const base = q.func === 'histogram_quantile' ? 0.18 : q.func === 'rate' ? 40 : 12
+    return { key, title, unit, series: vals.map((v, i) => ({ name: v, points: wave(h, i * 1.7 + key.length, base / (i + 1), base / (3 * (i + 1))) })) }
+  }
+  if (sub === '/names') return { names: customNames, targets: svcs.flatMap((v, i) => [{ service: v, instance: `10.0.1.${11 + i}:2${4310 + i}`, up: true }, ...(v === 'web' ? [{ service: v, instance: '10.0.1.12:24388', up: true }] : [])]), services: svcs }
+  if (sub === '/labels') {
+    const m = url.searchParams.get('metric')
+    return { metric: m, series: 6, labels: Object.entries(customLabels[m] ?? {}).map(([name, values]) => ({ name, values })) }
+  }
+  const h = history('apps', id, url.searchParams.get('range'))
+  if (sub === '/query') {
+    const q = { metric: url.searchParams.get('metric'), func: url.searchParams.get('func'), quantile: +url.searchParams.get('quantile') || undefined, service: url.searchParams.get('service') || undefined,
+      by: url.searchParams.get('by') || undefined, labels: Object.fromEntries(url.searchParams.getAll('label').map((l) => l.split('='))) }
+    if (!/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(q.metric ?? '')) throw Object.assign(new Error('metric: a Prometheus metric name (letters, digits, _ and :)'), { status: 422 })
+    if (q.func === 'histogram_quantile' && !q.metric.endsWith('_bucket')) throw Object.assign(new Error('histogram_quantile reads a histogram\'s buckets: a metric named <name>_bucket'), { status: 422 })
+    return { ...h, charts: [chartOf('query', customDescribe(q), url.searchParams.get('unit') ?? '', q, h)] }
+  }
+  if (sub === '/charts' && method === 'PUT') {
+    const now = new Date().toISOString()
+    customCharts[id] = (body.charts ?? []).map((c) => ({ ...c, id: c.id || Math.random().toString(16).slice(2, 10), title: c.title || customDescribe(c.query), saved: now, by: me.name }))
+    return { saved: structuredClone(customCharts[id]) }
+  }
+  const saved = customCharts[id] ?? []
+  return { saved: structuredClone(saved), ...h, charts: saved.map((c) => chartOf(c.id, c.title, c.unit, c.query, h)) }
+}
+
 function history(kind, id, range) {
   const rng = histRanges[range] ?? 3600, step = Math.max(15, Math.round(rng / 240)), end = Math.floor(Date.now() / 1000), start = end - rng
   const wave = (seed, base, amp, noise) => {
@@ -1069,11 +1118,13 @@ const alertKinds = [
   { kind: 'quota_exceeded', title: 'Quota exceeded', unit: 'percent', default_threshold: 100, default_for_seconds: 0, scoped: true, metrics: false, help: "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before." },
   { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
+  { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
 const alertRules = [
   { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'], escalation: 'shop--urgent' },
   { name: 'memory_high', kind: 'memory_high', threshold: 85, for_seconds: 300 },
   { name: 'shop-volume-growth', kind: 'volume_high', threshold: 2, growth: true, for_seconds: 0, project: 'shop' },
+  { name: 'shop-queue-backlog', kind: 'metric', threshold: 500, for_seconds: 600, project: 'shop', environment: 'production', app: 'web', metric: { metric: 'queue_depth', func: 'max', service: 'worker', by: 'queue' }, channels: ['ops-slack'] },
   { name: 'shop-payment-errors', kind: 'log_match', threshold: 5, for_seconds: 0, project: 'shop', environment: 'production', app: 'api', log: { text: 'payment declined', level: 'error', window_seconds: 600 }, channels: ['ops-slack'] },
 ]
 // On-call: one schedule and policy in shop, one open incident, the
@@ -1212,7 +1263,7 @@ const alertHist = [
   { time: mins(400), key: 'disk_high/fsn1-2/sda1', rule: 'disk_high', kind: 'disk_high', name: 'node fsn1-2', silenced: true, detail: 'disk sda1 on node fsn1-2 is 91% full (alert at 90%)' },
 ]
 function alertsView() {
-  const rules = alertKinds.filter((k) => k.kind !== 'log_match' && !alertRules.some((r) => r.name === k.kind)).map((k) => ({ name: k.kind, kind: k.kind, threshold: k.default_threshold, for_seconds: k.default_for_seconds }))
+  const rules = alertKinds.filter((k) => k.kind !== 'log_match' && k.kind !== 'metric' && !alertRules.some((r) => r.name === k.kind)).map((k) => ({ name: k.kind, kind: k.kind, threshold: k.default_threshold, for_seconds: k.default_for_seconds }))
     .concat(alertRules).map((r) => ({ ...r, builtin: r.name === r.kind, modified: r.name === r.kind && alertRules.includes(r) }))
     .sort((a, b) => a.name.localeCompare(b.name))
   return {
@@ -2889,6 +2940,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if (p === '/api/cluster/metrics') return history('cluster', '', url.searchParams.get('range'))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/metrics\/custom(\/[a-z]+)?$/))) return customMetrics(method, decodeURIComponent(m[1]), m[2] ?? '', url, body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/canary(?:\/(promote|abort|weight))?$/))) return canaryMock(method, decodeURIComponent(m[1]), m[2], body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/verification$/))) return verificationMock(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/scaling$/))) {

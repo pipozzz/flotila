@@ -57,10 +57,11 @@ var alertKinds = []alertKind{
 	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"quota_exceeded", "Quota exceeded", "percent", 100, 0, true, false, "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
+	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
 
 // customKinds have no built-in rule: each rule says what it looks for.
-var customKinds = map[string]bool{"log_match": true}
+var customKinds = map[string]bool{"log_match": true, "metric": true}
 
 // alertEvents are the kinds: channels subscribe to them like to events.
 var alertEvents = func() []string {
@@ -152,7 +153,7 @@ func conditions(rules []*store.AlertRule, obs []observation) []condition {
 				(r.Environment != "" && o.env != r.Environment) || (r.App != "" && o.ws != r.App) {
 				continue
 			}
-			if k.Unit != "" && o.value < r.Threshold {
+			if k.Unit != "" && r.Kind != "metric" && o.value < r.Threshold { // metric: observed only on the rule's side
 				continue
 			}
 			key := o.kind + "/" + o.target
@@ -180,7 +181,8 @@ func (s *Server) alertConditions(now time.Time) (out []condition, unknown []stri
 	}
 	obs, unknown := s.observe(now)
 	logObs, logUnknown := s.logObservations(rules, now)
-	return conditions(rules, append(obs, logObs...)), append(unknown, logUnknown...)
+	metricObs, metricUnknown := s.metricObservations(rules)
+	return conditions(rules, slices.Concat(obs, logObs, metricObs)), slices.Concat(unknown, logUnknown, metricUnknown)
 }
 
 // observe gathers what the rules look at.

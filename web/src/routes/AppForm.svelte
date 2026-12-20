@@ -123,6 +123,7 @@
       for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
     // depends_on: "service:web" / "database:main" -> condition
     after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : `service:${d.service}`, d.condition || 'healthy'])),
+    mx: { on: !!s.metrics, port: s.metrics?.port ?? '', path: s.metrics?.path ?? '/metrics', interval: s.metrics?.interval ?? '30s' },
     slo: { on: !!s.slo, window: s.slo?.window ?? '7d', availOn: s.slo ? !!s.slo.availability : true, avail: s.slo?.availability ?? 99.9,
       latOn: !!s.slo?.latency, pct: s.slo?.latency?.percentile ?? 95, ms: s.slo?.latency?.ms ?? 500 },
   })
@@ -241,6 +242,9 @@
       if (s.web && !(s.port >= 1 && s.port <= 65535)) e[`s${i}.port`] = 'Port 1–65535.'
       if (s.dep.strategy !== 'rolling' && !s.volumes.length && (+s.dep.weight < 0 || +s.dep.weight > 100)) e[`s${i}.dep`] = 'Traffic share: 0–100 %.'
       else if (s.dep.strategy !== 'rolling' && !s.volumes.length && s.dep.auto && !(+s.dep.after >= 30 && +s.dep.after <= 86400)) e[`s${i}.dep`] = 'Promote after 30 s to 1 day.'
+      if (s.mx.on && !s.web && !(+s.mx.port >= 1 && +s.mx.port <= 65535)) e[`s${i}.mx`] = 'A worker has no port of its own: say where the metrics listen.'
+      else if (s.mx.on && s.mx.port !== '' && !(+s.mx.port >= 1 && +s.mx.port <= 65535)) e[`s${i}.mx`] = 'Port: 1–65535 (empty = the service\'s port).'
+      else if (s.mx.on && !s.mx.path.trim().startsWith('/')) e[`s${i}.mx`] = 'The path starts with /, e.g. /metrics.'
       if (s.web && !s.tcp && s.vf.on && !s.vf.path.startsWith('/')) e[`s${i}.vf`] = 'The path starts with /, e.g. /healthz.'
       else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
       if (s.web && !s.tcp && s.slo.on && !s.slo.availOn && !s.slo.latOn) e[`s${i}.slo`] = 'Pick availability, latency or both.'
@@ -330,6 +334,8 @@
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
+      if (s.mx.on) o.metrics = { ...(s.mx.port !== '' && +s.mx.port !== (s.web ? +s.port : 0) ? { port: +s.mx.port } : {}),
+        ...(s.mx.path.trim() && s.mx.path.trim() !== '/metrics' ? { path: s.mx.path.trim() } : {}), ...(s.mx.interval !== '30s' ? { interval: s.mx.interval } : {}) }
       const valid = new Set(depTargets(s).map((t) => t.key))
       const deps = Object.entries(s.after).filter(([k, c]) => c && valid.has(k)).map(([k, c]) => {
         const [kind, n] = k.split(':')
@@ -960,6 +966,27 @@
                       {/if}
                     </div>
                   {/if}
+                  <div class="flex items-start gap-3 border-t border-line pt-3 sm:col-span-2">
+                    <Toggle id="s{s.key}-mx" bind:checked={s.mx.on} label="Prometheus metrics" />
+                    <div class="min-w-0 flex-1">
+                      <label for="s{s.key}-mx" class="text-[13px] font-medium">Prometheus metrics</label>
+                      <p class="mt-0.5 text-[12px] text-muted">The cluster's Prometheus scrapes the service's metrics endpoint; chart them and alert on them on the Metrics tab. Needs the Autoscaler and metrics component.</p>
+                      {#if s.mx.on}
+                        {#if err(`s${i}.mx`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.mx`)}</p>{/if}
+                        <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                          <Field label="Port" id="s{s.key}-mxp" optional={s.web} hint={s.web ? `Empty = the service's port (${s.port}).` : 'The container port of the metrics.'}>
+                            <input id="s{s.key}-mxp" class="input mono" inputmode="numeric" bind:value={s.mx.port} placeholder={s.web ? String(s.port) : '9100'} autocomplete="off" />
+                          </Field>
+                          <Field label="Path" id="s{s.key}-mxpa"><input id="s{s.key}-mxpa" class="input mono" bind:value={s.mx.path} placeholder="/metrics" autocomplete="off" /></Field>
+                          <Field label="Every" id="s{s.key}-mxi">
+                            <select id="s{s.key}-mxi" class="input" bind:value={s.mx.interval}>
+                              {#each ['10s', '15s', '30s', '1m', '2m', '5m'].concat(['10s', '15s', '30s', '1m', '2m', '5m'].includes(s.mx.interval) ? [] : [s.mx.interval]) as d (d)}<option value={d}>{d}</option>{/each}
+                            </select>
+                          </Field>
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Size</p>
                     <div class="flex gap-1.5" role="radiogroup" aria-label="Service size">

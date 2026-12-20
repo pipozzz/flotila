@@ -212,6 +212,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		// A worker has no check: healthy once it has run for a while.
 		tg.Update.HealthCheck = ptr("task_states")
 	}
+	addMetrics(a, &sv, tg, task)
 
 	if a.DerivedEnv() && a.Resolved != nil {
 		// The resolved env (groups merged, references replaced) is written by
