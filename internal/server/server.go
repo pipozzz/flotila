@@ -57,6 +57,7 @@ type Server struct {
 	eventQueue
 	mux *http.ServeMux // the routes, for MCP tools (Handler sets it)
 	certCache
+	healthCache
 	sigstoreCache
 	budgetCache
 	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
@@ -240,6 +241,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/crowdsec/decisions/{id}", s.need(A, s.crowdsecUnblock))
 	mux.HandleFunc("GET /api/crowdsec/alerts", s.need(A, s.crowdsecAlerts))
 	mux.HandleFunc("GET /api/cluster", s.need(A, s.cluster))
+	mux.HandleFunc("GET /api/health/checks", s.need(A, s.getHealthChecks))
 	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
 	mux.HandleFunc("POST /api/cluster/join", s.need(A, s.joinCommand))

@@ -116,6 +116,10 @@ GET    /api/pools                node pools: name, nodes, ready, autoscaling_gro
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
                                  [Cluster](/guide/cluster)
+GET    /api/health/checks        platform health checks (admin; ?refresh=true, else cached 30 s):
+                                 {"checked","status":"ok|warn|fail" (the worst),"counts",
+                                 "checks":[{"id","category","title","status","finding","hint",
+                                 "docs","items"}]}; see [Health checks](/guide/cluster#health-checks)
 GET    /api/cluster/metrics?range=1h  as the app history: node_cpu, node_memory,
                                  node_disk (percent, a series per node), edge_requests,
                                  edge_traffic (admin)

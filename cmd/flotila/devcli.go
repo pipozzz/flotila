@@ -36,7 +36,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "doctor": cmdDoctor,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -67,6 +67,10 @@ const devUsage = `
                                                project, database and app (git
                                                remote, or built from uploads)
   flotila logout | whoami
+  flotila doctor [-q] [-json]                  platform health checks (admin): Raft,
+                                               nodes, edge, certificates, backups,
+                                               components, 2FA...; exit 0 ok, 1 warn,
+                                               2 fail
   flotila ci-token                             a short-lived token for this CI job from its OIDC
                                                ID token (or set FLOTILA_OIDC=true for any command)
   flotila apps [-p project]                    apps you can see, with their state

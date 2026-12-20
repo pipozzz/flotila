@@ -530,6 +530,8 @@ export const api = {
   testRegistryStorage: (body) => req('POST', '/api/registry/test', body),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
+  // Platform health checks (admin): {checked, status, counts, checks:[{id, category, title, status, finding, hint, docs, items}]}.
+  healthChecks: (refresh) => req('GET', '/api/health/checks' + (refresh ? '?refresh=true' : '')),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),
   drainNode: (id, deadline) => req('POST', `/api/cluster/nodes/${enc(id)}/drain`, { deadline_seconds: deadline }),
   undrainNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}/drain`),

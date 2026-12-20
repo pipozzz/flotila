@@ -22,7 +22,7 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed"}, alertEvents...)
 
 var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover", "db_rotation_failed", "access_break_glass", "gitops_failed"}, alertEvents...)
 
@@ -417,6 +417,7 @@ func (s *Server) findEvents(from time.Time) []event {
 	out = append(out, s.rotationEvents(from, project)...)
 	out = append(out, s.gitopsEvents(from)...)
 	out = append(out, s.ephemeralEvents(from)...)
+	out = append(out, s.healthEvents(from)...)
 
 	// Backup runs: children of the periodic jobs in the system namespace.
 	jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{Namespace: render.SystemNamespace, Prefix: "flotila-", AllowStale: true})
