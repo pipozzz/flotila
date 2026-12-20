@@ -5857,7 +5857,6 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		defer root.call("DELETE", "/api/dbs/"+cache, nil)
 		root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "insights": true})
 		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
-		root.must(422, "GET", "/api/dbs/"+cache+"/insights", nil)
 		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
 		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "insights") != true {
 			t.Fatalf("new postgres without insights: %v", d)
@@ -11230,6 +11229,86 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "POST", "/api/apply", doc)
 		if pr, _ := s.store.GetProject(p); pr.Quota != nil {
 			t.Fatalf("quota not removed: %+v", pr.Quota)
+		}
+	})
+
+	run("redis insights", func(t *testing.T) {
+		// Redis insights: INFO, key space, slow log, clients (killed by an
+		// admin) and the biggest-keys scan; maxmemory settings rendered.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itrins", map[string]any{"environments": []string{"prod"}})
+		id := "itrins--prod--cache"
+		defer root.call("DELETE", "/api/projects/itrins", nil)
+		defer root.call("DELETE", "/api/dbs/"+id, nil)
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory": "200mb"}})
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory_policy": "lru"}})
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128, "redis": map[string]any{"maxmemory": "64MB", "maxmemory_policy": "allkeys-lru"}})
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "redis", "maxmemory") != "64mb" {
+			t.Fatalf("stored settings: %v", get(d, "db", "redis"))
+		}
+		waitHealthy(t, root, "dbs", id, 0)
+		cli := func(args ...string) string {
+			return allocExec(t, nc, id, "redis", append([]string{"sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, "redis-cli"}, args...)...)
+		}
+		cli("CONFIG", "SET", "slowlog-log-slower-than", "0") // every command is slow
+		cli("SET", "big", strings.Repeat("x", 100000))
+		cli("EVAL", "for i = 1, 300 do redis.call('SET', 'k' .. i, i) end", "0")
+		cli("GET", "big")
+		cli("GET", "missing")
+		v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		if get(v, "kind") != "redis" || get(v, "data", "memory", "maxmemory") != float64(64<<20) || get(v, "data", "memory", "policy") != "allkeys-lru" ||
+			get(v, "data", "persistence", "aof") != true || get(v, "data", "keyspace", 0, "keys") != float64(301) {
+			t.Fatalf("insights %v", v)
+		}
+		if h, _ := get(v, "data", "stats", "hits").(float64); h < 1 || get(v, "data", "stats", "hit_rate") == nil {
+			t.Fatalf("stats %v", get(v, "data", "stats"))
+		}
+		if sl, _ := get(v, "data", "slowlog").([]any); len(sl) == 0 {
+			t.Fatalf("slow log %v", get(v, "data", "slowlog"))
+		}
+		k := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys", nil)
+		if get(k, "keys", 0, "key") != "big" || get(k, "keys", 0, "type") != "string" || get(k, "sampled") != false || get(k, "total") != float64(301) {
+			t.Fatalf("keys %v", k)
+		}
+		if n, _ := get(k, "scanned").(float64); n < 301 {
+			t.Fatalf("scanned %v", k)
+		}
+		root.must(400, "GET", "/api/dbs/"+id+"/insights/keys?db=x", nil)
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys?db=1", nil); len(get(k, "keys").([]any)) != 0 {
+			t.Fatalf("db 1: %v", k)
+		}
+		// A blocked client, killed by an admin.
+		done := make(chan error, 1)
+		go func() {
+			_, err := groupExecErr(nc, id, "db", "redis", "sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning BLPOP never 60`)
+			done <- err
+		}()
+		var client any
+		for deadline := time.Now().Add(30 * time.Second); client == nil; time.Sleep(time.Second) {
+			for _, c := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "clients").([]any) {
+				if get(c, "cmd") == "blpop" {
+					client = get(c, "id")
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the blocked client is not among the clients")
+			}
+		}
+		root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/cancel", id, client), nil)
+		root.must(404, "POST", "/api/dbs/"+id+"/connections/999999/kill", nil)
+		root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/kill", id, client), nil)
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Fatal("killed client still blocked")
+		}
+		root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+		if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); get(v, "data", "stats", "hits") != float64(0) {
+			t.Fatalf("after reset: %v", get(v, "data", "stats"))
+		}
+		// The settings are on redis's command line.
+		if out := cli("CONFIG", "GET", "maxmemory-policy"); !strings.Contains(out, "allkeys-lru") {
+			t.Fatalf("maxmemory-policy: %q", out)
 		}
 	})
 

@@ -58,6 +58,7 @@ func insightsQuery(statements bool) string {
 
 // insightsView is GET /api/dbs/{name}/insights.
 type insightsView struct {
+	Kind string `json:"kind"` // postgres (redis: redisInsightsView)
 	// Statements: pg_stat_statements is loaded (insights on and postgres
 	// restarted since); Enabled: the database's setting.
 	Enabled    bool            `json:"enabled"`
@@ -65,7 +66,8 @@ type insightsView struct {
 	Data       json.RawMessage `json:"data"`
 }
 
-// insightsDB loads a postgres database and its primary's running allocation.
+// insightsDB loads a postgres or redis database and its primary's
+// running allocation.
 func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Database, *api.Allocation) {
 	d, err := s.store.GetDB(r.PathValue("name"))
 	if errors.Is(err, store.ErrNotFound) {
@@ -75,8 +77,8 @@ func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Databa
 		httpErr(w, 500, err)
 		return nil, nil
 	}
-	if d.Kind != "postgres" {
-		httpErr(w, 422, errors.New("insights are for postgres databases"))
+	if d.Kind != "postgres" && d.Kind != "redis" {
+		httpErr(w, 422, errors.New("insights are for postgres and redis databases"))
 		return nil, nil
 	}
 	allocs, _, err := s.nomad.Jobs().Allocations(d.ID, false, store.Stale)
@@ -113,7 +115,11 @@ func (s *Server) getInsights(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
-	v := insightsView{Enabled: d.InsightsOn()}
+	if d.Kind == "redis" {
+		s.getRedisInsights(w, r, d, al)
+		return
+	}
+	v := insightsView{Kind: d.Kind, Enabled: d.InsightsOn()}
 	pre, err := s.psql(r.Context(), d, al, "SHOW shared_preload_libraries")
 	if err != nil {
 		httpErr(w, 502, err)
@@ -143,6 +149,10 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
+	if d.Kind == "redis" {
+		s.resetRedisInsights(w, r, d, al)
+		return
+	}
 	if !d.InsightsOn() {
 		httpErr(w, 409, errors.New("query statistics are off for this database"))
 		return
@@ -155,20 +165,25 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 }
 
 // stopConnection cancels a connection's query or terminates it
-// (POST /api/dbs/{name}/connections/{pid}/cancel|terminate).
+// (POST /api/dbs/{name}/connections/{pid}/cancel|terminate); redis: kills
+// a client (POST /api/dbs/{name}/connections/{client id}/kill).
 func (s *Server) stopConnection(w http.ResponseWriter, r *http.Request) {
 	pid, err := strconv.Atoi(r.PathValue("pid"))
 	if err != nil || pid <= 0 {
-		httpErr(w, 400, errors.New("pid: a process ID from the connections list"))
+		httpErr(w, 400, errors.New("pid: a process ID (redis: a client ID) from the connections list"))
+		return
+	}
+	d, al := s.insightsDB(w, r)
+	if d == nil {
+		return
+	}
+	if d.Kind == "redis" {
+		s.killRedisClient(w, r, d, al, pid)
 		return
 	}
 	fn := map[string]string{"cancel": "pg_cancel_backend", "terminate": "pg_terminate_backend"}[r.PathValue("action")]
 	if fn == "" {
 		httpErr(w, 404, errors.New("cancel or terminate"))
-		return
-	}
-	d, al := s.insightsDB(w, r)
-	if d == nil {
 		return
 	}
 	// Only client connections: not postgres's own processes or replication.

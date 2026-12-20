@@ -299,8 +299,46 @@ function mockS3(id, q) {
   return { d, bucket, objs }
 }
 
+// Redis insights: INFO, clients and the slow log of a cache.
+const redisKilled = new Set()
+function mockRedisInsights(id) {
+  const t = (s) => new Date(Date.now() - s * 1000).toISOString()
+  const clients = [
+    { id: 18, addr: '10.0.2.14:51022', name: 'web', user: 'default', age_s: 86400, idle_s: 0, db: 0, cmd: 'get', flags: 'N', mem_bytes: 22400 },
+    { id: 21, addr: '10.0.2.15:40110', name: 'worker', user: 'default', age_s: 7200, idle_s: 3, db: 0, cmd: 'blpop', flags: 'b', mem_bytes: 20500 },
+    { id: 34, addr: '10.0.2.14:51388', user: 'default', age_s: 600, idle_s: 412, db: 1, cmd: 'hgetall', flags: 'N', mem_bytes: 18900 },
+  ].filter((c) => !redisKilled.has(`${id}/${c.id}`))
+  return { kind: 'redis', data: {
+    version: '8.0.2', uptime_s: 1209600, role: 'master',
+    memory: { used: 188e6, peak: 201e6, rss: 231e6, fragmentation: 1.23, maxmemory: 200 * 2 ** 20, policy: 'allkeys-lru' },
+    stats: { ops_per_sec: 1840, commands: 912338411, hits: 80211933, misses: 9120044, hit_rate: 80211933 / (80211933 + 9120044), evicted: 120433, expired: 3304912,
+      connected_clients: clients.length, blocked_clients: 1, max_clients: 10000, connections_received: 4410, connections_rejected: 0 },
+    persistence: { aof: true, aof_status: 'ok', aof_rewriting: false, rdb_status: 'ok', rdb_saving: false, last_save: t(1800), changes_since_save: 9120, loading: false },
+    keyspace: [{ db: 0, keys: 412009, expires: 398112, avg_ttl_ms: 3412000 }, { db: 1, keys: 1204, expires: 0, avg_ttl_ms: 0 }],
+    clients,
+    slowlog: [
+      { id: 88, time: t(240), duration_us: 41230, command: ['KEYS', 'session:*'], client: '10.0.2.14:51388', name: '' },
+      { id: 87, time: t(3600), duration_us: 18200, command: ['HGETALL', 'catalog:all'], client: '10.0.2.15:40110', name: 'worker' },
+      { id: 86, time: t(7400), duration_us: 11050, command: ['ZRANGE', 'leaderboard', '0', '-1', 'WITHSCORES'], client: '10.0.2.14:51022', name: 'web' },
+    ],
+  } }
+}
+function mockRedisKeys(db) {
+  const keys = db === 1
+    ? [{ key: 'config:flags', type: 'hash', bytes: 9120, ttl_ms: -1 }]
+    : [
+      { key: 'catalog:all', type: 'hash', bytes: 14.2e6, ttl_ms: -1 },
+      { key: 'leaderboard', type: 'zset', bytes: 6.1e6, ttl_ms: -1 },
+      { key: 'queue:emails', type: 'list', bytes: 2.4e6, ttl_ms: -1 },
+      { key: 'session:9f1c2a', type: 'string', bytes: 81920, ttl_ms: 1630000 },
+      { key: 'rate:10.0.2.14', type: 'zset', bytes: 40960, ttl_ms: 52000 },
+    ]
+  return { db, keys, scanned: db === 1 ? 1204 : 20000, total: db === 1 ? 1204 : 412009, sampled: db !== 1, ms: db === 1 ? 84 : 2011 }
+}
+
 // Postgres insights: statistics on for shop--production--main only.
 function mockInsights(id) {
+  if (dbs.find((x) => x.id === id)?.kind === 'redis') return mockRedisInsights(id)
   const on = id === 'shop--production--main'
   const q = (id, query, calls, mean, rows) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(2), rows })
   const qs = on ? [
@@ -3069,6 +3107,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/kill$/))) { redisKilled.add(`${decodeURIComponent(m[1])}/${m[2]}`); return { pid: +m[2], action: 'kill' } }
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys$/))) return mockRedisKeys(+(url.searchParams.get('db') ?? 0))
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/resync$/))) {
     const id = decodeURIComponent(m[1])

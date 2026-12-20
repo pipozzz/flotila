@@ -42,6 +42,11 @@ type dbRotateModel struct {
 	Every types.String `tfsdk:"every"`
 }
 
+type dbRedisModel struct {
+	MaxMemory       types.String `tfsdk:"maxmemory"`
+	MaxMemoryPolicy types.String `tfsdk:"maxmemory_policy"`
+}
+
 type dbPoolerModel struct {
 	Mode       types.String `tfsdk:"mode"`
 	PoolSize   types.Int64  `tfsdk:"pool_size"`
@@ -65,6 +70,7 @@ type databaseModel struct {
 	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
 	Failover       *dbFailoverModel `tfsdk:"failover"`
 	Rotate         *dbRotateModel   `tfsdk:"rotate"`
+	Redis          *dbRedisModel    `tfsdk:"redis"`
 	PurgeOnDestroy types.Bool       `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool       `tfsdk:"wait_for_healthy"`
 }
@@ -105,6 +111,10 @@ type apiDB struct {
 	Rotate *struct {
 		Every string `json:"every,omitempty"`
 	} `json:"rotate,omitempty"`
+	Redis *struct {
+		MaxMemory       string `json:"maxmemory,omitempty"`
+		MaxMemoryPolicy string `json:"maxmemory_policy,omitempty"`
+	} `json:"redis,omitempty"`
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -178,6 +188,14 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"every": schema.StringAttribute{Optional: true,
 				Description: "Rotate on this schedule: days (\"30d\") or a duration (\"720h\"), 1 to 365 days. Unset: on demand only."},
 		}}
+	attrs["redis"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Redis: the memory limit and what redis does when the data reaches it (rendered onto redis-server's command line; changing them restarts redis).",
+		Attributes: map[string]schema.Attribute{
+			"maxmemory": schema.StringAttribute{Optional: true,
+				Description: "Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb (\"200mb\"); at most memory_mb. Unset: no limit."},
+			"maxmemory_policy": schema.StringAttribute{Optional: true,
+				Description: "noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl."},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -231,6 +249,16 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 			rot["every"] = *v
 		}
 		b["rotate"] = rot
+	}
+	if rd := m.Redis; rd != nil {
+		rs := map[string]any{}
+		if v := strPtr(rd.MaxMemory); v != nil && *v != "" {
+			rs["maxmemory"] = *v
+		}
+		if v := strPtr(rd.MaxMemoryPolicy); v != nil && *v != "" {
+			rs["maxmemory_policy"] = *v
+		}
+		b["redis"] = rs
 	}
 	if p := m.Pooler; p != nil {
 		pl := map[string]any{}
@@ -320,6 +348,16 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	m.Failover = nil
 	if f := d.Failover; f != nil {
 		m.Failover = &dbFailoverModel{AfterSeconds: types.Int64Value(f.AfterSeconds)}
+	}
+	m.Redis = nil
+	if rd := d.Redis; rd != nil {
+		m.Redis = &dbRedisModel{MaxMemory: types.StringNull(), MaxMemoryPolicy: types.StringNull()}
+		if rd.MaxMemory != "" {
+			m.Redis.MaxMemory = types.StringValue(rd.MaxMemory)
+		}
+		if rd.MaxMemoryPolicy != "" {
+			m.Redis.MaxMemoryPolicy = types.StringValue(rd.MaxMemoryPolicy)
+		}
 	}
 	m.Rotate = nil
 	if ro := d.Rotate; ro != nil {

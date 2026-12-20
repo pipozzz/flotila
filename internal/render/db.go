@@ -126,7 +126,11 @@ func dbTask(d *app.Database, varID string) *api.Task {
 	case "redis":
 		env = "REDIS_PASSWORD"
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
-		task.SetConfig("args", []string{`exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`})
+		cmd := `exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`
+		if a := d.RedisArgs(); a != "" {
+			cmd += " " + a
+		}
+		task.SetConfig("args", []string{cmd})
 	case "clickhouse":
 		task.Env = map[string]string{"CLICKHOUSE_USER": app.DBUser, "CLICKHOUSE_DB": app.EngineDB(d.Kind, d.Name), "CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT": "1"}
 		env = "CLICKHOUSE_PASSWORD"

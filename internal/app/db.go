@@ -129,6 +129,8 @@ type Database struct {
 	Placement *Placement `json:"placement,omitempty"`
 	// Rotate: the platform may change the password (Rotation).
 	Rotate *Rotation `json:"rotate,omitempty"`
+	// Redis: maxmemory and maxmemory-policy (app/redis.go).
+	Redis *RedisSettings `json:"redis,omitempty"`
 }
 
 // InsightsOn reports whether postgres runs with pg_stat_statements.
@@ -481,6 +483,7 @@ func (d *Database) Defaults() {
 	if d.Backup != nil && d.Backup.KeepDaily == 0 {
 		d.Backup.KeepDaily = 14
 	}
+	d.normalizeRedis()
 	if f := d.Failover; f != nil && f.AfterSeconds == 0 {
 		f.AfterSeconds = 60
 	}
@@ -561,6 +564,7 @@ func (d *Database) Validate() error {
 		}
 	}
 	errs = append(errs, d.validateRotation()...)
+	errs = append(errs, d.validateRedis()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {
 			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))

@@ -527,3 +527,15 @@ func TestTimescaleRestore(t *testing.T) {
 		t.Fatal("pre_restore without timescaledb")
 	}
 }
+
+func TestRedisSettings(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--cache", Name: "cache", Kind: "redis", Version: "7.4-alpine", CPU: 500, MemoryMB: 256}
+	args := func() string { return DBJob(d).TaskGroups[0].Tasks[0].Config["args"].([]string)[0] }
+	if a := args(); strings.Contains(a, "maxmemory") || !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD"`) {
+		t.Fatalf("plain redis: %s", a)
+	}
+	d.Redis = &app.RedisSettings{MaxMemory: "200mb", MaxMemoryPolicy: "allkeys-lru"}
+	if a := args(); !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD" --maxmemory 200mb --maxmemory-policy allkeys-lru`) {
+		t.Fatalf("with settings: %s", a)
+	}
+}

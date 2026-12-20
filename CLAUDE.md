@@ -150,6 +150,12 @@ database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 postgres query insights (pg_stat_statements preloaded with
 `Database.Insights`, tables, unused indexes, connections with cancel and
 terminate, read by psql through exec, `server/insights.go`);
+redis insights (the same routes: INFO memory/hit rate/evictions/persistence,
+key space, clients with kill, slow log via `redis-cli --json`, a sampled
+biggest-keys scan `GET /api/dbs/{id}/insights/keys` with a Lua batch of
+`SCAN` + `MEMORY USAGE` under a 2 s budget; a database's `redis`
+`maxmemory`/`maxmemory_policy` on the command line; `app/redis.go`,
+`server/redisinsights.go`, `RedisInsights.svelte`);
 SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;

@@ -44,6 +44,7 @@ resource "flotila_database" "db" {
 - `placement` (Attributes) The node pool the database (its volume) lives in; it cannot change once the database has data. (see [below for nested schema](#nestedatt--placement))
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
+- `redis` (Attributes) Redis: the memory limit and what redis does when the data reaches it (rendered onto redis-server's command line; changing them restarts redis). (see [below for nested schema](#nestedatt--redis))
 - `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
 - `rotate` (Attributes) Postgres, MySQL 8+, MariaDB and Redis without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL and Redis keep the old password for 5 minutes. Turning it on restarts the database once. (see [below for nested schema](#nestedatt--rotate))
 - `version` (String) Image tag (default per kind).
@@ -97,6 +98,15 @@ Optional:
 - `max_clients` (Number) Client connections the pooler accepts (10-10000).
 - `mode` (String) transaction (a server connection per transaction) or session (per client connection).
 - `pool_size` (Number) Server connections per database and user (1-80).
+
+
+<a id="nestedatt--redis"></a>
+### Nested Schema for `redis`
+
+Optional:
+
+- `maxmemory` (String) Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb ("200mb"); at most memory_mb. Unset: no limit.
+- `maxmemory_policy` (String) noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl.
 
 
 <a id="nestedatt--rotate"></a>

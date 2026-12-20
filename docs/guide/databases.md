@@ -496,6 +496,55 @@ The data is read with `psql` in the primary's task (the platform's
 superuser), so nothing extra listens or runs next to the database. Seeing
 the tab needs the deployer role in the project.
 
+## Redis insights
+
+A Redis database's **Insights** tab shows how it is doing:
+
+- **Memory**: used memory against `maxmemory` (with the eviction policy),
+  the peak, the resident size and the fragmentation ratio, and how many
+  keys were evicted.
+- **Traffic**: the hit rate (hits against misses of key lookups),
+  operations per second, clients (blocked and rejected ones too) and
+  expired keys.
+- **Persistence**: whether the append-only file is written without
+  errors, the last snapshot and the changes since.
+- **Key space** per database number (keys, keys with a TTL, the average
+  TTL), and a **Scan** for the biggest keys of one database: `SCAN` with
+  `MEMORY USAGE … SAMPLES 0` for each key, in batches of 500 in a Lua
+  script, so redis is busy for a moment per batch rather than once for
+  the whole scan. The scan stops after 2 seconds or 20,000 keys and says
+  so: on a big database the list is a sample, and a bigger key may exist.
+- **Slow log**: the commands that took longer than
+  `slowlog-log-slower-than` (10 ms by default), newest first (Redis 7 and
+  newer).
+- **Clients** with their address, name, last command and idle time. An
+  admin can kill one (`CLIENT KILL ID`); apps usually reconnect.
+
+**Reset statistics** runs `CONFIG RESETSTAT` and `SLOWLOG RESET`. The tab
+reads with `redis-cli` in the database's task, with the stored password
+(the current one after a [rotation](#password-rotation)), and needs the
+deployer role in the project.
+
+### Memory limit
+
+Without a limit redis grows until the container's memory (`memory_mb`)
+is used up and is killed. Set redis's own limit and what it does when the
+data reaches it in the database's settings, or in the API:
+
+```json
+{"kind": "redis", "memory_mb": 256, "redis": {"maxmemory": "200mb", "maxmemory_policy": "allkeys-lru"}}
+```
+
+`maxmemory` is in redis's notation (bytes, or a number with `k`, `kb`,
+`m`, `mb`, `g`, `gb`; `k` is 1000 and `kb` 1024) and at most `memory_mb`;
+leave room for redis itself and for the copy-on-write of a background
+save. `maxmemory_policy` is one of `noeviction` (redis's default: writes
+fail when full), `allkeys-lru`, `allkeys-lfu`, `allkeys-random`,
+`volatile-lru`, `volatile-lfu`, `volatile-random` or `volatile-ttl`; for
+a cache, an `allkeys-` policy. Both go onto `redis-server`'s command line,
+so a change restarts redis (it reloads its data from the append-only
+file).
+
 ## SQL console
 
 A Postgres, MySQL, MariaDB or Redis database's **Console** tab runs a
