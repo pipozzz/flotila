@@ -124,6 +124,55 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-payments -H "Authorization: Bearer $T
 The rule is checked with the other alerts (about every 20 s) by one
 query per rule; while central logs cannot be reached its state stays as
 it was.
+### On-call and escalation
+
+Channels send an alert to a place; **on-call** sends it to a person and
+keeps going until someone takes it. Three pieces, per project, on the
+**On-call** page:
+
+- **Schedules**: who is on call when. A schedule has one or more
+  **layers**: users taking turns (a handoff every *N* days from a start,
+  weekly = 7), optionally only on some days and hours (`22:00`–`06:00`
+  for nights; a window past midnight belongs to the day it starts). A
+  later layer wins where it applies, so a nights layer sits above the
+  weekly rotation. **Overrides** put someone on call for a stretch
+  (swapping a shift, covering a holiday); deployers can add them, admins
+  edit the rest. Times are in the schedule's time zone.
+- **Escalation policies**: who is paged in which order. Level 1 is paged
+  at once, each next level after its delay (minutes) unless someone
+  acknowledged. A level pages schedules (their on-call user), users or
+  channels. After the last level the policy can **repeat** (up to 5
+  times).
+- **Contact methods**: each user sets how to reach them on their
+  **Account** page (Slack, Discord or Teams webhook, Telegram, ntfy,
+  webhook, or an email address sent through an email channel's SMTP
+  server), and can send a test. Admins can set them for others.
+
+An alert rule gets a policy under **Escalation**. When it fires, an
+**incident** opens and the first level is paged; the message has an
+**Acknowledge** link (opening it shows the incident; the button
+acknowledges, no sign-in needed). Acknowledging, there or on the On-call
+page, stops the escalation and tells everyone paged so far. When the
+alert clears, the incident resolves and they hear that too; a deployer
+can also resolve it by hand. The rule's channels still get the alert as
+before.
+
+Links need the address flotila is reached at: `FLOTILA_PUBLIC_URL`, or
+**Public URL** in the On-call settings. Without it messages have no link.
+
+```sh
+curl -X PUT $FLOTILA/api/oncall/schedules/shop--primary -H "Authorization: Bearer $TOKEN" \
+  -d '{"time_zone":"Europe/Bratislava","layers":[{"users":["ana","ben"],"start":"2026-12-07T09:00:00+01:00","rotation_days":7}]}'
+curl -X PUT $FLOTILA/api/oncall/policies/shop--urgent -H "Authorization: Bearer $TOKEN" \
+  -d '{"levels":[{"targets":[{"type":"schedule","name":"shop--primary"}]},
+                 {"delay_minutes":10,"targets":[{"type":"user","name":"cto"}]}]}'
+curl -X PUT $FLOTILA/api/alerts/rules/shop-down -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"service_down","project":"shop","escalation":"shop--urgent"}'
+```
+
+Incidents, acknowledgements and resolutions are in the
+[event log](/guide/events) (`incident_opened`, `incident_acknowledged`,
+`incident_resolved`). Resolved incidents are kept for 30 days.
 
 ### Muting
 

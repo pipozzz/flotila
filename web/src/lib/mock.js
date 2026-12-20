@@ -838,10 +838,136 @@ const alertKinds = [
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
 ]
 const alertRules = [
-  { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'] },
+  { name: 'shop-latency', kind: 'latency_high', threshold: 800, for_seconds: 600, project: 'shop', environment: 'production', channels: ['ops-slack'], escalation: 'shop--urgent' },
   { name: 'memory_high', kind: 'memory_high', threshold: 85, for_seconds: 300 },
   { name: 'shop-payment-errors', kind: 'log_match', threshold: 5, for_seconds: 0, project: 'shop', environment: 'production', app: 'api', log: { text: 'payment declined', level: 'error', window_seconds: 600 }, channels: ['ops-slack'] },
 ]
+// On-call: one schedule and policy in shop, one open incident, the
+// signed-in user's contact methods. on_call and shifts are computed like
+// the server does (layers, last one wins; overrides first).
+const weekStart = (() => { const d = new Date(); d.setUTCHours(9, 0, 0, 0); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString() })()
+const oncallSchedules = [
+  { id: 'shop--primary', project: 'shop', name: 'primary', time_zone: 'Europe/Bratislava',
+    layers: [{ name: 'weekly', users: ['peter', 'eva'], start: weekStart, rotation_days: 7 }],
+    overrides: [{ user: 'eva', from: new Date(Date.now() + 2 * 86400e3).toISOString(), until: new Date(Date.now() + 2.5 * 86400e3).toISOString(), by: 'peter' }] },
+]
+const oncallPolicies = [
+  { id: 'shop--urgent', project: 'shop', name: 'urgent', repeat: 1, levels: [
+    { delay_minutes: 0, targets: [{ type: 'schedule', name: 'shop--primary' }] },
+    { delay_minutes: 15, targets: [{ type: 'user', name: 'eva' }, { type: 'channel', name: 'ops-slack' }] },
+  ] },
+]
+const oncallIncidents = [
+  { id: 'shop--inc-7f3a91c2', project: 'shop', policy: 'shop--urgent', alert_key: 'latency_high/shop--production--web#shop-latency', rule: 'shop-latency', event: 'latency_high',
+    name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', started: new Date(Date.now() - 7 * 60e3).toISOString(), level: 0, round: 0,
+    next_at: new Date(Date.now() + 8 * 60e3).toISOString(), paged: [{ type: 'user', name: 'peter' }],
+    log: [{ time: new Date(Date.now() - 7 * 60e3).toISOString(), text: 'opened by rule shop-latency' }, { time: new Date(Date.now() - 7 * 60e3).toISOString(), text: 'level 1 paged: peter' }] },
+  { id: 'shop--inc-1c09d4e8', project: 'shop', policy: 'shop--urgent', alert_key: 'service_down/shop--production--worker#service_down', rule: 'service_down', event: 'service_down',
+    name: 'shop--production--worker', detail: '0 of 2 instances running', started: new Date(Date.now() - 3 * 86400e3).toISOString(), level: 0, round: 0,
+    acked: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), acked_by: 'eva', resolved: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), paged: [{ type: 'user', name: 'eva' }],
+    log: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), text: 'level 1 paged: eva' }, { time: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), text: 'acknowledged by eva' }, { time: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), text: 'resolved: the alert cleared' }] },
+]
+let oncallSettings = { public_url: '' }
+const myContacts = [{ kind: 'slack', url: 'https://hooks.slack.com/services/T000/B000/XXXX' }, { kind: 'email', to: ['peter@example.com'], via: 'ops-mail' }]
+function onCallAt(sc, t) {
+  for (const o of [...(sc.overrides ?? [])].reverse()) if (t >= new Date(o.from) && t < new Date(o.until)) return [o.user, 'override']
+  for (let i = sc.layers.length - 1; i >= 0; i--) {
+    const l = sc.layers[i], st = new Date(l.start)
+    if (t < st) continue
+    const n = Math.floor((t - st) / ((l.rotation_days || 7) * 86400e3))
+    return [l.users[n % l.users.length], l.name || `layer ${i + 1}`]
+  }
+  return ['', '']
+}
+function mockShifts(sc, from, to) {
+  const out = []
+  for (let t = from; t < to; t += 15 * 60e3) {
+    const [user, source] = onCallAt(sc, new Date(t)), last = out[out.length - 1]
+    if (last && last.user === user && last.source === source) { last.end = new Date(t + 15 * 60e3).toISOString(); continue }
+    out.push({ user, source, start: new Date(t).toISOString(), end: new Date(t + 15 * 60e3).toISOString() })
+  }
+  return out
+}
+function scheduleView(sc, days = 0) {
+  const now = Math.floor(Date.now() / 60e3) * 60e3
+  const cur = mockShifts(sc, now, now + 7 * 86400e3)[0]
+  return { ...structuredClone(sc), on_call: cur?.user ? cur : undefined, shifts: days ? mockShifts(sc, now, now + days * 86400e3) : undefined,
+    used_by: oncallPolicies.filter((p) => p.levels.some((l) => l.targets.some((t) => t.type === 'schedule' && t.name === sc.id))).map((p) => p.id) }
+}
+const policyView = (p) => ({ ...structuredClone(p), rules: alertRules.filter((r) => r.escalation === p.id).map((r) => r.name) })
+function mockOncall(method, p, url, body) {
+  let m
+  const segs = (id) => { if (!/^[a-z0-9-]+--[a-z0-9-]+$/.test(id)) fail(422, 'ID: <project>--<name>'); return id.split('--') }
+  if (p === '/api/oncall/schedules') return oncallSchedules.map((s) => scheduleView(s))
+  if ((m = p.match(/^\/api\/oncall\/schedules\/([^/]+)\/overrides$/))) {
+    const sc = oncallSchedules.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'not found')
+    sc.overrides = (body.overrides ?? []).map((o) => ({ ...o, by: o.by ?? me.name }))
+    return scheduleView(sc)
+  }
+  if ((m = p.match(/^\/api\/oncall\/schedules\/([^/]+)$/))) {
+    const id = decodeURIComponent(m[1]), i = oncallSchedules.findIndex((x) => x.id === id)
+    if (method === 'GET') { if (i < 0) fail(404, 'not found'); return scheduleView(oncallSchedules[i], +(url.searchParams.get('days') || 14)) }
+    if (method === 'DELETE') {
+      const used = oncallPolicies.find((pl) => pl.levels.some((l) => l.targets.some((t) => t.type === 'schedule' && t.name === id)))
+      if (used) fail(409, `escalation policy ${used.id} pages this schedule`)
+      if (i >= 0) oncallSchedules.splice(i, 1)
+      return null
+    }
+    const [project, name] = segs(id)
+    if (!body.layers?.length) fail(422, 'layers: 1-10')
+    const sc = { id, project, name, time_zone: body.time_zone, layers: body.layers.map((l) => ({ ...l, rotation_days: l.rotation_days || 7 })), overrides: body.overrides ?? [] }
+    if (i >= 0) oncallSchedules[i] = sc; else oncallSchedules.push(sc)
+    return scheduleView(sc)
+  }
+  if (p === '/api/oncall/policies') return oncallPolicies.map(policyView)
+  if ((m = p.match(/^\/api\/oncall\/policies\/([^/]+)$/))) {
+    const id = decodeURIComponent(m[1]), i = oncallPolicies.findIndex((x) => x.id === id)
+    if (method === 'DELETE') {
+      const r = alertRules.find((x) => x.escalation === id)
+      if (r) fail(409, `alert rule ${r.name} escalates with this policy`)
+      if (i >= 0) oncallPolicies.splice(i, 1)
+      return null
+    }
+    const [project, name] = segs(id)
+    if (!body.levels?.length) fail(422, 'levels: 1-10')
+    const pol = { id, project, name, repeat: body.repeat ?? 0, levels: body.levels.map((l, j) => ({ ...l, delay_minutes: j ? l.delay_minutes : 0 })) }
+    if (i >= 0) oncallPolicies[i] = pol; else oncallPolicies.push(pol)
+    return policyView(pol)
+  }
+  if (p === '/api/oncall/incidents') return structuredClone(oncallIncidents.filter((x) => url.searchParams.get('all') === 'true' || !x.resolved))
+  if ((m = p.match(/^\/api\/oncall\/incidents\/([^/]+?)(\/(ack|resolve))?$/))) {
+    const inc = oncallIncidents.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'not found')
+    if (!m[3]) return structuredClone(inc)
+    const now = new Date().toISOString()
+    if (inc.resolved) fail(409, 'the incident is resolved')
+    if (m[3] === 'ack') {
+      if (inc.acked) fail(409, `already acknowledged by ${inc.acked_by}`)
+      Object.assign(inc, { acked: now, acked_by: me.name, next_at: undefined })
+      inc.log.push({ time: now, text: `acknowledged by ${me.name}` })
+    } else {
+      Object.assign(inc, { resolved: now, next_at: undefined })
+      inc.log.push({ time: now, text: `resolved: by ${me.name}` })
+    }
+    return structuredClone(inc)
+  }
+  if (p === '/api/oncall/settings') {
+    if (method === 'PUT') oncallSettings = { public_url: (body.public_url ?? '').replace(/\/+$/, '') }
+    return { ...oncallSettings, ack_base: oncallSettings.public_url }
+  }
+  if (p === '/api/me/contacts') {
+    if (method === 'PUT') {
+      if (body.length > 5) fail(422, 'at most 5 contact methods')
+      const old = [...myContacts]
+      myContacts.length = 0
+      body.forEach((c, i) => myContacts.push({ ...c, url: c.url || (old[i]?.kind === c.kind ? old[i].url : '') }))
+    }
+    return myContacts.map((c) => c.kind === 'email' ? { kind: c.kind, to: c.to, via: c.via } : c.kind === 'telegram' ? { kind: c.kind, chat: c.chat }
+      : c.kind === 'ntfy' ? { kind: c.kind, url: c.url, topic: c.topic } : { kind: c.kind, url_set: !!c.url })
+  }
+  if (p === '/api/me/contacts/test') return { errors: [] }
+  return undefined
+}
+
 const silences = [{ id: 'a1b2c3d4', rule: 'disk_high', until: new Date(Date.now() + 3 * 3600e3).toISOString(), by: 'admin', reason: 'resizing volumes', created: new Date(Date.now() - 600e3).toISOString() }]
 const mins = (n) => new Date(Date.now() - n * 60e3).toISOString()
 const alertHist = [
@@ -2273,6 +2399,10 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (mockTraceId(n) === id) { const { app, ...t } = mockTrace(id, n * 4000); return t }
     }
     fail(404, 'no such trace (or none of its spans are yours)')
+  }
+  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts')) {
+    const r = mockOncall(method, p, url, body)
+    if (r !== undefined) return r
   }
   // ---- alerts ----
   if (p === '/api/alerts') return alertsView()

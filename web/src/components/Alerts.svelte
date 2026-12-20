@@ -13,6 +13,9 @@
   let { channels = [] } = $props() // channel names, for the rule form
 
   let a = $state(null)
+  // Escalation policies (on-call) a rule can page with.
+  let policies = $state([])
+  api.oncallPolicies().then((p) => (policies = p)).catch(() => {})
   let hist = $state([])
   let error = $state('')
   async function load() {
@@ -80,13 +83,13 @@
   })
   function openNew() {
     const k = a.kinds.find((x) => x.kind === 'memory_high') ?? a.kinds[0]
-    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5 }
+    ed = { isNew: true, builtin: false, name: '', kind: k.kind, threshold: k.default_threshold ?? '', minutes: k.default_for_seconds / 60, enabled: true, project: '', environment: '', app: '', channels: [], logText: '', logLevel: '', logService: '', logWindow: 5, escalation: '' }
     tried = false; open = true
   }
   function openEdit(r) {
     ed = { isNew: false, builtin: r.builtin, name: r.name, kind: r.kind, threshold: r.threshold ?? '', minutes: r.for_seconds / 60, enabled: !r.disabled,
       project: r.project ?? '', environment: r.environment ?? '', app: r.app ?? '', channels: [...(r.channels ?? [])],
-      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60 }
+      logText: r.log?.text ?? '', logLevel: r.log?.level ?? '', logService: r.log?.service ?? '', logWindow: (r.log?.window_seconds ?? 300) / 60, escalation: r.escalation ?? '' }
     tried = false; open = true
   }
   function pickKind(k) {
@@ -100,7 +103,7 @@
     tried = true
     if (Object.keys(errs).length) return
     saving = true
-    const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels }
+    const body = { kind: ed.kind, for_seconds: Math.round(+ed.minutes * 60), disabled: !ed.enabled, channels: ed.channels, escalation: ed.escalation }
     if (edKind.unit) body.threshold = +ed.threshold
     if (edKind.scoped) Object.assign(body, { project: ed.project, environment: ed.environment, app: ed.app })
     if (ed.kind === 'log_match') body.log = { text: ed.logText.trim(), level: ed.logLevel, service: ed.logService.trim(), window_seconds: Math.round(+ed.logWindow * 60) }
@@ -173,7 +176,7 @@
               </td>
               <td class="px-5 py-3 text-muted">{threshold(r)} <span class="text-faint">{r.log ? logDesc(r.log) : `for ${dur(r.for_seconds)}`}</span></td>
               <td class="px-5 py-3 text-muted">{scope(r)}</td>
-              <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}</td>
+              <td class="px-5 py-3 text-muted">{r.channels?.length ? r.channels.join(', ') : 'subscribed channels'}{#if r.escalation}<span class="mt-0.5 block text-[12px] text-faint"><Icon name="bell" class="mr-1 inline size-3" />pages {r.escalation.replace('--', '/')}</span>{/if}</td>
               <td class="whitespace-nowrap px-5 py-2 text-right">
                 {#if m}
                   <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => unmute(m)} disabled={busy === m.id}>Unmute</button>
@@ -298,6 +301,12 @@
           </div>
           <p class="mt-1.5 text-[12px] text-faint">{ed.channels.length ? 'Only these channels, whatever alerts they subscribe to.' : 'None picked: every channel subscribed to this alert (and its project).'}</p>
         </div>
+        <Field label="Escalation policy" id="r-esc" optional hint={ed.escalation ? 'Pages on-call people until someone acknowledges; the channels above get it too.' : 'None: only the channels above.'}>
+          <select id="r-esc" class="input" bind:value={ed.escalation}>
+            <option value="">None</option>
+            {#each policies.filter((p) => !ed.project || p.project === ed.project) as p (p.id)}<option value={p.id}>{p.project} / {p.name}</option>{/each}
+          </select>
+        </Field>
         <div class="flex items-center gap-3">
           <Toggle id="r-on" bind:checked={ed.enabled} label="Rule on" />
           <label for="r-on" class="text-[13px]">{ed.enabled ? 'On' : 'Off: not checked'}</label>

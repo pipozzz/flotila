@@ -1,5 +1,6 @@
 <script>
-  // Own account: who am I, change password, personal API tokens.
+  // Own account: who am I, change password, on-call contact methods,
+  // personal API tokens.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
@@ -8,6 +9,7 @@
   import Passkeys from '../components/Passkeys.svelte'
   import Sessions from '../components/Sessions.svelte'
   import McpConnect from '../components/McpConnect.svelte'
+  import Contacts from '../components/Contacts.svelte'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -84,6 +86,10 @@
     </form>
     <TwoFactor />
     <Passkeys />
+  {/if}
+
+  {#if hasAccount}
+    <Contacts />
   {/if}
 
   {#if hasAccount}

@@ -39,6 +39,10 @@ type event struct {
 	Resolved bool `json:"resolved,omitempty"`
 	// Rule: the alert rule that fired it.
 	Rule string `json:"rule,omitempty"`
+	// On-call (oncall.go): the incident paging for this alert and the
+	// link that acknowledges it.
+	Incident string `json:"incident,omitempty"`
+	AckURL   string `json:"ack_url,omitempty"`
 	// Lead: seconds from commit to this deploy (dora.go).
 	Lead int64 `json:"-"`
 
@@ -67,6 +71,9 @@ func (e event) text() string {
 	}
 	if e.Detail != "" {
 		s += "\n" + e.Detail
+	}
+	if e.AckURL != "" {
+		s += "\nAcknowledge: " + e.AckURL
 	}
 	return s
 }
@@ -259,6 +266,7 @@ func (s *Server) notifyOnce() {
 			slog.Warn("notify: alert history", "err", err)
 		}
 	}
+	s.pageOncall(fresh, now)
 	chans, err := s.store.ListChannels()
 	if err != nil {
 		slog.Warn("notify: channels", "err", err)

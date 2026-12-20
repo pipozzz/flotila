@@ -299,6 +299,11 @@ memory_high, disk_high, error_rate, latency_high, check_down: conditions with
 pending/firing state in the notify variable, `server/alerts.go`; rules
 with thresholds, scope and channels, silences and history,
 `server/alertrules.go`; `log_match` rules count lines in central logs per rule, `server/logalerts.go`); edge client IP behind a CDN
+`server/alertrules.go`; on-call: schedules with layers and overrides,
+escalation policies per project, user contact methods, incidents opened by
+a rule's `escalation`, escalated under a lease, acknowledged in the UI or
+through `/ack/{token}`; `server/oncall.go`, `server/oncall_api.go`,
+`store/oncall.go`, docs/guide/notifications.md); edge client IP behind a CDN
 (`TRUSTED_PROXIES`); custom domain verification (TXT `_flotila-challenge.<domain>` per
 project claim, wildcards proven at the apex, most specific claim owns a
 name, checked in putApp/putProject, in-use names grandfathered, free

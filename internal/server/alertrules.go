@@ -177,6 +177,15 @@ func (s *Server) validRule(r *store.AlertRule) error {
 			return fmt.Errorf("channel %q: %w", c, err)
 		}
 	}
+	if r.Escalation != "" {
+		p, err := s.store.GetPolicy(r.Escalation)
+		if err != nil {
+			return fmt.Errorf("escalation %q: %w", r.Escalation, err)
+		}
+		if r.Project != "" && p.Project != r.Project {
+			return fmt.Errorf("escalation %q is in project %s, the rule in %s", r.Escalation, p.Project, r.Project)
+		}
+	}
 	return nil
 }
 
