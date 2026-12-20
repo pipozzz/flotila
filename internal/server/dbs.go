@@ -597,6 +597,9 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	// An upgrade's copy job and its credentials.
 	s.purgeJob(render.UpgradeJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.UpgradeJobID(name)), nil)
+	s.purgeJob(render.DumpJobID(name), sysW) // dumps for download (dumps.go)
+	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.DumpJobID(name)), nil)
+	s.store.PutVar("default", dumpsPrefix+name, nil)
 	purge := r.URL.Query().Get("purge_data") == "true"
 	if purge {
 		// The replicas' volumes too (also of members since removed).

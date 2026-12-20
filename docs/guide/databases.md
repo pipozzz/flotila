@@ -694,6 +694,45 @@ How it works:
   (`flotila/drills/<id>`), with the snapshot, the check's output (first 500
   characters) or the end of the failing step's log.
 
+## Dumps
+
+A dump is a copy of one database you download, in its own tool's format:
+
+| Kind | File |
+|------|------|
+| postgres | `pg_dump -Fc` (custom format, `pg_restore` reads it) |
+| mysql, mariadb | `mysqldump` SQL, gzipped |
+| mongodb | `mongodump --archive` |
+| redis | the RDB file |
+| libsql | the SQLite file |
+
+On the database's **Backups** tab, **Dump now** takes it from the running
+database and **From latest backup** from its newest backup (nothing touches
+the running database then). When the file is ready, **Download** gives a
+link that works for 15 minutes without signing in, so `curl` or a browser
+can fetch it. From the CLI:
+
+```sh
+flotila db dump shop/production/main                     # the live database, file name from the server
+flotila db dump shop/production/main -backup latest -o main.dump
+flotila db dump shop/production/main -backup 5f3a9c1e -o - | pg_restore -d local
+```
+
+How it works:
+
+- A batch job in `flotila-system` (`flotila-dump-<id>`) writes the file
+  into its allocation and keeps it for an hour; then the job ends and the
+  file goes with it. A live dump runs the same dump the backup job does,
+  with the password in the dump job's own variable (deleted when the dump
+  is ready); a dump from a backup runs `restic dump` on the database's
+  repository.
+- One dump per database at a time: a new one replaces the previous file.
+  The last 10 are listed (`flotila/dumps/<id>`), with who started them.
+- Starting, linking and downloading are deployer actions in the event
+  log; the download itself is recorded with its size.
+- ClickHouse and S3 have no single-file dump (their backups are
+  directories): restore or clone those instead.
+
 ## Password rotation
 
 A database's password can change without downtime planning: flotila sets

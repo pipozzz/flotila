@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeAPI records requests and answers from a table keyed "METHOD path".
@@ -264,5 +265,28 @@ func TestDBUpgrade(t *testing.T) {
 	}
 	if err := cmdDB([]string{"upgrade", "shop/prod/main"}); err == nil {
 		t.Fatal("no version: no error")
+	}
+}
+
+func TestDBDump(t *testing.T) {
+	dumpPoll = time.Millisecond
+	f, _ := newFakeAPI(t, map[string]string{
+		"POST /api/dbs/shop--prod--main/dumps":             `{"id":"dump-1","status":"running"}`,
+		"GET /api/dbs/shop--prod--main/dumps":              `[{"id":"dump-0","status":"expired"},{"id":"dump-1","status":"ready","size":7}]`,
+		"POST /api/dbs/shop--prod--main/dumps/dump-1/link": `{"url":"/dl/dump/tok","file":"shop-prod-main.sql.gz"}`,
+		"GET /dl/dump/tok":                                 `PGDMP..`,
+	})
+	out := filepath.Join(t.TempDir(), "main.sql.gz")
+	if err := cmdDB([]string{"dump", "shop/prod/main", "-backup", "latest", "-o", out}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(out); string(b) != "PGDMP.." {
+		t.Fatalf("file %q", b)
+	}
+	if got := f.body["POST /api/dbs/shop--prod--main/dumps"]; !strings.Contains(got, `"snapshot":"latest"`) {
+		t.Fatalf("body %s", got)
+	}
+	if err := cmdDB([]string{"dump", "shop/prod/main", "-o", out}); err == nil {
+		t.Fatal("an existing file: no error")
 	}
 }

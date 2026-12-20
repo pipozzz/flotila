@@ -9069,6 +9069,65 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "GET", "/api/apps/"+id+"/deploys/diff?from=99", nil)
 	})
 
+	t.Run("database dumps", func(t *testing.T) {
+		// A dump for download: the job dumps the running database, the
+		// link streams it without signing in, expired links are refused.
+		root.t = t
+		id := proj + "--staging--dumpme"
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		waitHealthy(t, root, "dbs", id, 0)
+		if _, err := groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "dumpme", "-qAtc",
+			"CREATE TABLE dumped_rows (id int); INSERT INTO dumped_rows VALUES (1), (2)"); err != nil {
+			t.Fatal(err)
+		}
+		base := "/api/dbs/" + id + "/dumps"
+		root.must(422, "POST", base, map[string]any{"snapshot": "latest"}) // no backups
+		root.must(422, "POST", base, map[string]any{"snapshot": "../x"})
+		d := root.must(200, "POST", base, nil)
+		dumpID := get(d, "id").(string)
+		root.must(409, "POST", base, nil) // one at a time
+		root.must(409, "POST", base+"/"+dumpID+"/link", nil)
+		iface := os.Getenv("FLOTILA_IT_IFACE") != ""
+		for i := 0; ; i++ {
+			l := root.must(200, "GET", base, nil)
+			st := get(l, "dumps", 0, "status")
+			if st == "ready" {
+				break
+			}
+			if st == "failed" && !iface && strings.Contains(fmt.Sprint(get(l, "dumps", 0, "error")), "127.0.0.1") {
+				// Dev agents publish 127.0.0.1, which the dump container
+				// cannot reach: the failure is reported with the tool's error.
+				t.Log("dump download not tested: set FLOTILA_IT_IFACE=docker0")
+				root.must(409, "POST", base+"/"+dumpID+"/link", nil)
+				root.must(204, "DELETE", base+"/"+dumpID, nil)
+				return
+			}
+			if st == "failed" || i > 90 {
+				t.Fatalf("dump: %v", l)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		link := root.must(200, "POST", base+"/"+dumpID+"/link", nil)
+		res, err := http.Get(root.base + get(link, "url").(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || !bytes.HasPrefix(body, []byte("PGDMP")) || !bytes.Contains(body, []byte("dumped_rows")) ||
+			!strings.Contains(res.Header.Get("Content-Disposition"), ".pgc") || float64(len(body)) != get(link, "size") {
+			t.Fatalf("download: %d %q %d bytes", res.StatusCode, res.Header.Get("Content-Disposition"), len(body))
+		}
+		if res, _ := http.Get(root.base + "/dl/dump/" + strings.Repeat("0", 48)); res.StatusCode != 404 {
+			t.Fatalf("unknown link: %d", res.StatusCode)
+		}
+		root.must(204, "DELETE", base+"/"+dumpID, nil)
+		if res, _ := http.Get(root.base + get(link, "url").(string)); res.StatusCode != 404 {
+			t.Fatalf("link of a deleted dump: %d", res.StatusCode)
+		}
+	})
+
 	t.Run("env history", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--envh"

@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -115,6 +116,12 @@ const devUsage = `
                                                backup, copy, row counts checked;
                                                -switch moves the apps over when the
                                                check passed (else POST …/switch)
+  flotila db dump DB [-o FILE] [-backup latest|ID]
+                                               a dump (pg_dump, gzipped mysqldump,
+                                               mongodump, redis RDB, libSQL file) of
+                                               the live database or a backup, to FILE
+                                               (default: the name the server gives;
+                                               - for stdout)
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
@@ -1432,10 +1439,14 @@ func cmdApprovals(args []string) error {
 }
 
 // cmdDB: flotila db upgrade DB VERSION, a major version upgrade into a new
-// database, followed until it is ready (or failed).
+// database, followed until it is ready (or failed); flotila db dump DB, a
+// logical dump downloaded to a file.
 func cmdDB(args []string) error {
+	if len(args) > 0 && args[0] == "dump" {
+		return cmdDBDump(args[1:])
+	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait] or dump DB [-o FILE] [-backup latest|ID]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
@@ -1515,4 +1526,92 @@ func cmdDB(args []string) error {
 		}
 		time.Sleep(3 * time.Second)
 	}
+}
+
+// dumpPoll is how often db dump asks whether the file is ready.
+var dumpPoll = 3 * time.Second
+
+// cmdDBDump: flotila db dump DB [-o FILE] [-backup latest|ID] starts a
+// dump, waits until its file is ready and downloads it through a
+// short-lived link.
+func cmdDBDump(args []string) error {
+	fs := flag.NewFlagSet("db dump", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
+	out := fs.String("o", "", "the file (default: the server's name; - for stdout)")
+	backup := fs.String("backup", "", "from a backup instead of the live database: latest or a snapshot ID")
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return errors.New("db dump: want DB")
+	}
+	id := pos[0]
+	if strings.Count(id, "/") == 2 {
+		id = strings.ReplaceAll(id, "/", "--")
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	base := "/api/dbs/" + url.PathEscape(id) + "/dumps"
+	type dump struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+		Error  string `json:"error"`
+		Size   int64  `json:"size"`
+	}
+	var d dump
+	if err := c.doJSON("POST", base, map[string]string{"snapshot": *backup}, &d); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "dump %s started\n", d.ID)
+	for d.Status == "running" {
+		time.Sleep(dumpPoll)
+		var ds []dump
+		if err := c.getJSON(base, &ds); err != nil {
+			return err
+		}
+		i := slices.IndexFunc(ds, func(x dump) bool { return x.ID == d.ID })
+		if i < 0 {
+			return fmt.Errorf("dump %s is gone", d.ID)
+		}
+		d = ds[i]
+	}
+	if d.Status != "ready" {
+		return fmt.Errorf("dump %s: %s", d.Status, d.Error)
+	}
+	var link struct {
+		URL  string `json:"url"`
+		File string `json:"file"`
+	}
+	if err := c.doJSON("POST", base+"/"+url.PathEscape(d.ID)+"/link", nil, &link); err != nil {
+		return err
+	}
+	body, err := c.stream(context.Background(), link.URL)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	name := *out
+	if name == "" {
+		name = filepath.Base(link.File)
+	}
+	var w io.Writer = os.Stdout
+	if name != "-" {
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		w = f
+	}
+	n, err := io.Copy(w, body)
+	if err != nil {
+		return err
+	}
+	if name != "-" {
+		fmt.Fprintf(os.Stderr, "%s: %d bytes\n", name, n)
+	}
+	return nil
 }

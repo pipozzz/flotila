@@ -206,6 +206,12 @@ export const api = {
   // Restore drills (backup.drill): recorded runs, start one now.
   drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
   runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),
+  // Dumps: a logical dump of the live database or a backup, downloaded
+  // through a short-lived link (url without signing in).
+  dumps: (id) => req('GET', `/api/dbs/${enc(id)}/dumps`),
+  createDump: (id, snapshot) => req('POST', `/api/dbs/${enc(id)}/dumps`, { snapshot: snapshot || '' }),
+  dumpLink: (id, dump) => req('POST', `/api/dbs/${enc(id)}/dumps/${enc(dump)}/link`),
+  deleteDump: (id, dump) => req('DELETE', `/api/dbs/${enc(id)}/dumps/${enc(dump)}`),
   // Password rotation (rotate): state and recent runs, rotate now.
   rotation: (id) => req('GET', `/api/dbs/${enc(id)}/rotation`),
   rotate: (id) => req('POST', `/api/dbs/${enc(id)}/rotate`),

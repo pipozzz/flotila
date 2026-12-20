@@ -429,6 +429,38 @@ function drills(id, method) {
   return { schedule: def?.schedule, check: def?.check || drillChecks[d.kind], running: !!drillRunning[id], runs: drillRuns[id] }
 }
 
+// Dumps: shop--production--main has one ready dump; a new one is ready
+// after a few seconds, the link is a data: URL with a few bytes.
+const dumpLists = {}
+function dumps(id, method, rest, body) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'no such database')
+  const now = Date.now()
+  dumpLists[id] ??= id === 'shop--production--main'
+    ? [{ id: 'dump-20261219-1012-a3f0', source: 'live', status: 'ready', file: 'dump.dump.gz', size: 48213077, by: 'peter', created: new Date(now - 25 * 60e3).toISOString(), expires: new Date(now + 35 * 60e3).toISOString() }]
+    : []
+  const list = dumpLists[id]
+  if (!rest && method === 'POST') {
+    if (list.some((x) => x.status === 'running')) fail(409, 'a dump is still running')
+    if (body?.snapshot && !d._def?.backup && id !== 'shop--production--main') fail(422, 'the database has no backups')
+    list.forEach((x) => { if (x.status === 'ready') x.status = 'expired' })
+    const n = { id: `dump-${new Date(now).toISOString().slice(0, 16).replace(/\D/g, '')}-${Math.random().toString(16).slice(2, 6)}`, source: body?.snapshot || 'live', status: 'running', file: 'dump.gz', by: me.name, created: new Date(now).toISOString() }
+    list.push(n)
+    setTimeout(() => { n.status = 'ready'; n.size = 31457280; n.ready = new Date().toISOString(); n.expires = new Date(Date.now() + 36e5).toISOString() }, 5000)
+    return n
+  }
+  if (!rest) return structuredClone(list)
+  const [dumpID, link] = rest.split('/')
+  const i = list.findIndex((x) => x.id === dumpID)
+  if (i < 0) fail(404, 'no such dump')
+  if (method === 'DELETE') { list.splice(i, 1); return null }
+  if (link === 'link') {
+    if (list[i].status !== 'ready') fail(409, `the dump is ${list[i].status}`)
+    return { url: 'data:application/gzip;base64,H4sIAAAAAAAAAwMAAAAAAAAAAAA=', file: `${id.replaceAll('--', '-')}.gz`, size: list[i].size, expires: new Date(now + 15 * 60e3).toISOString() }
+  }
+  fail(404, 'not found')
+}
+
 // Password rotation (rotate): state per database, a run in the mock
 // finishes at once (redis and mysql keep the old password for a grace period).
 const rotations = {
@@ -2599,6 +2631,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (method === 'POST' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/preview-data$/))) {
     const id = decodeURIComponent(m[1])
     if (id !== 'shop--pr-412--main') return {}

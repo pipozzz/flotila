@@ -340,6 +340,7 @@ func (s *Server) Handler() http.Handler {
 	// Public status pages (no authentication).
 	mux.HandleFunc("GET /ack/{token}", s.ackPage)
 	mux.HandleFunc("POST /ack/{token}", s.ackPage)
+	mux.HandleFunc("GET /dl/dump/{token}", s.downloadDump)
 	mux.HandleFunc("GET /status/{name}", s.publicStatusPage)
 	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
 	// A sleeping service's domain, through the edge (sleep.go).
@@ -447,6 +448,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/object", s.need(D, s.getObject))
 	mux.HandleFunc("PUT /api/dbs/{name}/object", s.need(D, s.putObject))
 	mux.HandleFunc("DELETE /api/dbs/{name}/object", s.need(D, s.deleteObject))
+	mux.HandleFunc("GET /api/dbs/{name}/dumps", s.need(D, s.listDumps))
+	mux.HandleFunc("POST /api/dbs/{name}/dumps", s.need(D, s.createDump))
+	mux.HandleFunc("POST /api/dbs/{name}/dumps/{id}/link", s.need(D, s.dumpLink))
+	mux.HandleFunc("DELETE /api/dbs/{name}/dumps/{id}", s.need(D, s.deleteDump))
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))

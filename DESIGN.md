@@ -1297,6 +1297,25 @@ again. A database PUT refuses a postgres major change and any downgrade,
 pointing at the upgrade instead: the old behaviour (a new image tag on
 the old volume) left postgres unable to start.
 
+### Database dumps
+
+A dump is a batch job in `flotila-system`, not a stream through the
+control plane: pg_dump of a large database takes longer than any request
+should, and a replica may die midway. The job reuses the backup job's dump
+task (one place that knows each kind's dump command) with its template
+pointed at the dump job's own variable, or `restic dump` for a backup, and
+a small task gzips SQL, touches a ready file and sleeps for an hour so the
+file stays in the allocation directory. The control plane streams it from
+there through the Nomad filesystem API, so no storage of its own is
+needed and the file is gone when the job ends.
+
+Downloads use a random 15-minute token in the dump's record instead of the
+session: a browser download or `curl` cannot send the bearer token from
+the UI's memory. The token is single-dump and short; creating a link is a
+deployer write in the audit log, the download an audit event of its own.
+The live dump's password variable is deleted as soon as the dump is ready
+or failed.
+
 ### Backup retention and the second repository
 
 Retention is restic's own forget policy (`--keep-daily/weekly/monthly`),
