@@ -1,0 +1,388 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/store"
+)
+
+// SQL console: POST /api/dbs/{name}/query runs a statement in the
+// database's primary through exec (like insights), postgres, mysql and
+// mariadb with their command-line clients, redis commands with
+// redis-cli. Read-only by default, and not by trusting the statement:
+// postgres and mysql/mariadb run it as a role that can only read
+// (flotila_console), redis allows only read commands. "write": true runs
+// it as the superuser and needs the project's admin. Every query is in
+// the audit log with its text.
+
+const (
+	consoleRole     = "flotila_console"
+	consoleTimeout  = 30 * time.Second
+	consoleRowsMax  = 1000
+	consoleOutMax   = 4 << 20
+	consoleQueryMax = 64 << 10
+	consoleAuditMax = 500
+)
+
+type queryReq struct {
+	SQL   string `json:"sql"`
+	Write bool   `json:"write"`
+}
+
+type queryResult struct {
+	Columns   []string   `json:"columns"`
+	Rows      [][]string `json:"rows"`
+	Truncated bool       `json:"truncated,omitempty"` // more rows than consoleRowsMax, or too much output
+	Message   string     `json:"message,omitempty"`   // a statement without rows: its status (INSERT 0 1)
+	MS        int64      `json:"ms"`
+	Write     bool       `json:"write"`
+}
+
+// redisReadCommands are the commands a read-only console may send.
+var redisReadCommands = map[string]bool{
+	"GET": true, "MGET": true, "STRLEN": true, "GETRANGE": true, "EXISTS": true, "TYPE": true, "TTL": true, "PTTL": true,
+	"HGET": true, "HMGET": true, "HGETALL": true, "HKEYS": true, "HVALS": true, "HLEN": true, "HEXISTS": true, "HSCAN": true,
+	"LRANGE": true, "LLEN": true, "LINDEX": true, "SMEMBERS": true, "SCARD": true, "SISMEMBER": true, "SSCAN": true,
+	"ZRANGE": true, "ZREVRANGE": true, "ZRANGEBYSCORE": true, "ZCARD": true, "ZSCORE": true, "ZRANK": true, "ZSCAN": true,
+	"SCAN": true, "DBSIZE": true, "INFO": true, "PING": true, "XLEN": true, "XRANGE": true, "XREVRANGE": true, "XINFO": true,
+	"MEMORY": true, "OBJECT": true, "TIME": true, "RANDOMKEY": true, "PFCOUNT": true, "GEOPOS": true, "GEODIST": true,
+	"BITCOUNT": true, "GETBIT": true, "LPOS": true, "SRANDMEMBER": true, "HRANDFIELD": true, "ZRANDMEMBER": true, "ZCOUNT": true,
+}
+
+func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
+	d, err := s.store.GetDB(r.PathValue("name"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	var req queryReq
+	if err := json.NewDecoder(io.LimitReader(r.Body, consoleQueryMax+1024)).Decode(&req); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	req.SQL = strings.TrimSpace(req.SQL)
+	if req.SQL == "" || len(req.SQL) > consoleQueryMax || !utf8.ValidString(req.SQL) {
+		httpErr(w, 422, fmt.Errorf("sql: a statement of at most %d KiB", consoleQueryMax>>10))
+		return
+	}
+	if req.Write && !who(r).roleIn(d.Project).Allows(auth.Admin) {
+		httpErr(w, 403, errors.New("writes from the console need the project's admin"))
+		return
+	}
+	mode := "read-only"
+	if req.Write {
+		mode = "write"
+	}
+	addAuditNote(r, "query ("+mode+"): "+truncate(strings.Join(strings.Fields(req.SQL), " "), consoleAuditMax))
+	switch d.Kind {
+	case "postgres", "mysql", "mariadb", "redis":
+	default:
+		httpErr(w, 422, fmt.Errorf("the console is for postgres, mysql, mariadb and redis, not %s", d.Kind))
+		return
+	}
+	al, err := s.primaryAlloc(d)
+	if err != nil {
+		httpErr(w, 409, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), consoleTimeout+10*time.Second)
+	defer cancel()
+	start := time.Now()
+	var res *queryResult
+	switch d.Kind {
+	case "postgres":
+		res, err = s.queryPostgres(ctx, d, al, req)
+	case "mysql", "mariadb":
+		res, err = s.queryMySQL(ctx, d, al, req)
+	case "redis":
+		res, err = s.queryRedis(ctx, d, al, req)
+	}
+	if err != nil {
+		var qe queryError
+		if errors.As(err, &qe) {
+			httpErr(w, 422, err) // the statement failed: the database's message
+			return
+		}
+		httpErr(w, 502, err)
+		return
+	}
+	res.MS, res.Write = time.Since(start).Milliseconds(), req.Write
+	writeJSON(w, res)
+}
+
+// queryError is the database refusing the statement (its message).
+type queryError struct{ msg string }
+
+func (e queryError) Error() string { return e.msg }
+
+// consoleExec runs cmd in the database's task with the console's timeout
+// and output limit. A non-zero exit is a queryError with stderr.
+func (s *Server) consoleExec(ctx context.Context, al *api.Allocation, task string, cmd []string) (string, bool, error) {
+	var out limitedBuffer
+	out.max = consoleOutMax
+	var errOut bytes.Buffer
+	code, err := s.nomad.Allocations().Exec(ctx, al, task, false, cmd, strings.NewReader(""), &out, &errOut, nil, nil)
+	if err != nil {
+		return "", false, err
+	}
+	if code != 0 {
+		msg := strings.TrimSpace(errOut.String())
+		if msg == "" {
+			msg = fmt.Sprintf("exit code %d", code)
+		}
+		return "", false, queryError{truncate(msg, 2000)}
+	}
+	return out.String(), out.cut, nil
+}
+
+// limitedBuffer keeps the first max bytes and notes the rest was cut.
+type limitedBuffer struct {
+	bytes.Buffer
+	max int
+	cut bool
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if room := b.max - b.Len(); room < len(p) {
+		b.cut = true
+		if room > 0 {
+			b.Buffer.Write(p[:room])
+		}
+		return len(p), nil
+	}
+	return b.Buffer.Write(p)
+}
+
+// postgresConsoleRole makes the read-only role: it logs in over the
+// socket (trusted there; no password, so not over the network) and reads
+// every table (pg_read_all_data from 14, SELECT on public before).
+const postgresConsoleRole = `DO $$BEGIN
+IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '` + consoleRole + `') THEN CREATE ROLE ` + consoleRole + ` LOGIN; END IF;
+IF current_setting('server_version_num')::int >= 140000 THEN EXECUTE 'GRANT pg_read_all_data TO ` + consoleRole + `';
+ELSE EXECUTE 'GRANT USAGE ON SCHEMA public TO ` + consoleRole + `'; EXECUTE 'GRANT SELECT ON ALL TABLES IN SCHEMA public TO ` + consoleRole + `'; END IF;
+END$$`
+
+func (s *Server) queryPostgres(ctx context.Context, d *app.Database, al *api.Allocation, req queryReq) (*queryResult, error) {
+	user := app.DBUser
+	if !req.Write {
+		if _, err := s.psql(ctx, d, al, postgresConsoleRole); err != nil {
+			return nil, fmt.Errorf("read-only role: %w", err)
+		}
+		user = consoleRole
+	}
+	opts := fmt.Sprintf("-c statement_timeout=%d", consoleTimeout.Milliseconds())
+	if !req.Write {
+		opts += " -c default_transaction_read_only=on"
+	}
+	// psql -c runs the text as one request: the result is the last
+	// statement's. --csv with a header; a statement without rows prints
+	// its status instead (no header), told apart by -v QUIET off below.
+	cmd := []string{"env", "PGOPTIONS=" + opts, "psql", "-h", "/var/run/postgresql", "-U", user, "-d", app.EngineDB(d.Kind, d.Name),
+		"--csv", "-v", "ON_ERROR_STOP=1", "-c", req.SQL}
+	out, cut, err := s.consoleExec(ctx, al, "postgres", cmd)
+	if err != nil {
+		return nil, err
+	}
+	return parseCSVResult(out, cut), nil
+}
+
+// parseCSVResult reads psql --csv output: a header and rows, or a status
+// line (INSERT 0 1, CREATE TABLE) for statements without rows.
+func parseCSVResult(out string, cut bool) *queryResult {
+	res := &queryResult{Columns: []string{}, Rows: [][]string{}, Truncated: cut}
+	trimmed := strings.TrimSpace(out)
+	if trimmed == "" {
+		res.Message = "OK"
+		return res
+	}
+	rd := csv.NewReader(strings.NewReader(out))
+	rd.FieldsPerRecord = -1
+	recs, err := rd.ReadAll()
+	if err != nil && len(recs) == 0 {
+		res.Message = truncate(trimmed, 2000)
+		return res
+	}
+	// Statements before the last print their status (CREATE TABLE,
+	// INSERT 0 2): skip them; only statuses left: the last one.
+	for len(recs) > 0 && len(recs[0]) == 1 && isStatusLine(recs[0][0]) && (len(recs) == 1 || !looksLikeRowOf(recs[1], recs[0])) {
+		res.Message = recs[0][0]
+		recs = recs[1:]
+	}
+	if len(recs) == 0 {
+		return res
+	}
+	res.Message = ""
+	res.Columns = recs[0]
+	for _, rec := range recs[1:] {
+		if len(res.Rows) == consoleRowsMax {
+			res.Truncated = true
+			break
+		}
+		res.Rows = append(res.Rows, rec)
+	}
+	return res
+}
+
+// looksLikeRowOf: next has as many fields as a one-column header (then
+// header is a column name, not a status).
+func looksLikeRowOf(next, header []string) bool {
+	return len(next) == 1 && len(header) == 1 && !isStatusLine(next[0])
+}
+
+// isStatusLine tells psql's command status (INSERT 0 1, UPDATE 3, CREATE
+// TABLE, ...) from a one-column header.
+func isStatusLine(s string) bool {
+	f := strings.Fields(s)
+	if len(f) == 0 {
+		return false
+	}
+	for _, c := range f[0] {
+		if c < 'A' || c > 'Z' {
+			return false
+		}
+	}
+	return len(f) > 1 || map[string]bool{"BEGIN": true, "COMMIT": true, "ROLLBACK": true, "VACUUM": true, "ANALYZE": true, "SET": true, "RESET": true, "DO": true}[f[0]]
+}
+
+func (s *Server) queryMySQL(ctx context.Context, d *app.Database, al *api.Allocation, req queryReq) (*queryResult, error) {
+	rootPW, err := s.store.DBPassword(d.ID)
+	if err != nil {
+		return nil, err
+	}
+	cli := d.Kind // the mysql or mariadb client
+	user, pw := "root", rootPW
+	if !req.Write {
+		// A user that may only read this database, with a new password
+		// each time (none is stored).
+		pw = store.NewPassword()
+		db := app.EngineDB(d.Kind, d.Name)
+		setup := fmt.Sprintf("CREATE USER IF NOT EXISTS '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; ALTER USER '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; GRANT SELECT, SHOW VIEW ON `%[3]s`.* TO '%[1]s'@'localhost'",
+			consoleRole, pw, db)
+		if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, cli, "-uroot", "-e", setup}); err != nil {
+			return nil, fmt.Errorf("read-only user: %w", err)
+		}
+		user = consoleRole
+	}
+	timeout := fmt.Sprintf("SET SESSION max_execution_time=%d", consoleTimeout.Milliseconds())
+	if d.Kind == "mariadb" {
+		timeout = fmt.Sprintf("SET SESSION max_statement_time=%d", int(consoleTimeout.Seconds()))
+	}
+	cmd := []string{"env", "MYSQL_PWD=" + pw, cli, "-u" + user, "--batch", "--init-command=" + timeout, app.EngineDB(d.Kind, d.Name), "-e", req.SQL}
+	out, cut, err := s.consoleExec(ctx, al, d.Kind, cmd)
+	if err != nil {
+		return nil, err
+	}
+	return parseTSVResult(out, cut), nil
+}
+
+// parseTSVResult reads mysql --batch output: a header and tab-separated
+// rows with \t, \n and \\ escaped. Several result sets are read as one.
+func parseTSVResult(out string, cut bool) *queryResult {
+	res := &queryResult{Columns: []string{}, Rows: [][]string{}, Truncated: cut}
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
+	if strings.TrimSpace(out) == "" {
+		res.Message = "OK"
+		return res
+	}
+	unescape := strings.NewReplacer(`\t`, "\t", `\n`, "\n", `\\`, `\`, `\0`, "\x00")
+	split := func(l string) []string {
+		f := strings.Split(l, "\t")
+		for i := range f {
+			f[i] = unescape.Replace(f[i])
+		}
+		return f
+	}
+	res.Columns = split(lines[0])
+	for _, l := range lines[1:] {
+		if len(res.Rows) == consoleRowsMax {
+			res.Truncated = true
+			break
+		}
+		res.Rows = append(res.Rows, split(l))
+	}
+	return res
+}
+
+func (s *Server) queryRedis(ctx context.Context, d *app.Database, al *api.Allocation, req queryReq) (*queryResult, error) {
+	args, err := splitCommand(req.SQL)
+	if err != nil {
+		return nil, queryError{err.Error()}
+	}
+	name := strings.ToUpper(args[0])
+	if !req.Write && !redisReadCommands[name] {
+		return nil, queryError{fmt.Sprintf("%s may change data: the read-only console allows reading commands (GET, HGETALL, SCAN, INFO, ...); an admin can run it as a write", name)}
+	}
+	// The password from the task's environment, not on the command line.
+	cmd := append([]string{"sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, "redis-cli"}, args...)
+	out, cut, err := s.consoleExec(ctx, al, "redis", cmd)
+	if err != nil {
+		return nil, err
+	}
+	res := &queryResult{Columns: []string{"result"}, Rows: [][]string{}, Truncated: cut}
+	for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+		if len(res.Rows) == consoleRowsMax {
+			res.Truncated = true
+			break
+		}
+		res.Rows = append(res.Rows, []string{l})
+	}
+	return res, nil
+}
+
+// splitCommand splits a redis command into words: spaces separate,
+// "double" and 'single' quotes group, \ escapes in double quotes.
+func splitCommand(s string) ([]string, error) {
+	var out []string
+	var cur strings.Builder
+	in, quote, esc := false, rune(0), false
+	for _, c := range s {
+		switch {
+		case esc:
+			cur.WriteRune(c)
+			esc = false
+		case quote == '"' && c == '\\':
+			esc = true
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote != 0:
+			cur.WriteRune(c)
+		case c == '"' || c == '\'':
+			quote, in = c, true
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			if in {
+				out = append(out, cur.String())
+				cur.Reset()
+				in = false
+			}
+		default:
+			cur.WriteRune(c)
+			in = true
+		}
+	}
+	if quote != 0 || esc {
+		return nil, errors.New("an unclosed quote")
+	}
+	if in {
+		out = append(out, cur.String())
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no command")
+	}
+	return out, nil
+}

@@ -258,6 +258,27 @@ setInterval(stepRollouts, 1500)
 const primaries = { 'shop--production--main': 0 }
 const replicasOf = (d) => d?.replicas ?? 0
 
+// SQL console: a few canned results; writes only when asked for.
+function mockQuery(id, { sql = '', write = false }) {
+  const d = dbs.find((x) => x.id === id)
+  const q = sql.trim()
+  if (!q) fail(400, 'sql is required')
+  if (d?.kind === 'redis') {
+    const cmd = q.split(/\s+/)[0].toUpperCase()
+    if (!write && !['GET', 'HGETALL', 'KEYS', 'SCAN', 'TTL', 'INFO', 'DBSIZE', 'TYPE', 'EXISTS'].includes(cmd)) fail(422, `${cmd} is not a read-only command; tick "Allow writes" (admins)`)
+    return { columns: ['value'], rows: [['"cart:42"'], ['"session:9f1c"']], ms: 2, write }
+  }
+  if (!write && /^\s*(insert|update|delete|drop|alter|create|truncate)\b/i.test(q)) {
+    fail(422, d?.kind === 'postgres' ? 'ERROR:  permission denied for table users' : 'ERROR 1142 (42000): command denied to user \'flotila_console\'@\'localhost\'')
+  }
+  if (write) return { columns: [], rows: [], message: 'UPDATE 1', ms: 14, write }
+  return {
+    columns: ['id', 'email', 'created_at'],
+    rows: [['42', 'ada@example.com', '2026-12-18 09:12:44'], ['41', 'grace@example.com', '2026-12-17 16:03:10'], ['40', 'linus@example.com', '2026-12-16 11:47:52']],
+    ms: 7, write,
+  }
+}
+
 // Postgres insights: statistics on for shop--production--main only.
 function mockInsights(id) {
   const on = id === 'shop--production--main'
@@ -2409,6 +2430,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/reset$/))) return null
+  if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/resync$/))) {

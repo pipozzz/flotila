@@ -21,6 +21,7 @@
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
   import DbUsers from '../components/DbUsers.svelte'
+  import SqlConsole from '../components/SqlConsole.svelte'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { credFields, dbHealth, dbKind, splitId } from '../lib/format.js'
@@ -49,10 +50,13 @@
   const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900 }
   const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
   const proxyPort = $derived(proxyPorts[detail?.db?.kind] ?? 8080)
+  // Kinds the SQL console runs queries in (POST /api/dbs/{id}/query).
+  const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis']
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
     ...((sum?.kind ?? detail?.db?.kind) === 'postgres' && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
+    ...(consoleKinds.includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
     ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
     ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
@@ -210,6 +214,8 @@
       <Logs kind="dbs" {id} {allocs} />
     {:else if tab === 'shell' && can.admin(id)}
       <Shell kind="dbs" {id} {allocs} />
+    {:else if tab === 'console' && can.deploy(id)}
+      <SqlConsole {id} kind={sum?.kind ?? detail?.db?.kind} />
     {:else if tab === 'insights'}
       <Insights {id} enabled={!!detail?.db?.insights} />
     {:else if tab === 'backups' && !k.noBackup}

@@ -484,6 +484,35 @@ The data is read with `psql` in the primary's task (the platform's
 superuser), so nothing extra listens or runs next to the database. Seeing
 the tab needs the deployer role in the project.
 
+## SQL console
+
+A Postgres, MySQL, MariaDB or Redis database's **Console** tab runs a
+statement (Redis: a command) in the primary and shows the result as a
+table, without a local client or a tunnel (for those,
+[`flotila proxy`](/guide/cli)). Results stop at 1000 rows and a query at
+30 seconds; **Copy CSV** copies the table.
+
+Queries are **read-only** by default, and not by guessing from the text:
+
+- Postgres runs them as the role `flotila_console`, which can read every
+  table (`pg_read_all_data` from Postgres 14, `SELECT` on the `public`
+  schema before) in a read-only transaction.
+- MySQL and MariaDB run them as the user `flotila_console@localhost`
+  with `SELECT` and `SHOW VIEW` only, its password new on each query.
+- Redis allows only commands that read (`GET`, `HGETALL`, `SCAN`, `TTL`,
+  `INFO` and the like).
+
+An admin of the project can tick **Allow writes**: the query then runs
+as the database's superuser (Redis: any command). Every query, read or
+write, is in the audit log with its text. The tab needs the deployer
+role in the project.
+
+```sh
+curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
+  -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  -d '{"sql":"SELECT id, email FROM users ORDER BY id DESC LIMIT 5"}'
+```
+
 ## Point-in-time recovery
 
 A nightly dump loses up to a day of writes. With `backup.pitr` on, a

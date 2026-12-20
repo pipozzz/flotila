@@ -148,6 +148,10 @@ database, switching apps over; `render/pitr.go`, `server/pitr.go`;
 postgres query insights (pg_stat_statements preloaded with
 `Database.Insights`, tables, unused indexes, connections with cancel and
 terminate, read by psql through exec, `server/insights.go`);
+SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
+in the primary through exec, read-only as role `flotila_console` or redis
+read commands, writes for the project's admin, text in the audit log;
+`server/sqlconsole.go`);
 password rotation per database (`rotate`: postgres, mysql, mariadb,
 redis; new password set through exec, stored in the db, backup and link
 variables, apps restarted, mysql/redis keep the old one for a grace
