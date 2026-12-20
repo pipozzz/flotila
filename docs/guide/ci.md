@@ -98,3 +98,31 @@ repo:acme/web:ref:refs/heads/main …"), and changes made with the token
 are audited as `ci:<project>/<rule>`. The rule shows when it was last
 used and by which subject. Failed exchanges count towards the sign-in
 throttle of the caller's address.
+
+## Deploy hooks
+
+For CI systems without OIDC, a registry's webhook or a cron somewhere
+else, an app can have **deploy hooks**: secret URLs that deploy it when
+POSTed to, with nothing else to sign in. Create one in the app's
+**Settings → Deploy hooks**, with `flotila hooks -a APP create ci`, or as
+Terraform's `flotila_deploy_hook`; the URL holds the token and is shown
+only then (flotila keeps a hash of it).
+
+```sh
+curl -fsS -X POST "$HOOK_URL?tag=v1.4.2"   # an image app: deploy that tag (or ?tag=sha256:…)
+curl -fsS -X POST "$HOOK_URL"              # an image app: redeploy (new instances; :latest is pulled again)
+curl -fsS -X POST "$HOOK_URL"              # a git app: build its branch and deploy the build
+curl -fsS -X POST "$HOOK_URL?ref=v1.4.2"   # a git app: build a branch, tag or commit
+```
+
+`tag` and `ref` may also come as a JSON body. A tag replaces only the tag
+of the app's image repository; the repository itself cannot change
+through a hook. The call runs the same API handler a deployer's
+`PATCH` or build does, as `hook:<app>/<name>` with the deployer role in
+the app's project: approvals (202 with the approval's ID), freezes (423),
+policies and image signatures (422) and the read-only mode (503) apply,
+and the change is an `audit` event by the hook. The answer is
+`{"app","hook","action","image","build_id","approval","error"}` (never
+the app's settings) with the handler's status code; the hook list shows
+each hook's last call and how it ended. Deleting a hook (or the app)
+kills its URL; to rotate, delete it and create one with the same name.

@@ -573,6 +573,16 @@ POST   /api/apps/{id}/build    {"ref": "...", "no_cache": true} both optional: r
                                  "source":{"upload":true}: no repository, built only from
                                  uploads; saving one before its first upload answers
                                  {"app","waiting":"upload"})
+GET    /api/apps/{id}/hooks    deploy hooks [{"id","app","name","created","by","last_used",
+                                 "last_action","last_status","last_error"}]
+POST   /api/apps/{id}/hooks    {"name"} (deployer) → {"hook","token","url"}: the token only now
+DELETE /api/apps/{id}/hooks/{name}  (deployer; name or id)
+POST   /hooks/deploy/{token}   no sign-in (the token is the secret): ?tag= (image apps) or ?ref=
+                                 (git apps), or a JSON body {"tag"} / {"ref"}; without either an
+                                 image app is redeployed ("restarted" set), a git app built →
+                                 {"app","hook","action":"deploy|redeploy|build","image","build_id",
+                                 "approval","error"} with the API's status (202 approval, 423
+                                 freeze, 422 policy); 404 for an unknown token
 POST   /api/apps/{id}/source   body: a tar.gz of the build context (at most 100 MiB) → build it
                                  instead of the repository (deployer; git apps): {"app",
                                  "build_id","ref":"upload:<sha256 prefix>"}. See

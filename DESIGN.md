@@ -1625,6 +1625,24 @@ identifying claim (repository, owner, project path or `sub`) to
 something narrower than `*`: GitHub's issuer is shared by every
 repository on GitHub. The verifier is a few hundred lines of standard
 library (RS/ES algorithms) rather than a JOSE dependency.
+### Deploy hooks
+A hook is a token in a URL rather than an API token with a narrow
+scope: tools that can only call a URL (registry webhooks, cron services)
+work, and a leaked URL can do one thing to one app. The call does not get
+a code path of its own: it builds the request a deployer would send
+(`PATCH` with the image or `restarted`, or `POST …/build`) and runs it
+through `need()` and `gate()` with an identity `hook:<app>/<name>`
+injected in the request's context (never from a header), so approvals,
+freezes, policies, signatures, the read-only guard and the audit log
+cannot be skipped. Hooks are stored by the SHA-256 of the token (one
+variable each, `flotila/deploy-hooks/<hash>`), so a call costs one read
+and the store never holds a usable token; the token has 160 random bits,
+so a fast hash is enough. A redeploy is `App.Restarted`, a timestamp in
+the job's meta: a new job version rolled out like any change (the
+Kubernetes `restartedAt` idea), kept by writes that omit it so an apply
+or a full PUT does not restart the app again. The answer carries only
+what happened, not the app's record: the token is not a sign-in.
+
 ### flotila init and upload-only apps
 `flotila init` is a client-side helper: detection reads a handful of
 files (no code runs, nothing leaves the machine but the API calls), and

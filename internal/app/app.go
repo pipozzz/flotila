@@ -93,6 +93,10 @@ type App struct {
 	// instance until the restore job ends (server/volumebackup.go). Set by
 	// the platform, never by a PUT.
 	Restoring *VolumeRestore `json:"restoring,omitempty"`
+	// Restarted: a new value replaces every instance (a new job version,
+	// rolled out like any change; an image tagged latest is pulled again).
+	// Deploy hooks set it; a write without it keeps the stored one.
+	Restarted string `json:"restarted,omitempty"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.

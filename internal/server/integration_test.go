@@ -9691,6 +9691,96 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "GET", "/api/apps/"+id+"/deploys/diff?from=99", nil)
 	})
 
+	t.Run("deploy hooks", func(t *testing.T) {
+		// A secret URL deploys one app: a tag of its image, or a redeploy;
+		// the call goes through freezes and the audit log as the hook.
+		root.t = t
+		const pr = "ithook"
+		id := pr + "--staging--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?override_freeze=true", nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		base := "/api/apps/" + id + "/hooks"
+		root.must(422, "POST", base, map[string]any{"name": "Bad Name"})
+		h := root.must(200, "POST", base, map[string]any{"name": "ci"})
+		token, _ := get(h, "token").(string)
+		if !strings.HasPrefix(token, "fdh_") || !strings.HasSuffix(fmt.Sprint(get(h, "url")), "/hooks/deploy/"+token) {
+			t.Fatalf("created: %v", h)
+		}
+		root.must(409, "POST", base, map[string]any{"name": "ci"})
+		if l := root.must(200, "GET", base, nil).([]any); len(l) != 1 || strings.Contains(fmt.Sprint(l), token) || get(l, 0, "name") != "ci" {
+			t.Fatalf("list: %v", l)
+		}
+		call := func(query string, want int) any {
+			t.Helper()
+			resp, err := http.Post(hs.URL+"/hooks/deploy/"+token+query, "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var v any
+			json.NewDecoder(resp.Body).Decode(&v)
+			if resp.StatusCode != want {
+				t.Fatalf("hook%s: %d, want %d: %v", query, resp.StatusCode, want, v)
+			}
+			return v
+		}
+		if resp, _ := http.Post(hs.URL+"/hooks/deploy/fdh_"+strings.Repeat("0", 40), "", nil); resp.StatusCode != 404 {
+			t.Fatalf("unknown token: %d", resp.StatusCode)
+		}
+		call("?tag=bad%20tag", 422)
+		call("?ref=main", 422) // an image app has no repository
+		if r := call("?tag=1.36", 200); get(r, "action") != "deploy" || get(r, "image") != "busybox:1.36" || get(r, "app") != id {
+			t.Fatalf("tag: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "image") != "busybox:1.36" {
+			t.Fatalf("image after the hook: %v", get(a, "app", "image"))
+		}
+		if r := call("", 200); get(r, "action") != "redeploy" {
+			t.Fatalf("redeploy: %v", r)
+		}
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		restarted, _ := get(a, "app", "restarted").(string)
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil || restarted == "" || job.Meta["flotila.restarted"] != restarted {
+			t.Fatalf("restarted %q, job meta %v (%v)", restarted, job.Meta, err)
+		}
+		// A full PUT without it keeps it: no restart.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"labels": map[string]string{"team": "ci"}})
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "restarted") != restarted {
+			t.Fatalf("restarted after a write: %v", get(a, "app", "restarted"))
+		}
+		if l := root.must(200, "GET", base, nil).([]any); get(l, 0, "last_action") != "redeploy" || get(l, 0, "last_status") != 200.0 {
+			t.Fatalf("last use: %v", l)
+		}
+		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
+			if evs := root.must(200, "GET", "/api/events?type=audit&project="+pr+"&limit=50", nil); strings.Contains(fmt.Sprint(evs), "hook:"+id+"/ci") {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("no hook call in the audit log: %v", evs)
+			}
+		}
+		// A freeze holds it like any deployer.
+		now := time.Now().UTC()
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"},
+			"freezes": []any{map[string]any{"from": now.Add(-time.Hour), "until": now.Add(time.Hour), "reason": "it hooks"}}})
+		call("?tag=1.37", 423)
+		if l := root.must(200, "GET", base, nil).([]any); get(l, 0, "last_status") != 423.0 || get(l, 0, "last_error") == nil {
+			t.Fatalf("last use after a freeze: %v", l)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}, "freezes": []any{}})
+		// Deleted: the URL is dead.
+		root.must(204, "DELETE", base+"/ci", nil)
+		call("", 404)
+		h = root.must(200, "POST", base, map[string]any{"name": "other"})
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if hs, _ := s.store.DeployHooks(id); len(hs) != 0 {
+			t.Fatalf("hooks kept after the app: %v", hs)
+		}
+	})
+
 	t.Run("database dumps", func(t *testing.T) {
 		// A dump for download: the job dumps the running database, the
 		// link streams it without signing in, expired links are refused.

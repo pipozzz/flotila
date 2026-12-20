@@ -388,6 +388,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/canary/abort", s.need(D, s.abortCanary))
 	mux.HandleFunc("PUT /api/apps/{name}/canary/weight", s.need(D, s.putCanaryWeight))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
+	mux.HandleFunc("GET /api/apps/{name}/hooks", s.need(V, s.listDeployHooks))
+	mux.HandleFunc("POST /api/apps/{name}/hooks", s.need(D, s.createDeployHook))
+	mux.HandleFunc("DELETE /api/apps/{name}/hooks/{hook}", s.need(D, s.deleteDeployHook))
+	mux.HandleFunc("POST /hooks/deploy/{token}", s.callDeployHook)
 	mux.HandleFunc("GET /api/apps/{name}/release", s.need(V, s.getRelease))
 	mux.HandleFunc("POST /api/apps/{name}/release", s.need(D, s.gate("release", s.retryRelease)))
 	mux.HandleFunc("POST /api/apps/{name}/source", s.need(D, s.gate("upload", s.uploadSource)))
@@ -725,6 +729,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			a.Restoring = old.Restoring
 		}
 	}
+	if a.Restarted == "" && old != nil {
+		a.Restarted = old.Restarted // set by a redeploy; a full PUT need not repeat it
+	}
 	a.ApplySchedule(time.Now().UTC()) // the schedule entry in force
 	for i := range a.Services {
 		var prev *app.Service
@@ -971,6 +978,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
+	s.store.DeleteDeployHooks(name)
 	if err := s.removeBuilds(name); err != nil {
 		httpErr(w, 502, err)
 		return

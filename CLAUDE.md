@@ -435,7 +435,10 @@ patterns, role, TTL; `POST /api/auth/ci-token` exchanges a GitHub/GitLab
 OIDC ID token for a stateless HMAC token `flci_…` checked against its
 rule; `FLOTILA_OIDC=true`, `flotila ci-token`, Terraform
 `flotila_ci_trust`; `internal/ciauth` with the fake issuer `citest`,
-`server/citrust.go`, docs/guide/ci.md).
+`server/citrust.go`, docs/guide/ci.md); deploy hooks (secret URLs `POST /hooks/deploy/<token>`
+per app: an image tag, a git build or a redeploy via `App.Restarted`, run through `need()`/`gate()`
+as `hook:<app>/<name>`, stored by the token's hash in `flotila/deploy-hooks/`, `flotila hooks`,
+Terraform `flotila_deploy_hook`; `server/deployhooks.go`, `store/deployhooks.go`).
 
 What is planned next: the open GitHub issues.
 

@@ -2662,6 +2662,21 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/hooks(?:\/([^/]+))?$/))) {
+    const app = decodeURIComponent(m[1])
+    const list = (deployHooksMock[app] ??= app.endsWith('--api') ? [
+      { id: 'h1', app, name: 'ci', created: mins(60 * 24 * 20), by: 'admin', last_used: mins(42), last_action: 'deploy', last_status: 200 },
+      { id: 'h2', app, name: 'nightly', created: mins(60 * 24 * 6), by: 'admin', last_used: mins(60 * 9), last_action: 'redeploy', last_status: 423, last_error: 'prod is frozen until Jan 2 (it launch)' },
+    ] : [])
+    if (method === 'GET') return structuredClone(list)
+    if (method === 'DELETE') { list.splice(list.findIndex((h) => h.name === decodeURIComponent(m[2])), 1); return null }
+    if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(body.name ?? '')) fail(422, 'name: lowercase letters, digits and dashes, at most 40 characters')
+    if (list.some((h) => h.name === body.name)) fail(409, `deploy hook "${body.name}" exists; delete it to make a new token`)
+    const hook = { id: Math.random().toString(16).slice(2, 14), app, name: body.name, created: new Date().toISOString(), by: 'admin' }
+    list.push(hook)
+    const token = 'fdh_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+    return { hook, token, url: '/hooks/deploy/' + token }
+  }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
@@ -2908,6 +2923,7 @@ function checkView(c, detail) {
   return detail ? structuredClone({ ...v, recent, days, hours }) : structuredClone(v)
 }
 const tempCredsMock = {}
+const deployHooksMock = {}
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
   subscriptions: { email: true, via: 'ops-mail' },
