@@ -177,6 +177,21 @@ func TestIntegration(t *testing.T) {
 	root := &itClient{t: t, base: hs.URL, token: itToken}
 	anon := &itClient{t: t, base: hs.URL}
 
+	// The steps run in two halves in parallel CI jobs (FLOTILA_IT_PART=1/2
+	// and 2/2, each on its own agents): the setup steps and "delete" run in
+	// both, the steps before itSplit in the first, the rest in the second.
+	// Without FLOTILA_IT_PART every step runs, in order.
+	part, half := itPart(t), 1
+	run := func(name string, f func(t *testing.T)) bool {
+		if name == itSplit {
+			half = 2
+		}
+		if part != 0 && part != half && !slices.Contains(itAlways, name) {
+			return true
+		}
+		return t.Run(name, f)
+	}
+
 	const (
 		proj  = "itshop"
 		cache = proj + "--staging--cache"
@@ -191,7 +206,7 @@ func TestIntegration(t *testing.T) {
 		setSchema(t, s, SchemaVersion)
 	}
 
-	t.Run("schema", func(t *testing.T) {
+	run("schema", func(t *testing.T) {
 		root.t = t
 		sys := root.must(200, "GET", "/api/system", nil)
 		if get(sys, "stored_schema") != float64(SchemaVersion) || get(sys, "read_only") != nil {
@@ -258,7 +273,7 @@ func TestIntegration(t *testing.T) {
 		s.store.DeleteBackup(name)
 	})
 
-	t.Run("auth", func(t *testing.T) {
+	run("auth", func(t *testing.T) {
 		anon.t, root.t = t, t
 		anon.must(401, "GET", "/api/apps", nil)
 		anon.must(200, "GET", "/healthz", nil)
@@ -266,7 +281,7 @@ func TestIntegration(t *testing.T) {
 		(&itClient{t: t, base: hs.URL, token: "wrong"}).must(401, "GET", "/api/apps", nil)
 	})
 
-	t.Run("project", func(t *testing.T) {
+	run("project", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/projects/"+proj, map[string]any{
 			"description": "integration", "environments": []string{"production", "staging"}})
@@ -278,7 +293,7 @@ func TestIntegration(t *testing.T) {
 		root.must(422, "PUT", "/api/dbs/"+proj+"--nope--db", map[string]any{"kind": "redis"})
 	})
 
-	t.Run("database", func(t *testing.T) {
+	run("database", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis"})
 		// Not healthy yet: the restore would not find it.
@@ -295,7 +310,7 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("app", func(t *testing.T) {
+	run("app", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{
 			"image":     "traefik/whoami:v1.10",
@@ -336,7 +351,7 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("proxy", func(t *testing.T) {
+	run("proxy", func(t *testing.T) {
 		root.t = t
 		dial := func(path string) *websocket.Conn {
 			t.Helper()
@@ -410,7 +425,7 @@ func TestIntegration(t *testing.T) {
 		}
 	})
 
-	t.Run("metrics history", func(t *testing.T) {
+	run("metrics history", func(t *testing.T) {
 		root.t = t
 		// No Prometheus yet (the autoscaler job does not run here).
 		root.must(503, "GET", "/api/cluster/metrics", nil)
@@ -526,7 +541,7 @@ scrape_configs:
 		root.must(422, "GET", "/api/apps/"+appID+"/rightsizing?range=1y", nil)
 	})
 
-	t.Run("right-sizing", func(t *testing.T) {
+	run("right-sizing", func(t *testing.T) {
 		root.t = t
 		// A fake Prometheus with a week of use: "big" barely uses its
 		// reservation, "small" was killed for memory.
@@ -607,7 +622,7 @@ scrape_configs:
 		}
 	})
 
-	t.Run("slo", func(t *testing.T) {
+	run("slo", func(t *testing.T) {
 		// A service with objectives: budget and burn from a fake Prometheus
 		// (2% errors against 99.9%: burn 20, both alerts; 10% slower than
 		// 250 ms against p95: burn 2), the fleet list and the alert
@@ -678,7 +693,7 @@ scrape_configs:
 		}
 	})
 
-	t.Run("central logs", func(t *testing.T) {
+	run("central logs", func(t *testing.T) {
 		root.t = t
 		// The real jobs: VictoriaLogs and the Vector collector (system job,
 		// reading this node's Docker socket).
@@ -850,7 +865,7 @@ scrape_configs:
 		}
 	})
 
-	t.Run("tracing", func(t *testing.T) {
+	run("tracing", func(t *testing.T) {
 		root.t = t
 		// The real jobs: VictoriaTraces and the OpenTelemetry Collector
 		// (system job, on this node's Docker bridge address).
@@ -955,7 +970,7 @@ done`
 		}
 	})
 
-	t.Run("validation", func(t *testing.T) {
+	run("validation", func(t *testing.T) {
 		root.t = t
 		root.must(422, "PUT", "/api/apps/"+proj+"--nowhere--x", map[string]any{"image": "nginx", "port": 80})
 		root.must(422, "PATCH", "/api/apps/"+appID, map[string]any{"services": map[string]any{"web": map[string]any{"count": -1}}})
@@ -965,7 +980,7 @@ done`
 			"image": "nginx", "port": 80, "databases": []any{map[string]any{"db": cache}}})
 	})
 
-	t.Run("patch", func(t *testing.T) {
+	run("patch", func(t *testing.T) {
 		root.t = t
 		before := jobVersion(t, nc, appID)
 		root.must(200, "PATCH", "/api/apps/"+appID, map[string]any{
@@ -982,7 +997,7 @@ done`
 		waitHealthy(t, root, "apps", appID, before+1)
 	})
 
-	t.Run("app autoscaling", func(t *testing.T) {
+	run("app autoscaling", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--scaled"
 		web := map[string]any{"name": "web", "port": 80, "count": 2, "domains": []string{"scaled.it.localhost"},
@@ -1030,7 +1045,7 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("edge rules", func(t *testing.T) {
+	run("edge rules", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--guarded"
 		web := map[string]any{"name": "web", "port": 80, "count": 1, "domains": []string{"guarded.it.localhost"},
@@ -1148,7 +1163,7 @@ done`
 		}
 	}
 
-	t.Run("edge sign-in", func(t *testing.T) {
+	run("edge sign-in", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--private"
 		host := "private.it.localhost"
@@ -1248,7 +1263,7 @@ done`
 		}
 	})
 
-	t.Run("edge rate limit", func(t *testing.T) {
+	run("edge rate limit", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--limited"
 		host := "limited.it.localhost"
@@ -1318,7 +1333,7 @@ done`
 		}
 	})
 
-	t.Run("edge waf", func(t *testing.T) {
+	run("edge waf", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--guarded"
 		host := "guarded.it.localhost"
@@ -1398,7 +1413,7 @@ done`
 		waitOutcome("would_block")
 	})
 
-	t.Run("traffic analytics", func(t *testing.T) {
+	run("traffic analytics", func(t *testing.T) {
 		// The edge writes its access log (Edge setting), the lines reach a
 		// real VictoriaLogs (fed here as the log collector would) and the
 		// app's traffic is counted from them.
@@ -1534,7 +1549,7 @@ done`
 		}
 	})
 
-	t.Run("costs", func(t *testing.T) {
+	run("costs", func(t *testing.T) {
 		root.t = t
 		root.must(422, "PUT", "/api/pricing", map[string]any{"currency": "euro", "cpu_ghz_month": 4})
 		root.must(422, "PUT", "/api/pricing", map[string]any{"currency": "EUR"})
@@ -1612,7 +1627,7 @@ done`
 		}
 	})
 
-	t.Run("domain verification", func(t *testing.T) {
+	run("domain verification", func(t *testing.T) {
 		root.t = t
 		var txtMu sync.Mutex
 		txt := map[string][]string{}
@@ -1700,7 +1715,7 @@ done`
 		root.must(204, "DELETE", "/api/projects/"+proj+"/domains/old.dv.test", nil)
 	})
 
-	t.Run("deploy verification", func(t *testing.T) {
+	run("deploy verification", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--verified"
 		spec := func(body, v string) map[string]any {
@@ -1767,7 +1782,7 @@ done`
 		}
 	})
 
-	t.Run("canary deploys", func(t *testing.T) {
+	run("canary deploys", func(t *testing.T) {
 		root.t = t
 		defer runEdge(t)()
 
@@ -1909,7 +1924,7 @@ done`
 		until("v4 everywhere", func() bool { return spread(10)["v4"] == 10 })
 	})
 
-	t.Run("scheduled scaling", func(t *testing.T) {
+	run("scheduled scaling", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--sched"
 		counts := func() map[string]int {
@@ -2011,7 +2026,7 @@ done`
 		}
 	})
 
-	t.Run("sleeping apps", func(t *testing.T) {
+	run("sleeping apps", func(t *testing.T) {
 		root.t = t
 		defer runEdge(t)()
 		// The edge sends a sleeping service's domains to the control plane,
@@ -2146,7 +2161,7 @@ done`
 		root.must(422, "POST", "/api/apps/"+id+"/sleep", map[string]any{"service": "web"})
 	})
 
-	t.Run("maintenance and error pages", func(t *testing.T) {
+	run("maintenance and error pages", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--maint"
 		web := func(extra map[string]any) map[string]any {
@@ -2224,7 +2239,7 @@ done`
 		}
 	})
 
-	t.Run("on-call", func(t *testing.T) {
+	run("on-call", func(t *testing.T) {
 		// A check_down rule with an escalation policy: the schedule's
 		// on-call user is paged, the next level after its delay, the ack
 		// link stops it, and the alert clearing resolves the incident.
@@ -2389,7 +2404,7 @@ done`
 		}
 	})
 
-	t.Run("uptime checks and status pages", func(t *testing.T) {
+	run("uptime checks and status pages", func(t *testing.T) {
 		root.t = t
 		up := true
 		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2534,7 +2549,7 @@ done`
 		}
 	})
 
-	t.Run("status page subscribers and maintenance", func(t *testing.T) {
+	run("status page subscribers and maintenance", func(t *testing.T) {
 		// Visitors subscribe by email (double opt-in), deployers add signed
 		// webhooks; incidents, component changes and maintenance windows
 		// reach the confirmed subscribers through the sender loop.
@@ -2736,7 +2751,7 @@ done`
 		}
 	})
 
-	t.Run("heartbeat checks", func(t *testing.T) {
+	run("heartbeat checks", func(t *testing.T) {
 		// type heartbeat: jobs ping /ping/<token>[/start|/fail]; the uptime
 		// loop records a missed ping after the interval plus grace.
 		root.t = t
@@ -2819,7 +2834,7 @@ done`
 		}
 	})
 
-	t.Run("tcp service", func(t *testing.T) {
+	run("tcp service", func(t *testing.T) {
 		root.t = t
 		id, other := proj+"--staging--tcp", proj+"--staging--tcp2"
 		tcp := func(port int) map[string]any {
@@ -2852,7 +2867,7 @@ done`
 		}
 	})
 
-	t.Run("notification channels", func(t *testing.T) {
+	run("notification channels", func(t *testing.T) {
 		root.t = t
 		f := newFakeSMTP(t, "127.0.0.1:0")
 		var mu sync.Mutex
@@ -2915,7 +2930,7 @@ done`
 		}
 	})
 
-	t.Run("project digest", func(t *testing.T) {
+	run("project digest", func(t *testing.T) {
 		root.t = t
 		var mu sync.Mutex
 		var got []string
@@ -3004,7 +3019,7 @@ done`
 		}
 	})
 
-	t.Run("alerts", func(t *testing.T) {
+	run("alerts", func(t *testing.T) {
 		root.t = t
 		var mu sync.Mutex
 		var got []event // by channel: Detail prefixed with the URL path
@@ -3121,7 +3136,7 @@ done`
 		root.must(404, "DELETE", "/api/alerts/silences/"+silID, nil)
 	})
 
-	t.Run("log alerts", func(t *testing.T) {
+	run("log alerts", func(t *testing.T) {
 		// log_match rules count matching lines in central logs (a fake
 		// store here) and fire with sample lines.
 		root.t = t
@@ -3162,7 +3177,7 @@ done`
 		}
 	})
 
-	t.Run("audit chain", func(t *testing.T) {
+	run("audit chain", func(t *testing.T) {
 		// Every event carries the hash of the one before: verify checks the
 		// chain, export hands it out as JSON lines, and a changed event
 		// breaks it.
@@ -3231,7 +3246,7 @@ done`
 		}
 	})
 
-	t.Run("events and webhooks", func(t *testing.T) {
+	run("events and webhooks", func(t *testing.T) {
 		root.t = t
 		s.flushEvents()
 		// The alerts above are in the log (the notify loop records what it found).
@@ -3443,7 +3458,7 @@ done`
 		}
 	})
 
-	t.Run("mcp", func(t *testing.T) {
+	run("mcp", func(t *testing.T) {
 		root.t = t
 		rpcN := 0
 		rpc := func(c *itClient, method string, params any) any {
@@ -3519,7 +3534,7 @@ done`
 		}
 	})
 
-	t.Run("iac", func(t *testing.T) {
+	run("iac", func(t *testing.T) {
 		root.t = t
 		doc := root.must(200, "GET", "/api/projects/"+proj+"/export?format=json", nil)
 		pl := root.must(200, "POST", "/api/plan", doc)
@@ -3554,7 +3569,7 @@ done`
 		root.must(200, "POST", "/api/plan", yml)
 	})
 
-	t.Run("gitops", func(t *testing.T) {
+	run("gitops", func(t *testing.T) {
 		root.t = t
 		const p = "itgo"
 		root.call("DELETE", "/api/projects/"+p, nil)
@@ -3677,7 +3692,7 @@ done`
 		}
 	})
 
-	t.Run("policies", func(t *testing.T) {
+	run("policies", func(t *testing.T) {
 		root.t = t
 		p := "itpol"
 		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging", "production"}})
@@ -3751,7 +3766,7 @@ done`
 		}
 	})
 
-	t.Run("roles", func(t *testing.T) {
+	run("roles", func(t *testing.T) {
 		root.t = t
 		root.must(200, "PUT", "/api/projects/itother", map[string]any{"environments": []string{"production"}})
 		defer root.call("DELETE", "/api/projects/itother", nil)
@@ -3779,7 +3794,7 @@ done`
 		v.must(403, "GET", "/api/dbs/"+cache+"/credentials", nil)
 	})
 
-	t.Run("two-factor", func(t *testing.T) {
+	run("two-factor", func(t *testing.T) {
 		root.t = t
 		const pw = "it-password-123"
 		root.must(200, "PUT", "/api/users/it2fa", map[string]any{"role": "viewer", "password": pw})
@@ -3823,7 +3838,7 @@ done`
 		sessionClient(t, hs.URL).must(200, "POST", "/api/login", map[string]any{"username": "it2fa", "password": pw})
 	})
 
-	t.Run("passkeys and sessions", func(t *testing.T) {
+	run("passkeys and sessions", func(t *testing.T) {
 		root.t = t
 		const pw = "it-password-456"
 		root.must(200, "PUT", "/api/users/itpk", map[string]any{"role": "viewer", "password": pw})
@@ -3951,7 +3966,7 @@ done`
 		y.must(401, "POST", "/api/login/passkey", a)
 	})
 
-	t.Run("sso", func(t *testing.T) {
+	run("sso", func(t *testing.T) {
 		root.t = t
 		idp := fakeIdP(t)
 		root.must(422, "PUT", "/api/sso/providers/itkc", map[string]any{"kind": "oidc", "issuer": idp.URL, "client_id": "cid", "client_secret": "csecret", "auto_create": "viewer"}) // auto_create needs a limit
@@ -3994,7 +4009,7 @@ done`
 		}
 	})
 
-	t.Run("saml and scim", func(t *testing.T) {
+	run("saml and scim", func(t *testing.T) {
 		// SAML sign-in through a fake IdP (signed responses), then SCIM
 		// provisioning: users, deactivation, groups as teams.
 		root.t = t
@@ -4120,7 +4135,7 @@ done`
 		scim.must(401, "GET", base+"/Users", nil)
 	})
 
-	t.Run("import compose", func(t *testing.T) {
+	run("import compose", func(t *testing.T) {
 		root.t = t
 		const id = proj + "--production--whoami"
 		root.call("DELETE", "/api/apps/"+id, nil)
@@ -4141,7 +4156,7 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("cron", func(t *testing.T) {
+	run("cron", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--jobs"
 		cronJob := app.CronJobID(id, "hello")
@@ -4192,7 +4207,7 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("private registry", func(t *testing.T) {
+	run("private registry", func(t *testing.T) {
 		root.t = t
 		// A registry with basic auth on the loopback interface (plain HTTP
 		// for Docker and the tag client), holding a copy of busybox.
@@ -4284,7 +4299,7 @@ done`
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("pgvector", func(t *testing.T) {
+	run("pgvector", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--vec"
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "version": "12-alpine", "extensions": []string{"vector"}})
@@ -4334,7 +4349,7 @@ done`
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "extensions": []string{}})
 	})
 
-	t.Run("postgis and timescaledb", func(t *testing.T) {
+	run("postgis and timescaledb", func(t *testing.T) {
 		root.t = t
 		geo, ts := proj+"--staging--geo", proj+"--staging--tsdb"
 		root.must(422, "PUT", "/api/dbs/"+geo, map[string]any{"kind": "postgres", "extensions": []string{"postgis", "timescaledb"}})
@@ -4381,7 +4396,7 @@ done`
 		}
 	})
 
-	t.Run("postgres pooler", func(t *testing.T) {
+	run("postgres pooler", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--pooled"
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mysql", "pooler": map[string]any{}})
@@ -4440,7 +4455,7 @@ done`
 		}
 	})
 
-	t.Run("postgres replicas", func(t *testing.T) {
+	run("postgres replicas", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--ha"
 		root.must(422, "PUT", "/api/dbs/"+db, map[string]any{"kind": "postgres", "replicas": 3})
@@ -4569,7 +4584,7 @@ done`
 		waitRows("db", "1,2,3,4")
 	})
 
-	t.Run("mysql and mariadb replicas", func(t *testing.T) {
+	run("mysql and mariadb replicas", func(t *testing.T) {
 		root.t = t
 		for _, kind := range []string{"mysql", "mariadb"} {
 			db := proj + "--staging--" + kind + "ha"
@@ -4669,7 +4684,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("mariadb", func(t *testing.T) {
+	run("mariadb", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--maria"
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mariadb", "memory_mb": 256})
@@ -4700,7 +4715,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("mongodb", func(t *testing.T) {
+	run("mongodb", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--docs"
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "mongodb", "memory_mb": 512})
@@ -4748,7 +4763,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("libsql", func(t *testing.T) {
+	run("libsql", func(t *testing.T) {
 		root.t = t
 		db := proj + "--staging--lite"
 		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "libsql"})
@@ -4873,7 +4888,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("s3 browser", func(t *testing.T) {
+	run("s3 browser", func(t *testing.T) {
 		// The storage browser: buckets, folders, upload, download, usage
 		// and deletes through the control plane with the service's key.
 		root.t = t
@@ -4936,7 +4951,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("services", func(t *testing.T) {
+	run("services", func(t *testing.T) {
 		// ClickHouse, S3 storage (Garage), Meilisearch and NATS on the
 		// database model, reached directly and through an app's links;
 		// ClickHouse and S3 backups (the rendered dump and restore scripts
@@ -5182,7 +5197,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.logsContaining("/api/apps/"+appID+"/logs?run="+fmt.Sprint(get(done, "job")), want)
 	})
 
-	t.Run("templates", func(t *testing.T) {
+	run("templates", func(t *testing.T) {
 		root.t = t
 		ts := root.must(200, "GET", "/api/templates", nil)
 		if !strings.Contains(fmt.Sprint(names(ts, "name")), "ghost") {
@@ -5202,7 +5217,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/templates/itsimple", nil)
 	})
 
-	t.Run("template registries", func(t *testing.T) {
+	run("template registries", func(t *testing.T) {
 		root.t = t
 		root.call("DELETE", "/api/template-registries/itreg", nil)
 		// A fake registry: a ghost newer than the built-in one and an
@@ -5291,7 +5306,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("watch", func(t *testing.T) {
+	run("watch", func(t *testing.T) {
 		root.t = t
 		// An app on the fake registry (never deployed healthy; only the tags matter).
 		img := regHost + "/team/web:v1.0"
@@ -5310,7 +5325,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+proj+"--staging--web2", nil)
 	})
 
-	t.Run("autoscaling", func(t *testing.T) {
+	run("autoscaling", func(t *testing.T) {
 		root.t = t
 		// A fake Hetzner API that keeps the servers it is asked for.
 		var mu sync.Mutex
@@ -5421,7 +5436,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		nc.Variables().Delete("flotila/cluster/join", nil)
 	})
 
-	t.Run("edge dns", func(t *testing.T) {
+	run("edge dns", func(t *testing.T) {
 		root.t = t
 		cf := cftest.New("cf-token", "example.test")
 		fake := httptest.NewServer(cf)
@@ -5551,7 +5566,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("edge page", func(t *testing.T) {
+	run("edge page", func(t *testing.T) {
 		root.t = t
 		nodes, _, err := nc.Nodes().List(nil)
 		if err != nil || len(nodes) == 0 {
@@ -5617,7 +5632,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("crowdsec", func(t *testing.T) {
+	run("crowdsec", func(t *testing.T) {
 		root.t = t
 		edgeKey := func() string {
 			v, _, err := nc.Variables().Peek(store.EdgeVarPath, &api.QueryOptions{Namespace: "default"})
@@ -5688,7 +5703,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("release command", func(t *testing.T) {
+	run("release command", func(t *testing.T) {
 		// A new image runs the release command (with the app's env) before
 		// it is deployed; a failed release keeps the old version.
 		root.t = t
@@ -5789,7 +5804,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("start timeout", func(t *testing.T) {
+	run("start timeout", func(t *testing.T) {
 		// A first deploy gets at least 10 minutes to become healthy, later
 		// ones the service's start_timeout (3 minutes by default).
 		root.t = t
@@ -5829,7 +5844,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("postgres insights", func(t *testing.T) {
+	run("postgres insights", func(t *testing.T) {
 		// New postgres databases preload pg_stat_statements; insights read
 		// query statistics, tables, indexes and connections, and an admin
 		// cancels a running query.
@@ -5909,7 +5924,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("sql console", func(t *testing.T) {
+	run("sql console", func(t *testing.T) {
 		// POST /api/dbs/{id}/query: read-only by default as a role that
 		// cannot write, writes for admins; postgres, mariadb and redis.
 		root.t = t
@@ -5980,7 +5995,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("data masking", func(t *testing.T) {
+	run("data masking", func(t *testing.T) {
 		// The source's rules run on a copy after its restore (here a fill
 		// record whose restore has ended); a dry run counts rows and warns
 		// about unknown columns; a masked restore needs rules.
@@ -6064,7 +6079,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(422, "POST", "/api/dbs/"+cp+"/restore", map[string]any{"snapshot": "abcdef12", "mask": true, "from": my})
 	})
 
-	t.Run("temporary database credentials", func(t *testing.T) {
+	run("temporary database credentials", func(t *testing.T) {
 		// A person's own user for a while: readonly by default, readwrite
 		// for admins, dropped on revoke or expiry with its sessions; a
 		// project's access policy can require an elevation.
@@ -6175,7 +6190,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "POST", "/api/dbs/"+p+"--prod--nope/temp-credentials", nil)
 	})
 
-	t.Run("password rotation", func(t *testing.T) {
+	run("password rotation", func(t *testing.T) {
 		// A database with rotation on gets a new password in the running
 		// server, its variable and the linked app's link variable; the old
 		// one stops working (postgres) or keeps working for the grace
@@ -6279,7 +6294,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("database users", func(t *testing.T) {
+	run("database users", func(t *testing.T) {
 		// Links with a role get users of their own: the owner creates
 		// tables, readonly only reads; rotation renews them; removing a
 		// link drops its user.
@@ -6416,7 +6431,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("ephemeral environments", func(t *testing.T) {
+	run("ephemeral environments", func(t *testing.T) {
 		// A copy with a TTL expires: the loop removes it with its apps and
 		// databases; the TTL can be moved or dropped.
 		root.t = t
@@ -6490,7 +6505,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("one-off runs", func(t *testing.T) {
+	run("one-off runs", func(t *testing.T) {
 		// flotila run: a command in the app's image with its env, its output
 		// and exit code; an interactive one through exec, removed after.
 		root.t = t
@@ -6622,7 +6637,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("terminal recording", func(t *testing.T) {
+	run("terminal recording", func(t *testing.T) {
 		// Terminals are recorded into the central logs (a fake VictoriaLogs
 		// here) as asciicast; a project can require it.
 		root.t = t
@@ -6730,7 +6745,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		LogsAddr = ""
 	})
 
-	t.Run("service map", func(t *testing.T) {
+	run("service map", func(t *testing.T) {
 		// Nodes and edges from routes, links, references and trace spans.
 		root.t = t
 		p := "itmap"
@@ -6789,7 +6804,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("env groups", func(t *testing.T) {
+	run("env groups", func(t *testing.T) {
 		// Shared env groups and ${{name.KEY}} references, resolved before
 		// each deploy; a changed group or referenced app redeploys the apps
 		// that take it.
@@ -6914,7 +6929,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("env groups as code", func(t *testing.T) {
+	run("env groups as code", func(t *testing.T) {
 		// env_groups in flotila.yaml (project-wide and per environment):
 		// export without values, plan, apply, prune; PATCH (flotila env -g).
 		root.t = t
@@ -7011,7 +7026,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "PATCH", groups+"cli?environment=nope", map[string]any{"env": map[string]any{}})
 	})
 
-	t.Run("external secrets", func(t *testing.T) {
+	run("external secrets", func(t *testing.T) {
 		// Secret stores per project and ${{secret:store:path#key}}: values
 		// fetched into the resolved env before each deploy, never shown by
 		// the API; the refresh loop redeploys when a secret changes.
@@ -7083,7 +7098,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("volume backups", func(t *testing.T) {
+	run("volume backups", func(t *testing.T) {
 		// backup kind volumes: a backup group per service on its volumes'
 		// node; a restore stops the service, restores and starts it again.
 		// With FLOTILA_IT_RESTIC a backup runs and a changed file comes back.
@@ -7192,7 +7207,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("volume data in copies", func(t *testing.T) {
+	run("volume data in copies", func(t *testing.T) {
 		// An environment copy with data mode volumes: the copy's service
 		// with volumes starts held (no instance) until the source app's
 		// newest volume snapshot is restored into its volume. With
@@ -7294,7 +7309,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("backup copy", func(t *testing.T) {
+	run("backup copy", func(t *testing.T) {
 		// The second repository: an admin sets it, a database opts in with
 		// backup.copy, its backup job carries the keys and copies each
 		// backup with the same retention. With FLOTILA_IT_RESTIC a backup
@@ -7393,7 +7408,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("database upgrade", func(t *testing.T) {
+	run("database upgrade", func(t *testing.T) {
 		// A major version upgrade: postgres 16 into a new postgres 17
 		// database, the row counts checked, the app switched over. The
 		// copy job reaches both databases over the network
@@ -7469,7 +7484,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("point-in-time recovery", func(t *testing.T) {
+	run("point-in-time recovery", func(t *testing.T) {
 		// backup.pitr: the WAL stream job and the replication setup; a
 		// switch of the environment's apps (links, references, groups) to
 		// another database. The restore itself needs a restic repository
@@ -7639,7 +7654,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		switched(orders, restored, "orders-t")
 	})
 
-	t.Run("restore drills", func(t *testing.T) {
+	run("restore drills", func(t *testing.T) {
 		// backup.drill: a periodic job restores the latest backup into a
 		// throwaway database and runs a check; the control plane records
 		// each run and notifies. Without a restic repository
@@ -7791,7 +7806,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("image scanning", func(t *testing.T) {
+	run("image scanning", func(t *testing.T) {
 		// A fake scanner in busybox stands in for Trivy (same output);
 		// images named *bad* have a critical vulnerability, *broken* fail.
 		root.t = t
@@ -7927,7 +7942,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("components", func(t *testing.T) {
+	run("components", func(t *testing.T) {
 		// Stand-ins for two platform jobs: a service (the build registry)
 		// and a periodic batch (snapshots).
 		root.t = t
@@ -7998,7 +8013,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/components/snapshots", nil)
 	})
 
-	t.Run("component install", func(t *testing.T) {
+	run("component install", func(t *testing.T) {
 		// Every embedded job file parses and plans; snapshots (periodic: no
 		// image pulled until it runs) is installed and changed.
 		root.t = t
@@ -8044,7 +8059,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/components/snapshots", nil)
 	})
 
-	t.Run("component update", func(t *testing.T) {
+	run("component update", func(t *testing.T) {
 		// A snapshot job from an older release (another restic image,
 		// installed by hand) is behind; installing again updates it and
 		// keeps its schedule from the submission.
@@ -8087,7 +8102,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("managed registry", func(t *testing.T) {
+	run("managed registry", func(t *testing.T) {
 		// zot on the allocation's disk: settings write its login, the
 		// component installs it, /v2/ wants that login.
 		root.t = t
@@ -8202,7 +8217,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/components/registry", nil)
 	})
 
-	t.Run("git builder", func(t *testing.T) {
+	run("git builder", func(t *testing.T) {
 		// source.builder: auto by default, railpack builds without a Dockerfile.
 		root.t = t
 		root.must(200, "PUT", "/api/projects/itbuild", map[string]any{"environments": []string{"prod"}})
@@ -8228,7 +8243,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("build cache", func(t *testing.T) {
+	run("build cache", func(t *testing.T) {
 		// Builds import and export the BuildKit cache in the build
 		// registry; no_cache skips the import, source.cache: false both.
 		root.t = t
@@ -8273,7 +8288,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		check("off", false, false)
 	})
 
-	t.Run("repository config", func(t *testing.T) {
+	run("repository config", func(t *testing.T) {
 		// source.config_path: the build prints the file, the reconciler
 		// applies it before deploying the build. The builds here are fake
 		// jobs that print what a real build would.
@@ -8366,7 +8381,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("static sites", func(t *testing.T) {
+	run("static sites", func(t *testing.T) {
 		// source.static: the build job gets the generated Dockerfile; the
 		// image it describes (built here with docker) serves the files with
 		// the SPA fallback, cache headers and redirects.
@@ -8459,7 +8474,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("deploy from a directory", func(t *testing.T) {
+	run("deploy from a directory", func(t *testing.T) {
 		// flotila deploy -dir: an uploaded tar.gz, built like the app's
 		// repository; the build job downloads it once from this replica.
 		root.t = t
@@ -8557,7 +8572,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("github app", func(t *testing.T) {
+	run("github app", func(t *testing.T) {
 		root.t = t
 		fake := ghtest.New()
 		fs := httptest.NewServer(fake)
@@ -8773,7 +8788,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/github/apps/gh", nil)
 	})
 
-	t.Run("git connections", func(t *testing.T) {
+	run("git connections", func(t *testing.T) {
 		root.t = t
 		gl := forgetest.New("gitlab", "glpat-good", "ann")
 		gl.Repo("acme/web/shop", "main", "feature")
@@ -8926,7 +8941,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/git/connections/gt", nil)
 	})
 
-	t.Run("cluster", func(t *testing.T) {
+	run("cluster", func(t *testing.T) {
 		root.t = t
 		c := root.must(200, "GET", "/api/cluster", nil)
 		n := get(c, "nodes", 0)
@@ -8982,7 +8997,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("health checks", func(t *testing.T) {
+	run("health checks", func(t *testing.T) {
 		root.t = t
 		// An admin with a password and no second factor.
 		root.must(200, "PUT", "/api/users/ithealthadm", map[string]any{"role": "admin", "password": "it-password-123"})
@@ -9031,7 +9046,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("upgrade", func(t *testing.T) {
+	run("upgrade", func(t *testing.T) {
 		root.t = t
 		os.Setenv("FLOTILA_RELEASES_API", "off")
 		os.Setenv("FLOTILA_GITHUB_API", "off")
@@ -9133,7 +9148,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("rollout", func(t *testing.T) {
+	run("rollout", func(t *testing.T) {
 		root.t = t
 		body := map[string]any{
 			"selector": map[string]any{"labels": map[string]string{"tier": "api"}, "project": proj},
@@ -9171,7 +9186,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("project quota", func(t *testing.T) {
+	run("project quota", func(t *testing.T) {
 		root.t = t
 		const qp = "itquota"
 		id := qp + "--prod--web"
@@ -9215,7 +9230,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(200, "PUT", "/api/apps/"+id, web(2, "3601"))
 	})
 
-	t.Run("project roles", func(t *testing.T) {
+	run("project roles", func(t *testing.T) {
 		root.t = t
 		const pa, pb = "itrolea", "itroleb"
 		for _, p := range []string{pa, pb} {
@@ -9286,7 +9301,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		u.must(403, "PUT", "/api/apps/"+pb+"--prod--w", w)
 	})
 
-	t.Run("just-in-time access", func(t *testing.T) {
+	run("just-in-time access", func(t *testing.T) {
 		// A deployer asks for admin in a project for some hours; an approver
 		// team member approves; the role is in force until revoked; break
 		// glass approves itself where the project allows it.
@@ -9369,7 +9384,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		lead.must(200, "POST", "/api/access/"+fmt.Sprint(get(bg, "id"))+"/revoke", nil)
 	})
 
-	t.Run("deploy approvals", func(t *testing.T) {
+	run("deploy approvals", func(t *testing.T) {
 		root.t = t
 		const pr = "itappr"
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
@@ -9511,7 +9526,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("image signatures", func(t *testing.T) {
+	run("image signatures", func(t *testing.T) {
 		// A project that requires signed images (cosign key pairs), with an
 		// in-process registry; apps run nothing (count 0), the job's image
 		// shows the pinned digest.
@@ -9614,7 +9629,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("keyless signatures", func(t *testing.T) {
+	run("keyless signatures", func(t *testing.T) {
 		// A trusted identity instead of a key: cosign v3.0.5's own image
 		// index and its keyless Sigstore bundle (testdata of package
 		// cosign), attached as a referrer in an in-process registry. The
@@ -9674,7 +9689,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
-	t.Run("placement", func(t *testing.T) {
+	run("placement", func(t *testing.T) {
 		// Node pools (the dev agent has only "default"): a required pool
 		// without nodes is refused, a preferred one falls back; databases
 		// keep their pool.
@@ -9722,7 +9737,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(422, "PUT", "/api/dbs/"+pr+"--prod--db", map[string]any{"kind": "redis", "placement": map[string]any{"spread": "zone"}})
 	})
 
-	t.Run("deploy freezes", func(t *testing.T) {
+	run("deploy freezes", func(t *testing.T) {
 		root.t = t
 		const pr = "itfrz"
 		prod, stg := pr+"--prod--w", pr+"--staging--w"
@@ -9799,7 +9814,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		dep.must(200, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.36"})
 	})
 
-	t.Run("deploy diff", func(t *testing.T) {
+	run("deploy diff", func(t *testing.T) {
 		// Every deploy is recorded; the diff between two shows settings
 		// value by value, env values only as changed.
 		root.t = t
@@ -9842,7 +9857,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "GET", "/api/apps/"+id+"/deploys/diff?from=99", nil)
 	})
 
-	t.Run("deploy hooks", func(t *testing.T) {
+	run("deploy hooks", func(t *testing.T) {
 		// A secret URL deploys one app: a tag of its image, or a redeploy;
 		// the call goes through freezes and the audit log as the hook.
 		root.t = t
@@ -9932,7 +9947,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("database dumps", func(t *testing.T) {
+	run("database dumps", func(t *testing.T) {
 		// A dump for download: the job dumps the running database, the
 		// link streams it without signing in, expired links are refused.
 		root.t = t
@@ -9991,7 +10006,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("deploy explain", func(t *testing.T) {
+	run("deploy explain", func(t *testing.T) {
 		// A deploy that cannot be placed and one whose image cannot be
 		// pulled are explained in one line, with a hint.
 		root.t = t
@@ -10027,7 +10042,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "GET", "/api/apps/"+proj+"--staging--nosuchapp/explain", nil)
 	})
 
-	t.Run("env history", func(t *testing.T) {
+	run("env history", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--envh"
 		defer root.call("DELETE", "/api/apps/"+id, nil)
@@ -10058,7 +10073,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("ci tokens", func(t *testing.T) {
+	run("ci tokens", func(t *testing.T) {
 		root.t = t
 		is := citest.New()
 		defer is.Close()
@@ -10106,7 +10121,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		ci.must(401, "GET", "/api/me", nil)
 	})
 
-	t.Run("preview data", func(t *testing.T) {
+	run("preview data", func(t *testing.T) {
 		// previews.data: a preview's database is seeded by a one-off run of
 		// the preview's app, or gets the source's latest backup restored.
 		root.t = t
@@ -10235,7 +10250,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
-	t.Run("dora", func(t *testing.T) {
+	run("dora", func(t *testing.T) {
 		// DORA metrics from the event log: deploys with lead time, a
 		// failure, a rollback and a resolved alert in a project of its own.
 		root.t = t
@@ -10269,7 +10284,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/projects/itdora", nil)
 	})
 
-	t.Run("clone environment", func(t *testing.T) {
+	run("clone environment", func(t *testing.T) {
 		root.t = t
 		root.must(200, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "qa", "from": "staging"})
 		a := root.must(200, "GET", "/api/apps/"+proj+"--qa--api", nil)
@@ -10283,7 +10298,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "GET", "/api/apps/"+proj+"--qa--api", nil)
 	})
 
-	t.Run("delete", func(t *testing.T) {
+	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
 		root.must(204, "DELETE", "/api/apps/"+appID, nil)
@@ -10305,6 +10320,29 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			t.Fatal("app job still there")
 		}
 	})
+}
+
+// itSplit is the first step of the second half; itAlways are the steps
+// both halves need (the project, database and app the others build on, and
+// removing them). Move itSplit when one half gets much slower than the
+// other: ci.yml gives each 30 minutes.
+const itSplit = "mongodb"
+
+var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"}
+
+// itPart reads FLOTILA_IT_PART ("1/2" or "2/2"); 0 runs every step.
+func itPart(t *testing.T) int {
+	switch v := os.Getenv("FLOTILA_IT_PART"); v {
+	case "":
+		return 0
+	case "1/2":
+		return 1
+	case "2/2":
+		return 2
+	default:
+		t.Fatalf("FLOTILA_IT_PART=%q: want 1/2 or 2/2", v)
+		return 0
+	}
 }
 
 // setSchema overwrites the stored schema version (as another build would).

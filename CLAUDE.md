@@ -465,7 +465,11 @@ docker build --build-arg VERSION=dev -t flotila:dev .
   (state in `test/integration/.run`, removed by `down.sh`). The test is
   `internal/server/integration_test.go` (build tag `integration`): one
   ordered `TestIntegration` with subtests that build on each other.
-  New features should add a subtest there.
+  New features should add a subtest there. CI runs it in two halves on
+  separate agents (`FLOTILA_IT_PART=1/2|2/2`; `itSplit` is the first step
+  of the second half, `itAlways` the setup steps both run): a subtest after
+  `itSplit` must not need what an earlier non-setup subtest made. Without
+  `FLOTILA_IT_PART` every step runs (about 30 minutes).
 - CI (`.github/workflows/ci.yml`): gofmt, vet, unit tests, provider build,
   UI build, integration test (Nomad/Consul from releases.hashicorp.com,
   checksum-verified, the versions pinned in `deploy/bootstrap.sh`), Docker image, shellcheck of `deploy/*.sh`. Keep it

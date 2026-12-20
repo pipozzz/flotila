@@ -97,10 +97,17 @@ jobs:
       - working-directory: docs
         run: npm ci --no-audit --no-fund && npm run build
 
-  integration:
-    name: integration (Nomad + Consul + Docker)
+  # The integration test runs in two halves in parallel, each on its own
+  # Nomad + Consul (FLOTILA_IT_PART; the split is itSplit in
+  # internal/server/integration_test.go).
+  integration-part:
+    name: integration ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -124,10 +131,20 @@ jobs:
         env:
           SUDO: sudo
           KEEP: "1" # the runner goes away anyway; keeps the agent logs for the next step
+          FLOTILA_IT_PART: ${{ matrix.part }}
         run: test/integration/run.sh
       - name: agent logs
         if: failure()
         run: tail -n 200 test/integration/.run/*.log || true
+
+  # The check branch protection requires: green when both halves are.
+  integration:
+    name: integration (Nomad + Consul + Docker)
+    needs: integration-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.integration-part.result }}" = success
 
   image:
     name: docker image
