@@ -1221,6 +1221,18 @@ commands. Results come as CSV (psql) or TSV (mysql) and are parsed into
 columns and rows of strings, capped at 1000 rows and 4 MiB of output. A
 write runs as the superuser and needs the project's admin; the audit
 record carries the query text, so read access to data is visible too.
+### S3 storage browser
+
+Unlike the SQL console, the browser talks to the service over the
+network: Garage's image has no shell or S3 client to exec, and the S3
+API is plain HTTP. The control plane signs requests with the service's
+own key (from its variable, the same as the apps' links) and dials the
+primary's host port, the address `flotila proxy` already uses, so no new
+port or credential exists. `internal/s3client` is the small part of S3 it
+needs (list, get, put, delete) on the stdlib SigV4 signer; uploads and
+downloads stream through without buffering (unsigned payload), so the
+5 GiB limit costs no memory. Deleting a folder is a list-and-delete loop
+capped per request, so one click cannot hold a replica for long.
 
 ### Database major version upgrades
 

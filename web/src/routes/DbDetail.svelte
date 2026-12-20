@@ -22,6 +22,7 @@
   import { api } from '../lib/api.js'
   import DbUsers from '../components/DbUsers.svelte'
   import SqlConsole from '../components/SqlConsole.svelte'
+  import S3Browser from '../components/S3Browser.svelte'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { credFields, dbHealth, dbKind, splitId } from '../lib/format.js'
@@ -57,6 +58,7 @@
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
     ...((sum?.kind ?? detail?.db?.kind) === 'postgres' && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
     ...(consoleKinds.includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
+    ...((sum?.kind ?? detail?.db?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
     ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
     ...(can.admin(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.db(id, 'shell') }] : []),
   ])
@@ -216,6 +218,8 @@
       <Shell kind="dbs" {id} {allocs} />
     {:else if tab === 'console' && can.deploy(id)}
       <SqlConsole {id} kind={sum?.kind ?? detail?.db?.kind} />
+    {:else if tab === 'browser' && can.deploy(id)}
+      <S3Browser {id} />
     {:else if tab === 'insights'}
       <Insights {id} enabled={!!detail?.db?.insights} />
     {:else if tab === 'backups' && !k.noBackup}

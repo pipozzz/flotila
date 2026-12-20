@@ -163,6 +163,18 @@ bucket to its own disk first, so it needs that much room on the node.
 A drill's check is a prefix in the bucket (empty: all of it); the result
 is the count and size of the objects under it.
 
+#### Browsing the objects
+
+The service's **Browser** tab lists its buckets and the objects one
+folder (`/`-separated prefix) at a time, with each object's size and
+age. From there a deployer can download an object, upload files into
+the current folder (up to 5 GiB each), delete an object or a whole folder
+(up to 10,000 objects per click), and add up the size of everything under
+the current folder (**Size**, counted up to 100,000 objects). The control
+plane does this with the service's own key at the instance's address, the
+one [`flotila proxy`](/guide/cli) reaches; uploads and deletes are in the
+audit log with the bucket and key.
+
 ### Meilisearch
 
 [Meilisearch](https://www.meilisearch.com/) in production mode:
