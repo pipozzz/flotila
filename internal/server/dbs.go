@@ -233,6 +233,9 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		if d.Insights == nil {
 			d.Insights = old.Insights
 		}
+		if d.Masking == nil { // omitted keeps the rules; [] removes them
+			d.Masking = old.Masking
+		}
 		// The data stays where its volume is: the pool cannot change.
 		if d.Placement == nil {
 			d.Placement = old.Placement

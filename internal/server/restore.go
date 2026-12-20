@@ -124,6 +124,11 @@ type restoreReq struct {
 	Node     string `json:"node"`    // volume backups: the snapshot's node
 	Service  string `json:"service"` // backup kind volumes: the service to restore
 	Repo     string `json:"repo"`    // databases: "copy" restores from the second repository
+	// Mask (databases): run the masking rules of From (default this
+	// database) on it after the restore (a clone into a less protected
+	// place).
+	Mask bool   `json:"mask"`
+	From string `json:"from"`
 }
 
 // restoreBody parses the request and refuses a second restore in flight.
@@ -202,8 +207,42 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 		}
 		secrets["FLOTILA_REPO_COPY"] = "1"
 	}
-	s.startRestore(w, name, body.Snapshot, secrets,
+	from := cmpOr(body.From, name)
+	if body.Mask {
+		src, err := s.store.GetDB(from)
+		if err != nil || !who(r).sees(src.Project) {
+			httpErr(w, 422, fmt.Errorf("from: no database %s", from))
+			return
+		}
+		if len(src.Masking) == 0 {
+			httpErr(w, 422, fmt.Errorf("mask: %s has no masking rules", from))
+			return
+		}
+		if src.Kind != d.Kind {
+			httpErr(w, 422, fmt.Errorf("mask: %s is %s, this database %s", from, src.Kind, d.Kind))
+			return
+		}
+	}
+	id, code, err := s.beginRestore(name, body.Snapshot, secrets,
 		func(id string) *api.Job { return render.RestoreJob(d, id, body.Snapshot) })
+	if err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	if body.Mask {
+		// The preview data loop follows it and masks it when it ends.
+		now := time.Now().UTC()
+		rec := &store.PreviewData{DB: name, Source: from, Mode: app.PreviewDataBackup, Status: "restoring", Started: now,
+			RestoreID: id, Snapshot: body.Snapshot, Clone: true}
+		if old, err := s.store.GetPreviewData(name); err == nil {
+			rec.Index = old.Index
+		}
+		if err := s.store.PutPreviewData(rec); err != nil {
+			httpErr(w, 500, fmt.Errorf("the restore %s runs, but its masking was not recorded: %w", id, err))
+			return
+		}
+	}
+	writeJSON(w, map[string]any{"name": name, "restore_id": id, "masked": body.Mask})
 }
 
 // dbHealthy: a running allocation of the database passed its health check.

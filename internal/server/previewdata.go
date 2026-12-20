@@ -159,11 +159,16 @@ func (s *Server) stepPreviewData(rec *store.PreviewData) {
 			return
 		}
 		switch v.Status {
-		case "succeeded":
-			finish("done", "")
-		case "failed":
-			finish("failed", "the restore failed (the database's Backups tab has its log)")
+		case "succeeded", "failed":
+			// The source's masking rules run before it counts as done
+			// (after a failure too: what it wrote is real data).
+			rec.Status, rec.Reason = "masking", v.Status
 		}
+		if rec.Status == "masking" {
+			s.maskStep(rec, finish)
+		}
+	case "masking":
+		s.maskStep(rec, finish)
 	case "seeding":
 		j, err := s.runJob(rec.App, rec.Run)
 		if errors.Is(err, store.ErrNotFound) {
@@ -185,6 +190,27 @@ func (s *Server) stepPreviewData(rec *store.PreviewData) {
 			}
 			finish("failed", why)
 		}
+	}
+}
+
+// maskStep runs the source's masking rules on the copy; rec.Reason holds
+// how the restore ended. The lease covers the longest masking.
+func (s *Server) maskStep(rec *store.PreviewData, finish func(status, reason string)) {
+	restored := rec.Reason
+	rec.LeaseUntil = time.Now().UTC().Add(maskLease)
+	if err := s.store.PutPreviewData(rec); err != nil {
+		return // another replica has it
+	}
+	n, err := s.maskCopy(rec)
+	switch {
+	case err != nil:
+		finish("failed", "masking failed: "+firstLine(err.Error()))
+	case restored == "failed":
+		rec.Masked = n
+		finish("failed", "the restore failed (the database's Backups tab has its log)")
+	default:
+		rec.Masked = n
+		finish("done", "")
 	}
 }
 
@@ -288,6 +314,8 @@ type previewDataView struct {
 	App          string    `json:"app,omitempty"`
 	Command      []string  `json:"command,omitempty"`
 	Run          string    `json:"run,omitempty"`
+	Masked       int       `json:"masked,omitempty"` // masking rules of the source that ran
+	Clone        bool      `json:"clone,omitempty"`  // a restore with mask
 }
 
 // getPreviewData: GET /api/dbs/{name}/preview-data, how a preview
@@ -306,7 +334,7 @@ func (s *Server) getPreviewData(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, previewDataView{DB: rec.DB, Source: rec.Source, Mode: rec.Mode, Status: rec.Status, Reason: rec.Reason,
 		Started: rec.Started, Finished: rec.Finished, Snapshot: rec.Snapshot, SnapshotTime: rec.SnapshotTime,
-		App: rec.App, Command: rec.Command, Run: rec.Run})
+		App: rec.App, Command: rec.Command, Run: rec.Run, Masked: rec.Masked, Clone: rec.Clone})
 }
 
 // runOutput is the end of a run's stderr (else stdout), for a reason.

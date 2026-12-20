@@ -92,6 +92,19 @@
   let rotateOn0 = $state(false)
   let rotateEvery = $state('') // '' = on demand
   const rotateKinds = ['postgres', 'mysql', 'mariadb', 'redis']
+  // Masking rules: run on this database's copies (previews, environment
+  // copies, restores with mask).
+  let masking = $state([])
+  const maskKinds = ['postgres', 'mysql', 'mariadb']
+  const maskRules = [['email', 'email: user+hash@example.com'], ['name', 'name: Person ABC123'], ['phone', 'phone: +1555…'], ['hash', 'hash: md5 of the value'], ['null', 'null'], ['fixed', 'fixed value…'], ['truncate', 'truncate: empty the table']]
+  let maskCheck = $state(null)
+  let maskChecking = $state(false)
+  const ruleOf = (m) => (m.kind === 'fixed' ? 'fixed:' + (m.value ?? '') : m.kind)
+  const maskBody = () => masking.filter((m) => m.table.trim()).map((m) => ({ table: m.table.trim(), ...(m.kind === 'truncate' ? {} : { column: m.column.trim() }), rule: ruleOf(m) }))
+  async function checkMasking() {
+    maskChecking = true
+    try { maskCheck = (await api.checkMasking(id, { masking: maskBody() })).checks } catch (e) { toast(e.message, 'bad') } finally { maskChecking = false }
+  }
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
 
@@ -102,6 +115,7 @@
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       insights0 = insights = !!db.insights
+      masking = (db.masking ?? []).map((r) => ({ table: r.table, column: r.column ?? '', kind: r.rule.startsWith('fixed:') ? 'fixed' : r.rule, value: r.rule.startsWith('fixed:') ? r.rule.slice(6) : '' }))
       rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
@@ -151,6 +165,7 @@
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
+    if (maskKinds.includes(kind)) b.masking = maskBody()
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
     if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
@@ -322,6 +337,40 @@
       {/if}
     {/if}
   </section>
+
+  {#if maskKinds.includes(kind)}
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-mask">
+    <h2 id="h-mask" class="text-[16px] font-semibold">Data masking</h2>
+    <p class="mt-1 text-[13px] text-muted">Rules that run on copies of this database right after their restore: preview data, environment copies with data and restores with <b>mask</b>. This database is never changed. Values mask the same way each time, so joins on them still work.</p>
+    {#if masking.length}
+      <ul class="mt-4 grid gap-2">
+        {#each masking as m, i (i)}
+          {@const c = maskCheck?.[i]}
+          <li class="flex flex-wrap items-center gap-2">
+            <label class="sr-only" for="mk-t-{i}">Table</label>
+            <input id="mk-t-{i}" class="input mono h-8 w-44" bind:value={m.table} placeholder="table" autocomplete="off" oninput={() => (maskCheck = null)} />
+            {#if m.kind !== 'truncate'}
+              <label class="sr-only" for="mk-c-{i}">Column</label>
+              <input id="mk-c-{i}" class="input mono h-8 w-36" bind:value={m.column} placeholder="column" autocomplete="off" oninput={() => (maskCheck = null)} />
+            {/if}
+            <label class="sr-only" for="mk-r-{i}">Rule</label>
+            <select id="mk-r-{i}" class="input h-8 w-48" bind:value={m.kind} onchange={() => (maskCheck = null)}>
+              {#each maskRules as [k, l] (k)}<option value={k}>{l}</option>{/each}
+            </select>
+            {#if m.kind === 'fixed'}<input class="input h-8 w-36" bind:value={m.value} placeholder="value" aria-label="Fixed value" maxlength="200" />{/if}
+            {#if c}<span class="text-[12px] {c.warning ? 'text-warn' : 'text-muted'}" title={c.warning ?? ''}>{c.warning ? 'not found' : `${c.rows?.toLocaleString() ?? '?'} rows`}</span>{/if}
+            <button type="button" class="btn-ghost ml-auto size-8 px-0" aria-label="Remove rule" onclick={() => { masking.splice(i, 1); maskCheck = null }}><Icon name="x" class="size-3.5" /></button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button type="button" class="btn-outline h-8 text-[12.5px]" onclick={() => masking.push({ table: '', column: '', kind: 'email', value: '' })}><Icon name="plus" class="size-3.5" />Add rule</button>
+      {#if editing && masking.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={maskChecking} onclick={checkMasking}>{maskChecking ? 'Checking…' : 'Check against this database'}</button>{/if}
+    </div>
+    {#if maskCheck}<p class="mt-2 text-[12px] text-faint">Rows each rule would change in a copy of this database now; nothing was changed.</p>{/if}
+  </section>
+  {/if}
 
   {#if noBackup}
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">

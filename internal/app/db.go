@@ -122,6 +122,9 @@ type Database struct {
 	// statistics (server/insights.go). New databases get it; an omitted
 	// value keeps the stored one; turning it on or off restarts postgres.
 	Insights *bool `json:"insights,omitempty"`
+	// Masking: rules run on this database's copies after a restore
+	// (preview data, environment copies, clones with mask; app/masking.go).
+	Masking []MaskRule `json:"masking,omitempty"`
 	// Placement: the node pool the database (its volumes) lives in.
 	Placement *Placement `json:"placement,omitempty"`
 	// Rotate: the platform may change the password (Rotation).
@@ -500,6 +503,7 @@ func (d *Database) Validate() error {
 	if d.Insights != nil && *d.Insights && d.Kind != "postgres" {
 		errs = append(errs, errors.New("insights: postgres only"))
 	}
+	errs = append(errs, validMaskRules(d.Kind, d.Masking)...)
 	if err := validIDs(d.ID, d.Project, d.Environment, d.Name); err != nil {
 		errs = append(errs, err)
 	}
