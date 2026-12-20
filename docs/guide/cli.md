@@ -197,6 +197,17 @@ flotila release              # the release command's last run
 flotila release retry        # run it again after fixing the cause
 ```
 
+## Deploy hooks
+
+```sh
+flotila hooks -a shop/prod/web                 # the app's deploy hooks and their last call
+flotila hooks -a shop/prod/web create ci       # prints the URL once
+flotila hooks -a shop/prod/web delete ci
+```
+
+A deploy hook is a secret URL that deploys the app when POSTed to; see
+[deploys from CI](/guide/ci#deploy-hooks).
+
 ## Maintenance
 
 ```sh

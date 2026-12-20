@@ -36,7 +36,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -130,6 +130,10 @@ const devUsage = `
                                                changes waiting in protected
                                                environments: list, approve (applies
                                                it) or reject (or withdraw your own)
+  flotila hooks -a APP [create NAME|delete NAME]
+                                               deploy hooks: secret URLs that deploy
+                                               the app (POST; ?tag= for an image
+                                               tag, ?ref= for a git app's build)
   flotila access [-all]                        just-in-time access requests (yours
                                                and those you decide)
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]
@@ -1649,4 +1653,72 @@ func cmdDBDump(args []string) error {
 		fmt.Fprintf(os.Stderr, "%s: %d bytes\n", name, n)
 	}
 	return nil
+}
+
+// cmdHooks: flotila hooks -a APP [create NAME | delete NAME]: deploy
+// hooks, secret URLs that deploy the app (a tag, a build or a redeploy).
+func cmdHooks(args []string) error {
+	a := newAppFlags("hooks", false)
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(pos) == 0:
+		var list []struct {
+			Name       string    `json:"name"`
+			Created    time.Time `json:"created"`
+			By         string    `json:"by"`
+			LastUsed   time.Time `json:"last_used"`
+			LastAction string    `json:"last_action"`
+			LastStatus int       `json:"last_status"`
+			LastError  string    `json:"last_error"`
+		}
+		if err := c.getJSON(appPath(id, "/hooks"), &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println("no deploy hooks: flotila hooks -a APP create NAME")
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tCREATED\tLAST USED\tRESULT")
+		for _, h := range list {
+			last, result := "never", ""
+			if !h.LastUsed.IsZero() {
+				last = h.LastUsed.Local().Format("2006-01-02 15:04")
+				result = fmt.Sprintf("%s %d %s", h.LastAction, h.LastStatus, h.LastError)
+			}
+			fmt.Fprintf(tw, "%s\t%s %s\t%s\t%s\n", h.Name, h.Created.Local().Format("2006-01-02"), h.By, last, strings.TrimSpace(result))
+		}
+		return tw.Flush()
+	case len(pos) == 2 && pos[0] == "create":
+		var out struct {
+			Token string `json:"token"`
+			URL   string `json:"url"`
+		}
+		if err := c.doJSON("POST", appPath(id, "/hooks"), map[string]string{"name": pos[1]}, &out); err != nil {
+			return err
+		}
+		u := out.URL
+		if strings.HasPrefix(u, "/") {
+			u = strings.TrimRight(c.base, "/") + u
+		}
+		fmt.Printf("%s\n\nShown only now. Deploy with:\n  curl -fsS -X POST %s            # redeploy (or build a git app)\n  curl -fsS -X POST '%s?tag=v1.2.3'  # an image tag\n", u, u, u)
+		return nil
+	case len(pos) == 2 && pos[0] == "delete":
+		if _, _, err := c.do("DELETE", appPath(id, "/hooks/"+url.PathEscape(pos[1])), nil); err != nil {
+			return err
+		}
+		fmt.Printf("deleted deploy hook %s\n", pos[1])
+		return nil
+	}
+	return errors.New("hooks: want nothing (list), create NAME or delete NAME")
 }

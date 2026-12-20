@@ -99,6 +99,9 @@ func AppJob(a *app.App) *api.Job {
 		// rollback keeps Build but not its image.
 		job.Meta["flotila.build"], job.Meta["flotila.image"] = a.Build, a.Image
 	}
+	if a.Restarted != "" {
+		job.Meta["flotila.restarted"] = a.Restarted // a redeploy (deploy hooks)
+	}
 	if a.DerivedEnv() && a.Resolved != nil {
 		// Env groups and references: a digest of what they resolved to (not
 		// of the app's own secrets alone), so a changed group or referenced

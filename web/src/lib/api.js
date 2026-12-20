@@ -371,6 +371,10 @@ export const api = {
   tempCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/temp-credentials`),
   createTempCredential: (id, body) => req('POST', `/api/dbs/${enc(id)}/temp-credentials`, body),
   revokeTempCredential: (id, user) => req('DELETE', `/api/dbs/${enc(id)}/temp-credentials/${enc(user)}`),
+  // Deploy hooks of an app: creating one answers its token and url once.
+  deployHooks: (id) => req('GET', `/api/apps/${enc(id)}/hooks`),
+  createDeployHook: (id, body) => req('POST', `/api/apps/${enc(id)}/hooks`, body),
+  deleteDeployHook: (id, name) => req('DELETE', `/api/apps/${enc(id)}/hooks/${enc(name)}`),
   deleteIncident: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`),
   // Subscribers: [{id,kind:email|webhook,email,url,confirmed,created,by}]; adding a webhook answers its secret once.
   statusSubscribers: (n) => req('GET', `/api/status-pages/${enc(n)}/subscribers`),

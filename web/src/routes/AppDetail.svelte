@@ -24,6 +24,7 @@
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
+  import DeployHooks from '../components/DeployHooks.svelte'
   import Deploys from '../components/Deploys.svelte'
   import Traffic from '../components/Traffic.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
@@ -356,6 +357,9 @@
             {/if}
             <EnvHistory {id} onchange={reload} />
           </section>
+          {#if !app.source?.upload}
+            <div class="lg:col-span-2"><DeployHooks {id} git={!!app.source} /></div>
+          {/if}
           <section class="card overflow-hidden lg:col-span-2">
             <div class="flex items-center justify-between border-b border-line px-5 py-3">
               <h2 class="text-[14px] font-semibold">Definition (JSON)</h2>

@@ -321,6 +321,9 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 var errUnauth = errors.New("unauthorized")
 
 func (s *Server) authenticate(r *http.Request) (identity, error) {
+	if id, ok := r.Context().Value(hookIDKey{}).(identity); ok {
+		return id, nil // a deploy hook's call (deployhooks.go), set in-process only
+	}
 	h := r.Header.Get("Authorization")
 	if h == "" && isWebsocket(r) {
 		if t := bearerSubprotocol(r); t != "" {
