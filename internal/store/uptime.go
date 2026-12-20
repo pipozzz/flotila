@@ -376,7 +376,10 @@ type StatusPage struct {
 	Maintenance []Maintenance `json:"maintenance,omitempty"`
 	// Branding: the page's logo, favicon, colors, links and footer.
 	Branding *StatusBranding `json:"branding,omitempty"`
-	Index    uint64          `json:"-"`
+	// EmbedOrigins: the https origins that may show the page's widget
+	// (/status/<page>/embed) in an iframe; empty: none.
+	EmbedOrigins []string `json:"embed_origins,omitempty"`
+	Index        uint64   `json:"-"`
 }
 
 // StatusBranding is how a status page looks: no HTML or CSS of the

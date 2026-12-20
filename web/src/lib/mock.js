@@ -3325,7 +3325,7 @@ const tempCredsMock = {}
 const deployHooksMock = {}
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
-  subscriptions: { email: true, via: 'ops-mail' },
+  subscriptions: { email: true, via: 'ops-mail' }, embed_origins: ['https://shop.example.com'],
   branding: { accent: '#7c3aed', theme: 'auto', footer: '© Shop Ltd. · Questions: help@shop.example.com',
     links: [{ label: 'Shop', url: 'https://shop.example.com' }, { label: 'Support', url: 'mailto:help@shop.example.com' }] },
   maintenance: [{ id: '9a8b7c6d5e4f', title: 'Payment provider migration', message: 'Card payments may fail for a few minutes; invoices keep working.', components: ['Payments'],
@@ -3441,8 +3441,12 @@ function uptimeMock(method, p, body, url) {
     if (method === 'GET') { if (!sp) fail(404, 'not found'); return structuredClone(sp) }
     if (method === 'DELETE') { statusPagesMock.splice(statusPagesMock.indexOf(sp), 1); return null }
     if (body.branding) body.branding = mockBranding(sp?.branding, body.branding)
+    if ((body.embed_origins ?? []).length > 10) fail(422, 'embed_origins: at most 10')
+    for (const [i, o] of (body.embed_origins ?? []).entries()) if (!/^https:\/\/(\*\.)?[a-z0-9.-]+(:\d+)?\/?$/i.test(o)) fail(422, `embed_origins[${i}] "${o}": an https origin like https://example.com`)
+    if (body.embed_origins) body.embed_origins = [...new Set(body.embed_origins.map((o) => o.replace(/\/$/, '').toLowerCase()))].sort()
+    if (!body.embed_origins?.length) delete body.embed_origins
     if (!sp) { sp = { name, incidents: [] }; statusPagesMock.push(sp) }
-    Object.assign(sp, { branding: undefined }, body)
+    Object.assign(sp, { branding: undefined, embed_origins: undefined }, body)
     return structuredClone(sp)
   }
   fail(404, 'not found')

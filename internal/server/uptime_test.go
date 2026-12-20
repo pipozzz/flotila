@@ -132,7 +132,7 @@ func TestStatusPageTemplate(t *testing.T) {
 		Incidents: []publicIncident{{Title: "Slow <b>", Impact: "minor", Status: "monitoring", Created: time.Now(),
 			Updates: []publicUpdate{{Time: time.Now(), Status: "monitoring", Message: "A fix is out"}}}}}
 	var b strings.Builder
-	if err := statusTmpl.Execute(&b, statusPageData{v, "/status/x/subscribe", brandingFor(nil, "/status/x")}); err != nil {
+	if err := statusTmpl.Execute(&b, statusPageData{v, "/status/x/subscribe", brandingFor(nil, "/status/x"), "/status/x"}); err != nil {
 		t.Fatal(err)
 	}
 	out := b.String()

@@ -12,6 +12,7 @@
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
   import StatusBranding from '../components/StatusBranding.svelte'
+  import Copy from '../components/Copy.svelte'
   import { checkStatus, incidentStatuses, impacts, impactTone, cap, brandingForm, brandingBody } from '../lib/uptime.js'
 
   let { name } = $props()
@@ -31,13 +32,23 @@
   }
   load()
   const settingsOf = (p) => ({ title: p.title, description: p.description ?? '', domain: p.domain ?? '', components: p.components.map((c) => ({ ...c })),
-    subscriptions: { email: !!p.subscriptions?.email, via: p.subscriptions?.via ?? '' }, branding: brandingForm(p.branding) })
+    subscriptions: { email: !!p.subscriptions?.email, via: p.subscriptions?.via ?? '' }, branding: brandingForm(p.branding),
+    embed: (p.embed_origins ?? []).join('\n') })
   let brandSrcs = $state({}) // hash → data URL of the images uploaded here (the preview)
   // Email channels for the subscriptions (the list is for admins; others type the name).
   let mailChannels = $state([])
   api.notifications().then((n) => (mailChannels = n.channels.filter((c) => c.kind === 'email').map((c) => c.name))).catch(() => {})
   const dirty = $derived(page && f && JSON.stringify(f) !== JSON.stringify(settingsOf(page)))
   const publicURL = $derived(page ? (page.domain ? `https://${page.domain}/` : `${location.origin}/status/${page.name}`) : '')
+  // Feeds and the widget: where to paste them (the page's public address).
+  const pageBase = $derived(publicURL.replace(/\/$/, ''))
+  const snippets = $derived(page ? [
+    { label: 'Atom feed', text: `${pageBase}/feed.atom` },
+    { label: 'RSS feed', text: `${pageBase}/feed.rss` },
+    { label: 'JSON', text: `${pageBase}/status.json` },
+    { label: 'Widget (iframe)', text: `<iframe src="${pageBase}/embed" title="${page.title} status" width="300" height="60" style="border:0"></iframe>` },
+    { label: 'Badge (Markdown)', text: `[![status](${pageBase}/badge.svg)](${publicURL})` },
+  ] : [])
   const checkOf = (id) => checks.find((c) => c.id === id)
   const unused = $derived(checks.filter((c) => !f?.components.some((x) => x.check === c.id)))
 
@@ -47,7 +58,8 @@
     saving = true
     try {
       page = await api.putStatusPage(name, { project: page.project, title: f.title, description: f.description, domain: f.domain.trim(), components: f.components,
-        subscriptions: f.subscriptions.email ? { email: true, via: f.subscriptions.via.trim() } : undefined, branding: brandingBody(f.branding) })
+        subscriptions: f.subscriptions.email ? { email: true, via: f.subscriptions.via.trim() } : undefined, branding: brandingBody(f.branding),
+        embed_origins: f.embed.split(/[\s,]+/).filter(Boolean) })
       for (const k of ['logo', 'favicon']) if (f.branding[k].data && page.branding?.[k]?.hash) brandSrcs[page.branding[k].hash] = f.branding[k].data
       f = settingsOf(page)
       toast('Saved')
@@ -327,6 +339,27 @@
           </summary>
           <div class="border-t border-line p-4">
             <StatusBranding bind:value={f.branding} title={f.title} base={`${location.origin}/status/${page.name}`} srcs={brandSrcs} />
+          </div>
+        </details>
+        <details class="group rounded-xl border border-line" open={!!page.embed_origins?.length}>
+          <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] font-medium">
+            <Icon name="chevron" class="size-3.5 text-faint transition-transform group-open:rotate-90" />Feeds and embedding
+            <span class="font-normal text-faint">· Atom, RSS, JSON, a widget and a badge for other sites</span>
+          </summary>
+          <div class="grid gap-4 border-t border-line p-4">
+            <ul class="grid gap-1.5">
+              {#each snippets as sn (sn.label)}
+                <li class="flex items-center gap-2">
+                  <span class="w-32 shrink-0 text-[12.5px] text-muted">{sn.label}</span>
+                  <code class="mono min-w-0 flex-1 truncate rounded-md bg-surface-2 px-2 py-1 text-[12px]" title={sn.text}>{sn.text}</code>
+                  <Copy text={sn.text} label="Copy {sn.label}" />
+                </li>
+              {/each}
+            </ul>
+            <Field label="Sites that may embed the widget" id="s-embed" optional
+              hint="https origins, one per line (https://example.com, https://*.example.com), at most 10. Empty: the widget cannot be shown in a frame. Feeds, JSON and the badge are always public.">
+              <textarea id="s-embed" class="input mono min-h-16" bind:value={f.embed} placeholder="https://www.example.com"></textarea>
+            </Field>
           </div>
         </details>
         <div class="flex justify-end gap-2">

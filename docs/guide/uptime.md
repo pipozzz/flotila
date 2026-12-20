@@ -178,6 +178,74 @@ curl -X POST $FLOTILA/api/status-pages/shop/incidents -H "Authorization: Bearer 
   -d '{"title":"Payments time out","impact":"minor","components":["Storefront"],"message":"Looking into it"}'
 ```
 
+### Feeds, JSON and embedding
+
+Every page has, without sign-in and on its own domain too (`/feed.atom`
+and so on there), cached like the page for 15 seconds:
+
+- **Atom** at `/status/<name>/feed.atom` and **RSS** at
+  `/status/<name>/feed.rss` (`application/atom+xml`,
+  `application/rss+xml`). One entry per incident and per maintenance
+  window, the most recently changed first, at most 50. An incident's
+  entry holds all its updates (newest first) and its `updated` time is the
+  latest update, so feed readers show it again when it changes; its title
+  carries the status (`Payments time out (Resolved)`). A maintenance
+  window's entry says scheduled, in progress or completed. Entry ids are
+  `tag:flotila.dev,2026:status/<name>/incident/<id>` (or `/maintenance/<id>`):
+  they stay the same when the page moves to another domain. Links point at
+  the incident on the page (`#incident-<id>`). The page links both feeds
+  in its `<head>` and next to **Incidents**.
+- **JSON** at `/status/<name>/status.json` (CORS open). Its shape is
+  stable: fields are only added, and `version` changes if one ever has
+  to change meaning.
+
+  ```json
+  {
+    "version": 1,
+    "page": "shop",
+    "title": "Shop status",
+    "description": "…",
+    "status": "degraded",
+    "components": [{"name": "API", "status": "up", "uptime_90d": 99.98,
+                    "days": [{"date": "2026-09-22", "uptime": 100}]}],
+    "incidents": [{"id": "a1b2c3d4e5f6", "title": "Payments time out", "impact": "minor",
+                   "status": "identified", "components": ["Payments"],
+                   "created": "…", "resolved": "…",
+                   "updates": [{"time": "…", "status": "identified", "message": "…"}]}],
+    "maintenance": [{"id": "9a8b7c6d5e4f", "title": "DB upgrade", "message": "…",
+                     "components": ["API"], "from": "…", "until": "…", "active": false}],
+    "updated": "2026-12-20T12:00:00Z",
+    "subscribe": true
+  }
+  ```
+
+  `status` is the page's state: `operational`, `degraded`, `outage` or
+  `maintenance`; a component's `status` is `up`, `down`, `paused`,
+  `pending` or `maintenance`. `incidents` are the open ones and those
+  resolved in the last 14 days (open ones have no `resolved`);
+  `maintenance` the windows running (`active`) or ahead. `days` are the
+  90 days, oldest first, without `uptime` on a day with no runs.
+- **Widget** at `/status/<name>/embed`: a tiny page without scripts (a
+  colored dot, the state and the page's title, linking to the page) for a
+  300×60 iframe, in the branding's accent and theme:
+
+  ```html
+  <iframe src="https://status.shop.example.com/embed" title="Shop status"
+          width="300" height="60" style="border:0"></iframe>
+  ```
+
+  Browsers show it only on the sites in the page's **embed origins**
+  (`embed_origins`: up to 10 https origins such as `https://shop.example.com`
+  or `https://*.example.com`), through `Content-Security-Policy:
+  frame-ancestors`; with none, nobody can frame it. The page itself can
+  never be framed.
+- **Badge** at `/status/<name>/badge.svg`: the page's state as a
+  shields-style image, for READMEs. (A [badge token](/guide/badges) gives the
+  same image without revealing the page's address.)
+
+The page's settings → **Feeds and embedding** lists these addresses ready
+to copy and takes the embed origins.
+
 ### Branding
 
 A page's **Branding** (in its settings, with a live preview of the header)

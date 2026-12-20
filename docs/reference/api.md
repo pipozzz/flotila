@@ -518,6 +518,8 @@ DELETE /api/status-pages/{name}/incidents/{id}
                                  png|jpeg|webp|svg+xml;base64,..."} (48 KiB) | {"hash"} (keep the upload),
                                  "accent": "#rrggbb", "theme": auto|light|dark, "links": [{"label","url"}]
                                  (5, https/mailto), "footer" (200)}; GET returns images as {"type","hash","size"}
+                                 and "embed_origins": [https origins] (10; "https://*.example.com" allowed):
+                                 the sites that may frame /status/{name}/embed (empty: none)
 GET    /api/status-pages/{name}/subscribers     [{"id","kind","email","url","confirmed","created","by"}]
 POST   /api/status-pages/{name}/subscribers     {"email"} (sends a confirmation) | {"webhook": url}
                                  → {"subscriber", "secret"} (the webhook's signing secret, once)
@@ -525,10 +527,14 @@ DELETE /api/status-pages/{name}/subscribers/{id}
 POST   /api/status-pages/{name}/maintenance     {"title","message","components","from","until"}
 DELETE /api/status-pages/{name}/maintenance/{id}  cancel or end a window
 GET    /status/{name}            the public page (no auth); /status/{name}/status.json as JSON
-                                 (with "maintenance" and "subscribe"); POST /status/{name}/subscribe
+                                 (stable shape, "version": 1; docs/guide/uptime.md); POST /status/{name}/subscribe
                                  (form "email"); GET /status/{name}/confirm/{token};
                                  GET|POST /status/{name}/unsubscribe/{token} (GET asks, POST does)
                                  GET /status/{name}/logo|favicon: an uploaded branding image
+                                 GET /status/{name}/feed.atom | feed.rss: incidents and maintenance
+                                 (Atom 1.0, RSS 2.0, 50 newest); /embed: a script-free widget for
+                                 a 300x60 iframe (framed only by "embed_origins"); /badge.svg
+                                 (all also on the page's own domain: /feed.atom, /embed, ...)
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
 GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens

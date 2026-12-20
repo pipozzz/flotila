@@ -11735,6 +11735,95 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		waitHealthy(t, root, "apps", id, 0)
 	})
 
+	run("status page feeds and embed", func(t *testing.T) {
+		// Atom and RSS feeds of incidents and maintenance, status.json
+		// version 1, the embeddable widget framed only by embed_origins,
+		// and badge.svg; on the page path and the page's own domain.
+		root.t = t
+		const pr = "itfeeds"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		page := "itfeeds-status"
+		body := map[string]any{"project": pr, "title": "Feeds", "domain": "feeds.it.localhost", "components": []any{},
+			"embed_origins": []string{"https://www.acme.example/", "https://acme.example"}}
+		for _, bad := range [][]string{{"http://acme.example"}, {"https://acme.example/path"}, {"*"}} {
+			root.must(422, "PUT", "/api/status-pages/"+page, map[string]any{"project": pr, "title": "Feeds", "embed_origins": bad})
+		}
+		p := root.must(200, "PUT", "/api/status-pages/"+page, body)
+		defer root.call("DELETE", "/api/status-pages/"+page, nil)
+		if fmt.Sprint(get(p, "embed_origins")) != "[https://acme.example https://www.acme.example]" {
+			t.Fatalf("embed_origins: %v", get(p, "embed_origins"))
+		}
+		p = root.must(200, "POST", "/api/status-pages/"+page+"/incidents", map[string]any{"title": "Login <errors>", "impact": "major", "message": "Looking"})
+		inc := get(p, "incidents", 0, "id").(string)
+		root.must(200, "POST", "/api/status-pages/"+page+"/incidents/"+inc, map[string]any{"status": "resolved", "message": "Fixed"})
+		from := time.Now().Add(time.Hour).UTC()
+		root.must(200, "POST", "/api/status-pages/"+page+"/maintenance", map[string]any{"title": "DB upgrade",
+			"from": from.Format(time.RFC3339), "until": from.Add(time.Hour).Format(time.RFC3339)})
+		s.statusPages.forget()
+		fetch := func(path, host string) (*http.Response, string) {
+			req, _ := http.NewRequest("GET", hs.URL+path, nil)
+			req.Host = host
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp, string(b)
+		}
+		for _, c := range []struct{ prefix, host, link string }{
+			{"/status/" + page, "", "/status/" + page + "#incident-" + inc},
+			{"/status/_domain", "feeds.it.localhost", "https://feeds.it.localhost/#incident-" + inc},
+		} {
+			resp, atom := fetch(c.prefix+"/feed.atom", c.host)
+			if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/atom+xml") || resp.Header.Get("Cache-Control") != "public, max-age=15" {
+				t.Fatalf("atom %d %v", resp.StatusCode, resp.Header)
+			}
+			for _, want := range []string{"<title>Login &lt;errors&gt; (Resolved)</title>", "tag:flotila.dev,2026:status/" + page + "/incident/" + inc,
+				"Maintenance: DB upgrade (scheduled)", c.link, "Fixed", "Looking"} {
+				if !strings.Contains(atom, want) {
+					t.Fatalf("%s atom lacks %q:\n%s", c.prefix, want, atom)
+				}
+			}
+			if strings.Contains(atom, "root") {
+				t.Fatalf("atom shows the author:\n%s", atom)
+			}
+			resp, rss := fetch(c.prefix+"/feed.rss", c.host)
+			if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/rss+xml") ||
+				!strings.Contains(rss, `<guid isPermaLink="false">tag:flotila.dev,2026:status/`+page+"/incident/"+inc+"</guid>") {
+				t.Fatalf("rss %d:\n%s", resp.StatusCode, rss)
+			}
+			resp, html := fetch(c.prefix+"/embed", c.host)
+			if csp := resp.Header.Get("Content-Security-Policy"); resp.StatusCode != 200 || !strings.HasSuffix(csp, "frame-ancestors https://acme.example https://www.acme.example") ||
+				strings.Contains(html, "<script") || !strings.Contains(html, "All systems operational") {
+				t.Fatalf("embed %d %s:\n%s", resp.StatusCode, csp, html)
+			}
+			resp, svg := fetch(c.prefix+"/badge.svg", c.host)
+			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" || !strings.Contains(svg, "operational") {
+				t.Fatalf("badge %d %s", resp.StatusCode, svg)
+			}
+		}
+		resp, html := fetch("/status/"+page, "")
+		if !strings.Contains(html, `<link rel="alternate" type="application/atom+xml"`) || !strings.Contains(html, `href="/status/`+page+`/feed.rss"`) ||
+			!strings.HasSuffix(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Fatalf("page head:\n%s", html)
+		}
+		_, js := fetch("/status/"+page+"/status.json", "")
+		var pub publicStatus
+		if json.Unmarshal([]byte(js), &pub) != nil || pub.Version != 1 || pub.Page != page || pub.Status != "operational" ||
+			len(pub.Incidents) != 1 || pub.Incidents[0].ID != inc || len(pub.Maintenance) != 1 || pub.Maintenance[0].ID == "" {
+			t.Fatalf("status.json: %s", js)
+		}
+		// Without origins the widget cannot be framed.
+		delete(body, "embed_origins")
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		s.statusPages.forget()
+		if resp, _ := fetch("/status/"+page+"/embed", ""); !strings.HasSuffix(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Fatalf("embed without origins: %v", resp.Header)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

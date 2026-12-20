@@ -155,6 +155,16 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   `CSP: sandbox`, and on top of that SVGs with scripts, handlers or
   external references are refused. The page's CSP forbids scripts and
   allows images only from itself and the hosts of the image URLs.
+- **Status page feeds and the widget** are built from the same cached
+  public view as the page (one entry per incident with all its updates,
+  not one per update: an incident stays one item in a reader, and its
+  `updated` time moves). Entry ids are `tag:flotila.dev,2026:status/...`
+  URIs, not page URLs, so a page that gains or changes its own domain
+  does not show every entry again. The widget is a separate route with
+  its own CSP: `frame-ancestors` lists the page's `embed_origins` (empty:
+  `'none'`), while the full page stays `frame-ancestors 'none'` so it
+  cannot be clickjacked (its subscribe form). Feeds and `badge.svg` show
+  nothing the page does not.
 - **Heartbeat checks** are the same records with `type: heartbeat`: the
   job pings `/ping/<token>` on any replica, so pings update the check's
   state with check-and-set (`UpdateCheckState`), and the lease holder of
