@@ -174,6 +174,9 @@ type Service struct {
 	SLO *SLO `json:"slo,omitempty"`
 	// SignIn: only flotila users get through the edge (signin.go).
 	SignIn *SignIn `json:"sign_in,omitempty"`
+	// DependsOn: services and linked databases the service waits for
+	// before it starts (depends.go, render/depends.go).
+	DependsOn []Dependency `json:"depends_on,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -776,6 +779,7 @@ func (a *App) Validate() error {
 		}
 		seenTCP[sv.TCPPort] = true
 	}
+	errs = append(errs, a.validateDepends()...)
 	if len(a.Cron) > 20 {
 		errs = append(errs, errors.New("cron: at most 20 entries"))
 	}

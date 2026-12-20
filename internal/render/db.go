@@ -379,6 +379,17 @@ const mongoAuth = `printf 'password: "%s"\n' "$PASSWORD" > /tmp/mongo.yaml
 set -- --config /tmp/mongo.yaml --username ` + app.DBUser + ` --authenticationDatabase admin
 `
 
+// linkService is the Consul service a link connects to.
+func linkService(l app.DBLink) string {
+	switch {
+	case l.Pooled: // PgBouncer in front of the primary
+		return app.PoolService(l.DB)
+	case l.Replica: // the read-only endpoint: one of the streaming replicas
+		return app.ReplicaService(l.DB)
+	}
+	return l.DB
+}
+
 // linkTemplate renders each linked database's URL from its current Consul
 // address and the password in LinkPath. A moved/restarted database changes
 // the address, so instances restart (spread over a splay window).
@@ -425,14 +436,7 @@ func linkTemplate(a *app.App, path string) *api.Template {
 			"database": fmt.Sprintf("%q", dbName),
 			"region":   fmt.Sprintf("%q", app.S3Region),
 		}
-		svc := l.DB
-		if l.Replica { // the read-only endpoint: one of the streaming replicas
-			svc = app.ReplicaService(l.DB)
-		}
-		if l.Pooled { // PgBouncer in front of the primary
-			svc = app.PoolService(l.DB)
-		}
-		fmt.Fprintf(&b, "{{ range service %q }}", svc)
+		fmt.Fprintf(&b, "{{ range service %q }}", linkService(l))
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
 		}

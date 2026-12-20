@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/render"
 )
 
 func explainJob() *api.Job {
@@ -60,6 +61,11 @@ func TestExplain(t *testing.T) {
 			kind: "oom", reason: "ran out of memory (256 MB)"},
 		{name: "crash", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 1})},
 			kind: "crash", reason: "service web exited with code 1 (restarted 4 times)"},
+		{name: "depends on", dep: failed, allocs: []*api.AllocationListStub{func() *api.AllocationListStub {
+			al := stub(3)
+			al.TaskStates = map[string]*api.TaskState{render.DependsTask: {Events: []*api.TaskEvent{{Type: api.TaskTerminated, ExitCode: 1}}}}
+			return al
+		}()}, kind: "depends_on", reason: "service web gave up waiting", hint: "start_timeout"},
 		{name: "old version ignored", dep: failed, allocs: []*api.AllocationListStub{stub(2, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 1})},
 			kind: "deadline", hint: "start_timeout"},
 		{name: "unhealthy", dep: &api.Deployment{JobVersion: 3, Status: "running"}, allocs: []*api.AllocationListStub{func() *api.AllocationListStub {

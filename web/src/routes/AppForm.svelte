@@ -121,9 +121,25 @@
       auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
     vf: { on: !!s.verify, path: s.verify?.path ?? '/', status: s.verify?.status ?? '', body: s.verify?.body ?? '',
       for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
+    // depends_on: "service:web" / "database:main" -> condition
+    after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : `service:${d.service}`, d.condition || 'healthy'])),
     slo: { on: !!s.slo, window: s.slo?.window ?? '7d', availOn: s.slo ? !!s.slo.availability : true, avail: s.slo?.availability ?? 99.9,
       latOn: !!s.slo?.latency, pct: s.slo?.latency?.percentile ?? 95, ms: s.slo?.latency?.ms ?? 500 },
   })
+  // What a service can start after: other services with a port (they
+  // register in Consul) and the linked databases, by name.
+  const dbShort = (id) => id.split('--').pop()
+  const depTargets = (s) => [
+    ...services.filter((o) => o !== s && o.web && o.name).map((o) => ({ key: `service:${o.name}`, kind: 'service', name: o.name })),
+    ...Object.entries(links).filter(([, l]) => l.on || l.ro?.on).map(([db]) => ({ key: `database:${dbShort(db)}`, kind: 'database', name: dbShort(db) })),
+  ]
+  // A service that, following "start after", comes back to itself.
+  const dependsCycle = (start) => {
+    const next = (s) => Object.entries(s.after).filter(([k, c]) => c && k.startsWith('service:')).map(([k]) => services.find((o) => o.name === k.slice(8) && o.web)).filter(Boolean)
+    const seen = new Set()
+    const walk = (s) => next(s).some((o) => o === start || (!seen.has(o) && (seen.add(o), walk(o))))
+    return walk(start)
+  }
   const latencyBounds = [5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000]
   const strategies = [
     { key: 'rolling', label: 'Rolling', help: 'One new instance at a time; each one takes over once healthy.' },
@@ -254,6 +270,7 @@
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
         else if (!+s.as.cpu && !+s.as.mem && !rps) e[`s${i}.auto`] = 'Set at least one target: CPU, memory or requests per second.'
       }
+      if (dependsCycle(s)) e[`s${i}.deps`] = 'These services would wait for each other forever: remove one of the waits.'
       s.volumes.forEach((v, j) => {
         if (!volNameRe.test(v.name)) e[`s${i}.v${j}`] = 'Volume name: lowercase letters, digits, dashes.'
         else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
@@ -313,6 +330,12 @@
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
+      const valid = new Set(depTargets(s).map((t) => t.key))
+      const deps = Object.entries(s.after).filter(([k, c]) => c && valid.has(k)).map(([k, c]) => {
+        const [kind, n] = k.split(':')
+        return { [kind]: n, ...(c === 'started' ? { condition: 'started' } : {}) }
+      })
+      if (deps.length) o.depends_on = deps
       if (s.pl.pool || s.pl.spread) o.placement = { ...(s.pl.pool ? { pool: s.pl.pool } : {}), ...(s.pl.pool && s.pl.prefer ? { prefer: true } : {}), ...(s.pl.spread ? { spread: s.pl.spread } : {}) }
       if (s.web && s.tcp) {
         o.port = +s.port; o.tcp_port = +s.tcp_port
@@ -953,6 +976,32 @@
                       <input id="s{s.key}-cmd" class="input mono" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} autocomplete="off" />
                     </Field>
                   </div>
+                  {#if depTargets(s).length || Object.keys(s.after).length}
+                    {@const targets = depTargets(s)}
+                    <div class="sm:col-span-2">
+                      <p class="mb-1 text-[13px] font-medium">Start after <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                      <p class="mb-2 text-[12px] text-muted">Each instance waits for these before it starts, up to the start timeout. Only services with a port register to be waited for.</p>
+                      <div class="flex flex-wrap gap-2">
+                        {#each targets as t (t.key)}
+                          {@const on = !!s.after[t.key]}
+                          <div class="flex h-9 items-center rounded-lg border {on ? 'border-accent bg-accent/10' : 'border-line'}">
+                            <button type="button" aria-pressed={on} onclick={() => { if (on) delete s.after[t.key]; else s.after[t.key] = 'healthy' }}
+                              class="inline-flex h-full items-center gap-1.5 px-3 text-[12.5px] font-medium {on ? 'text-accent' : 'text-muted hover:text-ink'}">
+                              <Icon name={t.kind === 'database' ? 'db' : 'globe'} class="size-3.5" /><span class="mono">{t.name}</span>
+                            </button>
+                            {#if on}
+                              <select class="mr-1 h-7 rounded-md border-0 bg-transparent pr-6 text-[12px] text-ink" bind:value={s.after[t.key]} aria-label="Wait until {t.name} is">
+                                <option value="healthy">healthy</option><option value="started">started</option>
+                              </select>
+                            {/if}
+                          </div>
+                        {:else}
+                          <p class="text-[12px] text-faint">Nothing to wait for: link a database or add a web service.</p>
+                        {/each}
+                      </div>
+                      {#if err(`s${i}.deps`)}<p class="mt-1.5 text-[12px] text-bad" role="alert">{err(`s${i}.deps`)}</p>{/if}
+                    </div>
+                  {/if}
                   <div class="sm:col-span-2">
                     <div class="mb-1.5 flex items-center justify-between">
                       <p class="text-[13px] font-medium">Persistent volumes <span class="text-[11.5px] font-normal text-faint">optional</span></p>

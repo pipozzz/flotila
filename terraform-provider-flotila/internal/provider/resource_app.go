@@ -77,6 +77,50 @@ type serviceModel struct {
 	Placement    *placementModel   `tfsdk:"placement"`
 	Verify       *verifyModel      `tfsdk:"verify"`
 	SLO          *sloModel         `tfsdk:"slo"`
+	DependsOn    []dependsModel    `tfsdk:"depends_on"`
+}
+
+// dependsModel: a service or linked database the service waits for.
+type dependsModel struct {
+	Service   types.String `tfsdk:"service"`
+	Database  types.String `tfsdk:"database"`
+	Condition types.String `tfsdk:"condition"`
+}
+
+type apiDepends struct {
+	Service   string `json:"service,omitempty"`
+	Database  string `json:"database,omitempty"`
+	Condition string `json:"condition,omitempty"`
+}
+
+func dependsBody(ds []dependsModel) []map[string]any {
+	var out []map[string]any
+	for _, d := range ds {
+		m := map[string]any{}
+		for k, x := range map[string]types.String{"service": d.Service, "database": d.Database, "condition": d.Condition} {
+			if x.ValueString() != "" {
+				m[k] = x.ValueString()
+			}
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// dependsState keeps the prior spelling of unset optional fields.
+func dependsState(as []apiDepends, prior []dependsModel) []dependsModel {
+	var out []dependsModel
+	for i, d := range as {
+		p := dependsModel{Service: types.StringNull(), Database: types.StringNull(), Condition: types.StringNull()}
+		if i < len(prior) {
+			p = prior[i]
+		}
+		out = append(out, dependsModel{Service: optString(d.Service, p.Service), Database: optString(d.Database, p.Database), Condition: optString(d.Condition, p.Condition)})
+	}
+	if len(out) == 0 && prior != nil {
+		out = []dependsModel{}
+	}
+	return out
 }
 
 // sloModel: service level objectives measured at the edge.
@@ -449,6 +493,7 @@ type apiApp struct {
 		Placement  *apiPlacement `json:"placement,omitempty"`
 		Verify     *apiVerify    `json:"verify,omitempty"`
 		SLO        *apiSLO       `json:"slo,omitempty"`
+		DependsOn  []apiDepends  `json:"depends_on,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
@@ -542,6 +587,13 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				}}},
 			"schedule_time_zone": schema.StringAttribute{Optional: true, Description: "IANA time zone of the schedule (default UTC)."},
 			"placement":          placementSchema(true),
+			"depends_on": schema.ListNestedAttribute{Optional: true,
+				Description: "Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order).",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"service":   schema.StringAttribute{Optional: true, Description: "A service of this app; set service or database."},
+					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
+					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
+				}}},
 			"verify": schema.SingleNestedAttribute{Optional: true,
 				Description: "After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port.",
 				Attributes: map[string]schema.Attribute{
@@ -746,6 +798,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.SLO != nil {
 			sm["slo"] = sloBody(s.SLO)
+		}
+		if len(s.DependsOn) > 0 {
+			sm["depends_on"] = dependsBody(s.DependsOn)
 		}
 		var vols []any
 		for _, v := range s.Volumes {
@@ -963,6 +1018,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.Placement = placementState(s.Placement, p.Placement)
 		sm.Verify = verifyState(s.Verify, p.Verify)
 		sm.SLO = sloState(s.SLO, p.SLO)
+		sm.DependsOn = dependsState(s.DependsOn, p.DependsOn)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

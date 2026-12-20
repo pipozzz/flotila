@@ -471,7 +471,8 @@ type appSvc struct {
 	countSet bool
 	restart  string
 	deps     []string // depends_on
-	app      string   // flotila app name, after grouping
+	depCond  map[string]string
+	app      string // flotila app name, after grouping
 }
 
 func (c *conv) convert(services map[string]any) app.EnvironmentFile {
@@ -592,6 +593,10 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		for _, k := range slices.Sorted(maps.Keys(a.env)) {
 			a.env[k] = c.appRefs(a, k, a.env[k], byCompose)
 		}
+	}
+
+	for _, a := range apps {
+		c.dependsOn(a, dbs, byCompose)
 	}
 
 	for _, g := range groups {
@@ -979,13 +984,28 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 		a.svc.Count = 1
 	}
 
-	// depends_on: links to databases; otherwise only one-shot dependencies matter.
+	// depends_on: links to databases, and the service's start order
+	// (dependsOn, once the services are grouped into apps). The list
+	// form means service_started.
 	a.deps = strList(s["depends_on"])
+	a.depCond = map[string]string{}
+	for _, k := range a.deps {
+		a.depCond[k] = app.DependStarted
+	}
 	if dep, ok := s["depends_on"].(map[string]any); ok {
 		a.deps = slices.Sorted(maps.Keys(dep))
 		for _, k := range slices.Sorted(maps.Keys(dep)) {
-			if m, ok := dep[k].(map[string]any); ok && str(m["condition"]) == "service_completed_successfully" {
+			m, _ := dep[k].(map[string]any)
+			switch cond := str(m["condition"]); cond {
+			case "service_completed_successfully":
 				c.warn(n, "waits for %s to finish: flotila has no one-shot tasks; run that step in this service's command", k)
+			case "service_healthy":
+				a.depCond[k] = app.DependHealthy
+			case "", "service_started":
+				a.depCond[k] = app.DependStarted
+			default:
+				c.warn(n, "depends_on %s: condition %q not understood: it waits until %s has started", k, cond, k)
+				a.depCond[k] = app.DependStarted
 			}
 		}
 	}
@@ -999,6 +1019,37 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 
 	c.dbLinks(a, dbs)
 	return a
+}
+
+// dependsOn turns depends_on into the service's start order: databases
+// (linked by dbLinks) and services of the same app with a port. flotila
+// orders only within an app: other apps are reached through their
+// domains and start on their own.
+func (c *conv) dependsOn(a *appSvc, dbs map[string]*dbSvc, byCompose map[string]*appSvc) {
+	for _, dep := range a.deps {
+		cond := a.depCond[dep]
+		if cond == "" {
+			continue // service_completed_successfully: warned
+		}
+		if cond == app.DependHealthy {
+			cond = "" // the default
+		}
+		if d := dbs[dep]; d != nil {
+			a.svc.DependsOn = append(a.svc.DependsOn, app.Dependency{Database: d.name, Condition: cond})
+			continue
+		}
+		t := byCompose[dep]
+		switch {
+		case t == nil:
+			c.warn(a.compose, "depends on %s, which is not converted: dropped", dep)
+		case t.app != a.app:
+			c.warn(a.compose, "depends on %s, which became the app %s: flotila orders the services of one app only, so it starts on its own", dep, t.app)
+		case t.svc.Port == 0:
+			c.warn(a.compose, "depends on %s, which has no port (nothing registers it to wait for): dropped", dep)
+		default:
+			a.svc.DependsOn = append(a.svc.DependsOn, app.Dependency{Service: t.svc.Name, Condition: cond})
+		}
+	}
 }
 
 func asList(v any) []any {

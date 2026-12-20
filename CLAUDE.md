@@ -447,7 +447,12 @@ rule; `FLOTILA_OIDC=true`, `flotila ci-token`, Terraform
 `server/citrust.go`, docs/guide/ci.md); deploy hooks (secret URLs `POST /hooks/deploy/<token>`
 per app: an image tag, a git build or a redeploy via `App.Restarted`, run through `need()`/`gate()`
 as `hook:<app>/<name>`, stored by the token's hash in `flotila/deploy-hooks/`, `flotila hooks`,
-Terraform `flotila_deploy_hook`; `server/deployhooks.go`, `store/deployhooks.go`); environment compare and promote (`GET /api/projects/{p}/compare`: apps and databases by name, settings flattened like the deploy diff, env values hashed and never returned, git apps by commit; `POST /api/projects/{p}/promote`: the source's image, optionally `resources` and missing env keys (`keys` empty or `values`), one gated PATCH per app as the caller, `?promote_from=` lets a git app take the image; `flotila env diff`, `flotila promote`, MCP `compare_environments`/`promote`, Compare and promote card on the project page; `server/promote.go`, docs/guide/promote.md).
+Terraform `flotila_deploy_hook`; `server/deployhooks.go`, `store/deployhooks.go`); environment compare and promote (`GET /api/projects/{p}/compare`: apps and databases by name, settings flattened like the deploy diff, env values hashed and never returned, git apps by commit; `POST /api/projects/{p}/promote`: the source's image, optionally `resources` and missing env keys (`keys` empty or `values`), one gated PATCH per app as the caller, `?promote_from=` lets a git app take the image; `flotila env diff`, `flotila promote`, MCP `compare_environments`/`promote`, Compare and promote card on the project page; `server/promote.go`, docs/guide/promote.md);
+start order (a service's `depends_on`: services of the app with a port and
+linked databases by name, `healthy`/`started`, a busybox prestart task
+`depends-on` watching their Consul services through templates until the
+start timeout, cycles refused, compose `depends_on` mapped, explain kind
+`depends_on`; `app/depends.go`, `render/depends.go`, docs/guide/concepts.md).
 
 What is planned next: the open GitHub issues.
 

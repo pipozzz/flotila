@@ -1,0 +1,31 @@
+services:
+  web:
+    image: ghcr.io/acme/shop:1.0
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://shop:pw@db:5432/shop
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+  worker:
+    image: ghcr.io/acme/shop:1.0
+    command: bin/worker
+    environment:
+      DATABASE_URL: postgres://shop:pw@db:5432/shop
+    depends_on: [db, web, mailer]
+  mailer:
+    image: axllent/mailpit:v1.27
+    ports: ["8025:8025"]
+    depends_on:
+      cache:
+        condition: service_started
+  cache:
+    image: redis:7
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: pw
+      POSTGRES_DB: shop

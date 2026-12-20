@@ -361,6 +361,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  10m on the app's first deploy), "deploy":{"strategy":"rolling"|"canary"|
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};
                                  see [Canary and blue-green deploys](/guide/canary)
+                                 every service: "depends_on":[{"service":"web"},{"database":"pg",
+                                 "condition":"healthy"|"started"}] (services of the app with a
+                                 port, linked databases by name; at most 10, no cycles); see
+                                 [Start order](/guide/concepts#start-order)
                                  web services with domains: "sleep_after":"30m" (5m-168h: scale
                                  to 0 when idle, a request wakes it; GET also has "sleeping",
                                  "woken" and "slept", service → time); see [Sleeping idle apps](/guide/sleeping)
@@ -477,7 +481,7 @@ POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
 GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
 GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
                                  failed or is stuck: {"version","status","kind":
-                                 "placement|image_pull|oom|crash|health_check|deadline"
+                                 "placement|image_pull|oom|crash|depends_on|health_check|deadline"
                                  ("" when all is well),"service","reason","hint","logs"}
 GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
                                  access log: {"range","step_seconds","domains","available",

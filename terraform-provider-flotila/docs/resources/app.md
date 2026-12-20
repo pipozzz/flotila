@@ -82,6 +82,7 @@ Optional:
 - `command` (List of String) Overrides the image's command.
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
 - `cpu` (Number) MHz per instance.
+- `depends_on` (Attributes List) Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
 - `domains` (List of String)
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
 - `health_path` (String) HTTP check path (default /).
@@ -129,6 +130,16 @@ Optional:
 
 - `password` (String, Sensitive) 8 to 72 characters; or set password_hash.
 - `password_hash` (String) bcrypt hash of the password.
+
+
+<a id="nestedatt--services--depends_on"></a>
+### Nested Schema for `services.depends_on`
+
+Optional:
+
+- `condition` (String) healthy (default: an instance passes its checks) or started (an instance is registered).
+- `database` (String) A linked database, by its name in the environment (not the full ID).
+- `service` (String) A service of this app; set service or database.
 
 
 <a id="nestedatt--services--maintenance"></a>

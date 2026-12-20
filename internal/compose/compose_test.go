@@ -148,6 +148,21 @@ func TestConvert(t *testing.T) {
 			"apps.app.databases.3.env_parts.password": "AWS_SECRET_ACCESS_KEY",
 		}, warn: []string{"Garage instead of MinIO", "named s3-bucket", `S3_BUCKET="uploads" became "s3-bucket"`, "rclone sync"}},
 
+		{file: "depends.yml", want: map[string]any{
+			"apps.web.services.0.name":                      "web",
+			"apps.web.services.0.depends_on.0.database":     "db",
+			"apps.web.services.0.depends_on.0.condition":    nil, // service_healthy: the default
+			"apps.web.services.0.depends_on.1":              nil, // migrate: a one-shot task
+			"apps.web.services.1.name":                      "worker",
+			"apps.web.services.1.depends_on.0.database":     "db",
+			"apps.web.services.1.depends_on.0.condition":    "started", // the list form
+			"apps.web.services.1.depends_on.1.service":      "web",
+			"apps.web.services.1.depends_on.1.condition":    "started",
+			"apps.web.services.1.depends_on.2":              nil, // mailer is another app
+			"apps.mailer.services.0.depends_on.0.database":  "cache",
+			"apps.mailer.services.0.depends_on.0.condition": "started",
+		}, warn: []string{"waits for migrate to finish", "worker: depends on mailer, which became the app mailer"}},
+
 		{file: "listenv.yml", want: map[string]any{
 			"apps.kuma.env.TZ": "Europe/Bratislava",
 			"apps.kuma.env.UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN": "true",

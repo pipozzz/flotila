@@ -429,6 +429,9 @@ func (s *Server) switchApps(r *http.Request, src, dst *app.Database) (*switchRes
 				mod = true
 			}
 		}
+		if mod {
+			a.RenameDependency(app.DBName(src.ID), app.DBName(dst.ID))
+		}
 		for k, v := range a.Env {
 			if nv := replaceRef(v, src.Name, dst.Name); nv != v {
 				a.Env[k], mod = nv, true
