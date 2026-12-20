@@ -600,6 +600,24 @@ incident JSON the API returns; its GET only shows a button because chat
 apps fetch links for previews. Links need the address flotila is reached
 at (`FLOTILA_PUBLIC_URL` or the on-call settings); without it messages
 have no link and people acknowledge in the UI.
+
+- **Inbound alerts** (Alertmanager, Grafana, generic JSON at
+  `/hooks/alerts/<token>`) open the same incidents, so outside alerts
+  use the same schedules, policies and ack links. The endpoint is stored
+  by its token's hash like a deploy hook. Dedup is a variable per
+  endpoint and alert key (`flotila/inbound-alerts/open/…`) created with
+  check-and-set: Alertmanager in HA sends the same alert from each peer
+  to any replica, and the CAS create makes exactly one of them open the
+  incident (the loser updates it). A stale record (the incident resolved
+  by hand or expired) is dropped with a CAS delete and the firing opens
+  a new incident. The call is answered 202 after parsing and the paging
+  runs in the background (one call at a time per endpoint on a replica,
+  so the last payloads and the order of firing/resolved hold), because
+  senders time out and retry while flotila delivers to slow chat
+  webhooks; read-only mode answers 503 so the sender retries later.
+  Sender-supplied links are kept only when http(s), since the UI renders
+  them.
+
 ### Deploy history and diffs
 
 Nomad keeps a few job versions with diffs, but they are job specs (env

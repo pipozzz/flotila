@@ -93,21 +93,27 @@ type Contact struct {
 
 // OncallIncident is an alert being escalated.
 type OncallIncident struct {
-	ID       string    `json:"id"` // <project>--<random>
-	Project  string    `json:"project"`
-	Policy   string    `json:"policy"`
-	AlertKey string    `json:"alert_key"`
-	Rule     string    `json:"rule,omitempty"`
-	Event    string    `json:"event"`
-	Name     string    `json:"name,omitempty"`
-	Detail   string    `json:"detail"`
-	Started  time.Time `json:"started"`
-	Level    int       `json:"level"`            // the level paged last
-	Round    int       `json:"round"`            // repeats so far
-	NextAt   time.Time `json:"next_at,omitzero"` // the next level; zero = none left
-	Acked    time.Time `json:"acked,omitzero"`
-	AckedBy  string    `json:"acked_by,omitempty"`
-	Resolved time.Time `json:"resolved,omitzero"`
+	ID       string `json:"id"` // <project>--<random>
+	Project  string `json:"project"`
+	Policy   string `json:"policy"`
+	AlertKey string `json:"alert_key"`
+	Rule     string `json:"rule,omitempty"`
+	Event    string `json:"event"`
+	Name     string `json:"name,omitempty"`
+	Detail   string `json:"detail"`
+	// Inbound alerts (an alert endpoint opened it): the endpoint, the
+	// alert's severity, link and labels.
+	Source   string            `json:"source,omitempty"`
+	Severity string            `json:"severity,omitempty"`
+	URL      string            `json:"url,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	Started  time.Time         `json:"started"`
+	Level    int               `json:"level"`            // the level paged last
+	Round    int               `json:"round"`            // repeats so far
+	NextAt   time.Time         `json:"next_at,omitzero"` // the next level; zero = none left
+	Acked    time.Time         `json:"acked,omitzero"`
+	AckedBy  string            `json:"acked_by,omitempty"`
+	Resolved time.Time         `json:"resolved,omitzero"`
 	// Paged: users and channels paged so far (the resolution goes to them).
 	Paged []PageTarget `json:"paged,omitempty"`
 	Log   []OncallNote `json:"log"`

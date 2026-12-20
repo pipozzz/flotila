@@ -342,7 +342,12 @@ rule, `server/logalerts.go`; on-call: schedules with layers and overrides,
 escalation policies per project, user contact methods, incidents opened by
 a rule's `escalation`, escalated under a lease, acknowledged in the UI or
 through `/ack/{token}`; `server/oncall.go`, `server/oncall_api.go`,
-`store/oncall.go`, docs/guide/notifications.md); edge client IP behind a CDN
+`store/oncall.go`, docs/guide/notifications.md; inbound alerts:
+endpoints per project at `/hooks/alerts/<token>` (Alertmanager, Grafana,
+generic JSON) open, update and resolve incidents that page the endpoint's
+policy, dedup by fingerprint with a CAS record, 202 then paged in the
+background, last payloads kept; `server/inboundalerts.go`,
+`store/inboundalerts.go`); edge client IP behind a CDN
 (`TRUSTED_PROXIES`); custom domain verification (TXT `_flotila-challenge.<domain>` per
 project claim, wildcards proven at the apex, most specific claim owns a
 name, checked in putApp/putProject, in-use names grandfathered, free

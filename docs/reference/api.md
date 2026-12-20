@@ -813,17 +813,32 @@ PUT    /api/oncall/schedules/{project}--{name}   {"time_zone","layers":[{name,us
                                  [{user,from,until}]} (the project's admin)
 PUT    /api/oncall/schedules/{id}/overrides   {"overrides":[…]} replaces them (deployer)
 DELETE /api/oncall/schedules/{id}   (admin) 409 while a policy pages it
-GET    /api/oncall/policies    policies with the "rules" that use them
+GET    /api/oncall/policies    policies with the "rules" and inbound "endpoints" that use them
 PUT    /api/oncall/policies/{project}--{name}   {"levels":[{"delay_minutes","targets":[{"type":
                                  "schedule|user|channel","name"}]}],"repeat":0-5} (admin)
-DELETE /api/oncall/policies/{id}   (admin) 409 while an alert rule uses it
+DELETE /api/oncall/policies/{id}   (admin) 409 while an alert rule or endpoint uses it
 GET    /api/oncall/incidents   open incidents (?all=true: resolved too, kept 30 days):
                                  {id,project,policy,alert_key,rule,event,name,detail,started,
-                                 level,round,next_at,acked,acked_by,resolved,paged,log}
+                                 level,round,next_at,acked,acked_by,resolved,paged,log;
+                                 inbound alerts also source,severity,url,labels}
 GET    /api/oncall/incidents/{id}
 POST   /api/oncall/incidents/{id}/ack|resolve   (deployer) 409 when already done
 GET    /api/oncall/settings    {"public_url","ack_base" (in use: FLOTILA_PUBLIC_URL wins)}
 PUT    /api/oncall/settings    {"public_url"} (admin): where acknowledge links point
+GET    /api/oncall/inbound     inbound alert endpoints in the caller's projects: {id,project,
+                                 name,format,policy,created,by,last_used,last_status,
+                                 last_error,recent:[{time,alerts,firing,resolved,dropped,
+                                 opened,updated,closed,error,body (first 2 KiB)}]} (5 newest)
+PUT    /api/oncall/inbound/{project}--{name}   {"format":"alertmanager|grafana|generic",
+                                 "policy":"<policy name or ID in the project>"} (the
+                                 project's admin); creating → 201 {"endpoint","token","url"}
+                                 (shown once), changing → 200 {"endpoint"} (same token)
+DELETE /api/oncall/inbound/{id}   (admin) the URL stops working; open incidents stay
+POST   /hooks/alerts/{token}   no sign-in (the token is the secret): an Alertmanager v4,
+                                 Grafana or generic payload (at most 1 MiB, 100 alerts per
+                                 call, the rest dropped) → 202 {"alerts","firing",
+                                 "resolved","dropped"}; incidents are opened and paged after
+                                 the answer; 400 unreadable, 413 too big, 503 read-only
 GET    /api/me/contacts        the caller's contact methods (URLs and tokens as "url_set")
 PUT    /api/me/contacts        [{kind: email|slack|discord|teams|telegram|ntfy|webhook, url,
                                  token,chat,topic,to,via (email: the email channel that
