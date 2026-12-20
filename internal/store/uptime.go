@@ -257,7 +257,37 @@ type StatusPage struct {
 	Subscriptions *PageSubscriptions `json:"subscriptions,omitempty"`
 	// Maintenance windows, by start (managed through their own endpoints).
 	Maintenance []Maintenance `json:"maintenance,omitempty"`
-	Index       uint64        `json:"-"`
+	// Branding: the page's logo, favicon, colors, links and footer.
+	Branding *StatusBranding `json:"branding,omitempty"`
+	Index    uint64          `json:"-"`
+}
+
+// StatusBranding is how a status page looks: no HTML or CSS of the
+// owner's, only these validated values (server/statusbrand.go).
+type StatusBranding struct {
+	Logo    *BrandImage `json:"logo,omitempty"`
+	Favicon *BrandImage `json:"favicon,omitempty"`
+	Accent  string      `json:"accent,omitempty"` // #rrggbb
+	Theme   string      `json:"theme,omitempty"`  // auto (default) | light | dark
+	Links   []BrandLink `json:"links,omitempty"`  // in the page's header
+	Footer  string      `json:"footer,omitempty"` // plain text
+}
+
+// BrandImage is an https URL or an uploaded image. An upload is sent as
+// a data: URL in Data and kept in its own variable
+// (flotila/uptime/page-assets/<page>/<kind>); the page's record keeps its
+// type, size and hash, and a PUT with just the hash keeps it.
+type BrandImage struct {
+	URL  string `json:"url,omitempty"`
+	Data string `json:"data,omitempty"` // in a PUT only, never stored or returned
+	Type string `json:"type,omitempty"`
+	Hash string `json:"hash,omitempty"`
+	Size int    `json:"size,omitempty"`
+}
+
+type BrandLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"` // https: or mailto:
 }
 
 type PageSubscriptions struct {

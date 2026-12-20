@@ -495,6 +495,10 @@ POST   /api/status-pages/{name}/incidents       {"title","impact","components","
 POST   /api/status-pages/{name}/incidents/{id}  {"status","message"}: an update ("resolved" closes it)
 DELETE /api/status-pages/{name}/incidents/{id}
                                  PUT also takes "subscriptions": {"email": true, "via": "<email channel>"}
+                                 and "branding": {"logo","favicon": {"url": https} | {"data": "data:image/
+                                 png|jpeg|webp|svg+xml;base64,..."} (48 KiB) | {"hash"} (keep the upload),
+                                 "accent": "#rrggbb", "theme": auto|light|dark, "links": [{"label","url"}]
+                                 (5, https/mailto), "footer" (200)}; GET returns images as {"type","hash","size"}
 GET    /api/status-pages/{name}/subscribers     [{"id","kind","email","url","confirmed","created","by"}]
 POST   /api/status-pages/{name}/subscribers     {"email"} (sends a confirmation) | {"webhook": url}
                                  → {"subscriber", "secret"} (the webhook's signing secret, once)
@@ -505,6 +509,7 @@ GET    /status/{name}            the public page (no auth); /status/{name}/statu
                                  (with "maintenance" and "subscribe"); POST /status/{name}/subscribe
                                  (form "email"); GET /status/{name}/confirm/{token};
                                  GET|POST /status/{name}/unsubscribe/{token} (GET asks, POST does)
+                                 GET /status/{name}/logo|favicon: an uploaded branding image
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
 GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens

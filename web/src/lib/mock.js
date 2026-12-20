@@ -3168,6 +3168,8 @@ const deployHooksMock = {}
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',
   subscriptions: { email: true, via: 'ops-mail' },
+  branding: { accent: '#7c3aed', theme: 'auto', footer: '© Shop Ltd. · Questions: help@shop.example.com',
+    links: [{ label: 'Shop', url: 'https://shop.example.com' }, { label: 'Support', url: 'mailto:help@shop.example.com' }] },
   maintenance: [{ id: '9a8b7c6d5e4f', title: 'Payment provider migration', message: 'Card payments may fail for a few minutes; invoices keep working.', components: ['Payments'],
     from: new Date(Date.now() + 2 * 864e5).toISOString(), until: new Date(Date.now() + 2 * 864e5 + 2 * 36e5).toISOString(), by: 'admin', created: mins(60), told: 'announced' }],
   components: [{ name: 'Storefront', check: 'shop--storefront' }, { name: 'API', check: 'shop--api' }, { name: 'Payments', check: 'shop--payments' }],
@@ -3186,6 +3188,27 @@ const statusSubsMock = {
     { id: 's3', kind: 'email', email: 'cleo@example.net', confirmed: false, created: mins(4) },
     { id: 's4', kind: 'webhook', url: 'https://hooks.partner.example/flotila', confirmed: true, created: mins(60 * 24 * 30), by: 'admin' },
   ],
+}
+// mockBranding checks a status page's branding like the server and turns
+// uploads into their type, size and hash.
+function mockBranding(old, b) {
+  if (b.accent && !/^#[0-9a-fA-F]{6}$/.test(b.accent)) fail(422, `branding.accent "${b.accent}": a color as #rrggbb`)
+  if ((b.links ?? []).length > 5) fail(422, 'branding.links: at most 5')
+  for (const [i, l] of (b.links ?? []).entries()) if (!/^(https:\/\/.+|mailto:.+@.+)$/.test(l.url)) fail(422, `branding.links[${i}].url "${l.url}": an https or mailto URL`)
+  const out = { ...b, theme: b.theme || 'auto', accent: b.accent?.toLowerCase() }
+  for (const k of ['logo', 'favicon']) {
+    const im = b[k]
+    if (!im) continue
+    if (im.url) { if (!/^https:\/\/./.test(im.url)) fail(422, `branding.${k}.url: an https URL`); out[k] = { url: im.url } }
+    else if (im.data) {
+      const type = im.data.slice(5, im.data.indexOf(';'))
+      let h = 0
+      for (let i = 0; i < im.data.length; i++) h = (h * 31 + im.data.charCodeAt(i)) >>> 0
+      out[k] = { type, hash: h.toString(16).padStart(8, '0').repeat(2), size: Math.round((im.data.length - im.data.indexOf(',') - 1) * 3 / 4) }
+    } else if (old?.[k]?.hash === im.hash) out[k] = old[k]
+    else fail(422, `branding.${k}: no uploaded image ${im.hash} on this page; upload it again`)
+  }
+  return out
 }
 function uptimeMock(method, p, body, url) {
   let m
@@ -3259,8 +3282,9 @@ function uptimeMock(method, p, body, url) {
     }
     if (method === 'GET') { if (!sp) fail(404, 'not found'); return structuredClone(sp) }
     if (method === 'DELETE') { statusPagesMock.splice(statusPagesMock.indexOf(sp), 1); return null }
+    if (body.branding) body.branding = mockBranding(sp?.branding, body.branding)
     if (!sp) { sp = { name, incidents: [] }; statusPagesMock.push(sp) }
-    Object.assign(sp, body)
+    Object.assign(sp, { branding: undefined }, body)
     return structuredClone(sp)
   }
   fail(404, 'not found')
