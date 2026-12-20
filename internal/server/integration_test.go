@@ -10927,6 +10927,87 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("status page branding", func(t *testing.T) {
+		// A page's logo (uploaded, served from its own route), favicon by
+		// URL, accent, theme, header links and footer, on the page's path
+		// and its own domain; bad values refused; no inline scripts.
+		root.t = t
+		const pr = "itbrand"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		page := "itbrand-status"
+		png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+		upload := "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)
+		branding := map[string]any{"logo": map[string]any{"data": upload}, "favicon": map[string]any{"url": "https://cdn.example/fav.png"},
+			"accent": "#FF0066", "theme": "dark", "footer": "Acme <Inc>",
+			"links": []any{map[string]any{"label": "Support", "url": "mailto:help@acme.example"}, map[string]any{"label": "Website", "url": "https://acme.example"}}}
+		body := map[string]any{"project": pr, "title": "Acme", "domain": "brand.it.localhost", "components": []any{}, "branding": branding}
+		for _, bad := range []map[string]any{{"accent": "red"}, {"theme": "neon"}, {"links": []any{map[string]any{"label": "x", "url": "javascript:alert(1)"}}},
+			{"logo": map[string]any{"data": "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(`<svg onload="alert(1)"/>`))}},
+			{"logo": map[string]any{"hash": "0000"}}} {
+			root.must(422, "PUT", "/api/status-pages/"+page, map[string]any{"project": pr, "title": "Acme", "branding": bad})
+		}
+		p := root.must(200, "PUT", "/api/status-pages/"+page, body)
+		defer root.call("DELETE", "/api/status-pages/"+page, nil)
+		hash, _ := get(p, "branding", "logo", "hash").(string)
+		if hash == "" || get(p, "branding", "logo", "data") != nil || get(p, "branding", "accent") != "#ff0066" || get(p, "branding", "logo", "type") != "image/png" {
+			t.Fatalf("branding: %v", get(p, "branding"))
+		}
+		fetch := func(path, host string) (*http.Response, string) {
+			req, _ := http.NewRequest("GET", hs.URL+path, nil)
+			req.Host = host
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp, string(b)
+		}
+		for _, c := range []struct{ base, host string }{{"/status/" + page, ""}, {"", "brand.it.localhost"}} {
+			path := c.base
+			if c.host != "" {
+				path = "/status/_domain/"
+			}
+			resp, html := fetch(path, c.host)
+			for _, want := range []string{`data-theme="dark"`, "--accent:#ff0066", `src="` + c.base + `/logo?v=` + hash + `"`, `href="https://cdn.example/fav.png"`,
+				`href="mailto:help@acme.example"`, "Acme &lt;Inc&gt;"} {
+				if resp.StatusCode != 200 || !strings.Contains(html, want) {
+					t.Fatalf("%s (%d) lacks %q:\n%s", path, resp.StatusCode, want, html)
+				}
+			}
+			if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "script-src") || !strings.Contains(csp, "https://cdn.example") {
+				t.Fatalf("csp: %s", csp)
+			}
+			logo := "/status/" + page + "/logo?v=" + hash
+			if c.host != "" {
+				logo = "/status/_domain/logo?v=" + hash
+			}
+			resp, img := fetch(logo, c.host)
+			if resp.StatusCode != 200 || img != string(png) || resp.Header.Get("Content-Type") != "image/png" || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") ||
+				!strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") {
+				t.Fatalf("logo %d %q %v", resp.StatusCode, img, resp.Header)
+			}
+		}
+		// Saved again with the hash: the upload stays; without a logo it goes.
+		branding["logo"] = map[string]any{"hash": hash}
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		if a, err := s.store.GetStatusAsset(page, "logo"); err != nil || a.Hash != hash {
+			t.Fatalf("kept logo: %v %v", a, err)
+		}
+		delete(branding, "logo")
+		if p := root.must(200, "PUT", "/api/status-pages/"+page, body); get(p, "branding", "logo") != nil {
+			t.Fatalf("logo left: %v", get(p, "branding"))
+		}
+		if _, err := s.store.GetStatusAsset(page, "logo"); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("logo asset after removal: %v", err)
+		}
+		s.statusPages.forget()
+		if resp, _ := fetch("/status/"+page+"/logo", ""); resp.StatusCode != 404 {
+			t.Fatalf("removed logo: %d", resp.StatusCode)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

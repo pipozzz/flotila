@@ -81,7 +81,8 @@ func (s *Server) getStatusPage(w http.ResponseWriter, r *http.Request) {
 // components); its incidents are kept.
 func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 	var b store.StatusPage
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil {
+	// Room for two uploaded images (statusbrand.go).
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10+2*brandImageMax)).Decode(&b); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
@@ -103,6 +104,17 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	uploads, keep, err := validBranding(b.Branding)
+	if err == nil {
+		err = s.checkKeptImages(name, b.Branding, keep)
+	}
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if bb := b.Branding; bb != nil && bb.Logo == nil && bb.Favicon == nil && bb.Accent == "" && bb.Theme == "auto" && len(bb.Links) == 0 && bb.Footer == "" {
+		b.Branding = nil // the default look
+	}
 	for range 5 {
 		old, err := s.store.GetStatusPage(name)
 		switch {
@@ -119,7 +131,15 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		b.Name = name
+		for kind, a := range uploads { // before the record that names them
+			if err := s.store.PutStatusAsset(name, kind, a); err != nil {
+				httpErr(w, 500, err)
+				return
+			}
+		}
+		uploads = nil
 		if err := s.store.PutStatusPage(&b); err == nil {
+			s.dropUnusedImages(&b)
 			s.statusPages.forget()
 			if err := s.syncStatusDomains(); err != nil {
 				slog.Warn("status pages: edge domains", "err", err)
@@ -227,6 +247,8 @@ func (s *Server) deleteStatusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.DeleteStatusPageData(p.Name)
+	p.Branding = nil
+	s.dropUnusedImages(p)
 	s.deleteBadgesOf(p.Project, store.BadgePage, p.Name)
 	s.statusPages.forget()
 	if err := s.syncStatusDomains(); err != nil {
@@ -409,6 +431,8 @@ type publicStatus struct {
 	Updated     time.Time           `json:"updated"`
 	// Subscribe: visitors can subscribe by email (the page's form).
 	Subscribe bool `json:"subscribe,omitempty"`
+	// Branding of the HTML page (statusbrand.go).
+	Branding *store.StatusBranding `json:"-"`
 }
 
 type publicMaintenance struct {
@@ -451,7 +475,7 @@ type publicUpdate struct {
 func (s *Server) publicView(p *store.StatusPage, now time.Time) *publicStatus {
 	v := &publicStatus{Title: p.Title, Description: p.Description, Status: "operational", Components: []publicComponent{},
 		Incidents: []publicIncident{}, Maintenance: []publicMaintenance{}, Updated: now,
-		Subscribe: p.Subscriptions != nil && p.Subscriptions.Email}
+		Subscribe: p.Subscriptions != nil && p.Subscriptions.Email, Branding: p.Branding}
 	inMaint, allMaint := activeMaintenance(p, now)
 	for _, mt := range p.Maintenance {
 		if !now.Before(mt.Until) {
@@ -532,6 +556,7 @@ type statusCache struct {
 	views   map[string]cachedView
 	domains map[string]string
 	domAt   time.Time
+	assets  map[string]cachedAsset // page/kind → uploaded image
 }
 
 type cachedView struct {
@@ -541,7 +566,7 @@ type cachedView struct {
 
 func (c *statusCache) forget() {
 	c.mu.Lock()
-	c.views, c.domains = nil, nil
+	c.views, c.domains, c.assets = nil, nil, nil
 	c.mu.Unlock()
 }
 
@@ -594,6 +619,13 @@ func (s *Server) pageForDomain(host string) (string, error) {
 	return s.statusPages.domains[host], nil
 }
 
+// statusPageData is what the page's template gets.
+type statusPageData struct {
+	*publicStatus
+	Action   string
+	Branding brandingView
+}
+
 //go:embed statuspage.html
 var statusPageHTML string
 
@@ -640,7 +672,7 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 		s.publicSubscription(w, r, name, rest, r.PathValue("name") == "_domain")
 		return
 	}
-	if rest != "" && rest != "status.json" {
+	if rest != "" && rest != "status.json" && !slices.Contains(brandKinds, rest) {
 		http.NotFound(w, r)
 		return
 	}
@@ -653,6 +685,10 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	if slices.Contains(brandKinds, rest) {
+		s.serveStatusAsset(w, r, name, rest)
+		return
+	}
 	w.Header().Set("Cache-Control", "public, max-age=15")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if rest == "status.json" {
@@ -660,16 +696,14 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, v)
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'")
-	action := "/status/" + name + "/subscribe"
+	base := "/status/" + name
 	if r.PathValue("name") == "_domain" {
-		action = "/subscribe"
+		base = ""
 	}
-	if err := statusTmpl.Execute(w, struct {
-		*publicStatus
-		Action string
-	}{v, action}); err != nil {
+	bv := brandingFor(v.Branding, base)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", statusCSP(bv))
+	if err := statusTmpl.Execute(w, statusPageData{v, base + "/subscribe", bv}); err != nil {
 		slog.Warn("status page", "err", err)
 	}
 }

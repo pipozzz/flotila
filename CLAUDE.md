@@ -318,7 +318,10 @@ alert; `server/uptime.go`; heartbeat checks pinged at `/ping/<token>[/start|/fai
 subscribers (email double opt-in through an email channel, signed webhooks; an outbox sent by a
 loop under a lease, `server/statussubs.go`, `store/statussubs.go`) and an
 own domain through the edge (`STATUS_DOMAINS`, `server/statuspages.go`,
-docs/guide/uptime.md); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+docs/guide/uptime.md) and branding (logo and favicon uploaded into
+`flotila/uptime/page-assets/<page>/<kind>` or by https URL, served at
+`/status/<page>/logo`, accent, theme, header links, footer; no HTML or
+scripts, `server/statusbrand.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page;
 hash chain `prev`/`hash` per event, `GET /api/events/verify` and

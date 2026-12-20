@@ -39,3 +39,21 @@ export function lastDays(days = [], n = 90) {
 }
 
 export const every = (s) => (s % 3600 === 0 ? `every ${s / 3600} h` : s % 60 === 0 ? `every ${s / 60} min` : `every ${s} s`)
+
+// Status page branding (server/statusbrand.go).
+export const brandImageMax = 48 * 1024 // base64 characters of an upload
+export const brandTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']
+export const brandThemes = ['auto', 'light', 'dark']
+const brandImageForm = (im) => ({ mode: !im ? 'none' : im.url ? 'url' : 'upload', url: im?.url ?? '', data: '', hash: im?.hash ?? '', type: im?.type ?? '', size: im?.size ?? 0 })
+// brandingForm: the form state of a page's branding.
+export const brandingForm = (b) => ({ logo: brandImageForm(b?.logo), favicon: brandImageForm(b?.favicon), accent: b?.accent ?? '', theme: b?.theme || 'auto',
+  links: (b?.links ?? []).map((l) => ({ ...l })), footer: b?.footer ?? '' })
+const brandImageBody = (im) => im.mode === 'url' && im.url.trim() ? { url: im.url.trim() }
+  : im.mode === 'upload' && im.data ? { data: im.data } : im.mode === 'upload' && im.hash ? { hash: im.hash } : undefined
+// brandingBody: what a PUT sends (undefined: the default look).
+export function brandingBody(f) {
+  const b = { logo: brandImageBody(f.logo), favicon: brandImageBody(f.favicon), accent: f.accent.trim() || undefined, theme: f.theme === 'auto' ? undefined : f.theme,
+    links: f.links.filter((l) => l.label.trim() || l.url.trim()).map((l) => ({ label: l.label.trim(), url: l.url.trim() })), footer: f.footer.trim() || undefined }
+  if (!b.links.length) delete b.links
+  return Object.values(b).some((x) => x !== undefined) ? b : undefined
+}

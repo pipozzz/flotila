@@ -131,6 +131,41 @@ curl -X POST $FLOTILA/api/status-pages/shop/incidents -H "Authorization: Bearer 
   -d '{"title":"Payments time out","impact":"minor","components":["Storefront"],"message":"Looking into it"}'
 ```
 
+### Branding
+
+A page's **Branding** (in its settings, with a live preview of the header)
+gives it your look. Everything is a checked value: there is no custom HTML
+or CSS.
+
+- **Logo** and **favicon**: an uploaded PNG, JPEG, WebP or SVG (at most
+  48 KiB as base64, about 36 KiB of image) or an https URL. Uploads are
+  kept in the control plane (`flotila/uptime/page-assets/<page>/<kind>`)
+  and served at `/status/<name>/logo` and `/status/<name>/favicon` (on the
+  page's own domain: `/logo`, `/favicon`), cached by their hash. An SVG
+  with scripts, event handlers, `javascript:` or references outside
+  itself is refused; the page only ever shows it as an image.
+- **Accent color** (`#rrggbb`): the line under the header, the links and
+  the subscribe button.
+- **Theme**: `auto` (the visitor's system setting, the default), `light`
+  or `dark`.
+- **Header links**: up to 5, a label of up to 40 characters and an
+  `https:` or `mailto:` URL (your website, support).
+- **Footer**: plain text of up to 200 characters.
+
+The public page allows no scripts at all (`Content-Security-Policy:
+default-src 'none'`), and images only from the control plane and the
+hosts of the logo and favicon URLs. A PUT replaces the branding; to keep
+an uploaded image, send its `hash` back (the UI does).
+
+```sh
+curl -X PUT $FLOTILA/api/status-pages/shop -H "Authorization: Bearer $TOKEN" \
+  -d '{"project":"shop","title":"Shop status","components":[],
+       "branding":{"logo":{"data":"data:image/png;base64,iVBORw0KGgo..."},
+                   "favicon":{"url":"https://cdn.example.com/favicon.png"},
+                   "accent":"#7c3aed","theme":"dark","footer":"© Shop Ltd.",
+                   "links":[{"label":"Support","url":"mailto:help@shop.example.com"}]}}'
+```
+
 ### Scheduled maintenance
 
 **Schedule maintenance** on the page (deployer) takes a title, a window

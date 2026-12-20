@@ -141,6 +141,20 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   marker written by check-and-set before the message is queued, so each
   transition is announced once; checks of components in a window are
   skipped by the uptime loop and the `check_down` observation.
+- **Status page branding** is values, never markup: a logo and favicon
+  (upload or https URL), a `#rrggbb` accent, a theme, up to 5
+  https/mailto links and a plain-text footer, all escaped by the page's
+  template; the accent goes into CSS only after the regexp. Uploads live
+  in their own variable per page and kind
+  (`flotila/uptime/page-assets/<page>/<kind>`, base64 at most 48 KiB):
+  two images would not fit next to the incidents in the 64 KiB page
+  variable. The record keeps the type, size and hash; a PUT that sends
+  the hash back keeps the upload, and the page links `logo?v=<hash>` so
+  the image can be cached as immutable. An SVG is shown only as an
+  `<img>` (scripts never run there) and the image route answers with
+  `CSP: sandbox`, and on top of that SVGs with scripts, handlers or
+  external references are refused. The page's CSP forbids scripts and
+  allows images only from itself and the hosts of the image URLs.
 - **Heartbeat checks** are the same records with `type: heartbeat`: the
   job pings `/ping/<token>` on any replica, so pings update the check's
   state with check-and-set (`UpdateCheckState`), and the lease holder of

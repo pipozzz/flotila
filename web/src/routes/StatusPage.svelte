@@ -11,7 +11,8 @@
   import { href, go } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { checkStatus, incidentStatuses, impacts, impactTone, cap } from '../lib/uptime.js'
+  import StatusBranding from '../components/StatusBranding.svelte'
+  import { checkStatus, incidentStatuses, impacts, impactTone, cap, brandingForm, brandingBody } from '../lib/uptime.js'
 
   let { name } = $props()
   let page = $state(null)
@@ -30,7 +31,8 @@
   }
   load()
   const settingsOf = (p) => ({ title: p.title, description: p.description ?? '', domain: p.domain ?? '', components: p.components.map((c) => ({ ...c })),
-    subscriptions: { email: !!p.subscriptions?.email, via: p.subscriptions?.via ?? '' } })
+    subscriptions: { email: !!p.subscriptions?.email, via: p.subscriptions?.via ?? '' }, branding: brandingForm(p.branding) })
+  let brandSrcs = $state({}) // hash → data URL of the images uploaded here (the preview)
   // Email channels for the subscriptions (the list is for admins; others type the name).
   let mailChannels = $state([])
   api.notifications().then((n) => (mailChannels = n.channels.filter((c) => c.kind === 'email').map((c) => c.name))).catch(() => {})
@@ -45,7 +47,8 @@
     saving = true
     try {
       page = await api.putStatusPage(name, { project: page.project, title: f.title, description: f.description, domain: f.domain.trim(), components: f.components,
-        subscriptions: f.subscriptions.email ? { email: true, via: f.subscriptions.via.trim() } : undefined })
+        subscriptions: f.subscriptions.email ? { email: true, via: f.subscriptions.via.trim() } : undefined, branding: brandingBody(f.branding) })
+      for (const k of ['logo', 'favicon']) if (f.branding[k].data && page.branding?.[k]?.hash) brandSrcs[page.branding[k].hash] = f.branding[k].data
       f = settingsOf(page)
       toast('Saved')
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
@@ -317,6 +320,15 @@
             </Field>
           {/if}
         </div>
+        <details class="group rounded-xl border border-line" open={!!page.branding}>
+          <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-[13px] font-medium">
+            <Icon name="chevron" class="size-3.5 text-faint transition-transform group-open:rotate-90" />Branding
+            <span class="font-normal text-faint">· logo, favicon, colors, links and footer</span>
+          </summary>
+          <div class="border-t border-line p-4">
+            <StatusBranding bind:value={f.branding} title={f.title} base={`${location.origin}/status/${page.name}`} srcs={brandSrcs} />
+          </div>
+        </details>
         <div class="flex justify-end gap-2">
           {#if dirty}<button type="button" class="btn-outline" onclick={() => (f = settingsOf(page))}>Discard</button>{/if}
           <button type="submit" class="btn-primary" disabled={!dirty || saving}>{saving ? 'Saving…' : 'Save page'}</button>
