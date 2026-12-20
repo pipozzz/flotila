@@ -53,7 +53,9 @@ Consul on 18500, so a local cluster on the default ports is untouched), runs
 through the API like a user: project, Redis, an app with two services linked to
 it (healthy deployments), PATCH, export → plan → apply, roles and project
 limits, templates, an image watch against a fake registry, a rollout, copying an
-environment, and deleting everything. CI (`.github/workflows/ci.yml`) runs gofmt,
+environment, and deleting everything. CI runs it in two halves in parallel
+(`FLOTILA_IT_PART=1/2` and `2/2`, each on its own agents; both run the
+setup steps and the final delete). CI (`.github/workflows/ci.yml`) runs gofmt,
 vet, the unit tests with `-race`, the integration test, the UI build and the
 Docker image build on every push and pull request.
 
