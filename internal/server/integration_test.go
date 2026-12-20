@@ -10741,6 +10741,101 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("cost reports", func(t *testing.T) {
+		// Monthly cost reports in a project of its own: a sample by the
+		// loop's per-project step, the month's report as JSON and CSV, one
+		// generated now, the month finished at the next month's start.
+		root.t = t
+		const cp = "itcostrep"
+		root.must(200, "PUT", "/api/projects/"+cp, map[string]any{"environments": []string{"prod"}, "budget": map[string]any{"monthly": 100}})
+		defer root.call("DELETE", "/api/projects/"+cp, nil)
+		root.must(422, "POST", "/api/projects/"+cp+"/cost-reports", nil) // no prices
+		root.must(200, "PUT", "/api/pricing", map[string]any{"currency": "EUR", "cpu_ghz_month": 10, "memory_gb_month": 4})
+		defer root.call("DELETE", "/api/pricing", nil)
+		id := cp + "--prod--web"
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 100, "memory_mb": 256}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitHealthy(t, root, "apps", id, 0)
+		pr, err := s.store.GetProject(cp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UTC()
+		month := store.CostMonth(now)
+		defer func() {
+			ms, _ := s.store.ListCostMonths()
+			for _, m := range ms[cp] {
+				s.store.DeleteCostRecord(cp, m)
+			}
+		}()
+		// Samples until the job summary shows the instance running.
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			s.store.DeleteCostRecord(cp, month)
+			if err := s.costReportProject(context.Background(), pr, nil, now); err != nil {
+				t.Fatal(err)
+			}
+			if rec, err := s.store.GetCostRecord(cp, month); err == nil && len(rec.Items) == 1 && rec.Items[0].Instances == 1 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no sample with the running instance")
+			}
+		}
+		// Within the hour: no second sample.
+		if err := s.costReportProject(context.Background(), pr, []string{month}, now.Add(10*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if rec, _ := s.store.GetCostRecord(cp, month); rec.Samples != 1 {
+			t.Fatalf("samples: %d", rec.Samples)
+		}
+		l := root.must(200, "GET", "/api/costs/reports?project="+cp, nil)
+		if fmt.Sprint(get(l, "projects", 0, "months")) != "["+month+"]" || get(l, "current") != month {
+			t.Fatalf("list: %v", l)
+		}
+		root.must(422, "GET", "/api/projects/"+cp+"/cost-reports/2026-13", nil)
+		root.must(404, "GET", "/api/projects/"+cp+"/cost-reports/2001-01", nil)
+		rep := root.must(200, "GET", "/api/projects/"+cp+"/cost-reports/"+month, nil)
+		// 100 MHz × 10 + 256 MB × 4 a month = 1 + 1 = 2.
+		if get(rep, "status") != "partial" || get(rep, "currency") != "EUR" || get(rep, "items", 0, "id") != id ||
+			get(rep, "total", "monthly", "total") != 2.0 || get(rep, "total", "budget") != 100.0 {
+			t.Fatalf("report: %v", rep)
+		}
+		csv := fmt.Sprint(root.must(200, "GET", "/api/projects/"+cp+"/cost-reports/"+month+"?format=csv", nil))
+		if !strings.HasPrefix(csv, "month,status,from,to,project,") || !strings.Contains(csv, ",prod,app,"+id+",1,100,256,0,") || !strings.Contains(csv, ",project,") {
+			t.Fatalf("csv:\n%s", csv)
+		}
+		root.must(422, "GET", "/api/projects/"+cp+"/cost-reports/"+month+"?format=xml", nil)
+		g := root.must(200, "POST", "/api/projects/"+cp+"/cost-reports", nil)
+		if get(g, "samples") != 2.0 || !strings.Contains(fmt.Sprint(get(g, "notes")), "not stored") {
+			t.Fatalf("generated: %v", g)
+		}
+		if rec, _ := s.store.GetCostRecord(cp, month); rec.Samples != 1 {
+			t.Fatalf("generating stored a sample: %d", rec.Samples)
+		}
+		// A deployer of the project sees no reports.
+		root.must(200, "PUT", "/api/users/itcostrep", map[string]any{"role": "deployer", "projects": []string{cp}})
+		defer root.call("DELETE", "/api/users/itcostrep", nil)
+		tok := root.must(200, "POST", "/api/users/itcostrep/tokens", map[string]any{"name": "d"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "GET", "/api/projects/"+cp+"/cost-reports/"+month, nil)
+		if n := len(get(dep.must(200, "GET", "/api/costs/reports", nil), "projects").([]any)); n != 0 {
+			t.Fatalf("deployer lists %d projects", n)
+		}
+		// The next month: this one is final, the new one sampled.
+		start, _ := time.Parse("2006-01", month)
+		next := start.AddDate(0, 1, 0).Add(5 * time.Minute)
+		if err := s.costReportProject(context.Background(), pr, []string{month}, next); err != nil {
+			t.Fatal(err)
+		}
+		if f := root.must(200, "GET", "/api/projects/"+cp+"/cost-reports/"+month, nil); get(f, "status") != "final" || get(f, "to") != start.AddDate(0, 1, 0).Format(time.RFC3339) {
+			t.Fatalf("final: %v", f)
+		}
+		if _, err := s.store.GetCostRecord(cp, store.CostMonth(next)); err != nil {
+			t.Fatalf("next month: %v", err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

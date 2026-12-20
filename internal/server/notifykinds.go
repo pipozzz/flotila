@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"mime"
@@ -239,21 +240,48 @@ func mailMessage(c *store.Channel, e event) []byte {
 	// Dot-stuffing is done by the smtp package's data writer; normalize
 	// line ends to CRLF.
 	crlf := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n") }
+	// The body: plain text, or text and HTML as alternatives; with files
+	// it is the first part of a multipart/mixed.
+	var ctype string
+	var content strings.Builder
 	if e.html == "" {
-		hdr("Content-Type", "text/plain; charset=utf-8")
-		hdr("Content-Transfer-Encoding", "8bit")
-		b.WriteString("\r\n" + crlf(body))
+		ctype = "text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit"
+		content.WriteString(crlf(body))
+	} else {
+		boundary := fmt.Sprintf("flotila-%x", time.Now().UnixNano())
+		ctype = `multipart/alternative; boundary="` + boundary + `"`
+		for _, part := range [][2]string{{"text/plain", body}, {"text/html", e.html}} {
+			content.WriteString("--" + boundary + "\r\nContent-Type: " + part[0] + "; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+			content.WriteString(crlf(part[1]) + "\r\n")
+		}
+		content.WriteString("--" + boundary + "--\r\n")
+	}
+	if len(e.files) == 0 {
+		hdr("Content-Type", ctype)
+		b.WriteString("\r\n" + content.String())
 		return []byte(b.String())
 	}
-	boundary := fmt.Sprintf("flotila-%x", time.Now().UnixNano())
-	hdr("Content-Type", `multipart/alternative; boundary="`+boundary+`"`)
-	b.WriteString("\r\n")
-	for _, part := range [][2]string{{"text/plain", body}, {"text/html", e.html}} {
-		b.WriteString("--" + boundary + "\r\nContent-Type: " + part[0] + "; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
-		b.WriteString(crlf(part[1]) + "\r\n")
+	mixed := fmt.Sprintf("flotila-mixed-%x", time.Now().UnixNano())
+	hdr("Content-Type", `multipart/mixed; boundary="`+mixed+`"`)
+	b.WriteString("\r\n--" + mixed + "\r\nContent-Type: " + ctype + "\r\n\r\n" + content.String() + "\r\n")
+	for _, f := range e.files {
+		b.WriteString("--" + mixed + "\r\nContent-Type: " + f.Type + "\r\nContent-Transfer-Encoding: base64\r\n")
+		b.WriteString(`Content-Disposition: attachment; filename="` + f.Name + "\"\r\n\r\n")
+		enc := base64.StdEncoding.EncodeToString(f.Data)
+		for len(enc) > 76 {
+			b.WriteString(enc[:76] + "\r\n")
+			enc = enc[76:]
+		}
+		b.WriteString(enc + "\r\n")
 	}
-	b.WriteString("--" + boundary + "--\r\n")
+	b.WriteString("--" + mixed + "--\r\n")
 	return []byte(b.String())
+}
+
+// mailFile is an email attachment (Name: plain ASCII, no quotes).
+type mailFile struct {
+	Name, Type string
+	Data       []byte
 }
 
 var (

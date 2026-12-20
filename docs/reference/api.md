@@ -203,10 +203,12 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  cannot be recorded (an admin of the project; omitted keeps it,
                                  {} removes it), see [Terminal recording](/guide/terminal-recording)
                                  "digest":{"frequency":"weekly|daily","day":"monday","hour":9,
-                                 "time_zone":"Europe/Bratislava","channels":["ops"]}: the
-                                 project's summary (an admin of the project; channels must
-                                 exist, take the project, not PagerDuty; omitted keeps it, {}
-                                 removes it), see [Digests](/guide/notifications#digests)
+                                 "time_zone":"Europe/Bratislava","channels":["ops"],
+                                 "cost_report":true}: the project's summary, and with
+                                 cost_report each final monthly cost report on the 1st (an
+                                 admin of the project; channels must exist, take the project,
+                                 not PagerDuty; omitted keeps it, {} removes it), see
+                                 [Digests](/guide/notifications#digests)
 GET    /api/policies             {"policies":[…]}: the global policies, for every project
 PUT    /api/policies             {"policies":[…]}: replace them (admin)
 GET    /api/projects/{project}/policies/violations  {"policies":n,"findings":[{"kind":"app"|
@@ -237,6 +239,22 @@ GET    /api/projects/{project}/costs?environment=  monthly cost estimate at the 
                                  instances,reserved,cost:{cpu,memory,volumes,total},running,
                                  running_cost}],"savings":{range,cpu,memory_mb,cost}} (costs
                                  absent without prices); see [Cost estimates](/guide/costs)
+GET    /api/costs/reports?project=  monthly cost reports where the caller is an admin of
+                                 the project: {"current":"YYYY-MM","projects":[{"project",
+                                 "months":["YYYY-MM",…]}]} (newest first, 24 months kept)
+GET    /api/projects/{project}/cost-reports/{month}?format=json|csv  one month (admin of the
+                                 project): {"project","month","status":final|partial,"from",
+                                 "to","hours","month_hours","samples","used_samples","currency",
+                                 "pricing","pricing_changed","budget_basis","items":[{id,kind,
+                                 environment,instances,cpu,memory_mb,volumes,reserved:{cpu,
+                                 memory,volumes,total},used,used_cpu,used_memory_mb}],
+                                 "environments":{env:{reserved,used,monthly,budget,forecast,
+                                 actual,percent}},"total":{…},"notes":[…]}; csv: a row per app
+                                 and database, environment and the project; see
+                                 [Monthly reports](/guide/costs#monthly-reports)
+POST   /api/projects/{project}/cost-reports?format=json|csv  the running month so far with a
+                                 sample taken now, not stored (admin of the project; 422
+                                 without prices)
 GET    /api/projects/{project}/traffic?range=24h  requests through the edge per app:
                                  {"range","available","reason","apps":[{"app","requests",
                                  "status_5xx","p95_ms","bytes"}]}

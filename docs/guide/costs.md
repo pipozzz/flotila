@@ -82,8 +82,8 @@ Terraform (`budget` of `flotila_project`) or in the project's PUT:
 - The **forecast** is the estimate's monthly figure: what the running
   instances and databases reserve now (`basis: reserved`, the default),
   or what they use (`running`, needs the metrics), as a month. It is not
-  what was spent so far: flotila keeps no ledger, so a change shows in
-  the forecast as soon as it runs.
+  what was spent so far (the [monthly reports](#monthly-reports) show
+  that), so a change shows in the forecast as soon as it runs.
 - Each **threshold** (percent of a budget, 80 and 100 by default, at most
   5) that a forecast reaches is an alert of kind `budget`
   ([alerts](/guide/notifications#alerts)): one per project or environment
@@ -95,6 +95,53 @@ Terraform (`budget` of `flotila_project`) or in the project's PUT:
 - Omitted in a project's PUT, the budget is kept; `{}` removes it.
   Without prices there is no forecast and no alert.
 
+## Monthly reports
+
+The estimate is a number of this moment; for chargeback, finance needs
+what a month cost. flotila samples every project's estimate once an hour
+(one replica, under a lease) and keeps the month's sums, so a report is
+the average of the month's samples:
+
+- per app and database: average instances, reserved CPU, memory and
+  volumes, the **reserved** cost and the **used** cost (from the samples
+  that had the metrics);
+- per environment and for the project, with the **budget** on its basis,
+  the actual cost against it, and the forecast at the month's first
+  sample;
+- the prices in force (the latest; each hour is priced at the prices of
+  that hour, and a change during the month is noted).
+
+The cost covers the part of the month the samples cover: a project
+created on the 16th (or a cluster that started sampling then) pays for
+half a month, and the report says so in its notes. A month without
+prices set has no samples and no report. On the 1st (UTC) the previous
+month's report becomes **final**; the running month's is **partial**,
+up to its latest sample.
+
+Reports are for the project's admins: the Monthly cost reports card under
+the estimate picks a month, shows the totals per environment and app, and
+downloads the CSV; **This month now** generates the running month with a
+sample taken now (not stored). Each project keeps 24 months, one Nomad
+variable per month (`flotila/cost-reports/<project>/<YYYY-MM>`, up to
+about 300 apps and databases per project); they stay after the project is
+deleted until they age out.
+
+The CSV has a row per app and database, then one per environment and one
+for the project:
+
+```
+month,status,from,to,project,environment,kind,id,instances,cpu_mhz,memory_mb,volumes,reserved_cpu,reserved_memory,reserved_volumes,reserved_total,used_total,budget,currency
+2026-11,final,2026-11-01T00:00:00Z,2026-12-01T00:00:00Z,shop,prod,app,shop--prod--web,2,1000,1024,0,10.00,5.00,0.00,15.00,7.50,,EUR
+2026-11,final,2026-11-01T00:00:00Z,2026-12-01T00:00:00Z,shop,prod,environment,,,,,,10.00,5.00,0.00,15.00,7.50,10.00,EUR
+2026-11,final,2026-11-01T00:00:00Z,2026-12-01T00:00:00Z,shop,,project,,,,,,12.50,7.50,0.50,20.50,7.50,20.00,EUR
+```
+
+**Delivery.** With `cost_report: true` in the project's
+[digest](/guide/notifications#digests), the final report goes to the
+digest's channels on the 1st: email with an HTML summary and the CSV
+attached, chat channels the totals. The digest itself shows last month's
+total in a line.
+
 ## API
 
 ```
@@ -102,6 +149,9 @@ GET    /api/pricing                     the prices ({"pricing": null} when none)
 PUT    /api/pricing                     set them (admin)
 DELETE /api/pricing                     remove them (admin)
 GET    /api/projects/{project}/costs    the estimate (?environment= for one)
+GET    /api/costs/reports               months with a report per project (its admins; ?project=)
+GET    /api/projects/{project}/cost-reports/{YYYY-MM}   one month (?format=json|csv)
+POST   /api/projects/{project}/cost-reports             the running month now (?format=json|csv)
 ```
 
 See the [API reference](/reference/api) for the fields.

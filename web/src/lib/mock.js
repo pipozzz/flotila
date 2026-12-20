@@ -2572,6 +2572,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (!pr.digest) fail(422, 'the project has no digest; set its frequency and channels first')
     return { sent: pr.digest.channels.length, errors: [] }
   }
+  if (p === '/api/costs/reports') {
+    const cur = new Date().toISOString().slice(0, 7)
+    const q = url.searchParams.get('project')
+    return { current: cur, projects: projects.filter((x) => !q || x.name === q).map((x) => ({ project: x.name, months: costMonths() })) }
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/cost-reports(?:\/([^/]+))?$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    if (!pricing) fail(422, 'no prices: set the cluster\'s prices first (PUT /api/pricing)')
+    const month = m[2] ? decodeURIComponent(m[2]) : new Date().toISOString().slice(0, 7)
+    if (m[2] && !costMonths().includes(month)) fail(404, `no cost report of ${pr.name} for ${month}`)
+    const r = costReportMock(pr, month, !m[2])
+    if (url.searchParams.get('format') === 'csv') return raw ? new Response(costReportCSV(r)) : costReportCSV(r)
+    return r
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/costs$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     const price = (cpu, mb, vols) => {
@@ -3899,3 +3913,73 @@ function wafMock(domain) {
 // Cluster prices for cost estimates (PUT /api/pricing): derived from a
 // server's monthly price.
 let pricing = { currency: 'EUR', cpu_ghz_month: 1.6, memory_gb_month: 1, volume_gb_month: 0.05, volume_size_gb: 10, node: { name: '4 vCPU / 16 GB server', monthly: 32, cpu_ghz: 10, memory_gb: 16 }, updated_by: 'admin' }
+
+// Monthly cost reports: the last six months (the running one partial).
+function costMonths() {
+  const d = new Date()
+  return Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1)).toISOString().slice(0, 7))
+}
+
+function costReportMock(pr, month, generated) {
+  const r2 = (x) => Math.round(x * 100) / 100
+  const start = new Date(`${month}-01T00:00:00Z`)
+  const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
+  const final = end <= new Date()
+  const to = final ? end : new Date()
+  const monthHours = (end - start) / 3600e3, hours = Math.round(((to - start) / 3600e3) * 10) / 10, share = hours / monthHours
+  // Older months a little cheaper: the project grew.
+  const age = costMonths().indexOf(month), grow = 1 - 0.06 * Math.max(0, age)
+  const cost = (cpu, mb, vols, f = 1) => {
+    const c = { cpu: r2((cpu / 1000) * pricing.cpu_ghz_month * f), memory: r2((mb / 1024) * pricing.memory_gb_month * f), volumes: r2(vols * pricing.volume_size_gb * pricing.volume_gb_month * f) }
+    return { ...c, total: r2(c.cpu + c.memory + c.volumes) }
+  }
+  const items = []
+  for (const a of apps.filter((x) => x.project === pr.name)) {
+    let n = 0, cpu = 0, mb = 0, vols = 0
+    for (const sv of a.services ?? []) { const k = sv.count ?? 1; n += k; cpu += k * (sv.cpu || 200) * grow; mb += k * (sv.memory_mb || 256) * grow; vols += sv.volumes?.length ?? 0 }
+    items.push({ id: a.id, kind: 'app', environment: a.environment, instances: Math.round(n * grow * 10) / 10, cpu: Math.round(cpu), memory_mb: Math.round(mb), volumes: vols,
+      reserved: cost(cpu, mb, vols, share), used: cost(cpu * 0.35, mb * 0.6, vols, share), used_cpu: Math.round(cpu * 0.35), used_memory_mb: Math.round(mb * 0.6) })
+  }
+  for (const d of dbs.filter((x) => x.project === pr.name)) {
+    items.push({ id: d.id, kind: 'database', environment: d.environment, instances: 1, cpu: 500, memory_mb: 512, volumes: 1,
+      reserved: cost(500, 512, 1, share), used: cost(120, 300, 1, share), used_cpu: 120, used_memory_mb: 300 })
+  }
+  items.sort((a, b) => b.reserved.total - a.reserved.total || a.id.localeCompare(b.id))
+  const add = (a, b) => ({ cpu: r2(a.cpu + b.cpu), memory: r2(a.memory + b.memory), volumes: r2(a.volumes + b.volumes), total: r2(a.total + b.total) })
+  const zero = () => ({ cpu: 0, memory: 0, volumes: 0, total: 0 })
+  const sum = (list) => {
+    const s = { reserved: zero(), used: zero(), monthly: zero() }
+    for (const it of list) { s.reserved = add(s.reserved, it.reserved); s.used = add(s.used, it.used); s.monthly = add(s.monthly, share ? { cpu: r2(it.reserved.cpu / share), memory: r2(it.reserved.memory / share), volumes: r2(it.reserved.volumes / share), total: r2(it.reserved.total / share) } : zero()) }
+    return s
+  }
+  const environments = Object.fromEntries([...new Set(items.map((i) => i.environment))].map((e) => [e, sum(items.filter((i) => i.environment === e))]))
+  const total = sum(items)
+  const b = pr.budget
+  const withBudget = (s, amount) => {
+    if (!amount) return
+    const actual = b.basis === 'running' ? s.used.total : s.reserved.total
+    Object.assign(s, { budget: amount, actual, percent: Math.round((actual / amount) * 1000) / 10, forecast: r2(s.monthly.total * 0.95) })
+  }
+  if (b) {
+    withBudget(total, b.monthly)
+    for (const [e, v] of Object.entries(b.environments ?? {})) withBudget((environments[e] ??= sum([])), v)
+  }
+  const notes = []
+  if (generated) notes.push('Generated now: includes a sample of this moment, which is not stored.')
+  if (!final) notes.push(`The month is not over: the costs up to ${to.toUTCString().slice(5, 22)}.`)
+  if (age === 3) notes.push('Used costs from 690 of 720 samples: the metrics were not always there.')
+  const samples = Math.round(hours)
+  return { project: pr.name, month, status: final ? 'final' : 'partial', from: start.toISOString(), to: to.toISOString(), hours, month_hours: monthHours,
+    samples: samples + (generated ? 1 : 0), used_samples: samples + (generated ? 1 : 0) - (age === 3 ? 30 : 0), currency: pricing.currency, pricing,
+    ...(b ? { budget_basis: b.basis ?? 'reserved' } : {}), items, environments, total, notes }
+}
+
+function costReportCSV(r) {
+  const f2 = (v) => (v == null ? '' : v.toFixed(2))
+  const rows = [['month', 'status', 'from', 'to', 'project', 'environment', 'kind', 'id', 'instances', 'cpu_mhz', 'memory_mb', 'volumes', 'reserved_cpu', 'reserved_memory', 'reserved_volumes', 'reserved_total', 'used_total', 'budget', 'currency']]
+  const row = (env, kind, id, n, cpu, mb, vol, c, used, budget) => rows.push([r.month, r.status, r.from.replace('.000', ''), r.to.replace(/\.\d+Z$/, 'Z'), r.project, env, kind, id, n, cpu, mb, vol, f2(c.cpu), f2(c.memory), f2(c.volumes), f2(c.total), f2(used?.total), f2(budget), r.currency])
+  for (const it of r.items) row(it.environment, it.kind, it.id, it.instances, it.cpu, it.memory_mb, it.volumes, it.reserved, it.used)
+  for (const [e, s] of Object.entries(r.environments).sort(([a], [b]) => a.localeCompare(b))) row(e, 'environment', '', '', '', '', '', s.reserved, s.used, s.budget)
+  row('', 'project', '', '', '', '', '', r.total.reserved, r.total.used, r.total.budget)
+  return rows.map((x) => x.join(',')).join('\n') + '\n'
+}

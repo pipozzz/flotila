@@ -19,12 +19,14 @@ func TestDigestRender(t *testing.T) {
 	r.Cost = &digestCost{Currency: "EUR", Forecast: 82.5, Budget: &b, Percent: 82.5}
 	r.Expiring = []digestExpiry{{Kind: "environment", Name: "qa-1", At: r.To.Add(time.Hour)}}
 	r.Approvals = 2
+	used := 30.0
+	r.LastMonth = &digestMonth{Month: "2026-11", Status: "final", Currency: "EUR", Reserved: 75.5, Used: &used}
 	if r.title() != "Weekly digest: shop (Dec 14 – Dec 21)" {
 		t.Fatalf("title: %s", r.title())
 	}
 	txt := r.text()
 	for _, want := range []string{"Deploys: 12, 1 failed (change failure rate 8.33%)", "Alerts: 3 fired, 2 resolved in 10 min on average (service_down shop/production/web ×2)",
-		"Uptime: home 99.95%", "Cost: 82.50 EUR a month (82.5% of the 100.00 budget)", "Expires: environment qa-1", "Approvals waiting: 2"} {
+		"Uptime: home 99.95%", "Cost: 82.50 EUR a month (82.5% of the 100.00 budget)", "Expires: environment qa-1", "Approvals waiting: 2", "Last month's cost (November 2026): 75.50 EUR reserved, 30.00 EUR used"} {
 		if !strings.Contains(txt, want) {
 			t.Errorf("text lacks %q:\n%s", want, txt)
 		}

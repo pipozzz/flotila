@@ -12,6 +12,7 @@
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
+  import ProjectCostReports from '../components/ProjectCostReports.svelte'
   import ProjectDORA from '../components/ProjectDORA.svelte'
   import ProjectTraffic from '../components/ProjectTraffic.svelte'
   import ServiceMap from '../components/ServiceMap.svelte'
@@ -310,6 +311,7 @@
 
   <ProjectUsage {project} />
   <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
+  <ProjectCostReports {project} />
   <ProjectDORA {project} />
   <ProjectTraffic {project} />
 
