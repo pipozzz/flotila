@@ -3121,7 +3121,8 @@ function upgradeLogs(d) {
 // component opens (binary frames for bytes, JSON text frames for control).
 // ---- uptime checks and status pages ----
 const checkDefs = [
-  { id: 'shop--storefront', project: 'shop', name: 'storefront', type: 'http', target: 'https://shop.example.com/', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', keyword: 'Add to cart', base: 180, flaky: 0.004 },
+  { id: 'shop--storefront', project: 'shop', name: 'storefront', type: 'http', target: 'https://shop.example.com/', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', keyword: 'Add to cart', base: 180, flaky: 0.004,
+    locations: ['control-plane', 'edge'], down_when: 'majority', edge_down: 'edge:edge-sgp-1' },
   { id: 'shop--api', project: 'shop', name: 'api', type: 'http', target: 'https://api.shop.example.com/health', interval_seconds: 30, timeout_seconds: 5, expect_status: '200', base: 45, flaky: 0.001 },
   { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true },
   { id: 'shop--postgres', project: 'shop', name: 'postgres', type: 'tcp', target: 'db.shop.internal:5432', interval_seconds: 60, timeout_seconds: 5, base: 2, flaky: 0 },
@@ -3159,9 +3160,24 @@ function checkView(c, detail) {
   for (const [k, n] of [['7d', 7], ['30d', 30], ['90d', 90]]) { const x = sum(c.days, Date.now() - n * 864e5); if (x.total) uptime[k] = (100 * x.up) / x.total }
   const { recent, days, hours, token, ...rest } = c
   if (c.type === 'heartbeat') Object.assign(rest, { ping_path: '/ping/' + token, due: new Date(Date.parse(last?.time ?? c.created) + (c.interval_seconds + (c.grace_seconds ?? 300)) * 1000).toISOString() })
-  const v = { ...rest, status: c.paused ? 'paused' : last ? (last.ok ? 'up' : 'down') : 'pending', last, failures: fails,
+  const { edge_down: edgeDown, ...shown } = rest
+  const v = { down_when: 'any', ...shown, status: c.paused ? 'paused' : last ? (last.ok ? 'up' : 'down') : 'pending', last, failures: fails,
     since: c.recent[c.recent.length - Math.max(fails, 1)]?.time, uptime, avg_ms: h.total ? h.ms / h.total : undefined }
-  return detail ? structuredClone({ ...v, recent, days, hours }) : structuredClone(v)
+  // Locations: the control plane and the edge nodes (one of them failing
+  // for the storefront: up, as most places pass).
+  const locs = (c.locations?.length ? c.locations : ['control-plane']).flatMap((l) => (l === 'edge' ? ['edge:edge-fra-1', 'edge:edge-nyc-1', 'edge:edge-sgp-1'] : [l]))
+  v.results = c.type === 'heartbeat' ? [] : locs.map((l, i) => {
+    const bad = edgeDown === l && last
+    return { location: l, status: !last ? 'pending' : bad ? 'down' : last.ok ? 'up' : 'down', since: v.since, failures: bad ? 3 : fails,
+      last: bad ? { time: last.time, ok: false, ms: 10000, error: 'Failed to connect to shop.example.com port 443 after 10002 ms: Timeout was reached' } : last,
+      uptime: bad ? Object.fromEntries(Object.entries(uptime).map(([k, x]) => [k, x - 1.7])) : uptime, avg_ms: v.avg_ms === undefined ? undefined : v.avg_ms * (1 + i * 0.35) }
+  })
+  v.failing = v.results.filter((r) => r.status === 'down').map((r) => r.location)
+  const tagged = locs.length > 1 ? recent.map((r, i) => {
+    const l = locs[i % locs.length]
+    return l === edgeDown && i > recent.length - 10 ? { ...r, location: l, ok: false, code: undefined, ms: 10000, error: 'Timeout was reached' } : { ...r, location: l }
+  }) : recent
+  return detail ? structuredClone({ ...v, recent: tagged, days, hours }) : structuredClone(v)
 }
 const tempCredsMock = {}
 const deployHooksMock = {}

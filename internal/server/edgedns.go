@@ -298,7 +298,7 @@ func (s *Server) edgeNodes(ctx context.Context) ([]edgedns.Node, error) {
 		return nil, err
 	}
 	for _, a := range allocs {
-		if a.ClientStatus == "running" && a.DesiredStatus == "run" {
+		if a.TaskGroup != edgeProbeGroup && a.ClientStatus == "running" && a.DesiredStatus == "run" {
 			running[a.NodeID] = true
 		}
 	}

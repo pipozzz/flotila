@@ -139,6 +139,9 @@ func (s *Server) edgeState(ctx context.Context) (nodes []edgeNodeView, job *api.
 	}
 	latest := map[string]*api.AllocationListStub{} // node -> its newest edge allocation
 	for _, a := range allocs {
+		if a.TaskGroup == edgeProbeGroup { // uptime checks (edgechecks.go)
+			continue
+		}
 		if cur := latest[a.NodeID]; cur == nil || a.CreateTime > cur.CreateTime {
 			latest[a.NodeID] = a
 		}

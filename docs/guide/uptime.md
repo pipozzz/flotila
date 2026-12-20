@@ -22,6 +22,8 @@ Uptime → **New check** (deployer), or `PUT /api/checks/<project>--<name>`:
 | `expect_status` | HTTP: accepted codes and ranges, default `200-399` (e.g. `200,204`) |
 | `keyword` | HTTP: the response body must contain this text (first MiB) |
 | `paused` | not run, no alert |
+| `locations` | where it runs from: `control-plane` (the default), `edge` (every edge node) and/or `edge:<node>`; see [From the edge nodes](#from-the-edge-nodes) |
+| `down_when` | with several locations: `any` (default), `majority` or `all` of them failing |
 
 ```sh
 curl -X PUT $FLOTILA/api/checks/shop--storefront -H "Authorization: Bearer $TOKEN" \
@@ -44,6 +46,51 @@ The checks run from inside the cluster, so they see what a visitor from
 the internet would see only for public URLs going through the edge. A
 check of an internal address (a database port, a service on a private
 network) works as well, but does not prove the edge or DNS work.
+
+### From the edge nodes
+
+A check that passes on the control plane may still fail for your users
+when an edge node or its network is broken. With `locations` including
+`edge`, every edge node runs the check from its own network as well (or
+only the nodes named `edge:<node>`):
+
+```sh
+curl -X PUT $FLOTILA/api/checks/shop--storefront -H "Authorization: Bearer $TOKEN" \
+  -d '{"target":"https://shop.example.com/","locations":["control-plane","edge"],"down_when":"majority"}'
+```
+
+- Each location keeps its own results (`control-plane`, `edge:<node>`):
+  the check page shows a row per location with its state, uptime and
+  response time, and the recent runs say where they ran.
+- `down_when` decides when the check is down: when `any` location fails
+  (the default), the `majority` of them, or `all`. Only locations with a
+  current result count: an edge node that stopped reporting (no result
+  for three intervals and two minutes, e.g. it left the edge) shows as
+  *not reporting* and is left out. The check's failures in a row are those
+  of the location that tipped it, and the `check_down` alert and the
+  incident it opens name the failing locations, e.g. *from edge:fra-1,
+  edge:ams-1 (2 of 3 locations, down when majority)*.
+- Uptime percentages count the runs of every location; status pages
+  show the check's state by `down_when`.
+- Edge-only checks have no **Run now**: the nodes run them at their
+  interval.
+
+The edge job runs them in a group of its own, `probe` (a shell loop
+with curl, image `probe_image`, default `curlimages/curl:8.11.1`), next to
+Caddy on every edge node: a failing probe never touches routing. Every
+minute it asks the control plane which checks its node runs
+(`GET /_flotila/probe/checks`, the Consul service `flotila`), runs the due
+ones every 10 s, and posts what curl saw (`POST /_flotila/probe/results`);
+the control plane judges the status code and keyword with the check's
+settings. The probe authenticates with a token in its group's variable,
+`nomad/jobs/flotila-edge/probe`, which the control plane writes when the
+first check uses the edge; only that group reads it. Set
+`FLOTILA_CONTROL_PLANE` there (addresses or URLs, space separated) when
+the probes must reach the control plane another way. Results live in
+`flotila/uptime/edge/<check>/<node>`.
+
+An edge job installed before this release has no probe group: update the
+edge on the Components page (or run `deploy/jobs/edge.nomad.hcl` again).
 
 ### Heartbeats
 
