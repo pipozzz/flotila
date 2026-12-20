@@ -506,7 +506,14 @@ type GitSource struct {
 	// Upload: no repository; the app builds only from directories
 	// uploaded with flotila deploy -dir (flotila init without a git remote).
 	Upload bool `json:"upload,omitempty"`
+	// Cache: false stops builds from exporting and importing the BuildKit
+	// cache in the build registry (<registry>/<app>:buildcache). Nil or
+	// true: on.
+	Cache *bool `json:"cache,omitempty"`
 }
+
+// CacheOn reports whether builds use the registry cache.
+func (g *GitSource) CacheOn() bool { return g != nil && (g.Cache == nil || *g.Cache) }
 
 // Builders of a git source.
 const (
@@ -586,6 +593,9 @@ func (a *App) Defaults() {
 		}
 		if g.Dockerfile == "" {
 			g.Dockerfile = "Dockerfile"
+		}
+		if g.Cache != nil && *g.Cache {
+			g.Cache = nil // the default
 		}
 		if g.Static != nil && g.Builder == "" {
 			g.Builder = BuilderStatic

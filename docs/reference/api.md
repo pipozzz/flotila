@@ -514,7 +514,10 @@ POST   /api/apps/{id}/runs     {"command":["bin/rails","db:seed"],"interactive":
 GET    /api/apps/{id}/runs/{run}   one run (its id or job)
 DELETE /api/apps/{id}/runs/{run}   stop and remove it (deployer)
 GET    /api/apps/{id}/status   allocations + health
-POST   /api/apps/{id}/build    {"ref": "..."} optional, default source.ref (409 for an app with
+POST   /api/apps/{id}/build    {"ref": "...", "no_cache": true} both optional: ref defaults to
+                                 source.ref, no_cache rebuilds without importing the build cache
+                                 (it still exports a fresh one; builds list "cache": registry,
+                                 fresh or off; source.cache: false turns it off) (409 for an app with
                                  "source":{"upload":true}: no repository, built only from
                                  uploads; saving one before its first upload answers
                                  {"app","waiting":"upload"})

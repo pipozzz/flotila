@@ -32,6 +32,7 @@ type sourceModel struct {
 	GitHub     types.String `tfsdk:"github"`
 	Git        types.String `tfsdk:"git"`
 	Upload     types.Bool   `tfsdk:"upload"`
+	Cache      types.Bool   `tfsdk:"cache"`
 }
 
 type linkModel struct {
@@ -390,6 +391,7 @@ type apiApp struct {
 		GitHub     string `json:"github,omitempty"`
 		Git        string `json:"git,omitempty"`
 		Upload     bool   `json:"upload,omitempty"`
+		Cache      *bool  `json:"cache,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
@@ -473,6 +475,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"repo":        schema.StringAttribute{Optional: true, Description: "https URL (required unless upload)."},
 			"upload":      schema.BoolAttribute{Optional: true, Description: "No repository: the app is built only from directories uploaded with flotila deploy -dir."},
 			"ref":         schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
+			"cache":       schema.BoolAttribute{Optional: true, Description: "Builds reuse the BuildKit cache stored in the build registry (default true); false builds every layer each time."},
 			"dockerfile":  schema.StringAttribute{Optional: true},
 			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
 			"config_path": schema.StringAttribute{Optional: true, Description: "A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference."},
@@ -616,6 +619,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if m.Source.Upload.ValueBool() {
 			src["upload"] = true
+		}
+		if !m.Source.Cache.IsNull() && !m.Source.Cache.IsUnknown() {
+			src["cache"] = m.Source.Cache.ValueBool()
 		}
 		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
 			if p := strPtr(v); p != nil && *p != "" {
@@ -818,12 +824,18 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull()}
+			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull()}
 		}
 		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
 		m.Source.Upload = pr.Upload
 		if a.Source.Upload || (!pr.Upload.IsNull() && !pr.Upload.IsUnknown()) {
 			m.Source.Upload = types.BoolValue(a.Source.Upload)
+		}
+		m.Source.Cache = pr.Cache
+		if a.Source.Cache != nil && (!*a.Source.Cache || (!pr.Cache.IsNull() && !pr.Cache.IsUnknown())) {
+			m.Source.Cache = types.BoolValue(*a.Source.Cache)
+		} else if a.Source.Cache == nil && !pr.Cache.IsNull() && !pr.Cache.IsUnknown() {
+			m.Source.Cache = types.BoolValue(true)
 		}
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
 		m.Source.Git = optString(a.Source.Git, pr.Git)

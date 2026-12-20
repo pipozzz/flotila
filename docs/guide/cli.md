@@ -167,6 +167,7 @@ without a terminal even from one, `-timeout 6h` lets it run longer (default
 flotila deploy -image ghcr.io/acme/web:1.5.0 -wait   # an image app
 flotila deploy -wait                                 # a git app: build its branch
 flotila deploy -ref v1.5.0                           # ... or a tag or commit
+flotila deploy -no-cache                             # ... every step again, without the build cache
 flotila deploy -dir . -wait                          # ... or this directory as it is
 flotila rollback                                     # the previous successful build
 flotila rollback 20261210-141501-ab12                # or a given one

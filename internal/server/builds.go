@@ -45,6 +45,12 @@ func newBuildID() string {
 var errUploadOnly = errors.New("this app builds from uploads only: flotila deploy -dir")
 
 func (s *Server) startBuild(a *app.App, ref string) (string, error) {
+	return s.startBuildWith(a, ref, false)
+}
+
+// startBuildWith starts a build; noCache skips the registry cache import
+// (a rebuild from scratch that exports a fresh cache).
+func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, error) {
 	if a.Source == nil {
 		return "", errors.New("app has no git source")
 	}
@@ -71,7 +77,9 @@ func (s *Server) startBuild(a *app.App, ref string) (string, error) {
 	if err := s.syncBuildPushAuth(a.ID); err != nil {
 		return "", err
 	}
-	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, s.buildOpts()), sysW); err != nil {
+	o := s.buildOpts()
+	o.NoCache = noCache
+	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, o), sysW); err != nil {
 		return "", err
 	}
 	slog.Info("build started", "app", a.ID, "build", id, "ref", ref)
@@ -104,14 +112,15 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Ref string `json:"ref"`
+		Ref     string `json:"ref"`
+		NoCache bool   `json:"no_cache"`
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body)
 	ref := a.Source.Ref
 	if body.Ref != "" {
 		ref = body.Ref
 	}
-	id, err := s.startBuild(a, ref)
+	id, err := s.startBuildWith(a, ref, body.NoCache)
 	if errors.Is(err, errUploadOnly) {
 		httpErr(w, 409, err)
 		return
@@ -128,6 +137,9 @@ type buildView struct {
 	Image    string `json:"image"`
 	Status   string `json:"status"` // queued | running | succeeded | failed
 	Deployed bool   `json:"deployed"`
+	// Cache: how the build used the registry cache: registry, fresh
+	// (rebuilt without importing it) or off; empty for older builds.
+	Cache string `json:"cache,omitempty"`
 	// Error: why a succeeded build was not deployed (its repository
 	// config file was invalid); Status is then "failed".
 	Error   string `json:"error,omitempty"`
@@ -164,7 +176,7 @@ func (s *Server) builds(name string) ([]buildView, error) {
 	out := []buildView{}
 	for _, v := range versions {
 		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version,
-			config: v.Meta["flotila.config"]}
+			config: v.Meta["flotila.config"], Cache: v.Meta["flotila.cache"]}
 		if b.ID == "" {
 			continue
 		}

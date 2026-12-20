@@ -108,13 +108,14 @@
   })
   let buildOpen = $state(false)
   let buildRef = $state('')
+  let buildFresh = $state(false)
   let secretShown = $state(false)
   async function build(e) {
     e?.preventDefault()
     busy = true
     try {
-      const r = await api.build(id, buildRef.trim())
-      toast('Build started'); buildOpen = false; buildRef = ''
+      const r = await api.build(id, buildRef.trim(), buildFresh)
+      toast('Build started'); buildOpen = false; buildRef = ''; buildFresh = false
       await loadBuilds()
       openBuild = r?.build_id ?? openBuild
       go(href.app(id, 'builds'))
@@ -263,6 +264,7 @@
                       {#if b.deployed}<span class="rounded-md bg-accent/15 px-1.5 py-0.5 text-[11px] font-semibold text-accent">live</span>
                         <a class="text-[11px] font-normal text-muted hover:text-accent" href={api.sbomURL(id, b.id)} download title="The image's packages as CycloneDX (from image scanning)">SBOM</a>{/if}</span>
                     <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
+                    {#if b.cache === 'fresh'}<span class="block text-[11.5px] text-faint">Rebuilt without the cache</span>{/if}
                     {#if b.error}<span class="block text-[11.5px] text-bad" title={b.error}>Not deployed: {b.error}</span>{/if}
                   </span>
                 </button>
@@ -485,6 +487,10 @@
     <label for="b-ref" class="mb-1.5 block text-[13px] font-medium text-ink">Branch, tag or commit</label>
     <input id="b-ref" class="input mono" bind:value={buildRef} placeholder={app?.source?.ref || 'main'} autocomplete="off" />
     <p class="mt-1.5 text-[12px] text-faint">Empty builds {app?.source?.ref || 'main'}. A successful build deploys right away.</p>
+    {#if app?.source?.cache !== false}
+      <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={buildFresh} class="accent-accent" />Rebuild without the cache</label>
+      <p class="mt-1 text-[12px] text-faint">Every step runs again, and the new layers replace the stored cache. Use it when a cached step hides a change, e.g. a package that moved under the same version.</p>
+    {/if}
   </form>
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (buildOpen = false)}>Cancel</button>

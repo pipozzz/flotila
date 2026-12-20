@@ -501,6 +501,14 @@ written by the replica that won the state write.
   `repo` at `ref` with git (token from the job's own variable, never in the
   job spec; also a BuildKit secret for the Dockerfile) and pushes
   `<registry>/<app>:<build id>`.
+- Build cache: BuildKit's registry cache in the same registry
+  (`<registry>/<app>:buildcache`, `mode=max`, an OCI image manifest so zot
+  stores it like any image; `ignore-error` so a registry that refuses it
+  does not fail the build). In the registry rather than on a node because
+  builds run on any node and a rootless daemonless BuildKit keeps no state
+  between runs. A rebuild without the cache only skips the import, so it
+  also refreshes the stored cache; `source.cache: false` skips both. Job
+  meta `flotila.cache` records the mode per build.
 - Builder `auto` (default): the Dockerfile when the context has one,
   Railpack otherwise. Railpack (CLI pinned by version and sha256, downloaded
   by the build; its BuildKit frontend image at the same version) writes a

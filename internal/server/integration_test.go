@@ -6972,6 +6972,51 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	t.Run("build cache", func(t *testing.T) {
+		// Builds import and export the BuildKit cache in the build
+		// registry; no_cache skips the import, source.cache: false both.
+		root.t = t
+		const pr = "itbcache"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		body := func(src map[string]any) map[string]any {
+			src["repo"] = "https://github.com/acme/web"
+			return map[string]any{"source": src, "services": []any{map[string]any{"name": "web", "port": 3000}}}
+		}
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		check := func(mode string, imp, exp bool) {
+			t.Helper()
+			job, _, err := nc.Jobs().Info(render.BuildJobID(id), sysq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			script := job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+			ref := "type=registry,ref=" + s.buildOpts().CacheRef(id)
+			if job.Meta["flotila.cache"] != mode || strings.Contains(script, "--import-cache "+ref) != imp || strings.Contains(script, "--export-cache "+ref) != exp {
+				t.Fatalf("cache %s: meta %v\n%s", mode, job.Meta, script)
+			}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"cache": true}))
+		if c := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "source", "cache"); c != nil {
+			t.Fatalf("cache true stored as %v", c)
+		}
+		check("registry", true, true)
+		b := root.must(200, "POST", "/api/apps/"+id+"/build", map[string]any{"no_cache": true})
+		check("fresh", false, true)
+		bs := root.must(200, "GET", "/api/apps/"+id+"/builds", nil).([]any)
+		if get(bs[0], "id") != get(b, "build_id") || get(bs[0], "cache") != "fresh" || get(bs[1], "cache") != "registry" {
+			t.Fatalf("builds: %v", bs)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"cache": false}))
+		if c := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "source", "cache"); c != false {
+			t.Fatalf("cache false stored as %v", c)
+		}
+		root.must(200, "POST", "/api/apps/"+id+"/build", map[string]any{"no_cache": true})
+		check("off", false, false)
+	})
+
 	t.Run("repository config", func(t *testing.T) {
 		// source.config_path: the build prints the file, the reconciler
 		// applies it before deploying the build. The builds here are fake

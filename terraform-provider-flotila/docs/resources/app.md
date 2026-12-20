@@ -265,6 +265,7 @@ Optional:
 
 Optional:
 
+- `cache` (Boolean) Builds reuse the BuildKit cache stored in the build registry (default true); false builds every layer each time.
 - `config_path` (String) A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference.
 - `context` (String) Subdirectory.
 - `dockerfile` (String)

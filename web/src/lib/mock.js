@@ -563,9 +563,9 @@ function hash(s) {
 const builds = {}
 function buildsFor(id) {
   return (builds[id] ??= [
-    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true },
+    { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry' },
     { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
-    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false },
+    { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh' },
     { id: '4', ref: 'main', image: 'ghcr.io/acme/shop:1.13.9', status: 'succeeded', deployed: false },
   ])
 }
@@ -2291,7 +2291,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/logs$/))) return new Response(logStream(signal, url.searchParams.get('follow') === 'true'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/logs$/)))
     return new Response(['#1 [internal] load build definition from Dockerfile', '#2 [internal] load metadata for docker.io/library/node:24-alpine',
-      '#5 [build 3/6] RUN npm ci', 'added 812 packages in 14s', '#8 [build 6/6] RUN npm run build', '✓ built in 9.81s',
+      '#5 [build 3/6] RUN npm ci', '#5 CACHED', '#8 [build 6/6] RUN npm run build', '✓ built in 9.81s',
       '#10 exporting to image', '#10 pushing layers done', 'build succeeded'].join('\n') + '\n')
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds\/([^/]+)\/deploy$/))) {
     const id = decodeURIComponent(m[1])
@@ -2325,7 +2325,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
     const list = buildsFor(decodeURIComponent(m[1]))
-    const b = { id: String(Number(list[0]?.id ?? 0) + 1), ref: body?.ref || 'main', image: '', status: 'running', deployed: false }
+    const b = { id: String(Number(list[0]?.id ?? 0) + 1), ref: body?.ref || 'main', image: '', status: 'running', deployed: false, cache: body?.no_cache ? 'fresh' : 'registry' }
     list.unshift(b)
     setTimeout(() => { b.status = 'succeeded'; b.image = 'ghcr.io/acme/shop:1.14.3' }, 6000)
     return { app: decodeURIComponent(m[1]), build_id: b.id }

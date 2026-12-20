@@ -142,3 +142,45 @@ func TestBuildScriptRepoConfig(t *testing.T) {
 		t.Fatalf("too large: %v %s", err, out)
 	}
 }
+
+func TestBuildCache(t *testing.T) {
+	off := false
+	for _, c := range []struct {
+		cache            *bool
+		noCache          bool
+		insecure         bool
+		mode             string
+		export, imp, sec bool
+	}{
+		{nil, false, false, "registry", true, true, false},
+		{nil, true, true, "fresh", true, false, true},
+		{&off, false, false, "off", false, false, false},
+		{&off, true, false, "off", false, false, false},
+	} {
+		a := buildApp(app.BuilderDockerfile)
+		a.Source.Cache = c.cache
+		job := BuildJob(a, "b1", "main", BuildOpts{Registry: "reg:5000/", NoCache: c.noCache, Insecure: c.insecure})
+		if job.Meta["flotila.cache"] != c.mode {
+			t.Errorf("%+v: meta %q", c, job.Meta["flotila.cache"])
+		}
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]string)[0]
+		ref := "type=registry,ref=reg:5000/shop--prod--web:buildcache"
+		if got := strings.Contains(script, "--export-cache "+ref+",mode=max"); got != c.export {
+			t.Errorf("%+v: export %v", c, got)
+		}
+		if got := strings.Contains(script, "--import-cache "+ref); got != c.imp {
+			t.Errorf("%+v: import %v", c, got)
+		}
+		if got := strings.Contains(script, "registry.insecure=true,") || strings.Contains(script, ",registry.insecure=true'"); got != c.sec {
+			t.Errorf("%+v: insecure %v", c, got)
+		}
+		if n := strings.Count(script, "$CACHE $SECRET"); n != 3 {
+			t.Errorf("%+v: $CACHE in %d buildctl calls", c, n)
+		}
+		if sh, err := exec.LookPath("sh"); err == nil {
+			if out, err := exec.Command(sh, "-n", "-c", script).CombinedOutput(); err != nil {
+				t.Errorf("%+v: sh -n: %v %s", c, err, out)
+			}
+		}
+	}
+}

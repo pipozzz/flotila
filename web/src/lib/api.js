@@ -142,7 +142,7 @@ export const api = {
     req('GET', `/api/apps/${enc(id)}/logs?run=${enc(job)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
 
   builds: (id) => req('GET', `/api/apps/${enc(id)}/builds`),
-  build: (id, ref) => req('POST', `/api/apps/${enc(id)}/build`, ref ? { ref } : {}),
+  build: (id, ref, noCache) => req('POST', `/api/apps/${enc(id)}/build`, { ...(ref ? { ref } : {}), ...(noCache ? { no_cache: true } : {}) }),
   buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),
   deploy: (id, build) => req('POST', `/api/apps/${enc(id)}/builds/${enc(build)}/deploy`),
 
