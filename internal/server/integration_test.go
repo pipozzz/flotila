@@ -10298,6 +10298,93 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(404, "GET", "/api/apps/"+proj+"--qa--api", nil)
 	})
 
+	run("masked dumps", func(t *testing.T) {
+		// A database with masking rules dumps masked by default: the file
+		// holds the masked values, never the real ones; an unmasked dump
+		// of it is for the project's admins only.
+		root.t = t
+		const p = "itmdump"
+		id := p + "--prod--shop"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		base := "/api/dbs/" + id + "/dumps"
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		root.must(422, "POST", base, map[string]any{"masked": true}) // no rules
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mariadb", "memory_mb": 256, "masking": []any{
+			map[string]any{"table": "users", "column": "email", "rule": "email"}, map[string]any{"table": "audit", "rule": "truncate"}}})
+		waitHealthy(t, root, "dbs", id, 0)
+		allocExec(t, nc, id, "mariadb", "sh", "-c", `export MYSQL_PWD="$MARIADB_PASSWORD"; for i in $(seq 60); do mariadb -h 127.0.0.1 -u app shop -e "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done; `+
+			`mariadb -h 127.0.0.1 -u app shop -e "CREATE TABLE users (id int PRIMARY KEY, email varchar(80)); CREATE TABLE audit (id int); INSERT INTO users VALUES (1, 'ana@real.example'), (2, NULL); INSERT INTO audit VALUES (987654321)"`)
+
+		// A deployer of the project: masked only.
+		root.must(200, "PUT", "/api/users/itmdumper", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itmdumper", nil)
+		tok := root.must(200, "POST", "/api/users/itmdumper/tokens", map[string]any{"name": "ci"})
+		dep := &itClient{t: t, base: root.base, token: fmt.Sprint(get(tok, "token"))}
+		if l := dep.must(200, "GET", base, nil); get(l, "masking") != true || get(l, "can_unmask") != false {
+			t.Fatalf("deployer's list: %v", l)
+		}
+		dep.must(403, "POST", base, map[string]any{"masked": false})
+		if l := root.must(200, "GET", base, nil); get(l, "can_unmask") != true {
+			t.Fatalf("admin's list: %v", l)
+		}
+		d := dep.must(200, "POST", base, nil)
+		dumpID := get(d, "id").(string)
+		if get(d, "masked") != true {
+			t.Fatalf("dump: %v", d)
+		}
+		j, _, err := nc.Jobs().Info(render.DumpJobID(id), sysQ)
+		if err != nil || j.Meta["flotila.masked"] != "true" || len(j.TaskGroups[0].Tasks) != 4 {
+			t.Fatalf("job: %v %v", err, j)
+		}
+		iface := os.Getenv("FLOTILA_IT_IFACE") != ""
+		for i := 0; ; i++ {
+			l := root.must(200, "GET", base, nil)
+			st := get(l, "dumps", 0, "status")
+			if st == "ready" {
+				break
+			}
+			if st == "failed" && !iface && strings.Contains(fmt.Sprint(get(l, "dumps", 0, "error")), "127.0.0.1") {
+				// The live dump cannot reach a dev agent's 127.0.0.1.
+				t.Log("masked dump not tested end to end: set FLOTILA_IT_IFACE=docker0")
+				dep.must(409, "POST", base+"/"+dumpID+"/link", nil)
+				root.must(204, "DELETE", base+"/"+dumpID, nil)
+				return
+			}
+			if st == "failed" || i > 150 {
+				t.Fatalf("masked dump: %v", l)
+			}
+			time.Sleep(2 * time.Second)
+		}
+		link := dep.must(200, "POST", base+"/"+dumpID+"/link", nil)
+		if f := fmt.Sprint(get(link, "file")); !strings.Contains(f, "-masked-") || !strings.HasSuffix(f, ".sql.gz") {
+			t.Fatalf("link: %v", link)
+		}
+		res, err := http.Get(root.base + get(link, "url").(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sql, err := io.ReadAll(zr)
+		res.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(sql, []byte("ana@real.example")) || bytes.Contains(sql, []byte("987654321")) ||
+			!bytes.Contains(sql, []byte("@example.com")) || !bytes.Contains(sql, []byte("CREATE TABLE `users`")) {
+			t.Fatalf("masked dump:\n%s", sql)
+		}
+		// The source itself is untouched.
+		if out := allocExec(t, nc, id, "mariadb", "sh", "-c", `MYSQL_PWD="$MARIADB_PASSWORD" mariadb -h 127.0.0.1 -u app shop -N -e "SELECT email FROM users WHERE id = 1"`); !strings.Contains(out, "ana@real.example") {
+			t.Fatalf("source: %q", out)
+		}
+		root.must(204, "DELETE", base+"/"+dumpID, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

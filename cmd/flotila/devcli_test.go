@@ -271,8 +271,8 @@ func TestDBUpgrade(t *testing.T) {
 func TestDBDump(t *testing.T) {
 	dumpPoll = time.Millisecond
 	f, _ := newFakeAPI(t, map[string]string{
-		"POST /api/dbs/shop--prod--main/dumps":             `{"id":"dump-1","status":"running"}`,
-		"GET /api/dbs/shop--prod--main/dumps":              `[{"id":"dump-0","status":"expired"},{"id":"dump-1","status":"ready","size":7}]`,
+		"POST /api/dbs/shop--prod--main/dumps":             `{"id":"dump-1","status":"running","masked":true}`,
+		"GET /api/dbs/shop--prod--main/dumps":              `{"dumps":[{"id":"dump-1","status":"ready","size":7},{"id":"dump-0","status":"expired"}]}`,
 		"POST /api/dbs/shop--prod--main/dumps/dump-1/link": `{"url":"/dl/dump/tok","file":"shop-prod-main.sql.gz"}`,
 		"GET /dl/dump/tok":                                 `PGDMP..`,
 	})
@@ -283,11 +283,21 @@ func TestDBDump(t *testing.T) {
 	if b, _ := os.ReadFile(out); string(b) != "PGDMP.." {
 		t.Fatalf("file %q", b)
 	}
-	if got := f.body["POST /api/dbs/shop--prod--main/dumps"]; !strings.Contains(got, `"snapshot":"latest"`) {
+	if got := f.body["POST /api/dbs/shop--prod--main/dumps"]; !strings.Contains(got, `"snapshot":"latest"`) || strings.Contains(got, "masked") {
 		t.Fatalf("body %s", got)
 	}
 	if err := cmdDB([]string{"dump", "shop/prod/main", "-o", out}); err == nil {
 		t.Fatal("an existing file: no error")
+	}
+	out = filepath.Join(t.TempDir(), "unmasked.sql.gz")
+	if err := cmdDB([]string{"dump", "shop/prod/main", "-unmasked", "-o", out}); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.body["POST /api/dbs/shop--prod--main/dumps"]; !strings.Contains(got, `"masked":false`) {
+		t.Fatalf("body %s", got)
+	}
+	if err := cmdDB([]string{"dump", "shop/prod/main", "-masked", "-unmasked"}); err == nil {
+		t.Fatal("both flags: no error")
 	}
 }
 

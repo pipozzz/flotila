@@ -873,12 +873,19 @@ GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that
                                  "finished"}]}, the last 20, newest first
 POST   /api/dbs/{id}/drills    start a restore drill now (deployer; 422 without
                                  backup.drill)
-GET    /api/dbs/{id}/dumps     dumps (deployer): [{"id","source":"live|latest|<snapshot>",
-                                 "status":"running|ready|failed|expired","error","file",
-                                 "size","by","created","ready","expires"}], the last 10
-POST   /api/dbs/{id}/dumps     start a dump (deployer): {"snapshot":""|"latest"|ID};
-                                 "" dumps the running database; 409 while one runs,
-                                 422 for clickhouse/s3 or a snapshot without backups
+GET    /api/dbs/{id}/dumps     dumps (deployer): {"dumps":[{"id","source":"live|latest|<snapshot>",
+                                 "status":"running|ready|failed|expired","masked","error",
+                                 "file","size","by","created","ready","expires"}] (the last
+                                 10, newest first),"supported","backups","masking" (the
+                                 database has masking rules),"can_unmask" (the caller is
+                                 the project's admin)}
+POST   /api/dbs/{id}/dumps     start a dump (deployer): {"snapshot":""|"latest"|ID,
+                                 "masked":bool}; "" dumps the running database; masked
+                                 (default: the database has masking rules) runs them on a
+                                 throwaway copy first; 409 while one runs, 422 for
+                                 clickhouse/s3, a snapshot without backups or masked
+                                 without rules, 403 for "masked":false on a database with
+                                 rules unless the caller is the project's admin
 POST   /api/dbs/{id}/dumps/{dump}/link
                                a download link for a ready dump (deployer):
                                  {"url":"/dl/dump/<token>","file","size","expires"}

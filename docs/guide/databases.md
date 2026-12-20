@@ -756,6 +756,9 @@ flotila db dump shop/production/main -backup latest -o main.dump
 flotila db dump shop/production/main -backup 5f3a9c1e -o - | pg_restore -d local
 ```
 
+A database with [masking rules](#data-masking) dumps masked; see
+[Masked dumps](#masked-dumps).
+
 How it works:
 
 - A batch job in `flotila-system` (`flotila-dump-<id>`) writes the file
@@ -770,6 +773,33 @@ How it works:
   log; the download itself is recorded with its size.
 - ClickHouse and S3 have no single-file dump (their backups are
   directories): restore or clone those instead.
+
+### Masked dumps
+
+A database with [masking rules](#data-masking) dumps **masked** by
+default: the dump job loads the dump (live or from a backup) into a
+throwaway copy of the database inside the same allocation (the database's
+image without a volume, reachable only from that allocation), runs the
+rules there in one transaction and dumps the copy. The downloadable file
+is only ever the masked one: the unmasked file is moved out of the
+download path before anything else and deleted once it is loaded, and a
+dump whose masking fails is `failed` with the error, without a file. The
+dump is listed and named as masked (`<db>-masked-<time>.<ext>`).
+
+```sh
+flotila db dump shop/production/main               # masked (the database has rules)
+flotila db dump shop/production/main -unmasked     # the real data: admins of the project
+```
+
+- Only the project's admins may take an **unmasked** dump of a database
+  with rules (`"masked": false`; the **Masked** box in the UI): a deployer
+  gets 403. So rules on a database also decide what its deployers can
+  take home. Unmasked and masked dumps are both in the event log.
+- `"masked": true` on a database without rules is refused (422).
+- A masked dump takes longer (a restore and a second dump) and needs the
+  database's memory for the throwaway copy on the node it runs on. A dump
+  from a backup starts the copy with a password of its own; a live one
+  reads the database's password, as an unmasked live dump does.
 
 ## Password rotation
 
@@ -928,4 +958,5 @@ not yet masked rows (for minutes on a large database). Apps that send
 email or call out on startup should wait for the fill, or the copy's
 data should come from a seed instead.
 
-Dumps (`flotila db dump`) are not masked.
+Dumps (`flotila db dump`) of a database with rules are masked by default;
+see [Masked dumps](#masked-dumps).

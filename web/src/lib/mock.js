@@ -429,34 +429,42 @@ function drills(id, method) {
   return { schedule: def?.schedule, check: def?.check || drillChecks[d.kind], running: !!drillRunning[id], runs: drillRuns[id] }
 }
 
-// Dumps: shop--production--main has one ready dump; a new one is ready
-// after a few seconds, the link is a data: URL with a few bytes.
+// Dumps: shop--production--main has one ready dump and masking rules
+// (dumps are masked by default); a new one is ready after a few seconds,
+// the link is a data: URL with a few bytes. The list is newest first.
 const dumpLists = {}
 function dumps(id, method, rest, body) {
   const d = dbs.find((x) => x.id === id)
   if (!d) fail(404, 'no such database')
   const now = Date.now()
   dumpLists[id] ??= id === 'shop--production--main'
-    ? [{ id: 'dump-20261219-1012-a3f0', source: 'live', status: 'ready', file: 'dump.dump.gz', size: 48213077, by: 'peter', created: new Date(now - 25 * 60e3).toISOString(), expires: new Date(now + 35 * 60e3).toISOString() }]
+    ? [{ id: 'dump-20261219-1012-a3f0', source: 'live', status: 'ready', masked: true, file: 'dump.pgc', size: 48213077, by: 'peter', created: new Date(now - 25 * 60e3).toISOString(), expires: new Date(now + 35 * 60e3).toISOString() }]
     : []
   const list = dumpLists[id]
   if (!rest && method === 'POST') {
     if (list.some((x) => x.status === 'running')) fail(409, 'a dump is still running')
     if (body?.snapshot && !d._def?.backup && id !== 'shop--production--main') fail(422, 'the database has no backups')
+    const rules = !!d.masking?.length
+    const masked = body?.masked ?? rules
+    if (masked && !rules) fail(422, 'the database has no masking rules (set masking in its settings)')
+    if (!masked && rules && me.role !== 'admin') fail(403, "the database has masking rules: an unmasked dump needs the project's admin")
     list.forEach((x) => { if (x.status === 'ready') x.status = 'expired' })
-    const n = { id: `dump-${new Date(now).toISOString().slice(0, 16).replace(/\D/g, '')}-${Math.random().toString(16).slice(2, 6)}`, source: body?.snapshot || 'live', status: 'running', file: 'dump.gz', by: me.name, created: new Date(now).toISOString() }
-    list.push(n)
+    const n = { id: `dump-${new Date(now).toISOString().slice(0, 16).replace(/\D/g, '')}-${Math.random().toString(16).slice(2, 6)}`, source: body?.snapshot || 'live', status: 'running', ...(masked ? { masked: true } : {}), file: 'dump.gz', by: me.name, created: new Date(now).toISOString() }
+    list.unshift(n)
     setTimeout(() => { n.status = 'ready'; n.size = 31457280; n.ready = new Date().toISOString(); n.expires = new Date(Date.now() + 36e5).toISOString() }, 5000)
     return n
   }
-  if (!rest) return structuredClone(list)
+  if (!rest) {
+    const rules = !!d.masking?.length
+    return { dumps: structuredClone(list), supported: ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'libsql'].includes(d.kind), backups: !!d.backup, masking: rules, can_unmask: rules && me.role === 'admin' }
+  }
   const [dumpID, link] = rest.split('/')
   const i = list.findIndex((x) => x.id === dumpID)
   if (i < 0) fail(404, 'no such dump')
   if (method === 'DELETE') { list.splice(i, 1); return null }
   if (link === 'link') {
     if (list[i].status !== 'ready') fail(409, `the dump is ${list[i].status}`)
-    return { url: 'data:application/gzip;base64,H4sIAAAAAAAAAwMAAAAAAAAAAAA=', file: `${id.replaceAll('--', '-')}.gz`, size: list[i].size, expires: new Date(now + 15 * 60e3).toISOString() }
+    return { url: 'data:application/gzip;base64,H4sIAAAAAAAAAwMAAAAAAAAAAAA=', file: `${id.replaceAll('--', '-')}${list[i].masked ? '-masked' : ''}.gz`, size: list[i].size, expires: new Date(now + 15 * 60e3).toISOString() }
   }
   fail(404, 'not found')
 }

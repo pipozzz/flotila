@@ -1,7 +1,9 @@
 <script>
   // Database dumps: a logical dump (pg_dump, mysqldump, mongodump, redis
   // RDB, libSQL's SQLite file) of the live database or of a backup, kept on a node for
-  // an hour and downloaded through a short-lived link.
+  // an hour and downloaded through a short-lived link. A database with
+  // masking rules dumps masked (the rules run on a throwaway copy first);
+  // only the project's admins may untick it.
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -10,13 +12,15 @@
 
   let { id, hasBackup } = $props()
 
-  let list = $state(null)
+  let info = $state(null)
+  const list = $derived(info?.dumps ?? null)
+  let masked = $state(true)
   let err = $state('')
   let loading = $state(false)
   let starting = $state('')
   async function load() {
     loading = true; err = ''
-    try { list = await api.dumps(id) } catch (e) { err = e.message } finally { loading = false }
+    try { info = await api.dumps(id) } catch (e) { err = e.message } finally { loading = false }
   }
   $effect(() => { load() })
   const running = $derived(list?.some((d) => d.status === 'running'))
@@ -28,7 +32,8 @@
 
   async function start(snapshot) {
     starting = snapshot || 'live'
-    try { await api.createDump(id, snapshot); toast('Dump started'); await load() } catch (e) { toast(e.message, 'bad') } finally { starting = '' }
+    const m = info?.masking ? masked : undefined
+    try { await api.createDump(id, snapshot, m); toast(m ? 'Masked dump started' : 'Dump started'); await load() } catch (e) { toast(e.message, 'bad') } finally { starting = '' }
   }
   async function download(d) {
     try {
@@ -50,6 +55,11 @@
     <h2 id="h-dumps" class="mr-auto text-[14px] font-semibold">Dumps</h2>
     <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
     {#if can.deploy(id)}
+      {#if info?.masking}
+        <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title={info.can_unmask ? 'Run the masking rules on a throwaway copy before dumping' : "Unmasked dumps need the project's admin"}>
+          <input type="checkbox" bind:checked={masked} disabled={!info.can_unmask} />Masked
+        </label>
+      {/if}
       {#if hasBackup}
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => start('latest')} disabled={!!starting || running}>{starting === 'latest' ? 'Starting…' : 'From latest backup'}</button>
       {/if}
@@ -58,19 +68,23 @@
   </div>
   <div class="p-5">
     <p class="text-[13px] text-muted">A dump is the database in its own tool's format: pg_dump's custom format, gzipped SQL for MySQL and MariaDB, a mongodump archive, a Redis RDB file or a SQLite file for libSQL. It is taken from the running database or restored from a backup, kept for an hour and downloaded through a link that works for 15 minutes.</p>
+    {#if info?.masking}
+      <p class="mt-2 text-[13px] text-muted">This database has masking rules: a masked dump loads the data into a throwaway copy inside the dump job, runs the rules there and dumps the copy, so the file never holds the real values of the masked columns. {info.can_unmask ? 'As an admin of the project you may untick Masked.' : "Unmasked dumps need the project's admin."}</p>
+    {/if}
     {#if err}
       <p class="mt-4 text-[13px] text-bad">{err}</p>
     {:else if !list}
       <div class="mt-4 h-12 animate-pulse rounded-xl bg-surface-2"></div>
     {:else if list.length}
       <ul class="mt-4 divide-y divide-line rounded-xl border border-line">
-        {#each [...list].reverse() as d (d.id)}
+        {#each list as d (d.id)}
           <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-[13px]">
             <span class="flex items-center gap-1.5 font-medium {tone[d.status] ?? 'text-muted'}">
               {#if d.status === 'running'}<Icon name="rotate" class="size-3.5 animate-spin" />{:else if d.status === 'ready'}<Icon name="check" class="size-3.5" />{:else if d.status === 'failed'}<Icon name="x" class="size-3.5" />{/if}{d.status}
             </span>
             <span class="text-muted" title={when(d.created)}>{since(d.created)}</span>
             <span class="text-faint">{d.source === 'live' ? 'live database' : d.source === 'latest' ? 'latest backup' : `snapshot ${d.source}`}</span>
+            {#if d.masked}<span class="rounded-md bg-surface-2 px-1.5 py-0.5 text-[11.5px] text-muted">masked</span>{/if}
             <span class="text-faint">by {d.by}</span>
             {#if d.size}<span class="text-faint">{bytes(d.size)}</span>{/if}
             <span class="ml-auto flex gap-1">

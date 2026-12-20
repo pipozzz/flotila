@@ -247,11 +247,14 @@ See [Major version upgrades](/guide/databases#major-version-upgrades).
 flotila db dump shop/production/main                        # the live database
 flotila db dump shop/production/main -backup latest -o main.dump
 flotila db dump shop/production/main -o - | gunzip | less   # mysql/mariadb SQL to stdout
+flotila db dump shop/production/main -unmasked              # without the masking rules (admins)
 ```
 
 Starts a dump, waits until its file is ready and downloads it through a
-short-lived link. An existing file is not overwritten. See
-[Dumps](/guide/databases#dumps).
+short-lived link. An existing file is not overwritten. A database with
+masking rules dumps masked unless `-unmasked` (the project's admins);
+`-masked` asks for it explicitly. See [Dumps](/guide/databases#dumps)
+and [Masked dumps](/guide/databases#masked-dumps).
 
 ## Temporary database credentials
 
