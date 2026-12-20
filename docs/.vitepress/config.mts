@@ -87,6 +87,7 @@ export default defineConfig({
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },
           { text: 'Right-sizing', link: '/guide/rightsizing' },
           { text: 'Service map', link: '/guide/service-map' },
+          { text: 'Traffic analytics', link: '/guide/traffic' },
           { text: 'Service level objectives', link: '/guide/slo' },
           { text: 'Cost estimates', link: '/guide/costs' },
           { text: 'Delivery metrics (DORA)', link: '/guide/dora' },

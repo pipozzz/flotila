@@ -652,6 +652,45 @@ function explainMock(id, version) {
     hint: 'the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)',
     logs: ['Loading plausible..', 'Starting dependencies..', '** (RuntimeError) SECRET_KEY_BASE must be at least 64 bytes long', '    (plausible 3.0.1) config/runtime.exs:58: (file)', '    (elixir 1.17.3) lib/config.ex:296: Config.__eval__!/3'] }
 }
+// Traffic from the edge's access log: made up per app from its id, the
+// same numbers on every load; apps without a domain have none.
+function seeded(str) {
+  let h = 2166136261
+  for (const c of str) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); return ((h ^= h >>> 16) >>> 0) / 4294967296 }
+}
+const trafficSpans = { '1h': [3600, 60], '6h': [21600, 300], '24h': [86400, 900], '7d': [604800, 7200] }
+function trafficMock(id, range, service) {
+  const a = appDetail(id)?.app ?? fail(404, 'not found')
+  const [span, step] = trafficSpans[range] ?? fail(400, 'range: one of 1h, 6h, 24h, 7d')
+  const domains = (a.services ?? []).filter((s) => !service || s.name === service).flatMap((s) => s.domains ?? [])
+  const v = { range, step_seconds: step, domains, available: domains.length > 0, totals: {}, series: [], status: [], paths: [], referrers: [], agents: [], methods: [], clients: [] }
+  if (!domains.length) return { ...v, reason: 'the app has no domain: only traffic through the edge is counted' }
+  const rnd = seeded(id + (service ?? '')), base = 20 + rnd() * 400, now = Math.floor(Date.now() / 1000 / step) * step
+  for (let t = now - span; t <= now; t += step) {
+    const day = 0.55 + 0.45 * Math.sin(((t % 86400) / 86400) * 2 * Math.PI - 1.6)
+    const n = Math.round(base * (step / 60) * day * (0.85 + rnd() * 0.3))
+    const e5 = rnd() < 0.08 ? Math.round(n * 0.04) : Math.round(n * 0.002)
+    v.series.push({ time: new Date(t * 1000).toISOString(), '2xx': Math.round(n * 0.86), '3xx': Math.round(n * 0.08), '4xx': Math.round(n * 0.05), '5xx': e5 })
+  }
+  const sum = (k) => v.series.reduce((x, p) => x + p[k], 0)
+  const req = sum('2xx') + sum('3xx') + sum('4xx') + sum('5xx')
+  v.totals = { requests: req, status_4xx: sum('4xx'), status_5xx: sum('5xx'), bytes: req * 14200, p50_ms: 38 + rnd() * 30, p95_ms: 180 + rnd() * 250, p99_ms: 600 + rnd() * 900, bots: Math.round(req * 0.18) }
+  const split = (keys, shares) => keys.map((key, i) => ({ key, count: Math.round(req * shares[i]) }))
+  v.paths = split(['/', '/products/:id', '/api/cart', '/static/app.js', '/api/orders/:id', '/login', '/robots.txt'], [0.22, 0.19, 0.12, 0.1, 0.06, 0.04, 0.01]).map((r, i) => ({ ...r, errors: i === 4 ? sum('5xx') : 0 }))
+  v.status = split(['200', '304', '301', '404', '500', '502'], [0.79, 0.07, 0.01, 0.05, 0.002, 0.001])
+  v.referrers = split(['google.com', 'news.ycombinator.com', 'github.com', 'duckduckgo.com'], [0.09, 0.02, 0.01, 0.006])
+  v.agents = split(['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36', 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Mobile/15E148', 'curl/8.11.0'], [0.31, 0.27, 0.12, 0.11, 0.03])
+    .map((r) => ({ ...r, bot: /bot|curl/i.test(r.key) }))
+  v.methods = split(['GET', 'POST', 'HEAD', 'PUT'], [0.83, 0.14, 0.02, 0.01])
+  v.clients = me.role === 'admin' ? split(['203.0.113.24', '198.51.100.7', '192.0.2.181'], [0.04, 0.02, 0.01]) : undefined
+  return v
+}
+function projectTrafficMock(project, range) {
+  const list = apps.filter((a) => a.project === project && a.domains?.length)
+  if (!list.length) return { range, available: false, reason: 'no app of the project has a domain', apps: [] }
+  return { range, available: true, apps: list.map((a) => { const t = trafficMock(a.id, range).totals; return { app: a.id, requests: t.requests, status_5xx: t.status_5xx, p95_ms: t.p95_ms, bytes: t.bytes } }).sort((x, y) => y.requests - x.requests) }
+}
 
 // Deploy history (GET /api/apps/{id}/deploys): git apps deployed builds
 // 4, 5 and 7 (commits known), image apps three image bumps.
@@ -2599,6 +2638,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys$/))) return structuredClone(deploysFor(decodeURIComponent(m[1]))).reverse().map((d, i) => ({ ...d, current: i === 0 }))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/deploys\/diff$/))) return deployDiffMock(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/build$/))) {
@@ -3128,7 +3169,7 @@ function mcpMock(body) {
   const ro = (name, description) => ({ name, description, annotations: { readOnlyHint: true } })
   const rw = (name, description) => ({ name, description, annotations: { readOnlyHint: false } })
   const tools = [ro('whoami', 'The user of this token'), ro('list_projects', 'Projects'), ro('list_apps', 'Apps'), ro('get_app', 'An app'),
-    ro('app_status', 'Instances and deployment'), ro('app_explain', 'Why a deploy failed'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
+    ro('app_status', 'Instances and deployment'), ro('app_explain', 'Why a deploy failed'), ro('app_traffic', 'Traffic through the edge'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
     ro('list_databases', 'Databases'), ro('list_events', 'The event log'), ro('env_keys', 'Env variable names'),
     ...(me.role !== 'viewer' ? [rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
   if (body?.method === 'tools/list') return { jsonrpc: '2.0', id: body.id, result: { tools } }
@@ -3137,7 +3178,7 @@ function mcpMock(body) {
 
 // ---- the Edge page ----
 const edgeSettingsMock = { acme_email: 'ops@example.com', acme_staging: false, dns_provider: 'cloudflare', dns_zones: ['firma.sk=route53'],
-  wildcards: ['*.apps.example.com'], trusted_proxies: '', client_ip_headers: '', custom_storage: false, unknown_app_page: true,
+  wildcards: ['*.apps.example.com'], trusted_proxies: '', client_ip_headers: '', custom_storage: false, unknown_app_page: true, access_log: true,
   crowdsec: true, status_domains: ['status.example.com'], secrets: ['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'CF_API_TOKEN', 'CROWDSEC_API_KEY'] }
 function edgeMock(method, p, body) {
   const now = Date.now()
@@ -3177,6 +3218,7 @@ function edgeMock(method, p, body) {
   }
   if (p === '/api/edge/settings' && method === 'PUT') {
     for (const k of ['acme_email', 'trusted_proxies', 'client_ip_headers']) if (body?.[k] !== undefined) edgeSettingsMock[k] = body[k].trim()
+    if (body?.access_log !== undefined) edgeSettingsMock.access_log = !!body.access_log
     if (/\bcdn\b/.test(edgeSettingsMock.trusted_proxies)) fail(422, 'trusted_proxies: "cdn" is not an IP, CIDR range or private_ranges')
     return structuredClone(edgeSettingsMock)
   }

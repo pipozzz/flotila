@@ -57,6 +57,7 @@ type edgeSettings struct {
 	ClientIPHeaders string   `json:"client_ip_headers"`
 	CustomStorage   bool     `json:"custom_storage"`
 	UnknownAppPage  bool     `json:"unknown_app_page"`
+	AccessLog       bool     `json:"access_log"` // ACCESS_LOG (traffic analytics)
 	CrowdSec        bool     `json:"crowdsec"`
 	StatusDomains   []string `json:"status_domains"`
 	Secrets         []string `json:"secrets"` // names of the other items (credentials)
@@ -65,7 +66,7 @@ type edgeSettings struct {
 // edgeKnownItems are the edge variable's settings; everything else is a
 // credential exported to Caddy as env (deploy/jobs/edge.nomad.hcl).
 var edgeKnownItems = []string{"ACME_EMAIL", "ACME_CA", "ACME_DNS", "DNS_ZONES", "WILDCARDS", "STORAGE",
-	"TRUSTED_PROXIES", "CLIENT_IP_HEADERS", "UNKNOWN_APP_PAGE", "STATUS_DOMAINS", crowdsecEdgeItem}
+	"TRUSTED_PROXIES", "CLIENT_IP_HEADERS", "UNKNOWN_APP_PAGE", "STATUS_DOMAINS", accessLogItem, crowdsecEdgeItem}
 
 func fields(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == ',' || r == '\n' || r == '\t' })
@@ -74,7 +75,7 @@ func fields(s string) []string {
 func newEdgeSettings(items map[string]string) edgeSettings {
 	st := edgeSettings{ACMEEmail: items["ACME_EMAIL"], ACMECA: items["ACME_CA"], TrustedProxies: items["TRUSTED_PROXIES"],
 		ClientIPHeaders: items["CLIENT_IP_HEADERS"], CustomStorage: items["STORAGE"] != "", UnknownAppPage: items["UNKNOWN_APP_PAGE"] != "",
-		CrowdSec: items[crowdsecEdgeItem] != "", Wildcards: fields(items["WILDCARDS"]), StatusDomains: fields(items["STATUS_DOMAINS"]),
+		CrowdSec: items[crowdsecEdgeItem] != "", AccessLog: items[accessLogItem] == "true", Wildcards: fields(items["WILDCARDS"]), StatusDomains: fields(items["STATUS_DOMAINS"]),
 		DNSZones: []string{}, Secrets: []string{}}
 	st.ACMEStaging = strings.Contains(st.ACMECA, "staging")
 	if p := strings.Fields(items["ACME_DNS"]); len(p) > 0 {
@@ -527,13 +528,14 @@ func validTrustedProxies(v string) error {
 }
 
 // putEdgeSettings: PUT /api/edge/settings {"acme_email","trusted_proxies",
-// "client_ip_headers"} (omitted = unchanged, "" = removed). The edge
+// "client_ip_headers","access_log"} (omitted = unchanged, "" = removed). The edge
 // re-renders its configuration and reloads.
 func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ACMEEmail       *string `json:"acme_email"`
 		TrustedProxies  *string `json:"trusted_proxies"`
 		ClientIPHeaders *string `json:"client_ip_headers"`
+		AccessLog       *bool   `json:"access_log"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
@@ -566,7 +568,14 @@ func (s *Server) putEdgeSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		set["CLIENT_IP_HEADERS"] = strings.Join(hs, " ")
 	}
-	for _, k := range []string{"ACME_EMAIL", "TRUSTED_PROXIES", "CLIENT_IP_HEADERS"} {
+	if body.AccessLog != nil {
+		set[accessLogItem] = ""
+		if *body.AccessLog {
+			set[accessLogItem] = "true"
+		}
+		addAuditNote(r, fmt.Sprintf("access log %v", *body.AccessLog))
+	}
+	for _, k := range []string{"ACME_EMAIL", "TRUSTED_PROXIES", "CLIENT_IP_HEADERS", accessLogItem} {
 		if v, ok := set[k]; ok {
 			if err := s.store.SetEdgeVar(k, v); err != nil {
 				httpErr(w, 500, err)

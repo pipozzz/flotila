@@ -42,6 +42,9 @@
 #                X-Forwarded-For apps get)
 #   CLIENT_IP_HEADERS  headers to read it from, in order (default
 #                X-Forwarded-For), e.g. "CF-Connecting-IP X-Forwarded-For"
+#   ACCESS_LOG   "true": every site writes Caddy's access log (JSON on
+#                stderr, into central logs) for traffic analytics; set from
+#                the Edge page (CrowdSec turns it on as well)
 #   UNKNOWN_APP_PAGE  HTML the edge answers (404) for a host it has no app
 #                for (plain HTTP and wildcard sites); set from the Edge page
 #   STATUS_DOMAINS  space-separated domains of status pages; set by the
@@ -132,7 +135,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS|ACCESS_LOG)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -163,7 +166,7 @@ job "flotila-edge" {
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}{{ $sleeping := "" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $access := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}{{ $sleeping := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -197,6 +200,7 @@ job "flotila-edge" {
           }
         {{- end }}{{ end }}{{ end }}
         {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}{{ $sleeping = .SLEEPING.Value }}
+        {{- $access = eq .ACCESS_LOG.Value "true" }}
         {{- end }}{{ end }}
         {{- /* The control plane: status pages with their own domain, and the
                waking page of sleeping services (server/sleep.go). */}}
@@ -237,11 +241,13 @@ job "flotila-edge" {
         {{- end }}
         }
 
-        # Every site: CrowdSec's bouncer and the access log its agents read
-        # (both only while CrowdSec is on).
+        # Every site: CrowdSec's bouncer (while CrowdSec is on) and the access
+        # log its agents and traffic analytics read (CrowdSec or ACCESS_LOG).
         (flotila_guard) {
         {{- if $cs }}
           crowdsec
+        {{- end }}
+        {{- if or $cs $access }}
           log
         {{- end }}
         }

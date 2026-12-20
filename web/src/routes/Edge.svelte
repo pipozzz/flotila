@@ -4,6 +4,7 @@
   // CrowdSec.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
   import EdgeDNS from '../components/EdgeDNS.svelte'
   import EdgePages from '../components/EdgePages.svelte'
   import EdgeWAF from '../components/EdgeWAF.svelte'
@@ -19,11 +20,11 @@
   let routes = $state(null)
   let certs = $state(null)
   let certsLoading = $state(false)
-  let form = $state({ acme_email: '', trusted_proxies: '', client_ip_headers: '' })
+  let form = $state({ acme_email: '', trusted_proxies: '', client_ip_headers: '', access_log: false })
   async function load() {
     try {
       edge = await api.edge(); error = ''
-      form = { acme_email: edge.settings.acme_email, trusted_proxies: edge.settings.trusted_proxies, client_ip_headers: edge.settings.client_ip_headers }
+      form = { acme_email: edge.settings.acme_email, trusted_proxies: edge.settings.trusted_proxies, client_ip_headers: edge.settings.client_ip_headers, access_log: !!edge.settings.access_log }
     } catch (e) { error = e.message }
     try { routes = await api.edgeRoutes() } catch (e) { error ||= e.message; routes ??= { routes: [], tcp: [] } }
   }
@@ -35,13 +36,13 @@
   loadCerts(false)
 
   let saving = $state(false)
-  const dirty = $derived(edge && (form.acme_email !== edge.settings.acme_email || form.trusted_proxies !== edge.settings.trusted_proxies || form.client_ip_headers !== edge.settings.client_ip_headers))
+  const dirty = $derived(edge && (form.acme_email !== edge.settings.acme_email || form.trusted_proxies !== edge.settings.trusted_proxies || form.client_ip_headers !== edge.settings.client_ip_headers || form.access_log !== !!edge.settings.access_log))
   async function save(e) {
     e.preventDefault()
     saving = true
     try {
       edge.settings = await api.putEdgeSettings(form)
-      form = { acme_email: edge.settings.acme_email, trusted_proxies: edge.settings.trusted_proxies, client_ip_headers: edge.settings.client_ip_headers }
+      form = { acme_email: edge.settings.acme_email, trusted_proxies: edge.settings.trusted_proxies, client_ip_headers: edge.settings.client_ip_headers, access_log: !!edge.settings.access_log }
       toast('Saved: the edge reloads its configuration')
     } catch (err) { toast(err.message, 'bad') } finally { saving = false }
   }
@@ -220,6 +221,10 @@
         <Field label="Client IP headers" id="es-hd" optional hint="Read in this order (default X-Forwarded-For).">
           <input id="es-hd" class="input mono" bind:value={form.client_ip_headers} placeholder="CF-Connecting-IP X-Forwarded-For" autocomplete="off" />
         </Field>
+      </div>
+      <div class="mt-4 flex items-start gap-3 rounded-lg border border-line px-3 py-2.5">
+        <Toggle id="es-al" bind:checked={form.access_log} label="Access log" />
+        <p class="text-[12.5px] text-muted"><span class="font-medium text-ink">Access log</span> — every site writes a line per request into central logs, which the apps' Traffic tab counts.{#if edge.settings.crowdsec} CrowdSec already writes it.{/if}</p>
       </div>
       <div class="mt-3 flex justify-end"><button class="btn-primary" disabled={saving || !dirty}>{saving ? 'Saving…' : 'Save'}</button></div>
     </form>

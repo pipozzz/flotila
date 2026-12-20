@@ -152,6 +152,9 @@ export const api = {
   // Why the latest deploy (or job version) failed or is stuck: {version,
   // status, kind, service, reason, hint, logs}; kind empty when all is well.
   explain: (id, version) => req('GET', `/api/apps/${enc(id)}/explain${version !== undefined ? `?version=${version}` : ''}`),
+  // Traffic through the edge from its access log: range 1h|6h|24h|7d.
+  traffic: (id, range, service) => req('GET', `/api/apps/${enc(id)}/traffic?range=${range}${service ? `&service=${enc(service)}` : ''}`),
+  projectTraffic: (p, range) => req('GET', `/api/projects/${enc(p)}/traffic?range=${range}`),
   deployDiff: (id, from, to) => {
     const q = new URLSearchParams()
     if (from != null && from !== '') q.set('from', from)

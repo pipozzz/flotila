@@ -25,6 +25,7 @@
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
   import Deploys from '../components/Deploys.svelte'
+  import Traffic from '../components/Traffic.svelte'
   import DeployDiff from '../components/DeployDiff.svelte'
   import DeployProblem from '../components/DeployProblem.svelte'
   import { api, streamLines } from '../lib/api.js'
@@ -77,6 +78,7 @@
     ...(can.deploy(id) ? [{ key: 'shell', label: 'Shell', icon: 'terminal', href: href.app(id, 'shell') }] : []),
     ...(hasSource ? [{ key: 'builds', label: 'Builds', icon: 'hammer', href: href.app(id, 'builds') }] : []),
     ...(app?.release?.length ? [{ key: 'release', label: 'Release', icon: 'terminal', href: href.app(id, 'release') }] : []),
+    ...(app?.services?.some((s) => s.domains?.length) ? [{ key: 'traffic', label: 'Traffic', icon: 'chart', href: href.app(id, 'traffic') }] : []),
     { key: 'deploys', label: 'Deploys', icon: 'rollout', href: href.app(id, 'deploys') },
     { key: 'runs', label: 'Runs', icon: 'play', href: href.app(id, 'runs') },
     ...(app?.cron?.length ? [{ key: 'cron', label: 'Cron', icon: 'clock', href: href.app(id, 'cron') }] : []),
@@ -246,6 +248,8 @@
       <Release {id} />
     {:else if tab === 'security' && app?.image}
       <Vulnerabilities {id} />
+    {:else if tab === 'traffic'}
+      <Traffic {id} services={app?.services ?? []} />
     {:else if tab === 'deploys'}
       <Deploys {id} />
     {:else if tab === 'runs'}

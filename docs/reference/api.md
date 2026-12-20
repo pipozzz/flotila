@@ -76,8 +76,8 @@ GET    /api/edge/waf             ?domain=: what the WAF matched, from the end of
                                  matched,top_rules:[{id,msg,count}]}],"recent":[{time,node,domain,
                                  uri,client,id,outcome:blocked|would_block|matched,score,
                                  rules:[{id,msg,severity,data}]}]} (newest 100; admin)
-PUT    /api/edge/settings        {"acme_email","trusted_proxies","client_ip_headers"} (admin;
-                                 omitted = unchanged, "" = removed)
+PUT    /api/edge/settings        {"acme_email","trusted_proxies","client_ip_headers","access_log":
+                                 bool} (admin; omitted = unchanged, "" = removed)
 GET|PUT|DELETE /api/edge/dns  {"provider": cloudflare|route53|hetzner|digitalocean, "key_id"
                                  (Route 53), "token","names":[…],"ttl","enabled"} (admin);
                                  the credentials are checked with the provider (422) and never
@@ -226,6 +226,9 @@ GET    /api/projects/{project}/costs?environment=  monthly cost estimate at the 
                                  instances,reserved,cost:{cpu,memory,volumes,total},running,
                                  running_cost}],"savings":{range,cpu,memory_mb,cost}} (costs
                                  absent without prices); see [Cost estimates](/guide/costs)
+GET    /api/projects/{project}/traffic?range=24h  requests through the edge per app:
+                                 {"range","available","reason","apps":[{"app","requests",
+                                 "status_5xx","p95_ms","bytes"}]}
 GET    /api/projects/{project}/dora?days=30  DORA metrics over 7, 30 or 90 days: {"total",
                                  "previous" (the window before),"environments":{env:…},
                                  "weeks":[…]}, each with deploys, deploys_per_day, failures,
@@ -446,6 +449,13 @@ GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that jo
                                  failed or is stuck: {"version","status","kind":
                                  "placement|image_pull|oom|crash|health_check|deadline"
                                  ("" when all is well),"service","reason","hint","logs"}
+GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
+                                 access log: {"range","step_seconds","domains","available",
+                                 "reason","totals":{"requests","status_4xx","status_5xx","bytes",
+                                 "p50_ms","p95_ms","p99_ms","bots"},"series":[{"time","2xx",
+                                 "3xx","4xx","5xx"}],"status","paths","referrers","agents",
+                                 "methods","clients" (project admins): [{"key","count","errors",
+                                 "bot"}],"errors"}
 GET    /api/apps/{id}/canary     the version waiting for promotion → {"active","ready","version",
                                  "deployment","started","header","cookie","services":[{service,
                                  strategy,weight,desired,placed,healthy,unhealthy,healthy_since,

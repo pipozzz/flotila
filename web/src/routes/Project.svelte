@@ -12,6 +12,7 @@
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
   import ProjectDORA from '../components/ProjectDORA.svelte'
+  import ProjectTraffic from '../components/ProjectTraffic.svelte'
   import ServiceMap from '../components/ServiceMap.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
@@ -284,6 +285,7 @@
   <ProjectUsage {project} />
   <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
   <ProjectDORA {project} />
+  <ProjectTraffic {project} />
 
   <Rightsizing {project} />
 
