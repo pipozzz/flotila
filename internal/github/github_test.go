@@ -3,6 +3,7 @@ package github_test
 import (
 	"context"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/pipozzz/flotila/internal/github"
@@ -98,5 +99,63 @@ func TestParseRepo(t *testing.T) {
 		if got != want {
 			t.Errorf("%s: %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestCompare(t *testing.T) {
+	fake := ghtest.New()
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	old := github.API
+	github.API = srv.URL
+	defer func() { github.API = old }()
+	ctx := context.Background()
+	c := srv.Client()
+	conv, err := github.Convert(ctx, c, "good1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &github.App{ID: conv.ID, PrivateKey: conv.PEM, HTTP: c}
+	fake.Repo("acme/web", "main")
+	fake.Install(conv.ID, "acme", "acme/web")
+	tok, err := app.RepoToken(ctx, "acme", "web", map[string]string{"contents": "read"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := ghtest.SHA("acme/web@main")
+	one := fake.PutFile("acme/web", "main", "a.txt", "a")
+	two := fake.Commit("acme/web", "main", "Fix the login\n\nLonger body.")
+	three := fake.Commit("acme/web", "main", "Add a page")
+
+	cmp, err := github.Compare(ctx, c, tok.Token, "acme", "web", base, three)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shas, msgs []string
+	for _, x := range cmp.Commits {
+		shas = append(shas, x.SHA)
+		msgs = append(msgs, x.Message)
+		if x.Author != ghtest.Author || x.Time.IsZero() || x.URL == "" {
+			t.Fatalf("commit %+v", x)
+		}
+	}
+	if !slices.Equal(shas, []string{one, two, three}) || !slices.Equal(msgs, []string{"Update a.txt", "Fix the login", "Add a page"}) {
+		t.Fatalf("commits %v %v", shas, msgs)
+	}
+	if cmp.Total != 3 || cmp.Behind != 0 || cmp.URL != "https://github.com/acme/web/compare/"+base+"..."+three {
+		t.Fatalf("comparison %+v", cmp)
+	}
+	if !cmp.Commits[0].Time.Before(cmp.Commits[2].Time) {
+		t.Fatalf("not oldest first: %+v", cmp.Commits)
+	}
+	// A branch name works as head; a rollback is behind.
+	if cmp, err := github.Compare(ctx, c, tok.Token, "acme", "web", two, "main"); err != nil || cmp.Total != 1 || cmp.Commits[0].SHA != three {
+		t.Fatalf("two...main %+v %v", cmp, err)
+	}
+	if cmp, err := github.Compare(ctx, c, tok.Token, "acme", "web", three, one); err != nil || cmp.Total != 0 || len(cmp.Commits) != 0 || cmp.Behind != 2 {
+		t.Fatalf("rollback %+v %v", cmp, err)
+	}
+	if _, err := github.Compare(ctx, c, tok.Token, "acme", "web", base, ghtest.SHA("nope")); !github.NotFound(err) {
+		t.Fatalf("unknown sha: %v", err)
 	}
 }

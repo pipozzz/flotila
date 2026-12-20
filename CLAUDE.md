@@ -402,7 +402,11 @@ digest, min instances, verify, max CPU/memory, backups; deny 422 or warn
 with who and which keys, values kept for restore but never returned, in
 `flotila/env-history/<id>`, recorded by `store.Put`; restore is PATCH
 `env_restore`, `flotila env history|rollback`; `store/envhistory.go`,
-`server/envhistory.go`); keyless CI deploys (CI trust rules per project: issuer, claim
+`server/envhistory.go`); deploy history (each deploy that makes a job version recorded in
+`flotila/deploys/<app>/<seq>` with env values hashed; diffs per setting and
+commits between builds through the repository connection's compare API;
+Deploys tab, rollback dialog, approvals; `server/deploys.go`,
+`store/deploys.go`, docs/guide/concepts.md); keyless CI deploys (CI trust rules per project: issuer, claim
 patterns, role, TTL; `POST /api/auth/ci-token` exchanges a GitHub/GitLab
 OIDC ID token for a stateless HMAC token `flci_…` checked against its
 rule; `FLOTILA_OIDC=true`, `flotila ci-token`, Terraform

@@ -533,6 +533,23 @@ incident JSON the API returns; its GET only shows a button because chat
 apps fetch links for previews. Links need the address flotila is reached
 at (`FLOTILA_PUBLIC_URL` or the on-call settings); without it messages
 have no link and people acknowledge in the UI.
+### Deploy history and diffs
+
+Nomad keeps a few job versions with diffs, but they are job specs (env
+lives in variables, links are templates) and are garbage collected, so
+flotila records its own: `deployApp` writes one variable per deploy
+(`flotila/deploys/<app>/<seq>`, the last 30) when the registration made
+a new job version, holding the image, the build, the build's commit and
+the app record with env values replaced by short SHA-256 hashes (enough
+to tell "changed", never shown; the record itself stays server side like
+the verification snapshot). The diff flattens two records into paths
+(lists of named items by name, so reordering services is no change) and
+compares values. Commits come from the build log's `flotila: commit`
+line, kept per image (`flotila/deploy-commits/<app>`) because a rollback
+deploys an older image without a new build, and are listed by the
+repository connection's compare API at request time (nothing about the
+repository is stored). Approvals reuse the same diff by applying the
+waiting body to the current record the way the handler would.
 
 ### Volume backups
 - `backup.kind: volumes` backs up the services' dynamic host volumes. The

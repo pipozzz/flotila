@@ -9026,6 +9026,49 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		dep.must(200, "PATCH", "/api/apps/"+prod, map[string]any{"image": "busybox:1.36"})
 	})
 
+	t.Run("deploy diff", func(t *testing.T) {
+		// Every deploy is recorded; the diff between two shows settings
+		// value by value, env values only as changed.
+		root.t = t
+		id := proj + "--staging--reldiff"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		w := map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "1", "B": "secret-two"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}}
+		root.must(404, "GET", "/api/apps/"+id+"/deploys/diff", nil)
+		root.must(200, "PUT", "/api/apps/"+id, w)
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"image": "busybox:1.36", "env": map[string]any{"B": "secret-three", "C": "x"},
+			"services": map[string]any{"worker": map[string]any{"memory_mb": 64}}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"labels": map[string]any{"team": "core"}}) // not in the job: no deploy
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"worker": map[string]any{"cpu": 60}}})
+		rs := root.must(200, "GET", "/api/apps/"+id+"/deploys", nil).([]any)
+		if len(rs) != 3 || get(rs[0], "seq") != 3.0 || get(rs[0], "current") != true || get(rs[2], "changes") != nil ||
+			strings.Contains(fmt.Sprint(rs), "secret") || get(rs[1], "image") != "busybox:1.36" {
+			t.Fatalf("deploys: %v", rs)
+		}
+		if c := fmt.Sprint(get(rs[0], "changes")); !strings.Contains(c, "services[worker].cpu") || !strings.Contains(c, "labels.team") || strings.Contains(c, "image") {
+			t.Fatalf("latest changes: %v", c)
+		}
+		d := root.must(200, "GET", "/api/apps/"+id+"/deploys/diff?from=1&to=2", nil)
+		got := map[string]string{}
+		for _, c := range get(d, "changes").([]any) {
+			got[get(c, "path").(string)] = fmt.Sprint(get(c, "kind"), " ", get(c, "from"), " ", get(c, "to"))
+		}
+		for p, want := range map[string]string{"image": "changed busybox:1.37 busybox:1.36", "env.B": "changed <nil> <nil>",
+			"env.C": "added <nil> <nil>", "services[worker].memory_mb": "changed 32 64"} {
+			if got[p] != want {
+				t.Fatalf("diff %s: %q (all: %v)", p, got[p], got)
+			}
+		}
+		if get(d, "commits", "available") != false || !strings.Contains(fmt.Sprint(get(d, "commits", "reason")), "not built from a repository") {
+			t.Fatalf("commits: %v", get(d, "commits"))
+		}
+		// Back to the first: the reverse diff.
+		if d := root.must(200, "GET", "/api/apps/"+id+"/deploys/diff?from=3&to=1", nil); !strings.Contains(fmt.Sprint(get(d, "changes")), "busybox:1.37") {
+			t.Fatalf("reverse diff: %v", d)
+		}
+		root.must(404, "GET", "/api/apps/"+id+"/deploys/diff?from=99", nil)
+	})
+
 	t.Run("env history", func(t *testing.T) {
 		root.t = t
 		id := proj + "--staging--envh"

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Status is a recorded commit status.
@@ -40,8 +41,11 @@ type Server struct {
 	Login string
 
 	mu       sync.Mutex
-	repos    map[string][]string // full name → branches
-	files    map[string]string   // "full name@ref:path" → content
+	repos    map[string][]string               // full name → branches
+	files    map[string]string                 // "full name@ref:path" → content
+	heads    map[string]map[string]string      // full name → branch → sha
+	history  map[string]map[string]*fakeCommit // full name → sha → commit
+	ticks    int                               // commits made (their times)
 	Statuses []Status
 	Comments []Comment
 	Hooks    []Hook
@@ -49,7 +53,8 @@ type Server struct {
 
 // New returns a fake of kind accepting token, whose user is login.
 func New(kind, token, login string) *Server {
-	return &Server{Kind: kind, Token: token, Login: login, repos: map[string][]string{}, files: map[string]string{}}
+	return &Server{Kind: kind, Token: token, Login: login, repos: map[string][]string{}, files: map[string]string{},
+		heads: map[string]map[string]string{}, history: map[string]map[string]*fakeCommit{}}
 }
 
 // SHA is the fake commit of a ref ("<full name>@<branch>" for branch heads).
@@ -63,6 +68,52 @@ func (s *Server) Repo(full string, branches ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.repos[full] = branches
+	s.heads[full] = map[string]string{}
+	s.history[full] = map[string]*fakeCommit{}
+	for _, b := range branches {
+		s.heads[full][b] = SHA(full + "@" + b)
+		s.record(full, s.heads[full][b], "", "Initial commit")
+	}
+}
+
+// fakeCommit is one commit of a repository's history.
+type fakeCommit struct {
+	SHA, Parent, Message, Author string
+	Time                         time.Time
+}
+
+// Author is the author of the fake's commits.
+const Author = "Ann Example"
+
+// record adds a commit to a repository's history (once per SHA).
+func (s *Server) record(full, sha, parent, message string) {
+	if _, ok := s.history[full][sha]; ok {
+		return
+	}
+	s.ticks++
+	s.history[full][sha] = &fakeCommit{SHA: sha, Parent: parent, Message: message, Author: Author,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(s.ticks) * time.Minute)}
+}
+
+// Commit adds a commit with message on top of a branch of a repository
+// added with Repo and returns its SHA, the branch's new head. Files of the
+// branch stay readable at the new SHA.
+func (s *Server) Commit(full, branch, message string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parent := s.heads[full][branch]
+	sha := SHA(fmt.Sprintf("%s@%s#%d:%s\x00%s", full, branch, s.ticks, parent, message))
+	if parent != "" {
+		prefix := full + "@" + parent + ":"
+		for k, v := range s.files {
+			if p, ok := strings.CutPrefix(k, prefix); ok {
+				s.files[full+"@"+sha+":"+p] = v
+			}
+		}
+	}
+	s.heads[full][branch] = sha
+	s.record(full, sha, parent, message)
+	return sha
 }
 
 // PutFile sets a file at a ref (a branch: also at the branch's SHA).
@@ -70,7 +121,36 @@ func (s *Server) PutFile(full, ref, path, content string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.files[full+"@"+ref+":"+path] = content
-	s.files[full+"@"+SHA(full+"@"+ref)+":"+path] = content
+	sha := SHA(full + "@" + ref)
+	if h, ok := s.heads[full][ref]; ok {
+		sha = h
+	}
+	s.files[full+"@"+sha+":"+path] = content
+}
+
+// resolve turns a branch or a known SHA into a commit of the history.
+func (s *Server) resolve(full, ref string) *fakeCommit {
+	if sha, ok := s.heads[full][ref]; ok {
+		ref = sha
+	}
+	return s.history[full][ref]
+}
+
+// between lists the commits after base up to head, newest first (empty
+// when head does not descend from base); nil commits mean an unknown ref.
+func (s *Server) between(full, base, head string) ([]*fakeCommit, bool) {
+	b, h := s.resolve(full, base), s.resolve(full, head)
+	if b == nil || h == nil {
+		return nil, false
+	}
+	var out []*fakeCommit
+	for c := h; c != nil; c = s.history[full][c.Parent] {
+		if c.SHA == b.SHA {
+			return out, true
+		}
+		out = append(out, c)
+	}
+	return []*fakeCommit{}, true
 }
 
 func (s *Server) file(w http.ResponseWriter, full, ref, path string) {
@@ -167,11 +247,30 @@ func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
 		reply(w, out)
 	case strings.HasPrefix(sub, "repository/commits/"):
 		ref, _ := url.PathUnescape(strings.TrimPrefix(sub, "repository/commits/"))
-		if !slices.Contains(branches, ref) {
+		c := s.resolve(full, ref)
+		if c == nil {
 			fail(w, 404, "404 Commit Not Found")
 			return
 		}
-		reply(w, map[string]string{"id": SHA(full + "@" + ref)})
+		reply(w, map[string]string{"id": c.SHA})
+	case sub == "repository/compare":
+		q := r.URL.Query()
+		cs, ok := s.between(full, q.Get("from"), q.Get("to"))
+		if !ok {
+			fail(w, 404, "404 Ref Not Found")
+			return
+		}
+		out := []map[string]any{}
+		for i := len(cs) - 1; i >= 0; i-- { // oldest first, like GitLab
+			c := cs[i]
+			title, _, _ := strings.Cut(c.Message, "\n")
+			at := c.Time.Format(time.RFC3339)
+			out = append(out, map[string]any{"id": c.SHA, "short_id": c.SHA[:8], "title": title, "message": c.Message,
+				"author_name": c.Author, "authored_date": at, "created_at": at, "committed_date": at,
+				"web_url": "http://" + r.Host + "/" + full + "/-/commit/" + c.SHA})
+		}
+		reply(w, map[string]any{"commits": out, "diffs": []any{}, "compare_timeout": false, "compare_same_ref": q.Get("from") == q.Get("to"),
+			"web_url": "http://" + r.Host + "/" + full + "/-/compare/" + q.Get("from") + "..." + q.Get("to")})
 	case strings.HasPrefix(sub, "statuses/") && r.Method == "POST":
 		var b map[string]string
 		json.NewDecoder(r.Body).Decode(&b)
@@ -246,12 +345,26 @@ func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		reply(w, out)
 	case sub == "commits":
-		ref := r.URL.Query().Get("sha")
-		if !slices.Contains(branches, ref) {
+		c := s.resolve(full, r.URL.Query().Get("sha"))
+		if c == nil {
 			fail(w, 404, "sha not found")
 			return
 		}
-		reply(w, []map[string]string{{"sha": SHA(full + "@" + ref)}})
+		reply(w, []map[string]string{{"sha": c.SHA}})
+	case strings.HasPrefix(sub, "compare/"):
+		bh, _ := url.PathUnescape(strings.TrimPrefix(sub, "compare/"))
+		base, head, ok := strings.Cut(bh, "...")
+		cs, found := s.between(full, base, head)
+		if !ok || !found {
+			fail(w, 404, "The target couldn't be found.")
+			return
+		}
+		out := []map[string]any{}
+		for _, c := range cs { // newest first, like Gitea (git log base..head)
+			out = append(out, map[string]any{"sha": c.SHA, "html_url": "http://" + r.Host + "/" + full + "/commit/" + c.SHA,
+				"commit": map[string]any{"message": c.Message, "author": map[string]any{"name": c.Author, "email": "ann@example.com", "date": c.Time.Format(time.RFC3339)}}})
+		}
+		reply(w, map[string]any{"total_commits": len(out), "commits": out, "files": []any{}})
 	case strings.HasPrefix(sub, "statuses/") && r.Method == "POST":
 		var b map[string]string
 		json.NewDecoder(r.Body).Decode(&b)

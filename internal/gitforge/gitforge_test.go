@@ -94,3 +94,65 @@ func TestForges(t *testing.T) {
 		})
 	}
 }
+
+func TestCompare(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range gitforge.Kinds {
+		t.Run(kind, func(t *testing.T) {
+			fake := forgetest.New(kind, "tok", "ann")
+			full := "acme/shop"
+			if kind == gitforge.GitLab {
+				full = "acme/web/shop"
+			}
+			fake.Repo(full, "main")
+			fake.PutFile(full, "main", "a.txt", "a")
+			hs := httptest.NewServer(fake)
+			defer hs.Close()
+			f := gitforge.New(kind, hs.URL, "tok")
+
+			base := forgetest.SHA(full + "@main")
+			one := fake.Commit(full, "main", "Fix the login\n\nLonger body.")
+			two := fake.Commit(full, "main", "Add a page")
+			three := fake.Commit(full, "main", "Bump deps")
+			if h, err := f.Commit(ctx, full, "main"); err != nil || h != three {
+				t.Fatalf("head %s %v", h, err)
+			}
+			if b, err := f.File(ctx, full, "a.txt", three); err != nil || string(b) != "a" {
+				t.Fatalf("file at the new head: %q %v", b, err)
+			}
+
+			cmp, err := f.Compare(ctx, full, base, three)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var shas, msgs []string
+			for _, x := range cmp.Commits {
+				shas = append(shas, x.SHA)
+				msgs = append(msgs, x.Message)
+				if x.Author != forgetest.Author || x.Time.IsZero() || x.URL == "" {
+					t.Fatalf("commit %+v", x)
+				}
+			}
+			if !slices.Equal(shas, []string{one, two, three}) || !slices.Equal(msgs, []string{"Fix the login", "Add a page", "Bump deps"}) {
+				t.Fatalf("commits %v %v", shas, msgs)
+			}
+			wantURL := hs.URL + "/" + full + "/compare/" + base + "..." + three
+			if kind == gitforge.GitLab {
+				wantURL = hs.URL + "/" + full + "/-/compare/" + base + "..." + three
+			}
+			if cmp.Total != 3 || cmp.URL != wantURL {
+				t.Fatalf("comparison total %d url %s, want %s", cmp.Total, cmp.URL, wantURL)
+			}
+			// A branch as head: oldest first by time.
+			if cmp, err := f.Compare(ctx, full, one, "main"); err != nil || len(cmp.Commits) != 2 || cmp.Commits[0].SHA != two || cmp.Commits[1].SHA != three {
+				t.Fatalf("one...main %+v %v", cmp, err)
+			}
+			if cmp, err := f.Compare(ctx, full, three, one); err != nil || cmp.Total != 0 || len(cmp.Commits) != 0 {
+				t.Fatalf("rollback %+v %v", cmp, err)
+			}
+			if _, err := f.Compare(ctx, full, base, forgetest.SHA("nope")); !gitforge.NotFound(err) {
+				t.Fatalf("unknown sha: %v", err)
+			}
+		})
+	}
+}

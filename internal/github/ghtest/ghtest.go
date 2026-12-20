@@ -67,9 +67,11 @@ type Server struct {
 	keys     map[int64]*rsa.PublicKey
 	installs []*install
 	tokens   map[string]token
-	branches map[string][]string          // full name → branches
-	commits  map[string]map[string]string // full name → ref → sha
-	files    map[string]string            // "full name@ref:path" → content
+	branches map[string][]string               // full name → branches
+	commits  map[string]map[string]string      // full name → ref → sha
+	files    map[string]string                 // "full name@ref:path" → content
+	history  map[string]map[string]*fakeCommit // full name → sha → commit
+	ticks    int                               // commits made (their times)
 	Statuses []Status
 	Comments []Comment
 	// Deployments are recorded; NoDeployments makes tokens that ask for
@@ -83,7 +85,7 @@ type Server struct {
 
 // New returns an empty fake.
 func New() *Server {
-	s := &Server{keys: map[int64]*rsa.PublicKey{}, tokens: map[string]token{}, branches: map[string][]string{}, commits: map[string]map[string]string{}, files: map[string]string{}}
+	s := &Server{keys: map[int64]*rsa.PublicKey{}, tokens: map[string]token{}, branches: map[string][]string{}, commits: map[string]map[string]string{}, files: map[string]string{}, history: map[string]map[string]*fakeCommit{}}
 	m := http.NewServeMux()
 	m.HandleFunc("POST /app-manifests/{code}/conversions", s.convert)
 	m.HandleFunc("GET /app/installations", s.app(s.listInstalls))
@@ -92,6 +94,7 @@ func New() *Server {
 	m.HandleFunc("GET /installation/repositories", s.tok(s.listRepos))
 	m.HandleFunc("GET /repos/{o}/{r}/branches", s.tok(s.listBranches))
 	m.HandleFunc("GET /repos/{o}/{r}/commits/{ref}", s.tok(s.commit))
+	m.HandleFunc("GET /repos/{o}/{r}/compare/{basehead}", s.tok(s.compare))
 	m.HandleFunc("GET /repos/{o}/{r}/contents/{path...}", s.tok(s.contents))
 	m.HandleFunc("POST /repos/{o}/{r}/statuses/{sha}", s.tok(s.status))
 	m.HandleFunc("POST /repos/{o}/{r}/issues/{n}/comments", s.tok(s.comment))
@@ -107,9 +110,52 @@ func (s *Server) Repo(fullName string, branches ...string) {
 	defer s.mu.Unlock()
 	s.branches[fullName] = branches
 	s.commits[fullName] = map[string]string{}
+	s.history[fullName] = map[string]*fakeCommit{}
 	for _, b := range branches {
 		s.commits[fullName][b] = SHA(fullName + "@" + b)
+		s.record(fullName, s.commits[fullName][b], "", "Initial commit")
 	}
+}
+
+// fakeCommit is one commit of a repository's history.
+type fakeCommit struct {
+	SHA, Parent, Message, Author string
+	Time                         time.Time
+}
+
+// Author is the author of the fake's commits.
+const Author = "Ann Example"
+
+// record adds a commit to a repository's history (once per SHA).
+func (s *Server) record(fullName, sha, parent, message string) {
+	if s.history[fullName] == nil {
+		s.history[fullName] = map[string]*fakeCommit{}
+	}
+	if _, ok := s.history[fullName][sha]; ok {
+		return
+	}
+	s.ticks++
+	s.history[fullName][sha] = &fakeCommit{SHA: sha, Parent: parent, Message: message, Author: Author,
+		Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(s.ticks) * time.Minute)}
+}
+
+// Commit adds a commit with message on top of a branch of a repository
+// added with Repo and returns its SHA, the branch's new head. Files of the
+// branch stay readable at the new SHA.
+func (s *Server) Commit(fullName, branch, message string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	parent := s.commits[fullName][branch]
+	sha := SHA(fmt.Sprintf("%s@%s#%d:%s\x00%s", fullName, branch, s.ticks, parent, message))
+	prefix := fullName + "@" + parent + ":"
+	for k, v := range s.files {
+		if p, ok := strings.CutPrefix(k, prefix); ok && parent != "" {
+			s.files[fullName+"@"+sha+":"+p] = v
+		}
+	}
+	s.commits[fullName][branch] = sha
+	s.record(fullName, sha, parent, message)
+	return sha
 }
 
 // PutFile commits a file to a branch of a repository added with Repo: the
@@ -120,6 +166,7 @@ func (s *Server) PutFile(fullName, branch, path, content string) string {
 	defer s.mu.Unlock()
 	sum := sha256.Sum256([]byte(fullName + "@" + branch + ":" + path + "\x00" + content))
 	sha := hex.EncodeToString(sum[:20])
+	s.record(fullName, sha, s.commits[fullName][branch], "Update "+path)
 	s.commits[fullName][branch] = sha
 	s.files[fullName+"@"+branch+":"+path] = content
 	s.files[fullName+"@"+sha+":"+path] = content
@@ -332,6 +379,61 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, t token) {
 		return
 	}
 	fail(w, 422, "No commit found for SHA: "+ref)
+}
+
+// resolve turns a branch or a known SHA into a commit of the history.
+func (s *Server) resolve(full, ref string) *fakeCommit {
+	if sha, ok := s.commits[full][ref]; ok {
+		ref = sha
+	}
+	return s.history[full][ref]
+}
+
+// ancestors lists head and its ancestors, newest first, up to stop (not
+// included); found reports whether stop was reached.
+func (s *Server) ancestors(full string, head *fakeCommit, stop string) (out []*fakeCommit, found bool) {
+	for c := head; c != nil; c = s.history[full][c.Parent] {
+		if c.SHA == stop {
+			return out, true
+		}
+		out = append(out, c)
+	}
+	return out, false
+}
+
+// compare answers GET /repos/{o}/{r}/compare/{base}...{head} like GitHub:
+// the commits after base up to head, oldest first.
+func (s *Server) compare(w http.ResponseWriter, r *http.Request, t token) {
+	full := r.PathValue("o") + "/" + r.PathValue("r")
+	b, h, ok := strings.Cut(r.PathValue("basehead"), "...")
+	base, head := s.resolve(full, b), s.resolve(full, h)
+	if !ok || base == nil || head == nil {
+		fail(w, 404, "Not Found")
+		return
+	}
+	ahead, found := s.ancestors(full, head, base.SHA)
+	behind := 0
+	if !found {
+		ahead = nil
+		if back, ok := s.ancestors(full, base, head.SHA); ok {
+			behind = len(back)
+		}
+	}
+	commits := []map[string]any{}
+	for i := len(ahead) - 1; i >= 0; i-- {
+		c := ahead[i]
+		commits = append(commits, map[string]any{"sha": c.SHA, "html_url": "https://github.com/" + full + "/commit/" + c.SHA,
+			"commit": map[string]any{"message": c.Message, "author": map[string]any{"name": c.Author, "email": "ann@example.com", "date": c.Time.Format(time.RFC3339)}}})
+	}
+	status := "ahead"
+	switch {
+	case len(ahead) == 0 && behind == 0:
+		status = "identical"
+	case behind > 0:
+		status = "behind"
+	}
+	reply(w, 200, map[string]any{"status": status, "ahead_by": len(ahead), "behind_by": behind, "total_commits": len(ahead),
+		"html_url": "https://github.com/" + full + "/compare/" + b + "..." + h, "commits": commits})
 }
 
 func (s *Server) contents(w http.ResponseWriter, r *http.Request, t token) {

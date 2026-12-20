@@ -146,6 +146,16 @@ export const api = {
   build: (id, ref, noCache) => req('POST', `/api/apps/${enc(id)}/build`, { ...(ref ? { ref } : {}), ...(noCache ? { no_cache: true } : {}) }),
   buildLogs: (id, build, signal) => req('GET', `/api/apps/${enc(id)}/builds/${enc(build)}/logs`, undefined, { raw: true, signal }),
   deploy: (id, build) => req('POST', `/api/apps/${enc(id)}/builds/${enc(build)}/deploy`),
+  // Deploy history: what each deploy changed, and a diff of any two
+  // (from, to: sequence numbers; omitted = the latest and the one before).
+  appDeploys: (id) => req('GET', `/api/apps/${enc(id)}/deploys`),
+  deployDiff: (id, from, to) => {
+    const q = new URLSearchParams()
+    if (from != null && from !== '') q.set('from', from)
+    if (to != null && to !== '') q.set('to', to)
+    return req('GET', `/api/apps/${enc(id)}/deploys/diff${q.size ? '?' + q : ''}`)
+  },
+  approvalDiff: (id) => req('GET', `/api/approvals/${enc(id)}/diff`),
 
   // Create or update. A new ID is <project>--<environment>--<name>.
   putApp: (id, body) => req('PUT', `/api/apps/${enc(id)}`, body),

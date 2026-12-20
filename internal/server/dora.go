@@ -45,7 +45,13 @@ func (s *Server) recordCommit(appID, build, image, allocID string) {
 	if err != nil {
 		return
 	}
-	ct, ok := commitTimeLine(s.logFiles(al, "build", "stdout", 64<<10))
+	out := s.logFiles(al, "build", "stdout", 64<<10)
+	if sha := commitLine(out); sha != "" { // the release diff's commits (deploys.go)
+		if err := s.store.NoteImageCommit(appID, image, sha, time.Now().UTC()); err != nil {
+			slog.Warn("deploys: image commit", "app", appID, "err", err)
+		}
+	}
+	ct, ok := commitTimeLine(out)
 	if !ok {
 		return
 	}
@@ -67,6 +73,18 @@ func (s *Server) recordCommit(appID, build, image, allocID string) {
 	if err := s.store.PutVar("default", doraPath(appID), items); err != nil {
 		slog.Warn("dora: commit time", "app", appID, "err", err)
 	}
+}
+
+// commitLine finds the commit SHA a build printed ("flotila: commit <sha>").
+func commitLine(out []byte) string {
+	for _, line := range bytes.Split(out, []byte("\n")) {
+		if v, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("flotila: commit ")); ok {
+			if sha := string(bytes.TrimSpace(v)); len(sha) >= 7 && len(sha) <= 64 && strings.Trim(sha, "0123456789abcdef") == "" {
+				return sha
+			}
+		}
+	}
+	return ""
 }
 
 // commitTimeLine finds the commit time a build printed.
