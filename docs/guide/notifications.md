@@ -216,6 +216,64 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-down -H "Authorization: Bearer $TOKEN
   -d '{"kind":"service_down","project":"shop","escalation":"shop--urgent"}'
 ```
 
+#### Inbound alerts
+
+Teams that already run Prometheus' Alertmanager or Grafana alerting can
+page through the same schedules and policies instead of a second pager.
+An **inbound alert endpoint** (On-call page, **Inbound alerts**; the
+project's admin) is a secret URL `/hooks/alerts/<token>` in one format
+that pages one escalation policy of the project. The URL is shown once
+when it is made; deleting the endpoint stops it.
+
+- A **firing** alert opens an incident and pages the policy's first
+  level, then escalates like any other incident. The same alert again
+  (same endpoint and fingerprint or `dedup_key`) updates the open
+  incident's text without paging again; firing after it was resolved
+  opens a new one.
+- A **resolved** alert resolves its incident and tells everyone paged.
+- The call is answered `202` at once and the incidents are opened in the
+  background; at most 1 MiB and 100 alerts per call (more are dropped and
+  noted). The endpoint keeps its 5 last payloads, shown under
+  **Payloads**, with what each did and any error.
+
+**Alertmanager** (`format: alertmanager`): a webhook receiver. Each
+alert's `fingerprint` tells alerts apart; the title is the `alertname`
+label, the text the `summary` and `description` annotations, the
+severity the `severity` label.
+
+```yaml
+receivers:
+  - name: flotila
+    webhook_configs:
+      - url: https://flotila.example.com/hooks/alerts/fal_…
+        send_resolved: true
+        max_alerts: 100
+route:
+  receiver: flotila
+```
+
+**Grafana** (`format: grafana`): Alerting → Contact points → a
+**Webhook** integration with the URL and method POST. Grafana's payload
+is Alertmanager's plus panel and dashboard links (the incident links to
+the panel) and the values that fired.
+
+**Generic JSON** (`format: generic`) for anything else: one object or an
+array of them.
+
+```sh
+curl -X POST https://flotila.example.com/hooks/alerts/fal_… -H 'Content-Type: application/json' \
+  -d '{"title":"Queue stuck","severity":"critical","status":"firing","dedup_key":"queue-mail",
+       "labels":{"queue":"mail"},"description":"no progress for 15 min","url":"https://grafana.example.com/d/q"}'
+```
+
+`status` is `firing` (the default) or `resolved`; `dedup_key` (else the
+title) tells alerts apart, so send the same key to resolve it.
+
+```sh
+curl -X PUT $FLOTILA/api/oncall/inbound/shop--prometheus -H "Authorization: Bearer $TOKEN" \
+  -d '{"format":"alertmanager","policy":"urgent"}'   # → {"endpoint","token","url"}
+```
+
 Incidents, acknowledgements and resolutions are in the
 [event log](/guide/events) (`incident_opened`, `incident_acknowledged`,
 `incident_resolved`). Resolved incidents are kept for 30 days.

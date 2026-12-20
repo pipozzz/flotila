@@ -1153,6 +1153,23 @@ const oncallIncidents = [
     log: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), text: 'level 1 paged: eva' }, { time: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), text: 'acknowledged by eva' }, { time: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), text: 'resolved: the alert cleared' }] },
 ]
 let oncallSettings = { public_url: '' }
+// Inbound alert endpoints: an Alertmanager one with two payloads, the
+// incident it opened among oncallIncidents.
+const amBody = JSON.stringify({ version: '4', status: 'firing', receiver: 'flotila', alerts: [{ status: 'firing', fingerprint: '5e1b0c7d9a2f',
+  labels: { alertname: 'PostgresReplicationLag', severity: 'critical', instance: 'pg-2' }, annotations: { summary: 'replica pg-2 is 94 s behind' } }] }, null, 2)
+const inboundEndpoints = [
+  { id: 'shop--prometheus', project: 'shop', name: 'prometheus', format: 'alertmanager', policy: 'shop--urgent', created: new Date(Date.now() - 20 * 86400e3).toISOString(), by: 'peter',
+    last_used: new Date(Date.now() - 25 * 60e3).toISOString(), last_status: 202,
+    recent: [
+      { time: new Date(Date.now() - 25 * 60e3).toISOString(), alerts: 1, firing: 1, resolved: 0, opened: 1, body: amBody },
+      { time: new Date(Date.now() - 2 * 86400e3).toISOString(), alerts: 2, firing: 0, resolved: 2, closed: 2, body: amBody.replaceAll('firing', 'resolved') },
+    ] },
+]
+oncallIncidents.unshift({ id: 'shop--inc-b2d4e6f8', project: 'shop', policy: 'shop--urgent', alert_key: 'inbound:shop--prometheus:5e1b0c7d9a2f', event: 'inbound_alert',
+  name: 'PostgresReplicationLag', detail: 'replica pg-2 is 94 s behind\nseverity: critical\nlabels: instance=pg-2\nhttp://prometheus:9090/graph\nfrom shop--prometheus',
+  source: 'shop--prometheus', severity: 'critical', url: 'http://prometheus:9090/graph', labels: { alertname: 'PostgresReplicationLag', severity: 'critical', instance: 'pg-2' },
+  started: new Date(Date.now() - 25 * 60e3).toISOString(), level: 0, round: 0, acked: new Date(Date.now() - 20 * 60e3).toISOString(), acked_by: 'peter', paged: [{ type: 'user', name: 'peter' }],
+  log: [{ time: new Date(Date.now() - 25 * 60e3).toISOString(), text: 'opened by shop--prometheus' }, { time: new Date(Date.now() - 25 * 60e3).toISOString(), text: 'level 1 paged: peter' }, { time: new Date(Date.now() - 20 * 60e3).toISOString(), text: 'acknowledged by peter' }] })
 const myContacts = [{ kind: 'slack', url: 'https://hooks.slack.com/services/T000/B000/XXXX' }, { kind: 'email', to: ['peter@example.com'], via: 'ops-mail' }]
 function onCallAt(sc, t) {
   for (const o of [...(sc.overrides ?? [])].reverse()) if (t >= new Date(o.from) && t < new Date(o.until)) return [o.user, 'override']
@@ -1179,7 +1196,8 @@ function scheduleView(sc, days = 0) {
   return { ...structuredClone(sc), on_call: cur?.user ? cur : undefined, shifts: days ? mockShifts(sc, now, now + days * 86400e3) : undefined,
     used_by: oncallPolicies.filter((p) => p.levels.some((l) => l.targets.some((t) => t.type === 'schedule' && t.name === sc.id))).map((p) => p.id) }
 }
-const policyView = (p) => ({ ...structuredClone(p), rules: alertRules.filter((r) => r.escalation === p.id).map((r) => r.name) })
+const policyView = (p) => ({ ...structuredClone(p), rules: alertRules.filter((r) => r.escalation === p.id).map((r) => r.name),
+  endpoints: inboundEndpoints.filter((e) => e.policy === p.id).map((e) => e.id) })
 function mockOncall(method, p, url, body) {
   let m
   const segs = (id) => { if (!/^[a-z0-9-]+--[a-z0-9-]+$/.test(id)) fail(422, 'ID: <project>--<name>'); return id.split('--') }
@@ -1210,6 +1228,8 @@ function mockOncall(method, p, url, body) {
     if (method === 'DELETE') {
       const r = alertRules.find((x) => x.escalation === id)
       if (r) fail(409, `alert rule ${r.name} escalates with this policy`)
+      const ep = inboundEndpoints.find((x) => x.policy === id)
+      if (ep) fail(409, `alert endpoint ${ep.id} pages this policy`)
       if (i >= 0) oncallPolicies.splice(i, 1)
       return null
     }
@@ -1218,6 +1238,21 @@ function mockOncall(method, p, url, body) {
     const pol = { id, project, name, repeat: body.repeat ?? 0, levels: body.levels.map((l, j) => ({ ...l, delay_minutes: j ? l.delay_minutes : 0 })) }
     if (i >= 0) oncallPolicies[i] = pol; else oncallPolicies.push(pol)
     return policyView(pol)
+  }
+  if (p === '/api/oncall/inbound') return structuredClone(inboundEndpoints)
+  if ((m = p.match(/^\/api\/oncall\/inbound\/([^/]+)$/))) {
+    const id = decodeURIComponent(m[1]), i = inboundEndpoints.findIndex((x) => x.id === id)
+    if (method === 'DELETE') { if (i < 0) fail(404, 'not found'); inboundEndpoints.splice(i, 1); return null }
+    const [project, name] = segs(id)
+    const format = body.format || 'alertmanager'
+    if (!['alertmanager', 'grafana', 'generic'].includes(format)) fail(422, 'format: alertmanager, grafana or generic')
+    const policy = body.policy?.includes('--') ? body.policy : `${project}--${body.policy}`
+    if (!oncallPolicies.some((x) => x.id === policy && x.project === project)) fail(422, `policy "${policy}": an escalation policy of project ${project}`)
+    if (i >= 0) { Object.assign(inboundEndpoints[i], { format, policy }); return { endpoint: structuredClone(inboundEndpoints[i]) } }
+    const ep = { id, project, name, format, policy, created: new Date().toISOString(), by: me.name }
+    inboundEndpoints.push(ep)
+    const token = 'fal_' + Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
+    return { endpoint: structuredClone(ep), token, url: `/hooks/alerts/${token}` }
   }
   if (p === '/api/oncall/incidents') return structuredClone(oncallIncidents.filter((x) => url.searchParams.get('all') === 'true' || !x.resolved))
   if ((m = p.match(/^\/api\/oncall\/incidents\/([^/]+?)(\/(ack|resolve))?$/))) {

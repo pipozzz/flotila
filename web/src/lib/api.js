@@ -499,6 +499,11 @@ export const api = {
   oncallIncident: (id) => req('GET', `/api/oncall/incidents/${enc(id)}`),
   ackIncident: (id) => req('POST', `/api/oncall/incidents/${enc(id)}/ack`),
   resolveIncident: (id) => req('POST', `/api/oncall/incidents/${enc(id)}/resolve`),
+  // Inbound alert endpoints: [{id, project, name, format, policy, last_used, last_status, recent}];
+  // a PUT that creates one returns {endpoint, token, url} (the URL once).
+  inboundEndpoints: () => req('GET', '/api/oncall/inbound'),
+  putInboundEndpoint: (id, body) => req('PUT', `/api/oncall/inbound/${enc(id)}`, body),
+  deleteInboundEndpoint: (id) => req('DELETE', `/api/oncall/inbound/${enc(id)}`),
   oncallSettings: () => req('GET', '/api/oncall/settings'),
   putOncallSettings: (body) => req('PUT', '/api/oncall/settings', body),
   myContacts: () => req('GET', '/api/me/contacts'),

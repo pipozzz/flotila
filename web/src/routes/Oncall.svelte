@@ -1,12 +1,13 @@
 <script>
   // On-call: open incidents (acknowledge, resolve), schedules with who is
   // on call and their next two weeks, escalation policies, and where
-  // acknowledge links point.
+  // acknowledge links point, and inbound alert endpoints.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import ScheduleForm from '../components/ScheduleForm.svelte'
   import PolicyForm from '../components/PolicyForm.svelte'
+  import InboundAlerts from '../components/InboundAlerts.svelte'
   import { api } from '../lib/api.js'
   import { can, fleet } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -153,7 +154,7 @@
     {#if !incidents}
       <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
     {:else if !incidents.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">{showResolved ? 'No incidents in the last 30 days.' : 'Nothing open. Incidents start when an alert rule with an escalation policy fires.'}</p>
+      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">{showResolved ? 'No incidents in the last 30 days.' : 'Nothing open. Incidents start when an alert rule with an escalation policy fires, or an inbound alert arrives.'}</p>
     {:else}
       <ul class="card mt-3 divide-y divide-line">
         {#each incidents as inc (inc.id)}
@@ -167,6 +168,7 @@
                 <p class="mt-1 text-[12px] text-faint">
                   {inc.project} · started {ago(inc.started)} · {state === 'open' ? `level ${inc.level + 1} paged${inc.next_at ? `, next level ${when(inc.next_at)}` : ', no level left'}` : state === 'acknowledged' ? `acknowledged by ${inc.acked_by} ${ago(inc.acked)}` : `resolved ${ago(inc.resolved)}`}
                   {#if inc.paged?.length} · paged {inc.paged.map((t) => t.name).join(', ')}{/if}
+                  {#if inc.source} · from {inc.source.replace('--', '/')}{/if}{#if inc.severity} · {inc.severity}{/if}{#if /^https?:\/\//i.test(inc.url ?? '')} · <a class="text-accent hover:underline" href={inc.url} target="_blank" rel="noopener noreferrer">source</a>{/if}
                 </p>
               </div>
               <div class="flex shrink-0 gap-1.5">
@@ -273,7 +275,7 @@
             <div class="min-w-0 flex-1">
               <p class="text-[13.5px] font-semibold"><span class="font-normal text-muted">{p.project} /</span> {p.name}</p>
               <ul class="mt-1 text-[12.5px] text-muted">{#each levelLines(p) as l, i (i)}<li>{l}</li>{/each}</ul>
-              <p class="mt-1 text-[12px] text-faint">{p.repeat ? `starts over ${p.repeat}× · ` : ''}{p.rules?.length ? `used by ${p.rules.join(', ')}` : 'no alert rule uses it yet'}</p>
+              <p class="mt-1 text-[12px] text-faint">{p.repeat ? `starts over ${p.repeat}× · ` : ''}{p.rules?.length || p.endpoints?.length ? `used by ${[...(p.rules ?? []), ...(p.endpoints ?? []).map((e) => `endpoint ${e.replace(`${p.project}--`, '')}`)].join(', ')}` : 'no alert rule or endpoint uses it yet'}</p>
             </div>
             {#if can.admin(p.project)}
               <div class="flex gap-1.5">
@@ -286,6 +288,8 @@
       </ul>
     {/if}
   </section>
+
+  <InboundAlerts policies={policies ?? []} />
 
   {#if can.admin() && settings}
     <form class="card mt-8 p-5" onsubmit={saveSettings} aria-labelledby="set-h">

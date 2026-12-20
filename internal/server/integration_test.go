@@ -11473,6 +11473,152 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("inbound alerts", func(t *testing.T) {
+		// Alert endpoints: Alertmanager and generic payloads open an
+		// incident per fingerprint that pages the endpoint's policy, a
+		// repeat updates it, resolved resolves it.
+		root.t = t
+		const ip = "itinbound"
+		root.must(200, "PUT", "/api/projects/"+ip, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+ip, nil)
+		var mu sync.Mutex
+		var paged []event
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var e event
+			json.NewDecoder(r.Body).Decode(&e)
+			mu.Lock()
+			paged = append(paged, e)
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		pages := func(resolved bool) int {
+			mu.Lock()
+			defer mu.Unlock()
+			n := 0
+			for _, e := range paged {
+				if e.Event == "inbound_alert" && e.Resolved == resolved {
+					n++
+				}
+			}
+			return n
+		}
+		root.must(200, "PUT", "/api/users/itinb", map[string]any{"role": "deployer", "password": "it-password-123", "projects": []string{ip}})
+		defer root.call("DELETE", "/api/users/itinb", nil)
+		root.must(200, "PUT", "/api/users/itinb/contacts", []any{map[string]any{"kind": "webhook", "url": hook.URL}})
+		pol := ip + "--pager"
+		root.must(200, "PUT", "/api/oncall/policies/"+pol, map[string]any{"levels": []any{
+			map[string]any{"targets": []any{map[string]any{"type": "user", "name": "itinb"}}}}})
+		defer root.call("DELETE", "/api/oncall/policies/"+pol, nil)
+
+		am := ip + "--am"
+		root.must(422, "PUT", "/api/oncall/inbound/"+am, map[string]any{"format": "zabbix", "policy": "pager"})
+		root.must(422, "PUT", "/api/oncall/inbound/"+am, map[string]any{"format": "alertmanager", "policy": "nope"})
+		cr := root.must(201, "PUT", "/api/oncall/inbound/"+am, map[string]any{"format": "alertmanager", "policy": "pager"})
+		defer root.call("DELETE", "/api/oncall/inbound/"+am, nil)
+		token, _ := get(cr, "token").(string)
+		if !strings.HasPrefix(token, "fal_") || !strings.HasSuffix(fmt.Sprint(get(cr, "url")), "/hooks/alerts/"+token) || get(cr, "endpoint", "policy") != pol {
+			t.Fatalf("created %v", cr)
+		}
+		if u := root.must(200, "PUT", "/api/oncall/inbound/"+am, map[string]any{"format": "grafana", "policy": pol}); get(u, "token") != nil || get(u, "endpoint", "format") != "grafana" {
+			t.Fatalf("updated %v", u)
+		}
+		root.must(200, "PUT", "/api/oncall/inbound/"+am, map[string]any{"format": "alertmanager", "policy": pol})
+		root.must(409, "DELETE", "/api/oncall/policies/"+pol, nil) // the endpoint pages it
+
+		anon := &itClient{t: t, base: root.base}
+		anon.must(404, "POST", "/hooks/alerts/fal_nope", map[string]any{})
+		anon.must(400, "POST", "/hooks/alerts/"+token, "not json")
+		anon.must(413, "POST", "/hooks/alerts/"+token, `{"alerts":[],"x":"`+strings.Repeat("x", 1<<20)+`"}`)
+		amAlert := func(status, summary string) map[string]any {
+			return map[string]any{"version": "4", "status": status, "alerts": []any{map[string]any{"status": status, "fingerprint": "it1",
+				"labels": map[string]string{"alertname": "ItDown", "severity": "critical"}, "annotations": map[string]string{"summary": summary}}}}
+		}
+		incidents := func() []any {
+			var out []any
+			for _, in := range root.must(200, "GET", "/api/oncall/incidents?all=true", nil).([]any) {
+				if get(in, "project") == ip {
+					out = append(out, in)
+				}
+			}
+			return out
+		}
+		waitFor := func(what string, ok func() bool) {
+			t.Helper()
+			for i := 0; i < 100; i++ {
+				if ok() {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			t.Fatalf("%s: incidents %v, pages %+v", what, incidents(), paged)
+		}
+		// The same alert twice at once: one incident, paged once.
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if code, out := anon.call("POST", "/hooks/alerts/"+token, amAlert("firing", "it is down")); code != 202 {
+					t.Errorf("firing: %d %v", code, out)
+				}
+			}()
+		}
+		wg.Wait()
+		waitFor("opened", func() bool { return len(incidents()) == 1 && pages(false) == 1 })
+		in := incidents()[0]
+		if get(in, "source") != am || get(in, "severity") != "critical" || get(in, "name") != "ItDown" || get(in, "resolved") != nil ||
+			!strings.Contains(fmt.Sprint(get(in, "detail")), "it is down") {
+			t.Fatalf("incident %v", in)
+		}
+		anon.must(202, "POST", "/hooks/alerts/"+token, amAlert("firing", "still down"))
+		waitFor("updated", func() bool { return strings.Contains(fmt.Sprint(get(incidents()[0], "detail")), "still down") })
+		anon.must(202, "POST", "/hooks/alerts/"+token, amAlert("resolved", "back"))
+		waitFor("resolved", func() bool {
+			return len(incidents()) == 1 && get(incidents()[0], "resolved") != nil && pages(true) == 1
+		})
+		// Firing again after the resolution: a new incident.
+		anon.must(202, "POST", "/hooks/alerts/"+token, amAlert("firing", "down again"))
+		waitFor("reopened", func() bool { return len(incidents()) == 2 })
+		anon.must(202, "POST", "/hooks/alerts/"+token, amAlert("resolved", "back"))
+
+		// The generic format.
+		gen := ip + "--gen"
+		gt := get(root.must(201, "PUT", "/api/oncall/inbound/"+gen, map[string]any{"format": "generic", "policy": pol}), "token").(string)
+		defer root.call("DELETE", "/api/oncall/inbound/"+gen, nil)
+		anon.must(400, "POST", "/hooks/alerts/"+gt, map[string]any{"status": "firing"})
+		anon.must(202, "POST", "/hooks/alerts/"+gt, map[string]any{"title": "Queue stuck", "dedup_key": "q1", "severity": "warning"})
+		waitFor("generic", func() bool { return len(incidents()) == 3 })
+		anon.must(202, "POST", "/hooks/alerts/"+gt, map[string]any{"title": "Queue stuck", "dedup_key": "q1", "status": "resolved"})
+		waitFor("all resolved", func() bool {
+			for _, in := range incidents() {
+				if get(in, "resolved") == nil {
+					return false
+				}
+			}
+			return true
+		})
+
+		// The last payloads, newest first.
+		var ep any
+		waitFor("payloads", func() bool {
+			for _, e := range root.must(200, "GET", "/api/oncall/inbound", nil).([]any) {
+				if get(e, "id") == gen {
+					ep = e
+				}
+			}
+			return ep != nil && len(get(ep, "recent").([]any)) == 3 && get(ep, "recent", 0, "closed") == 1.0
+		})
+		if get(ep, "recent", 1, "opened") != 1.0 || get(ep, "recent", 2, "error") == nil || get(ep, "last_status") != 202.0 {
+			t.Fatalf("payloads %v", ep)
+		}
+		root.must(204, "DELETE", "/api/oncall/inbound/"+gen, nil)
+		root.must(204, "DELETE", "/api/oncall/inbound/"+am, nil)
+		anon.must(404, "POST", "/hooks/alerts/"+token, amAlert("firing", "x"))
+		for _, in := range incidents() {
+			s.store.DeleteOncallIncident(fmt.Sprint(get(in, "id")))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

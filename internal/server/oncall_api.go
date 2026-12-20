@@ -224,7 +224,8 @@ func (s *Server) deleteSchedule(w http.ResponseWriter, r *http.Request) {
 // policyView is a policy with the alert rules that use it.
 type policyView struct {
 	*store.EscalationPolicy
-	Rules []string `json:"rules,omitempty"`
+	Rules     []string `json:"rules,omitempty"`
+	Endpoints []string `json:"endpoints,omitempty"` // inbound alert endpoints
 }
 
 func (s *Server) viewPolicy(p *store.EscalationPolicy) policyView {
@@ -233,6 +234,13 @@ func (s *Server) viewPolicy(p *store.EscalationPolicy) policyView {
 		for _, r := range rs {
 			if r.Escalation == p.ID {
 				v.Rules = append(v.Rules, r.Name)
+			}
+		}
+	}
+	if es, err := s.store.AlertEndpoints(p.Project); err == nil {
+		for _, e := range es {
+			if e.Policy == p.ID {
+				v.Endpoints = append(v.Endpoints, e.ID)
 			}
 		}
 	}
@@ -281,12 +289,17 @@ func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deletePolicy(w http.ResponseWriter, r *http.Request) {
-	id, _, _, ok := s.oncallID(w, r, "policy", auth.Admin)
+	id, project, _, ok := s.oncallID(w, r, "policy", auth.Admin)
 	if !ok {
 		return
 	}
-	if v := s.viewPolicy(&store.EscalationPolicy{ID: id}); len(v.Rules) > 0 {
+	v := s.viewPolicy(&store.EscalationPolicy{ID: id, Project: project})
+	if len(v.Rules) > 0 {
 		httpErr(w, 409, fmt.Errorf("alert rule %s escalates with this policy", v.Rules[0]))
+		return
+	}
+	if len(v.Endpoints) > 0 {
+		httpErr(w, 409, fmt.Errorf("alert endpoint %s pages this policy", v.Endpoints[0]))
 		return
 	}
 	if err := s.store.DeletePolicy(id); err != nil {
