@@ -2915,6 +2915,95 @@ done`
 		}
 	})
 
+	t.Run("project digest", func(t *testing.T) {
+		root.t = t
+		var mu sync.Mutex
+		var got []string
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			got = append(got, string(b))
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		received := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+		f := newFakeSMTP(t, "127.0.0.1:0")
+		root.must(200, "PUT", "/api/notifications/it-digest", map[string]any{"kind": "webhook", "url": hook.URL})
+		defer root.must(204, "DELETE", "/api/notifications/it-digest", nil)
+		root.must(200, "PUT", "/api/notifications/it-digest-mail", map[string]any{"kind": "email", "host": "127.0.0.1", "port": f.Port(), "tls": "none",
+			"from": "flotila@example.com", "to": []string{"team@example.com"}})
+		defer root.must(204, "DELETE", "/api/notifications/it-digest-mail", nil)
+		root.must(200, "PUT", "/api/notifications/it-digest-pd", map[string]any{"kind": "pagerduty", "token": strings.Repeat("c", 32)})
+		defer root.must(204, "DELETE", "/api/notifications/it-digest-pd", nil)
+
+		project := func() any {
+			for _, p := range root.must(200, "GET", "/api/projects", nil).([]any) {
+				if get(p, "name") == proj {
+					return p
+				}
+			}
+			t.Fatalf("no project %s", proj)
+			return nil
+		}
+		envs := get(project(), "environments")
+		put := func(code int, digest any) {
+			root.must(code, "PUT", "/api/projects/"+proj, map[string]any{"environments": envs, "digest": digest})
+		}
+		root.must(422, "POST", "/api/projects/"+proj+"/digest/send", nil) // none yet
+		put(422, map[string]any{"frequency": "monthly", "channels": []string{"it-digest"}})
+		put(422, map[string]any{"frequency": "weekly", "channels": []string{"it-nope"}})
+		put(422, map[string]any{"frequency": "weekly", "channels": []string{"it-digest-pd"}})
+		put(422, map[string]any{"frequency": "weekly", "time_zone": "Mars/Base", "channels": []string{"it-digest"}})
+		// Daily, due at this hour (UTC).
+		now := time.Now().UTC()
+		put(200, map[string]any{"frequency": "daily", "hour": now.Hour(), "channels": []string{"it-digest", "it-digest-mail"}})
+		defer put(200, map[string]any{})
+		if d := get(project(), "digest"); get(d, "frequency") != "daily" || get(d, "channels", 1) != "it-digest-mail" {
+			t.Fatalf("digest: %v", d)
+		}
+		// Omitted keeps it.
+		root.must(200, "PUT", "/api/projects/"+proj, map[string]any{"environments": envs})
+		if get(project(), "digest", "frequency") != "daily" {
+			t.Fatal("digest dropped by a PUT without it")
+		}
+
+		prev := root.must(200, "GET", "/api/projects/"+proj+"/digest", nil)
+		if !strings.HasPrefix(fmt.Sprint(get(prev, "title")), "Daily digest: "+proj) || !strings.Contains(fmt.Sprint(get(prev, "text")), "Deploys: ") ||
+			!strings.Contains(fmt.Sprint(get(prev, "html")), "<table") || get(prev, "report", "period") != "day" {
+			t.Fatalf("preview: %v", prev)
+		}
+		if w := root.must(200, "GET", "/api/projects/"+proj+"/digest?period=week", nil); get(w, "report", "period") != "week" {
+			t.Fatalf("week preview: %v", get(w, "report"))
+		}
+		root.must(422, "GET", "/api/projects/"+proj+"/digest?period=year", nil)
+
+		if r := root.must(200, "POST", "/api/projects/"+proj+"/digest/send", nil); get(r, "sent") != 2.0 {
+			t.Fatalf("send: %v", r)
+		}
+		if g := received(); len(g) != 1 || !strings.Contains(g[0], `"event":"digest"`) || !strings.Contains(g[0], "Daily digest: "+proj) {
+			t.Fatalf("webhook: %v", g)
+		}
+		if ms := f.Messages(); len(ms) != 1 || !strings.Contains(ms[0].Data, "multipart/alternative") || !strings.Contains(ms[0].Data, "text/html") {
+			t.Fatalf("mail: %+v", ms)
+		}
+
+		// The loop sends it once for this hour.
+		s.digestsOnce(context.Background(), time.Now().UTC())
+		if g := received(); len(g) != 2 {
+			t.Fatalf("loop: %d deliveries", len(g))
+		}
+		s.digestsOnce(context.Background(), time.Now().UTC())
+		if g := received(); len(g) != 2 {
+			t.Fatalf("sent twice: %d deliveries", len(g))
+		}
+		if st, err := s.store.GetDigestState(proj); err != nil || st.Sent.IsZero() || st.Error != "" {
+			t.Fatalf("state: %+v %v", st, err)
+		}
+		if get(root.must(200, "GET", "/api/projects/"+proj+"/digest", nil), "last_sent") == nil {
+			t.Fatal("no last_sent")
+		}
+	})
+
 	t.Run("alerts", func(t *testing.T) {
 		root.t = t
 		var mu sync.Mutex

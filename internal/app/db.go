@@ -710,6 +710,9 @@ type Project struct {
 	// Terminal: the policy for terminal sessions (exec). Omitted in a PUT
 	// keeps it; {} removes it.
 	Terminal *TerminalPolicy `json:"terminal,omitempty"`
+	// Digest: the weekly or daily summary (app/digest.go). Omitted in a
+	// PUT keeps it; {} removes it.
+	Digest *Digest `json:"digest,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -801,6 +804,11 @@ func (p *Project) Validate() error {
 		}
 	}
 	errs = append(errs, p.validateFreezes()...)
+	if p.Digest != nil {
+		if err := p.Digest.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
 		errs = append(errs, err)

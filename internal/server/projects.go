@@ -333,6 +333,25 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Digest: omitted keeps it, {} removes it; its channels must exist,
+	// take the project and not be PagerDuty.
+	{
+		var oldD *app.Digest
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldD = old.Digest
+		}
+		if p.Digest == nil {
+			p.Digest = oldD
+		} else if p.Digest.Frequency == "" && len(p.Digest.Channels) == 0 {
+			p.Digest = nil
+		}
+		if p.Digest != nil && !reflect.DeepEqual(oldD, p.Digest) {
+			if err := s.digestChannels(p.Name, p.Digest.Channels); err != nil {
+				httpErr(w, 422, err)
+				return
+			}
+		}
+	}
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}
@@ -440,6 +459,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.store.DeleteDigestState(name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

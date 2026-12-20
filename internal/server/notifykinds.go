@@ -29,7 +29,7 @@ var pagerDutyURL = "https://events.pagerduty.com"
 // 1 info, 2 warning, 3 error, 4 critical.
 func (e event) severity() int {
 	switch {
-	case e.Resolved, strings.HasSuffix(e.Event, "_succeeded"), e.Event == "app_sleep", e.Event == "app_wake", e.Event == "test":
+	case e.Resolved, strings.HasSuffix(e.Event, "_succeeded"), e.Event == "app_sleep", e.Event == "app_wake", e.Event == "test", e.Event == "digest":
 		return 1
 	case e.Event == "node_down", e.Event == "service_down", e.Event == "check_down", e.Event == "db_failover":
 		return 4
@@ -230,10 +230,7 @@ func mailMessage(c *store.Channel, e event) []byte {
 	hdr("Date", e.Time.Format(time.RFC1123Z))
 	hdr("Message-ID", fmt.Sprintf("<%d.%s@flotila>", time.Now().UnixNano(), e.Event))
 	hdr("MIME-Version", "1.0")
-	hdr("Content-Type", "text/plain; charset=utf-8")
-	hdr("Content-Transfer-Encoding", "8bit")
 	hdr("Auto-Submitted", "auto-generated")
-	b.WriteString("\r\n")
 	body := e.text()
 	if e.Project != "" {
 		body += "\n\nProject: " + e.Project
@@ -241,7 +238,21 @@ func mailMessage(c *store.Channel, e event) []byte {
 	body += "\nEvent: " + e.Event + "\nTime: " + e.Time.UTC().Format(time.RFC3339) + "\n"
 	// Dot-stuffing is done by the smtp package's data writer; normalize
 	// line ends to CRLF.
-	b.WriteString(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n"))
+	crlf := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n") }
+	if e.html == "" {
+		hdr("Content-Type", "text/plain; charset=utf-8")
+		hdr("Content-Transfer-Encoding", "8bit")
+		b.WriteString("\r\n" + crlf(body))
+		return []byte(b.String())
+	}
+	boundary := fmt.Sprintf("flotila-%x", time.Now().UnixNano())
+	hdr("Content-Type", `multipart/alternative; boundary="`+boundary+`"`)
+	b.WriteString("\r\n")
+	for _, part := range [][2]string{{"text/plain", body}, {"text/html", e.html}} {
+		b.WriteString("--" + boundary + "\r\nContent-Type: " + part[0] + "; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+		b.WriteString(crlf(part[1]) + "\r\n")
+	}
+	b.WriteString("--" + boundary + "--\r\n")
 	return []byte(b.String())
 }
 

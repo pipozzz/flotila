@@ -273,6 +273,9 @@ export const api = {
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),
   policyViolations: (name) => req('GET', `/api/projects/${enc(name)}/policies/violations`),
   projectCosts: (name) => req('GET', `/api/projects/${enc(name)}/costs`),
+  // Digest: {report, title, text, html, digest, last_sent, last_error}; send now (admin of the project).
+  projectDigest: (name, period) => req('GET', `/api/projects/${enc(name)}/digest` + (period ? `?period=${period}` : '')),
+  sendDigest: (name) => req('POST', `/api/projects/${enc(name)}/digest/send`),
   projectDORA: (name, days = 30) => req('GET', `/api/projects/${enc(name)}/dora?days=${days}`),
   recordings: (project = '') => req('GET', `/api/recordings${project ? `?project=${enc(project)}` : ''}`),
   recording: (id) => req('GET', `/api/recordings/${enc(id)}`, undefined, { raw: true }).then((r) => r.text()),
