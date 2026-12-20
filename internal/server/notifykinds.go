@@ -132,13 +132,19 @@ func trunc(s string, n int) string {
 
 // sendMail sends the event as a plain-text email.
 func sendMail(c *store.Channel, e event) error {
+	return sendMailBytes(c, mailMessage(c, e))
+}
+
+// sendMailBytes sends a whole message (headers and body) to c.To,
+// retrying failures that may pass.
+func sendMailBytes(c *store.Channel, msg []byte) error {
 	var err error
 	for attempt := range 3 {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * 2 * time.Second)
 		}
 		var temp bool
-		if temp, err = sendMailOnce(c, e); err == nil || !temp {
+		if temp, err = sendMailOnce(c, msg); err == nil || !temp {
 			return err
 		}
 	}
@@ -147,7 +153,7 @@ func sendMail(c *store.Channel, e event) error {
 
 // sendMailOnce reports whether a failure may pass on retry (network,
 // 4xx replies) rather than being permanent (5xx: auth, recipients).
-func sendMailOnce(c *store.Channel, e event) (temp bool, err error) {
+func sendMailOnce(c *store.Channel, msg []byte) (temp bool, err error) {
 	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	cfg := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
@@ -197,7 +203,7 @@ func sendMailOnce(c *store.Channel, e event) (temp bool, err error) {
 	if err != nil {
 		return smtpTemp(err), err
 	}
-	if _, err := w.Write(mailMessage(c, e)); err != nil {
+	if _, err := w.Write(msg); err != nil {
 		return true, err
 	}
 	if err := w.Close(); err != nil {

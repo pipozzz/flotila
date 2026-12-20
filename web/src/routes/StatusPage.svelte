@@ -4,6 +4,8 @@
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
+  import Toggle from '../components/form/Toggle.svelte'
+  import { when, toLocalInput, fromLocalInput } from '../lib/oncall.js'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -21,12 +23,17 @@
       const [p, cs] = await Promise.all([api.statusPage(name), api.checks()])
       page = p
       checks = cs.filter((c) => c.project === p.project)
+      if (can.deploy(p.project)) api.statusSubscribers(name).then((x) => (subs = x)).catch(() => {})
       f ??= settingsOf(p)
       error = ''
     } catch (e) { error = e.message }
   }
   load()
-  const settingsOf = (p) => ({ title: p.title, description: p.description ?? '', domain: p.domain ?? '', components: p.components.map((c) => ({ ...c })) })
+  const settingsOf = (p) => ({ title: p.title, description: p.description ?? '', domain: p.domain ?? '', components: p.components.map((c) => ({ ...c })),
+    subscriptions: { email: !!p.subscriptions?.email, via: p.subscriptions?.via ?? '' } })
+  // Email channels for the subscriptions (the list is for admins; others type the name).
+  let mailChannels = $state([])
+  api.notifications().then((n) => (mailChannels = n.channels.filter((c) => c.kind === 'email').map((c) => c.name))).catch(() => {})
   const dirty = $derived(page && f && JSON.stringify(f) !== JSON.stringify(settingsOf(page)))
   const publicURL = $derived(page ? (page.domain ? `https://${page.domain}/` : `${location.origin}/status/${page.name}`) : '')
   const checkOf = (id) => checks.find((c) => c.id === id)
@@ -37,7 +44,8 @@
     ev.preventDefault()
     saving = true
     try {
-      page = await api.putStatusPage(name, { project: page.project, title: f.title, description: f.description, domain: f.domain.trim(), components: f.components })
+      page = await api.putStatusPage(name, { project: page.project, title: f.title, description: f.description, domain: f.domain.trim(), components: f.components,
+        subscriptions: f.subscriptions.email ? { email: true, via: f.subscriptions.via.trim() } : undefined })
       f = settingsOf(page)
       toast('Saved')
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
@@ -87,6 +95,60 @@
     try { page = await api.deleteIncident(name, delInc.id); toast('Incident deleted') }
     catch (e) { toast(e.message, 'bad') } finally { busy = ''; delIncOpen = false }
   }
+  // Maintenance windows.
+  let mtOpen = $state(false)
+  let mt = $state(null)
+  let mtTried = $state(false)
+  function newMaintenance() {
+    const start = new Date(Date.now() + 864e5)
+    start.setMinutes(0, 0, 0)
+    mt = { title: '', message: '', components: [], from: toLocalInput(start.toISOString()), until: toLocalInput(new Date(start.getTime() + 2 * 3600e3).toISOString()) }
+    mtTried = false
+    mtOpen = true
+  }
+  async function createMaintenance(ev) {
+    ev.preventDefault()
+    mtTried = true
+    if (!mt.title.trim() || !mt.from || !mt.until || mt.until <= mt.from) return
+    busy = 'mt'
+    try {
+      page = await api.createMaintenance(name, { ...mt, from: fromLocalInput(mt.from), until: fromLocalInput(mt.until) })
+      mtOpen = false
+      toast('Maintenance scheduled')
+    } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+  async function cancelMaintenance(m) {
+    busy = 'mt-' + m.id
+    try { page = await api.deleteMaintenance(name, m.id); toast(Date.parse(m.from) <= Date.now() ? 'Maintenance ended' : 'Maintenance cancelled') }
+    catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+  const mtState = (m) => (Date.parse(m.until) <= Date.now() ? 'ended' : Date.parse(m.from) <= Date.now() ? 'in progress' : 'scheduled')
+  const mtTone = { ended: 'bg-surface-2 text-faint', 'in progress': 'bg-warn/10 text-warn', scheduled: 'bg-accent/10 text-accent' }
+
+  // Subscribers.
+  let subs = $state(null)
+  let newSub = $state('')
+  let secret = $state(null) // { url, secret } once, after adding a webhook
+  let secretOpen = $state(false)
+  async function addSubscriber(ev) {
+    ev.preventDefault()
+    const v = newSub.trim()
+    if (!v) return
+    busy = 'sub'
+    try {
+      const r = await api.addStatusSubscriber(name, /^https?:\/\//.test(v) ? { webhook: v } : { email: v })
+      if (r.secret) { secret = { url: r.subscriber.url, secret: r.secret }; secretOpen = true }
+      else toast(r.subscriber.confirmed ? 'Already subscribed' : `Confirmation sent to ${r.subscriber.email}`)
+      newSub = ''
+      subs = await api.statusSubscribers(name)
+    } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+  async function removeSubscriber(x) {
+    busy = 'sub-' + x.id
+    try { await api.deleteStatusSubscriber(name, x.id); subs = subs.filter((y) => y.id !== x.id); toast('Removed') }
+    catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
+
   let delOpen = $state(false)
   async function removePage() {
     busy = 'delete'
@@ -111,6 +173,7 @@
         {#if page.domain}<p class="text-[12px] text-faint">also at <span class="mono">{location.origin}/status/{page.name}</span></p>{/if}
       </div>
       {#if can.deploy(page?.project)}
+        <button type="button" class="btn-outline" onclick={newMaintenance}><Icon name="clock" class="size-3.5" />Schedule maintenance</button>
         <button type="button" class="btn-primary" onclick={newIncident}><Icon name="alert" class="size-3.5" />Report incident</button>
         <button type="button" class="btn-ghost text-bad" onclick={() => (delOpen = true)} aria-label="Delete status page"><Icon name="x" class="size-4" /></button>
       {/if}
@@ -155,6 +218,53 @@
       </ul>
     </section>
 
+    {#if page.maintenance?.length}
+      <section class="mt-8" aria-labelledby="mt-h">
+        <h2 id="mt-h" class="text-[15px] font-semibold">Maintenance</h2>
+        <p class="mt-1 text-[12.5px] text-muted">During a window its components show <b>Maintenance</b> and their checks do not run, count or alert.</p>
+        <ul class="card mt-3 divide-y divide-line">
+          {#each page.maintenance as m (m.id)}
+            {@const st = mtState(m)}
+            <li class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-3">
+              <span class="text-[14px] font-semibold">{m.title}</span>
+              <span class="rounded-full px-2 py-0.5 text-[11.5px] font-medium {mtTone[st]}">{st}</span>
+              <span class="text-[12.5px] text-muted">{when(m.from)} – {when(m.until)}</span>
+              <span class="text-[12px] text-faint">{m.components?.length ? m.components.join(', ') : 'all components'}</span>
+              {#if can.deploy(page?.project) && st !== 'ended'}
+                <button type="button" class="btn-ghost ml-auto h-7 px-2 text-[12px] text-faint" disabled={busy === 'mt-' + m.id} onclick={() => cancelMaintenance(m)}>{st === 'scheduled' ? 'Cancel' : 'End now'}</button>
+              {/if}
+              {#if m.message}<p class="w-full whitespace-pre-line text-[13px] text-muted">{m.message}</p>{/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    {#if subs}
+      <section class="mt-8" aria-labelledby="sub-h">
+        <h2 id="sub-h" class="text-[15px] font-semibold">Subscribers <span class="font-normal text-faint">· {subs.filter((x) => x.confirmed).length} confirmed</span></h2>
+        <p class="mt-1 text-[12.5px] text-muted">Told about incidents, components going down and back up, and maintenance. Emails confirm by a link first{page.subscriptions?.email ? '; visitors subscribe on the page' : ''}. Webhooks are signed like outgoing webhooks.</p>
+        <ul class="card mt-3 divide-y divide-line">
+          {#each subs as x (x.id)}
+            <li class="flex items-center gap-3 px-5 py-2.5 text-[13px]">
+              <Icon name={x.kind === 'webhook' ? 'code' : 'bell'} class="size-3.5 text-faint" />
+              <span class="mono min-w-0 flex-1 truncate">{x.email ?? x.url}</span>
+              {#if !x.confirmed}<span class="rounded-full bg-warn/10 px-2 py-0.5 text-[11.5px] font-medium text-warn">pending</span>{/if}
+              <span class="text-[12px] text-faint" title={new Date(x.created).toLocaleString()}>{ago(x.created)}{x.by ? ` · ${x.by}` : ''}</span>
+              <button type="button" class="btn-ghost size-7 px-0" aria-label="Remove {x.email ?? x.url}" disabled={busy === 'sub-' + x.id} onclick={() => removeSubscriber(x)}><Icon name="x" class="size-3.5" /></button>
+            </li>
+          {:else}
+            <li class="px-5 py-3 text-[13px] text-faint">No subscribers yet.</li>
+          {/each}
+        </ul>
+        <form class="mt-2 flex flex-wrap gap-2" onsubmit={addSubscriber}>
+          <label class="sr-only" for="sub-new">Email or webhook URL</label>
+          <input id="sub-new" class="input mono min-w-64 flex-1" bind:value={newSub} placeholder="ops@example.com or https://hooks.example.com/status" autocomplete="off" />
+          <button type="submit" class="btn-outline" disabled={busy === 'sub' || !newSub.trim()}>Add</button>
+        </form>
+      </section>
+    {/if}
+
     {#if can.deploy(page?.project)}
       <form class="card mt-8 grid gap-5 p-5" onsubmit={save} aria-labelledby="set-h">
         <h2 id="set-h" class="text-[15px] font-semibold">Page</h2>
@@ -193,6 +303,18 @@
             </select>
           {:else if !checks.length}
             <p class="mt-2 text-[12px] text-faint">{page.project} has no checks yet: <a class="text-accent hover:underline" href={href.uptime()}>add one</a>.</p>
+          {/if}
+        </div>
+        <div class="grid gap-3">
+          <div class="flex items-center gap-3">
+            <Toggle id="s-subs" bind:checked={f.subscriptions.email} label="Email subscriptions" />
+            <label for="s-subs" class="text-[13px]"><span class="font-medium">Email subscriptions</span> <span class="text-faint">· a form on the page; confirmed by a link</span></label>
+          </div>
+          {#if f.subscriptions.email}
+            <Field label="Send through" id="s-via" hint="An email notification channel: its SMTP settings and sender send the messages, one per subscriber.">
+              <input id="s-via" class="input mono w-64" bind:value={f.subscriptions.via} list="s-via-list" required autocomplete="off" />
+              <datalist id="s-via-list">{#each mailChannels as c (c)}<option value={c}></option>{/each}</datalist>
+            </Field>
           {/if}
         </div>
         <div class="flex justify-end gap-2">
@@ -242,6 +364,53 @@
   {#snippet footer()}
     <button type="button" class="btn-outline" onclick={() => (incOpen = false)}>Cancel</button>
     <button type="submit" form="inc-form" class="btn-primary" disabled={busy === 'new'}>Post incident</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={mtOpen} wide title="Schedule maintenance">
+  {#snippet children()}
+    {#if mt}
+      <form id="mt-form" class="grid gap-5 text-ink" onsubmit={createMaintenance} novalidate>
+        <Field label="Title" id="m-title" error={mtTried && !mt.title.trim() ? 'A title.' : ''} hint="e.g. Database upgrade">
+          <!-- svelte-ignore a11y_autofocus -->
+          <input id="m-title" class="input" bind:value={mt.title} maxlength="100" autofocus />
+        </Field>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label="From" id="m-from"><input id="m-from" type="datetime-local" class="input" bind:value={mt.from} /></Field>
+          <Field label="Until" id="m-until" error={mtTried && mt.until <= mt.from ? 'After the start.' : ''}><input id="m-until" type="datetime-local" class="input" bind:value={mt.until} /></Field>
+        </div>
+        {#if page?.components.length}
+          <div>
+            <p class="mb-1.5 text-[13px] font-medium">Affected <span class="font-normal text-faint">none picked: all</span></p>
+            <div class="flex flex-wrap gap-2" role="group" aria-label="Affected components">
+              {#each page.components as c (c.name)}
+                {@const on = mt.components.includes(c.name)}
+                <button type="button" aria-pressed={on} onclick={() => (mt.components = on ? mt.components.filter((x) => x !== c.name) : [...mt.components, c.name])}
+                  class="rounded-full border px-3 py-1.5 text-[12.5px] {on ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">{c.name}</button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        <Field label="Message" id="m-msg" optional hint="What your users should expect.">
+          <textarea id="m-msg" class="input min-h-20" bind:value={mt.message} maxlength="2000"></textarea>
+        </Field>
+        <p class="text-[12.5px] text-muted">Subscribers are told now, when it starts and when it ends. The checks of the affected components pause for the window.</p>
+      </form>
+    {/if}
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-outline" onclick={() => (mtOpen = false)}>Cancel</button>
+    <button type="submit" form="mt-form" class="btn-primary" disabled={busy === 'mt'}>Schedule</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={secretOpen} title="Webhook added">
+  {#snippet children()}
+    <p>Messages to <span class="mono">{secret?.url}</span> carry <span class="mono">X-Flotila-Signature</span>, an HMAC-SHA256 with this secret. It is shown only now.</p>
+    <p class="mono mt-3 break-all rounded-lg bg-surface-2 px-3 py-2 text-[12.5px]">{secret?.secret}</p>
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-primary" onclick={() => (secretOpen = false)}>Done</button>
   {/snippet}
 </Modal>
 

@@ -125,6 +125,22 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   Consul service, which picks the page by the Host header, so the admin
   UI is not reachable on that domain. The edge renders it only when no
   app serves the domain (two sites for one host would break the reload).
+- **Status page subscribers** are one variable each
+  (`flotila/status-subs/<page>/<id>`), not a list in the page record: the
+  page is capped at 56 KiB for incidents, and a subscriber list grows
+  with visitors. Writes that should notify (incidents, maintenance) only
+  queue a message in an outbox variable; one loop under a lease sends
+  them, so an API request never waits on SMTP and two replicas never
+  send twice. Component changes are diffs against a stored "seen" map,
+  so a takeover does not re-announce. Email is double opt-in with a
+  random token per subscriber (no HMAC to rotate), and the links in
+  emails come from the page's domain or flotila's public URL, never the
+  request's Host. Webhooks are added only by deployers: a public form
+  that posts to any URL would make the control plane an SSRF tool.
+  Maintenance windows live in the page record (a handful) with a `told`
+  marker written by check-and-set before the message is queued, so each
+  transition is announced once; checks of components in a window are
+  skipped by the uptime loop and the `check_down` observation.
 - **Heartbeat checks** are the same records with `type: heartbeat`: the
   job pings `/ping/<token>` on any replica, so pings update the check's
   state with check-and-set (`UpdateCheckState`), and the lease holder of

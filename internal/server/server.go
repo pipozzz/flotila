@@ -337,12 +337,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/status-pages/{name}/incidents", s.needAny(D, s.createIncident))
 	mux.HandleFunc("POST /api/status-pages/{name}/incidents/{id}", s.needAny(D, s.updateIncident))
 	mux.HandleFunc("DELETE /api/status-pages/{name}/incidents/{id}", s.needAny(D, s.deleteIncident))
+	mux.HandleFunc("GET /api/status-pages/{name}/subscribers", s.need(V, s.listStatusSubscribers))
+	mux.HandleFunc("POST /api/status-pages/{name}/subscribers", s.needAny(D, s.addStatusSubscriber))
+	mux.HandleFunc("DELETE /api/status-pages/{name}/subscribers/{id}", s.needAny(D, s.deleteStatusSubscriber))
+	mux.HandleFunc("POST /api/status-pages/{name}/maintenance", s.needAny(D, s.createMaintenance))
+	mux.HandleFunc("DELETE /api/status-pages/{name}/maintenance/{id}", s.needAny(D, s.deleteMaintenance))
 	// Public status pages (no authentication).
 	mux.HandleFunc("GET /ack/{token}", s.ackPage)
 	mux.HandleFunc("POST /ack/{token}", s.ackPage)
 	mux.HandleFunc("GET /dl/dump/{token}", s.downloadDump)
 	mux.HandleFunc("GET /status/{name}", s.publicStatusPage)
 	mux.HandleFunc("GET /status/{name}/{rest...}", s.publicStatusPage)
+	mux.HandleFunc("POST /status/{name}/{rest...}", s.publicStatusPage)
 	// A sleeping service's domain, through the edge (sleep.go).
 	mux.HandleFunc("GET /wake/_domain/{rest...}", s.wakePage)
 	mux.HandleFunc("GET /_flotila/auth/check", s.edgeAuthCheck)

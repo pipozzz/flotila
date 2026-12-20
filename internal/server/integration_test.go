@@ -2398,6 +2398,208 @@ done`
 		}
 	})
 
+	t.Run("status page subscribers and maintenance", func(t *testing.T) {
+		// Visitors subscribe by email (double opt-in), deployers add signed
+		// webhooks; incidents, component changes and maintenance windows
+		// reach the confirmed subscribers through the sender loop.
+		root.t = t
+		ctx := context.Background()
+		f := newFakeSMTP(t, "127.0.0.1:0")
+		root.must(200, "PUT", "/api/notifications/it-status-mail", map[string]any{"kind": "email", "host": "127.0.0.1", "port": f.Port(), "tls": "none",
+			"from": "status@example.com", "to": []string{"ops@example.com"}})
+		defer root.call("DELETE", "/api/notifications/it-status-mail", nil)
+		var mu sync.Mutex
+		var hooks []map[string]any
+		var secret string
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			var ts int64
+			fmt.Sscanf(r.Header.Get("X-Flotila-Signature"), "t=%d,", &ts)
+			mu.Lock()
+			defer mu.Unlock()
+			if r.Header.Get("X-Flotila-Signature") != signWebhook(secret, ts, b) {
+				t.Errorf("webhook signature %q", r.Header.Get("X-Flotila-Signature"))
+			}
+			var m map[string]any
+			json.Unmarshal(b, &m)
+			hooks = append(hooks, m)
+		}))
+		defer hook.Close()
+		up := true
+		target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !up {
+				w.WriteHeader(503)
+			}
+		}))
+		defer target.Close()
+		chk := proj + "--it-subs"
+		root.must(200, "PUT", "/api/checks/"+chk, map[string]any{"target": target.URL, "interval_seconds": 3600})
+		defer root.call("DELETE", "/api/checks/"+chk, nil)
+		root.must(200, "POST", "/api/checks/"+chk+"/run", nil)
+
+		page := "it-subs"
+		body := map[string]any{"project": proj, "title": "Acme status", "components": []any{map[string]any{"name": "API", "check": chk}},
+			"subscriptions": map[string]any{"email": true, "via": "nope"}}
+		root.must(422, "PUT", "/api/status-pages/"+page, body)
+		body["subscriptions"] = map[string]any{"email": true, "via": "it-status-mail"}
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		defer root.call("DELETE", "/api/status-pages/"+page, nil)
+		once := func() { t.Helper(); s.statusPages.forget(); s.statusSubsOnce(ctx, time.Now().UTC()) }
+		once() // records the components' state: nothing to tell yet
+
+		post := func(path string, form url.Values) (int, string) {
+			t.Helper()
+			resp, err := http.PostForm(hs.URL+path, form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		getPage := func(path string) (int, string) {
+			t.Helper()
+			resp, err := http.Get(hs.URL + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+		if _, html := getPage("/status/" + page); !strings.Contains(html, `action="/status/`+page+`/subscribe"`) {
+			t.Fatal("no subscribe form on the page")
+		}
+		// Without a public URL the links in emails have nowhere to point.
+		root.must(200, "PUT", "/api/oncall/settings", map[string]any{})
+		if code, _ := post("/status/"+page+"/subscribe", url.Values{"email": {"ana@example.com"}}); code != 422 {
+			t.Fatalf("subscribe without a public URL: %d", code)
+		}
+		root.must(200, "PUT", "/api/oncall/settings", map[string]any{"public_url": hs.URL})
+		defer root.call("PUT", "/api/oncall/settings", map[string]any{})
+		if code, _ := post("/status/"+page+"/subscribe", url.Values{"email": {"not an address"}}); code != 422 {
+			t.Fatalf("bad address: %d", code)
+		}
+		if code, html := post("/status/"+page+"/subscribe", url.Values{"email": {"Ana@Example.com"}}); code != 200 || !strings.Contains(html, "Check your inbox") {
+			t.Fatalf("subscribe: %d %s", code, html)
+		}
+		msgs := f.Messages()
+		if len(msgs) != 1 || msgs[0].To[0] != "ana@example.com" {
+			t.Fatalf("confirmation: %+v", msgs)
+		}
+		m := regexp.MustCompile(`/status/` + page + `/confirm/([0-9a-f]{48})`).FindStringSubmatch(msgs[0].Data)
+		if m == nil {
+			t.Fatalf("no confirm link: %s", msgs[0].Data)
+		}
+		// Not confirmed: an incident reaches nobody.
+		inc := root.must(200, "POST", "/api/status-pages/"+page+"/incidents", map[string]any{"title": "Slow API", "impact": "minor", "message": "Looking into it"})
+		once()
+		if n := len(f.Messages()); n != 1 {
+			t.Fatalf("%d emails before confirming", n)
+		}
+		if code, html := getPage(m[0]); code != 200 || !strings.Contains(html, "Subscribed") {
+			t.Fatalf("confirm: %d %s", code, html)
+		}
+		if code, _ := getPage("/status/" + page + "/confirm/" + strings.Repeat("0", 48)); code != 404 {
+			t.Fatalf("unknown token: %d", code)
+		}
+		root.must(422, "POST", "/api/status-pages/"+page+"/subscribers", map[string]any{"webhook": "ftp://x"})
+		w := root.must(200, "POST", "/api/status-pages/"+page+"/subscribers", map[string]any{"webhook": hook.URL + "/status"})
+		mu.Lock()
+		secret, _ = get(w, "secret").(string)
+		mu.Unlock()
+		subs := root.must(200, "GET", "/api/status-pages/"+page+"/subscribers", nil).([]any)
+		if len(subs) != 2 || get(subs, 0, "confirmed") != true || get(subs, 1, "confirmed") != true || strings.Contains(fmt.Sprint(subs), secret) {
+			t.Fatalf("subscribers: %v", subs)
+		}
+
+		incID, _ := get(inc, "incidents", 0, "id").(string)
+		root.must(200, "POST", "/api/status-pages/"+page+"/incidents/"+incID, map[string]any{"status": "resolved", "message": "A cache was cold"})
+		once()
+		msgs = f.Messages()
+		last := msgs[len(msgs)-1].Data
+		if len(msgs) != 2 || !strings.Contains(last, "Resolved: Slow API") || !strings.Contains(last, "A cache was cold") ||
+			!strings.Contains(last, "List-Unsubscribe: <"+hs.URL+"/status/"+page+"/unsubscribe/") {
+			t.Fatalf("incident email: %d %s", len(msgs), last)
+		}
+		mu.Lock()
+		if len(hooks) != 1 || hooks[0]["type"] != "incident_resolved" || hooks[0]["page"] != page {
+			t.Fatalf("webhooks: %v", hooks)
+		}
+		mu.Unlock()
+
+		// The component goes down and comes back.
+		up = false
+		root.must(200, "POST", "/api/checks/"+chk+"/run", nil)
+		once()
+		up = true
+		root.must(200, "POST", "/api/checks/"+chk+"/run", nil)
+		once()
+		mu.Lock()
+		if len(hooks) != 3 || hooks[1]["type"] != "component_status" || hooks[1]["status"] != "down" || hooks[2]["status"] != "up" {
+			t.Fatalf("component webhooks: %v", hooks)
+		}
+		mu.Unlock()
+		if msgs = f.Messages(); len(msgs) != 4 || !strings.Contains(msgs[2].Data, "API is down") {
+			t.Fatalf("component emails: %d", len(msgs))
+		}
+
+		// Maintenance: the component shows it, its check does not run.
+		now := time.Now().UTC()
+		root.must(422, "POST", "/api/status-pages/"+page+"/maintenance", map[string]any{"title": "x", "from": now.Add(time.Hour), "until": now})
+		root.must(422, "POST", "/api/status-pages/"+page+"/maintenance", map[string]any{"title": "x", "components": []string{"Nope"}, "from": now, "until": now.Add(time.Hour)})
+		mt := root.must(200, "POST", "/api/status-pages/"+page+"/maintenance", map[string]any{"title": "Database upgrade", "message": "Read-only for a while",
+			"components": []string{"API"}, "from": now.Add(-time.Minute), "until": now.Add(time.Hour)})
+		mtID, _ := get(mt, "maintenance", 0, "id").(string)
+		once()
+		mu.Lock()
+		if len(hooks) != 4 || hooks[3]["type"] != "maintenance_started" {
+			t.Fatalf("maintenance webhooks: %v", hooks)
+		}
+		mu.Unlock()
+		once() // told once
+		mu.Lock()
+		if len(hooks) != 4 {
+			t.Fatalf("maintenance told twice: %v", hooks)
+		}
+		mu.Unlock()
+		if !s.maintenanceChecks(time.Now().UTC())[chk] {
+			t.Fatal("the check runs during maintenance")
+		}
+		_, js := getPage("/status/" + page + "/status.json")
+		if !strings.Contains(js, `"status":"maintenance"`) || !strings.Contains(js, `"title":"Database upgrade"`) || !strings.Contains(js, `"active":true`) {
+			t.Fatalf("public view: %s", js)
+		}
+		root.must(200, "DELETE", "/api/status-pages/"+page+"/maintenance/"+mtID, nil)
+		once()
+		mu.Lock()
+		if len(hooks) != 5 || hooks[4]["type"] != "maintenance_completed" {
+			t.Fatalf("maintenance end: %v", hooks)
+		}
+		mu.Unlock()
+
+		// Unsubscribing: a GET asks (mail scanners follow links), a POST does it.
+		un := regexp.MustCompile(`/status/` + page + `/unsubscribe/[0-9a-f]{48}`).FindString(f.Messages()[1].Data)
+		if code, html := getPage(un); code != 200 || !strings.Contains(html, "<button") {
+			t.Fatalf("unsubscribe page: %d %s", code, html)
+		}
+		if n := len(root.must(200, "GET", "/api/status-pages/"+page+"/subscribers", nil).([]any)); n != 2 {
+			t.Fatalf("GET unsubscribed: %d left", n)
+		}
+		if code, html := post(un, nil); code != 200 || !strings.Contains(html, "Unsubscribed") {
+			t.Fatalf("unsubscribe: %d %s", code, html)
+		}
+		subs = root.must(200, "GET", "/api/status-pages/"+page+"/subscribers", nil).([]any)
+		if len(subs) != 1 || get(subs, 0, "kind") != "webhook" {
+			t.Fatalf("after unsubscribe: %v", subs)
+		}
+		root.must(204, "DELETE", "/api/status-pages/"+page+"/subscribers/"+get(subs, 0, "id").(string), nil)
+		root.must(204, "DELETE", "/api/status-pages/"+page, nil)
+		if subs, _ := s.store.StatusSubscribers(page); len(subs) != 0 {
+			t.Fatalf("subscribers kept after the page: %v", subs)
+		}
+	})
+
 	t.Run("heartbeat checks", func(t *testing.T) {
 		// type heartbeat: jobs ping /ping/<token>[/start|/fail]; the uptime
 		// loop records a missed ping after the interval plus grace.

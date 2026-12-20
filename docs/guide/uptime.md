@@ -129,5 +129,48 @@ curl -X POST $FLOTILA/api/status-pages/shop/incidents -H "Authorization: Bearer 
   -d '{"title":"Payments time out","impact":"minor","components":["Storefront"],"message":"Looking into it"}'
 ```
 
+### Scheduled maintenance
+
+**Schedule maintenance** on the page (deployer) takes a title, a window
+(from, until; at most 30 days), the affected components (none picked: all)
+and a message. While the window runs, its components show
+**Maintenance**, the banner says **Maintenance in progress**, and their
+checks do not run: no results, no uptime counted, no `check_down` alert.
+Upcoming and running windows are listed on the public page. **Cancel** (or
+**End now** once it started) removes a window.
+
+```sh
+curl -X POST $FLOTILA/api/status-pages/shop/maintenance -H "Authorization: Bearer $TOKEN" \
+  -d '{"title":"Database upgrade","components":["API"],
+       "from":"2026-12-28T22:00:00Z","until":"2026-12-28T23:00:00Z"}'
+```
+
+### Subscribers
+
+A page tells its subscribers about incidents (opened, each update,
+resolved), components going down and coming back, and maintenance
+(scheduled, started, completed or cancelled).
+
+- **Email**: turn on **Email subscriptions** in the page's settings and
+  pick an email [notification channel](/guide/notifications): its SMTP
+  server and sender send the messages, one per subscriber (the channel's
+  own recipients are not used). The public page then has a form. A new
+  address gets only a confirmation link until it is followed; every
+  message has an unsubscribe link (and `List-Unsubscribe`, one-click). The
+  links point at the page's own domain, or at flotila's public URL
+  (`FLOTILA_PUBLIC_URL`, or On-call → acknowledge links) for pages
+  without one: subscriptions need one of them. A page takes at most 30
+  new addresses an hour per replica and 2000 subscribers.
+- **Webhooks**: deployers add them in the page's **Subscribers** list (or
+  an address, which also gets the confirmation). Messages are JSON
+  `{"page","title","type","subject","text","time","incident","component","status"}`
+  signed with `X-Flotila-Signature` like [outgoing webhooks](/guide/events);
+  the secret is shown once when the webhook is added.
+
+One loop under a lease (every 20 s) sends the queued messages
+(`flotila/status-outbox/<page>/`), announces maintenance windows and
+compares the components with what it saw last time. A message that fails
+to send is logged and not retried.
+
 The API is listed in the [API reference](/reference/api).
 Checks from each edge node (several vantage points) are not there yet.

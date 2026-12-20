@@ -116,7 +116,13 @@ mock dátach (dev server nemá restic úložisko).
   odkaz, incidenty s aktualizáciami (formulár stav + správa pri každom),
   **Report incident** (názov, dopad, dotknuté komponenty, stav, správa),
   nastavenia (titulok, vlastná doména, popis, komponenty z kontrol
-  projektu s verejným názvom a poradím). Alert „Check down“ v Notifications.
+  projektu s verejným názvom a poradím, prepínač **Email subscriptions**
+  s emailovým kanálom). **Schedule maintenance** (modál: názov, od–do,
+  dotknuté komponenty, správa); sekcia Maintenance so stavom okna
+  (scheduled/in progress/ended) a Cancel/End now. Sekcia Subscribers
+  (deployer): emaily a webhooky, „pending“ pri nepotvrdených, pridanie
+  emailu alebo URL webhooku, secret webhooku raz v modáli. Alert „Check
+  down“ v Notifications.
 - AI agenti (Account pod API tokenmi): adresa MCP endpointu, príkaz
   `claude mcp add` a JSON konfigurácia na skopírovanie, zoznam toolov pre
   rolu používateľa (zapisujúce oranžovo, popis v title).

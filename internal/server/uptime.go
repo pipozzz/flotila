@@ -452,8 +452,9 @@ func (s *Server) uptimeOnce(ctx context.Context) {
 	}
 	sem := make(chan struct{}, uptimeParallel)
 	var wg sync.WaitGroup
+	maint := s.maintenanceChecks(now)
 	for _, c := range cs {
-		if c.Paused {
+		if c.Paused || maint[c.ID] { // in a status page's maintenance window: no runs
 			continue
 		}
 		if c.Type == "heartbeat" {
@@ -489,8 +490,9 @@ func (s *Server) checkObservations() ([]observation, error) {
 		return nil, err
 	}
 	var out []observation
+	maint := s.maintenanceChecks(time.Now().UTC())
 	for _, c := range cs {
-		if c.Paused {
+		if c.Paused || maint[c.ID] {
 			continue
 		}
 		st, err := s.store.CheckState(c.ID)

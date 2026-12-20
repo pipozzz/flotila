@@ -37,6 +37,7 @@ h2{font-size:1.05rem;margin:2rem 0 .75rem}
 .upd p{margin:.15rem 0 0;white-space:pre-line}
 .time{color:var(--muted);font-size:.8rem}
 .empty{color:var(--muted);padding:1rem 1.25rem;margin:0}
+.sub{padding:1rem}.sub form{display:flex;gap:.5rem;flex-wrap:wrap}.sub input[type=email]{flex:1;min-width:12rem;font:inherit;padding:.4rem .6rem;border:1px solid var(--line);border-radius:.4rem;background:transparent;color:inherit}.sub button{font:inherit;padding:.4rem .9rem;border-radius:.4rem;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}.sub .hp{position:absolute;left:-10000px;width:1px;height:1px;opacity:0}.st.maintenance{color:var(--info)}
 footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}
 @media (max-width:40rem){.bars{gap:1px}}
 </style>
@@ -51,9 +52,22 @@ footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}
 <div class="card">
 {{ range .Components }}
 <div class="comp">
-<div class="row"><span class="name">{{ .Name }}</span><span class="st {{ .Status }}">{{ if eq .Status "up" }}Operational{{ else if eq .Status "down" }}Down{{ else if eq .Status "paused" }}Not monitored{{ else }}No data yet{{ end }}</span></div>
+<div class="row"><span class="name">{{ .Name }}</span><span class="st {{ .Status }}">{{ if eq .Status "up" }}Operational{{ else if eq .Status "down" }}Down{{ else if eq .Status "paused" }}Not monitored{{ else if eq .Status "maintenance" }}Maintenance{{ else }}No data yet{{ end }}</span></div>
 <div class="bars" role="img" aria-label="Daily uptime over 90 days">{{ range .Days }}<span class="{{ level .Uptime }}" title="{{ .Date }}: {{ pct .Uptime }}"></span>{{ end }}</div>
 <div class="axis"><span>90 days ago</span><span>{{ pct .Uptime }} uptime</span><span>Today</span></div>
+</div>
+{{ end }}
+</div>
+{{ end }}
+
+{{ if .Maintenance }}
+<h2>Scheduled maintenance</h2>
+<div class="card">
+{{ range .Maintenance }}
+<div class="inc">
+<h3>{{ .Title }}<span class="imp maintenance">{{ if .Active }}in progress{{ else }}scheduled{{ end }}</span></h3>
+<div class="time">{{ when .From }} – {{ when .Until }}{{ with .Components }} · {{ range $i, $c := . }}{{ if $i }}, {{ end }}{{ $c }}{{ end }}{{ end }}</div>
+{{ with .Message }}<p>{{ . }}</p>{{ end }}
 </div>
 {{ end }}
 </div>
@@ -73,6 +87,18 @@ footer{color:var(--muted);font-size:.8rem;margin-top:2rem;text-align:center}
 <p class="empty">No incidents in the last 14 days.</p>
 {{ end }}
 </div>
+
+{{ if .Subscribe }}
+<h2>Get updates</h2>
+<div class="card sub">
+<form method="post" action="{{ .Action }}">
+<input type="email" name="email" required maxlength="254" placeholder="you@example.com" aria-label="Email address">
+<input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
+<button type="submit">Subscribe</button>
+</form>
+<p class="time">Emails about incidents, outages and maintenance. Confirm by the link we send; every email has a link to unsubscribe.</p>
+</div>
+{{ end }}
 
 <footer>Updated {{ when .Updated }}</footer>
 </main>

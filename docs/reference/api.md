@@ -422,7 +422,17 @@ GET    /api/status-pages         GET/PUT/DELETE /api/status-pages/{name} (PUT/DE
 POST   /api/status-pages/{name}/incidents       {"title","impact","components","status","message"}
 POST   /api/status-pages/{name}/incidents/{id}  {"status","message"}: an update ("resolved" closes it)
 DELETE /api/status-pages/{name}/incidents/{id}
+                                 PUT also takes "subscriptions": {"email": true, "via": "<email channel>"}
+GET    /api/status-pages/{name}/subscribers     [{"id","kind","email","url","confirmed","created","by"}]
+POST   /api/status-pages/{name}/subscribers     {"email"} (sends a confirmation) | {"webhook": url}
+                                 → {"subscriber", "secret"} (the webhook's signing secret, once)
+DELETE /api/status-pages/{name}/subscribers/{id}
+POST   /api/status-pages/{name}/maintenance     {"title","message","components","from","until"}
+DELETE /api/status-pages/{name}/maintenance/{id}  cancel or end a window
 GET    /status/{name}            the public page (no auth); /status/{name}/status.json as JSON
+                                 (with "maintenance" and "subscribe"); POST /status/{name}/subscribe
+                                 (form "email"); GET /status/{name}/confirm/{token};
+                                 GET|POST /status/{name}/unsubscribe/{token} (GET asks, POST does)
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
 GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens

@@ -363,6 +363,12 @@ export const api = {
   createIncident: (n, body) => req('POST', `/api/status-pages/${enc(n)}/incidents`, body),
   updateIncident: (n, id, body) => req('POST', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`, body),
   deleteIncident: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/incidents/${enc(id)}`),
+  // Subscribers: [{id,kind:email|webhook,email,url,confirmed,created,by}]; adding a webhook answers its secret once.
+  statusSubscribers: (n) => req('GET', `/api/status-pages/${enc(n)}/subscribers`),
+  addStatusSubscriber: (n, body) => req('POST', `/api/status-pages/${enc(n)}/subscribers`, body),
+  deleteStatusSubscriber: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/subscribers/${enc(id)}`),
+  createMaintenance: (n, body) => req('POST', `/api/status-pages/${enc(n)}/maintenance`, body),
+  deleteMaintenance: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/maintenance/${enc(id)}`),
   // Image watches: look for newer tags of labelled apps, notify or roll out.
   watches: () => req('GET', '/api/watches'),
   watch: (n) => req('GET', `/api/watches/${enc(n)}`),
