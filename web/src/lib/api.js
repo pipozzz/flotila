@@ -273,7 +273,8 @@ export const api = {
   // Node pools with their ready nodes (placement pickers).
   pools: () => req('GET', '/api/pools'),
   deleteProject: (name) => req('DELETE', `/api/projects/${enc(name)}`),
-  // Quota and usage: { quota, reserved, environments: {env: {reserved, running}}, running, running_error }
+  // Quota and usage: { quota (cpu, memory_mb, apps, databases, volumes, volume_gb), reserved (+ volume_bytes measured),
+  // environments: {env: {reserved, running}}, running, running_error, volumes }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),
   globalPolicies: () => req('GET', '/api/policies'),
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),

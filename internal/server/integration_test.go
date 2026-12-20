@@ -11167,6 +11167,72 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("volume size quota", func(t *testing.T) {
+		// A project's volume_gb against the last measurement (a record as
+		// the hourly job writes it): new volumes refused with 422 and the
+		// usage, the quota_exceeded alert, the usage view and flotila.yaml.
+		root.t = t
+		const p = "itvolquota"
+		owner := p + "--prod--old"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		if err := s.store.PutVolumeUsage(&store.VolumeUsage{Owner: owner, Volumes: []*store.VolumeSize{
+			{Name: owner + "-data", Bytes: 2 * app.GiB, Measured: time.Now().UTC()}, {Name: owner + "-data-1"}, // the second not measured yet: 0
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		defer s.store.PutVolumeUsage(&store.VolumeUsage{Owner: owner})
+		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"quota": map[string]int{"volume_gb": -1}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"quota": map[string]int{"volume_gb": 1}})
+		if code, out := root.call("PUT", "/api/dbs/"+p+"--prod--pg", map[string]any{"kind": "postgres"}); code != 422 ||
+			!strings.Contains(fmt.Sprint(out), "volume size 2 GB of 1 GB measured") {
+			t.Fatalf("new database over the volume size: %d %v", code, out)
+		}
+		u := root.must(200, "GET", "/api/projects/"+p+"/usage", nil)
+		if get(u, "quota", "volume_gb") != 1.0 || get(u, "reserved", "volume_bytes") != float64(2*app.GiB) ||
+			get(u, "environments", "prod", "reserved", "volume_bytes") != float64(2*app.GiB) {
+			t.Fatalf("usage: %v", u)
+		}
+		findCond := func() *condition {
+			cs, _ := s.alertConditions(time.Now())
+			for i := range cs {
+				if cs[i].Key == "quota_exceeded/"+p+"/volume_gb" {
+					return &cs[i]
+				}
+			}
+			return nil
+		}
+		if c := findCond(); c == nil || c.Project != p || !strings.Contains(c.Detail, "200% of its 1 GB quota") {
+			t.Fatalf("alert: %+v", c)
+		}
+		// flotila.yaml: exported, unchanged in a plan, {} removes it.
+		doc, _ := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil).(map[string]any)
+		if get(doc, "quota", "volume_gb") != 1.0 {
+			t.Fatalf("export: %v", doc)
+		}
+		if pl := root.must(200, "POST", "/api/plan", doc); len(get(pl, "changes").([]any)) != 0 {
+			t.Fatalf("export → plan: %v", pl)
+		}
+		doc["quota"] = map[string]any{"volume_gb": 3}
+		pl := root.must(200, "POST", "/api/plan", doc)
+		if !strings.Contains(fmt.Sprint(get(pl, "changes")), "quota") {
+			t.Fatalf("plan of a quota change: %v", pl)
+		}
+		root.must(200, "POST", "/api/apply", doc)
+		if pr, _ := s.store.GetProject(p); pr.Quota == nil || pr.Quota.VolumeGB != 3 {
+			t.Fatalf("applied quota: %+v", pr.Quota)
+		}
+		// Under the limit now: no alert.
+		if c := findCond(); c != nil {
+			t.Fatalf("alert under the limit: %+v", c)
+		}
+		doc["quota"] = map[string]any{}
+		root.must(200, "POST", "/api/apply", doc)
+		if pr, _ := s.store.GetProject(p); pr.Quota != nil {
+			t.Fatalf("quota not removed: %+v", pr.Quota)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -167,7 +167,7 @@ GET    /api/system               build version, data schema (known/stored), read
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
 GET    /api/projects             with environments and app/database counts
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
-                                 "apps","databases","volumes"}} (admin); only empty
+                                 "apps","databases","volumes","volume_gb"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after","data":[{"db",
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
@@ -227,7 +227,9 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
                                  the quota, per environment, and running CPU/memory from
                                  the metrics ("running" or "running_error"), the measured
                                  volume sizes (reserved.volume_bytes, volumes_sized) and
-                                 "volumes" (largest first), see [Quotas](/guide/concepts#quotas-and-usage)
+                                 "volumes" (largest first); quota.volume_gb is checked against
+                                 reserved.volume_bytes (a volume not measured yet counts 0), see
+                                 [Quotas](/guide/concepts#quotas-and-usage)
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
                                  kind:edge|app|database|external,name,status,services,detail}],
                                  "edges":[{from,to,kind:route|link|reference|trace,labels,service,

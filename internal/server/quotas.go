@@ -71,7 +71,55 @@ func (s *Server) checkQuota(project, id string, before, after app.Usage) error {
 	if err != nil {
 		return err
 	}
-	return p.Quota.Check(others.Add(after), before, after)
+	total := others.Add(after)
+	if p.Quota.VolumeGB > 0 && after.Volumes > before.Volumes {
+		if total.VolumeBytes, err = s.measuredVolumeBytes(project); err != nil {
+			return err
+		}
+	}
+	return p.Quota.Check(total, before, after)
+}
+
+// measuredVolumeBytes is the sum of the last measured sizes of the
+// project's volumes (apps' and databases'); a volume not measured yet
+// counts 0.
+func (s *Server) measuredVolumeBytes(project string) (int64, error) {
+	rs, err := s.store.ListVolumeUsage(project + app.Sep)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, r := range rs {
+		b, _ := r.Bytes()
+		total += b
+	}
+	return total, nil
+}
+
+// quotaObservations: each project with a volume_gb quota, how full it is
+// in percent (the quota_exceeded rule fires at 100 by default).
+func (s *Server) quotaObservations() ([]observation, error) {
+	projects, err := s.store.ListProjects()
+	if err != nil {
+		return nil, err
+	}
+	var out []observation
+	for _, p := range projects {
+		if p.Quota == nil || p.Quota.VolumeGB <= 0 {
+			continue
+		}
+		used, err := s.measuredVolumeBytes(p.Name)
+		if err != nil {
+			return nil, err
+		}
+		pct, limit, name := 100*float64(used)/float64(p.Quota.VolumeBytes()), p.Quota.VolumeGB, p.Name
+		out = append(out, observation{kind: "quota_exceeded", target: name + "/volume_gb", name: "project " + name, project: name,
+			value: pct, detail: func(th float64) string {
+				return fmt.Sprintf("the volumes of project %s hold %s, %.0f%% of its %d GB quota (alert at %g%%); new volumes are refused at 100%%",
+					name, app.FmtGB(used), pct, limit, th)
+			}})
+	}
+	return out, nil
 }
 
 // appQuota checks an app about to be saved (old: its stored record).

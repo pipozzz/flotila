@@ -151,6 +151,24 @@ type apiBudget struct {
 	Thresholds   []int64            `json:"thresholds,omitempty"`
 }
 
+type quotaModel struct {
+	CPU       types.Int64 `tfsdk:"cpu"`
+	MemoryMB  types.Int64 `tfsdk:"memory_mb"`
+	Apps      types.Int64 `tfsdk:"apps"`
+	Databases types.Int64 `tfsdk:"databases"`
+	Volumes   types.Int64 `tfsdk:"volumes"`
+	VolumeGB  types.Int64 `tfsdk:"volume_gb"`
+}
+
+type apiQuota struct {
+	CPU       int64 `json:"cpu,omitempty"`
+	MemoryMB  int64 `json:"memory_mb,omitempty"`
+	Apps      int64 `json:"apps,omitempty"`
+	Databases int64 `json:"databases,omitempty"`
+	Volumes   int64 `json:"volumes,omitempty"`
+	VolumeGB  int64 `json:"volume_gb,omitempty"`
+}
+
 type terminalModel struct {
 	RequireRecording types.Bool `tfsdk:"require_recording"`
 }
@@ -187,6 +205,7 @@ type projectModel struct {
 	Access       *accessModel     `tfsdk:"access"`
 	Budget       *budgetModel     `tfsdk:"budget"`
 	Terminal     *terminalModel   `tfsdk:"terminal"`
+	Quota        *quotaModel      `tfsdk:"quota"`
 }
 
 type apiProject struct {
@@ -209,6 +228,7 @@ type apiProject struct {
 	Policies   []apiPolicy    `json:"policies,omitempty"`
 	Access     *apiAccess     `json:"access,omitempty"`
 	Budget     *apiBudget     `json:"budget,omitempty"`
+	Quota      *apiQuota      `json:"quota,omitempty"`
 	Terminal   *struct {
 		RequireRecording bool `json:"require_recording,omitempty"`
 	} `json:"terminal,omitempty"`
@@ -307,6 +327,16 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"environments": schema.MapAttribute{Optional: true, ElementType: types.Float64Type, Description: "Budget per environment, e.g. { production = 300 }."},
 					"basis":        schema.StringAttribute{Optional: true, Description: "reserved (default: what the running instances and databases reserve) or running (what they use, from the metrics)."},
 					"thresholds":   schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Percent of a budget that alert, default [80, 100]."},
+				}},
+			"quota": schema.SingleNestedAttribute{Optional: true,
+				Description: "Limits on what the project's apps and databases reserve; a save that grows a resource past its limit is refused. 0 or omitted: no limit. Omitted keeps what the project has; all limits 0 removes it. Setting it needs a global admin.",
+				Attributes: map[string]schema.Attribute{
+					"cpu":       schema.Int64Attribute{Optional: true, Description: "CPU in MHz: every instance of every service (an autoscaled one at its max) plus every database."},
+					"memory_mb": schema.Int64Attribute{Optional: true, Description: "Memory in MB, counted like cpu."},
+					"apps":      schema.Int64Attribute{Optional: true, Description: "Apps in all environments, previews included."},
+					"databases": schema.Int64Attribute{Optional: true, Description: "Databases in all environments, previews included."},
+					"volumes":   schema.Int64Attribute{Optional: true, Description: "Service volumes and one per database, counted."},
+					"volume_gb": schema.Int64Attribute{Optional: true, Description: "The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running."},
 				}},
 			"terminal": schema.SingleNestedAttribute{Optional: true,
 				Description: "Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -416,6 +446,10 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			bb["thresholds"] = th
 		}
 		b["budget"] = bb
+	}
+	if q := m.Quota; q != nil {
+		b["quota"] = map[string]int64{"cpu": q.CPU.ValueInt64(), "memory_mb": q.MemoryMB.ValueInt64(), "apps": q.Apps.ValueInt64(),
+			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64()} // all 0: removes it
 	}
 	if tm := m.Terminal; tm != nil {
 		if tm.RequireRecording.ValueBool() {
@@ -589,9 +623,30 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		}
 	}
 	fillBudget(p.Budget, m)
+	fillQuota(p.Quota, m)
 	if m.Terminal != nil { // only when managed here
 		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}
 	}
+}
+
+// fillQuota sets the managed quota's limits from the stored one; a limit
+// left out of the configuration stays null while it is 0.
+func fillQuota(p *apiQuota, m *projectModel) {
+	if m.Quota == nil { // only when managed here
+		return
+	}
+	if p == nil {
+		p = &apiQuota{}
+	}
+	set := func(v int64, prior types.Int64) types.Int64 {
+		if v != 0 || !prior.IsNull() {
+			return types.Int64Value(v)
+		}
+		return prior
+	}
+	q := *m.Quota
+	m.Quota = &quotaModel{CPU: set(p.CPU, q.CPU), MemoryMB: set(p.MemoryMB, q.MemoryMB), Apps: set(p.Apps, q.Apps),
+		Databases: set(p.Databases, q.Databases), Volumes: set(p.Volumes, q.Volumes), VolumeGB: set(p.VolumeGB, q.VolumeGB)}
 }
 
 // fillBudget keeps the configured budget when the stored one means the

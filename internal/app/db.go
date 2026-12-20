@@ -852,6 +852,9 @@ type ProjectFile struct {
 	Budget *Budget `json:"budget,omitempty"`
 	// Terminal: the terminal session policy; omitted keeps it (admins only).
 	Terminal *TerminalPolicy `json:"terminal,omitempty"`
+	// Quota: the project's limits; omitted keeps them, {} removes them
+	// (global admins only).
+	Quota *Quota `json:"quota,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`
