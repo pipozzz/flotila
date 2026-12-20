@@ -5,6 +5,7 @@
   // change compared with the current deploy.
   import Icon from './Icon.svelte'
   import DeployDiff from './DeployDiff.svelte'
+  import DeployProblem from './DeployProblem.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
 
@@ -58,6 +59,7 @@
         </button>
         {#if open === d.seq}
           <div class="grid gap-4 border-t border-line bg-surface-2/30 px-4 py-3">
+            <DeployProblem {id} version={d.job_version} inline />
             {#if d.changes}
               <DeployDiff changes={d.changes} commits={commits[d.seq] ?? null} />
             {:else}

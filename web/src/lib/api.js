@@ -149,6 +149,9 @@ export const api = {
   // Deploy history: what each deploy changed, and a diff of any two
   // (from, to: sequence numbers; omitted = the latest and the one before).
   appDeploys: (id) => req('GET', `/api/apps/${enc(id)}/deploys`),
+  // Why the latest deploy (or job version) failed or is stuck: {version,
+  // status, kind, service, reason, hint, logs}; kind empty when all is well.
+  explain: (id, version) => req('GET', `/api/apps/${enc(id)}/explain${version !== undefined ? `?version=${version}` : ''}`),
   deployDiff: (id, from, to) => {
     const q = new URLSearchParams()
     if (from != null && from !== '') q.set('from', from)

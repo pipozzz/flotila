@@ -408,7 +408,11 @@ with who and which keys, values kept for restore but never returned, in
 `flotila/deploys/<app>/<seq>` with env values hashed; diffs per setting and
 commits between builds through the repository connection's compare API;
 Deploys tab, rollback dialog, approvals; `server/deploys.go`,
-`store/deploys.go`, docs/guide/concepts.md); keyless CI deploys (CI trust rules per project: issuer, claim
+`store/deploys.go`, docs/guide/concepts.md); deploy failure explanations
+(`GET /api/apps/{id}/explain`: placement, image pull, OOM, crash, health
+check or deadline from Nomad's evaluations and task events, a hint and the
+last log lines; in `deploy_failed` notifications and `deploy -wait`;
+`server/explain.go`); keyless CI deploys (CI trust rules per project: issuer, claim
 patterns, role, TTL; `POST /api/auth/ci-token` exchanges a GitHub/GitLab
 OIDC ID token for a stateless HMAC token `flci_…` checked against its
 rule; `FLOTILA_OIDC=true`, `flotila ci-token`, Terraform

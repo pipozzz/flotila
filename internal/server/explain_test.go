@@ -1,0 +1,83 @@
+package server
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hashicorp/nomad/api"
+)
+
+func explainJob() *api.Job {
+	v := uint64(3)
+	cpu, mem := 500, 256
+	name := "web"
+	return &api.Job{Version: &v, TaskGroups: []*api.TaskGroup{{
+		Name:     &name,
+		Tasks:    []*api.Task{{Name: "app", Config: map[string]any{"image": "ghcr.io/acme/web:2"}, Resources: &api.Resources{CPU: &cpu, MemoryMB: &mem}}},
+		Services: []*api.Service{{PortLabel: "http", Checks: []api.ServiceCheck{{Type: "http", Path: "/health", Timeout: 3 * time.Second}}}},
+	}}}
+}
+
+func stub(version uint64, events ...*api.TaskEvent) *api.AllocationListStub {
+	return &api.AllocationListStub{ID: "a1", TaskGroup: "web", JobVersion: version, ClientStatus: "pending", CreateIndex: 10,
+		TaskStates: map[string]*api.TaskState{"app": {Events: events, Restarts: 4}}}
+}
+
+func TestExplain(t *testing.T) {
+	job := explainJob()
+	failed := &api.Deployment{ID: "d1", JobVersion: 3, Status: "failed", StatusDescription: "Failed due to progress deadline", CreateIndex: 5}
+	cases := []struct {
+		name   string
+		dep    *api.Deployment
+		evals  []*api.Evaluation
+		allocs []*api.AllocationListStub
+		kind   string
+		reason string
+		hint   string
+	}{
+		{name: "healthy", dep: &api.Deployment{JobVersion: 3, Status: "successful"}, kind: ""},
+		{name: "placement", dep: &api.Deployment{JobVersion: 3, Status: "running"},
+			evals: []*api.Evaluation{
+				{ID: "e1", BlockedEval: "e2", CreateIndex: 6, FailedTGAllocs: map[string]*api.AllocationMetric{"web": {NodesEvaluated: 2, NodesExhausted: 2, DimensionExhausted: map[string]int{"memory": 2}}}},
+				{ID: "e2", Status: "blocked"},
+			},
+			kind: "placement", reason: "memory exhausted on 2 nodes", hint: "256 MB of memory"},
+		{name: "placement resolved", dep: &api.Deployment{JobVersion: 3, Status: "running"},
+			evals: []*api.Evaluation{
+				{ID: "e1", BlockedEval: "e2", FailedTGAllocs: map[string]*api.AllocationMetric{"web": {NodesEvaluated: 2}}},
+				{ID: "e2", Status: "complete"},
+			},
+			kind: ""},
+		{name: "image", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskDriverFailure,
+			DriverError: "Failed to pull `ghcr.io/acme/web:2`: Error response from daemon: manifest unknown"})},
+			kind: "image_pull", reason: "ghcr.io/acme/web:2 of service web could not be pulled", hint: "no such image"},
+		{name: "unauthorized", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskDriverFailure,
+			DriverError: "Failed to pull image: unauthorized: authentication required"})},
+			kind: "image_pull", hint: "Registries"},
+		{name: "oom", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 137,
+			Details: map[string]string{"oom_killed": "true"}})},
+			kind: "oom", reason: "ran out of memory (256 MB)"},
+		{name: "crash", dep: failed, allocs: []*api.AllocationListStub{stub(3, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 1})},
+			kind: "crash", reason: "service web exited with code 1 (restarted 4 times)"},
+		{name: "old version ignored", dep: failed, allocs: []*api.AllocationListStub{stub(2, &api.TaskEvent{Type: api.TaskTerminated, ExitCode: 1})},
+			kind: "deadline", hint: "start_timeout"},
+		{name: "unhealthy", dep: &api.Deployment{JobVersion: 3, Status: "running"}, allocs: []*api.AllocationListStub{func() *api.AllocationListStub {
+			al := stub(3)
+			no := false
+			al.ClientStatus, al.DeploymentStatus = "running", &api.AllocDeploymentStatus{Healthy: &no}
+			return al
+		}()}, kind: "health_check", reason: "HTTP GET /health on port http"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := explainFrom(job, 3, c.dep, c.evals, c.allocs)
+			if e.Kind != c.kind || !strings.Contains(e.Reason, c.reason) || !strings.Contains(e.Hint, c.hint) {
+				t.Fatalf("got %+v", e)
+			}
+			if c.kind != "" && c.kind != "placement" && c.kind != "deadline" && c.kind != "image_pull" && e.alloc != "a1" {
+				t.Fatalf("no instance for the logs: %+v", e)
+			}
+		})
+	}
+}
