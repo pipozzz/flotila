@@ -159,6 +159,10 @@ previews, point-in-time restores) that grows a resource past its limit is
 refused with 422 and says which. A change that does not grow anything still
 passes when a lower limit was set later: nothing that runs is stopped.
 
+Below it, **Live usage** lists each service and database with what it
+uses now against what it reserves, instances and restarts (the same rows
+as [`flotila top`](/guide/cli#live-usage-top)).
+
 ### Volume size
 
 flotila's volumes have no fixed size, so `volume_gb` is checked against

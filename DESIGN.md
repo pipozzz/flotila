@@ -2589,6 +2589,21 @@ route the UI uses (`#/apps/<id>/<tab>`, `web/src/lib/router.svelte.js`)
 from the configured server without an API call; only `-site` reads the
 app for its first non-wildcard domain.
 
+### Live usage (flotila top)
+`GET /api/usage` is one aggregate request so `flotila top` can refresh
+every two seconds without a request per app: it reads the records, one
+Nomad job list (status), one allocation list with task states (instances
+and restarts) and two Prometheus queries summed `by (alloc_id)`. Usage is
+added up in Go over the allocations that run now rather than `by (job,
+task_group)` in PromQL, because an instant query still returns a stopped
+allocation's last sample for five minutes and a redeploy would count
+twice. Restarts are those of the current (running or pending) instances,
+like `kubectl get pods`; the crash_loop alert keeps the windowed count.
+Reserved is per desired instance (the schedule's or autoscaler's count,
+none while asleep), unlike quotas, which count an autoscaled service at
+its max. The CLI redraws with plain ANSI (home + clear, cursor hidden and
+shown again on Ctrl-C) and cuts lines to the width; no TUI library.
+
 ### Global search
 `GET /api/search` exists so the command palette, `flotila open TERM` and
 MCP find anything without every client loading every list. It walks the

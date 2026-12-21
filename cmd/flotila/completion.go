@@ -96,6 +96,7 @@ var completions = map[string]*compSpec{
 	}},
 	"completion": {args: []string{"bash|zsh|fish"}},
 	"open":       {flags: "a=app logs metrics deploys site print", args: []string{"app"}},
+	"top":        {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
 }
 
 type compFlag struct {

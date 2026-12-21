@@ -788,7 +788,13 @@ retried every 30 min, `flotila/rerender` records the run, `jobs_rerendered`
 event, health check `rerender`, `GET/POST /api/system/rerender`, Platform
 jobs card on Components; a pin re-registers its backup job;
 `render/spec.go`, `server/rerender.go`, `store/rerender.go`,
-docs/guide/upgrading.md).
+docs/guide/upgrading.md); live usage (`GET /api/usage?project=&environment=`:
+a row per app service and database with instances running/desired, CPU and
+memory used now summed over the running allocations' metrics against the
+reservation (+ `memory_max_mb`), restarts of the current instances, status;
+one job list, one allocation list, two Prometheus queries; `flotila top`
+redraws it with ANSI (`-sort`, `-n`, `-once`, `-json`), Live usage card on
+the project page; `server/usage.go`, `cmd/flotila/top.go`, docs/guide/cli.md).
 
 What is planned next: the open GitHub issues.
 

@@ -15779,6 +15779,65 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("live usage", func(t *testing.T) {
+		// GET /api/usage (flotila top): one row per service and database
+		// with instances, reservations and restarts, scoped like the lists.
+		root.t = t
+		const pr = "ittop"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod", "dev"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 60, "memory_mb": 40, "health_path": "/hostname",
+				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}},
+			map[string]any{"name": "worker", "count": 0, "cpu": 30, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "apps", id, 0)
+		var web, worker any
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+			u := root.must(200, "GET", "/api/usage?project="+pr, nil)
+			rows, _ := get(u, "rows").([]any)
+			web, worker = nil, nil
+			for i := range rows {
+				if get(rows, i, "id") == id && get(rows, i, "service") == "web" {
+					web = rows[i]
+				}
+				if get(rows, i, "id") == id && get(rows, i, "service") == "worker" {
+					worker = rows[i]
+				}
+				if p := get(rows, i, "project"); p != pr {
+					t.Fatalf("row of project %v", p)
+				}
+			}
+			if web != nil && get(web, "running") == 1.0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no running web row: %v", u)
+			}
+		}
+		if get(web, "kind") != "app" || get(web, "desired") != 1.0 || get(web, "cpu_reserved") != 60.0 ||
+			get(web, "memory_reserved_mb") != 40.0 || get(web, "restarts") != 0.0 || get(web, "status") != "running" ||
+			get(web, "environment") != "prod" || get(web, "name") != "web" {
+			t.Errorf("web row: %v", web)
+		}
+		if worker == nil || get(worker, "desired") != 0.0 || get(worker, "running") != 0.0 || get(worker, "cpu_reserved") != 0.0 {
+			t.Errorf("worker row: %v", worker)
+		}
+		// An environment filter that matches nothing; a project one cannot see.
+		if u := root.must(200, "GET", "/api/usage?project="+pr+"&environment=dev", nil); len(get(u, "rows").([]any)) != 0 {
+			t.Errorf("dev rows: %v", u)
+		}
+		root.must(200, "PUT", "/api/users/ittop", map[string]any{"role": "viewer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/ittop", nil)
+		tok := root.must(200, "POST", "/api/users/ittop/tokens", map[string]any{"name": "ro"})
+		lim := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		lim.must(404, "GET", "/api/usage?project="+pr, nil)
+		if u := lim.must(200, "GET", "/api/usage", nil); len(get(u, "rows").([]any)) != 0 {
+			t.Errorf("a limited viewer sees rows: %v", u)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -15807,7 +15866,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 // both halves need (the project, database and app the others build on, and
 // removing them). Move itSplit when one half gets much slower than the
 // other: ci.yml gives each 30 minutes.
-const itSplit = "mongodb"
+const itSplit = "ephemeral environments"
 
 var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"}
 

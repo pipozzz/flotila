@@ -118,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
 	mux.HandleFunc("GET /api/projects/{project}/usage", s.need(V, s.getProjectUsage))
+	mux.HandleFunc("GET /api/usage", s.need(V, s.getUsage)) // live usage per service (flotila top)
 	mux.HandleFunc("GET /api/projects/{project}/costs", s.need(V, s.getProjectCosts))
 	mux.HandleFunc("GET /api/costs/reports", s.needAny(V, s.listCostReports))
 	mux.HandleFunc("GET /api/projects/{project}/cost-reports/{month}", s.need(A, s.getCostReport))
@@ -662,16 +663,7 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		}
 		js, _, _ := s.nomad.Jobs().Summary(n, store.Stale)
 		for _, sv := range a.Services {
-			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: sv.Count, Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes)}
-			if sc, ok := a.Scheduled[sv.Name]; ok && (sv.Autoscale == nil || sc.Off()) {
-				ss.Count = sc.Count // the schedule's entry in force
-			}
-			if c, ok := live[sv.Name]; ok && sv.Autoscale != nil {
-				ss.Count = c
-			}
-			if ss.Sleeping {
-				ss.Count = 0 // no instance is expected
-			}
+			ss := svcSummary{Name: sv.Name, Port: sv.Port, Count: desiredCount(a, &sv, live), Sleeping: a.Asleep(sv.Name), Volumes: len(sv.Volumes)}
 			if js != nil {
 				ss.Running = js.Summary[sv.Name].Running
 			}
@@ -682,6 +674,23 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		out = append(out, sum)
 	}
 	writeJSON(w, out)
+}
+
+// desiredCount is how many instances of service sv are expected now: its
+// count, the schedule's entry in force, the autoscaler's count (live: the
+// job's count per autoscaled group), none while it sleeps.
+func desiredCount(a *app.App, sv *app.Service, live map[string]int) int {
+	if a.Asleep(sv.Name) {
+		return 0
+	}
+	n := sv.Count
+	if sc, ok := a.Scheduled[sv.Name]; ok && (sv.Autoscale == nil || sc.Off()) {
+		n = sc.Count // the schedule's entry in force
+	}
+	if c, ok := live[sv.Name]; ok && sv.Autoscale != nil {
+		n = c
+	}
+	return n
 }
 
 func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {

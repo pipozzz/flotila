@@ -12,6 +12,7 @@
   import Certificates from '../components/Certificates.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
+  import LiveUsage from '../components/LiveUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
   import ProjectCostReports from '../components/ProjectCostReports.svelte'
   import ProjectDORA from '../components/ProjectDORA.svelte'
@@ -314,6 +315,7 @@
   <Badges {project} />
 
   <ProjectUsage {project} />
+  <LiveUsage {project} />
   <ProjectCosts {project} {p} saveBudget={(budget, msg) => put({ budget }, msg)} />
   <ProjectCostReports {project} />
   <ProjectDORA {project} />
