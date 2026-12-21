@@ -15274,6 +15274,66 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("sidecars", func(t *testing.T) {
+		// An init task writes a file into /alloc that the app serves (its
+		// health check needs it), a sidecar runs next to the app; the
+		// status shows both tasks and the logs of each are readable.
+		root.t = t
+		const pr = "itside"
+		id := pr + "--staging--site"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		spec := func(sidecars ...map[string]any) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{
+				"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "health_path": "/seed.txt",
+				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/alloc/data"}, "sidecars": sidecars}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"name": "app", "image": "busybox:1.37"}))
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"name": "x", "image": "busybox:1.37", "lifecycle": "poststart"}))
+		root.must(200, "PUT", "/api/apps/"+id, spec(
+			map[string]any{"name": "seed", "image": "busybox:1.37", "lifecycle": "init", "cpu": 20, "memory_mb": 32,
+				"env":     map[string]any{"GREETING": "seeded-by-init"},
+				"command": []string{"sh", "-c", `echo "$GREETING" | tee /alloc/data/seed.txt`}},
+			map[string]any{"name": "tail", "image": "busybox:1.37", "cpu": 20, "memory_mb": 32,
+				"command": []string{"sh", "-c", "while true; do echo sidecar-alive; sleep 2; done"}}))
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "services", 0, "sidecars", 0, "lifecycle") != "init" || get(a, "app", "services", 0, "sidecars", 1, "name") != "tail" ||
+			get(a, "app", "services", 0, "sidecars", 1, "lifecycle") != nil {
+			t.Fatalf("sidecars not stored: %v", get(a, "app", "services", 0, "sidecars"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ts := job.TaskGroups[0].Tasks; len(ts) != 3 || ts[0].Name != "seed" || ts[1].Name != "tail" || ts[2].Name != "app" ||
+			ts[0].Lifecycle == nil || ts[0].Lifecycle.Sidecar || ts[1].Lifecycle == nil || !ts[1].Lifecycle.Sidecar {
+			t.Fatalf("tasks %+v", ts)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		var alloc string
+		for deadline := time.Now().Add(time.Minute); alloc == ""; time.Sleep(time.Second) {
+			st, _ := root.must(200, "GET", "/api/apps/"+id+"/status", nil).([]any)
+			for i := range st {
+				if get(st, i, "status") == "running" && get(st, i, "tasks", "seed") == "dead" && get(st, i, "tasks", "tail") == "running" {
+					alloc = fmt.Sprint(get(st, i, "id"))
+				}
+			}
+			if alloc == "" && time.Now().After(deadline) {
+				t.Fatalf("no instance with both tasks: %v", st)
+			}
+		}
+		root.logsContaining("/api/apps/"+id+"/logs?alloc="+alloc+"&task=tail", "sidecar-alive")
+		root.logsContaining("/api/apps/"+id+"/logs?alloc="+alloc+"&task=seed", "seeded-by-init")
+		root.must(404, "GET", "/api/apps/"+id+"/logs?alloc="+alloc+"&task=nope", nil)
+		// Quotas and costs count the sidecar: 50 + 20 MHz (the init task
+		// runs before the app and is smaller).
+		u := root.must(200, "GET", "/api/projects/"+pr+"/usage", nil)
+		if get(u, "reserved", "cpu") != 70.0 || get(u, "reserved", "memory_mb") != 64.0 {
+			t.Errorf("usage: %v", get(u, "reserved"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

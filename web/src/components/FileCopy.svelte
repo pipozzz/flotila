@@ -8,7 +8,7 @@
   import { api } from '../lib/api.js'
   import { tarFiles } from '../lib/tar.js'
 
-  let { kind, id, alloc, open = $bindable(false) } = $props()
+  let { kind, id, alloc, task = 'app', open = $bindable(false) } = $props()
   let path = $state('/tmp')
   let dir = $state('/tmp')
   let files = $state(null)
@@ -23,9 +23,9 @@
     if (!path.startsWith('/')) { error = 'The path must be absolute.'; return }
     busy = 'download'
     try {
-      const st = await api.fileStat(kind, id, alloc, path)
+      const st = await api.fileStat(kind, id, alloc, path, task)
       if (!st.exists) { error = `${path} does not exist in ${alloc}.`; return }
-      await api.downloadFiles(kind, id, alloc, path)
+      await api.downloadFiles(kind, id, alloc, path, task)
       note = `Downloading ${path} (${st.type === 'dir' ? 'a directory' : 'a file'}, about ${size(st.size)}) as a .tar.`
     } catch (e) { error = e.message } finally { busy = '' }
   }
@@ -37,13 +37,13 @@
     busy = 'upload'
     try {
       const list = await Promise.all([...files].map(async (f) => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()), mtime: Math.floor(f.lastModified / 1000) })))
-      const r = await api.uploadFiles(kind, id, alloc, dir, tarFiles(list))
+      const r = await api.uploadFiles(kind, id, alloc, dir, tarFiles(list), task)
       note = `Copied ${r.entries} file${r.entries === 1 ? '' : 's'} (${size(r.bytes)}) into ${dir}.`
     } catch (e) { error = e.message } finally { busy = '' }
   }
 </script>
 
-<Modal bind:open title="Files in {alloc}" wide>
+<Modal bind:open title="Files in {alloc}{task !== 'app' ? ` · ${task}` : ''}" wide>
   <div class="space-y-5">
     <section class="space-y-2">
       <h3 class="text-[13px] font-semibold text-ink">Download</h3>

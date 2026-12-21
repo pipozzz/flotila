@@ -80,15 +80,15 @@ const devUsage = `
                                                or project; links follow databases of the same
                                                name, env values only for the project's admin
   flotila status  -a APP                       instances (service, node, health)
-  flotila logs    -a APP [-s service | -run RUN] [-n bytes] [-f]
-  flotila exec    -a APP [-s service] [-i instance]   a shell in a running instance
+  flotila logs    -a APP [-s service | -run RUN] [-task T] [-n bytes] [-f]
+  flotila exec    -a APP [-s service] [-i instance] [-task T]   a shell in a running instance
   flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N] [-management]
                                                a local port tunnelled to a database
                                                (TARGET project/environment/db) or an
                                                app's service (…/app[/service]) through
                                                the control plane, for psql, a GUI
                                                client or a debugger
-  flotila cp SRC DST [-max 1G] [-q]           copy files to or from a running instance:
+  flotila cp SRC DST [-max 1G] [-q] [-task T] copy files to or from a running instance:
                                                one side [db:]project/environment/name
                                                [/service][:instance]:/path, the other a
                                                local file or directory (- : a tar stream
@@ -504,6 +504,14 @@ type instance struct {
 	ID, Node, Status, Service string
 	Version                   uint64
 	Healthy                   *bool
+	Tasks                     map[string]string // sidecar, init and post_stop tasks
+}
+
+// hasTask: the instance's service has the task (the app's own, or one of
+// its sidecars).
+func (in instance) hasTask(task string) bool {
+	_, ok := in.Tasks[task]
+	return task == "" || task == "app" || ok
 }
 
 func (c *client) instances(id, service string) ([]instance, error) {
@@ -563,6 +571,7 @@ func cmdLogs(args []string) error {
 	follow := a.fs.Bool("f", false, "follow new output")
 	tail := a.fs.Int("n", 16<<10, "bytes of earlier output per instance")
 	run := a.fs.String("run", "", "a one-off run (its ID from flotila run -d)")
+	task := a.fs.String("task", "", "a sidecar, init or post_stop task (default: the app's own)")
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -592,11 +601,14 @@ func cmdLogs(args []string) error {
 	}
 	var running []instance
 	for _, in := range ins {
-		if in.Status == "running" {
+		if in.Status == "running" && in.hasTask(*task) {
 			running = append(running, in)
 		}
 	}
 	if len(running) == 0 {
+		if *task != "" {
+			return fmt.Errorf("no running instance with a task %s", *task)
+		}
 		return errors.New("no running instance")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -613,6 +625,9 @@ func cmdLogs(args []string) error {
 		go func() {
 			defer wg.Done()
 			q := url.Values{"alloc": {in.ID}, "tail": {fmt.Sprint(*tail)}, "follow": {fmt.Sprint(*follow)}}
+			if *task != "" {
+				q.Set("task", *task)
+			}
 			body, err := c.stream(ctx, appPath(id, "/logs?"+q.Encode()))
 			if err != nil {
 				errs <- err
@@ -639,6 +654,7 @@ func cmdLogs(args []string) error {
 func cmdExec(args []string) error {
 	a := newAppFlags("exec", true)
 	inst := a.fs.String("i", "", "instance (from status; default the first running)")
+	task := a.fs.String("task", "", "a sidecar of the service (default: the app's own task)")
 	if err := a.fs.Parse(args); err != nil {
 		return err
 	}
@@ -657,7 +673,7 @@ func cmdExec(args []string) error {
 			return err
 		}
 		for _, in := range ins {
-			if in.Status == "running" {
+			if in.Status == "running" && in.hasTask(*task) {
 				alloc = in.ID
 				break
 			}
@@ -666,7 +682,11 @@ func cmdExec(args []string) error {
 			return errors.New("no running instance")
 		}
 	}
-	return c.terminal(appPath(id, "/exec?alloc="+url.QueryEscape(alloc)))
+	q := url.Values{"alloc": {alloc}}
+	if *task != "" {
+		q.Set("task", *task)
+	}
+	return c.terminal(appPath(id, "/exec?"+q.Encode()))
 }
 
 // terminal connects the local terminal to an exec websocket; the remote

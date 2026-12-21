@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/registry"
@@ -108,7 +109,8 @@ func (s *Server) deleteRegistry(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// resyncPullAuth refreshes the credential copies of every app on host.
+// resyncPullAuth refreshes the credential copies of every app with an
+// image on host (its own or a sidecar's).
 func (s *Server) resyncPullAuth(host string) (int, error) {
 	names, err := s.store.List()
 	if err != nil {
@@ -117,7 +119,7 @@ func (s *Server) resyncPullAuth(host string) (int, error) {
 	n := 0
 	for _, name := range names {
 		a, err := s.store.Get(name)
-		if err != nil || a.Image == "" || registry.Parse(a.Image).Host != host {
+		if err != nil || !slices.ContainsFunc(pullAuthCopies(a), func(c pullCopy) bool { return c.image != "" && registry.Parse(c.image).Host == host }) {
 			continue
 		}
 		n++
@@ -128,17 +130,25 @@ func (s *Server) resyncPullAuth(host string) (int, error) {
 	return n, nil
 }
 
-// pullAuthPaths are the credential copies an app's tasks read.
-func pullAuthPaths(a *app.App) []string {
-	var ps []string
+// pullCopy is one task's copy of the pull credentials of its image.
+type pullCopy struct{ path, image string }
+
+// pullAuthCopies are the credential copies an app's tasks read: the app
+// image's for its services, cron entries and release command, and each
+// sidecar's own image's (sidecars.go).
+func pullAuthCopies(a *app.App) []pullCopy {
+	var ps []pullCopy
 	for _, sv := range a.Services {
-		ps = append(ps, render.PullAuthPath(a.ID, sv.Name))
+		ps = append(ps, pullCopy{render.PullAuthPath(a.ID, sv.Name), a.Image})
+		for _, sc := range sv.Sidecars {
+			ps = append(ps, pullCopy{render.PullAuthTaskPath(a.ID, sv.Name, sc.Name), sc.Image})
+		}
 	}
 	for _, c := range a.Cron {
-		ps = append(ps, render.PullAuthPath(app.CronJobID(a.ID, c.Name), render.CronGroup))
+		ps = append(ps, pullCopy{render.PullAuthPath(app.CronJobID(a.ID, c.Name), render.CronGroup), a.Image})
 	}
 	if len(a.Release) > 0 {
-		ps = append(ps, render.PullAuthPath(app.ReleaseJobID(a.ID), render.ReleaseGroup))
+		ps = append(ps, pullCopy{render.PullAuthPath(app.ReleaseJobID(a.ID), render.ReleaseGroup), a.Image})
 	}
 	return ps
 }
@@ -157,27 +167,33 @@ func (s *Server) pullAuthItems(image string) (map[string]string, error) {
 	return map[string]string{"username": g.Username, "password": g.Password}, nil
 }
 
-// syncPullAuth writes the credentials of a's image registry to its tasks'
-// paths (or removes them), and removes the copies of services and cron
-// entries old had and a has not. Call it before registering the jobs: a
-// task started without its copy pulls anonymously.
+// syncPullAuth writes the credentials of the registry of each task's
+// image to its path (or removes them), and removes the copies of
+// services, sidecars and cron entries old had and a has not. Call it
+// before registering the jobs: a task started without its copy pulls
+// anonymously.
 func (s *Server) syncPullAuth(a, old *app.App) error {
-	items, err := s.pullAuthItems(a.Image)
-	if err != nil {
-		return err
-	}
 	want := map[string]bool{}
-	for _, p := range pullAuthPaths(a) {
-		want[p] = true
-		if err := s.store.PutVar("default", p, items); err != nil {
+	byImage := map[string]map[string]string{}
+	for _, c := range pullAuthCopies(a) {
+		items, ok := byImage[c.image]
+		if !ok {
+			var err error
+			if items, err = s.pullAuthItems(c.image); err != nil {
+				return err
+			}
+			byImage[c.image] = items
+		}
+		want[c.path] = true
+		if err := s.store.PutVar("default", c.path, items); err != nil {
 			return err
 		}
 	}
 	if old != nil {
-		for _, p := range pullAuthPaths(old) {
-			if !want[p] {
-				if err := s.store.PutVar("default", p, nil); err != nil {
-					slog.Warn("pull auth: remove copy", "path", p, "err", err)
+		for _, c := range pullAuthCopies(old) {
+			if !want[c.path] {
+				if err := s.store.PutVar("default", c.path, nil); err != nil {
+					slog.Warn("pull auth: remove copy", "path", c.path, "err", err)
 				}
 			}
 		}

@@ -11,6 +11,11 @@
   $effect(() => {
     if (alloc === '*' ? running.length < 2 : !running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? ''
   })
+  // The task: the app's own, or a sidecar, init or post_stop task of the
+  // instance's service (the status' tasks).
+  let task = $state('app')
+  const tasks = $derived([...new Set((alloc === '*' ? running : running.filter((a) => a.id === alloc)).flatMap((a) => Object.keys(a.tasks ?? {})))].sort())
+  $effect(() => { if (task !== 'app' && !tasks.includes(task)) task = 'app' })
 
   let lines = $state([])
   let follow = $state(true)
@@ -23,9 +28,9 @@
 
   let errMsg = $state('')
   // "*" streams every running instance at once, each line prefixed with its id.
-  const targets = $derived(alloc === '*' ? running.map((a) => a.id).join(',') : alloc)
+  const targets = $derived(alloc === '*' ? running.filter((a) => task === 'app' || a.tasks?.[task]).map((a) => a.id).join(',') : alloc)
   $effect(() => {
-    const ids = targets ? targets.split(',') : [], f = follow
+    const ids = targets ? targets.split(',') : [], f = follow, t = task
     if (!ids.length) return
     ctl?.abort()
     ctl = new AbortController()
@@ -33,7 +38,7 @@
     lines = []
     state = 'streaming'; errMsg = ''
     const many = ids.length > 1
-    Promise.all(ids.map((a) => api.logs(kind, id, a, { follow: f, signal: c.signal })
+    Promise.all(ids.map((a) => api.logs(kind, id, a, { follow: f, signal: c.signal, task: t })
       .then((res) => streamLines(res, (ls) => {
         lines.push(...(many ? ls.map((l) => `[${a.slice(0, 8)}] ${l}`) : ls))
         if (lines.length > 4000) lines.splice(0, lines.length - 4000)
@@ -66,6 +71,13 @@
       {#each running as a (a.id)}<option value={a.id}>{a.service} · {a.id} · {a.node}</option>{/each}
       {#if !running.length}<option value="">no running instance</option>{/if}
     </select>
+    {#if tasks.length}
+      <label class="sr-only" for="lg-task">Task</label>
+      <select id="lg-task" bind:value={task} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px]" title="The app's own task, or a sidecar, init or post_stop task of the service">
+        <option value="app">app</option>
+        {#each tasks as t (t)}<option value={t}>{t}</option>{/each}
+      </select>
+    {/if}
     <div class="relative min-w-[160px] flex-1">
       <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"><Icon name="search" class="size-3.5" /></span>
       <input bind:value={filter} placeholder="Filter lines…" aria-label="Filter lines" class="h-8 w-full rounded-lg border border-line bg-surface pl-8 pr-2 text-[13px] focus:border-accent focus:outline-none" />

@@ -91,6 +91,9 @@ func (s *Server) copyTarget(w http.ResponseWriter, r *http.Request) (*api.Alloca
 			httpErr(w, 404, err)
 			return nil, "", false
 		}
+		if !allocHasTask(w, r, al, task) {
+			return nil, "", false
+		}
 		if al.ClientStatus != "running" {
 			httpErr(w, 409, fmt.Errorf("instance %s is %s", al.ID[:8], al.ClientStatus))
 			return nil, "", false
@@ -111,12 +114,19 @@ func (s *Server) copyTarget(w http.ResponseWriter, r *http.Request) (*api.Alloca
 			return nil, "", false
 		}
 		want := q.Get("service")
+		if want == "" && task != app.MainTask {
+			want = a.TaskService(task) // the service whose sidecar it is
+		}
 		i := slices.IndexFunc(a.Services, func(sv app.Service) bool { return want == "" || sv.Name == want })
 		if i < 0 {
 			httpErr(w, 404, fmt.Errorf("no service %s", want))
 			return nil, "", false
 		}
 		group = a.Services[i].Name
+		if !a.Services[i].HasTask(task) {
+			httpErr(w, 404, fmt.Errorf("service %s has no task %s", group, task))
+			return nil, "", false
+		}
 	}
 	stubs, _, err := s.nomad.Jobs().Allocations(job, false, store.Stale)
 	if err != nil {

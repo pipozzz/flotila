@@ -1,0 +1,64 @@
+package render
+
+import (
+	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
+)
+
+// sidecarTasks are the tasks of a service's group: its init tasks, its
+// sidecars, the app task and its post_stop tasks (app/sidecars.go). Each
+// sidecar is a Nomad task with a lifecycle hook; it runs its own image,
+// pulled with its own registry's credentials from its own task path
+// (PullAuthTaskPath, copied by the control plane like the app task's),
+// and with inherit_env renders the same env and link templates as the
+// app task: they read the job's and the group's variables, which every
+// task of the group may read.
+func sidecarTasks(a *app.App, sv *app.Service, main *api.Task) []*api.Task {
+	var pre, post []*api.Task
+	for i := range sv.Sidecars {
+		sc := &sv.Sidecars[i]
+		t := sidecarTask(a, sv, sc)
+		if sc.LifecycleOf() == app.LifecyclePostStop {
+			post = append(post, t)
+		} else {
+			pre = append(pre, t)
+		}
+	}
+	return append(append(pre, main), post...)
+}
+
+func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
+	t := api.NewTask(sc.Name, "docker").SetConfig("image", sc.Image)
+	if len(sc.Command) > 0 {
+		t.SetConfig("command", literal(sc.Command[0]))
+		if len(sc.Command) > 1 {
+			t.SetConfig("args", literalAll(sc.Command[1:]))
+		}
+	}
+	switch sc.LifecycleOf() {
+	case app.LifecycleInit:
+		t.SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: false})
+	case app.LifecyclePostStop:
+		t.SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPoststop})
+	default:
+		t.SetLifecycle(&api.TaskLifecycle{Hook: api.TaskLifecycleHookPrestart, Sidecar: true})
+	}
+	t.Resources = &api.Resources{CPU: ptr(sc.CPU), MemoryMB: ptr(sc.MemoryMB)}
+	if len(sc.Env) > 0 {
+		t.Env = map[string]string{}
+		for k, v := range sc.Env {
+			t.Env[k] = literal(v)
+		}
+	}
+	if sc.InheritEnv {
+		if et := appEnvTemplate(a, sv.Name); et != nil {
+			t.Templates = append(t.Templates, et)
+		}
+		if len(a.Links()) > 0 {
+			t.Templates = append(t.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
+			consulReader(t)
+		}
+	}
+	pullAuth(t, a.ID, sv.Name)
+	return t
+}

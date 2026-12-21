@@ -457,7 +457,7 @@
                     {:else if can.deploy(id)}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
-                {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port}
+                {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port}
                   <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
                     {#each s.domains ?? [] as d}<a href="https://{d}{s.path ?? ''}" target="_blank" rel="noopener" class="chip hover:text-ink" title={s.path ? `Only ${s.path} and below${s.strip_prefix ? ', the prefix stripped' : ''}` : undefined}><Icon name="globe" class="size-3" />{d}{#if s.path}<span class="text-accent">{s.path}</span>{/if}</a>{/each}
                     {#if s.tcp_port}<span class="chip mono" title="Plain TCP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge :{s.tcp_port} → :{s.port}</span>{/if}
@@ -470,6 +470,7 @@
                     {:else if s.health_path}<span class="chip"><Icon name="check" class="size-3" />{s.health_path}</span>{/if}
                     {#if s.command}<span class="chip mono">{s.command.join(' ')}</span>{/if}
                     {#each s.volumes ?? [] as v}<span class="chip"><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span></span>{/each}
+                    {#each s.sidecars ?? [] as sc (sc.name)}<span class="chip" title="{sc.lifecycle === 'init' ? 'Init task: runs before the app starts and must exit 0' : sc.lifecycle === 'post_stop' ? 'Runs after the app stops' : 'Sidecar: runs next to the app'} · {sc.image}{sc.command ? ` · ${sc.command.join(' ')}` : ''} · {sc.cpu ?? 100} MHz · {sc.memory_mb ?? 128} MB{sc.inherit_env ? ' · the service\'s env' : ''}"><Icon name={sc.lifecycle === 'init' ? 'play' : sc.lifecycle === 'post_stop' ? 'pause' : 'layers'} class="size-3" />{sc.lifecycle === 'init' ? 'init' : sc.lifecycle === 'post_stop' ? 'post stop' : 'sidecar'} <span class="mono">{sc.name}</span></span>{/each}
                     {#each s.files ?? [] as f}<span class="chip" title="Config file{f.secret ? ' (secret)' : ''} · {f.content_sha256 ?? ''}"><Icon name={f.secret ? 'lock' : 'code'} class="size-3" /><span class="mono">{f.path}</span></span>{/each}
                   </div>
                 {/if}
@@ -497,7 +498,8 @@
                         <tr>
                           <td class="mono px-5 py-2">{a.id}</td>
                           <td class="mono px-5 py-2 text-muted">{a.node}</td>
-                          <td class="px-5 py-2"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} /></td>
+                          <td class="px-5 py-2"><span class="flex flex-wrap items-center gap-1.5"><Health health={a.status === 'running' ? (a.healthy === false ? 'degraded' : 'healthy') : a.status === 'pending' ? 'deploying' : 'stopped'} />
+                            {#each Object.entries(a.tasks ?? {}).sort() as [t, st] (t)}<span class="chip mono !py-0 text-[11px] {st === 'failed' ? '!border-bad/40 !text-bad' : st === 'running' ? '' : 'text-faint'}" title="Task {t}: {st}">{t} · {st}</span>{/each}</span></td>
                           <td class="mono px-5 py-2 text-muted">v{a.version}</td>
                         </tr>
                       {/each}

@@ -90,6 +90,7 @@ type serviceModel struct {
 	Metrics      *metricsModel     `tfsdk:"metrics"`
 	Files        []fileModel       `tfsdk:"files"`
 	Health       *healthModel      `tfsdk:"health"`
+	Sidecars     []sidecarModel    `tfsdk:"sidecars"`
 }
 
 // fileModel: a config file written into the service's containers.
@@ -605,6 +606,7 @@ type apiApp struct {
 		DependsOn  []apiDepends  `json:"depends_on,omitempty"`
 		Metrics    *apiMetrics   `json:"metrics,omitempty"`
 		Files      []apiFile     `json:"files,omitempty"`
+		Sidecars   []apiSidecar  `json:"sidecars,omitempty"`
 		Check      *apiHealth    `json:"health,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		Headers    *apiHeaders   `json:"headers,omitempty"`
@@ -717,6 +719,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
 				}}},
+			"sidecars": sidecarsSchema(),
 			"files": schema.ListNestedAttribute{Optional: true,
 				Description: "Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files).",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -977,6 +980,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if len(s.Files) > 0 {
 			sm["files"] = filesBody(s.Files)
 		}
+		if len(s.Sidecars) > 0 {
+			sm["sidecars"] = sidecarsBody(ctx, s.Sidecars)
+		}
 		var vols []any
 		for _, v := range s.Volumes {
 			vm := map[string]any{"name": v.Name.ValueString(), "path": v.Path.ValueString()}
@@ -1216,6 +1222,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			sm.HealthPath = p.HealthPath
 		}
 		sm.Files = filesState(s.Files, p.Files)
+		sm.Sidecars = sidecarsState(s.Sidecars, p.Sidecars)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

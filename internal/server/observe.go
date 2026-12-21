@@ -2,8 +2,10 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,14 +28,45 @@ func (s *Server) workload(w http.ResponseWriter, r *http.Request) (job, task str
 		}
 		return name, d.Kind, true
 	}
-	if _, err := s.store.Get(name); errors.Is(err, store.ErrNotFound) {
+	a, err := s.store.Get(name)
+	if errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, err)
 		return "", "", false
 	} else if err != nil {
 		httpErr(w, 500, err)
 		return "", "", false
 	}
-	return name, "app", true
+	// ?task= picks a sidecar or init task of a service (app/sidecars.go);
+	// the app's own task by default.
+	task = app.MainTask
+	if t := r.URL.Query().Get("task"); t != "" && t != app.MainTask {
+		if a.TaskService(t) == "" {
+			httpErr(w, 404, fmt.Errorf("no task %q: the app's own task (app) or a service's sidecar", t))
+			return "", "", false
+		}
+		q := r.URL.Query()
+		if q.Get("run") != "" || q.Get("release") != "" {
+			httpErr(w, 400, errors.New("task: not with run or release (they have one task)"))
+			return "", "", false
+		}
+		task = t
+	}
+	return name, task, true
+}
+
+// allocHasTask refuses an instance of an app whose group has no such
+// sidecar (one of another service).
+func allocHasTask(w http.ResponseWriter, r *http.Request, al *api.Allocation, task string) bool {
+	if task == app.MainTask || strings.HasPrefix(r.URL.Path, "/api/dbs/") {
+		return true // every app group has it; databases choose their own
+	}
+	if al.Job != nil && al.TaskGroup != "" {
+		if tg := al.Job.LookupTaskGroup(al.TaskGroup); tg != nil && !slices.ContainsFunc(tg.Tasks, func(t *api.Task) bool { return t.Name == task }) {
+			httpErr(w, 404, fmt.Errorf("instance %s (service %s) has no task %s", al.ID[:8], al.TaskGroup, task))
+			return false
+		}
+	}
+	return true
 }
 
 // findAlloc returns the job's allocation whose ID starts with prefix.
@@ -92,6 +125,9 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	al, err := s.findAlloc(job, alloc)
 	if err != nil {
 		httpErr(w, 404, err)
+		return
+	}
+	if !allocHasTask(w, r, al, task) {
 		return
 	}
 	tail := int64(16 << 10)

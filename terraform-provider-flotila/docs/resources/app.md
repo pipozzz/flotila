@@ -101,6 +101,7 @@ Optional:
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
 - `schedule` (Attributes List) Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance. (see [below for nested schema](#nestedatt--services--schedule))
 - `schedule_time_zone` (String) IANA time zone of the schedule (default UTC).
+- `sidecars` (Attributes List) Extra tasks in the service's group (at most 5): a sidecar running next to the app, an init task that must exit 0 before the app starts, or a post_stop task run after it stops. They share the instance's network (localhost) and /alloc (docs: Sidecar and init tasks). (see [below for nested schema](#nestedatt--services--sidecars))
 - `sign_in` (Attributes) Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila). (see [below for nested schema](#nestedatt--services--sign_in))
 - `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
 - `slo` (Attributes) Service level objectives measured at the edge, with error budget burn alerts slo_fast_burn and slo_slow_burn (docs: Service level objectives). Needs domains; availability, latency or both. (see [below for nested schema](#nestedatt--services--slo))
@@ -276,6 +277,24 @@ Optional:
 - `count` (Number) Instances (without autoscale); with autoscale only 0.
 - `max` (Number) Autoscale maximum while the entry is in force.
 - `min` (Number) Autoscale minimum while the entry is in force.
+
+
+<a id="nestedatt--services--sidecars"></a>
+### Nested Schema for `services.sidecars`
+
+Required:
+
+- `image` (String) The task's image (pulled with its registry's credentials).
+- `name` (String) The task's name: lowercase letters, digits and dashes, at most 20 characters; not app or depends-on.
+
+Optional:
+
+- `command` (List of String) Replaces the image's CMD, e.g. ["sh", "-c", "..."].
+- `cpu` (Number) MHz reserved (default 100).
+- `env` (Map of String) The task's own env, stored in the app's spec (not secret).
+- `inherit_env` (Boolean) Also give the task the service's env: the app's env, env groups and database links (an inherited value wins over env).
+- `lifecycle` (String) sidecar (default), init or post_stop.
+- `memory_mb` (Number) Memory reserved and its limit in MB (default 128).
 
 
 <a id="nestedatt--services--sign_in"></a>

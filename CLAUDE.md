@@ -744,7 +744,16 @@ drops what needs one), env values and secret files only for the source
 project's admin, links re-pointed by database name or dropped, backups not
 copied, `suspend_cron`; Clone dialog on the app page, `flotila apps clone`,
 MCP `clone_app`; `app/clone.go`, `server/appclone.go`, `CloneApp.svelte`,
-docs/guide/promote.md).
+docs/guide/promote.md); sidecar and init tasks (a service's `sidecars`:
+name (not `app`/`depends-on`), image, command, lifecycle `sidecar`/`init`/
+`post_stop` as Nomad prestart/poststop hooks in the service's group, own
+`env` + `inherit_env` (the app task's env and link templates), cpu/memory;
+pull credentials per task at `PullAuthTaskPath`, `pullAuthCopies`; quotas
+and costs by `GroupCPU`/`GroupMemoryMB` (Nomad's sizing), policies check
+their images; `?task=` on logs/exec/files, status `tasks` per instance,
+explain's `task`; `flotila logs|exec|cp -task`, MCP `app_logs` `task`,
+Terraform `services.sidecars`; `app/sidecars.go`, `render/sidecars.go`,
+docs/guide/sidecars.md).
 
 What is planned next: the open GitHub issues.
 

@@ -68,8 +68,8 @@ func AppUsage(a *App) Usage {
 			}
 			n = max(n, en.Max)
 		}
-		u.CPU += n * s.CPU
-		u.MemoryMB += n * s.MemoryMB
+		u.CPU += n * s.GroupCPU() // with its sidecars (sidecars.go)
+		u.MemoryMB += n * s.GroupMemoryMB()
 		u.Volumes += len(s.Volumes)
 	}
 	return u

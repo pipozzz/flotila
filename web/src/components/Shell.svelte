@@ -17,6 +17,10 @@
   let alloc = $state('')
   let filesOpen = $state(false)
   $effect(() => { if (!running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? '' })
+  // The instance's running sidecars (status tasks); "app" is the app's own task.
+  let task = $state('app')
+  const tasks = $derived(Object.entries(running.find((a) => a.id === alloc)?.tasks ?? {}).filter(([, st]) => st === 'running').map(([n]) => n).sort())
+  $effect(() => { if (task !== 'app' && !tasks.includes(task)) task = 'app' })
   const what = $derived(run ? 'command' : 'shell')
 
   let phase = $state('idle') // idle | loading | connecting | open | closed
@@ -57,7 +61,7 @@
     await tick() // the box is visible from now on, so it can take focus
     try { fit.fit() } catch {}
     term.focus()
-    const q = run ? `run=${encodeURIComponent(run.job)}` : `alloc=${encodeURIComponent(target)}`
+    const q = run ? `run=${encodeURIComponent(run.job)}` : `alloc=${encodeURIComponent(target)}${task !== 'app' ? `&task=${encodeURIComponent(task)}` : ''}`
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/${kind}/${encodeURIComponent(id)}/exec?${q}`
     ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, apiToken() ? ['flotila', `bearer.${apiToken()}`] : ['flotila'])
     ws.binaryType = 'arraybuffer'
@@ -111,6 +115,13 @@
         {#each running as a (a.id)}<option value={a.id}>{a.service ? `${a.service} · ` : ''}{a.id} · {a.node}</option>{/each}
         {#if !running.length}<option value="">no running instance</option>{/if}
       </select>
+      {#if tasks.length}
+        <label class="sr-only" for="sh-task">Task</label>
+        <select id="sh-task" bind:value={task} disabled={live} class="h-8 rounded-lg border border-line bg-surface px-2 text-[13px] disabled:opacity-60" title="The app's own task or one of the service's sidecars">
+          <option value="app">app</option>
+          {#each tasks as t (t)}<option value={t}>{t} (sidecar)</option>{/each}
+        </select>
+      {/if}
     {/if}
     <span class="flex items-center gap-1.5 text-[12px] text-muted"><span class="size-1.5 rounded-full {dot}"></span>{label}</span>
     <div class="ml-auto flex items-center gap-1">
@@ -148,4 +159,4 @@
   </div>
 </div>
 
-{#if !run && alloc}<FileCopy {kind} {id} {alloc} bind:open={filesOpen} />{/if}
+{#if !run && alloc}<FileCopy {kind} {id} {alloc} {task} bind:open={filesOpen} />{/if}

@@ -1165,6 +1165,9 @@ type allocView struct {
 	Version uint64 `json:"version"`
 	Healthy *bool  `json:"healthy,omitempty"`
 	Service string `json:"service"` // task group
+	// Tasks: the state of each sidecar, init and post_stop task
+	// (pending, running, dead, failed; app/sidecars.go).
+	Tasks map[string]string `json:"tasks,omitempty"`
 }
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
@@ -1174,10 +1177,23 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []allocView{}
+	isDB := strings.HasPrefix(r.URL.Path, "/api/dbs/")
 	for _, al := range allocs {
 		v := allocView{ID: al.ID[:8], Node: al.NodeName, Status: al.ClientStatus, Version: al.JobVersion, Service: al.TaskGroup}
 		if al.DeploymentStatus != nil {
 			v.Healthy = al.DeploymentStatus.Healthy
+		}
+		for name, ts := range al.TaskStates {
+			if isDB || name == app.MainTask || name == render.DependsTask || ts == nil {
+				continue
+			}
+			if v.Tasks == nil {
+				v.Tasks = map[string]string{}
+			}
+			v.Tasks[name] = ts.State
+			if ts.Failed {
+				v.Tasks[name] = "failed"
+			}
 		}
 		out = append(out, v)
 	}

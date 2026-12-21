@@ -14,7 +14,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, linkCompanions, splitId } from '../lib/format.js'
-  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
+  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, segRe, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
@@ -158,6 +158,9 @@
     // Config files; a stored secret's content is never returned (hash only).
     files: (s.files ?? []).map((f) => ({ key: ++seq, path: f.path, content: f.content ?? '', mode: f.mode ?? '', secret: !!f.secret,
       stored: f.secret ? (f.content_sha256 ?? '') : '' })),
+    // Sidecar, init and post_stop tasks (sidecars); env as KEY=value lines.
+    sc: (s.sidecars ?? []).map((x) => ({ key: ++seq, name: x.name, image: x.image, command: formatCommand(x.command), lifecycle: x.lifecycle || 'sidecar',
+      env: Object.entries(x.env ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), inherit: !!x.inherit_env, cpu: x.cpu ?? 100, memory_mb: x.memory_mb ?? 128 })),
     // A custom health check (health): type, timing, restarts.
     hc: { on: !!s.health, type: s.health ? (s.health.type || 'http') : (s.port || s.name === undefined ? 'http' : 'command'), path: s.health?.path ?? s.health_path ?? '/',
       headers: Object.entries(s.health?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'), host: s.health?.host ?? '',
@@ -380,6 +383,18 @@
       })
       if (s.files.length > 20) e[`s${i}.files`] = 'At most 20 files per service.'
       else if (fileBytes > 48 * 1024) e[`s${i}.files`] = 'At most 48 KiB of files per service together.'
+      const scNames = new Set()
+      s.sc.forEach((x, j) => {
+        const n = x.name.trim()
+        if (!segRe.test(n) || n.length > 20) e[`s${i}.sc${j}`] = 'Name: lowercase letters, digits and dashes, at most 20 characters.'
+        else if (n === 'app' || n === 'depends-on') e[`s${i}.sc${j}`] = `“${n}” is reserved: pick another name.`
+        else if (scNames.has(n)) e[`s${i}.sc${j}`] = 'Another task of this service has this name.'
+        else if (!/^[a-z0-9][A-Za-z0-9._/:@+-]*$/.test(x.image.trim())) e[`s${i}.sc${j}`] = 'An image like busybox:1.37 or ghcr.io/org/tool:1.2.'
+        else if (parseEnv(x.env).some((r) => !envKeyRe.test(r.k))) e[`s${i}.sc${j}`] = 'Env: KEY=value lines; keys of letters, digits and _.'
+        else if (!(+x.cpu >= 10) || !(+x.memory_mb >= 16)) e[`s${i}.sc${j}`] = 'At least 10 MHz and 16 MB.'
+        scNames.add(n)
+      })
+      if (s.sc.length > 5) e[`s${i}.scs`] = 'At most 5 tasks per service.'
     })
     const seenCron = new Set()
     cron.forEach((c, i) => {
@@ -525,6 +540,11 @@
       // A stored secret sent without content keeps it.
       if (s.files.length) o.files = s.files.map((f) => ({ path: f.path.trim(), ...(f.mode ? { mode: f.mode } : {}), ...(f.secret ? { secret: true } : {}),
         ...(f.secret && f.stored && !f.content ? {} : { content: f.content }) }))
+      if (s.sc.length) o.sidecars = s.sc.map((x) => {
+        const cmd = parseCommand(x.command), env = Object.fromEntries(parseEnv(x.env).map((r) => [r.k, r.v]))
+        return { name: x.name.trim(), image: x.image.trim(), ...(cmd.length ? { command: cmd } : {}), ...(x.lifecycle !== 'sidecar' ? { lifecycle: x.lifecycle } : {}),
+          ...(Object.keys(env).length ? { env } : {}), ...(x.inherit ? { inherit_env: true } : {}), cpu: +x.cpu, memory_mb: +x.memory_mb }
+      })
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
@@ -1397,6 +1417,38 @@
                       <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No config files: nginx.conf, a Prometheus config or app.yaml can live here instead of in the image. Mounted read-only; a change is a new deploy.</p>
                     {/each}
                     {#if err(`s${i}.files`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.files`)}</p>{/if}
+                  </div>
+                  <div class="sm:col-span-2">
+                    <div class="mb-1.5 flex items-center justify-between">
+                      <p class="text-[13px] font-medium">Sidecar and init tasks <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                      <button type="button" class="btn-ghost h-7 text-[12px]" disabled={s.sc.length >= 5} onclick={() => s.sc.push({ key: ++seq, name: '', image: '', command: '', lifecycle: 'sidecar', env: '', inherit: false, cpu: 100, memory_mb: 128 })}><Icon name="plus" class="size-3" />Task</button>
+                    </div>
+                    {#each s.sc as x, j (x.key)}
+                      <div class="mb-2 rounded-lg border border-line p-2.5">
+                        <div class="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_auto] items-center gap-2">
+                          <input class="input mono" bind:value={x.name} placeholder="proxy" aria-label="Task name" aria-invalid={!!err(`s${i}.sc${j}`)} autocomplete="off" />
+                          <input class="input mono" bind:value={x.image} placeholder="busybox:1.37" aria-label="Image of {x.name || 'the task'}" autocomplete="off" />
+                          <select class="input" bind:value={x.lifecycle} aria-label="Lifecycle of {x.name || 'the task'}">
+                            <option value="sidecar">sidecar: runs next to the app</option>
+                            <option value="init">init: runs before, must exit 0</option>
+                            <option value="post_stop">post stop: runs after it stops</option>
+                          </select>
+                          <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove task" onclick={() => s.sc.splice(j, 1)}><Icon name="x" /></button>
+                        </div>
+                        <div class="mt-2 grid grid-cols-[minmax(0,1fr)_90px_90px] items-center gap-2">
+                          <input class="input mono" bind:value={x.command} placeholder="Command (default: the image's), e.g. sh -c 'cp /seed/* /alloc/data/'" aria-label="Command of {x.name || 'the task'}" autocomplete="off" />
+                          <input class="input mono" type="number" min="10" bind:value={x.cpu} aria-label="CPU (MHz)" title="CPU reserved (MHz)" />
+                          <input class="input mono" type="number" min="16" bind:value={x.memory_mb} aria-label="Memory (MB)" title="Memory reserved and its limit (MB)" />
+                        </div>
+                        <textarea class="input mono mt-2 min-h-14 py-2 text-[12px]" rows="2" bind:value={x.env} spellcheck="false" aria-label="Env of {x.name || 'the task'}"
+                          placeholder="KEY=value lines: the task's own env, stored in the app's spec (not secret)"></textarea>
+                        <label class="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-muted"><input type="checkbox" bind:checked={x.inherit} class="accent-accent" />Also the service's env: the app's env, env groups and database links (secrets stay in Nomad variables)</label>
+                        {#if err(`s${i}.sc${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.sc${j}`)}</p>{/if}
+                      </div>
+                    {:else}
+                      <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No extra tasks: a proxy, a log shipper or an exporter can run next to the app, and an init task can prepare /alloc before it starts. They share localhost and /alloc with the app.</p>
+                    {/each}
+                    {#if err(`s${i}.scs`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.scs`)}</p>{/if}
                   </div>
                   <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
                     <div class="flex gap-2">
