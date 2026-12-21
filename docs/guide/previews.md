@@ -20,7 +20,10 @@ and secret are on the app page) at pull request events too. Then:
   version. Services with a port get `pr-<n>-<app>.<domain>` (`-<service>`
   for services other than `web`). Point a wildcard DNS record
   `*.preview.example.com` at the edge; with a wildcard certificate (DNS-01)
-  every preview gets TLS immediately.
+  every preview gets TLS immediately. With its own domain a service keeps
+  its edge settings (`cors`, `rate_limit`, `slo`, …) but not `path` or
+  `redirect_from` (those names are staging's); a service left without a
+  domain drops what needs one, listed per app as `dropped` in the answer.
 - **new commits**: those apps rebuild at the pushed commit and redeploy.
 - **closed or merged**: the environment is deleted with its data.
 

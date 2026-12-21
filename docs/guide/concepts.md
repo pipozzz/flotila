@@ -15,7 +15,13 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   links only to databases of its own environment, so staging cannot write to
   production. *Copy environment* creates a new one from an existing one: the
   same databases (new and empty) and apps (image, env variables, services,
-  links remapped), without domains and backups. With a TTL it is
+  links remapped), without domains and backups. A service left without a
+  domain also loses the settings that need one (`path`, `redirect_from`,
+  `basic_auth`, `allow_ips` of a web service, `maintenance`,
+  `error_pages`, `slo`, `sign_in`, `cors`, `rate_limit`, `waf`,
+  `headers`, `sleep_after`, requests-per-second autoscaling); the answer
+  lists them per app as `dropped` (`"service web: cors"`) and the UI shows
+  them after the copy: add a domain, then those settings again. With a TTL it is
   [ephemeral](#ephemeral-environments): removed when the TTL runs out.
 - **App**: one image (prebuilt or built from git), one set of env variables
   and database links, deployed as one Nomad job.

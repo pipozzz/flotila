@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -37,6 +38,7 @@ func cmdEnvironment(sub string, args []string) error {
 	var out struct {
 		Created []struct {
 			Kind, ID, Error string
+			Dropped         []string `json:"dropped"`
 		} `json:"created"`
 		Deleted []struct {
 			Kind, ID, Error string
@@ -73,6 +75,11 @@ func cmdEnvironment(sub string, args []string) error {
 			fmt.Printf(", %d failed", failed)
 		}
 		fmt.Println()
+		for _, x := range out.Created {
+			if len(x.Dropped) > 0 {
+				fmt.Printf("  %s: left out without a domain: %s\n", x.ID, strings.Join(x.Dropped, ", "))
+			}
+		}
 		for db, st := range out.Data {
 			fmt.Printf("  data for %s: %s\n", db, st)
 		}

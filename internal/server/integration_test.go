@@ -15542,6 +15542,46 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("environment copy drops domain settings", func(t *testing.T) {
+		// A copy leaves the domains out, and with them the settings that
+		// need one: the copy is created and lists what it dropped.
+		root.t = t
+		const pr = "itenvdom"
+		src, dst := pr+"--staging--web", pr+"--qa--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+src, nil)
+		defer root.call("DELETE", "/api/apps/"+dst, nil)
+		root.must(200, "PUT", "/api/apps/"+src, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{map[string]any{
+			"name": "web", "port": 80, "count": 0, "cpu": 50, "memory_mb": 32, "domains": []string{"envdom.it.localhost"},
+			"cors":       map[string]any{"origins": []string{"https://example.com"}},
+			"rate_limit": map[string]any{"requests": 10, "per": "1s"},
+			"slo":        map[string]any{"availability": 99.9}}}})
+		res := root.must(200, "POST", "/api/projects/"+pr+"/environments", map[string]any{"name": "qa", "from": "staging"})
+		var copied any
+		for _, x := range get(res, "created").([]any) {
+			if get(x, "id") == dst {
+				copied = x
+			}
+		}
+		if copied == nil || get(copied, "error") != nil {
+			t.Fatalf("copy: %v", res)
+		}
+		dropped := fmt.Sprint(get(copied, "dropped"))
+		for _, d := range []string{"service web: cors", "service web: rate_limit", "service web: slo"} {
+			if !strings.Contains(dropped, d) {
+				t.Fatalf("dropped %s lacks %q", dropped, d)
+			}
+		}
+		a := root.must(200, "GET", "/api/apps/"+dst, nil)
+		if get(a, "app", "services", 0, "domains") != nil || get(a, "app", "services", 0, "cors") != nil || get(a, "app", "services", 0, "slo") != nil {
+			t.Fatalf("copy stored: %v", a)
+		}
+		if get(root.must(200, "GET", "/api/apps/"+src, nil), "app", "services", 0, "cors") == nil {
+			t.Fatal("the source lost its cors")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

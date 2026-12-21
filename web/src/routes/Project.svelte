@@ -494,11 +494,12 @@
       <ul class="grid gap-1.5 text-[13px] text-ink">
         {#each copyResult.created as x (x.id)}
           <li class="flex items-center gap-2"><Icon name={x.error ? 'x' : 'check'} class="size-3.5 {x.error ? 'text-bad' : 'text-ok'}" /><span class="chip !text-[10.5px]">{x.kind}</span><span class="mono">{x.id}</span>{#if x.error}<span class="text-bad">{x.error}</span>{/if}</li>
+          {#if x.dropped?.length}<li class="ml-5.5 text-[12px] text-warn">Left out without a domain: {x.dropped.join(', ')}</li>{/if}
         {:else}
           <li class="text-faint">Nothing to copy: the environment is empty.</li>
         {/each}
       </ul>
-      <p class="mt-3 text-[12.5px]">Domains and backups were not copied. Add domains to the apps that need them.</p>
+      <p class="mt-3 text-[12.5px]">Domains and backups were not copied, nor the settings that need a domain (listed per app). Add domains to the apps that need them, then those settings again.</p>
       {#if copyResult.expires}<p class="mt-1 text-[12.5px] text-warn">Removed with its data at {new Date(copyResult.expires).toLocaleString()} unless extended.</p>{/if}
       {#if copyResult.data && Object.keys(copyResult.data).length}<p class="mt-1 text-[12.5px] text-muted">Data: {Object.entries(copyResult.data).map(([db, st]) => `${db} ${st}`).join(', ')}.</p>{/if}
     {:else}

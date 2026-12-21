@@ -3760,9 +3760,19 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       for (const a of apps.filter((x) => x.project === name && x.environment === from)) {
         const id = `${name}--${to}--${a.name}`
         const src = appDetail(a.id).app
-        putApp(id, { ...src, services: src.services.map((v) => ({ ...v, domains: undefined })), backup: undefined,
+        // Settings that need a domain go with the domains (copyServices).
+        const needDomain = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers']
+        const dropped = []
+        const services = src.services.map((v) => {
+          const c = { ...v, domains: undefined }
+          if (!v.domains?.length) return c
+          for (const k of needDomain) if (c[k] != null && !(Array.isArray(c[k]) && !c[k].length) && !(k === 'allow_ips' && c.tcp_port)) { dropped.push(`service ${v.name}: ${k}`); delete c[k] }
+          if (c.autoscale?.requests_per_second) { dropped.push(`service ${v.name}: autoscale.requests_per_second`); c.autoscale = { ...c.autoscale, requests_per_second: undefined } }
+          return c
+        })
+        putApp(id, { ...src, services, backup: undefined,
           databases: (src.databases ?? []).map((l) => ({ ...l, db: `${name}--${to}--${l.name}` })) })
-        created.push({ kind: 'app', id })
+        created.push({ kind: 'app', id, ...(dropped.length ? { dropped } : {}) })
       }
       const out = { environment: to, created }
       if (ttl) {
