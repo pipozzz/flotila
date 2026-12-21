@@ -15077,6 +15077,133 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("token ip allowlists and session policy", func(t *testing.T) {
+		// A token with allow_ips works only from those addresses (the test
+		// talks from 127.0.0.1): 403 and an audit entry elsewhere; X-Forwarded-For
+		// counts from a trusted peer (loopback). A CI trust rule's allow_ips
+		// covers the exchange and its tokens. The session policy ends idle
+		// browser sessions with 401.
+		root.t = t
+		const pw = "allowlist-pass-1"
+		root.must(200, "PUT", "/api/users/itallow", map[string]any{"role": "deployer", "password": pw})
+		defer root.call("DELETE", "/api/users/itallow", nil)
+		tokens := "/api/users/itallow/tokens"
+		root.must(422, "POST", tokens, map[string]any{"name": "bad", "allow_ips": []string{"example.com"}})
+		var many []string
+		for i := range 21 {
+			many = append(many, fmt.Sprintf("192.0.2.%d", i))
+		}
+		root.must(422, "POST", tokens, map[string]any{"name": "many", "allow_ips": many})
+		tk := root.must(200, "POST", tokens, map[string]any{"name": "far", "allow_ips": []string{"192.0.2.0/24", "2001:db8::1"}})
+		if fmt.Sprint(get(tk, "allow_ips")) != "[192.0.2.0/24 2001:db8::1/128]" {
+			t.Fatalf("allow_ips %v", get(tk, "allow_ips"))
+		}
+		far := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		if code, out := far.call("GET", "/api/apps", nil); code != 403 || !strings.Contains(fmt.Sprint(out), "allow_ips") {
+			t.Fatalf("outside the allowlist: %d %v", code, out)
+		}
+		far.must(403, "GET", "/api/me", nil)
+		denied := false
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline) && !denied; time.Sleep(300 * time.Millisecond) {
+			denied = strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&limit=100", nil)), "DENY-IP")
+		}
+		if !denied {
+			t.Fatal("no DENY-IP audit event")
+		}
+		// From a trusted peer, X-Forwarded-For names the client.
+		xff := &itClient{t: t, base: hs.URL, token: far.token, client: &http.Client{Transport: signInRT{ua: "it", ip: "192.0.2.77"}}}
+		xff.must(200, "GET", "/api/me", nil)
+
+		// Changing the allowlist to include 127.0.0.1.
+		id := fmt.Sprint(get(tk, "id"))
+		root.must(422, "PATCH", tokens+"/"+id, map[string]any{"allow_ips": []string{"300.1.1.1"}})
+		if v := root.must(200, "PATCH", tokens+"/"+id, map[string]any{"allow_ips": []string{"127.0.0.0/8"}}); fmt.Sprint(get(v, "allow_ips")) != "[127.0.0.0/8]" || get(v, "hash") != nil {
+			t.Fatalf("patched %v", v)
+		}
+		far.must(200, "GET", "/api/apps", nil)
+		// A client behind the edge from elsewhere is still refused.
+		xff = &itClient{t: t, base: hs.URL, token: far.token, client: &http.Client{Transport: signInRT{ua: "it", ip: "203.0.113.9"}}}
+		xff.must(403, "GET", "/api/me", nil)
+		// An allowlisted token makes tokens only inside its list, and cannot change lists.
+		inh := far.must(200, "POST", "/api/me/tokens", map[string]any{"name": "child"})
+		if fmt.Sprint(get(inh, "allow_ips")) != "[127.0.0.0/8]" {
+			t.Fatalf("inherited %v", get(inh, "allow_ips"))
+		}
+		far.must(200, "POST", "/api/me/tokens", map[string]any{"name": "narrow", "allow_ips": []string{"127.0.0.1"}})
+		far.must(422, "POST", "/api/me/tokens", map[string]any{"name": "wide", "allow_ips": []string{"0.0.0.0/0"}})
+		far.must(403, "PATCH", "/api/me/tokens/"+id, map[string]any{"allow_ips": []string{}})
+		if v := root.must(200, "PATCH", tokens+"/"+id, map[string]any{"allow_ips": []string{}}); get(v, "allow_ips") != nil {
+			t.Fatalf("cleared %v", v)
+		}
+
+		// CI trust rules: the exchange and its token check the rule's list.
+		is := citest.New()
+		defer is.Close()
+		const pr = "itallowci"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		rule := map[string]any{"issuer": is.URL, "claims": map[string]string{"repository": "acme/web"}, "allow_ips": []string{"198.51.100.0/24"}}
+		root.must(422, "PUT", "/api/projects/"+pr+"/ci-trust/gha", map[string]any{"issuer": is.URL, "claims": map[string]string{"repository": "acme/web"}, "allow_ips": []string{"nope"}})
+		if r := root.must(200, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule); fmt.Sprint(get(r, "allow_ips")) != "[198.51.100.0/24]" {
+			t.Fatalf("rule %v", r)
+		}
+		defer root.call("DELETE", "/api/projects/"+pr+"/ci-trust/gha", nil)
+		anon := &itClient{t: t, base: hs.URL}
+		idt := is.Sign(map[string]any{"aud": "flotila", "sub": "repo:acme/web", "repository": "acme/web"})
+		anon.must(403, "POST", "/api/auth/ci-token", map[string]any{"token": idt})
+		rule["allow_ips"] = []string{"127.0.0.1"}
+		root.must(200, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule)
+		res := anon.must(200, "POST", "/api/auth/ci-token", map[string]any{"token": idt})
+		ci := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(res, "token"))}
+		ci.must(200, "GET", "/api/me", nil)
+		rule["allow_ips"] = []string{"198.51.100.0/24"}
+		root.must(200, "PUT", "/api/projects/"+pr+"/ci-trust/gha", rule)
+		ci.must(403, "GET", "/api/me", nil)
+
+		// Session policy.
+		root.must(422, "PUT", "/api/sessions/policy", map[string]any{"idle_minutes": 5})
+		root.must(422, "PUT", "/api/sessions/policy", map[string]any{"max_hours": 13})
+		if v := root.must(200, "PUT", "/api/sessions/policy", map[string]any{"idle_minutes": 15, "max_hours": 8}); get(v, "idle_minutes") != 15.0 || get(v, "max_hours") != 8.0 {
+			t.Fatalf("policy %v", v)
+		}
+		defer root.call("PUT", "/api/sessions/policy", map[string]any{})
+		b := sessionClient(t, hs.URL)
+		b.must(200, "POST", "/api/login", map[string]any{"username": "itallow", "password": pw})
+		b.must(200, "GET", "/api/me", nil)
+		if v := b.must(200, "GET", "/api/sessions/policy", nil); get(v, "idle_minutes") != 15.0 {
+			t.Fatalf("policy as a user %v", v)
+		}
+		b.must(403, "PUT", "/api/sessions/policy", map[string]any{})
+		list := b.must(200, "GET", "/api/me/sessions", nil).([]any)
+		if len(list) != 1 {
+			t.Fatalf("sessions %v", list)
+		}
+		ends, err := time.Parse(time.RFC3339, fmt.Sprint(get(list[0], "ends")))
+		if err != nil || time.Until(ends) > 16*time.Minute || time.Until(ends) < 10*time.Minute {
+			t.Fatalf("ends %v (%v)", get(list[0], "ends"), err)
+		}
+		// The session was last seen 20 minutes ago: refused once the
+		// replica re-reads its record (within 10 s).
+		if err := s.store.UpdateSessions("itallow", func(recs []store.SessionRec) []store.SessionRec {
+			for i := range recs {
+				recs[i].LastSeen = time.Now().Add(-20 * time.Minute)
+			}
+			return recs
+		}); err != nil {
+			t.Fatal(err)
+		}
+		code, out := 200, any(nil)
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline) && code == 200; time.Sleep(500 * time.Millisecond) {
+			code, out = b.call("GET", "/api/me", nil)
+		}
+		if code != 401 || !strings.Contains(fmt.Sprint(out), "idle") {
+			t.Fatalf("idle session: %d %v", code, out)
+		}
+		if l := root.must(200, "GET", "/api/users/itallow/sessions", nil).([]any); len(l) != 0 {
+			t.Fatalf("an ended session listed: %v", l)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

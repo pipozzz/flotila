@@ -11,6 +11,7 @@
   import Invites from '../components/Invites.svelte'
   import TokenList from '../components/TokenList.svelte'
   import TokenPolicy from '../components/TokenPolicy.svelte'
+  import SessionPolicy from '../components/SessionPolicy.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
@@ -214,6 +215,8 @@
   <Teams users={users ?? []} onchange={load} />
 
   <TokenPolicy onchange={load} />
+
+  <SessionPolicy />
 
   <SsoProviders bind:providers onchange={loadProviders} />
 </div>

@@ -76,7 +76,9 @@ type Server struct {
 	metricsTok      string
 	metricsTokAt    time.Time
 
-	sched schedulerCache // Nomad's scheduler configuration (memorymax.go)
+	sched   schedulerCache     // Nomad's scheduler configuration (memorymax.go)
+	proxies proxyCache         // trusted proxies and IP refusals (clientaddr.go)
+	sessPol sessionPolicyCache // the session policy (sessionpolicy.go)
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -250,6 +252,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/oncall/settings", s.need(A, s.putOncallSettings))
 	mux.HandleFunc("POST /api/me/tokens", s.need(V, s.createToken))
 	mux.HandleFunc("DELETE /api/me/tokens/{id}", s.need(V, s.deleteToken))
+	mux.HandleFunc("PATCH /api/me/tokens/{id}", s.need(V, s.patchToken))
 	mux.HandleFunc("GET /api/me/totp", s.need(V, s.totpStatus))
 	mux.HandleFunc("POST /api/me/totp", s.need(V, s.totpSetup))
 	mux.HandleFunc("POST /api/me/totp/confirm", s.need(V, s.totpConfirm))
@@ -347,6 +350,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/users/{name}/tokens", s.need(A, s.listTokens))
 	mux.HandleFunc("POST /api/users/{name}/tokens", s.need(A, s.createToken))
 	mux.HandleFunc("DELETE /api/users/{name}/tokens/{id}", s.need(A, s.deleteToken))
+	mux.HandleFunc("PATCH /api/users/{name}/tokens/{id}", s.need(A, s.patchToken))
+	mux.HandleFunc("GET /api/sessions/policy", s.need(V, s.getSessionPolicy))
+	mux.HandleFunc("PUT /api/sessions/policy", s.need(A, s.putSessionPolicy))
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
 	mux.HandleFunc("PUT /api/tokens/settings", s.need(A, s.putTokenSettings))
 	mux.HandleFunc("GET /api/tokens/unused", s.need(A, s.unusedTokens))

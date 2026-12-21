@@ -551,6 +551,10 @@ func (s *Server) mcp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, err := s.authenticate(r)
+	if isIPRefused(err) {
+		httpErr(w, http.StatusForbidden, err)
+		return
+	}
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="flotila"`)
 		httpErr(w, http.StatusUnauthorized, err)

@@ -4,7 +4,9 @@
 #   nomad acl policy apply -namespace default -job flotila flotila-cp deploy/acl/flotila-cp.hcl
 #
 # Variable nomad/jobs/flotila: FLOTILA_TOKEN (API bearer token), optional
-# FLOTILA_METRICS_TOKEN (the scrape token of /metrics; else generated).
+# FLOTILA_METRICS_TOKEN (the scrape token of /metrics; else generated),
+# optional FLOTILA_TRUSTED_PROXIES (more proxies trusted to set
+# X-Forwarded-For for token IP allowlists, CIDRs space separated).
 
 variable "image" {
   type = string
@@ -91,7 +93,8 @@ job "flotila" {
         env         = true
         data        = <<-EOT
         {{ with nomadVar "nomad/jobs/flotila" }}FLOTILA_TOKEN={{ .FLOTILA_TOKEN | toJSON }}
-        {{ if .FLOTILA_METRICS_TOKEN.Value }}FLOTILA_METRICS_TOKEN={{ .FLOTILA_METRICS_TOKEN | toJSON }}{{ end }}{{ end }}
+        {{ if .FLOTILA_METRICS_TOKEN.Value }}FLOTILA_METRICS_TOKEN={{ .FLOTILA_METRICS_TOKEN | toJSON }}{{ end }}
+        {{ if .FLOTILA_TRUSTED_PROXIES.Value }}FLOTILA_TRUSTED_PROXIES={{ .FLOTILA_TRUSTED_PROXIES | toJSON }}{{ end }}{{ end }}
         EOT
       }
 

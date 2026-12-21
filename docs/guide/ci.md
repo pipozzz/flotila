@@ -23,7 +23,12 @@ Project settings → **CI deploys without a stored token** → Add rule
   any repository on the same CI could deploy;
 - **role**: `deployer` (default) or `viewer`;
 - **token lifetime**: 5-60 minutes (default 15);
-- **audience**: what the job asks its token for, `flotila` by default.
+- **audience**: what the job asks its token for, `flotila` by default;
+- **allowed addresses** (`allow_ips`, optional): up to 20 CIDR ranges the
+  exchange and the tokens it gives may be used from, e.g. your self-hosted
+  runners' network; elsewhere 403 and an audit entry (see
+  [IP allowlists](/guide/sign-in#token-ip-allowlists)). Hosted runners
+  change addresses, so leave it empty for them.
 
 ```sh
 curl -X PUT $FLOTILA/api/projects/shop/ci-trust/web-main -H "Authorization: Bearer $TOKEN" \

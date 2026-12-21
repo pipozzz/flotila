@@ -24,6 +24,8 @@ resource "flotila_ci_trust" "web_main" {
   }
   role        = "deployer"
   ttl_minutes = 15
+  # Optional: only from the self-hosted runners' network.
+  allow_ips = ["203.0.113.0/24"]
 }
 ```
 
@@ -39,6 +41,7 @@ resource "flotila_ci_trust" "web_main" {
 
 ### Optional
 
+- `allow_ips` (List of String) Up to 20 IPv4/IPv6 CIDR ranges or addresses the exchange and its tokens may be used from (empty: anywhere); requests from elsewhere get 403.
 - `audience` (String) The aud the CI requests for its token (default flotila).
 - `role` (String) viewer or deployer (default).
 - `ttl_minutes` (Number) Lifetime of the tokens it gives, 5-60 (default 15).

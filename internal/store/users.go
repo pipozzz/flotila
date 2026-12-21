@@ -154,6 +154,29 @@ func (s *Store) TouchToken(user, id string, at time.Time) error {
 	return s.checkedPut(v)
 }
 
+// UpdateToken changes a token's record check-and-set (ErrNotFound when
+// it is gone: a revoked token is never written back).
+func (s *Store) UpdateToken(user, id string, fn func(*auth.Token)) (*auth.Token, error) {
+	v, _, err := s.c.Variables().Peek(tokenPath(user, id), nil)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var t auth.Token
+	if err := json.Unmarshal([]byte(v.Items["token"]), &t); err != nil {
+		return nil, err
+	}
+	fn(&t)
+	b, err := json.Marshal(t)
+	if err != nil {
+		return nil, err
+	}
+	v.Items = api.VariableItems{"token": string(b)}
+	return &t, s.checkedPut(v)
+}
+
 // UserToken is a token with its owner (AllTokens).
 type UserToken struct {
 	User string `json:"user"`

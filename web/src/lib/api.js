@@ -527,10 +527,12 @@ export const api = {
   // Accounts. Tokens live under /api/me/tokens (own) or /api/users/<name>/tokens (admin).
   changePassword: (current, next) => req('PUT', '/api/me/password', { current, new: next }),
   tokens: (base) => req('GET', base),
-  // opts: { projects, role } limit the token (empty = the user's access);
+  // opts: { projects, role, allow_ips } limit the token (empty = the user's access);
   // expires_in ("90d", "12h") or expires_at set its expiry.
   createToken: (base, name, opts = {}) => req('POST', base, { name, ...opts }),
   revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),
+  // A token's IP allowlist (CIDRs; [] = anywhere).
+  setTokenAllowIPs: (base, id, allowIPs) => req('PATCH', `${base}/${enc(id)}`, { allow_ips: allowIPs }),
   // The cluster's maximum token lifetime ({ max_days }, 0 = none; admin to
   // change) and every user's tokens idle for days (admin).
   tokenSettings: () => req('GET', '/api/tokens/settings'),
@@ -590,9 +592,12 @@ export const api = {
   // Browser sessions: own under /api/me/sessions, a user's (admin) under
   // /api/users/<name>/sessions. Revoking all also signs out sessions
   // without a record; others=true keeps the caller's own.
-  sessions: (base) => req('GET', base),                            // [{id, created, last_seen, expires, ip, user_agent, method, current}]
+  sessions: (base) => req('GET', base),                            // [{id, created, last_seen, expires, ends, ip, user_agent, method, current}]
   revokeSession: (base, id) => req('DELETE', `${base}/${enc(id)}`),
   revokeSessions: (base, others = false) => req('DELETE', others ? `${base}?others=true` : base),
+  // The cluster's session policy { idle_minutes, max_hours } (0 = none; admin to change).
+  sessionPolicy: () => req('GET', '/api/sessions/policy'),
+  putSessionPolicy: (body) => req('PUT', '/api/sessions/policy', body),
   // Sign-in history (90 days, newest first): own /api/me/signins, a
   // user's (admin) /api/users/<name>/signins.
   signIns: (base) => req('GET', base),                             // [{time, ip, agent, method, result, reason, new_device}]

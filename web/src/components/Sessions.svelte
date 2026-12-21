@@ -1,6 +1,8 @@
 <script>
   // Browser sessions of an account: the own (base /api/me/sessions) or a
   // user's for an admin (/api/users/<name>/sessions). Revoke one, or all.
+  // When each ends follows the cluster's session policy (idle timeout,
+  // lifetime).
   import Icon from './Icon.svelte'
   import { api } from '../lib/api.js'
   import { ago } from '../lib/format.js'
@@ -10,8 +12,19 @@
 
   let list = $state(null)
   let busy = $state(false)
+  let policy = $state(null)
   async function load() { try { list = await api.sessions(base) } catch (e) { toast(e.message, 'bad') } }
   load()
+  api.sessionPolicy().then((p) => { policy = p }).catch(() => {})
+  const policyText = $derived(!policy || (!policy.idle_minutes && !policy.max_hours) ? '' : [
+    policy.idle_minutes ? `after ${policy.idle_minutes >= 60 && policy.idle_minutes % 60 === 0 ? `${policy.idle_minutes / 60} h` : `${policy.idle_minutes} min`} without use` : '',
+    policy.max_hours ? `${policy.max_hours} h after sign-in` : '',
+  ].filter(Boolean).join(' or '))
+  // "in 25 min", "in 3 h"
+  function endsIn(t) {
+    const m = Math.max(0, Math.round((new Date(t) - Date.now()) / 60e3))
+    return m < 90 ? `in ${m} min` : `in ${Math.round(m / 60)} h`
+  }
 
   // "Firefox on Linux" from a user agent, roughly.
   function device(ua = '') {
@@ -44,6 +57,7 @@
 </script>
 
 <div>
+  {#if policyText}<p class="mb-2 text-[12px] text-faint">The cluster's session policy ends a session {policyText}.</p>{/if}
   {#if list === null}
     <p class="text-[13px] text-faint">Loading…</p>
   {:else if !list.length}
@@ -55,7 +69,7 @@
           <Icon name="monitor" class="size-4 text-muted" />
           <div class="min-w-0 flex-1">
             <p class="flex items-center gap-2 text-[13.5px] font-medium">{device(s.user_agent)}{#if s.current}<span class="chip !text-[10.5px] text-ok">this browser</span>{/if}</p>
-            <p class="text-[12px] text-faint" title={s.user_agent}>{s.ip || 'unknown address'} · {method(s.method)} · signed in {ago(s.created)} · active {ago(s.last_seen)}</p>
+            <p class="text-[12px] text-faint" title={s.user_agent}>{s.ip || 'unknown address'} · {method(s.method)} · signed in {ago(s.created)} · active {ago(s.last_seen)}{#if s.ends} · <span title="Ends {new Date(s.ends).toLocaleString()}">ends {endsIn(s.ends)}</span>{/if}</p>
           </div>
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => revoke(s)} disabled={busy}>{s.current ? 'Sign out' : 'Revoke'}</button>
         </li>

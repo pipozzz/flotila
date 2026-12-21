@@ -41,6 +41,7 @@ revokes one or all others. An admin does the same for any user under Users
 (issued by an older flotila, or while the cluster had no quorum). A
 revocation reaches every control-plane replica within 10 seconds. Signing out,
 changing the password and turning on two-factor end sessions too.
+An admin can shorten sessions with a [session policy](#session-policy).
 
 **Sign-in history.** Account lists your sign-ins of the last 90 days:
 when, the address (the client's, from the edge's `X-Forwarded-For`, which
@@ -286,3 +287,59 @@ lists show it). **Unused tokens** on the Users page (`GET
 tokens idle for that many days, counted from creation for a token never
 used (and for tokens older than this record, from their creation), with
 Revoke.
+
+## Token IP allowlists
+
+A token can be limited to the addresses it is used from: `allow_ips`, up
+to 20 IPv4/IPv6 CIDR ranges or single addresses. A request with the token
+from anywhere else is refused with **403** (`API token "…" is not allowed
+from 192.0.2.10 (allow_ips)`) and an `audit` event `DENY-IP` (once a minute
+per token and address), so a leaked CI token is useless outside the CI's
+network.
+
+```sh
+curl -X POST $FLOTILA/api/me/tokens -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"deploy-bot","allow_ips":["203.0.113.0/24","2001:db8::/32"]}'
+flotila tokens create deploy-bot -allow-ip 203.0.113.0/24,2001:db8::/32
+flotila tokens allow <id> -allow-ip 198.51.100.7      # change it; none = anywhere
+```
+
+In the UI: **Limit to projects or a lower role** under the token name
+(Account, or a user's Tokens) has the allowlist; the token lists show it
+with *IPs* to change it (`PATCH /api/me/tokens/{id} {"allow_ips":[…]}`).
+A token with an allowlist makes tokens only inside it (none given inherits
+it) and cannot change allowlists. [CI trust rules](/guide/ci) take
+`allow_ips` too: checked at the exchange and on each use of the token it
+gave.
+
+The address checked is not the one a client claims: `X-Forwarded-For`
+counts only when the connection comes from a trusted proxy, and it is read
+from the right, skipping trusted proxies. Trusted are loopback and private
+ranges, the cluster's Nomad nodes (the edge), the edge's
+[`TRUSTED_PROXIES`](/guide/edge#behind-a-cdn-or-load-balancer) (a CDN in
+front of it) and the control plane's `FLOTILA_TRUSTED_PROXIES` (CIDRs,
+space or comma separated, e.g. a load balancer outside the cluster; an
+item of the variable `nomad/jobs/flotila`, read when the job starts). If
+the control plane is reached through a proxy that is none of these, every
+request looks like it comes from that proxy, and allowlisted tokens are
+refused: add it to `FLOTILA_TRUSTED_PROXIES`.
+
+## Session policy
+
+Admins set an idle timeout and an absolute lifetime for browser sessions
+under **Users → Session policy** (`PUT /api/sessions/policy
+{"idle_minutes":30,"max_hours":8}`, stored in `flotila/session-policy`):
+
+- `idle_minutes` (0 = none, 15-720): a session not used that long ends.
+  Activity is the session's *last active* time, which flotila records at
+  most every 5 minutes, so the timeout is accurate to about 5 minutes. A
+  UI tab that is left open keeps polling and counts as activity.
+- `max_hours` (0 = the default 12 hours, 1-12): a session ends this long
+  after sign-in.
+
+A session past either gets 401 (`the session was idle for more than 30
+minutes; sign in again`) on its next request, on every replica within 30
+seconds of a change. The sessions lists (Account, Users → *Sessions*) show
+when each session ends. API tokens are not sessions: the policy does not
+apply to them (use [expiry](#token-expiry) and
+[IP allowlists](#token-ip-allowlists)).

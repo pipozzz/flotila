@@ -159,6 +159,9 @@ type Token struct {
 	// an hour per token (zero: not used since it was recorded).
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
 	LastUsed  time.Time `json:"last_used,omitzero"`
+	// AllowIPs: CIDRs the token may be used from (empty: anywhere); a
+	// request from elsewhere is refused with 403.
+	AllowIPs []string `json:"allow_ips,omitempty"`
 }
 
 // Expired: the token has an expiry and it has passed.

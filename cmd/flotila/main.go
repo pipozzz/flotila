@@ -48,6 +48,7 @@ func main() {
 	// Sigstore's TUF repository for keyless signatures: a mirror's URL, or
 	// "off" for the trust root built into this release.
 	server.SigstoreTUF = os.Getenv("FLOTILA_SIGSTORE_TUF")
+	server.TrustedProxies = os.Getenv("FLOTILA_TRUSTED_PROXIES") // token IP allowlists (clientaddr.go)
 	if v := os.Getenv("FLOTILA_CROWDSEC_IMAGE"); v != "" {
 		server.CrowdSecImage = v
 	}

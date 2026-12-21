@@ -57,6 +57,9 @@ type identity struct {
 	// session: the browser session's ID (Via "session"; empty for one
 	// without a record).
 	session string
+	// allowIPs: the calling token's allowlist (tokens it makes stay
+	// inside it).
+	allowIPs []string
 }
 
 // noProjects stands for "sees none" in Projects (an empty list means all).
@@ -274,7 +277,11 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := s.authenticate(r)
 		if err != nil {
-			httpErr(w, http.StatusUnauthorized, err)
+			code := http.StatusUnauthorized
+			if isIPRefused(err) {
+				code = http.StatusForbidden
+			}
+			httpErr(w, code, err)
 			return
 		}
 		// The role in the project the request is about, else the global one.
@@ -336,7 +343,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 			return identity{Name: "root", Role: auth.Admin, Via: "root", base: auth.Admin, baseAll: true}, nil
 		}
 		if strings.HasPrefix(tok, ciTokenPrefix) {
-			return s.ciIdentity(tok)
+			return s.ciIdentity(r, tok)
 		}
 		user, id, secret, ok := auth.ParseToken(tok)
 		if !ok {
@@ -354,8 +361,13 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil || u.Disabled {
 			return identity{}, errUnauth
 		}
+		if err := s.checkAllowIPs(r, user, fmt.Sprintf("API token %q", rec.Name), rec.AllowIPs); err != nil {
+			return identity{}, err
+		}
 		s.touchToken(user, rec, now)
-		return s.identityFor(u, "token", rec), nil
+		ident := s.identityFor(u, "token", rec)
+		ident.allowIPs = rec.AllowIPs
+		return ident, nil
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		key, err := s.sessionKey()
@@ -375,8 +387,8 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil || u.Gen != sess.Gen || u.Disabled {
 			return identity{}, errUnauth
 		}
-		if !s.sessionLive(r, u, sess) {
-			return identity{}, errUnauth
+		if err := s.sessionLive(r, u, sess); err != nil {
+			return identity{}, err
 		}
 		id := s.identityFor(u, "session", nil)
 		id.session = sess.ID
@@ -918,6 +930,9 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		// neither = never (unless the cluster sets a maximum lifetime).
 		ExpiresIn string    `json:"expires_in"`
 		ExpiresAt time.Time `json:"expires_at"`
+		// AllowIPs: CIDRs or addresses the token may be used from
+		// (empty: anywhere; clientaddr.go).
+		AllowIPs []string `json:"allow_ips"`
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body)
 	body.Name = strings.TrimSpace(body.Name)
@@ -941,6 +956,11 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("name is required (what is this token for?), max 60 characters"))
 		return
 	}
+	allow, err := s.tokenAllowIPs(r, body.AllowIPs)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	now := time.Now().UTC()
 	exp, err := tokenExpiry(body.ExpiresIn, body.ExpiresAt, s.tokenMaxDays(), now)
 	if err != nil {
@@ -959,13 +979,13 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	secret, rec := auth.NewToken(user, body.Name)
-	rec.Projects, rec.Role, rec.ExpiresAt = body.Projects, body.Role, exp
+	rec.Projects, rec.Role, rec.ExpiresAt, rec.AllowIPs = body.Projects, body.Role, exp, allow
 	if err := s.store.PutToken(user, rec); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
 	// The only time the token is ever returned.
-	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role, "expires_at": nilTime(rec.ExpiresAt)})
+	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role, "expires_at": nilTime(rec.ExpiresAt), "allow_ips": rec.AllowIPs})
 }
 
 func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {
