@@ -58,9 +58,9 @@
   }
   async function setPaused(paused) {
     busy = 'pause'
-    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, json, dns, grace_seconds, locations, down_when, ignore_tls, cert_expiry_days } = c
+    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, json, dns, steps, grace_seconds, locations, down_when, ignore_tls, cert_expiry_days } = c
     try {
-      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, json, dns, locations, down_when, ignore_tls, cert_expiry_days, paused })
+      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, json, dns, steps, locations, down_when, ignore_tls, cert_expiry_days, paused })
       toast(paused ? 'Paused' : 'Resumed')
       await load()
     } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
@@ -74,7 +74,7 @@
     catch (e) { toast(e.message, 'bad') } finally { busy = '' }
   }
   // https: the certificate the control plane's latest run saw.
-  const https = $derived(c?.type === 'http' && /^https:\/\//i.test(c?.target ?? ''))
+  const https = $derived((c?.type === 'http' || c?.type === 'http-steps') && /^https:\/\//i.test(c?.target ?? ''))
   const fromCP = $derived(!c?.locations?.length || c.locations.includes('control-plane'))
   const cert = $derived(c?.cert)
   const certTone = $derived(!cert ? '' : cert.days_left < 0 || (!cert.valid && !c.ignore_tls) ? 'text-bad' : cert.expiring ? 'text-warn' : 'text-ok')
@@ -106,7 +106,11 @@
         {#if c.type === 'heartbeat'}
           <p class="mt-1 text-[12.5px] text-faint">{c.project} · heartbeat, expected {every(c.interval_seconds)} · grace {c.grace_seconds} s{c.due && !c.paused ? ` · next ping due ${new Date(c.due).toLocaleString()}` : ''}{c.started && (!c.last || c.started > c.last.time) ? ` · running since ${ago(c.started)}` : ''}</p>
         {:else}
+        {#if c.type === 'http-steps'}
+        <p class="mt-1 text-[12.5px] text-muted">{c.steps?.length ?? 0} step{c.steps?.length === 1 ? '' : 's'} from <span class="mono break-all">{c.target}</span></p>
+        {:else}
         <p class="mono mt-1 break-all text-[12.5px] text-muted">{c.type === 'tcp' ? 'tcp://' : c.type === 'dns' ? `${c.dns?.record ?? 'A'} ` : 'GET '}{c.target}{c.type === 'dns' && c.dns?.resolver ? ` @${c.dns.resolver}` : ''}</p>
+        {/if}
         <p class="mt-1 text-[12.5px] text-faint">{c.project} · {every(c.interval_seconds)} · timeout {c.timeout_seconds} s{c.type === 'http' ? ` · expects ${c.expect_status}` : ''}{c.keyword ? ` · contains “${c.keyword}”` : ''}{c.type === 'dns' ? (c.dns?.values?.length ? ` · expects ${c.dns.values.length > 1 ? (c.dns.match === 'all' ? 'all of ' : 'any of ') : ''}${c.dns.values.join(', ')}` : ' · any answer') : ''}{multi ? ` · from ${(c.locations ?? []).map((l) => (l === 'edge' ? 'every edge node' : l === 'control-plane' ? 'the control plane' : l.slice(5))).join(', ')} · down when ${c.down_when === 'all' ? 'all fail' : c.down_when === 'majority' ? 'most fail' : 'any fails'}` : ''}</p>
         {#if c.json?.length}
           <ul class="mono mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]" aria-label="JSON assertions">
@@ -130,6 +134,32 @@
         <span class="text-bad"><Icon name="alert" class="size-4" /></span>
         <p><b class="font-semibold">Down for {took(c.since)}</b>, {c.failures} failed run{c.failures === 1 ? '' : 's'} in a row{multi && c.failing?.length ? ` from ${c.failing.map(locLabel).join(', ')}` : ''}. <span class="text-muted">{c.last.error}</span></p>
       </div>
+    {/if}
+
+    {#if c.type === 'http-steps' && c.steps?.length}
+      {@const failed = c.status === 'down' ? +(c.last?.error?.match(/^step (\d+) /)?.[1] ?? 0) : 0}
+      <section class="card mt-5 p-5" aria-labelledby="steps-h">
+        <h2 id="steps-h" class="text-[14px] font-semibold">Steps</h2>
+        <ol class="mt-3 grid gap-2">
+          {#each c.steps as s, i (i)}
+            <li class="rounded-lg border px-3.5 py-2.5 text-[12.5px] {failed === i + 1 ? 'border-bad/40 bg-bad/5' : 'border-line'}">
+              <div class="flex flex-wrap items-baseline gap-2">
+                <span class="grid size-5 place-items-center rounded-full bg-surface-2 text-[11px] font-semibold text-muted">{i + 1}</span>
+                {#if s.name}<b class="font-semibold">{s.name}</b>{/if}
+                <span class="mono break-all text-muted">{s.method} {s.url}</span>
+                {#if failed === i + 1}<span class="text-bad">failing</span>{/if}
+              </div>
+              <p class="mt-1 text-faint">expects {s.expect_status}{s.keyword ? ` · contains “${s.keyword}”` : ''}{s.headers?.length ? ` · headers ${s.headers.map((h) => h.name + (h.secret ? ' (secret)' : '')).join(', ')}` : ''}{s.body || s.body_secret ? ` · body${s.body_secret ? ' (secret)' : ''}` : ''}</p>
+              {#if s.json?.length || s.captures?.length}
+                <ul class="mono mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]">
+                  {#each s.json ?? [] as a, j (j)}<li class="rounded-md bg-surface-2 px-2 py-0.5 text-muted">{a.path} {a.op === 'exists' ? 'exists' : `${a.op === 'not_equals' ? '≠' : '='} ${JSON.stringify(a.value)}`}</li>{/each}
+                  {#each s.captures ?? [] as cp (cp.name)}<li class="rounded-md bg-accent/10 px-2 py-0.5 text-accent">{`{{${cp.name}}}`} ← {cp.from === 'header' ? `header ${cp.path}` : cp.path}</li>{/each}
+                </ul>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      </section>
     {/if}
 
     {#if pingURL}

@@ -205,6 +205,18 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   indices) rather than JSONPath/JMESPath: five assertions on a health
   endpoint need no library, and a string value also matches the number or
   boolean written the same way because the form sends text.
+- **Multi-step HTTP checks** (`http-steps`) reuse the HTTP check's
+  request and judgement (`doHTTP`) per step with one client and cookie
+  jar, so a step behaves exactly like an http check. Templating is only
+  `{{name}}` of values earlier steps captured, checked when the check is
+  saved (a typo fails the PUT, not every run); a template language would
+  let a check's text do more than fill in a token. Secret header values
+  and bodies live in the check's own record like a heartbeat's token and
+  follow the notification channels' write-only rule (empty on PUT keeps
+  the stored value, matched by step position and header name): no
+  separate secrets variable, as only the control plane reads checks.
+  Errors drop the request URL (`url.Error.Err`) because an expanded URL
+  can hold a captured token. Control plane only, like JSON assertions.
 - **Uptime checks from the edge** run in a group of the edge job, not in
   per-round batch jobs (too slow for 30 s intervals) nor in Caddy's group
   (a crashing probe would restart the allocation that routes traffic).

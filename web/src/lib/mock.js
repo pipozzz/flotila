@@ -4272,6 +4272,14 @@ const checkDefs = [
     certInfo: { subject: 'api.shop.example.com', issuer: 'R10', names: ['api.shop.example.com'], days: 6, fingerprint: '9b1d3f5a7c9e0b2d4f6a8c0e1b3d5f7a9c0e2b4d6f8a0c1e3b5d7f9a1c3e5b7d' } },
   { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true, cert_expiry_days: 21,
     certInfo: { subject: 'pay.example.com', issuer: 'Sectigo RSA Domain Validation Secure Server CA', names: ['pay.example.com', '*.pay.example.com'], days: 160, fingerprint: '0c2e4a6b8d0f1a3c5e7b9d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c' } },
+  { id: 'shop--checkout', project: 'shop', name: 'checkout', type: 'http-steps', target: 'https://shop.example.com/api/login', interval_seconds: 300, timeout_seconds: 30, base: 640, flaky: 0.003, cert_expiry_days: 14,
+    steps: [
+      { name: 'sign in', method: 'POST', url: 'https://shop.example.com/api/login', headers: [{ name: 'Content-Type', value: 'application/json' }], body_secret: true, expect_status: '200',
+        captures: [{ name: 'token', from: 'json', path: 'data.token' }, { name: 'request', from: 'header', path: 'X-Request-Id' }] },
+      { name: 'account page', method: 'GET', url: 'https://shop.example.com/api/account', headers: [{ name: 'Authorization', secret: true }, { name: 'X-Trace', value: '{{request}}' }], expect_status: '200-399',
+        json: [{ path: 'email', op: 'exists' }] },
+      { method: 'POST', url: 'https://shop.example.com/api/cart', headers: [{ name: 'Authorization', secret: true }, { name: 'Content-Type', value: 'application/json' }], body: '{"sku": "MUG-1", "qty": 1}', expect_status: '201', keyword: 'MUG-1' },
+    ] },
   { id: 'shop--dns', project: 'shop', name: 'dns', type: 'dns', target: 'shop.example.com', interval_seconds: 300, timeout_seconds: 5, base: 18, flaky: 0.002,
     dns: { record: 'A', resolver: '1.1.1.1:53', values: ['203.0.113.10', '203.0.113.11'], match: 'any' } },
   { id: 'shop--postgres', project: 'shop', name: 'postgres', type: 'tcp', target: 'db.shop.internal:5432', interval_seconds: 60, timeout_seconds: 5, base: 2, flaky: 0 },
@@ -4455,10 +4463,18 @@ function uptimeMock(method, p, body, url) {
     if ((body?.json ?? []).length && (body.locations ?? []).some((l) => l.startsWith('edge'))) fail(422, 'locations: dns checks and json assertions run from the control plane only')
     if (body && !body.json?.length) delete body.json
     if (body?.type !== 'dns') delete c.dns
+    if (body?.type === 'http-steps') {
+      if (!body.steps?.length || body.steps.length > 10) fail(422, 'steps: 1 to 10')
+      if ((body.locations ?? []).some((l) => l.startsWith('edge'))) fail(422, 'locations: dns and http-steps checks and json assertions run from the control plane only')
+      // Secret values are write-only: the demo keeps none of them.
+      body.steps = body.steps.map((st) => ({ ...st, method: st.method || 'GET', expect_status: st.expect_status || '200-399', body: st.body_secret ? undefined : st.body || undefined,
+        headers: (st.headers ?? []).map((h) => (h.secret ? { name: h.name, secret: true } : h)) }))
+      body.target = body.steps[0].url
+    } else delete c.steps
     if (!body?.json) delete c.json
     if (body?.locations?.length === 1 && body.locations[0] === 'control-plane') body.locations = []
     Object.assign(c, { type: 'http', ...body })
-    if (!/^https:/.test(c.target ?? '') || c.type !== 'http') { delete c.cert_expiry_days; delete c.ignore_tls } else c.cert_expiry_days ??= 14
+    if (!/^https:/.test(c.target ?? '') || (c.type !== 'http' && c.type !== 'http-steps')) { delete c.cert_expiry_days; delete c.ignore_tls } else c.cert_expiry_days ??= 14
     if (c.type === 'heartbeat' && (!c.token || url?.searchParams.get('rotate_token') === 'true')) c.token = Math.random().toString(16).slice(2).padEnd(36, '0')
     return checkView(c)
   }

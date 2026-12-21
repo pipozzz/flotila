@@ -16115,6 +16115,79 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("multi-step http checks", func(t *testing.T) {
+		root.t = t
+		p := "it-steps"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/login":
+				var in struct{ User, Password string }
+				json.NewDecoder(r.Body).Decode(&in)
+				if r.Method != "POST" || in.User != "ann" || in.Password != "hunter2" {
+					w.WriteHeader(401)
+					return
+				}
+				w.Write([]byte(`{"token":"tok-77"}`))
+			case "/account":
+				if r.Header.Get("Authorization") != "Bearer tok-77" {
+					w.WriteHeader(403)
+					return
+				}
+				w.Write([]byte(`{"user":"ann"}`))
+			default:
+				w.WriteHeader(404)
+			}
+		}))
+		defer site.Close()
+		id := p + "--signin"
+		spec := func(password string) map[string]any {
+			return map[string]any{"type": "http-steps", "interval_seconds": 60, "steps": []any{
+				map[string]any{"name": "sign in", "method": "POST", "url": site.URL + "/login", "body": `{"user":"ann","password":"` + password + `"}`, "body_secret": true,
+					"headers":  []any{map[string]any{"name": "Content-Type", "value": "application/json"}},
+					"captures": []any{map[string]any{"name": "token", "from": "json", "path": "token"}}},
+				map[string]any{"url": site.URL + "/account", "keyword": "ann",
+					"headers": []any{map[string]any{"name": "Authorization", "value": "Bearer {{token}}"}},
+					"json":    []any{map[string]any{"path": "user", "op": "equals", "value": "ann"}}},
+			}}
+		}
+		bad := spec("hunter2")
+		bad["locations"] = []string{"edge"}
+		root.must(422, "PUT", "/api/checks/"+id, bad)
+		bad = spec("hunter2")
+		get(bad, "steps", 1).(map[string]any)["url"] = site.URL + "/account/{{nope}}"
+		root.must(422, "PUT", "/api/checks/"+id, bad)
+		c := root.must(200, "PUT", "/api/checks/"+id, spec("hunter2"))
+		defer root.call("DELETE", "/api/checks/"+id, nil)
+		if get(c, "target") != site.URL+"/login" || get(c, "steps", 0, "body") != nil || get(c, "steps", 1, "headers", 0, "value") != nil ||
+			get(c, "steps", 1, "headers", 0, "secret") != true || get(c, "steps", 0, "headers", 0, "value") != "application/json" {
+			t.Fatalf("check: %v", c)
+		}
+		if res := root.must(200, "POST", "/api/checks/"+id+"/run", nil); get(res, "ok") != true || get(res, "code") != 200.0 {
+			t.Fatalf("run: %v", res)
+		}
+		// A PUT of what GET returned keeps the secret body and header.
+		d := root.must(200, "GET", "/api/checks/"+id, nil).(map[string]any)
+		if strings.Contains(fmt.Sprint(d), "hunter2") {
+			t.Fatalf("the password is returned: %v", d)
+		}
+		root.must(200, "PUT", "/api/checks/"+id, map[string]any{"type": "http-steps", "interval_seconds": 60, "steps": d["steps"]})
+		if res := root.must(200, "POST", "/api/checks/"+id+"/run", nil); get(res, "ok") != true {
+			t.Fatalf("run after a PUT without the secrets: %v", res)
+		}
+		// A wrong password: the first step fails and the result says so.
+		root.must(200, "PUT", "/api/checks/"+id, spec("wrong"))
+		res := root.must(200, "POST", "/api/checks/"+id+"/run", nil)
+		if get(res, "ok") != false || get(res, "error") != "step 1 (sign in): status 401, expected 200-399" {
+			t.Fatalf("wrong password: %v", res)
+		}
+		if v := root.must(200, "GET", "/api/checks/"+id, nil); get(v, "status") != "down" {
+			t.Fatalf("status: %v", v)
+		}
+		root.must(204, "DELETE", "/api/checks/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

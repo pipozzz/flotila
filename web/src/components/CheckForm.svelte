@@ -3,6 +3,7 @@
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
   import Toggle from './form/Toggle.svelte'
+  import CheckSteps, { blankStep, fromSteps, toSteps, stepErrors } from './CheckSteps.svelte'
   import { api } from '../lib/api.js'
   import { fleet } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -15,7 +16,7 @@
   $effect(() => { if (open) { f = check ? fromCheck(check) : blank(); tried = false } })
 
   function blank() {
-    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', json: [], dns: blankDNS(), paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any', ignoreTLS: false, certDays: 14 }
+    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', json: [], steps: [blankStep()], dns: blankDNS(), paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any', ignoreTLS: false, certDays: 14 }
   }
   function blankDNS() { return { record: 'A', resolver: '', values: '', match: 'any' } }
   // json values: the form's text, sent as JSON when it parses (true, 200,
@@ -31,6 +32,7 @@
     return { project: c.project, name: c.name, type: c.type, target: c.target, interval: c.interval_seconds, timeout: c.timeout_seconds,
       expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '',
       json: (c.json ?? []).map((a) => ({ path: a.path, op: a.op || 'equals', value: showValue(a.value) })),
+      steps: c.type === 'http-steps' ? fromSteps(c.steps) : [blankStep()],
       dns: c.dns ? { record: c.dns.record || 'A', resolver: c.dns.resolver ?? '', values: (c.dns.values ?? []).join('\n'), match: c.dns.match || 'any' } : blankDNS(), paused: !!c.paused, grace: c.grace_seconds ?? 300,
       ...fromLocations(c.locations), downWhen: c.down_when || 'any', ignoreTLS: !!c.ignore_tls, certDays: c.cert_expiry_days ?? 14 }
   }
@@ -40,9 +42,10 @@
     ls = ls?.length ? ls : ['control-plane']
     return { cp: ls.includes('control-plane'), edge: ls.includes('edge'), nodes: ls.filter((l) => l.startsWith('edge:')) }
   }
-  const https = $derived(f.type === 'http' && /^https:\/\//i.test(f.target.trim()))
-  // DNS checks and JSON assertions run on the control plane only.
-  const cpOnly = $derived(f.type === 'dns' || (f.type === 'http' && f.json.length > 0))
+  const https = $derived((f.type === 'http' && /^https:\/\//i.test(f.target.trim())) || (f.type === 'http-steps' && /^https:\/\//i.test(f.steps[0]?.url.trim() ?? '')))
+  // DNS and multi-step checks and JSON assertions run on the control plane only.
+  const cpOnly = $derived(f.type === 'dns' || f.type === 'http-steps' || (f.type === 'http' && f.json.length > 0))
+  const timeoutMax = $derived(f.type === 'http-steps' ? 60 : 30)
   const locations = $derived(cpOnly ? ['control-plane'] : [...(f.cp ? ['control-plane'] : []), ...(f.edge ? ['edge'] : f.nodes)])
   const dnsValues = $derived(f.dns.values.split(/[\n,]/).map((v) => v.trim()).filter(Boolean))
   const errs = $derived.by(() => {
@@ -66,11 +69,12 @@
       if (!(f.grace >= 1 && f.grace <= 7 * 86400)) e.grace = '1 second to 7 days.'
     } else {
       if (!(f.interval >= 30 && f.interval <= 86400)) e.interval = '30 to 86400 seconds.'
-      if (!(f.timeout >= 1 && f.timeout <= 30 && f.timeout <= f.interval)) e.timeout = '1 to 30 seconds, at most the interval.'
+      if (!(f.timeout >= 1 && f.timeout <= timeoutMax && f.timeout <= f.interval)) e.timeout = `1 to ${timeoutMax} seconds, at most the interval.`
     }
     if (f.type !== 'heartbeat' && !locations.length) e.locations = 'Pick at least one place.'
     if (https && !(f.certDays >= 0 && f.certDays <= 365)) e.certDays = '0 (off) to 365 days.'
     if (f.type === 'http' && !/^\s*\d{3}(\s*-\s*\d{3})?(\s*,\s*\d{3}(\s*-\s*\d{3})?)*\s*$/.test(f.expect)) e.expect = 'Codes and ranges, e.g. 200-399 or 200,204.'
+    if (f.type === 'http-steps') Object.assign(e, stepErrors(f.steps))
     return e
   })
 
@@ -86,6 +90,7 @@
     if (f.type !== 'heartbeat') Object.assign(body, { locations, down_when: f.downWhen })
     if (f.type === 'http') Object.assign(body, { expect_status: f.expect.replace(/\s+/g, ''), keyword: f.keyword,
       json: f.json.map((a) => (a.op === 'exists' ? { path: a.path.trim(), op: 'exists' } : { path: a.path.trim(), op: a.op, value: parseValue(a.value) })) })
+    if (f.type === 'http-steps') { delete body.target; body.steps = toSteps(f.steps) }
     if (f.type === 'dns') body.dns = { record: f.dns.record, resolver: f.dns.resolver.trim(), values: dnsValues, match: f.dns.match }
     if (https) Object.assign(body, { ignore_tls: f.ignoreTLS, cert_expiry_days: +f.certDays })
     try {
@@ -116,9 +121,9 @@
       <div>
         <p class="mb-1.5 text-[13px] font-medium">Type</p>
         <div class="flex gap-2" role="radiogroup" aria-label="Check type">
-          {#each [['http', 'HTTP(S) request'], ['tcp', 'TCP connection'], ['dns', 'DNS record'], ['heartbeat', 'Heartbeat (pinged)']] as [v, t] (v)}
+          {#each [['http', 'HTTP(S) request'], ['http-steps', 'Multi-step HTTP'], ['tcp', 'TCP connection'], ['dns', 'DNS record'], ['heartbeat', 'Heartbeat (pinged)']] as [v, t] (v)}
             <button type="button" role="radio" aria-checked={f.type === v}
-              onclick={() => { if (f.type !== v) { f.type = v; f.target = v === 'http' ? 'https://' : ''; if (v === 'heartbeat' && f.interval < 300) f.interval = 86400 } }}
+              onclick={() => { if (f.type !== v) { if (v === 'http-steps' && f.type === 'http' && /^https?:\/\/[^/\s]+/.test(f.target)) f.steps = [blankStep(f.target.trim())]; if (v === 'http-steps' && f.timeout < 30) f.timeout = Math.min(30, f.interval); f.type = v; f.target = v === 'http' ? 'https://' : ''; if (v === 'heartbeat' && f.interval < 300) f.interval = 86400 } }}
               class="rounded-full border px-3 py-1.5 text-[12.5px] {f.type === v ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">{t}</button>
           {/each}
         </div>
@@ -137,10 +142,14 @@
           </Field>
         </div>
       {:else}
+      {#if f.type === 'http-steps'}
+        <CheckSteps bind:steps={f.steps} {errs} {tried} />
+      {:else}
       <Field label={f.type === 'http' ? 'URL' : f.type === 'dns' ? 'Name' : 'Host and port'} id="c-target" error={tried ? errs.target : ''}
         hint={f.type === 'http' ? 'Requested with GET; redirects are followed.' : f.type === 'dns' ? 'The name whose record is looked up.' : 'A connection is opened and closed.'}>
         <input id="c-target" class="input mono" bind:value={f.target} autocomplete="off" placeholder={f.type === 'http' ? 'https://shop.example.com/health' : f.type === 'dns' ? 'shop.example.com' : 'db.example.com:5432'} aria-invalid={tried && !!errs.target} />
       </Field>
+      {/if}
       {#if f.type === 'dns'}
         <div class="grid gap-4 sm:grid-cols-2">
           <Field label="Record type" id="c-rec">
@@ -171,13 +180,13 @@
         <Field label="Every (seconds)" id="c-int" error={tried ? errs.interval : ''} hint="30 seconds to a day.">
           <input id="c-int" class="input mono" type="number" min="30" max="86400" bind:value={f.interval} aria-invalid={tried && !!errs.interval} />
         </Field>
-        <Field label="Timeout (seconds)" id="c-to" error={tried ? errs.timeout : ''}>
-          <input id="c-to" class="input mono" type="number" min="1" max="30" bind:value={f.timeout} aria-invalid={tried && !!errs.timeout} />
+        <Field label="Timeout (seconds)" id="c-to" error={tried ? errs.timeout : ''} hint={f.type === 'http-steps' ? 'For all the steps together.' : ''}>
+          <input id="c-to" class="input mono" type="number" min="1" max={timeoutMax} bind:value={f.timeout} aria-invalid={tried && !!errs.timeout} />
         </Field>
       </div>
       {/if}
       {#if cpOnly}
-        <p class="text-[12.5px] text-faint">{f.type === 'dns' ? 'DNS checks' : 'Checks with JSON assertions'} run from the control plane only.</p>
+        <p class="text-[12.5px] text-faint">{f.type === 'dns' ? 'DNS checks' : f.type === 'http-steps' ? 'Multi-step checks' : 'Checks with JSON assertions'} run from the control plane only.</p>
       {:else if f.type !== 'heartbeat'}
         <div class="grid gap-4 sm:grid-cols-2">
           <div>
