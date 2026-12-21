@@ -15838,6 +15838,132 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("branch previews", func(t *testing.T) {
+		root.t = t
+		gt := forgetest.New("gitea", "gitea-good", "bob")
+		gt.Repo("acme/br", "main", "feature/login", "feature/other", "docs/x")
+		gts := httptest.NewTLSServer(gt)
+		defer gts.Close()
+		oldClient := gitforge.Client
+		gitforge.Client = gts.Client()
+		defer func() { gitforge.Client = oldClient }()
+		const proj, id = "itbr", "itbr--staging--web"
+		const env = "br-feature-login"
+		root.call("DELETE", "/api/projects/"+proj+"/environments/"+env+"?purge_data=true", nil)
+		root.call("DELETE", "/api/apps/"+id, nil)
+		root.call("DELETE", "/api/projects/"+proj, nil)
+		root.call("DELETE", "/api/git/connections/br", nil)
+		root.must(200, "PUT", "/api/git/connections/br", map[string]any{"kind": "gitea", "url": gts.URL, "token": "gitea-good"})
+		pv := func(branches ...string) map[string]any {
+			return map[string]any{"environments": []string{"staging"},
+				"previews": map[string]any{"from": "staging", "domain": "br.it.localhost", "branches": branches, "max_branches": 1}}
+		}
+		root.must(422, "PUT", "/api/projects/"+proj, pv("!feature/*"))
+		root.must(422, "PUT", "/api/projects/"+proj, pv("a**"))
+		root.must(200, "PUT", "/api/projects/"+proj, pv("feature/*"))
+		// br- names are kept for branch previews.
+		root.must(422, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"staging", "br-mine"}})
+		root.must(422, "POST", "/api/projects/"+proj+"/environments", map[string]any{"name": "br-mine", "from": "staging"})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"source": map[string]any{"repo": gts.URL + "/acme/br", "git": "br", "watch_paths": []string{"src/**"}},
+			"services": []any{map[string]any{"name": "web", "port": 80}}})
+		gtc, _ := s.store.GetGitConn("br")
+		hook := func(payload map[string]any) map[string]any {
+			payload["repository"] = map[string]any{"full_name": "acme/br"}
+			b, _ := json.Marshal(payload)
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/git/br", bytes.NewReader(b))
+			req.Header.Set("X-Gitea-Event", "push")
+			m := hmac.New(sha256.New, []byte(gtc.WebhookSecret))
+			m.Write(b)
+			req.Header.Set("X-Gitea-Signature", hex.EncodeToString(m.Sum(nil)))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var out map[string]any
+			json.NewDecoder(resp.Body).Decode(&out)
+			if resp.StatusCode != 200 {
+				t.Fatalf("push: %d %v", resp.StatusCode, out)
+			}
+			return out
+		}
+		project := func() any {
+			for _, p := range root.must(200, "GET", "/api/projects", nil).([]any) {
+				if get(p, "name") == proj {
+					return p
+				}
+			}
+			t.Fatalf("no project %s", proj)
+			return nil
+		}
+
+		// A branch the patterns do not cover: no preview.
+		if out := hook(map[string]any{"ref": "refs/heads/docs/x", "after": forgetest.SHA("acme/br@docs/x")}); get(out, "previews", proj, "status") != "ignored" {
+			t.Fatalf("non-matching branch: %v", out)
+		}
+		if envs := fmt.Sprint(get(project(), "environments")); envs != "[staging]" {
+			t.Fatalf("environments after a non-matching push: %s", envs)
+		}
+
+		// A matching branch: the preview br-feature-login, built from the
+		// pushed commit, with a preview domain and the branch listed.
+		head := forgetest.SHA("acme/br@feature/login")
+		out := hook(map[string]any{"ref": "refs/heads/feature/login", "before": strings.Repeat("0", 40), "after": head})
+		if get(out, "previews", proj, "status") != "created" || get(out, "previews", proj, "environment") != env || get(out, "previews", proj, "branch") != "feature/login" {
+			t.Fatalf("matching branch: %v", out)
+		}
+		if bp := get(project(), "branch_previews", env); get(bp, "branch") != "feature/login" || get(bp, "repo") != gts.URL+"/acme/br" {
+			t.Fatalf("branch_previews: %v", get(project(), "branch_previews"))
+		}
+		cp := proj + "--" + env + "--web"
+		a := root.must(200, "GET", "/api/apps/"+cp, nil)
+		if get(a, "app", "source", "ref") != "feature/login" || fmt.Sprint(get(a, "app", "services", 0, "domains")) != "[br-feature-login-web.br.it.localhost]" {
+			t.Fatalf("preview app: %v", a)
+		}
+		if b := root.must(200, "GET", "/api/apps/"+cp+"/builds", nil); !strings.Contains(fmt.Sprint(b), head) {
+			t.Fatalf("preview build: %v", b)
+		}
+		// max_branches 1: another matching branch waits.
+		if out := hook(map[string]any{"ref": "refs/heads/feature/other", "after": forgetest.SHA("acme/br@feature/other")}); get(out, "previews", proj, "status") != "ignored" ||
+			!strings.Contains(fmt.Sprint(get(out, "previews", proj, "reason")), "max 1") {
+			t.Fatalf("over the limit: %v", out)
+		}
+		// The next push to the branch rebuilds the preview, respecting
+		// source.watch_paths; the source app (main) is not built.
+		docs := gt.CommitFiles("acme/br", "feature/login", "Docs", "README.md")
+		out = hook(map[string]any{"ref": "refs/heads/feature/login", "before": head, "after": docs, "commits": []any{map[string]any{"modified": []string{"README.md"}}}, "total_commits": 1})
+		if get(out, "previews", proj, "status") != "building" || !strings.HasPrefix(fmt.Sprint(get(out, "previews", proj, "builds", cp)), "skipped") || len(get(out, "builds").(map[string]any)) != 0 {
+			t.Fatalf("docs push to the branch: %v", out)
+		}
+		code := gt.CommitFiles("acme/br", "feature/login", "Code", "src/main.go")
+		out = hook(map[string]any{"ref": "refs/heads/feature/login", "before": docs, "after": code, "commits": []any{map[string]any{"modified": []string{"src/main.go"}}}, "total_commits": 1})
+		if r := fmt.Sprint(get(out, "previews", proj, "builds", cp)); get(out, "previews", proj, "status") != "building" || r == "" || strings.HasPrefix(r, "skipped") || strings.HasPrefix(r, "error") {
+			t.Fatalf("code push to the branch: %v", out)
+		}
+		// Not in the project file.
+		if doc := root.must(200, "GET", "/api/projects/"+proj+"/export?format=json", nil); get(doc, "environments", env) != nil {
+			t.Fatalf("export has the branch preview: %v", doc)
+		}
+
+		// Deleting the branch removes the preview.
+		out = hook(map[string]any{"ref": "refs/heads/feature/login", "before": code, "after": strings.Repeat("0", 40)})
+		if get(out, "previews", proj, "status") != "deleted" || get(out, "previews", proj, "environment") != env {
+			t.Fatalf("branch deleted: %v", out)
+		}
+		p := project()
+		if envs := fmt.Sprint(get(p, "environments")); envs != "[staging]" || get(p, "branch_previews") != nil {
+			t.Fatalf("after the deletion: %s %v", envs, get(p, "branch_previews"))
+		}
+		root.must(404, "GET", "/api/apps/"+cp, nil)
+		if recs, _ := s.store.BranchPreviews(proj); len(recs) != 0 {
+			t.Fatalf("branch record left: %v", recs)
+		}
+
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		root.must(204, "DELETE", "/api/projects/"+proj, nil)
+		root.must(204, "DELETE", "/api/git/connections/br", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

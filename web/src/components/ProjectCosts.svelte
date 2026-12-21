@@ -56,7 +56,7 @@
   function editBudget() {
     const b = p?.budget ?? {}
     bf = { monthly: b.monthly ?? '', basis: b.basis ?? 'reserved', thresholds: (b.thresholds ?? [80, 100]).join(', '),
-      envs: Object.fromEntries((p?.environments ?? []).filter((e) => !e.startsWith('pr-')).map((e) => [e, b.environments?.[e] ?? ''])) }
+      envs: Object.fromEntries((p?.environments ?? []).filter((e) => !e.startsWith('pr-') && !e.startsWith('br-')).map((e) => [e, b.environments?.[e] ?? ''])) }
     bOpen = true
   }
   async function saveB(e) {

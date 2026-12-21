@@ -8,13 +8,14 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }] }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
+    branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
     budget: { monthly: 60, environments: { production: 40 }, basis: 'reserved', thresholds: [80, 100] },
     ephemeral: { preview: { from: 'staging', created_by: 'peter', created: new Date(Date.now() - 3 * 3600e3).toISOString(), expires: new Date(Date.now() + 5 * 3600e3).toISOString(), status: 'active' } },
-    apps: { production: 3, staging: 2, preview: 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
+    apps: { production: 3, staging: 2, preview: 1, 'br-feature-checkout': 1 }, dbs: { production: 2, staging: 1, 'pr-412': 1 } },
   { name: 'blog', description: 'Company blog on Ghost', environments: ['production'], apps: { production: 1 }, dbs: { production: 1 },
     freezes: [{ from: new Date(Date.now() - 2 * 3600e3).toISOString(), until: new Date(Date.now() + 30 * 3600e3).toISOString(), reason: 'launch week: content only' }] },
   { name: 'analytics', description: 'Self-hosted Plausible', environments: ['production', 'staging'],
@@ -39,6 +40,8 @@ const apps = [
     domains: ['api.staging.shop.example.com'], status: 'awaiting build', services: [svc('api', 3000, 1, 0)] },
   { id: 'shop--preview--web', name: 'web', project: 'shop', environment: 'preview', image: 'ghcr.io/acme/shop:pr-412',
     domains: ['pr-412.shop.example.com'], status: 'running', services: [svc('web', 8080, 0, 0, { sleeping: true, sleep_after: '30m' })] },
+  { id: 'shop--br-feature-checkout--web', name: 'web', project: 'shop', environment: 'br-feature-checkout', image: 'registry.flotila.internal/shop--br-feature-checkout--web:9f3c2a1',
+    domains: ['br-feature-checkout-web.preview.shop.example.com'], status: 'running', services: [svc('web', 8080, 0, 0, { sleeping: true, sleep_after: '30m' })] },
   { id: 'blog--production--ghost', name: 'ghost', project: 'blog', environment: 'production', image: 'ghost:6-alpine',
     domains: ['blog.example.com'], status: 'running', services: [svc('ghost', 2368, 1, 1)] },
   { id: 'analytics--production--plausible', name: 'plausible', project: 'analytics', environment: 'production',
@@ -3450,10 +3453,10 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     let budget = body.budget === undefined ? pr.budget : body.budget
     if (budget && !(budget.monthly > 0) && !Object.values(budget.environments ?? {}).some((v) => v > 0)) budget = undefined
     if (budget) budget = { ...budget, basis: budget.basis || 'reserved', thresholds: [...new Set(budget.thresholds?.length ? budget.thresholds : [80, 100])].sort((x, y) => x - y) }
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
     const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
     if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/slo$/))) return { services: sloViews([decodeURIComponent(m[1])], true) }

@@ -418,12 +418,25 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var push struct {
-		Ref   string `json:"ref"`
-		After string `json:"after"`
+		Ref     string `json:"ref"`
+		After   string `json:"after"`
+		Deleted bool   `json:"deleted"` // GitHub
 	}
 	if err := json.Unmarshal(body, &push); err != nil {
 		httpErr(w, 400, err)
 		return
+	}
+	ch := parsePush(body)
+	// A push to (or the deletion of) another branch: a branch preview?
+	if branch, ok := strings.CutPrefix(push.Ref, "refs/heads/"); ok && branch != a.Source.Ref {
+		deleted := push.Deleted || (push.After != "" && strings.Trim(push.After, "0") == "")
+		if code, res := s.branchPush(r, a, branch, push.After, deleted, ch); res != nil {
+			if code != 200 {
+				w.WriteHeader(code)
+			}
+			writeJSON(w, res)
+			return
+		}
 	}
 	if push.Ref != "refs/heads/"+a.Source.Ref && push.Ref != "refs/tags/"+a.Source.Ref {
 		w.WriteHeader(http.StatusAccepted)
@@ -434,7 +447,6 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	if shaRe.MatchString(push.After) && strings.Trim(push.After, "0") != "" {
 		ref = push.After // build exactly the pushed commit
 	}
-	ch := parsePush(body)
 	if skip, reason := s.watchSkip(a, ch); skip {
 		s.skipBuild(a, ref, reason, ch)
 		writeJSON(w, map[string]string{"status": "skipped", "reason": reason})

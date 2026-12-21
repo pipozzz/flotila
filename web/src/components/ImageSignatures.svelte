@@ -11,7 +11,7 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let { p, save } = $props() // save(signatures, message)
-  const envs = $derived(p.environments.filter((e) => !/^pr-\d+$/.test(e)))
+  const envs = $derived(p.environments.filter((e) => !/^(pr-\d+$|br-)/.test(e)))
   const cur = $derived(p.signatures ?? null)
 
   const toForm = (s) => ({ require: !!s?.require, sign_builds: !!s?.sign_builds, environments: [...(s?.environments ?? [])], keys: (s?.keys ?? []).map((k) => ({ ...k })),

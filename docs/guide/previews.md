@@ -35,6 +35,51 @@ Requests from forks are ignored: a preview gets staging's env variables, so
 only branches of the repository itself are deployed. At most `max` previews
 (default 5) run at once; further requests are ignored until one closes.
 
+## Branch previews
+
+Pushed branches can get previews too, without a pull request:
+
+```json
+"previews": {"from": "staging", "domain": "preview.example.com",
+  "branches": ["feature/*", "release/**", "!feature/wip-*"], "max_branches": 5}
+```
+
+A push to a branch matching one of the `branches` patterns (`*` stays
+within one `/` segment, `**` spans any number of them, `!` excludes) that
+reaches the webhook of an app in `from` (or its
+[GitHub](/guide/github) or [GitLab/Gitea](/guide/gitlab) connection)
+creates `br-<slug>`: a copy of `staging` exactly like a pull request's,
+with the same [data](#data-in-preview-databases), sleep and domains
+(`br-<slug>-<app>.<domain>`). The slug is the branch in lowercase with
+everything but letters and digits turned into single dashes, cut to 27
+characters (`feature/Login` is `br-feature-login`); when that name is
+taken (`feature-login` and `feature/login` slug alike) the second branch
+gets `br-<slug>-<hash>`.
+
+- **new pushes**: the preview's apps from the repository rebuild at the
+  pushed commit; apps with [`source.watch_paths`](/guide/builds) skip pushes
+  that change none of their files, like any push. The creating push
+  is checked against the source app's watch paths as well.
+- **branch deleted** (a push whose `after` is all zeros, GitHub's
+  `deleted`): the environment is deleted with its data, like a closed
+  request. A branch preview of a branch that no longer matches the
+  patterns is still updated and removed.
+- A branch an app of `from` follows never gets a preview, and tags
+  never do.
+
+At most `max_branches` branch previews (default 5, 1-50) run at once,
+counted apart from the pull request previews' `max`; further branches are
+ignored until one goes. Commit statuses and GitHub deployments (transient,
+inactive once the branch is deleted) are reported as for pull request
+previews; there is no comment, as there is no request to comment on. The
+project's list (`GET /api/projects`) shows each branch preview's branch in
+`branch_previews`, the project page next to the environment.
+
+Environments starting with `br-` are kept for branch previews: new ones
+cannot be added by hand (422), and they are treated as previews
+everywhere (`flotila.yaml` export leaves them out, apply never removes
+them).
+
 ## Data in preview databases
 
 A preview's databases start empty. `previews.data` gives a database of the

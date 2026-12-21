@@ -6,14 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
 )
-
-var previewEnvRe = regexp.MustCompile(`^pr-[0-9]+$`)
 
 // pullRequest is a pull (GitHub) or merge (GitLab) request event, reduced
 // to what previews need.
@@ -172,22 +169,12 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			ignore("no preview " + env)
 			return
 		}
-		if apps, _, err := s.contents(p.Name); err == nil {
-			s.inactivateGitHub(apps[env]) // before the apps (and their records) go
-		}
-		out, err := s.removeEnvironment(r, p, env, true)
+		res, err := s.closePreview(r, p, env)
 		if err != nil {
 			httpErr(w, 500, err)
 			return
 		}
-		status := "deleted"
-		for _, x := range out {
-			if x.Error != "" {
-				status = "partial" // the next close event (or DELETE) retries
-			}
-		}
-		slog.Info("preview closed", "project", p.Name, "env", env, "status", status)
-		writeJSON(w, map[string]any{"status": status, "environment": env, "deleted": out})
+		writeJSON(w, res)
 		return
 	}
 	if !pr.SameRepo {
@@ -205,7 +192,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 	if !exists {
 		n := 0
 		for _, e := range p.Environments {
-			if previewEnvRe.MatchString(e) {
+			if app.IsPRPreviewEnv(e) {
 				n++
 			}
 		}
@@ -213,43 +200,92 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			ignore(fmt.Sprintf("%d previews running (max %d)", n, p.Previews.Max))
 			return
 		}
-		pv := p.Previews
-		vdata := s.queueVolumeData(p, pv.Data, pv.From, env)
-		out, status, err := s.copyEnvironment(r, p, pv.From, env, copyOpts{
-			Refs:       map[string]string{a.Source.Repo: pr.Branch},
-			Domains:    func(an, svc string) []string { return []string{pv.PreviewDomain(pr.Number, an, svc)} },
-			SleepAfter: pv.SleepAfter,
-		})
+		res, status, err := s.openPreview(r, p, env, a.Source.Repo, pr.Branch)
 		if err != nil {
 			httpErr(w, status, err)
 			return
-		}
-		data := s.queuePreviewData(p, pv.From, env)
-		for k, v := range vdata {
-			if data == nil {
-				data = map[string]string{}
-			}
-			data[k] = v
-		}
-		slog.Info("preview opened", "project", p.Name, "env", env, "branch", pr.Branch)
-		res := map[string]any{"status": "created", "environment": env, "created": out}
-		if len(data) > 0 {
-			res["data"] = data
 		}
 		writeJSON(w, res)
 		return
 	}
 	// update (or a reopen of an existing preview): rebuild this repository's apps.
-	apps, _, err := s.contents(p.Name)
+	builds, err := s.rebuildPreview(p.Name, env, a.Source.Repo, ref, nil)
 	if err != nil {
 		httpErr(w, 500, err)
 		return
 	}
+	writeJSON(w, map[string]any{"status": "building", "environment": env, "builds": builds})
+}
+
+// openPreview copies the project's preview source environment to env,
+// building the apps of repo from branch, and queues the previews' data.
+// The result is the webhook's answer.
+func (s *Server) openPreview(r *http.Request, p *app.Project, env, repo, branch string) (map[string]any, int, error) {
+	pv := p.Previews
+	vdata := s.queueVolumeData(p, pv.Data, pv.From, env) // before the copy: its apps start held
+	out, status, err := s.copyEnvironment(r, p, pv.From, env, copyOpts{
+		Refs:       map[string]string{repo: branch},
+		Domains:    func(an, svc string) []string { return []string{pv.EnvDomain(env, an, svc)} },
+		SleepAfter: pv.SleepAfter,
+	})
+	if err != nil {
+		return nil, status, err
+	}
+	data := s.queuePreviewData(p, pv.From, env)
+	for k, v := range vdata {
+		if data == nil {
+			data = map[string]string{}
+		}
+		data[k] = v
+	}
+	slog.Info("preview opened", "project", p.Name, "env", env, "branch", branch)
+	res := map[string]any{"status": "created", "environment": env, "created": out}
+	if len(data) > 0 {
+		res["data"] = data
+	}
+	return res, 200, nil
+}
+
+// closePreview deletes a preview environment and its data, the same
+// teardown as DELETE …/environments/{env}?purge_data=true.
+func (s *Server) closePreview(r *http.Request, p *app.Project, env string) (map[string]any, error) {
+	if apps, _, err := s.contents(p.Name); err == nil {
+		s.inactivateGitHub(apps[env]) // before the apps (and their records) go
+	}
+	out, err := s.removeEnvironment(r, p, env, true)
+	if err != nil {
+		return nil, err
+	}
+	status := "deleted"
+	for _, x := range out {
+		if x.Error != "" {
+			status = "partial" // the next close event (or DELETE) retries
+		}
+	}
+	slog.Info("preview closed", "project", p.Name, "env", env, "status", status)
+	return map[string]any{"status": status, "environment": env, "deleted": out}, nil
+}
+
+// rebuildPreview builds the apps of repo in a preview environment at ref.
+// With the push's changes (ch), apps with source.watch_paths skip it like
+// any push.
+func (s *Server) rebuildPreview(project, env, repo, ref string, ch *pushChanges) (map[string]string, error) {
+	apps, _, err := s.contents(project)
+	if err != nil {
+		return nil, err
+	}
 	builds := map[string]string{}
 	for _, id := range apps[env] {
 		pa, err := s.store.Get(id)
-		if err != nil || pa.Source == nil || pa.Source.Repo != a.Source.Repo {
+		if err != nil || pa.Source == nil || pa.Source.Repo != repo {
 			continue
+		}
+		if ch != nil {
+			if skip, reason := s.watchSkip(pa, ch); skip {
+				s.skipBuild(pa, ref, reason, ch)
+				builds[id] = "skipped: " + reason
+				continue
+			}
 		}
 		if b, err := s.startBuild(pa, ref); err != nil {
 			builds[id] = "error: " + err.Error()
@@ -257,5 +293,5 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 			builds[id] = b
 		}
 	}
-	writeJSON(w, map[string]any{"status": "building", "environment": env, "builds": builds})
+	return builds, nil
 }
