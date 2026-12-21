@@ -14702,9 +14702,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if r := result(hook(map[string]any{"before": head, "after": docs, "commits": files("docs/intro.md", "services/api/README.md", "services/web/main.go"), "total_commits": 1})); !strings.HasPrefix(r, "skipped: no changed file matches") {
 			t.Fatalf("docs push: %q", r)
 		}
+		// Not necessarily first: the app's initial build may share the second.
 		b := root.must(200, "GET", "/api/apps/"+id+"/builds", nil)
-		if get(b, 0, "status") != "skipped" || get(b, 0, "ref") != docs || !strings.Contains(fmt.Sprint(get(b, 0, "reason")), "3 files changed") ||
-			fmt.Sprint(get(b, 0, "files")) != "[docs/intro.md services/api/README.md services/web/main.go]" {
+		var sk any
+		for _, x := range b.([]any) {
+			if get(x, "status") == "skipped" && get(x, "ref") == docs {
+				sk = x
+			}
+		}
+		if sk == nil || !strings.Contains(fmt.Sprint(get(sk, "reason")), "3 files changed") ||
+			fmt.Sprint(get(sk, "files")) != "[docs/intro.md services/api/README.md services/web/main.go]" {
 			t.Fatalf("skipped build: %v", b)
 		}
 		s.flushEvents()
@@ -15028,7 +15035,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if r := row(v, "citext"); get(r, "wanted") != true || get(r, "installed_version") == "" || get(r, "droppable") == true {
 			t.Fatalf("citext %v", r)
 		}
-		if r := row(v, "hstore"); r == nil || get(r, "installed_version") != "" || get(r, "allowed") != true {
+		if r := row(v, "hstore"); r == nil || (get(r, "installed_version") != nil && get(r, "installed_version") != "") || get(r, "allowed") != true {
 			t.Fatalf("hstore %v", r)
 		}
 		// Omitted keeps the list; a save of a running database creates them.
