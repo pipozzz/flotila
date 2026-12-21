@@ -2855,6 +2855,25 @@ none of this: they keep writing during the update, which is safe for
 migrations 1–2 (they only add fields old code ignores and compatibility code
 still reads old records).
 
+Platform jobs rendered from records (database and app backups, restore
+drills, WAL streams; `server/rerender.go`) are re-rendered once per
+control-plane version rather than by a schema migration: a migration
+changes stored data, while these jobs only need the release's renderer,
+and a new release with the same schema still has to reach them. Each job
+is registered with `flotila.spec`, a hash of its rendered spec (the key
+itself left out), so the loop compares hashes instead of diffing Nomad's
+canonicalized job (defaults filled in, which never matches the render)
+and an unchanged job gets no new version. The loop only re-registers jobs
+that exist, through the same sync functions a save uses (variables
+included), and skips a periodic job with a run in progress so a long
+backup is never mixed up with a new spec in flight; it retries those (and
+failures) every 30 minutes and records the version done in
+`flotila/rerender`. Pinning a snapshot does the same for that one backup
+job without the skip (only the periodic parent changes), because the pin
+is only safe once the forget keeps it. Cron jobs and the database and app
+jobs are left out: they are the user's workload and change at their next
+save or deploy.
+
 ### Production Nomad settings
 - `server { failover_heartbeat_ttl = "30s" }`: default 5m delays rescheduling
   of everything on a dead *leader* node by 5 minutes.

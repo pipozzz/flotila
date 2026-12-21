@@ -519,6 +519,12 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 	if err := s.syncDrill(d); err != nil {
 		return err
 	}
+	return s.syncDBBackupJob(d)
+}
+
+// syncDBBackupJob registers the backup job of a database with its
+// variable, or removes both.
+func (s *Server) syncDBBackupJob(d *app.Database) error {
 	id := render.BackupJobID(d.ID)
 	if d.Backup == nil {
 		if err := s.purgeJob(id, sysW); err != nil {
@@ -539,7 +545,7 @@ func (s *Server) syncDBBackup(d *app.Database) error {
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), vars); err != nil {
 		return err
 	}
-	_, _, err = s.nomad.Jobs().Register(render.DBBackupJob(d), sysW)
+	_, _, err = s.nomad.Jobs().Register(render.Stamp(render.DBBackupJob(d)), sysW)
 	return err
 }
 
@@ -560,7 +566,7 @@ func (s *Server) syncWAL(d *app.Database) error {
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), map[string]string{"PASSWORD": pw}); err != nil {
 		return err
 	}
-	_, _, err = s.nomad.Jobs().Register(render.WALJob(d), sysW)
+	_, _, err = s.nomad.Jobs().Register(render.Stamp(render.WALJob(d)), sysW)
 	return err
 }
 

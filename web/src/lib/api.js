@@ -685,6 +685,9 @@ export const api = {
   imageRetention: () => req('GET', '/api/registry/retention'),
   putImageRetention: (body) => req('PUT', '/api/registry/retention', body),
   runImageRetention: () => req('POST', '/api/registry/retention/run'),
+  // Platform jobs (backups, drills, WAL) re-rendered after an upgrade: the last run, Re-render now.
+  rerender: () => req('GET', '/api/system/rerender'),
+  runRerender: () => req('POST', '/api/system/rerender'),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   // This replica's own numbers (admin): request rate, errors, routes, loops and leases.

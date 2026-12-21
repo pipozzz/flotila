@@ -763,7 +763,16 @@ child job as pending, the reconcile loop tags its run's snapshots in both
 repositories; a project's `backups.max_pinned` (default 10) per
 repository; `flotila db backup -pin`, `db pin|unpin`; `app/backuppins.go`,
 `store/backuppins.go`, `server/backuppins.go`, `render/backuppins.go`,
-docs/guide/databases.md).
+docs/guide/databases.md); platform jobs re-rendered after an upgrade
+(database/app backup, drill and WAL jobs registered with meta
+`flotila.spec` = `render.SpecHash`; once per control-plane version under a
+lease the existing ones whose hash differs are re-registered through the
+save's sync functions, a periodic one with a run in progress skipped and
+retried every 30 min, `flotila/rerender` records the run, `jobs_rerendered`
+event, health check `rerender`, `GET/POST /api/system/rerender`, Platform
+jobs card on Components; a pin re-registers its backup job;
+`render/spec.go`, `server/rerender.go`, `store/rerender.go`,
+docs/guide/upgrading.md).
 
 What is planned next: the open GitHub issues.
 

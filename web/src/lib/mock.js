@@ -1275,6 +1275,16 @@ function retentionMock(method, p, body) {
   return { ...retention, default_keep_images: 20, registry: 'registry.example.com', last_run: retentionRun }
 }
 
+// Platform jobs re-rendered after the upgrade to the mock's version.
+let rerenderRun = { version: 'v0.9.0', last: new Date(Date.now() - 3 * 3600e3).toISOString(), jobs: 14, current: 9,
+  updated: ['flotila-backup-shop--production--db', 'flotila-backup-shop--production--cache', 'flotila-drill-shop--production--db', 'flotila-backup-shop--staging--db', 'flotila-wal-shop--production--db'],
+  skipped: [], failed: [] }
+function rerenderMock(method) {
+  if (method === 'POST') rerenderRun = { ...rerenderRun, last: new Date().toISOString(), by: 'admin', current: rerenderRun.jobs, updated: [], skipped: [], failed: [] }
+  const r = rerenderRun
+  return { version: 'v0.9.0', done: !r.skipped.length && !r.failed.length, last_run: structuredClone(r) }
+}
+
 // Deploy explanations: plausible crashes on a missing secret; the other
 // apps are fine. A version (Deploys tab) explains plausible's deploy 3
 // (and 2: a failing command health check).
@@ -3058,6 +3068,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p, body)
   if (p.startsWith('/api/registry/retention')) return retentionMock(method, p, body)
+  if (p === '/api/system/rerender') return rerenderMock(method)
   if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
   if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages)$/.test(p)) return scanMock(method, p, body, url)
   if (p === '/api/edge/waf') return wafMock(url.searchParams.get('domain'))

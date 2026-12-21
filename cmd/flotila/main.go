@@ -132,6 +132,7 @@ func main() {
 	go srv.ImageRetention(ctx, 5*time.Minute)
 	go srv.TemplateRegistries(ctx, 5*time.Minute)
 	go srv.MetricsToken(ctx, 10*time.Minute)
+	go srv.Rerender(ctx, 5*time.Minute)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

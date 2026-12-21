@@ -15449,6 +15449,99 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("re-render platform jobs", func(t *testing.T) {
+		// A backup job left as an older release registered it (no
+		// --keep-tag, another spec hash) is re-registered once per
+		// version by the loop; a forced run finds it current.
+		root.t = t
+		const p = "itrerender"
+		id := p + "--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}})
+		bid := render.BackupJobID(id)
+		job, _, err := nc.Jobs().Info(bid, sysQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := s.store.GetDB(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := render.SpecHash(render.DBBackupJob(d))
+		if job.Meta[render.SpecMeta] != want {
+			t.Fatalf("spec hash %q, want %q", job.Meta[render.SpecMeta], want)
+		}
+		resticArgs := func(j *api.Job) string {
+			for _, tk := range j.TaskGroups[0].Tasks {
+				if tk.Name == "restic" {
+					return tk.Config["args"].([]any)[0].(string)
+				}
+			}
+			t.Fatal("no restic task")
+			return ""
+		}
+		// Behind flotila's back: the spec of a release before pins.
+		for _, tk := range job.TaskGroups[0].Tasks {
+			if tk.Name == "restic" {
+				tk.Config["args"] = []any{strings.ReplaceAll(resticArgs(job), " --keep-tag flotila-pinned", "")}
+			}
+		}
+		job.Meta[render.SpecMeta] = "0123456789abcdef"
+		if _, _, err := nc.Jobs().Register(job, sysW); err != nil {
+			t.Fatal(err)
+		}
+		old, err := s.store.RerenderRun()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.store.PutRerenderRun(old)
+		if err := s.store.PutRerenderRun(&store.RerenderRun{Version: "v0.0.1"}); err != nil { // the version before the upgrade
+			t.Fatal(err)
+		}
+		var run *store.RerenderRun
+		s.loopRun("rerender", func() { run, err = s.rerenderOnce(time.Now().UTC(), false, "") })
+		if err != nil || run == nil || run.Version != Version || !slices.Contains(run.Updated, bid) {
+			t.Fatalf("rerender run %+v: %v", run, err)
+		}
+		job, _, err = nc.Jobs().Info(bid, sysQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if job.Meta[render.SpecMeta] != want || !strings.Contains(resticArgs(job), "--keep-tag flotila-pinned") {
+			t.Fatalf("not re-rendered: %v %s", job.Meta, resticArgs(job))
+		}
+		// Done for this version: the loop does nothing (it returns the
+		// last run unchanged); a forced run finds the job current.
+		first := run.Last
+		s.loopRun("rerender", func() { run, err = s.rerenderOnce(time.Now().UTC(), false, "") })
+		if err != nil || !run.Last.Equal(first) || run.Version != Version {
+			t.Fatalf("second run %+v: %v", run, err)
+		}
+		v := root.must(200, "POST", "/api/system/rerender", nil)
+		if get(v, "version") != Version || get(v, "last_run", "version") != Version || strings.Contains(fmt.Sprint(get(v, "last_run", "updated")), bid) {
+			t.Fatalf("forced run: %v", v)
+		}
+		if v := root.must(200, "GET", "/api/system/rerender", nil); get(v, "last_run", "jobs") == 0.0 {
+			t.Fatalf("last run: %v", v)
+		}
+		s.flushEvents()
+		if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=jobs_rerendered", nil)); !strings.Contains(ev, "re-registered") {
+			t.Fatalf("jobs_rerendered event: %s", ev)
+		}
+		rep := root.must(200, "GET", "/api/health/checks?refresh=true", nil)
+		found := false
+		for _, c := range get(rep, "checks").([]any) {
+			if get(c, "id") == "rerender" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("no rerender health check: %v", rep)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

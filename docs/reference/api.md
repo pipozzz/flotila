@@ -230,6 +230,12 @@ GET    /api/system               build version, data schema (known/stored), read
                                  migration history, backups (admin), "memory_oversubscription"
                                  (Nomad honours memory_max_mb; absent: unknown)
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
+GET    /api/system/rerender      platform jobs re-rendered after an upgrade (admin): {"version",
+                                 "done", "last_run": {"version","last","by","jobs","current",
+                                 "updated":[job],"skipped":[job],"failed":["job: error"],"error"}}
+POST   /api/system/rerender      re-render every backup, drill and WAL job now: re-registers those
+                                 this version renders otherwise (spec hash in meta flotila.spec);
+                                 → the same view (409 while another replica runs it)
 GET    /api/projects             with environments and app/database counts
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","databases","volumes","volume_gb"}} (admin); only empty

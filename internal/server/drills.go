@@ -53,7 +53,7 @@ func (s *Server) syncDrill(d *app.Database) error {
 	if err := s.store.PutVar(render.SystemNamespace, store.EnvPath(id), copied); err != nil {
 		return err
 	}
-	_, _, err = s.nomad.Jobs().Register(render.DrillJob(d), sysW)
+	_, _, err = s.nomad.Jobs().Register(render.Stamp(render.DrillJob(d)), sysW)
 	return err
 }
 

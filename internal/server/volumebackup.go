@@ -146,6 +146,9 @@ func (s *Server) backupApp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if body.Pin {
+		s.rerenderOwner(a.ID) // the run keeps the pinned tag (--keep-tag)
+	}
 	s.startBackup(w, r, a.ID, body, false)
 }
 
