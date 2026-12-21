@@ -3992,9 +3992,12 @@ const checkDefs = [
     locations: ['control-plane', 'edge'], down_when: 'majority', edge_down: 'edge:edge-sgp-1', cert_expiry_days: 14,
     certInfo: { subject: 'shop.example.com', issuer: 'R11', names: ['shop.example.com', 'www.shop.example.com'], days: 71, fingerprint: '4f2a9c0d7e1b3a5c8d6e0f2a4b6c8d0e1f3a5b7c9d0e2f4a6b8c0d1e3f5a7b9c' } },
   { id: 'shop--api', project: 'shop', name: 'api', type: 'http', target: 'https://api.shop.example.com/health', interval_seconds: 30, timeout_seconds: 5, expect_status: '200', base: 45, flaky: 0.001, cert_expiry_days: 14,
+    json: [{ path: 'status', op: 'equals', value: 'ok' }, { path: 'checks.0.healthy', op: 'equals', value: true }],
     certInfo: { subject: 'api.shop.example.com', issuer: 'R10', names: ['api.shop.example.com'], days: 6, fingerprint: '9b1d3f5a7c9e0b2d4f6a8c0e1b3d5f7a9c0e2b4d6f8a0c1e3b5d7f9a1c3e5b7d' } },
   { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true, cert_expiry_days: 21,
     certInfo: { subject: 'pay.example.com', issuer: 'Sectigo RSA Domain Validation Secure Server CA', names: ['pay.example.com', '*.pay.example.com'], days: 160, fingerprint: '0c2e4a6b8d0f1a3c5e7b9d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c' } },
+  { id: 'shop--dns', project: 'shop', name: 'dns', type: 'dns', target: 'shop.example.com', interval_seconds: 300, timeout_seconds: 5, base: 18, flaky: 0.002,
+    dns: { record: 'A', resolver: '1.1.1.1:53', values: ['203.0.113.10', '203.0.113.11'], match: 'any' } },
   { id: 'shop--postgres', project: 'shop', name: 'postgres', type: 'tcp', target: 'db.shop.internal:5432', interval_seconds: 60, timeout_seconds: 5, base: 2, flaky: 0 },
   { id: 'shop--nightly-export', project: 'shop', name: 'nightly-export', type: 'heartbeat', target: '', interval_seconds: 86400, grace_seconds: 1800, timeout_seconds: 0, base: 420000, flaky: 0.001, token: '3f9a1c7e5b2d40a8c6e1f7b9d3a5c8e2f014' },
 ]
@@ -4151,7 +4154,7 @@ function uptimeMock(method, p, body, url) {
     let c = checksMock.find((x) => x.id === id)
     if (m[2]) {
       if (!c) fail(404, 'not found')
-      const r = c.recent.at(-1).ok ? { time: new Date().toISOString(), ok: true, ms: 120, code: 200 } : { time: new Date().toISOString(), ok: false, ms: 5000, error: c.recent.at(-1).error }
+      const r = c.recent.at(-1)?.ok !== false ? { time: new Date().toISOString(), ok: true, ms: c.type === 'dns' ? 18 : 120, ...(c.type === 'http' ? { code: 200 } : {}) } : { time: new Date().toISOString(), ok: false, ms: 5000, error: c.recent.at(-1).error }
       c.recent.push(r); c.recent.shift(); return r
     }
     if (method === 'GET') { if (!c) fail(404, 'not found'); return checkView(c, true) }
@@ -4162,6 +4165,21 @@ function uptimeMock(method, p, body, url) {
     if (body?.cert_expiry_days !== undefined && !(body.cert_expiry_days >= 0 && body.cert_expiry_days <= 365)) fail(422, 'cert_expiry_days: 0 (off) to 365')
     const [project, name] = id.split('--')
     if (!c) { c = { id, project, name, created_by: 'admin', created: new Date().toISOString(), recent: [], days: [], hours: [] }; checksMock.push(c) }
+    if (body?.type === 'dns') {
+      if (!/^[A-Za-z0-9_.-]+$/.test(body.target ?? '')) fail(422, 'target: a DNS name, e.g. example.com')
+      if ((body.locations ?? []).some((l) => l.startsWith('edge'))) fail(422, 'locations: dns checks and json assertions run from the control plane only')
+      body.dns = { record: 'A', match: 'any', ...body.dns }
+      if (!['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'].includes(body.dns.record)) fail(422, 'dns.record: A, AAAA, CNAME, MX, TXT, NS')
+      if (body.dns.resolver && !body.dns.resolver.includes(':')) body.dns.resolver += ':53'
+      if (!body.dns.resolver) delete body.dns.resolver
+      if (!body.dns.values?.length) delete body.dns.values
+    }
+    if ((body?.json ?? []).length > 5) fail(422, 'json: at most 5 assertions')
+    if ((body?.json ?? []).length && (body.locations ?? []).some((l) => l.startsWith('edge'))) fail(422, 'locations: dns checks and json assertions run from the control plane only')
+    if (body && !body.json?.length) delete body.json
+    if (body?.type !== 'dns') delete c.dns
+    if (!body?.json) delete c.json
+    if (body?.locations?.length === 1 && body.locations[0] === 'control-plane') body.locations = []
     Object.assign(c, { type: 'http', ...body })
     if (!/^https:/.test(c.target ?? '') || c.type !== 'http') { delete c.cert_expiry_days; delete c.ignore_tls } else c.cert_expiry_days ??= 14
     if (c.type === 'heartbeat' && (!c.token || url?.searchParams.get('rotate_token') === 'true')) c.token = Math.random().toString(16).slice(2).padEnd(36, '0')

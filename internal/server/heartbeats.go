@@ -34,7 +34,7 @@ const (
 
 func validHeartbeat(c *store.Check) error {
 	c.Target = strings.TrimSpace(c.Target)
-	if c.Target != "" || c.Expect != "" || c.Keyword != "" {
+	if c.Target != "" || c.Expect != "" || c.Keyword != "" || len(c.JSON) > 0 || c.DNS != nil {
 		return errors.New("a heartbeat check has no target, expect_status or keyword: it is pinged")
 	}
 	if c.Interval == 0 {

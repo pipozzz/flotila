@@ -1,7 +1,7 @@
 # Uptime checks and status pages
 
 flotila can watch your sites from the outside: an **uptime check** requests
-a URL or opens a TCP connection on a schedule, keeps 90 days of results and
+a URL, opens a TCP connection or looks up a DNS record on a schedule, keeps 90 days of results and
 raises the `check_down` [alert](/guide/notifications#alerts) when it keeps
 failing. A **status page** shows chosen checks to your users, with 90 days
 of daily uptime and the incidents you write, at `/status/<name>` or on its
@@ -15,12 +15,14 @@ Uptime → **New check** (deployer), or `PUT /api/checks/<project>--<name>`:
 
 | Field | |
 |---|---|
-| `type` | `http` (default) or `tcp` |
-| `target` | an `http://` or `https://` URL (GET, redirects followed), or `host:port` for `tcp` |
+| `type` | `http` (default), `tcp`, `dns` or `heartbeat` |
+| `target` | an `http://` or `https://` URL (GET, redirects followed), `host:port` for `tcp`, or the name for `dns` |
 | `interval_seconds` | 30 to 86400, default 60 |
 | `timeout_seconds` | 1 to 30, at most the interval, default 10 |
 | `expect_status` | HTTP: accepted codes and ranges, default `200-399` (e.g. `200,204`) |
 | `keyword` | HTTP: the response body must contain this text (first MiB) |
+| `json` | HTTP: up to 5 assertions on the JSON body, see [JSON assertions](#json-assertions) |
+| `dns` | DNS: `record`, `resolver`, `values`, `match`, see [DNS checks](#dns-checks) |
 | `ignore_tls` | HTTPS: a certificate that does not verify (self-signed, expired, another name) is not a failure |
 | `cert_expiry_days` | HTTPS: `cert_expiring` fires this many days before the certificate expires, default 14, `0` off; see [TLS certificates](#tls-certificates) |
 | `paused` | not run, no alert |
@@ -49,6 +51,71 @@ the internet would see only for public URLs going through the edge. A
 check of an internal address (a database port, a service on a private
 network) works as well, but does not prove the edge or DNS work.
 
+### JSON assertions
+
+An HTTP check of an API's health endpoint can test values in the JSON
+body, not only the status and a keyword. `json` holds up to 5 assertions;
+all must pass:
+
+| Field | |
+|---|---|
+| `path` | keys and array indices separated by dots: `data.status`, `items.0.ok` (a key containing a dot cannot be addressed) |
+| `op` | `equals` (default), `not_equals` or `exists` |
+| `value` | for `equals` and `not_equals`: a string, number, boolean or `null`; a string also matches a number or boolean written the same way (`"200"` = `200`, `"true"` = `true`) |
+
+```sh
+curl -X PUT $FLOTILA/api/checks/shop--api -H "Authorization: Bearer $TOKEN" \
+  -d '{"target":"https://api.shop.example.com/health","json":[
+        {"path":"status","op":"equals","value":"ok"},
+        {"path":"checks.0.healthy","value":true},
+        {"path":"error","op":"not_equals","value":true}]}'
+```
+
+A run fails with the first assertion that does not hold, e.g. *json
+status: "degraded", expected "ok"*, *json checks.0.healthy: missing* or
+*response is not JSON* (the first MiB of the body is read). `not_equals`
+passes when the path is missing; use `exists` to require it. The status
+code is judged first: a 503 fails as *status 503* whatever the body says.
+
+JSON assertions run on the control plane only: a check with `json`
+cannot use edge `locations` (the edge probe is curl and does not parse
+the body).
+
+### DNS checks
+
+A `dns` check looks up a record of its target name and compares the
+answer with the values you expect: that a domain still points at your
+edge, that the MX or NS records were not changed, that a TXT record
+(SPF, DMARC, a verification token) is still there.
+
+| `dns` field | |
+|---|---|
+| `record` | `A` (default), `AAAA`, `CNAME`, `MX`, `TXT` or `NS` |
+| `resolver` | `host:port` of the DNS server to ask (port 53 when left out, e.g. `1.1.1.1`); empty: the control plane's system resolver (its `/etc/resolv.conf` and hosts file) |
+| `values` | up to 20 values the answer must have: addresses for `A`/`AAAA`, names for `CNAME`/`MX`/`NS` (the mail server's name, without the preference), the whole text for `TXT`; empty: any answer passes |
+| `match` | `any` (default): one of the values is in the answer, or `all` of them |
+
+```sh
+curl -X PUT $FLOTILA/api/checks/shop--dns -H "Authorization: Bearer $TOKEN" \
+  -d '{"type":"dns","target":"shop.example.com","interval_seconds":300,
+       "dns":{"record":"A","resolver":"1.1.1.1:53","values":["203.0.113.10","203.0.113.11"]}}'
+```
+
+Addresses are compared in their short form (`2001:db8::1`), names without
+case and the final dot, TXT values exactly. A run fails when the lookup
+fails (*no such host*, a timeout after `timeout_seconds`) or when the
+answer does not match, with what came back: *answer 198.51.100.7;
+expected any of 203.0.113.10, 203.0.113.11*, or with `all`, *answer …;
+missing …*. No records at all is *no A records*. A `CNAME` check of a
+name without a CNAME record has no answer. The response time is the
+lookup's.
+
+DNS checks run on the control plane only: `locations` with an edge node
+is refused (the edge probe runs curl). A system resolver that caches
+answers (systemd-resolved, a node-local cache) may report a change late;
+name an authoritative server or a public resolver in `resolver` to see it
+sooner.
+
 ### From the edge nodes
 
 A check that passes on the control plane may still fail for your users
@@ -76,6 +143,8 @@ curl -X PUT $FLOTILA/api/checks/shop--storefront -H "Authorization: Bearer $TOKE
   show the check's state by `down_when`.
 - Edge-only checks have no **Run now**: the nodes run them at their
   interval.
+- DNS checks and checks with [JSON assertions](#json-assertions) run on
+  the control plane only.
 
 The edge job runs them in a group of its own, `probe` (a shell loop
 with curl, image `probe_image`, default `curlimages/curl:8.11.1`), next to

@@ -20,8 +20,9 @@ import (
 	"github.com/pipozzz/flotila/internal/store"
 )
 
-// Uptime checks: an HTTP request or a TCP connection the control plane
-// makes every interval_seconds. One replica at a time runs them (a lease in
+// Uptime checks: an HTTP request (with JSON assertions, uptimejson.go), a
+// TCP connection or a DNS lookup (uptimedns.go) the control plane makes
+// every interval_seconds. One replica at a time runs them (a lease in
 // flotila/uptime/lease); each run is added to the check's state (latest
 // results, hourly and daily sums). The check_down alert kind watches the
 // consecutive failures; status pages (statuspages.go) show them publicly.
@@ -143,6 +144,15 @@ func validCheck(c *store.Check) error {
 	if err := validCertFields(c); err != nil {
 		return err
 	}
+	if checkUsesEdge(c) && (c.Type == "dns" || len(c.JSON) > 0) {
+		return errors.New("locations: dns checks and json assertions run from the control plane only")
+	}
+	if c.DNS != nil && c.Type != "dns" {
+		return errors.New("dns is for dns checks")
+	}
+	if c.Type != "http" && len(c.JSON) > 0 {
+		return errors.New("json is for http checks")
+	}
 	if c.Type == "heartbeat" {
 		return validHeartbeat(c)
 	}
@@ -168,6 +178,9 @@ func validCheck(c *store.Check) error {
 		if len(c.Keyword) > checkKeywordMax {
 			return fmt.Errorf("keyword: at most %d characters", checkKeywordMax)
 		}
+		if err := validJSONAssertions(c.JSON); err != nil {
+			return err
+		}
 	case "tcp":
 		host, port, err := net.SplitHostPort(c.Target)
 		if p, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || p < 1 || p > 65535 {
@@ -176,8 +189,12 @@ func validCheck(c *store.Check) error {
 		if c.Expect != "" || c.Keyword != "" {
 			return errors.New("expect_status and keyword are for http checks")
 		}
+	case "dns":
+		if err := validDNSCheck(c); err != nil {
+			return err
+		}
 	default:
-		return errors.New("type: http, tcp or heartbeat")
+		return errors.New("type: http, tcp, dns or heartbeat")
 	}
 	if c.Grace != 0 {
 		return errors.New("grace_seconds is for heartbeat checks")
@@ -391,6 +408,9 @@ func runCheck(ctx context.Context, c *store.Check, roots *x509.CertPool) (store.
 		res.MS, res.OK = int(time.Since(start).Milliseconds()), true
 		return res, nil
 	}
+	if c.Type == "dns" {
+		return runDNS(ctx, c, start), nil
+	}
 	req, err := http.NewRequestWithContext(ctx, "GET", c.Target, nil)
 	if err != nil {
 		return fail(err)
@@ -407,13 +427,16 @@ func runCheck(ctx context.Context, c *store.Check, roots *x509.CertPool) (store.
 	defer resp.Body.Close()
 	res.Code = resp.StatusCode
 	var body []byte
-	if c.Keyword != "" {
+	if c.Keyword != "" || len(c.JSON) > 0 {
 		if body, err = io.ReadAll(io.LimitReader(resp.Body, checkBodyMax)); err != nil {
 			return fail(err)
 		}
 	}
 	res.MS = int(time.Since(start).Milliseconds())
 	res.OK, res.Error = judgeHTTP(c, res.Code, c.Keyword == "" || strings.Contains(string(body), c.Keyword))
+	if why := judgeJSON(c.JSON, body); res.OK && why != "" {
+		res.OK, res.Error = false, truncate(why, checkErrMax)
+	}
 	return res, cert
 }
 
@@ -561,6 +584,8 @@ func (s *Server) checkObservations() ([]observation, error) {
 		what := c.Target
 		if c.Type == "heartbeat" {
 			what = "heartbeat"
+		} else if c.Type == "dns" && c.DNS != nil {
+			what = c.DNS.Record + " " + c.Target
 		}
 		where := ""
 		if len(c.Locations) > 0 {

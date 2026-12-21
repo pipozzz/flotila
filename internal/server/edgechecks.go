@@ -68,7 +68,7 @@ func checkUsesEdge(c *store.Check) bool {
 
 // checkOnEdge says whether the edge node runs the check.
 func checkOnEdge(c *store.Check, node string) bool {
-	return c.Type != "heartbeat" && (slices.Contains(c.Locations, locEdge) || slices.Contains(c.Locations, locEdgePrefix+node))
+	return c.Type != "heartbeat" && c.Type != "dns" && len(c.JSON) == 0 && (slices.Contains(c.Locations, locEdge) || slices.Contains(c.Locations, locEdgePrefix+node))
 }
 
 // validLocations checks and normalises locations and down_when.

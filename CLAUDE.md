@@ -388,7 +388,12 @@ no-store` + `noindex`; `server/statusaccess.go`); TLS certificates of https chec
 down with the reason unless `ignore_tls`, the latest leaf on the check's
 state as `cert`, `cert_expiry_days` default 14 raising `cert_expiring`
 once per fingerprint, in the `certificates` health check; edge probes
-only verify, type `http-insecure`; `server/uptimecerts.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+only verify, type `http-insecure`; `server/uptimecerts.go`; DNS checks: type `dns`, the target's
+A/AAAA/CNAME/MX/TXT/NS record through the system's or a `dns.resolver`
+(`net.Resolver`, injectable `dnsLookup`), `values` any/all, the answer in
+the reason; JSON assertions of http checks: `json` up to 5 path +
+equals/not_equals/exists; both control plane only, edge locations refused;
+`server/uptimedns.go`, `server/uptimejson.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page;
 hash chain `prev`/`hash` per event, `GET /api/events/verify` and

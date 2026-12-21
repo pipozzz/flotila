@@ -39,15 +39,20 @@ type Check struct {
 	ID       string `json:"id"` // <project>--<name>
 	Project  string `json:"project"`
 	Name     string `json:"name"`
-	Type     string `json:"type"`   // http | tcp
-	Target   string `json:"target"` // URL, or host:port for tcp
+	Type     string `json:"type"`   // http | tcp | heartbeat | dns
+	Target   string `json:"target"` // URL, host:port for tcp, the name for dns
 	Interval int    `json:"interval_seconds"`
 	Timeout  int    `json:"timeout_seconds"`
 	// HTTP: the accepted status codes ("200-399", "200,204") and a text the
 	// body must contain.
 	Expect  string `json:"expect_status,omitempty"`
 	Keyword string `json:"keyword,omitempty"`
-	Paused  bool   `json:"paused,omitempty"`
+	// HTTP: assertions on the JSON body (at most 5), control plane only.
+	JSON []JSONAssertion `json:"json,omitempty"`
+	// DNS (type dns): the record type, resolver and expected answer;
+	// control plane only.
+	DNS    *DNSCheck `json:"dns,omitempty"`
+	Paused bool      `json:"paused,omitempty"`
 	// Where the check runs from: "control-plane", "edge" (every edge node)
 	// or "edge:<node>"; empty: the control plane. DownWhen says how many of
 	// the reporting locations must fail: any (empty), majority or all.
@@ -64,6 +69,25 @@ type Check struct {
 	CertExpiryDays *int      `json:"cert_expiry_days,omitempty"`
 	By             string    `json:"created_by,omitempty"`
 	Created        time.Time `json:"created,omitzero"`
+}
+
+// JSONAssertion is a test of a value in an HTTP check's JSON body: Path
+// is dot-separated keys and array indices (data.status, items.0.ok), Op
+// equals, not_equals or exists.
+type JSONAssertion struct {
+	Path  string `json:"path"`
+	Op    string `json:"op"`
+	Value any    `json:"value,omitempty"`
+}
+
+// DNSCheck is what a dns check looks up and expects: Record A, AAAA,
+// CNAME, MX, TXT or NS; Resolver host:port (empty: the system's); Values
+// that must be in the answer (Match any or all; none: any answer).
+type DNSCheck struct {
+	Record   string   `json:"record"`
+	Resolver string   `json:"resolver,omitempty"`
+	Values   []string `json:"values,omitempty"`
+	Match    string   `json:"match,omitempty"`
 }
 
 // CheckResult is one run of a check.

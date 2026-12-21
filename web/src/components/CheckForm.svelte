@@ -15,11 +15,23 @@
   $effect(() => { if (open) { f = check ? fromCheck(check) : blank(); tried = false } })
 
   function blank() {
-    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any', ignoreTLS: false, certDays: 14 }
+    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', json: [], dns: blankDNS(), paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any', ignoreTLS: false, certDays: 14 }
+  }
+  function blankDNS() { return { record: 'A', resolver: '', values: '', match: 'any' } }
+  // json values: the form's text, sent as JSON when it parses (true, 200,
+  // null, "x"), else as the text.
+  const showValue = (v) => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v))
+  function parseValue(t) {
+    t = t.trim()
+    if (/^(true|false|null|-?\d+(\.\d+)?)$/.test(t)) return JSON.parse(t)
+    if (/^".*"$/.test(t)) { try { return JSON.parse(t) } catch { /* the text */ } }
+    return t
   }
   function fromCheck(c) {
     return { project: c.project, name: c.name, type: c.type, target: c.target, interval: c.interval_seconds, timeout: c.timeout_seconds,
-      expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '', paused: !!c.paused, grace: c.grace_seconds ?? 300,
+      expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '',
+      json: (c.json ?? []).map((a) => ({ path: a.path, op: a.op || 'equals', value: showValue(a.value) })),
+      dns: c.dns ? { record: c.dns.record || 'A', resolver: c.dns.resolver ?? '', values: (c.dns.values ?? []).join('\n'), match: c.dns.match || 'any' } : blankDNS(), paused: !!c.paused, grace: c.grace_seconds ?? 300,
       ...fromLocations(c.locations), downWhen: c.down_when || 'any', ignoreTLS: !!c.ignore_tls, certDays: c.cert_expiry_days ?? 14 }
   }
   // locations: control-plane (the default when empty), edge (every edge
@@ -29,13 +41,25 @@
     return { cp: ls.includes('control-plane'), edge: ls.includes('edge'), nodes: ls.filter((l) => l.startsWith('edge:')) }
   }
   const https = $derived(f.type === 'http' && /^https:\/\//i.test(f.target.trim()))
-  const locations = $derived([...(f.cp ? ['control-plane'] : []), ...(f.edge ? ['edge'] : f.nodes)])
+  // DNS checks and JSON assertions run on the control plane only.
+  const cpOnly = $derived(f.type === 'dns' || (f.type === 'http' && f.json.length > 0))
+  const locations = $derived(cpOnly ? ['control-plane'] : [...(f.cp ? ['control-plane'] : []), ...(f.edge ? ['edge'] : f.nodes)])
+  const dnsValues = $derived(f.dns.values.split(/[\n,]/).map((v) => v.trim()).filter(Boolean))
   const errs = $derived.by(() => {
     const e = {}
     if (!check && !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(f.name)) e.name = 'Lowercase letters, digits and single dashes.'
     else if (f.name.length > 30) e.name = 'At most 30 characters.'
     if (!f.project) e.project = 'Pick a project.'
     if (f.type === 'http' && !/^https?:\/\/[^/\s]+/.test(f.target)) e.target = 'An http:// or https:// URL.'
+    if (f.type === 'dns' && !/^([A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.)*[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?\.?$/.test(f.target.trim())) e.target = 'A DNS name, e.g. shop.example.com'
+    if (f.type === 'dns' && f.dns.resolver.trim() && !/^(\[[0-9a-f:]+\]|[0-9a-f:]*:[0-9a-f:]*|[A-Za-z0-9.-]+)(:\d{1,5})?$/i.test(f.dns.resolver.trim())) e.resolver = 'host:port, e.g. 1.1.1.1:53'
+    if (f.type === 'dns' && dnsValues.length > 20) e.values = 'At most 20 values.'
+    else if (f.type === 'dns' && f.dns.record === 'A' && dnsValues.some((v) => !/^\d{1,3}(\.\d{1,3}){3}$/.test(v))) e.values = 'IPv4 addresses, e.g. 203.0.113.10'
+    else if (f.type === 'dns' && f.dns.record === 'AAAA' && dnsValues.some((v) => !v.includes(':'))) e.values = 'IPv6 addresses, e.g. 2001:db8::1'
+    if (f.type === 'http') f.json.forEach((a, i) => {
+      if (!/^[^.\s]+(\.[^.\s]+)*$/.test(a.path.trim())) e[`json${i}`] = 'A path like data.status or items.0.ok'
+      else if (a.op !== 'exists' && !a.value.trim()) e[`json${i}`] = 'A value to compare with.'
+    })
     if (f.type === 'tcp' && !/^[^\s:]+:\d{1,5}$/.test(f.target) && !/^\[[0-9a-f:]+\]:\d{1,5}$/i.test(f.target)) e.target = 'host:port, e.g. db.internal:5432'
     if (f.type === 'heartbeat') {
       if (!(f.interval >= 30 && f.interval <= 35 * 86400)) e.interval = '30 seconds to 35 days.'
@@ -60,7 +84,9 @@
       ? { type: 'heartbeat', interval_seconds: +f.interval, grace_seconds: +f.grace, paused: f.paused }
       : { type: f.type, target: f.target.trim(), interval_seconds: +f.interval, timeout_seconds: +f.timeout, paused: f.paused }
     if (f.type !== 'heartbeat') Object.assign(body, { locations, down_when: f.downWhen })
-    if (f.type === 'http') Object.assign(body, { expect_status: f.expect.replace(/\s+/g, ''), keyword: f.keyword })
+    if (f.type === 'http') Object.assign(body, { expect_status: f.expect.replace(/\s+/g, ''), keyword: f.keyword,
+      json: f.json.map((a) => (a.op === 'exists' ? { path: a.path.trim(), op: 'exists' } : { path: a.path.trim(), op: a.op, value: parseValue(a.value) })) })
+    if (f.type === 'dns') body.dns = { record: f.dns.record, resolver: f.dns.resolver.trim(), values: dnsValues, match: f.dns.match }
     if (https) Object.assign(body, { ignore_tls: f.ignoreTLS, cert_expiry_days: +f.certDays })
     try {
       const c = await api.putCheck(id, body)
@@ -90,7 +116,7 @@
       <div>
         <p class="mb-1.5 text-[13px] font-medium">Type</p>
         <div class="flex gap-2" role="radiogroup" aria-label="Check type">
-          {#each [['http', 'HTTP(S) request'], ['tcp', 'TCP connection'], ['heartbeat', 'Heartbeat (pinged)']] as [v, t] (v)}
+          {#each [['http', 'HTTP(S) request'], ['tcp', 'TCP connection'], ['dns', 'DNS record'], ['heartbeat', 'Heartbeat (pinged)']] as [v, t] (v)}
             <button type="button" role="radio" aria-checked={f.type === v}
               onclick={() => { if (f.type !== v) { f.type = v; f.target = v === 'http' ? 'https://' : ''; if (v === 'heartbeat' && f.interval < 300) f.interval = 86400 } }}
               class="rounded-full border px-3 py-1.5 text-[12.5px] {f.type === v ? 'border-accent bg-accent/10 text-accent' : 'border-line text-muted hover:border-line-strong'}">{t}</button>
@@ -111,10 +137,36 @@
           </Field>
         </div>
       {:else}
-      <Field label={f.type === 'http' ? 'URL' : 'Host and port'} id="c-target" error={tried ? errs.target : ''}
-        hint={f.type === 'http' ? 'Requested with GET; redirects are followed.' : 'A connection is opened and closed.'}>
-        <input id="c-target" class="input mono" bind:value={f.target} autocomplete="off" placeholder={f.type === 'http' ? 'https://shop.example.com/health' : 'db.example.com:5432'} aria-invalid={tried && !!errs.target} />
+      <Field label={f.type === 'http' ? 'URL' : f.type === 'dns' ? 'Name' : 'Host and port'} id="c-target" error={tried ? errs.target : ''}
+        hint={f.type === 'http' ? 'Requested with GET; redirects are followed.' : f.type === 'dns' ? 'The name whose record is looked up.' : 'A connection is opened and closed.'}>
+        <input id="c-target" class="input mono" bind:value={f.target} autocomplete="off" placeholder={f.type === 'http' ? 'https://shop.example.com/health' : f.type === 'dns' ? 'shop.example.com' : 'db.example.com:5432'} aria-invalid={tried && !!errs.target} />
       </Field>
+      {#if f.type === 'dns'}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label="Record type" id="c-rec">
+            <select id="c-rec" class="input mono" bind:value={f.dns.record}>
+              {#each ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as r (r)}<option value={r}>{r}</option>{/each}
+            </select>
+          </Field>
+          <Field label="Resolver" id="c-res" optional error={tried ? errs.resolver : ''} hint="host:port of the DNS server to ask; empty: the control plane's own.">
+            <input id="c-res" class="input mono" bind:value={f.dns.resolver} autocomplete="off" placeholder="1.1.1.1:53" aria-invalid={tried && !!errs.resolver} />
+          </Field>
+        </div>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label="Expected values" id="c-vals" optional error={tried ? errs.values : ''}
+            hint={f.dns.record === 'TXT' ? 'One per line, the whole text. Empty: any answer passes.' : f.dns.record === 'MX' ? 'Mail server names, one per line. Empty: any answer passes.' : 'One per line. Empty: any answer passes.'}>
+            <textarea id="c-vals" class="input mono" rows="3" bind:value={f.dns.values} placeholder={f.dns.record === 'A' ? '203.0.113.10' : f.dns.record === 'AAAA' ? '2001:db8::10' : f.dns.record === 'TXT' ? 'v=spf1 include:_spf.example.com -all' : 'edge.example.net'} aria-invalid={tried && !!errs.values}></textarea>
+          </Field>
+          {#if dnsValues.length > 1}
+            <Field label="Passes when" id="c-match">
+              <select id="c-match" class="input" bind:value={f.dns.match}>
+                <option value="any">Any of the values is in the answer</option>
+                <option value="all">All of the values are in the answer</option>
+              </select>
+            </Field>
+          {/if}
+        </div>
+      {/if}
       <div class="grid gap-4 sm:grid-cols-2">
         <Field label="Every (seconds)" id="c-int" error={tried ? errs.interval : ''} hint="30 seconds to a day.">
           <input id="c-int" class="input mono" type="number" min="30" max="86400" bind:value={f.interval} aria-invalid={tried && !!errs.interval} />
@@ -124,7 +176,9 @@
         </Field>
       </div>
       {/if}
-      {#if f.type !== 'heartbeat'}
+      {#if cpOnly}
+        <p class="text-[12.5px] text-faint">{f.type === 'dns' ? 'DNS checks' : 'Checks with JSON assertions'} run from the control plane only.</p>
+      {:else if f.type !== 'heartbeat'}
         <div class="grid gap-4 sm:grid-cols-2">
           <div>
             <p class="mb-1.5 text-[13px] font-medium">Run from</p>
@@ -156,6 +210,26 @@
           <Field label="Response contains" id="c-kw" optional hint="Fails when the body lacks this text.">
             <input id="c-kw" class="input" bind:value={f.keyword} maxlength="200" />
           </Field>
+        </div>
+        <div>
+          <p class="mb-1.5 text-[13px] font-medium">JSON assertions <span class="font-normal text-faint">· optional, all must pass</span></p>
+          {#each f.json as a, i (i)}
+            <div class="mb-2 grid grid-cols-[1fr_9rem_1fr_auto] items-center gap-2">
+              <input class="input mono" bind:value={a.path} placeholder="data.status" aria-label="Path" aria-invalid={tried && !!errs[`json${i}`]} />
+              <select class="input" bind:value={a.op} aria-label="Condition">
+                <option value="equals">equals</option>
+                <option value="not_equals">not equals</option>
+                <option value="exists">exists</option>
+              </select>
+              <input class="input mono" bind:value={a.value} placeholder={a.op === 'exists' ? '' : 'ok'} disabled={a.op === 'exists'} aria-label="Value" />
+              <button type="button" class="btn-ghost px-2 text-muted hover:text-bad" aria-label="Remove assertion" onclick={() => f.json.splice(i, 1)}>×</button>
+              {#if tried && errs[`json${i}`]}<p class="col-span-4 -mt-1 text-[12px] text-bad">{errs[`json${i}`]}</p>{/if}
+            </div>
+          {/each}
+          {#if f.json.length < 5}
+            <button type="button" class="chip hover:text-ink" onclick={() => f.json.push({ path: '', op: 'equals', value: '' })}>+ Add assertion</button>
+          {/if}
+          <p class="mt-1.5 text-[12px] text-faint">Keys and array indices separated by dots, e.g. <code class="mono">items.0.ok</code>. Values like <code class="mono">true</code>, <code class="mono">200</code> or <code class="mono">null</code> match those JSON values; anything else is text.</p>
         </div>
       {/if}
       {#if https}

@@ -58,9 +58,9 @@
   }
   async function setPaused(paused) {
     busy = 'pause'
-    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, grace_seconds, locations, down_when, ignore_tls, cert_expiry_days } = c
+    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, json, dns, grace_seconds, locations, down_when, ignore_tls, cert_expiry_days } = c
     try {
-      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, locations, down_when, ignore_tls, cert_expiry_days, paused })
+      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, json, dns, locations, down_when, ignore_tls, cert_expiry_days, paused })
       toast(paused ? 'Paused' : 'Resumed')
       await load()
     } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
@@ -106,8 +106,13 @@
         {#if c.type === 'heartbeat'}
           <p class="mt-1 text-[12.5px] text-faint">{c.project} · heartbeat, expected {every(c.interval_seconds)} · grace {c.grace_seconds} s{c.due && !c.paused ? ` · next ping due ${new Date(c.due).toLocaleString()}` : ''}{c.started && (!c.last || c.started > c.last.time) ? ` · running since ${ago(c.started)}` : ''}</p>
         {:else}
-        <p class="mono mt-1 break-all text-[12.5px] text-muted">{c.type === 'tcp' ? 'tcp://' : 'GET '}{c.target}</p>
-        <p class="mt-1 text-[12.5px] text-faint">{c.project} · {every(c.interval_seconds)} · timeout {c.timeout_seconds} s{c.type === 'http' ? ` · expects ${c.expect_status}` : ''}{c.keyword ? ` · contains “${c.keyword}”` : ''}{multi ? ` · from ${(c.locations ?? []).map((l) => (l === 'edge' ? 'every edge node' : l === 'control-plane' ? 'the control plane' : l.slice(5))).join(', ')} · down when ${c.down_when === 'all' ? 'all fail' : c.down_when === 'majority' ? 'most fail' : 'any fails'}` : ''}</p>
+        <p class="mono mt-1 break-all text-[12.5px] text-muted">{c.type === 'tcp' ? 'tcp://' : c.type === 'dns' ? `${c.dns?.record ?? 'A'} ` : 'GET '}{c.target}{c.type === 'dns' && c.dns?.resolver ? ` @${c.dns.resolver}` : ''}</p>
+        <p class="mt-1 text-[12.5px] text-faint">{c.project} · {every(c.interval_seconds)} · timeout {c.timeout_seconds} s{c.type === 'http' ? ` · expects ${c.expect_status}` : ''}{c.keyword ? ` · contains “${c.keyword}”` : ''}{c.type === 'dns' ? (c.dns?.values?.length ? ` · expects ${c.dns.values.length > 1 ? (c.dns.match === 'all' ? 'all of ' : 'any of ') : ''}${c.dns.values.join(', ')}` : ' · any answer') : ''}{multi ? ` · from ${(c.locations ?? []).map((l) => (l === 'edge' ? 'every edge node' : l === 'control-plane' ? 'the control plane' : l.slice(5))).join(', ')} · down when ${c.down_when === 'all' ? 'all fail' : c.down_when === 'majority' ? 'most fail' : 'any fails'}` : ''}</p>
+        {#if c.json?.length}
+          <ul class="mono mt-1.5 flex flex-wrap gap-1.5 text-[11.5px]" aria-label="JSON assertions">
+            {#each c.json as a, i (i)}<li class="rounded-md bg-surface-2 px-2 py-0.5 text-muted">{a.path} {a.op === 'exists' ? 'exists' : `${a.op === 'not_equals' ? '≠' : '='} ${JSON.stringify(a.value)}`}</li>{/each}
+          </ul>
+        {/if}
         {/if}
       </div>
       {#if can.deploy(c?.project)}
