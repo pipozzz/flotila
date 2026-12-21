@@ -381,6 +381,80 @@ function mockRedisBrowse(id, q) {
   return { db, pattern, cursor: next, ms: 6 + page.length,
     keys: page.map((k) => ({ key: k.key, key_hex: k.key_hex, ...(k.binary ? { binary: true } : {}), type: k.type, ttl_ms: k.ttl_ms, bytes: size(k) })) }
 }
+// Schema browser: a shop-like schema (postgres: public and billing, with
+// views and a partitioned table; mysql/mariadb: their one database) and
+// 260 audit_NNN tables so the list pages.
+const schemaCol = (name, type, o = {}) => ({ name, type, nullable: !o.nn, default: o.def ?? null, primary: !!o.pk, ...(o.extra ? { extra: o.extra } : {}), ...(o.comment ? { comment: o.comment } : {}) })
+function schemaMockTables(d) {
+  const pg = d.kind === 'postgres'
+  const ns = pg ? 'public' : d.name
+  const id = pg ? schemaCol('id', 'bigint', { nn: true, pk: true, extra: 'identity by default' }) : schemaCol('id', 'bigint', { nn: true, pk: true, extra: 'auto_increment' })
+  const ts = pg ? 'timestamp with time zone' : 'datetime'
+  const now = pg ? 'now()' : 'CURRENT_TIMESTAMP'
+  const t = [
+    { schema: ns, name: 'customers', kind: 'table', rows: 48210, bytes: 14.2e6, comment: 'One row per signed-up customer',
+      columns: [id, schemaCol('email', pg ? 'text' : 'varchar(255)', { nn: true }), schemaCol('name', pg ? 'text' : 'varchar(120)'), schemaCol('phone', pg ? 'text' : 'varchar(40)'),
+        schemaCol('created_at', ts, { nn: true, def: now })],
+      indexes: [{ name: pg ? 'customers_pkey' : 'PRIMARY', columns: ['id'], unique: true, primary: true, method: pg ? 'btree' : 'BTREE', bytes: 1.1e6 },
+        { name: pg ? 'customers_email_key' : 'email', columns: ['email'], unique: true, primary: false, method: pg ? 'btree' : 'BTREE', bytes: 2.4e6 }],
+      foreign_keys: [], checks: [] },
+    { schema: ns, name: 'orders', kind: 'table', rows: 312904, bytes: 96.4e6,
+      columns: [id, schemaCol('customer_id', 'bigint', { nn: true }), schemaCol('status', pg ? 'text' : "enum('new','paid','shipped','cancelled')", { nn: true, def: pg ? "'new'::text" : "'new'" }),
+        schemaCol('total_cents', 'integer', { nn: true }), schemaCol('note', pg ? 'text' : 'varchar(500)', { comment: 'Free text from checkout' }), schemaCol('created_at', ts, { nn: true, def: now })],
+      indexes: [{ name: pg ? 'orders_pkey' : 'PRIMARY', columns: ['id'], unique: true, primary: true, method: pg ? 'btree' : 'BTREE', bytes: 7.0e6 },
+        { name: 'orders_customer_idx', columns: ['customer_id', 'created_at'], unique: false, primary: false, method: pg ? 'btree' : 'BTREE', bytes: 11.3e6 },
+        ...(pg ? [{ name: 'orders_open_idx', columns: ['created_at'], unique: false, primary: false, method: 'btree', where: "status = 'new'::text", bytes: 180e3 }] : [])],
+      foreign_keys: [{ name: 'orders_customer_id_fkey', columns: ['customer_id'], ref_schema: ns, ref_table: 'customers', ref_columns: ['id'], on_update: 'NO ACTION', on_delete: 'CASCADE' }],
+      checks: pg ? [{ name: 'orders_total_cents_check', definition: 'CHECK (total_cents >= 0)' }] : [] },
+    { schema: ns, name: 'order_items', kind: 'table', rows: 801377, bytes: 121.8e6,
+      columns: [schemaCol('order_id', 'bigint', { nn: true, pk: true }), schemaCol('line', 'smallint', { nn: true, pk: true }), schemaCol('sku', pg ? 'text' : 'varchar(64)', { nn: true }),
+        schemaCol('quantity', 'integer', { nn: true, def: '1' }), schemaCol('price_cents', 'integer', { nn: true })],
+      indexes: [{ name: pg ? 'order_items_pkey' : 'PRIMARY', columns: ['order_id', 'line'], unique: true, primary: true, method: pg ? 'btree' : 'BTREE', bytes: 18.2e6 }],
+      foreign_keys: [{ name: 'order_items_order_id_fkey', columns: ['order_id'], ref_schema: ns, ref_table: 'orders', ref_columns: ['id'], on_update: 'NO ACTION', on_delete: 'CASCADE' }],
+      checks: [] },
+    { schema: ns, name: 'open_orders', kind: 'view', rows: -1, bytes: 0,
+      columns: [schemaCol('id', 'bigint'), schemaCol('email', 'text'), schemaCol('total_cents', 'integer'), schemaCol('created_at', ts)],
+      indexes: [], foreign_keys: [], checks: [],
+      definition: ` SELECT o.id,\n    c.email,\n    o.total_cents,\n    o.created_at\n   FROM orders o\n     JOIN customers c ON c.id = o.customer_id\n  WHERE o.status = 'new'::text;` },
+  ]
+  if (pg) {
+    t.push({ schema: 'billing', name: 'invoices', kind: 'partitioned table', rows: 92011, bytes: 31.5e6,
+      columns: [id, schemaCol('order_id', 'bigint', { nn: true }), schemaCol('issued_on', 'date', { nn: true }), schemaCol('pdf_url', 'text')],
+      indexes: [{ name: 'invoices_pkey', columns: ['id', 'issued_on'], unique: true, primary: true, method: 'btree', bytes: 0 }],
+      foreign_keys: [{ name: 'invoices_order_id_fkey', columns: ['order_id'], ref_schema: 'public', ref_table: 'orders', ref_columns: ['id'], on_update: 'NO ACTION', on_delete: 'RESTRICT' }], checks: [] })
+    t.push({ schema: 'billing', name: 'monthly_revenue', kind: 'materialized view', rows: 36, bytes: 16384,
+      columns: [schemaCol('month', ts), schemaCol('revenue_cents', 'bigint')], indexes: [], foreign_keys: [], checks: [],
+      definition: " SELECT date_trunc('month'::text, created_at) AS month,\n    sum(total_cents) AS revenue_cents\n   FROM orders\n  GROUP BY (date_trunc('month'::text, created_at));" })
+  }
+  for (let i = 1; i <= 260; i++) {
+    const n = `audit_${String(i).padStart(3, '0')}`
+    t.push({ schema: ns, name: n, kind: 'table', rows: 1000 + i * 37, bytes: 81920 + i * 4096, columns: [id, schemaCol('at', ts, { nn: true }), schemaCol('who', 'text'), schemaCol('what', pg ? 'jsonb' : 'json')],
+      indexes: [{ name: pg ? `${n}_pkey` : 'PRIMARY', columns: ['id'], unique: true, primary: true, method: pg ? 'btree' : 'BTREE', bytes: 16384 }], foreign_keys: [], checks: [] })
+  }
+  if (!pg) for (const x of t) x.engine = x.kind === 'view' ? '' : 'InnoDB'
+  return t
+}
+function mockSchema(id, q) {
+  const d = dbs.find((x) => x.id === id) ?? fail(404, 'not found')
+  if (!['postgres', 'mysql', 'mariadb'].includes(d.kind)) fail(422, `the schema browser is for postgres, mysql and mariadb, not ${d.kind}`)
+  const all = schemaMockTables(d)
+  const schema = q.get('schema') ?? '', text = (q.get('q') ?? '').toLowerCase()
+  const limit = +(q.get('limit') ?? 200), offset = +(q.get('offset') ?? 0)
+  const hit = all.filter((t) => (!schema || t.schema === schema) && t.name.toLowerCase().includes(text)).sort((a, b) => a.schema.localeCompare(b.schema) || a.name.localeCompare(b.name))
+  const counts = {}
+  for (const t of all) { const c = (counts[t.schema] ??= { name: t.schema, tables: 0, views: 0 }); if (t.kind.includes('view')) c.views++; else c.tables++ }
+  const page = hit.slice(offset, offset + limit).map(({ schema, name, kind, rows, bytes, engine, comment }) => ({ schema, name, kind, rows, bytes, ...(engine ? { engine } : {}), ...(comment ? { comment } : {}) }))
+  return { kind: d.kind, database: d.name, schemas: Object.values(counts).sort((a, b) => a.name.localeCompare(b.name)),
+    tables: page, total: hit.length, offset, limit, truncated: offset + page.length < hit.length, ...(schema ? { schema } : {}), ...(text ? { q: text } : {}) }
+}
+function mockSchemaTable(id, q) {
+  const d = dbs.find((x) => x.id === id) ?? fail(404, 'not found')
+  const all = schemaMockTables(d)
+  const schema = q.get('schema') || (d.kind === 'postgres' ? 'public' : d.name), name = q.get('name') ?? ''
+  const t = all.find((x) => x.schema === schema && x.name === name) ?? fail(404, `no table or view "${name}"`)
+  const referenced_by = all.flatMap((o) => o.foreign_keys.filter((f) => f.ref_schema === t.schema && f.ref_table === t.name).map((f) => ({ ...f, schema: o.schema, table: o.name })))
+  return structuredClone({ ...t, columns: t.columns.map((c, i) => ({ position: i + 1, ...c })), referenced_by })
+}
 function mockRedisKey(id, method, q, body) {
   const db = method === 'GET' ? +(q.get('db') ?? 0) : body?.db ?? 0
   const st = redisStore(id, db), kh = method === 'GET' ? q.get('key_hex') : body?.key_hex
@@ -3599,6 +3673,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/query$/))) return mockQuery(decodeURIComponent(m[1]), body ?? {})
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/kill$/))) { redisKilled.add(`${decodeURIComponent(m[1])}/${m[2]}`); return { pid: +m[2], action: 'kill' } }
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/schema$/))) return mockSchema(decodeURIComponent(m[1]), url.searchParams)
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/schema\/table$/))) return mockSchemaTable(decodeURIComponent(m[1]), url.searchParams)
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys$/))) return mockRedisKeys(+(url.searchParams.get('db') ?? 0))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys\/browse$/))) return mockRedisBrowse(decodeURIComponent(m[1]), url.searchParams)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/key$/))) return mockRedisKey(decodeURIComponent(m[1]), method, url.searchParams, body)
@@ -4069,7 +4145,7 @@ function mcpMock(body) {
   const tools = [ro('whoami', 'The user of this token'), ro('list_projects', 'Projects'), ro('list_apps', 'Apps'), ro('get_app', 'An app'),
     ro('app_status', 'Instances and deployment'), ro('app_explain', 'Why a deploy failed'), ro('app_traffic', 'Traffic through the edge'), ro('app_logs', 'Recent output'), ro('search_logs', 'Central logs'), ro('app_metrics', 'CPU and memory'),
     ro('list_databases', 'Databases'), ro('list_events', 'The event log'), ro('env_keys', 'Env variable names'),
-    ...(me.role !== 'viewer' ? [rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
+    ...(me.role !== 'viewer' ? [ro('db_schema', 'Database schema'), rw('deploy', 'Deploy an image or build'), rw('rollback', 'An earlier build'), rw('set_env', 'Set env variables')] : [])]
   if (body?.method === 'tools/list') return { jsonrpc: '2.0', id: body.id, result: { tools } }
   return { jsonrpc: '2.0', id: body?.id ?? null, error: { code: -32601, message: 'mock: tools/list only' } }
 }

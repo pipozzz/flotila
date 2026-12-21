@@ -1243,6 +1243,27 @@ POST   /api/dbs/{id}/insights/key   {"db","key"|"key_hex","action" expire|persis
                                  or UNLINK → {"db","key","key_hex","action","changed","ttl_s"};
                                  404 without the key; in the audit log with the key; see
                                  [Key browser](/guide/databases#key-browser)
+GET    /api/dbs/{id}/schema[?schema=&q=&limit=200&offset=0]   postgres, mysql, mariadb
+                                 (deployer): the schemas and a page of tables and views from
+                                 the catalogs, by schema and name (q: a part of it, any case)
+                                 → {"kind","database","schemas" [{name,tables,views}] (all,
+                                 whatever the filter; mysql/mariadb: the database),"tables"
+                                 [{schema,name,kind (table, partitioned table, view,
+                                 materialized view, foreign table, sequence),rows (estimate;
+                                 -1: unknown),bytes,engine,comment}],"total" (that match),
+                                 "offset","limit" (1-1000),"truncated","schema","q"};
+                                 partitions are left out; 400 for a name with control
+                                 characters or backslashes; 422 for other kinds
+GET    /api/dbs/{id}/schema/table?name=…[&schema=public]   (deployer) one table or view →
+                                 the fields above and {"columns" [{position,name,type,
+                                 nullable,default (null: none),primary,extra (identity,
+                                 generated, auto_increment …),comment}],"indexes" [{name,
+                                 columns,unique,primary,method,where,definition,bytes,valid}],
+                                 "foreign_keys" [{name,columns,ref_schema,ref_table,
+                                 ref_columns,on_update,on_delete}],"referenced_by" (the same
+                                 with schema,table of the other side),"checks" [{name,
+                                 definition}],"definition" (a view's query)}; 404 without it;
+                                 see [Schema browser](/guide/databases#schema-browser)
 POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
                                  in the primary (postgres, mysql, mariadb; redis: a command):
                                  {"columns","rows" [[string]],"truncated" (over 1000 rows),

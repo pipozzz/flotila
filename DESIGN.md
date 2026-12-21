@@ -1688,6 +1688,26 @@ drivers' awaitable `hello` monitoring, and kill looks the opid up in that
 same filter before `killOp`, so an admin cannot stop MongoDB's internal
 operations.
 
+### Schema browser
+
+The schema browser (`server/dbschema.go`) is a fixed catalog query, not
+the console: it runs as the superuser (Postgres in a read-only session
+with a statement timeout), so it sees every table whatever the console
+role may read, and one exec answers each request (Postgres: one
+`json_build_object`; MySQL/MariaDB: one batch with marker rows, as the
+insights). Names and the search text come from the request, so they are
+checked (no control characters or backslashes, 128 bytes) and only ever
+reach the SQL as quoted literals compared with catalog columns, never as
+identifiers; psql's `:'var'` would be nicer but is not substituted in
+`-c`. Thousands of tables stay cheap: the list is ordered and paged
+(200, at most 1000) before any size is computed, the counts per schema
+are one grouped count, and the search is a substring (`strpos`/`LOCATE`)
+rather than `LIKE`, so `_` and `%` need no escaping. Partitions are left
+out of the list and summed into their partitioned table, and inherited
+foreign keys (`conparentid`) out of a table's detail, so a table with a
+thousand partitions is one row. Row counts are the planner's estimates:
+counting would read every table.
+
 ### SQL console
 
 The console runs the statement with the database's own client in the

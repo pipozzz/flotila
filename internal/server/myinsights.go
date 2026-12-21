@@ -158,23 +158,7 @@ var mySQLUnescape = strings.NewReplacer(`\t`, "\t", `\n`, "\n", `\\`, `\`, `\0`,
 
 // parseMyInsights reads the output of myInsightsSQL (mysql -N -B).
 func parseMyInsights(out string) (*myInsightsView, error) {
-	sections := map[string][][]string{}
-	cur := ""
-	for _, l := range strings.Split(strings.ReplaceAll(out, "\r", ""), "\n") {
-		if name, ok := strings.CutPrefix(l, myInsightsSep); ok {
-			cur = name
-			sections[cur] = [][]string{}
-			continue
-		}
-		if cur == "" || l == "" {
-			continue
-		}
-		f := strings.Split(l, "\t")
-		for i := range f {
-			f[i] = mySQLUnescape.Replace(f[i])
-		}
-		sections[cur] = append(sections[cur], f)
-	}
+	sections := mySections(out, myInsightsSep)
 	srv := sections["server"]
 	if len(srv) == 0 || len(srv[0]) < 4 {
 		return nil, fmt.Errorf("unexpected answer from the client: %.300s", strings.TrimSpace(out))

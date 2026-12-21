@@ -527,6 +527,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/dumps/{id}/link", s.need(D, s.dumpLink))
 	mux.HandleFunc("DELETE /api/dbs/{name}/dumps/{id}", s.need(D, s.deleteDump))
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
+	mux.HandleFunc("GET /api/dbs/{name}/schema", s.need(D, s.getDBSchema))
+	mux.HandleFunc("GET /api/dbs/{name}/schema/table", s.need(D, s.getDBSchemaTable))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
 	mux.HandleFunc("GET /api/dbs/{name}/insights/keys", s.need(D, s.redisBigKeys))
 	mux.HandleFunc("GET /api/dbs/{name}/insights/keys/browse", s.need(D, s.redisBrowseKeys))

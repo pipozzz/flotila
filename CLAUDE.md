@@ -187,6 +187,13 @@ SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;
 `server/sqlconsole.go`);
+schema browser (`GET /api/dbs/{id}/schema`: schemas and a page of tables
+with row estimates and sizes, `schema`/`q`/`limit`/`offset`, partitions
+folded in; `GET .../schema/table`: columns, indexes, foreign keys both
+ways, checks, a view's definition; postgres, mysql, mariadb, one catalog
+exec as the superuser, names only as checked literals; Schema tab,
+`flotila db schema`, MCP `db_schema`; `server/dbschema.go`,
+`SchemaBrowser.svelte`);
 temporary database credentials (`POST /api/dbs/{id}/temp-credentials`: a user
 `tmp_<who>_<hex>` readonly or readwrite for 15 min-1 day, password once, dropped with its
 sessions by a loop under a lease or on revoke, access policy `credentials` needs an

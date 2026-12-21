@@ -794,6 +794,46 @@ curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
   -d '{"sql":"SELECT id, email FROM users ORDER BY id DESC LIMIT 5"}'
 ```
 
+## Schema browser
+
+A Postgres, MySQL or MariaDB database's **Schema** tab lists its tables
+and views with the planner's row estimate and their size (with indexes
+and TOAST), and shows one table's columns (type, nullability, default,
+primary key, identity or auto-increment, comments), indexes (columns,
+method, unique, a partial index's condition, size), foreign keys to
+other tables and from them (**Referenced by**, a click away), check
+constraints and a view's definition.
+
+Postgres shows every schema but its own (`pg_catalog`,
+`information_schema`, TOAST); partitions are folded into their
+partitioned table, whose rows and size are the partitions' sum. MySQL and
+MariaDB show the database itself. The list comes a page of 200 at a time
+(**Load more**) and the search box filters by a part of the name, so a
+database with thousands of tables stays quick.
+
+Everything is read from the catalogs (`pg_catalog`,
+`information_schema`) in the primary through the same exec as the
+[insights](#query-insights), with a time limit (Postgres: in a read-only
+transaction): nothing in the database changes, and no table's rows are
+read.
+Row counts are estimates (`reltuples`, `TABLE_ROWS`): a table Postgres has
+never analyzed shows `—`. The tab needs the deployer role in the project.
+
+From the command line ([`flotila db schema`](/guide/cli#database-schema)):
+
+```sh
+flotila db schema shop/production/main                  # tables and views
+flotila db schema shop/production/main -q order         # names containing "order"
+flotila db schema shop/production/main billing.invoices # one table
+```
+
+Or through the API:
+
+```sh
+curl -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  "https://admin.example.com/api/dbs/shop--production--main/schema/table?schema=public&name=orders"
+```
+
 ## Temporary credentials
 
 Instead of handing out the app's password, a Postgres, MySQL or MariaDB

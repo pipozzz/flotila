@@ -317,6 +317,32 @@ var mcpTools = []*mcpTool{
 			v, err := c.api("GET", "/api/dbs", nil)
 			return filterList(v, map[string]string{"project": a.str("project"), "environment": a.str("environment")}), err
 		}},
+	{Name: "db_schema", Title: "Database schema", ReadOnly: true, Role: auth.Deployer,
+		Description: "A postgres, mysql or mariadb database's schema from its catalogs. Without table: the schemas and a page of tables and views (row estimates, sizes), filtered by schema and a name substring. With table: its columns, indexes, foreign keys (both ways), checks and a view's definition.",
+		Props: map[string]any{"database": pStr("database ID: <project>--<environment>--<name> (list_databases shows them)"),
+			"table": pStr("one table or view to describe"), "schema": pStr("postgres schema (default for table: public)"),
+			"q": pStr("only tables whose name contains this"), "limit": pInt("tables per page, 1-1000 (default 200)"), "offset": pInt("tables to skip")},
+		Required: []string{"database"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("database"); err != nil {
+				return nil, err
+			}
+			base := "/api/dbs/" + url.PathEscape(a.str("database")) + "/schema"
+			q := url.Values{}
+			if v := a.str("schema"); v != "" {
+				q.Set("schema", v)
+			}
+			if t := a.str("table"); t != "" {
+				q.Set("name", t)
+				return c.api("GET", base+"/table?"+q.Encode(), nil)
+			}
+			if v := a.str("q"); v != "" {
+				q.Set("q", v)
+			}
+			q.Set("limit", fmt.Sprint(a.num("limit", schemaLimitDefault, 1, schemaLimitMax)))
+			q.Set("offset", fmt.Sprint(a.num("offset", 0, 0, 1<<20)))
+			return c.api("GET", base+"?"+q.Encode(), nil)
+		}},
 	{Name: "list_events", Title: "List events", ReadOnly: true, Role: auth.Viewer,
 		Description: "The event log, newest first: deploys, builds, rollouts, alerts and changes made through the API (type audit). With after: the events after that number, oldest first.",
 		Props: map[string]any{"project": pStr(""), "type": pStr("comma-separated types, e.g. deploy_failed,build_failed,audit"),
