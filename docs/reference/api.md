@@ -837,7 +837,8 @@ PUT    /api/recordings/settings  {"retention_days": 1-3650} (admin)
 GET    /api/dbs/{id}/proxy       websocket: a TCP tunnel to the database (deployer): binary
                                  frames are the bytes either way, a text {"error":"…"} ends it
                                  (closed after 30 min idle). ?member=N another member (default
-                                 the primary), ?pool=true the pooler, ?alloc=<id> one instance
+                                 the primary), ?pool=true the pooler, ?management=true a rabbitmq
+                                 service's management API and UI, ?alloc=<id> one instance
 GET    /api/apps/{id}/proxy      the same to an app's service (?service=, default the first
                                  with a port); `flotila proxy` (docs/guide/cli)
 GET    /api/notifications        channels (secrets hidden) + event names (admin)
@@ -1005,8 +1006,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  backup: "keep_daily" (default 14), "keep_weekly", "keep_monthly",
                                  "copy":true (also into the second repository; 422 without one)
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
-                                 | clickhouse | s3 | meilisearch | nats (meilisearch and
-                                 nats have no backups: "backup" is 422; s3: name ≥ 3
+                                 | clickhouse | s3 | meilisearch | nats | rabbitmq (meilisearch
+                                 and nats have no backups: "backup" is 422; rabbitmq: a
+                                 -management version tag, backups hold the vhost's
+                                 definitions; s3: name ≥ 3
                                  characters, it is the bucket; a new database named like
                                  its server's own: postgres, template0, template1 |
                                  mysql, sys | admin, config, local | system,
@@ -1094,7 +1097,8 @@ POST   /api/dbs/{id}/temp-credentials   {"role":"readonly|readwrite","ttl_minute
                                  when the access policy has "credentials") → {"credential","password",
                                  "connection"}: the password only now
 DELETE /api/dbs/{id}/temp-credentials/{user}   revoke: drop the user, end its sessions
-                                 (redis: password; nats: user, password; libsql: token;
+                                 (redis: password; nats: user, password; rabbitmq: user,
+                                 password, vhost, management_url; libsql: token;
                                  meilisearch: master_key; s3: access_key_id,
                                  secret_access_key, bucket, region)
 GET    /api/dbs/{id}/buckets   s3 (deployer): {"buckets" [{name,created}],"default" (the
@@ -1243,12 +1247,21 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  [{ts,database,ns,op,millis,docs_examined,keys_examined,
                                  returned,plan,app,client,command}] (the 30 slowest from
                                  system.profile)}}; see
-                                 [MongoDB insights](/guide/databases#mongodb-insights)
+                                 [MongoDB insights](/guide/databases#mongodb-insights);
+                                 rabbitmq: {"kind","data":{"version","erlang","uptime_s",
+                                 "vhost","totals" {messages,ready,unacked,queues,exchanges,
+                                 consumers,connections,channels},"rates" {publish,deliver,
+                                 ack} (per second),"memory" {used,limit,alarm},"disk" {free,
+                                 limit,alarm},"queues" [{name,type,durable,auto_delete,state,
+                                 messages,ready,unacked,consumers,memory_bytes,publish_rate,
+                                 deliver_rate,ack_rate,idle_since}] (the vhost's, most
+                                 messages first, up to 500),"queue_count","truncated"}}; see
+                                 [RabbitMQ](/guide/databases#rabbitmq)
 POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer); redis:
                                  CONFIG RESETSTAT and SLOWLOG RESET; mysql, mariadb:
                                  TRUNCATE the statement digests (409 without
                                  performance_schema); mongodb: empty every database's
-                                 system.profile (409 without profile)
+                                 system.profile (409 without profile); rabbitmq: 422
 GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
                                  database number by MEMORY USAGE, a sample: the scan stops
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,

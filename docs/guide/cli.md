@@ -140,6 +140,7 @@ psql "postgres://app:…@127.0.0.1:5432/app" # credentials: the database page
 flotila proxy shop/production/db -p 15432  # another local port
 flotila proxy shop/production/db -pool     # the connection pooler (6432)
 flotila proxy shop/production/db -member 1 # a replica instead of the primary
+flotila proxy shop/production/jobs -management  # a rabbitmq service's management UI (15672)
 flotila proxy shop/production/web/api      # an app's service (8080 locally)
 ```
 

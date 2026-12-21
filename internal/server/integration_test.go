@@ -13589,6 +13589,139 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("rabbitmq", func(t *testing.T) {
+		// A RabbitMQ service: the management API from its credentials, a
+		// queue in insights, the definitions backed up and restored by the
+		// rendered scripts, and an app's link variables.
+		root.t = t
+		const p = "itrabbit"
+		id, appID := p+"--prod--jobs", p+"--prod--worker"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer func() { // the app, then its service (reads may lag the app's delete), then the project
+			root.call("DELETE", "/api/apps/"+appID, nil)
+			for i := 0; i < 10; i++ {
+				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+					break
+				}
+				time.Sleep(time.Second)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "rabbitmq", "version": "4.4-alpine"}) // no management plugin
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "rabbitmq"})
+		waitHealthy(t, root, "dbs", id, 0)
+		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		pw := fmt.Sprint(get(cr, "password"))
+		if get(cr, "vhost") != "jobs" || get(cr, "url") != "amqp://app:"+pw+"@"+fmt.Sprint(get(cr, "address"))+"/jobs" {
+			t.Fatalf("credentials %v", cr)
+		}
+		mu, err := url.Parse(fmt.Sprint(get(cr, "management_url")))
+		if err != nil || mu.Host == "" {
+			t.Fatalf("management_url %v: %v", get(cr, "management_url"), err)
+		}
+		mgmt := func(method, path, body string) (int, string, error) {
+			req, _ := http.NewRequest(method, "http://"+mu.Host+"/api/"+path, strings.NewReader(body))
+			req.SetBasicAuth("app", pw)
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				return 0, "", err
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b), nil
+		}
+		retry := func(what string, ok func() error) {
+			t.Helper()
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+				err := ok()
+				if err == nil {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: %v", what, err)
+				}
+			}
+		}
+		retry("declare a queue", func() error {
+			code, body, err := mgmt("PUT", "queues/jobs/orders", `{"durable":true}`)
+			if err == nil && code != 201 && code != 204 {
+				err = fmt.Errorf("HTTP %d %s", code, body)
+			}
+			return err
+		})
+		if code, body, err := mgmt("POST", "exchanges/jobs/amq.default/publish", `{"properties":{},"routing_key":"orders","payload":"ahoj","payload_encoding":"string"}`); err != nil || !strings.Contains(body, `"routed":true`) {
+			t.Fatalf("publish: %d %s %v", code, body, err)
+		}
+
+		// Insights: the queue with its message, read through exec.
+		retry("insights", func() error {
+			code, v := root.call("GET", "/api/dbs/"+id+"/insights", nil)
+			if code != 200 {
+				return fmt.Errorf("HTTP %d %v", code, v)
+			}
+			for _, q := range get(v, "data", "queues").([]any) {
+				if get(q, "name") == "orders" && fmt.Sprint(get(q, "messages")) == "1" {
+					return nil
+				}
+			}
+			return fmt.Errorf("no queue orders with a message: %v", v)
+		})
+		root.must(422, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+
+		// Backups: the rendered dump and restore scripts in their image
+		// against the management API (restic is the same for every kind).
+		dump := t.TempDir()
+		os.Chmod(dump, 0o777)
+		host, port, _ := strings.Cut(mu.Host, ":")
+		rdb := &app.Database{ID: id, Name: "jobs", Kind: "rabbitmq", Version: "4.4-management-alpine", Backup: &app.DBBackup{Schedule: "0 3 * * *"}}
+		runScript := func(j *api.Job, task string) string {
+			t.Helper()
+			var sc string
+			for _, tk := range j.TaskGroups[0].Tasks {
+				if tk.Name == task {
+					sc = tk.Config["args"].([]string)[0]
+				}
+			}
+			out, err := exec.Command("docker", "run", "--rm", "--network", "host", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+				"-v", dump+":/alloc/data", "-e", "DBHOST="+host, "-e", "DBPORT="+port, "-e", "PASSWORD="+pw,
+				"--entrypoint", "/bin/sh", "curlimages/curl:8.11.1", "-c", sc).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s: %v: %s", task, err, out)
+			}
+			return string(out)
+		}
+		if out := runScript(render.DBBackupJob(rdb), "dump"); !strings.Contains(out, "exported the definitions of vhost jobs") {
+			t.Fatalf("rabbitmq dump: %s", out)
+		}
+		if code, body, err := mgmt("DELETE", "queues/jobs/orders", ""); err != nil || code != 204 {
+			t.Fatalf("delete the queue: %d %s %v", code, body, err)
+		}
+		if out := runScript(render.RestoreJob(rdb, "r1", "abcd1234"), "restore"); !strings.Contains(out, "vhost jobs holds 1 queues") {
+			t.Fatalf("rabbitmq restore: %s", out)
+		}
+		if code, body, _ := mgmt("GET", "queues/jobs/orders", ""); code != 200 || !strings.Contains(body, `"durable":true`) {
+			t.Fatalf("after the restore: %d %s", code, body)
+		}
+
+		// An app's link: RABBITMQ_URL and the management URL.
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": id}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "apps", appID, 0)
+		rn := root.must(200, "POST", "/api/apps/"+appID+"/runs", map[string]any{"command": []string{"sh", "-c", `echo "amqp=$RABBITMQ_URL mgmt=$RABBITMQ_MANAGEMENT_URL"; sleep 1`}})
+		var done any
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+			done = root.must(200, "GET", "/api/apps/"+appID+"/runs/"+fmt.Sprint(get(rn, "id")), nil)
+			if st := get(done, "status"); st == "succeeded" || st == "failed" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("run %v", done)
+			}
+		}
+		root.logsContaining("/api/apps/"+appID+"/logs?run="+fmt.Sprint(get(done, "job")), fmt.Sprintf("amqp=%s mgmt=%s", get(cr, "url"), get(cr, "management_url")))
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

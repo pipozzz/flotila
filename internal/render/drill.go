@@ -35,14 +35,20 @@ var DefaultCheck = map[string]string{
 	// s3: the check is a prefix in the bucket (empty: all of it); the
 	// drill prints the count and size of the objects under it.
 	"s3": ``,
+	// rabbitmq: the check is a management API path; the drill prints the
+	// names in its answer.
+	"rabbitmq": `queues`,
 }
 
 // drillPort is where the throwaway database listens. MongoDB's entrypoint
 // runs a temporary server on 27017 while it creates the user; the real one
 // listens elsewhere, so the drill never talks to the temporary one.
 func drillPort(kind string) int {
-	if kind == "mongodb" {
+	switch kind {
+	case "mongodb":
 		return 27018
+	case "rabbitmq": // the management API
+		return app.RabbitMQManagementPort
 	}
 	return app.Kinds[kind].Port
 }
@@ -58,6 +64,8 @@ var drillReady = map[string]string{
 	"clickhouse": `curl -fsS "http://$DBHOST:$DBPORT/ping"`,
 	// The setup task has made the bucket and given the key access to it.
 	"s3": `rclone lsf "s3:$BUCKET" --max-depth 1`,
+	// The vhost exists once the broker has booted.
+	"rabbitmq": `curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/vhosts/$VHOST"`,
 }
 
 // drillCheck runs $CHECK and prints its result; an error fails the drill.
@@ -84,6 +92,9 @@ vals=$(printf '%s' "$out" | grep -o '"value":"\([^"\\]\|\\.\)*"' | sed 's/^"valu
 		return `out=$(curl -sS --fail-with-body -H "X-ClickHouse-User: ` + app.DBUser + `" -H "X-ClickHouse-Key: $PASSWORD" "http://$DBHOST:$DBPORT/" --url-query "database=$DB" --data-binary "$CHECK") || { echo "check failed: $out" >&2; exit 1; }`
 	case "s3":
 		return `out=$(rclone size "s3:$BUCKET/$CHECK" --json)`
+	case "rabbitmq":
+		return `out=$(curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/${CHECK#/}")
+out=$(printf '%s' "$out" | grep -o '"name":"[^"]*"' | cut -d'"' -f4)`
 	case "redis":
 		return `out=$(redis-cli -h "$DBHOST" -p "$DBPORT" $CHECK)
 case "$out" in ERR*|WRONGTYPE*|NOAUTH*|"(error)"*) echo "check failed: $out" >&2; exit 1 ;; esac`
@@ -163,6 +174,8 @@ echo "%[2]ssnapshot $snap"
 		pre, post = load, ""
 	case "s3":
 		pre = rcloneEnv
+	case "rabbitmq":
+		pre = rabbitVhost(d)
 	}
 	script := fmt.Sprintf(`set -e
 echo "flotila: restore drill of %[1]s"

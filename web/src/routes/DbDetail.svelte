@@ -22,6 +22,7 @@
   import PgMaintenance from '../components/PgMaintenance.svelte'
   import MySQLInsights from '../components/MySQLInsights.svelte'
   import MongoInsights from '../components/MongoInsights.svelte'
+  import RabbitInsights from '../components/RabbitInsights.svelte'
   import PreviewData from '../components/PreviewData.svelte'
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
@@ -56,7 +57,7 @@
   })
   const k = $derived(dbKind[sum?.kind ?? detail?.db?.kind] ?? { label: sum?.kind, short: '?', color: '#64748b' })
   // flotila proxy: the usual local port of the kind (the CLI's default).
-  const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900 }
+  const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900, rabbitmq: 5672 }
   const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
   const proxyPort = $derived(proxyPorts[detail?.db?.kind] ?? 8080)
   // Kinds the SQL console runs queries in (POST /api/dbs/{id}/query).
@@ -64,7 +65,7 @@
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
-    ...(['postgres', 'mysql', 'mariadb', 'redis', 'mongodb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
+    ...(['postgres', 'mysql', 'mariadb', 'redis', 'mongodb', 'rabbitmq'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
     ...(consoleKinds.includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
     ...(['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'schema', label: 'Schema', icon: 'list', href: href.db(id, 'schema') }] : []),
     ...((sum?.kind ?? detail?.db?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
@@ -237,6 +238,8 @@
       <MySQLInsights {id} />
     {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'mongodb'}
       <MongoInsights {id} />
+    {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'rabbitmq'}
+      <RabbitInsights {id} />
     {:else if tab === 'insights'}
       <div class="grid gap-4">
         <Insights {id} enabled={!!detail?.db?.insights} />
@@ -305,6 +308,7 @@
           {#if creds}
             <dl class="mt-3 space-y-2 text-[13px]">
               {#if creds.url}<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pl-3 pr-1"><code class="min-w-0 flex-1 truncate">{mask(creds.url)}</code><Copy text={creds.url} label="Copy URL" /></div>{/if}
+              {#if creds.management_url}<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 py-1 pl-3 pr-1"><code class="min-w-0 flex-1 truncate">{mask(creds.management_url)}</code><Copy text={creds.management_url} label="Copy management URL" /></div>{/if}
               {#each credFields.filter((f) => creds[f.key]) as f (f.key)}
                 {#if f.secret}
                   <div class="flex items-center gap-3"><dt class="w-28 shrink-0 text-muted">{f.label}</dt><dd class="mono flex min-w-0 items-center gap-1 break-all">{reveal ? creds[f.key] : '••••••••••••'}<Copy text={creds[f.key]} label="Copy {f.label.toLowerCase()}" /></dd></div>
@@ -325,7 +329,7 @@
               <p class="font-medium">From your machine</p>
               <p class="mt-0.5 text-muted">A local port tunnelled through flotila, for psql, a GUI client or a script; nothing is exposed (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#proxy" target="_blank" rel="noopener">CLI guide</a>):</p>
               <p class="mono mt-1.5 flex items-center gap-1 break-all">{proxyCmd}<Copy text={proxyCmd} label="Copy command" /></p>
-              <p class="mt-1 text-faint">Then connect to <code class="mono">127.0.0.1:{proxyPort}</code> with the credentials above.{#if detail?.db?.pooler} Add <code class="mono">-pool</code> for the connection pooler.{/if}</p>
+              <p class="mt-1 text-faint">Then connect to <code class="mono">127.0.0.1:{proxyPort}</code> with the credentials above.{#if detail?.db?.pooler} Add <code class="mono">-pool</code> for the connection pooler.{/if}{#if detail?.db?.kind === 'rabbitmq'} Add <code class="mono">-management</code> for the management UI on <code class="mono">127.0.0.1:15672</code>.{/if}</p>
             </div>
           {/if}
         </section>

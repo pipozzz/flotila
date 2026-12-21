@@ -3,7 +3,7 @@
 A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
 redis or clickhouse on a persistent volume, in one environment. The same
 model runs [services](#services-s3-storage-search-and-messaging): S3 object
-storage, Meilisearch and NATS. flotila generates the password, and apps
+storage, Meilisearch, NATS and RabbitMQ. flotila generates the password, and apps
 that link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
 optionally, its parts:
 
@@ -36,10 +36,11 @@ restored to any second of its retention: see
 | `s3` | `v2.6.0` | `dxflrs/garage` | `S3_ENDPOINT` (`http://`) + keys, bucket, region |
 | `meilisearch` | `v1.60` | `getmeili/meilisearch` | `MEILI_URL` (`http://`) + `MEILI_MASTER_KEY` |
 | `nats` | `2.15-alpine` | `nats` | `NATS_URL` (`nats://`) |
+| `rabbitmq` | `4.4-management-alpine` | `rabbitmq` | `RABBITMQ_URL` (`amqp://`) + `RABBITMQ_MANAGEMENT_URL` |
 
 Meilisearch and NATS have no backups in flotila (`backup` is refused), so
 no restore, clone or drills either. ClickHouse and S3 storage are backed up
-like the databases.
+like the databases; RabbitMQ backs up its definitions, not its messages.
 
 ### Names
 
@@ -208,6 +209,52 @@ the app's data, so it has no backups.
 [NATS](https://nats.io/) with JetStream, streams and key-value buckets
 stored on the volume: `NATS_URL` is `nats://app:<password>@<address>`.
 Streams are not backed up.
+
+### RabbitMQ
+
+[RabbitMQ](https://www.rabbitmq.com/) with the management plugin (the
+`-management` image tags; another tag is refused), one user `app` with a
+generated password and one vhost named like the service:
+
+```
+PUT /api/dbs/shop--production--jobs
+{"kind": "rabbitmq", "backup": {"schedule": "0 3 * * *"}}
+```
+
+A link sets `RABBITMQ_URL` (`amqp://app:<password>@<address>/jobs`) and
+`RABBITMQ_MANAGEMENT_URL` (`http://app:<password>@<address>`, the
+management API); a link with `"env": "AMQP_URL"` sets `AMQP_MANAGEMENT_URL`.
+The credentials (`GET /api/dbs/{id}/credentials`) carry `vhost` and
+`management_url` too. The broker's memory alarm counts against the
+service's `memory_mb` (`total_memory_available_override_value`), not the
+node's memory, so publishers are blocked before the task runs out of
+memory. The data (durable queues, their messages) stays on the volume.
+
+To open the management UI from your machine:
+`flotila proxy shop/production/jobs -management`, then
+`http://127.0.0.1:15672` with the user `app` and the password from the
+credentials. Without `-management` the tunnel goes to AMQP on 5672.
+
+**Backups** hold the **definitions of the vhost**: queues, exchanges,
+bindings and policies, exported from the management API
+(`GET /api/definitions/<vhost>`) into `definitions.json`, which restic
+stores. Messages are not backed up; neither are users and vhosts you add
+by hand (the `app` user and the vhost are the service's own). A restore
+imports the file into the service's vhost (`POST /api/definitions/<vhost>`):
+what it defines is created or updated, what was declared since stays. A
+clone from another RabbitMQ service lands in this service's vhost. A
+drill's check is a management API path (default `queues`); its result is
+the names in the answer.
+
+**Insights** (the Insights tab, deployers) show the broker (version,
+messages ready and unacknowledged, connections, channels, consumers,
+queues, exchanges, publish/deliver/ack rates), memory against the high
+watermark and free disk against its limit with the alarms, and the
+vhost's queues (up to 500, the ones with the most messages first) with
+messages ready and unacked, consumers, rates and memory. A queue with
+ready messages and no consumer is marked. The data comes from the
+management API on `127.0.0.1` inside the broker's container (through exec,
+with the credentials from the container's environment).
 
 ## Backup retention and a second repository
 
@@ -1008,7 +1055,8 @@ takes one. Without `check` the drill counts the tables (collections in
 MongoDB, keys in Redis, objects in S3 storage), so its result shows what
 came back. A check of your own runs against the restored database: SQL for
 Postgres, MySQL, MariaDB, libSQL and ClickHouse, a `mongosh` expression for
-MongoDB, a command for Redis, a prefix for S3 storage. If it
+MongoDB, a command for Redis, a prefix for S3 storage, a management API path
+for RabbitMQ (`queues`, `exchanges`). If it
 errors, the drill fails: `SELECT 1/count(*) FROM orders` fails when the
 backup has no orders (division by zero).
 

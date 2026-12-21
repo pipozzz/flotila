@@ -78,7 +78,7 @@ const devUsage = `
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-n bytes] [-f]
   flotila exec    -a APP [-s service] [-i instance]   a shell in a running instance
-  flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N]
+  flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N] [-management]
                                                a local port tunnelled to a database
                                                (TARGET project/environment/db) or an
                                                app's service (…/app[/service]) through

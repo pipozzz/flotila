@@ -374,6 +374,8 @@ func dbKind(repo string) (dbInfo, bool) {
 		return dbInfo{"meilisearch", repo == "getmeili/meilisearch", ""}, true
 	case "nats":
 		return dbInfo{"nats", repo == "nats", ""}, true
+	case "rabbitmq":
+		return dbInfo{"rabbitmq", repo == "rabbitmq", ""}, true
 	case "garage":
 		return dbInfo{"s3", repo == "dxflrs/garage", ""}, true
 	case "minio":
@@ -434,6 +436,8 @@ func (d *dbSvc) creds() map[string][]string {
 		return map[string][]string{"user": get("CLICKHOUSE_USER"), "database": get("CLICKHOUSE_DB"), "password": get("CLICKHOUSE_PASSWORD")}
 	case "meilisearch":
 		return map[string][]string{"password": get("MEILI_MASTER_KEY")}
+	case "rabbitmq":
+		return map[string][]string{"user": get("RABBITMQ_DEFAULT_USER"), "password": get("RABBITMQ_DEFAULT_PASS"), "database": get("RABBITMQ_DEFAULT_VHOST")}
 	case "s3":
 		return map[string][]string{"user": get("MINIO_ROOT_USER", "MINIO_ACCESS_KEY"), "password": get("MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY")}
 	}
@@ -447,6 +451,7 @@ var kindWords = map[string][]string{
 	"meilisearch": {"MEILI", "SEARCH"},
 	"s3":          {"S3", "AWS", "MINIO", "STORAGE", "BUCKET"},
 	"nats":        {"NATS"},
+	"rabbitmq":    {"RABBIT", "AMQP"},
 }
 
 func kindish(key, kind string) bool {
@@ -504,7 +509,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		}
 		switch {
 		case tag == "" || tag == "latest":
-		case info.official && tagRe.MatchString(tag) && !hasPlaceholder(tag):
+		case info.official && tagRe.MatchString(tag) && !hasPlaceholder(tag) && (info.kind != "rabbitmq" || strings.Contains(tag, "management")):
 			entry["version"] = tag
 		default:
 			c.warn(n, "image %s: version %q does not apply to flotila's %s image; it uses its default (%s)", str(s["image"]), tag, app.Kinds[info.kind].Image, app.Kinds[info.kind].Version)
@@ -558,6 +563,8 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 				how = "index the documents again from the app"
 			case "nats":
 				how = "streams start empty"
+			case "rabbitmq":
+				how = "queues start empty; export the definitions from the old management UI and import them in the new one"
 			case "clickhouse":
 				how = "export the tables (SELECT … FORMAT Native) and insert them into the new database"
 			}

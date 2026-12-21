@@ -133,7 +133,13 @@ services on the same model: s3 object storage via Garage with a setup task
 (backed up with rclone) and a storage browser (buckets, folders, upload, download,
 delete through the control plane with the service's key, `internal/s3client`,
 `server/s3browser.go`), meilisearch and nats with JetStream (no backups,
-`app.Kinds` `NoBackup`), link companions in `app.DBLink.Companions`;
+`app.Kinds` `NoBackup`), rabbitmq (`-management` tags, user `app` and a vhost
+named like the service, port `management` as the Consul service
+`<id>--management`, `RABBITMQ_URL` + `RABBITMQ_MANAGEMENT_URL`, backups of
+the vhost's definitions through the management API in the curl image,
+insights of queues through exec with wget, `flotila proxy -management`;
+`server/rabbitinsights.go`, `RabbitInsights.svelte`), link companions in
+`app.DBLink.Companions`;
 ClickHouse and s3 backups are directories, `render/clickhouse_*.sh`;
 postgres replicas: members as task groups on their own volumes, the
 primary named in the database's variable, promote and resync, links with

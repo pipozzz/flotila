@@ -48,7 +48,7 @@ var completions = map[string]*compSpec{
 	"status":   {flags: "a=app s="},
 	"logs":     {flags: "a=app s= f n= run="},
 	"exec":     {flags: "a=app s= i="},
-	"proxy":    {flags: "p= bind= i= pool member=", args: []string{"target"}},
+	"proxy":    {flags: "p= bind= i= pool member= management", args: []string{"target"}},
 	"env": {flags: "a=app g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
 		"import": {flags: "a=app g= replace dry-run", args: []string{"file"}},

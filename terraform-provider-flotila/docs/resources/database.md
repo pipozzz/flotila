@@ -29,7 +29,7 @@ resource "flotila_database" "db" {
 ### Required
 
 - `environment` (String)
-- `kind` (String) postgres, mysql, mariadb, mongodb, libsql, redis or clickhouse; services: s3, meilisearch or nats (meilisearch and nats without backups).
+- `kind` (String) postgres, mysql, mariadb, mongodb, libsql, redis or clickhouse; services: s3, meilisearch, nats or rabbitmq (meilisearch and nats without backups; rabbitmq backs up its definitions).
 - `name` (String) Database name, unique in the environment.
 - `project` (String)
 

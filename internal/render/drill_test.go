@@ -147,4 +147,33 @@ func TestServiceBackups(t *testing.T) {
 	if !strings.Contains(s, `rclone size "s3:$BUCKET/$CHECK" --json`) || !strings.Contains(s, "CHECK='uploads/'") {
 		t.Fatalf("s3 drill:\n%s", s)
 	}
+
+	// RabbitMQ: the vhost's definitions through the management API.
+	rq := drillDB("rabbitmq", "")
+	b = DBBackupJob(rq)
+	dump = taskNamed(t, b.TaskGroups[0].Tasks, "dump")
+	ds = dump.Config["args"].([]string)[0]
+	if dump.Config["image"] != curlImage || !strings.Contains(ds, "VHOST='main'") || !strings.Contains(ds, `/api/definitions/$VHOST" -o /alloc/data/definitions.json`) ||
+		!strings.Contains(*dump.Templates[len(dump.Templates)-1].EmbeddedTmpl, `service "shop--production--main--management"`) {
+		t.Fatalf("rabbitmq dump:\n%s", ds)
+	}
+	r = RestoreJob(rq, "r1", "abcd1234")
+	rs = taskNamed(t, r.TaskGroups[0].Tasks, "restore")
+	if s := rs.Config["args"].([]string)[0]; rs.Config["image"] != curlImage || !strings.Contains(s, `--data-binary @/alloc/data/definitions.json "http://$DBHOST:$DBPORT/api/definitions/$VHOST"`) ||
+		!strings.Contains(*rs.Templates[0].EmbeddedTmpl, `service "shop--production--main--management"`) {
+		t.Fatalf("rabbitmq restore:\n%s", s)
+	}
+	if fs := taskNamed(t, r.TaskGroups[0].Tasks, "fetch").Config["args"].([]string)[0]; !strings.Contains(fs, "restic dump abcd1234 /alloc/data/definitions.json") {
+		t.Fatalf("rabbitmq fetch: %s", fs)
+	}
+	j = DrillJob(rq)
+	tasks = j.TaskGroups[0].Tasks
+	if v := taskNamed(t, tasks, "rabbitmq").Config["volumes"].([]string); len(v) != 2 || v[1] != "local/data:/var/lib/rabbitmq" {
+		t.Fatalf("throwaway rabbitmq: %v", v)
+	}
+	drill = taskNamed(t, tasks, "drill")
+	s = drill.Config["args"].([]string)[0]
+	if drill.Env["DBPORT"] != "15672" || !strings.Contains(s, "CHECK='queues'") || !strings.Contains(s, "/api/$${CHECK#/}") || !strings.Contains(s, "/api/vhosts/$VHOST") {
+		t.Fatalf("rabbitmq drill: %v\n%s", drill.Env, s)
+	}
 }

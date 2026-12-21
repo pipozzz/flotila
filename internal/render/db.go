@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"maps"
+	neturl "net/url"
 	"slices"
 	"strings"
 	"time"
@@ -85,6 +86,9 @@ func dbGroup(d *app.Database, name, vol string) *api.TaskGroup {
 
 	task := dbTask(d, d.ID)
 	task.SetConfig("ports", []string{"db"})
+	if d.Kind == "rabbitmq" {
+		rabbitManagement(tg, task, d.ID)
+	}
 	task.VolumeMounts = []*api.VolumeMount{{Volume: ptr("data"), Destination: ptr(k.DataDir)}}
 	tg.Tasks = []*api.Task{task}
 	if d.Kind == "postgres" && (len(d.Extensions) > 0 || d.PITR() || d.Origin != nil || d.HA()) {
@@ -150,6 +154,15 @@ func dbTask(d *app.Database, varID string) *api.Task {
 		env = "NATS_PASSWORD"
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
 		task.SetConfig("args", []string{fmt.Sprintf(`exec nats-server --jetstream --store_dir %s --port %d --user %s --pass "$NATS_PASSWORD"`, k.DataDir, k.Port, app.DBUser)})
+	case "rabbitmq":
+		task.Env = map[string]string{"RABBITMQ_DEFAULT_USER": app.DBUser, "RABBITMQ_DEFAULT_VHOST": d.Name}
+		env = "RABBITMQ_DEFAULT_PASS"
+		// RabbitMQ keeps its data under the node name, rabbit@<hostname>:
+		// a fixed hostname finds it again after a restart.
+		task.SetConfig("hostname", "rabbitmq")
+		// The memory alarm (publishers blocked at 40 %) against the
+		// task's limit, not the node's memory.
+		task.SetConfig("volumes", []string{"local/flotila.conf:/etc/rabbitmq/conf.d/90-flotila.conf"})
 	case "s3":
 		// Garage reads /etc/garage.toml; its secrets make it a secret file.
 		task.SetConfig("volumes", []string{"secrets/garage.toml:/etc/garage.toml"})
@@ -192,6 +205,12 @@ admin_token = "{{ .ADMIN_TOKEN.Value }}"
 		DestPath:     ptr("secrets/db.env"),
 		Envvars:      ptr(true),
 	}}
+	if d.Kind == "rabbitmq" {
+		task.Templates = append(task.Templates, &api.Template{
+			EmbeddedTmpl: ptr(fmt.Sprintf("total_memory_available_override_value = %d\n", d.MemoryMB<<20)),
+			DestPath:     ptr("local/flotila.conf"),
+		})
+	}
 	if d.Rotate != nil {
 		// The password is set in the running database when it rotates;
 		// the env only matters when the data directory is created.
@@ -264,6 +283,25 @@ echo "flotila: extensions ready: %[4]s"`, d.Name, shellQuote(sql.String()), pgId
 		Envvars:  ptr(true),
 	}}
 	return t
+}
+
+// rabbitManagement publishes RabbitMQ's management port (label
+// "management") and registers it as its own Consul service, which links,
+// backups and restores look up.
+func rabbitManagement(tg *api.TaskGroup, task *api.Task, id string) {
+	tg.Networks[0].DynamicPorts = append(tg.Networks[0].DynamicPorts, api.Port{Label: "management", To: app.RabbitMQManagementPort})
+	task.SetConfig("ports", []string{"db", "management"})
+	tg.Services = append(tg.Services, &api.Service{
+		Name:      app.ManagementService(id),
+		PortLabel: "management",
+		Provider:  "consul",
+		Tags:      []string{DBTag, "flotila.kind=rabbitmq-management"},
+		Checks: []api.ServiceCheck{{
+			Type:     "tcp",
+			Interval: 10 * time.Second,
+			Timeout:  3 * time.Second,
+		}},
+	})
 }
 
 //go:embed garage_setup.sh
@@ -342,6 +380,15 @@ DBPORT={{ .Port }}
 		bj.dump(curlImage, "DB="+app.EngineDB(d.Kind, d.Name)+"\n"+strings.TrimSpace(clickhouseDump), addr)
 		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
 		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
+	case "rabbitmq":
+		// The vhost's definitions from the management API: the broker's
+		// layout, not its messages.
+		addr = fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
+DBPORT={{ .Port }}
+{{ end }}`, app.ManagementService(d.ID))
+		bj.dump(curlImage, rabbitVhost(d)+`curl -fsS -u "`+app.DBUser+`:$PASSWORD" "http://$DBHOST:$DBPORT/api/definitions/$VHOST" -o /alloc/data/`+DumpFile["rabbitmq"]+`
+echo "flotila: exported the definitions of vhost $VHOST ($(wc -c < /alloc/data/`+DumpFile["rabbitmq"]+`) bytes)"`, addr)
+		return bj.finishPolicy("/alloc/data", d.Backup.Retention(), d.Backup.Copy)
 	case "s3":
 		// A copy of the bucket as files: restic keeps the unchanged ones
 		// once, so each backup stores only what changed.
@@ -358,6 +405,12 @@ echo "flotila: copied $(find /alloc/data/s3 -type f | wc -l) objects of $BUCKET"
 // libsql dump and restore run in a curl image (sqld's has no client);
 // so do ClickHouse's (over its HTTP interface).
 const curlImage = "curlimages/curl:8.11.1"
+
+// rabbitVhost sets $VHOST to a RabbitMQ service's vhost, escaped for a
+// management API path.
+func rabbitVhost(d *app.Database) string {
+	return "VHOST=" + shellQuote(neturl.PathEscape(d.Name)) + "\n"
+}
 
 // rcloneImage copies an s3 service's bucket to and from files.
 const rcloneImage = "rclone/rclone:1.71.2"
@@ -426,6 +479,9 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 		user, dbName = `"default"`, "0"
 	case "nats":
 		url = fmt.Sprintf(`printf "nats://%s:%%s@%%s:%%d" %s .Address .Port`, app.DBUser, pw)
+	case "rabbitmq":
+		// The vhost is the service's name (a path segment, escaped).
+		url = fmt.Sprintf(`printf "amqp://%s:%%s@%%s:%%d/%s" %s .Address .Port`, app.DBUser, strings.ReplaceAll(neturl.PathEscape(dbName), "%", "%%"), pw)
 	case "libsql", "meilisearch", "s3":
 		// The URL carries no secret; it goes next to it (Companions).
 		url = `printf "http://%s:%d" .Address .Port`
@@ -461,6 +517,11 @@ func linkTemplate(a *app.App, path string) *api.Template {
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
 		}
 		for _, c := range l.Companions() {
+			if c[1] == "management" { // the management API's own service
+				fmt.Fprintf(&b, `{{ range service %q }}%s={{ printf "http://%s:%%s@%%s:%%d" %s .Address .Port | toJSON }}
+{{ end }}`, app.ManagementService(l.DB), c[0], app.DBUser, parts["password"])
+				continue
+			}
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", c[0], parts[c[1]])
 		}
 		for _, part := range slices.Sorted(maps.Keys(l.EnvParts)) {

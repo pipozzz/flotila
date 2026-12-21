@@ -52,6 +52,7 @@ export const dbKind = {
   s3: { env: 'S3_ENDPOINT', label: 'S3 storage', short: 'S3', color: '#c2410c', service: true, backupNote: 'A copy of the bucket\'s objects; restic stores each unchanged object once. A restore makes the bucket match the backup (newer objects are deleted).' },
   meilisearch: { env: 'MEILI_URL', label: 'Meilisearch', short: 'Me', color: '#d6338a', service: true, noBackup: 'A search index has no backups: rebuild it from your app\'s data.' },
   nats: { env: 'NATS_URL', label: 'NATS', short: 'Na', color: '#2a8fbd', service: true, noBackup: 'Streams and messages are not backed up.' },
+  rabbitmq: { env: 'RABBITMQ_URL', label: 'RabbitMQ', short: 'Rb', color: '#ff6600', service: true, backupNote: 'The definitions of the service\'s vhost (queues, exchanges, bindings, policies) from the management API; messages are not backed up. A restore imports them: what was declared since stays.' },
 }
 
 // Credential keys of GET /api/dbs/{id}/credentials, in display order;
@@ -60,6 +61,7 @@ export const credFields = [
   { key: 'address', label: 'Address' },
   { key: 'user', label: 'User' },
   { key: 'database', label: 'Database' },
+  { key: 'vhost', label: 'Vhost' },
   { key: 'bucket', label: 'Bucket' },
   { key: 'region', label: 'Region' },
   { key: 'access_key_id', label: 'Access key ID' },

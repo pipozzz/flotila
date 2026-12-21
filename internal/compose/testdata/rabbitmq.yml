@@ -1,0 +1,12 @@
+services:
+  worker:
+    image: ghcr.io/acme/worker:1.0
+    environment:
+      AMQP_URL: amqp://guest:secret@rabbit:5672/jobs
+    depends_on: [rabbit]
+  rabbit:
+    image: rabbitmq:3.13-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: secret
+      RABBITMQ_DEFAULT_VHOST: jobs

@@ -24,7 +24,7 @@ secret from a variable, and a watch.
 | Resource | ID | Notes |
 |---|---|---|
 | `flotila_project` | name | `environments` can lose an entry only when it is empty; `previews` for PR previews. Destroy needs it empty. |
-| `flotila_database` | `<project>--<env>--<name>` | `kind` postgres / mysql / mariadb / mongodb / libsql / redis / clickhouse, or a service: s3 / meilisearch / nats. Destroy keeps the data on disk unless `purge_data_on_destroy = true`. |
+| `flotila_database` | `<project>--<env>--<name>` | `kind` postgres / mysql / mariadb / mongodb / libsql / redis / clickhouse, or a service: s3 / meilisearch / nats / rabbitmq. Destroy keeps the data on disk unless `purge_data_on_destroy = true`. |
 | `flotila_app` | `<project>--<env>--<name>` | `image` or `source` (git build); `services` (web with `port`, workers without); `databases` links by database ID, with optional `env_parts`. |
 | `flotila_watch` | name | `labels`, `policy` patch / minor / major, `action` notify / rollout. |
 | `flotila_cloud_account` | name | API token of a Hetzner Cloud project: `token` (write-only, checked with Hetzner), `provider_name` (hetzner). |

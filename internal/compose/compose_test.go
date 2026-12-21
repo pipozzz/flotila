@@ -148,6 +148,14 @@ func TestConvert(t *testing.T) {
 			"apps.app.databases.3.env_parts.password": "AWS_SECRET_ACCESS_KEY",
 		}, warn: []string{"Garage instead of MinIO", "named s3-bucket", `S3_BUCKET="uploads" became "s3-bucket"`, "rclone sync"}},
 
+		{file: "rabbitmq.yml", want: map[string]any{
+			"databases.rabbit.kind":       "rabbitmq",
+			"databases.rabbit.version":    nil, // not a -management tag
+			"apps.worker.env":             nil,
+			"apps.worker.databases.0.db":  "rabbit",
+			"apps.worker.databases.0.env": "AMQP_URL",
+		}, warn: []string{`version "3.13-alpine" does not apply`}},
+
 		{file: "depends.yml", want: map[string]any{
 			"apps.web.services.0.name":                      "web",
 			"apps.web.services.0.depends_on.0.database":     "db",
