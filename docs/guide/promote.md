@@ -55,8 +55,8 @@ same name in another, optionally with some of its settings:
 - **image** (on by default): the source's image. A git app in the target
   takes the image the source's build made; its own next build (a push to
   its branch) replaces it again, like a [rollback](/guide/builds).
-- **resources**: each service both sides have gets the source's `cpu` and
-  `memory_mb`.
+- **resources**: each service both sides have gets the source's `cpu`,
+  `memory_mb` and `memory_max_mb`.
 - **env**: the env keys the source has and the target lacks. `keys` adds
   them with empty values (to be filled in), `values` copies the source's
   values. Keys the target already has are never touched.

@@ -119,6 +119,13 @@ function putApp(id, b) {
   if ((b.services ?? []).some((x) => x.verify)) verifyStarted[id] = { at: Date.now(), version: (verifyStarted[id]?.version ?? 6) + 1, fail: (b.services ?? []).some((x) => x.verify?.body === 'fail') }
   const [project, environment, name] = id.split('--')
   const prev = defs[id] ?? (apps.some((a) => a.id === id) ? appDetail(id).app : null)
+  // memory_max_mb (memory oversubscription): at least the reservation, refused while Nomad has it off.
+  for (const sv of b.services ?? []) {
+    if (!sv.memory_max_mb) continue
+    if (sv.memory_max_mb < (sv.memory_mb ?? 256) || sv.memory_max_mb > 65536) fail(422, `service ${sv.name}: memory_max_mb (${sv.memory_max_mb}) must be at least memory_mb (${sv.memory_mb ?? 256})`)
+    const was = prev?.services?.find((x) => x.name === sv.name)?.memory_max_mb ?? 0
+    if (!mockOversub && sv.memory_max_mb > was) fail(422, `service ${sv.name}: memory_max_mb needs memory oversubscription in Nomad's scheduler configuration, which is off; an operator turns it on with: ${oversubHint}`)
+  }
   const def = { ...(prev ?? {}), ...b, id, name: prev?.name ?? b.name ?? name, project: prev?.project ?? project, environment: prev?.environment ?? environment }
   if (!('databases' in b) && prev) def.databases = prev.databases
   def.databases = (def.databases ?? []).map((l) => { const d = dbs.find((x) => x.id === l.db); return { ...l, name: d?.name, kind: d?.kind } })
@@ -939,6 +946,7 @@ function appDetail(id) {
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
         cpu: 500, memory_mb: 512, health_path: v.port && !v.tcp_port ? '/healthz' : undefined,
         tcp_port: v.tcp_port, allow_ips: v.allow_ips,
+        ...(!v.port && s.environment === 'production' ? { memory_max_mb: 2048 } : {}),
         command: v.port ? undefined : ['bin/worker', '--queue=default'],
         volumes: v.name === 'ghost' ? [{ name: 'content', path: '/var/lib/ghost/content' }] : undefined,
         autoscale: v.autoscale, sleep_after: v.sleep_after,
@@ -1297,9 +1305,25 @@ function rightsize(a, range) {
     const cpuP95 = cpu * [0.12, 0.35, 0.6, 1.15][h % 4], memPeak = mem * [0.3, 0.55, 0.8, 0.95][(h >> 3) % 4], oom = (h >> 3) % 4 === 3 && h % 3 === 0 ? 2 : 0
     const c = { reserved: cpu, busy: Math.round(cpuP95), peak: Math.round(cpuP95 * 1.6), suggested: cpu, verdict: 'ok' }
     const m = { reserved: mem, busy: Math.round(memPeak * 0.9), peak: Math.round(memPeak), suggested: mem, verdict: 'ok' }
+    const mx = sv.memory_max_mb > mem ? sv.memory_max_mb : 0
+    if (mx) Object.assign(m, { reserved_max: mx, suggested_max: mx, busy: Math.round(mem * [0.4, 0.7, 1.3][h % 3]), peak: Math.round(mx * [0.3, 0.6, 0.95][(h >> 2) % 3]) })
     if (hours < 24) {
       c.verdict = m.verdict = 'unknown'
       c.reason = m.reason = `${hours} hours of metrics; at least 24 are needed`
+    } else if (mx) {
+      // A bursting service: the reservation from typical use, the limit from the peak (app.RightsizeMemoryMax).
+      const wantRes = Math.max(up(m.busy * 1.25, 16), 16), wantMax = Math.max(up(m.peak * 1.25, 16), wantRes), why = []
+      let under = false, over = false
+      if (m.peak > mx * 0.9) { under = true; m.suggested_max = Math.max(wantMax, up(mx * 1.25, 16)); why.push(`peaked at ${m.peak} MB of the ${mx} MB limit`) }
+      else if (wantMax < mx * 0.7 && mx - wantMax >= 64) { over = true; m.suggested_max = wantMax; why.push(`peaked at ${m.peak} MB of the ${mx} MB limit`) }
+      if (m.busy > mem) { under = true; m.suggested = Math.max(wantRes, up(mem * 1.25, 16)); why.push(`usually uses ${m.busy} MB, above the ${mem} MB reserved`) }
+      else if (wantRes < mem * 0.7 && mem - wantRes >= 64) { over = true; m.suggested = wantRes; why.push(`usually uses ${m.busy} MB (95th percentile) of ${mem} MB reserved`) }
+      m.suggested = Math.min(m.suggested, m.suggested_max)
+      m.verdict = under ? 'under' : over ? 'over' : 'ok'
+      if (why.length) m.reason = why.join('; ')
+      const want = Math.max(up(cpuP95 * 1.3, 10), 10)
+      if (cpuP95 > cpu) Object.assign(c, { verdict: 'under', suggested: Math.max(want, up(cpu * 1.25, 10)), reason: `busy at ${Math.round(cpuP95)} MHz, above the ${cpu} reserved: it lives on what other tasks leave free` })
+      else if (want < cpu * 0.7 && cpu - want >= 50) Object.assign(c, { verdict: 'over', suggested: want, reason: `busy at ${Math.round(cpuP95)} MHz (95th percentile) of ${cpu} reserved` })
     } else {
       const want = Math.max(up(cpuP95 * 1.3, 10), 10)
       if (cpuP95 > cpu) Object.assign(c, { verdict: 'under', suggested: Math.max(want, up(cpu * 1.25, 10)), reason: `busy at ${Math.round(cpuP95)} MHz, above the ${cpu} reserved: it lives on what other tasks leave free` })
@@ -2207,8 +2231,11 @@ function watchesMock(method, p, body, url) {
 // ---- system: version, schema, upgrade backups ----
 // ?readonly in the URL starts the demo in the middle of an upgrade.
 const sysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
+// ?nooversub: the cluster's Nomad has memory oversubscription off (memory_max_mb refused).
+const mockOversub = !new URLSearchParams(location.search).has('nooversub')
+const oversubHint = 'nomad operator scheduler set-config -memory-oversubscription=true'
 const sysState = {
-  version: 'v0.9.0', schema: 2, stored_schema: 2,
+  version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
@@ -2241,6 +2268,7 @@ function systemMock(method, p, body) {
         for (const sv of a.services) {
           if (po.min_instances && sv.port && (sv.autoscale?.min ?? sv.count) < po.min_instances) out.push(`${po.name}: service ${sv.name}: ${sv.autoscale?.min ?? sv.count} instances, at least ${po.min_instances}`)
           if (po.max_memory_mb && sv.memory_mb > po.max_memory_mb) out.push(`${po.name}: service ${sv.name}: ${sv.memory_mb} MB memory, at most ${po.max_memory_mb}`)
+          if (po.max_memory_max_mb && Math.max(sv.memory_max_mb ?? 0, sv.memory_mb) > po.max_memory_max_mb) out.push(`${po.name}: service ${sv.name}: may use ${Math.max(sv.memory_max_mb ?? 0, sv.memory_mb)} MB memory (memory_max_mb), at most ${po.max_memory_max_mb}`)
           if (po.verify && a.domains?.length && sv.port && !sv.verify) out.push(`${po.name}: service ${sv.name}: set verify (deploy verification)`)
         }
         if (po.no_latest && !a.source && /:latest$|^[^:]+$/.test(a.image ?? '')) out.push(`${po.name}: image ${a.image}: give a version tag, not latest`)
@@ -2591,6 +2619,7 @@ const cluster = {
   ],
   servers: [1, 2, 3].map((i) => ({ name: `fsn1-${i}.global`, address: `10.0.0.${10 + i}`, node_id: `node-${i}`, version: '2.1.1', leader: i === 1, voter: true, healthy: true, serf_status: 'alive', stable_since: ago(86400 * 4 + i * 3600) })),
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
+  scheduler: { algorithm: 'binpack', memory_oversubscription: mockOversub, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
 let upgrade = null
 // A mock upgrade moves one node every ~5 s while the page polls.
@@ -4624,7 +4653,7 @@ function mockCheckPolicies(ps, envs) {
     seen.add(po.name)
     if (po.mode && !['deny', 'warn'].includes(po.mode)) fail(422, `policy ${po.name}: mode: deny or warn`)
     for (const e of po.environments ?? []) if (envs && !envs.includes(e)) fail(422, `policy ${po.name}: no environment "${e}"`)
-    if (!(po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.backups)) fail(422, `policy ${po.name}: no rules`)
+    if (!(po.registries?.length || po.no_latest || po.digest || po.min_instances || po.verify || po.max_cpu || po.max_memory_mb || po.max_memory_max_mb || po.backups)) fail(422, `policy ${po.name}: no rules`)
   }
 }
 

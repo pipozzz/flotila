@@ -14556,6 +14556,91 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(412, "GET", base+"?path=/tmp/x", nil)
 	})
 
+	run("memory max", func(t *testing.T) {
+		// memory_max_mb: refused while Nomad's memory oversubscription is
+		// off (with the command in the error), rendered as the task's
+		// memory_max while it is on; the scheduler setting is put back.
+		root.t = t
+		const p = "itmemmax"
+		id := p + "--prod--burst"
+		cfg, _, err := nc.Operator().SchedulerGetConfiguration(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		was := *cfg.SchedulerConfig
+		setOversub := func(on bool) {
+			c := was
+			c.MemoryOversubscriptionEnabled = on
+			if _, _, err := nc.Operator().SchedulerSetConfiguration(&c, nil); err != nil {
+				t.Fatal(err)
+			}
+			root.must(200, "GET", "/api/cluster", nil) // reads it fresh (and refreshes the replica's cache)
+		}
+		defer func() {
+			if _, _, err := nc.Operator().SchedulerSetConfiguration(&was, nil); err != nil {
+				t.Errorf("restore the scheduler configuration: %v", err)
+			}
+			root.call("GET", "/api/cluster", nil) // the replica reads it again
+		}()
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 0, "cpu": 50, "memory_mb": 64, "memory_max_mb": 256}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+
+		setOversub(false)
+		code, out := root.call("PUT", "/api/apps/"+id, spec)
+		if code != 422 || !strings.Contains(fmt.Sprint(out), app.MemoryOversubscriptionHint) {
+			t.Fatalf("oversubscription off: %d %v", code, out)
+		}
+		if c := get(root.must(200, "GET", "/api/cluster", nil), "scheduler"); get(c, "memory_oversubscription") != false || get(c, "hint") != app.MemoryOversubscriptionHint {
+			t.Fatalf("cluster scheduler: %v", c)
+		}
+
+		c := was
+		c.MemoryOversubscriptionEnabled = true
+		if _, _, err := nc.Operator().SchedulerSetConfiguration(&c, nil); err != nil { // no cache refresh: a refusal reads it again
+			t.Fatal(err)
+		}
+		web["memory_max_mb"] = 32
+		root.must(422, "PUT", "/api/apps/"+id, spec) // below memory_mb
+		web["memory_max_mb"] = 256
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		if v := get(root.must(200, "GET", "/api/system", nil), "memory_oversubscription"); v != true {
+			t.Fatalf("system: memory_oversubscription %v", v)
+		}
+		if sv := get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "services", 0); get(sv, "memory_max_mb") != 256.0 || get(sv, "memory_mb") != 64.0 {
+			t.Fatalf("stored service %v", sv)
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tk := range job.TaskGroups[0].Tasks {
+			if tk.Name != "app" {
+				continue
+			}
+			if r := tk.Resources; r.MemoryMaxMB == nil || *r.MemoryMaxMB != 256 || *r.MemoryMB != 64 {
+				t.Fatalf("task resources %+v", r)
+			}
+		}
+		// Kept while the setting is off again; raising it is refused.
+		setOversub(false)
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"web": map[string]any{"cpu": 60}}})
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"web": map[string]any{"memory_max_mb": 512}}})
+		// Gone again: the job has no memory_max.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"web": map[string]any{"memory_max_mb": 0}}})
+		job, _, err = nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tk := range job.TaskGroups[0].Tasks {
+			if tk.Name == "app" && tk.Resources.MemoryMaxMB != nil && *tk.Resources.MemoryMaxMB > 64 {
+				t.Fatalf("memory_max left: %d", *tk.Resources.MemoryMaxMB)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

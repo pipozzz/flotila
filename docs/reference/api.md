@@ -131,8 +131,9 @@ POST   /api/registry/retention/run  prune every app's repository now → the run
                                  replica runs or without a build registry)
 GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups (every role)
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
-                                 and their health, quorum, failure tolerance (admin); see
-                                 [Cluster](/guide/cluster)
+                                 and their health, quorum, failure tolerance,
+                                 "scheduler":{"algorithm","memory_oversubscription","hint"}
+                                 (admin); see [Cluster](/guide/cluster)
 GET    /api/health/checks        platform health checks (admin; ?refresh=true, else cached 30 s):
                                  {"checked","status":"ok|warn|fail" (the worst),"counts",
                                  "checks":[{"id","category","title","status","finding","hint",
@@ -214,7 +215,8 @@ GET    /api/tokens/unused        ?days=30: every user's tokens idle that long (f
 
 ```
 GET    /api/system               build version, data schema (known/stored), read-only reason,
-                                 migration history, backups (admin)
+                                 migration history, backups (admin), "memory_oversubscription"
+                                 (Nomad honours memory_max_mb; absent: unknown)
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
 GET    /api/projects             with environments and app/database counts
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
@@ -241,7 +243,7 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  [Image signatures](/guide/signatures)
                                  "policies":[{"name","environments","mode","registries",
                                  "no_latest","digest","min_instances","verify","max_cpu",
-                                 "max_memory_mb","backups"}]: guardrail policies (an admin of
+                                 "max_memory_mb","max_memory_max_mb","backups"}]: guardrail policies (an admin of
                                  the project; omitted keeps them, [] removes them), see
                                  [Policies](/guide/policies)
                                  "access":{"max_hours","approvers","break_glass"}: just-in-time
@@ -418,6 +420,11 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
                                  "domains":[…]},{"name":"worker","command":["bin/jobs"],"count":1}]}
                                  (top-level port/count/domains/volumes = one "web" service)
+                                 "cpu" (MHz), "memory_mb" (reserved), "memory_max_mb" (a
+                                 service may burst to it: at least memory_mb, at most 65536;
+                                 422 with the command to turn it on while Nomad's memory
+                                 oversubscription is off, unless the stored value is kept;
+                                 see [Concepts](/guide/concepts#memory-above-the-reservation))
                                  links: "databases":[{"db","env","env_parts","replica","pooled",
                                  "role":"owner"|"readwrite"|"readonly"}] (role: a user of the
                                  app's own; see [Databases](/guide/databases#users-per-app))
@@ -860,8 +867,9 @@ PUT    /api/apps/{id}/metrics/custom/charts  {"charts":[{"id"?,"title"?,"unit"?,
                                  missing id is made, a missing title describes the query)
 GET    /api/apps/{id}/rightsizing?range=7d  the app's services: {"range","services":[{"service",
                                  "count","cpu","memory":{"reserved","busy","peak","suggested",
-                                 "verdict","reason"},"oom_kills","throttled","hours","verdict"}],
-                                 "savings":{"cpu","memory_mb"}}; verdict under, over, ok or
+                                 "reserved_max","suggested_max" (memory_max_mb, a service
+                                 that bursts),"verdict","reason"},"oom_kills","throttled",
+                                 "hours","verdict"}],"savings":{"cpu","memory_mb"} (reserved)}; verdict under, over, ok or
                                  unknown; apply with PATCH. See [Right-sizing](/guide/rightsizing)
 GET    /api/apps/{id}/slo      services with objectives: {"services":[{"service","window","slo",
                                  "objectives":[{"kind","objective","target","good","requests",

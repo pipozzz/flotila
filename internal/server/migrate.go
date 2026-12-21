@@ -248,6 +248,9 @@ type systemView struct {
 	ReadOnly     string             `json:"read_only,omitempty"`
 	History      []store.SchemaStep `json:"history,omitempty"`
 	Backups      []string           `json:"backups,omitempty"`
+	// MemoryOversubscription: Nomad honours a service's memory_max_mb
+	// (absent: unknown; memorymax.go).
+	MemoryOversubscription *bool `json:"memory_oversubscription,omitempty"`
 }
 
 // system: GET /api/system — build and data versions, read-only state.
@@ -264,6 +267,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	if who(r).Role.Allows(auth.Admin) {
 		v.Backups, _ = s.store.Backups()
 	}
+	v.MemoryOversubscription = s.memoryOversubscription()
 	writeJSON(w, v)
 }
 

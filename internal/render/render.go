@@ -157,6 +157,10 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		}
 	}
 	task.Resources = &api.Resources{CPU: ptr(sv.CPU), MemoryMB: ptr(sv.MemoryMB)}
+	if sv.Bursts() {
+		// Used only while Nomad's memory oversubscription is on (putApp checks).
+		task.Resources.MemoryMaxMB = ptr(sv.MemoryMaxMB)
+	}
 	task.Env = map[string]string{}
 	if a.Source != nil && sv.Port > 0 {
 		// Apps built from source (Railpack images) listen on $PORT; the

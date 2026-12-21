@@ -511,7 +511,7 @@ var mcpTools = []*mcpTool{
 		Description: "Promote apps from one environment to the same-named apps of another: the source's image (git apps: its build), optionally the services' cpu and memory and the env keys the target lacks. Each app is a normal PATCH, so approvals, freezes, policies and signatures apply. dry_run shows what would change.",
 		Props: map[string]any{"project": pStr("project name"), "from": pStr("source environment"), "to": pStr("target environment"),
 			"apps":      map[string]any{"type": "array", "description": "app names (default: every app both environments have)", "items": map[string]any{"type": "string"}},
-			"resources": map[string]any{"type": "boolean", "description": "also copy each service's cpu and memory_mb"},
+			"resources": map[string]any{"type": "boolean", "description": "also copy each service's cpu, memory_mb and memory_max_mb"},
 			"env":       pStr(`"keys": add env keys the target lacks with empty values; "values": with the source's values`),
 			"dry_run":   map[string]any{"type": "boolean", "description": "only show what would change"}},
 		Required: []string{"project", "from", "to"},

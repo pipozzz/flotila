@@ -86,6 +86,7 @@ type policyModel struct {
 	Verify       types.Bool   `tfsdk:"verify"`
 	MaxCPU       types.Int64  `tfsdk:"max_cpu"`
 	MaxMemoryMB  types.Int64  `tfsdk:"max_memory_mb"`
+	MaxMemMaxMB  types.Int64  `tfsdk:"max_memory_max_mb"`
 	Backups      types.Bool   `tfsdk:"backups"`
 }
 
@@ -100,6 +101,7 @@ type apiPolicy struct {
 	Verify       bool     `json:"verify,omitempty"`
 	MaxCPU       int64    `json:"max_cpu,omitempty"`
 	MaxMemoryMB  int64    `json:"max_memory_mb,omitempty"`
+	MaxMemMaxMB  int64    `json:"max_memory_max_mb,omitempty"`
 	Backups      bool     `json:"backups,omitempty"`
 }
 
@@ -286,17 +288,18 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"policies": schema.ListNestedAttribute{Optional: true,
 				Description: "Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project.",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"name":          schema.StringAttribute{Required: true, Description: "Lowercase letters, digits and dashes; shown in every message."},
-					"environments":  schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Environments it applies to; omitted: all."},
-					"mode":          schema.StringAttribute{Optional: true, Description: "deny (default) or warn."},
-					"registries":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "An app's image starts with one of these prefixes, e.g. ghcr.io/acme/ (built images are not checked)."},
-					"no_latest":     schema.BoolAttribute{Optional: true, Description: "Images name a tag other than latest."},
-					"digest":        schema.BoolAttribute{Optional: true, Description: "Images are pinned by digest."},
-					"min_instances": schema.Int64Attribute{Optional: true, Description: "Services with a port run at least this many instances (autoscaled: the minimum)."},
-					"verify":        schema.BoolAttribute{Optional: true, Description: "Services with domains verify their deploys."},
-					"max_cpu":       schema.Int64Attribute{Optional: true, Description: "CPU (MHz) per instance at most, apps and databases."},
-					"max_memory_mb": schema.Int64Attribute{Optional: true, Description: "Memory (MB) per instance at most, apps and databases."},
-					"backups":       schema.BoolAttribute{Optional: true, Description: "Databases and services with volumes have a backup schedule."},
+					"name":              schema.StringAttribute{Required: true, Description: "Lowercase letters, digits and dashes; shown in every message."},
+					"environments":      schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Environments it applies to; omitted: all."},
+					"mode":              schema.StringAttribute{Optional: true, Description: "deny (default) or warn."},
+					"registries":        schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "An app's image starts with one of these prefixes, e.g. ghcr.io/acme/ (built images are not checked)."},
+					"no_latest":         schema.BoolAttribute{Optional: true, Description: "Images name a tag other than latest."},
+					"digest":            schema.BoolAttribute{Optional: true, Description: "Images are pinned by digest."},
+					"min_instances":     schema.Int64Attribute{Optional: true, Description: "Services with a port run at least this many instances (autoscaled: the minimum)."},
+					"verify":            schema.BoolAttribute{Optional: true, Description: "Services with domains verify their deploys."},
+					"max_cpu":           schema.Int64Attribute{Optional: true, Description: "CPU (MHz) per instance at most, apps and databases."},
+					"max_memory_mb":     schema.Int64Attribute{Optional: true, Description: "Memory (MB) per instance at most, apps and databases."},
+					"max_memory_max_mb": schema.Int64Attribute{Optional: true, Description: "Memory (MB) an app's instance may use at most: its memory_max_mb, or memory_mb without one."},
+					"backups":           schema.BoolAttribute{Optional: true, Description: "Databases and services with volumes have a backup schedule."},
 				}}},
 			"signatures": schema.SingleNestedAttribute{Optional: true,
 				Description: "Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -402,7 +405,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			ps = append(ps, apiPolicy{Name: p.Name.ValueString(), Environments: strList(ctx, p.Environments), Mode: p.Mode.ValueString(),
 				Registries: strList(ctx, p.Registries), NoLatest: p.NoLatest.ValueBool(), Digest: p.Digest.ValueBool(),
 				MinInstances: p.MinInstances.ValueInt64(), Verify: p.Verify.ValueBool(), MaxCPU: p.MaxCPU.ValueInt64(),
-				MaxMemoryMB: p.MaxMemoryMB.ValueInt64(), Backups: p.Backups.ValueBool()})
+				MaxMemoryMB: p.MaxMemoryMB.ValueInt64(), MaxMemMaxMB: p.MaxMemMaxMB.ValueInt64(), Backups: p.Backups.ValueBool()})
 		}
 		b["policies"] = ps
 	}
@@ -564,7 +567,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 		for i, po := range p.Policies {
 			prior := policyModel{Environments: types.ListNull(types.StringType), Mode: types.StringNull(), Registries: types.ListNull(types.StringType),
 				NoLatest: types.BoolNull(), Digest: types.BoolNull(), MinInstances: types.Int64Null(), Verify: types.BoolNull(),
-				MaxCPU: types.Int64Null(), MaxMemoryMB: types.Int64Null(), Backups: types.BoolNull()}
+				MaxCPU: types.Int64Null(), MaxMemoryMB: types.Int64Null(), MaxMemMaxMB: types.Int64Null(), Backups: types.BoolNull()}
 			if i < len(m.Policies) {
 				prior = m.Policies[i]
 			}
@@ -578,7 +581,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			ps = append(ps, policyModel{Name: types.StringValue(po.Name), Environments: envs, Mode: optString(po.Mode, prior.Mode), Registries: regs,
 				NoLatest: optBool(po.NoLatest, prior.NoLatest), Digest: optBool(po.Digest, prior.Digest), MinInstances: optInt(po.MinInstances, prior.MinInstances),
 				Verify: optBool(po.Verify, prior.Verify), MaxCPU: optInt(po.MaxCPU, prior.MaxCPU), MaxMemoryMB: optInt(po.MaxMemoryMB, prior.MaxMemoryMB),
-				Backups: optBool(po.Backups, prior.Backups)})
+				MaxMemMaxMB: optInt(po.MaxMemMaxMB, prior.MaxMemMaxMB), Backups: optBool(po.Backups, prior.Backups)})
 		}
 		m.Policies = ps
 	}

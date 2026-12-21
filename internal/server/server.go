@@ -75,6 +75,8 @@ type Server struct {
 	metricsMu       sync.Mutex
 	metricsTok      string
 	metricsTokAt    time.Time
+
+	sched schedulerCache // Nomad's scheduler configuration (memorymax.go)
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -901,6 +903,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if err := s.checkMemoryMax(&a, old); err != nil {
+		httpErr(w, 422, err)
+		return
 	}
 	if err := s.appQuota(&a, old); err != nil {
 		httpErr(w, 422, err)

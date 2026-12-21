@@ -125,6 +125,11 @@
         <p class="label">Nomad</p>
         <p class="mono mt-1 text-[16px] font-semibold">{versions.join(', ') || '—'}</p>
         <p class="mt-0.5 text-[12px] {versions.length > 1 ? 'text-warn' : 'text-faint'}">{versions.length > 1 ? 'Mixed versions: an upgrade is in progress or unfinished' : 'Same version everywhere'}</p>
+        {#if c.scheduler}
+          <p class="mt-1 text-[12px] text-faint" title={c.scheduler.hint ? `Turn it on: ${c.scheduler.hint}` : 'Services may burst above their reserved memory (memory_max_mb)'}>
+            Scheduler {c.scheduler.algorithm || 'binpack'} · memory oversubscription <span class={c.scheduler.memory_oversubscription ? 'text-ok' : 'text-muted'}>{c.scheduler.memory_oversubscription ? 'on' : 'off'}</span>
+          </p>
+        {/if}
       </div>
     </div>
 

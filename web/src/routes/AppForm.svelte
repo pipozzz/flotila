@@ -9,6 +9,7 @@
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
   import { api } from '../lib/api.js'
+  import { sys } from '../lib/system.svelte.js'
   import { fleet, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -109,6 +110,7 @@
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
+    memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
@@ -283,6 +285,7 @@
       if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (s.memmax.on && !(Number.isInteger(+s.memmax.mb) && +s.memmax.mb >= +s.memory_mb && +s.memmax.mb <= 65536)) e[`s${i}.memmax`] = 'At least the memory reserved, at most 65536 MB.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
       const sp = s.web && !s.tcp ? s.path.trim() : ''
       if (sp && sp !== '/') {
@@ -413,6 +416,7 @@
     }
     b.services = services.map((s) => {
       const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
+      if (s.memmax.on && +s.memmax.mb > +s.memory_mb) o.memory_max_mb = +s.memmax.mb
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
@@ -740,7 +744,7 @@
                   <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.tcp && s.web ? 'terminal' : s.web ? 'globe' : 'cpu'} /></span>
                   <span class="min-w-0">
                     <span class="block truncate text-[14.5px] font-semibold">{s.name || 'new service'}</span>
-                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `TCP :${s.tcp_port} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
+                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `TCP :${s.tcp_port} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
                   </span>
                   {#if tried && Object.keys(errors).some((k) => k.startsWith(`s${i}.`))}<span class="ml-1 size-1.5 rounded-full bg-bad"></span>{/if}
                   <span class="ml-auto text-faint transition-transform {s.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
@@ -1258,7 +1262,24 @@
                     </div>
                   </div>
                   <Field label="CPU" id="s{s.key}-cpu"><Stepper id="s{s.key}-cpu" bind:value={s.cpu} min={10} max={16000} step={100} suffix="MHz" /></Field>
-                  <Field label="Memory" id="s{s.key}-mem"><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+                  <Field label="Memory" id="s{s.key}-mem" hint={s.memmax.on ? 'Reserved: what scheduling, quotas and costs count.' : ''}><Stepper id="s{s.key}-mem" bind:value={s.memory_mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+                  <div class="sm:col-span-2">
+                    <div class="flex items-start gap-3">
+                      <Toggle id="s{s.key}-mmx" bind:checked={s.memmax.on} label="Burst above the reserved memory" />
+                      <div class="min-w-0">
+                        <label for="s{s.key}-mmx" class="text-[13px] font-medium">Burst above the reserved memory</label>
+                        <p class="mt-0.5 text-[12px] text-muted">An instance may use up to a limit when its node has memory to spare (Nomad's memory oversubscription). Above the reservation it is the first killed when the node runs short.</p>
+                      </div>
+                    </div>
+                    {#if s.memmax.on}
+                      <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+                        <Field label="Memory limit" id="s{s.key}-mmxv" error={err(`s${i}.memmax`)}><Stepper id="s{s.key}-mmxv" bind:value={s.memmax.mb} min={16} max={65536} step={128} suffix="MB" /></Field>
+                      </div>
+                      {#if sys.info?.memory_oversubscription === false}
+                        <p class="mt-2 text-[12px] text-warn" role="note">Memory oversubscription is off in this cluster's Nomad scheduler, so saving is refused. An operator turns it on with <code class="mono">nomad operator scheduler set-config -memory-oversubscription=true</code>.</p>
+                      {/if}
+                    {/if}
+                  </div>
                   <div class="sm:col-span-2">
                     <Field label="Command" id="s{s.key}-cmd" optional hint="Empty = the image's CMD. The entrypoint stays.">
                       <input id="s{s.key}-cmd" class="input mono" bind:value={s.command} placeholder={s.web ? '' : 'bundle exec sidekiq'} autocomplete="off" />

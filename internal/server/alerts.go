@@ -192,11 +192,17 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	stale := &api.QueryOptions{AllowStale: true}
 	refs := map[string]workloadRef{} // job ID → scope, apps and databases
 	hosts := map[string][2]string{}  // edge host → app ID, service
+	// Services that may burst above their reservation: job/group → memory
+	// reserved and memory_max_mb (memory_high compares with the limit).
+	bursts := map[string][2]int{}
 	if names, err := s.store.List(); err == nil {
 		for _, n := range names {
 			if a, err := s.store.Get(n); err == nil {
 				refs[n] = workloadRef{a.Project, a.Environment, a.Name}
 				for _, sv := range a.Services {
+					if sv.Bursts() {
+						bursts[n+"/"+sv.Name] = [2]int{sv.MemoryMB, sv.MemoryMaxMB}
+					}
 					for _, d := range sv.Domains {
 						// A domain shared at paths: the service for the rest of it.
 						if h := strings.ToLower(d); sv.Path == "" || hosts[h][0] == "" {
@@ -373,6 +379,15 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		job, group := m.Metric["job"], m.Metric["task_group"]
 		if _, ours := refs[job]; ours && !math.IsNaN(m.Value) {
 			pct := 100 * m.Value
+			// Nomad's allocated memory is the reservation; a service with
+			// memory_max_mb is killed only at that limit.
+			if b, ok := bursts[job+"/"+group]; ok {
+				pct = pct * float64(b[0]) / float64(b[1])
+				add("memory_high", job+"/"+group, job, pct, func(th float64) string {
+					return fmt.Sprintf("service %s uses %.0f%% of its memory limit of %d MB (alert at %g%%); above 100%% it is killed (raise memory_max_mb)", group, pct, b[1], th)
+				})
+				continue
+			}
 			add("memory_high", job+"/"+group, job, pct, func(th float64) string {
 				return fmt.Sprintf("service %s uses %.0f%% of its reserved memory (alert at %g%%); above 100%% it is killed (raise memory_mb)", group, pct, th)
 			})

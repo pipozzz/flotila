@@ -601,3 +601,27 @@ func TestMongoProfile(t *testing.T) {
 		t.Fatal("rendering changed without a profile")
 	}
 }
+
+func TestAppJobMemoryMax(t *testing.T) {
+	a := &app.App{ID: "api", Name: "api", Image: "acme/api:1", Services: []app.Service{
+		{Name: "web", Port: 8080, Count: 1, CPU: 100, MemoryMB: 256, MemoryMaxMB: 1024},
+		{Name: "worker", Count: 1, CPU: 100, MemoryMB: 256},
+		{Name: "same", Count: 1, CPU: 100, MemoryMB: 256, MemoryMaxMB: 256},
+	}}
+	job := AppJob(a)
+	for i, want := range []int{1024, 0, 0} {
+		r := job.TaskGroups[i].Tasks[len(job.TaskGroups[i].Tasks)-1].Resources
+		for _, tk := range job.TaskGroups[i].Tasks {
+			if tk.Name == "app" {
+				r = tk.Resources
+			}
+		}
+		got := 0
+		if r.MemoryMaxMB != nil {
+			got = *r.MemoryMaxMB
+		}
+		if got != want || *r.MemoryMB != 256 {
+			t.Errorf("%s: memory %d max %d, want max %d", *job.TaskGroups[i].Name, *r.MemoryMB, got, want)
+		}
+	}
+}

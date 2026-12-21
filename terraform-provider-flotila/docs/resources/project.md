@@ -121,6 +121,7 @@ Optional:
 - `digest` (Boolean) Images are pinned by digest.
 - `environments` (List of String) Environments it applies to; omitted: all.
 - `max_cpu` (Number) CPU (MHz) per instance at most, apps and databases.
+- `max_memory_max_mb` (Number) Memory (MB) an app's instance may use at most: its memory_max_mb, or memory_mb without one.
 - `max_memory_mb` (Number) Memory (MB) per instance at most, apps and databases.
 - `min_instances` (Number) Services with a port run at least this many instances (autoscaled: the minimum).
 - `mode` (String) deny (default) or warn.

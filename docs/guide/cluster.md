@@ -5,7 +5,9 @@
 - **Nodes**: status, private and public address, roles (Nomad server,
   edge, node pool), reserved CPU and memory, running allocations, and the
   Nomad, Consul and Docker versions. A summary warns when nodes run
-  different Nomad versions.
+  different Nomad versions, and the Nomad card shows the scheduler
+  (algorithm, and whether memory oversubscription is on: services'
+  [`memory_max_mb`](/guide/concepts#memory-above-the-reservation) need it).
 - **Servers**: the Raft members with their version, leader, and health;
   how many servers a majority needs and how many failures the cluster
   survives.

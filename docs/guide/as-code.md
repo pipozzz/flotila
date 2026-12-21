@@ -107,7 +107,10 @@ docker-compose* in the UI return them too).
 - Other services become apps: image, command (a string is split into words;
   one with `&&`, `|` … runs in `sh -c`), env (map or list), the first HTTP
   port, `deploy.replicas` → count, limits → cpu (1 CPU = 1000 MHz) /
-  memory_mb (MiB), volumes (bind mounts become empty volumes), the
+  memory_mb (MiB; a smaller `reservations.memory` or `mem_reservation`
+  becomes memory_mb and the limit
+  [memory_max_mb](/guide/concepts#memory-above-the-reservation), with a
+  warning that it needs Nomad's memory oversubscription), volumes (bind mounts become empty volumes), the
   healthcheck ([health check](/guide/concepts#health-checks): a test that
   fetches `http://localhost…/path` on the service's port is `health_path`,
   any other a `command` check; interval, timeout, retries → `failures`,

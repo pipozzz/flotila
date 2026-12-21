@@ -688,7 +688,16 @@ the CLI extracts under the same rules, `max` 1 GiB default, errors after
 the stream in the trailer `X-Flotila-Error`; deployer (dbs admin), a
 one-line recording + `file_copy` event, 412 like exec; the terminal's Files
 dialog, `web/src/lib/tar.js`; `server/filecopy.go`, `cmd/flotila/cp.go`,
-docs/guide/cli.md).
+docs/guide/cli.md); memory oversubscription (a service's `memory_max_mb`
+>= `memory_mb`, <= 64 GiB, rendered as the task's `memory_max`; putApp
+refuses a new or raised one with the `nomad operator scheduler set-config`
+hint while Nomad's scheduler has it off, config cached 30 s and re-read on
+a refusal; quotas/costs count the reservation, `memory_high` compares with
+the limit, explain's OOM names it, policy `max_memory_max_mb`, right-sizing
+reservation from p95 + limit from the peak (`suggested_max`), compose
+reservations + limits, `GET /api/system` `memory_oversubscription`,
+`/api/cluster` `scheduler`; `app/memory.go`, `server/memorymax.go`,
+docs/guide/concepts.md).
 
 What is planned next: the open GitHub issues.
 

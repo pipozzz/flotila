@@ -210,7 +210,8 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request) {
 			if al.AllocatedResources != nil {
 				if tr := al.AllocatedResources.Tasks[task]; tr != nil {
 					m.CPULimit = int(tr.Cpu.CpuShares)
-					m.MemLimit = uint64(tr.Memory.MemoryMB) << 20
+					// What it may use: memory_max when it bursts (memory_max_mb).
+					m.MemLimit = uint64(max(tr.Memory.MemoryMB, tr.Memory.MemoryMaxMB)) << 20
 				}
 			}
 			if st, err := s.nomad.Allocations().Stats(al, &api.QueryOptions{AllowStale: true}); err == nil && st.Tasks[task] != nil && st.Tasks[task].ResourceUsage != nil {

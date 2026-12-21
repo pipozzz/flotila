@@ -46,6 +46,24 @@ suggestions need more). The project's list shows it next to the
 per instance like any other; [app autoscaling](/guide/app-autoscaling)
 keeps choosing the count.
 
+### Services that burst
+
+A service with [`memory_max_mb`](/guide/concepts#memory-above-the-reservation)
+reserves less than it may use, so its memory is sized in two parts: the
+reservation from its typical use (the 95th percentile + 25%) and the limit
+from its peak (+ 25%). The response's `memory` then also has
+`reserved_max` and `suggested_max`, and **Apply** sets both.
+
+- The limit is **too small** when the peak passed 90% of it or an instance
+  was killed for memory (the suggestion: at least 1.25× or 1.5× the
+  limit), **too big** under the same 70% rule as above.
+- The reservation is **too small** when the 95th percentile is above it
+  (the instance usually lives on memory its node has to spare and is the
+  first killed when the node runs short), **too big** under the 70% rule.
+
+The saving counts reservations only: the limit is not reserved, so it
+costs nothing in quotas or [cost estimates](/guide/costs).
+
 Suggestions are a starting point, not a rule: a service with a monthly
 batch job, or one that has not seen its peak traffic in the window,
 needs more than its last two weeks show. Use the 14-day window for

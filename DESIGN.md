@@ -2453,6 +2453,32 @@ new record to keep per user. The palette's quick "Redeploy" is the deploy
 hooks' redeploy (`PATCH {"restarted": …}`), so approvals, freezes and
 policies apply as for any change.
 
+### Memory oversubscription
+A service's `memory_max_mb` is Nomad's `memory_max`: `memory_mb` stays
+the reservation, so everything that counts capacity (placement, quotas,
+cost estimates, the Cluster page's reserved bars, right-sizing's savings)
+keeps counting `memory_mb` and nothing new has to agree on what a burst
+costs. Nomad silently ignores `memory_max` while its scheduler
+configuration has oversubscription off, which would leave a user believing
+a limit exists that does not; so putApp reads the scheduler configuration
+(operator read, already in the control plane's policy) and refuses a new
+or raised value with the one command that turns it on. Turning it on is a
+cluster-wide operator decision, so flotila does not do it itself. A value
+the record already has is kept when the setting is off later: refusing
+every unrelated save (an env change) of such an app would be worse than
+Nomad falling back to the reservation. The setting is cached 30 s per
+replica, but a refusal always reads it again, so turning it on takes
+effect at once. Things that judge memory against "the limit" use
+`memory_max_mb` when set: the `memory_high` alert scales Nomad's
+usage/allocated ratio (allocated is the reservation) by
+`memory_mb/memory_max_mb`, the OOM explanation names the limit, and the
+policies get a separate `max_memory_max_mb` rather than reusing
+`max_memory_mb` (which keeps capping the reservation, as before, also for
+databases). Right-sizing a bursting service sizes the reservation from the
+95th percentile and the limit from the peak: that split is the point of
+bursting. Compose maps a reservation below the limit the same way, with a
+warning that the cluster needs oversubscription on.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

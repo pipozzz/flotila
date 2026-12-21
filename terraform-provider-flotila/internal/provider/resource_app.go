@@ -62,6 +62,7 @@ type serviceModel struct {
 	Count        types.Int64       `tfsdk:"count"`
 	CPU          types.Int64       `tfsdk:"cpu"`
 	MemoryMB     types.Int64       `tfsdk:"memory_mb"`
+	MemoryMaxMB  types.Int64       `tfsdk:"memory_max_mb"`
 	Volumes      []volumeModel     `tfsdk:"volumes"`
 	Autoscale    *autoscaleModel   `tfsdk:"autoscale"`
 	BasicAuth    []basicAuthModel  `tfsdk:"basic_auth"`
@@ -568,6 +569,7 @@ type apiApp struct {
 		Count    int64    `json:"count"`
 		CPU      int64    `json:"cpu,omitempty"`
 		MemoryMB int64    `json:"memory_mb,omitempty"`
+		MemMaxMB int64    `json:"memory_max_mb,omitempty"`
 		Volumes  []struct {
 			Name string `json:"name"`
 			Path string `json:"path"`
@@ -787,7 +789,9 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"cooldown_seconds":    schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Between changes (default 120)."},
 				}},
 			"cpu":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MHz per instance."},
-			"memory_mb": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt},
+			"memory_mb": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MB reserved per instance (scheduling, quotas, costs)."},
+			"memory_max_mb": schema.Int64Attribute{Optional: true, Description: "MB an instance may use above memory_mb (at least memory_mb, up to 65536): Nomad's memory oversubscription, " +
+				"which must be on in the scheduler configuration (nomad operator scheduler set-config -memory-oversubscription=true)."},
 			"volumes": schema.ListNestedAttribute{Optional: true, NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 				"name": schema.StringAttribute{Required: true},
 				"path": schema.StringAttribute{Required: true},
@@ -876,7 +880,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if d := strList(ctx, s.Domains); len(d) > 0 {
 			sm["domains"] = d
 		}
-		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB} {
+		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB, "memory_max_mb": s.MemoryMaxMB} {
 			if p := intPtr(v); p != nil {
 				sm[k] = *p
 			}
@@ -1129,12 +1133,13 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort),
+			MemoryMaxMB:  optInt(s.MemMaxMB, p.MemoryMaxMB),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
 			Path:         optString(s.Path, p.Path),
 			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),

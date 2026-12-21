@@ -37,7 +37,8 @@ type serviceSize struct {
 	Autoscaled bool `json:"autoscaled,omitempty"`
 }
 
-// sizeSavings: what applying every suggestion frees (negative: needs).
+// sizeSavings: what applying every suggestion frees (negative: needs), in
+// reservations (memory_max_mb is not reserved).
 type sizeSavings struct {
 	CPU      int `json:"cpu"`
 	MemoryMB int `json:"memory_mb"`
@@ -103,6 +104,9 @@ func (s *Server) appSizes(ctx context.Context, prom string, a *app.App, rng time
 		u := app.SizeUsage{CPUP95: vals["cpu_p95"][g], CPUMax: vals["cpu_max"][g], MemP95: vals["mem_p95"][g], MemPeak: vals["mem_max"][g],
 			OOMKills: int(vals["oom"][g] + 0.5), Throttled: vals["throttled"][g], Hours: vals["hours"][g]}
 		c, m := app.Rightsize(sv.CPU, sv.MemoryMB, u)
+		if sv.Bursts() {
+			m = app.RightsizeMemoryMax(sv.MemoryMB, sv.MemoryMaxMB, u)
+		}
 		out = append(out, serviceSize{App: a.ID, Service: g, Count: sv.Count, CPU: c, Memory: m, OOMKills: u.OOMKills,
 			Throttled: u.Throttled, Hours: u.Hours, Verdict: app.Verdict(c, m), Autoscaled: sv.Autoscale != nil})
 	}
