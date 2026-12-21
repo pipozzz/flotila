@@ -92,6 +92,7 @@ Optional:
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_mb` (Number)
 - `metrics` (Attributes) A Prometheus endpoint of the service that the cluster's Prometheus scrapes, for charts and metric alert rules (docs: Custom app metrics). (see [below for nested schema](#nestedatt--services--metrics))
+- `path` (String) A path prefix (e.g. /api) the service gets of its domains, which other services of the app or other apps of the project share at other paths; the longest matching prefix wins, a service without a path gets the rest. Not with sign_in, sleep_after, slo, redirect_from or autoscale requests_per_second.
 - `placement` (Attributes) Where it runs (docs: Placement). (see [below for nested schema](#nestedatt--services--placement))
 - `port` (Number) Container port; none for a worker.
 - `rate_limit` (Attributes) Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains. (see [below for nested schema](#nestedatt--services--rate_limit))
@@ -102,6 +103,7 @@ Optional:
 - `sleep_after` (String) Scale the service to 0 after this long without requests at the edge (e.g. 30m, 5m-168h); a request to one of its domains wakes it. Needs domains.
 - `slo` (Attributes) Service level objectives measured at the edge, with error budget burn alerts slo_fast_burn and slo_slow_burn (docs: Service level objectives). Needs domains; availability, latency or both. (see [below for nested schema](#nestedatt--services--slo))
 - `start_timeout` (String) How long an instance may take to become healthy, 1m-30m (default 3m; a first deploy gets at least 10m).
+- `strip_prefix` (Boolean) Remove the path prefix before the request reaches the service (/api/users becomes /users; the prefix in X-Forwarded-Prefix).
 - `tcp_port` (Number) Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth.
 - `verify` (Attributes) After a deploy turns healthy, request a path on every new instance, round after round, for a window; too many failed rounds in a row roll the app back to its previous config (docs: Deploy verification). Needs port. (see [below for nested schema](#nestedatt--services--verify))
 - `volumes` (Attributes List) (see [below for nested schema](#nestedatt--services--volumes))

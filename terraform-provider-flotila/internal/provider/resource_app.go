@@ -55,6 +55,8 @@ type serviceModel struct {
 	Command      types.List        `tfsdk:"command"`
 	Port         types.Int64       `tfsdk:"port"`
 	Domains      types.List        `tfsdk:"domains"`
+	Path         types.String      `tfsdk:"path"`
+	StripPrefix  types.Bool        `tfsdk:"strip_prefix"`
 	HealthPath   types.String      `tfsdk:"health_path"`
 	Count        types.Int64       `tfsdk:"count"`
 	CPU          types.Int64       `tfsdk:"cpu"`
@@ -576,6 +578,8 @@ type apiApp struct {
 		RedirectFrom []string `json:"redirect_from,omitempty"`
 		TCPPort      int64    `json:"tcp_port,omitempty"`
 		SleepAfter   string   `json:"sleep_after,omitempty"`
+		Path         string   `json:"path,omitempty"`
+		StripPrefix  bool     `json:"strip_prefix,omitempty"`
 		StartTimeout string   `json:"start_timeout,omitempty"`
 		Schedule     []struct {
 			Cron  string `json:"cron"`
@@ -669,6 +673,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"command":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
 			"port":          schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
 			"domains":       schema.ListAttribute{Optional: true, ElementType: types.StringType},
+			"path":          schema.StringAttribute{Optional: true, Description: "A path prefix (e.g. /api) the service gets of its domains, which other services of the app or other apps of the project share at other paths; the longest matching prefix wins, a service without a path gets the rest. Not with sign_in, sleep_after, slo, redirect_from or autoscale requests_per_second."},
+			"strip_prefix":  schema.BoolAttribute{Optional: true, Description: "Remove the path prefix before the request reaches the service (/api/users becomes /users; the prefix in X-Forwarded-Prefix)."},
 			"health_path":   schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /); the short form of health. With health set it is ignored."},
 			"health":        healthSchema(),
 			"count":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
@@ -871,6 +877,12 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if p := strPtr(s.SleepAfter); p != nil && *p != "" {
 			sm["sleep_after"] = *p
+		}
+		if p := strPtr(s.Path); p != nil && *p != "" {
+			sm["path"] = *p
+		}
+		if s.StripPrefix.ValueBool() {
+			sm["strip_prefix"] = true
 		}
 		if p := strPtr(s.StartTimeout); p != nil && *p != "" {
 			sm["start_timeout"] = *p
@@ -1099,13 +1111,15 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
+			Path:         optString(s.Path, p.Path),
+			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),
 			StartTimeout: optString(s.StartTimeout, p.StartTimeout),
 			ScheduleTZ:   optString(s.ScheduleTZ, p.ScheduleTZ),
 		}

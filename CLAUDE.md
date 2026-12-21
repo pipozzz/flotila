@@ -609,7 +609,15 @@ added/changed/unchanged by the stored values (deployer), never values;
 PATCH `env_import` `{dotenv, remove_missing}` on apps and env groups =
 one env patch, one history version; `flotila env import [-g] [-replace]
 [-dry-run] FILE|-`, `EnvImport.svelte`; `server/dotenvimport.go`,
-docs/guide/env.md).
+docs/guide/env.md); path
+routing (a web service's `path` prefix + `strip_prefix`: services of an app
+or apps of one project share a domain, meta `flotila_path`/`flotila_strip`,
+one site per domain with a `handle` per service, longest prefix first,
+error pages by the `flotila_route` var; domain + path once, other projects'
+domains refused in putApp (`server/paths.go`); not with sign_in,
+sleep_after, slo, redirect_from, RPS autoscaling; traffic filtered by path;
+`app/paths.go`, `render/edgetmpl_test.go` renders the whole edge template,
+docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 

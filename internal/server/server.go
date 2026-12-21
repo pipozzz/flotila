@@ -841,6 +841,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := s.checkRoutes(&a, old); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	ps, err := s.policiesFor(a.Project)
 	if err != nil {
 		httpErr(w, 500, err)

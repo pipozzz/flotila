@@ -38,7 +38,8 @@ with a TXT record first: [Custom domains](/guide/domains).
 - **Routes**: every domain and where it goes: an app's service, a redirect
   (`redirect_from`), or a status page; with maintenance, IP rules, basic
   auth, error pages, response headers and wildcard certificates marked, running instances,
-  and the TCP ports. Two apps claiming one domain are marked as a conflict.
+  and the TCP ports. A service with a [path](#several-services-on-one-domain) shows it after the
+  domain. Two services claiming one domain and path are marked as a conflict.
 - **Settings**: the ACME email, the trusted proxies and client IP headers
   (see [Behind a CDN](#behind-a-cdn-or-load-balancer)) and the access log
   ([traffic analytics](/guide/traffic)) can be changed there;
@@ -52,6 +53,51 @@ with a TXT record first: [Custom domains](/guide/domains).
 The same through the API: `GET /api/edge`, `GET /api/edge/routes`,
 `GET /api/edge/certificates[?refresh=true]`, `GET /api/edge/waf`,
 `PUT /api/edge/settings`.
+
+## Several services on one domain
+
+A web service's `path` gives it only a prefix of its domains, so one domain
+can be shared by services of one app, or by apps of one project (app →
+Edit → a service → **Path**):
+
+```json
+"services": [
+  {"name": "web", "port": 8080, "domains": ["shop.example.com"]},
+  {"name": "api", "port": 3000, "domains": ["shop.example.com"],
+   "path": "/api", "strip_prefix": true}
+]
+```
+
+- The edge sends a request to the service with the longest path it matches
+  (the path itself or anything below it: `/api` and `/api/...`, not
+  `/apidocs`; case-insensitive), and everything else to the domain's
+  service without a path. A domain with only paths answers the rest with
+  the [unknown app page](#maintenance-and-error-pages) (404).
+- `strip_prefix`: the service gets the request without the prefix
+  (`/api/users` → `/users`, `/api` → `/`) and the prefix in
+  `X-Forwarded-Prefix`. Without it the service sees the full path.
+- A path: starts with `/`, no trailing `/`, letters, digits and `. _ ~ -`
+  between the slashes, at most 100 characters; `/` is the same as none.
+  `/_flotila` is the edge's own.
+- Each domain and path belongs to one service: the same pair twice (in one
+  app or across apps) is refused (422). Apps share a domain only within one
+  project; [domain verification](/guide/domains) applies per domain as
+  always. A `redirect_from` domain cannot be anybody's domain.
+- The service's own rules apply to its paths only: IP allowlist, basic auth,
+  rate limit, firewall, response headers, maintenance and error pages,
+  canary weights. `rate_limit.paths` match the full path (before the prefix
+  is stripped).
+- Per-domain features stay with the domain's service without a path and are
+  refused with a path: `sign_in` (the sign-in cookie and callback belong to
+  the domain), `sleep_after` (idle time is counted and the service woken by
+  host), `slo` and autoscaling on `requests_per_second` (the edge's request
+  metrics are per host), `redirect_from`. Traffic analytics of a service
+  with a path count only its prefix; the domain's service without a path,
+  the app's request charts and alerts count the whole domain.
+
+The edge job must be the one from this release (update it on the
+Components page) before a service gets a path: an older edge renders one
+site per service and fails to load two for one domain.
 
 ## Access rules: redirects, IP allowlist, basic auth
 

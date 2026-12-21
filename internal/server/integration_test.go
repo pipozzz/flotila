@@ -32,6 +32,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -8833,7 +8834,8 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			"previews": map[string]any{"from": "staging", "domain": "pv.it.localhost", "max": 2}})
 		body := func(conn, repo, token string) map[string]any {
 			return map[string]any{"source": map[string]any{"repo": repo, "git": conn, "token": token},
-				"services": []any{map[string]any{"name": "web", "port": 80, "domains": []string{"shop.gl.it.localhost"}}}}
+				// One domain per repository: two apps may share a domain only at distinct paths.
+				"services": []any{map[string]any{"name": "web", "port": 80, "domains": []string{path.Base(repo) + ".gl.it.localhost"}}}}
 		}
 		root.must(422, "PUT", "/api/apps/"+shop, body("gl", gls.URL+"/acme/web/nope", ""))
 		root.must(422, "PUT", "/api/apps/"+shop, body("gl", "https://elsewhere.example/acme/web/shop", ""))
@@ -13364,6 +13366,136 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
 		viewer.must(403, "POST", "/api/import/dotenv?app="+id, "KEEP=same\n")
 		viewer.must(200, "POST", "/api/import/dotenv", "KEEP=same\n")
+	})
+
+	run("path routing", func(t *testing.T) {
+		root.t = t
+		host := "paths.it.localhost"
+		front, api := proj+"--staging--pfront", proj+"--staging--papi"
+		spec := func(name string, svcs ...map[string]any) map[string]any {
+			for _, sv := range svcs {
+				sv["port"], sv["count"], sv["cpu"], sv["memory_mb"] = 80, 1, 50, 32
+				sv["command"] = []string{"--name", name + "-" + sv["name"].(string)}
+			}
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": svcs}
+		}
+		// Malformed paths and per-domain features with a path: 422.
+		for _, bad := range []map[string]any{
+			{"name": "web", "domains": []string{host}, "path": "api"},
+			{"name": "web", "domains": []string{host}, "path": "/api/"},
+			{"name": "web", "domains": []string{host}, "path": "/a {b}"},
+			{"name": "web", "domains": []string{host}, "path": "/_flotila"},
+			{"name": "web", "domains": []string{host}, "path": "/api", "sign_in": map[string]any{}},
+			{"name": "web", "path": "/api"},
+		} {
+			root.must(422, "PUT", "/api/apps/"+api, spec("papi", bad))
+		}
+		// Two services of one app at the same domain without a path: 422.
+		root.must(422, "PUT", "/api/apps/"+api, spec("papi", map[string]any{"name": "web", "domains": []string{host}}, map[string]any{"name": "v2", "domains": []string{host}}))
+
+		// The front gets the domain, the API app two paths of it.
+		root.must(200, "PUT", "/api/apps/"+front, spec("pfront", map[string]any{"name": "web", "domains": []string{host}}))
+		defer root.call("DELETE", "/api/apps/"+front, nil)
+		root.must(200, "PUT", "/api/apps/"+api, spec("papi",
+			map[string]any{"name": "web", "domains": []string{host}, "path": "/api", "strip_prefix": true},
+			map[string]any{"name": "v2", "domains": []string{host}, "path": "/api/v2"}))
+		defer root.call("DELETE", "/api/apps/"+api, nil)
+		if sv := get(root.must(200, "GET", "/api/apps/"+api, nil), "app", "services", 0); get(sv, "path") != "/api" || get(sv, "strip_prefix") != true {
+			t.Fatalf("stored service %v", sv)
+		}
+		// The same domain and path again, the domain without a path, or the
+		// domain in another project: 422.
+		dup := proj + "--staging--pdup"
+		root.must(422, "PUT", "/api/apps/"+dup, spec("pdup", map[string]any{"name": "web", "domains": []string{host}, "path": "/API"}))
+		root.must(422, "PUT", "/api/apps/"+dup, spec("pdup", map[string]any{"name": "web", "domains": []string{host}}))
+		root.must(422, "PUT", "/api/apps/"+dup, spec("pdup", map[string]any{"name": "web", "domains": []string{"other.it.localhost"}, "redirect_from": []string{host}}))
+		other := "itpaths"
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+		if code, body := root.call("PUT", "/api/apps/"+other+"--staging--docs", spec("docs", map[string]any{"name": "web", "domains": []string{host}, "path": "/docs"})); code != 422 || !strings.Contains(fmt.Sprint(body), "one project") {
+			root.call("DELETE", "/api/apps/"+other+"--staging--docs", nil)
+			t.Fatalf("another project: %d %v", code, body)
+		}
+
+		// The Edge page's routes and the Consul meta carry the path.
+		paths := map[string]bool{}
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				paths[fmt.Sprint(get(r, "path"))+" "+fmt.Sprint(get(r, "strip_prefix"))] = get(r, "conflict") == true
+			}
+		}
+		// path strip_prefix → conflict
+		if fmt.Sprint(paths) != "map[/api true:false /api/v2 <nil>:false <nil> <nil>:false]" {
+			t.Fatalf("edge routes %v", paths)
+		}
+		waitHealthy(t, root, "apps", api, 0)
+		waitHealthy(t, root, "apps", front, 0)
+		var regs []struct{ ServiceMeta map[string]string }
+		for i := 0; i < 30; i++ {
+			if resp, err := http.Get("http://127.0.0.1:18500/v1/catalog/service/" + api + "-web"); err == nil {
+				json.NewDecoder(resp.Body).Decode(&regs)
+				resp.Body.Close()
+				if len(regs) > 0 {
+					break
+				}
+			}
+			time.Sleep(time.Second)
+		}
+		if len(regs) != 1 || regs[0].ServiceMeta["flotila_path"] != "/api" || regs[0].ServiceMeta["flotila_strip"] != "on" {
+			t.Fatalf("consul registration %+v", regs)
+		}
+
+		// Through the real edge: the longest prefix wins, the rest goes to
+		// the front; /api is stripped, /api/v2 is not.
+		defer runEdge(t)()
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		// whoami answers with its name and the request line it got.
+		hit := func(path string) string {
+			resp, err := hc.Get("https://" + host + path)
+			if err != nil {
+				return "error: " + err.Error()
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			var name, line string
+			for _, l := range strings.Split(string(b), "\n") {
+				if n, ok := strings.CutPrefix(l, "Name: "); ok {
+					name = strings.TrimSpace(n)
+				}
+				if strings.HasPrefix(l, "GET ") {
+					line = strings.TrimSpace(l)
+				}
+			}
+			if name == "" {
+				return fmt.Sprintf("%d %s", resp.StatusCode, strings.TrimSpace(string(b)))
+			}
+			return name + " " + line
+		}
+		want := map[string]string{
+			"/":              "pfront-web GET / HTTP/1.1",
+			"/apidocs":       "pfront-web GET /apidocs HTTP/1.1",
+			"/api":           "papi-web GET / HTTP/1.1",
+			"/api/users?x=1": "papi-web GET /users?x=1 HTTP/1.1",
+			"/api/v2/items":  "papi-v2 GET /api/v2/items HTTP/1.1",
+		}
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if hit("/api/v2/items") == want["/api/v2/items"] && hit("/") == want["/"] {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the edge does not route the paths: / = %q, /api/v2/items = %q", hit("/"), hit("/api/v2/items"))
+			}
+		}
+		for p, w := range want {
+			if got := hit(p); got != w {
+				t.Errorf("%s: %q, want %q", p, got, w)
+			}
+		}
 	})
 
 	run("delete", func(t *testing.T) {

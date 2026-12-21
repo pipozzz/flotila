@@ -793,19 +793,29 @@ func cacheNote(flags string) string {
 // with flotila_waf_exclude (rule IDs), flotila_sso (flotila's sign-in
 // in front, app.SignIn), flotila_hdr_<n> ("<op><name> <value>", op
 // "" sets, "?" sets when the app sent none) with flotila_hdr_remove
-// (names, space-separated; app.Headers). Nil without rules.
+// (names, space-separated; app.Headers), flotila_path (the service's
+// prefix of its domains) with flotila_strip ("on": the prefix removed
+// before the proxy). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" {
 		return nil
 	}
 	m := map[string]string{}
+	if sv.Path != "" {
+		m["flotila_path"] = sv.Path
+		if sv.StripPrefix {
+			m["flotila_strip"] = "on"
+		}
+	}
 	var rm []string
+	n := 0
 	for _, op := range sv.Headers.Ops() {
 		if op.Op == "-" {
 			rm = append(rm, op.Name)
 		} else {
-			m[fmt.Sprintf("flotila_hdr_%d", len(m))] = op.Op + op.Name + " " + op.Value
+			m[fmt.Sprintf("flotila_hdr_%d", n)] = op.Op + op.Name + " " + op.Value
+			n++
 		}
 	}
 	if len(rm) > 0 {
