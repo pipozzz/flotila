@@ -46,6 +46,9 @@ func (s *Store) Get(id string) (*app.App, error) {
 	}
 	a.ID = id
 	a.Normalize()
+	if err := s.loadFiles(&a, Stale); err != nil {
+		return nil, err
+	}
 	env, _, err := s.c.Variables().Peek(EnvPath(id), Stale)
 	if err != nil {
 		return nil, err
@@ -83,8 +86,14 @@ func (s *Store) PreviousSpec(id string) (*app.App, error) {
 // Nomad workload identity lets the app's own tasks read — and nobody else.
 func (s *Store) Put(a *app.App) error {
 	env := a.Env
+	// File contents first: putFiles fills a kept one and sets the hashes
+	// the record keeps.
+	if err := s.putFiles(a); err != nil {
+		return fmt.Errorf("write files: %w", err)
+	}
 	spec := *a
 	spec.Env = nil
+	spec.Services = stripFiles(a.Services)
 	if a.Source != nil {
 		src := *a.Source
 		src.Token = "" // write-only, lives in the build job's variable
@@ -172,6 +181,9 @@ func (s *Store) Delete(id string) error {
 		return err
 	}
 	if err := s.DeleteEnvHistory(id); err != nil {
+		return err
+	}
+	if err := s.deleteFiles(id); err != nil {
 		return err
 	}
 	_, err := s.c.Variables().Delete(appPrefix+id, nil)

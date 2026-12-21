@@ -625,6 +625,7 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(keys)
 	a.Env = nil
+	a.HideSecretFiles()
 	if a.Backup != nil && a.Backup.Source != "" {
 		a.Backup.Source = "(hidden)"
 	}
@@ -802,6 +803,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
+		if err := a.Services[i].KeepFiles(prev); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
 	}
 	if err := a.Validate(); err != nil {
 		httpErr(w, 422, err)
@@ -845,6 +850,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.resolveEnv(&a); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if err := s.resolveFiles(&a); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
@@ -902,7 +911,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		items[render.ResolvedEnvKey] = string(b)
 	}
 	for _, sv := range a.Services {
-		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), items); err != nil {
+		if err := s.store.PutVar("default", render.LinkPath(a.ID, sv.Name), withFiles(&a, sv.Name, items)); err != nil {
 			httpErr(w, 500, err)
 			return
 		}

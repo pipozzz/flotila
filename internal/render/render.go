@@ -108,6 +108,11 @@ func AppJob(a *app.App) *api.Job {
 		// value makes a new job version too.
 		job.Meta["flotila.envref"] = a.Resolved.Digest
 	}
+	if a.HasFiles() && a.FilesResolved != nil {
+		// Config files: what they resolved to, so a changed file (or a
+		// value one references) makes a new job version.
+		job.Meta["flotila.files"] = a.FilesResolved.Digest
+	}
 	var ps []*app.Placement
 	for _, sv := range a.Services {
 		job.TaskGroups = append(job.TaskGroups, serviceGroup(a, sv))
@@ -242,6 +247,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 		consulReader(task)
 	}
 	pullAuth(task, a.ID, sv.Name)
+	addFiles(a, &sv, task)
 	if len(sv.Volumes) > 0 {
 		// One writer: no canary, the old instance stops before the new starts.
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)

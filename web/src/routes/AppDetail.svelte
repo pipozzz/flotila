@@ -439,7 +439,7 @@
                     {:else if can.deploy(id)}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
-                {#if s.domains?.length || s.command || s.volumes?.length || s.health_path || s.redirect_from?.length || s.tcp_port}
+                {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.health_path || s.redirect_from?.length || s.tcp_port}
                   <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
                     {#each s.domains ?? [] as d}<a href="https://{d}" target="_blank" rel="noopener" class="chip hover:text-ink"><Icon name="globe" class="size-3" />{d}</a>{/each}
                     {#if s.tcp_port}<span class="chip mono" title="Plain TCP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge :{s.tcp_port} → :{s.port}</span>{/if}
@@ -449,6 +449,7 @@
                     {#if s.health_path}<span class="chip"><Icon name="check" class="size-3" />{s.health_path}</span>{/if}
                     {#if s.command}<span class="chip mono">{s.command.join(' ')}</span>{/if}
                     {#each s.volumes ?? [] as v}<span class="chip"><Icon name="db" class="size-3" />{v.name} → <span class="mono">{v.path}</span></span>{/each}
+                    {#each s.files ?? [] as f}<span class="chip" title="Config file{f.secret ? ' (secret)' : ''} · {f.content_sha256 ?? ''}"><Icon name={f.secret ? 'lock' : 'code'} class="size-3" /><span class="mono">{f.path}</span></span>{/each}
                   </div>
                 {/if}
                 {#if s.autoscale}

@@ -216,6 +216,18 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 			sv.BasicAuth = nil
 		}
 		sv.Maintenance = nil
+		if n := len(sv.Files); n > 0 {
+			kept := sv.Files[:0]
+			for _, f := range sv.Files {
+				f.Hash = ""
+				if f.Secret {
+					d.Notes = append(d.Notes, "service "+sv.Name+": secret file "+f.Path+" left out")
+					continue
+				}
+				kept = append(kept, f)
+			}
+			sv.Files = kept
+		}
 		for j, dep := range sv.DependsOn {
 			if n, ok := renamed[dep.Database]; ok {
 				sv.DependsOn[j].Database = n

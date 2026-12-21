@@ -79,6 +79,59 @@ type serviceModel struct {
 	SLO          *sloModel         `tfsdk:"slo"`
 	DependsOn    []dependsModel    `tfsdk:"depends_on"`
 	Metrics      *metricsModel     `tfsdk:"metrics"`
+	Files        []fileModel       `tfsdk:"files"`
+}
+
+// fileModel: a config file written into the service's containers.
+type fileModel struct {
+	Path    types.String `tfsdk:"path"`
+	Content types.String `tfsdk:"content"`
+	Mode    types.String `tfsdk:"mode"`
+	Secret  types.Bool   `tfsdk:"secret"`
+}
+
+type apiFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content,omitempty"`
+	Mode    string `json:"mode,omitempty"`
+	Secret  bool   `json:"secret,omitempty"`
+}
+
+func filesBody(fs []fileModel) []map[string]any {
+	var out []map[string]any
+	for _, f := range fs {
+		m := map[string]any{"path": f.Path.ValueString(), "content": f.Content.ValueString()}
+		if f.Mode.ValueString() != "" {
+			m["mode"] = f.Mode.ValueString()
+		}
+		if f.Secret.ValueBool() {
+			m["secret"] = true
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// filesState: a secret file's content is never returned, so the
+// configured one stays in the state.
+func filesState(as []apiFile, prior []fileModel) []fileModel {
+	var out []fileModel
+	for i, f := range as {
+		p := fileModel{Content: types.StringNull(), Mode: types.StringNull(), Secret: types.BoolNull()}
+		if i < len(prior) && prior[i].Path.ValueString() == f.Path {
+			p = prior[i]
+		}
+		fm := fileModel{Path: types.StringValue(f.Path), Content: optString(f.Content, p.Content),
+			Mode: optString(f.Mode, p.Mode), Secret: optBool(f.Secret, p.Secret)}
+		if f.Secret {
+			fm.Content = p.Content
+		}
+		out = append(out, fm)
+	}
+	if len(out) == 0 && prior != nil {
+		out = []fileModel{}
+	}
+	return out
 }
 
 // metricsModel: a Prometheus endpoint the cluster's Prometheus scrapes.
@@ -534,6 +587,7 @@ type apiApp struct {
 		SLO        *apiSLO       `json:"slo,omitempty"`
 		DependsOn  []apiDepends  `json:"depends_on,omitempty"`
 		Metrics    *apiMetrics   `json:"metrics,omitempty"`
+		Files      []apiFile     `json:"files,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
@@ -633,6 +687,14 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"service":   schema.StringAttribute{Optional: true, Description: "A service of this app; set service or database."},
 					"database":  schema.StringAttribute{Optional: true, Description: "A linked database, by its name in the environment (not the full ID)."},
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
+				}}},
+			"files": schema.ListNestedAttribute{Optional: true,
+				Description: "Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files).",
+				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+					"path":    schema.StringAttribute{Required: true, Description: "Absolute path in the container, e.g. /etc/nginx/nginx.conf."},
+					"content": schema.StringAttribute{Optional: true, Description: "The file's text. For a secret file write-only (the API never returns it): pass a sensitive value."},
+					"mode":    schema.StringAttribute{Optional: true, Description: "Octal permissions (default 0644)."},
+					"secret":  schema.BoolAttribute{Optional: true, Description: "The content is never shown again (API, exports, deploy diffs)."},
 				}}},
 			"metrics": schema.SingleNestedAttribute{Optional: true,
 				Description: "A Prometheus endpoint of the service that the cluster's Prometheus scrapes, for charts and metric alert rules (docs: Custom app metrics).",
@@ -852,6 +914,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if len(s.DependsOn) > 0 {
 			sm["depends_on"] = dependsBody(s.DependsOn)
 		}
+		if len(s.Files) > 0 {
+			sm["files"] = filesBody(s.Files)
+		}
 		var vols []any
 		for _, v := range s.Volumes {
 			vm := map[string]any{"name": v.Name.ValueString(), "path": v.Path.ValueString()}
@@ -1070,6 +1135,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.SLO = sloState(s.SLO, p.SLO)
 		sm.DependsOn = dependsState(s.DependsOn, p.DependsOn)
 		sm.Metrics = metricsState(s.Metrics, p.Metrics)
+		sm.Files = filesState(s.Files, p.Files)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

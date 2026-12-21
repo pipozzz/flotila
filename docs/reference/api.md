@@ -402,6 +402,11 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  web services with domains: "slo":{"window":"7d"|"28d",
                                  "availability":99.9,"latency":{"percentile":95,"ms":250}}
                                  (ms one of the edge's buckets 5-10000); see [Service level objectives](/guide/slo)
+                                 every service: "files":[{"path":"/etc/nginx/nginx.conf","content",
+                                 "mode":"0644","secret":false}] (at most 20, 32 KiB each, 48 KiB
+                                 together; content may reference ${{app.KEY}}, ${{db.URL}},
+                                 ${{secret:…}}; GET adds "content_sha256" and leaves out a secret
+                                 file's content, a PUT without it keeps it); see [Config files](/guide/config-files)
                                  "env_groups":["mail"] shared env groups; env values may
                                  reference ${{app.KEY}} / ${{db.URL}} (422 if they do not
                                  resolve); see [Env groups and references](/guide/env)

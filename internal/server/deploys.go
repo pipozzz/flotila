@@ -46,6 +46,20 @@ func deploySpec(a *app.App) json.RawMessage {
 			env[k] = valueHash(fmt.Sprint(v))
 		}
 	}
+	// Config files by their content's hash: secret ones must not be
+	// kept, and the others would fill the record.
+	svcs, _ := m["services"].([]any)
+	for _, sv := range svcs {
+		sm, _ := sv.(map[string]any)
+		files, _ := sm["files"].([]any)
+		for _, f := range files {
+			if fm, ok := f.(map[string]any); ok {
+				content, _ := fm["content"].(string)
+				fm["content_sha256"] = app.ContentHash(content)
+				delete(fm, "content")
+			}
+		}
+	}
 	out, _ := json.Marshal(m)
 	return out
 }
@@ -134,9 +148,10 @@ func flatten(prefix string, v any, out map[string]string) {
 	}
 }
 
-// itemName names a list item: services, crons and links by name or db.
+// itemName names a list item: services, crons and links by name or db,
+// config files by path.
 func itemName(m map[string]any) string {
-	for _, k := range []string{"name", "db"} {
+	for _, k := range []string{"name", "db", "path"} {
 		if v, ok := m[k].(string); ok && v != "" {
 			return v
 		}

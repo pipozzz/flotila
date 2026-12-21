@@ -13,7 +13,7 @@
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, linkCompanions, splitId } from '../lib/format.js'
-  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, volNameRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
+  import { labelsToTags, tagsToLabels, labelError, ipError, authUserRe, maxLabels, nameError, domainError, volNameRe, filePathRe, envKeyRe, parseCommand, formatCommand, parseEnv, sizes, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
   // App.svelte keys this form by route, so a different target remounts it:
@@ -123,6 +123,9 @@
       for: s.verify?.for ?? '1m', every: s.verify?.every ?? '10s', failures: s.verify?.failures ?? 3, rollback: s.verify?.on_failure !== 'notify' },
     // depends_on: "service:web" / "database:main" -> condition
     after: Object.fromEntries((s.depends_on ?? []).map((d) => [d.database ? `database:${d.database}` : `service:${d.service}`, d.condition || 'healthy'])),
+    // Config files; a stored secret's content is never returned (hash only).
+    files: (s.files ?? []).map((f) => ({ key: ++seq, path: f.path, content: f.content ?? '', mode: f.mode ?? '', secret: !!f.secret,
+      stored: f.secret ? (f.content_sha256 ?? '') : '' })),
     mx: { on: !!s.metrics, port: s.metrics?.port ?? '', path: s.metrics?.path ?? '/metrics', interval: s.metrics?.interval ?? '30s' },
     slo: { on: !!s.slo, window: s.slo?.window ?? '7d', availOn: s.slo ? !!s.slo.availability : true, avail: s.slo?.availability ?? 99.9,
       latOn: !!s.slo?.latency, pct: s.slo?.latency?.percentile ?? 95, ms: s.slo?.latency?.ms ?? 500 },
@@ -279,6 +282,23 @@
         if (!volNameRe.test(v.name)) e[`s${i}.v${j}`] = 'Volume name: lowercase letters, digits, dashes.'
         else if (!/^\/\S*$/.test(v.path)) e[`s${i}.v${j}`] = 'The path must be absolute (/app/data).'
       })
+      const filePaths = new Set()
+      let fileBytes = 0
+      s.files.forEach((f, j) => {
+        const p = f.path.trim(), size = new TextEncoder().encode(f.content).length
+        fileBytes += size
+        const inside = (a, b) => a === b || a.startsWith(b.replace(/\/$/, '') + '/')
+        if (!filePathRe.test(p) || p.split('/').some((x) => x === '.' || x === '..')) e[`s${i}.f${j}`] = 'An absolute path: letters, digits and . _ @ + = - (/etc/nginx/nginx.conf).'
+        else if (['/alloc', '/local', '/secrets', '/proc', '/sys', '/dev'].some((d) => inside(p, d))) e[`s${i}.f${j}`] = 'Not under /alloc, /local, /secrets, /proc, /sys or /dev.'
+        else if ([...filePaths].some((q) => inside(p, q) || inside(q, p))) e[`s${i}.f${j}`] = 'Another file has this path (or a directory of it).'
+        else if (s.volumes.some((v) => v.path && (inside(p, v.path) || inside(v.path, p)))) e[`s${i}.f${j}`] = 'The path is inside a volume (or holds one).'
+        else if (f.mode && !/^0?[0-7]{3}$/.test(f.mode)) e[`s${i}.f${j}`] = 'Mode: octal, like 0644.'
+        else if (size > 32 * 1024) e[`s${i}.f${j}`] = 'At most 32 KiB per file.'
+        else if (f.secret && !f.content && !f.stored) e[`s${i}.f${j}`] = 'Enter the content of the secret file.'
+        filePaths.add(p)
+      })
+      if (s.files.length > 20) e[`s${i}.files`] = 'At most 20 files per service.'
+      else if (fileBytes > 48 * 1024) e[`s${i}.files`] = 'At most 48 KiB of files per service together.'
     })
     const seenCron = new Set()
     cron.forEach((c, i) => {
@@ -371,6 +391,9 @@
       if (!s.volumes.length && s.dep.strategy !== 'rolling') {
         o.deploy = { strategy: s.dep.strategy, ...(s.web && !s.tcp ? { weight: +s.dep.weight } : {}), ...(s.dep.auto ? { auto_promote_seconds: +s.dep.after } : {}) }
       }
+      // A stored secret sent without content keeps it.
+      if (s.files.length) o.files = s.files.map((f) => ({ path: f.path.trim(), ...(f.mode ? { mode: f.mode } : {}), ...(f.secret ? { secret: true } : {}),
+        ...(f.secret && f.stored && !f.content ? {} : { content: f.content }) }))
       if (s.volumes.length) o.volumes = s.volumes.map((v) => ({ name: v.name, path: v.path, ...(+v.uid ? { uid: +v.uid } : {}) }))
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
@@ -1045,6 +1068,28 @@
                     {:else}
                       <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No volumes: the service is stateless and can run on any node.</p>
                     {/each}
+                  </div>
+                  <div class="sm:col-span-2">
+                    <div class="mb-1.5 flex items-center justify-between">
+                      <p class="text-[13px] font-medium">Config files <span class="text-[11.5px] font-normal text-faint">optional</span></p>
+                      <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.files.push({ key: ++seq, path: '', content: '', mode: '', secret: false, stored: '' })}><Icon name="plus" class="size-3" />File</button>
+                    </div>
+                    {#each s.files as f, j (f.key)}
+                      <div class="mb-2 rounded-lg border border-line p-2.5">
+                        <div class="grid grid-cols-[minmax(0,1fr)_80px_auto_auto] items-center gap-2">
+                          <input class="input mono" bind:value={f.path} placeholder="/etc/nginx/conf.d/default.conf" aria-label="Path in the container" aria-invalid={!!err(`s${i}.f${j}`)} autocomplete="off" />
+                          <input class="input mono" bind:value={f.mode} placeholder="0644" aria-label="Mode" title="Octal permissions (default 0644)" autocomplete="off" />
+                          <label class="flex items-center gap-1.5 text-[12.5px] text-muted" title="The content is never shown again"><input type="checkbox" bind:checked={f.secret} class="accent-accent" />Secret</label>
+                          <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove file" onclick={() => s.files.splice(j, 1)}><Icon name="x" /></button>
+                        </div>
+                        <textarea class="input mono mt-2 min-h-24 py-2 text-[12px]" rows="6" bind:value={f.content} spellcheck="false" aria-label="Content of {f.path || 'the file'}"
+                          placeholder={f.stored ? `Stored (${f.stored}); leave empty to keep it.` : 'The file\'s text. ${{api.URL}}, ${{db.URL}} and ${{secret:store:path#key}} are resolved; {{ }} stays as written.'}></textarea>
+                        {#if err(`s${i}.f${j}`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.f${j}`)}</p>{/if}
+                      </div>
+                    {:else}
+                      <p class="rounded-lg border border-dashed border-line px-3 py-2.5 text-[12.5px] text-faint">No config files: nginx.conf, a Prometheus config or app.yaml can live here instead of in the image. Mounted read-only; a change is a new deploy.</p>
+                    {/each}
+                    {#if err(`s${i}.files`)}<p class="mt-1 text-[12px] text-bad" role="alert">{err(`s${i}.files`)}</p>{/if}
                   </div>
                   <Field label="Node pool" id="s{s.key}-pool" hint={s.volumes.length && editing ? 'A service with volumes keeps its pool.' : 'Nodes join a pool with bootstrap.sh --node-pool or an autoscaling group.'}>
                     <div class="flex gap-2">

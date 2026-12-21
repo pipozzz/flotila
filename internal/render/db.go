@@ -394,6 +394,51 @@ func linkService(l app.DBLink) string {
 	return l.DB
 }
 
+// linkExprs are the template expressions of a link's URL and parts,
+// inside {{ range service }} (the address) of a template that set $v to
+// the link variable (the password).
+func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
+	dbName := l.Name // the database inside the engine
+	if dbName == "" {
+		dbName = l.DB
+	}
+	dbName = app.EngineDB(l.Kind, dbName)
+	pw := fmt.Sprintf(`(index $v %q).Value`, l.DB)
+	dbUser := app.DBUser
+	if l.Role != "" { // the app's own user (server/dbusers.go)
+		dbUser = app.LinkUser(a.ID)
+		pw = fmt.Sprintf(`(index $v %q).Value`, app.LinkUserKey(l.DB))
+	}
+	user := fmt.Sprintf("%q", dbUser)
+	k := app.Kinds[l.Kind]
+	switch l.Kind {
+	case "redis":
+		url = `printf "redis://default:%s@%s:%d/0" ` + pw + ` .Address .Port`
+		user, dbName = `"default"`, "0"
+	case "nats":
+		url = fmt.Sprintf(`printf "nats://%s:%%s@%%s:%%d" %s .Address .Port`, app.DBUser, pw)
+	case "libsql", "meilisearch", "s3":
+		// The URL carries no secret; it goes next to it (Companions).
+		url = `printf "http://%s:%d" .Address .Port`
+		if l.Kind == "s3" {
+			user = fmt.Sprintf(`(printf "GK%%s" (slice %s 0 24))`, pw)
+			pw = fmt.Sprintf(`(slice %s 24)`, pw)
+		}
+	default:
+		url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, k.URLQuery, pw)
+	}
+	parts = map[string]string{
+		"host":     `.Address`,
+		"port":     `.Port`,
+		"hostport": `printf "%s:%d" .Address .Port`,
+		"user":     user,
+		"password": pw,
+		"database": fmt.Sprintf("%q", dbName),
+		"region":   fmt.Sprintf("%q", app.S3Region),
+	}
+	return url, parts
+}
+
 // linkTemplate renders each linked database's URL from its current Consul
 // address and the password in LinkPath. A moved/restarted database changes
 // the address, so instances restart (spread over a splay window).
@@ -401,45 +446,7 @@ func linkTemplate(a *app.App, path string) *api.Template {
 	var b strings.Builder
 	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, path)
 	for _, l := range a.Links() {
-		dbName := l.Name // the database inside the engine
-		if dbName == "" {
-			dbName = l.DB
-		}
-		dbName = app.EngineDB(l.Kind, dbName)
-		pw := fmt.Sprintf(`(index $v %q).Value`, l.DB)
-		dbUser := app.DBUser
-		if l.Role != "" { // the app's own user (server/dbusers.go)
-			dbUser = app.LinkUser(a.ID)
-			pw = fmt.Sprintf(`(index $v %q).Value`, app.LinkUserKey(l.DB))
-		}
-		user := fmt.Sprintf("%q", dbUser)
-		k := app.Kinds[l.Kind]
-		var url string
-		switch l.Kind {
-		case "redis":
-			url = `printf "redis://default:%s@%s:%d/0" ` + pw + ` .Address .Port`
-			user, dbName = `"default"`, "0"
-		case "nats":
-			url = fmt.Sprintf(`printf "nats://%s:%%s@%%s:%%d" %s .Address .Port`, app.DBUser, pw)
-		case "libsql", "meilisearch", "s3":
-			// The URL carries no secret; it goes next to it (Companions).
-			url = `printf "http://%s:%d" .Address .Port`
-			if l.Kind == "s3" {
-				user = fmt.Sprintf(`(printf "GK%%s" (slice %s 0 24))`, pw)
-				pw = fmt.Sprintf(`(slice %s 24)`, pw)
-			}
-		default:
-			url = fmt.Sprintf(`printf "%s://%s:%%s@%%s:%%d/%s%s" %s .Address .Port`, k.Scheme, dbUser, dbName, k.URLQuery, pw)
-		}
-		parts := map[string]string{
-			"host":     `.Address`,
-			"port":     `.Port`,
-			"hostport": `printf "%s:%d" .Address .Port`,
-			"user":     user,
-			"password": pw,
-			"database": fmt.Sprintf("%q", dbName),
-			"region":   fmt.Sprintf("%q", app.S3Region),
-		}
+		url, parts := linkExprs(a, l)
 		fmt.Fprintf(&b, "{{ range service %q }}", linkService(l))
 		if l.Env != "" { // a database reference may take only parts
 			fmt.Fprintf(&b, "%s={{ %s | toJSON }}\n", l.Env, url)
