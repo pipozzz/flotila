@@ -874,7 +874,19 @@ field to use; rendered after the platform's options by `PGArgs`/`MyArgs`/
 current values through exec, `GET /api/db-params/{kind}`; plan note on
 a change, export, Terraform `params`; `app/dbparams.go`,
 `server/dbparams.go`, `DbParams.svelte`, `DbParamsEditor.svelte`,
-docs/guide/databases.md).
+docs/guide/databases.md);
+pausing apps (`POST /api/apps/{id}/pause|resume`, deployer: `App.Paused`
+renders every service with count 0 and scaling off, `paused_counts` keeps
+the counts (an autoscaled one's live count, deployed back through
+`App.ResumeCounts`), `suspend_cron` suspends cron entries until the
+resume; the domains join the edge's `SLEEPING` list and `/wake/_domain/`
+answers a maintenance page, a "Starting" page for `sleepGrace` after the
+resume; sleep/schedule loops skip it, service_down/crash_loop and the
+edge alerts ignore it, quotas/costs count its volumes only, the resume
+checks the quota; `app_paused`/`app_resumed` events; Pause/Resume on the
+app page, Paused badge, `flotila apps pause|resume`, MCP
+`pause_app`/`resume_app`; `app/pause.go`, `server/pause.go`,
+docs/guide/pausing.md).
 
 What is planned next: the open GitHub issues.
 

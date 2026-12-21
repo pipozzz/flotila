@@ -25,7 +25,7 @@ import (
 
 // compareVolatile: record fields that are state, not configuration, or
 // that only make sense in one environment (the image is compared apart).
-var compareVolatile = []string{"image", "signature", "sleeping", "woken", "slept", "scheduled", "filling", "repo_config", "restarted"}
+var compareVolatile = []string{"image", "signature", "sleeping", "woken", "slept", "scheduled", "filling", "repo_config", "restarted", "paused", "paused_counts", "resumed"}
 
 // dbCompareVolatile: database fields set by the platform.
 var dbCompareVolatile = []string{"id", "name", "project", "environment", "origin", "upgrade", "primary", "failovers"}

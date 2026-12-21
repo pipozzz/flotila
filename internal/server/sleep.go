@@ -79,7 +79,7 @@ func (s *Server) sleepOnce(ctx context.Context, now time.Time) {
 	}
 	for _, n := range names {
 		a, err := s.store.Get(n)
-		if err != nil || !edge {
+		if err != nil || !edge || a.IsPaused() {
 			continue
 		}
 		for _, sv := range a.Services {
@@ -129,7 +129,7 @@ func (s *Server) sleepService(id, svc string, now time.Time, reason string) erro
 	if err != nil {
 		return err
 	}
-	if sv := a.Service(svc); sv == nil || sv.SleepAfter == "" || a.Asleep(svc) {
+	if sv := a.Service(svc); sv == nil || sv.SleepAfter == "" || a.Asleep(svc) || a.IsPaused() {
 		return nil
 	}
 	if a.Sleeping == nil {
@@ -166,7 +166,7 @@ func (s *Server) wakeService(id, svc string, now time.Time, reason string) error
 	if err != nil {
 		return err
 	}
-	if !a.Asleep(svc) {
+	if !a.Asleep(svc) || a.IsPaused() {
 		return nil
 	}
 	delete(a.Sleeping, svc)
@@ -227,7 +227,8 @@ func formatSleepEdge(m map[string]string) string {
 }
 
 // syncSleepEdge sets the SLEEPING item from the records: the domains of
-// sleeping services and of services woken in the last sleepGrace.
+// sleeping services and of services woken in the last sleepGrace, and
+// those of paused apps and apps resumed in the last sleepGrace.
 func (s *Server) syncSleepEdge(now time.Time) error {
 	names, err := s.store.List()
 	if err != nil {
@@ -240,6 +241,14 @@ func (s *Server) syncSleepEdge(now time.Time) error {
 			continue
 		}
 		for _, sv := range a.Services {
+			if a.IsPaused() || recentlyResumed(a, now) {
+				// Paused (pause.go): the maintenance page; resumed: until
+				// its instances register.
+				for _, d := range pausedDomains(&sv) {
+					want[d] = a.ID + "/" + sv.Name
+				}
+				continue
+			}
 			t, woken := a.Woken[sv.Name]
 			if sv.SleepAfter != "" && (a.Asleep(sv.Name) || woken && now.Sub(t) < sleepGrace) {
 				for _, d := range sv.Domains {
@@ -264,10 +273,19 @@ func (s *Server) wakePage(w http.ResponseWriter, r *http.Request) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	if m, err := s.sleepEdge(); err == nil && s.writable() == nil {
+	page := wakingPage
+	if m, err := s.sleepEdge(); err == nil {
 		if target, ok := m[host]; ok {
 			id, svc, _ := strings.Cut(target, "/")
-			if a, err := s.store.Get(id); err == nil && a.Asleep(svc) {
+			a, err := s.store.Get(id)
+			switch {
+			case err == nil && a.IsPaused():
+				pausedPage(w, a, svc, host) // pause.go
+				return
+			case err == nil && !a.Asleep(svc) && recentlyResumed(a, time.Now().UTC()):
+				page = startingPage
+			}
+			if err == nil && a.Asleep(svc) && s.writable() == nil {
 				if err := s.wakeService(id, svc, time.Now().UTC(), "a request to "+host); err != nil {
 					slog.Warn("wake", "app", id, "service", svc, "err", err)
 				}
@@ -278,12 +296,17 @@ func (s *Server) wakePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Retry-After", "5")
 	w.WriteHeader(http.StatusServiceUnavailable)
-	fmt.Fprintf(w, wakingPage, html.EscapeString(host))
+	fmt.Fprintf(w, page, html.EscapeString(host))
 }
 
 const wakingPage = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>Waking up</title>
 <style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f7f9;color:#1f2328}main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .75rem}p{line-height:1.5;margin:0;color:#57606a}@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}p{color:#9198a1}}</style>
 <main><h1>Waking up</h1><p>%s was asleep after a while without visitors. It is starting now; this page reloads by itself.</p></main></html>`
+
+// startingPage: a resumed app (pause.go) whose instances do not pass yet.
+const startingPage = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="5"><title>Starting</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f7f9;color:#1f2328}main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .75rem}p{line-height:1.5;margin:0;color:#57606a}@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}p{color:#9198a1}}</style>
+<main><h1>Starting</h1><p>%s is starting; this page reloads by itself.</p></main></html>`
 
 // sleepReq reads {"service": "web"} (optional for wake: every sleeping one).
 func sleepReq(r *http.Request) (string, error) {
@@ -313,6 +336,9 @@ func (s *Server) sleepApp(w http.ResponseWriter, r *http.Request) {
 	}
 	sv := a.Service(svc)
 	switch {
+	case a.IsPaused():
+		httpErr(w, 409, errPaused)
+		return
 	case sv == nil:
 		httpErr(w, 404, fmt.Errorf("no service %q", svc))
 		return
@@ -340,6 +366,10 @@ func (s *Server) wakeApp(w http.ResponseWriter, r *http.Request) {
 	svc, err := sleepReq(r)
 	if err != nil {
 		httpErr(w, 400, err)
+		return
+	}
+	if a.IsPaused() {
+		httpErr(w, 409, fmt.Errorf("%w; resume it", errPaused))
 		return
 	}
 	var woke []string

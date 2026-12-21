@@ -77,6 +77,9 @@ const devUsage = `
   flotila ci-token                             a short-lived token for this CI job from its OIDC
                                                ID token (or set FLOTILA_OIDC=true for any command)
   flotila apps [-p project]                    apps you can see, with their state
+  flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
+                                               maintenance page (job, volumes, backups stay)
+  flotila apps resume [-a] APP                 the counts it had when paused
   flotila apps clone [-a] APP PROJECT/ENV[/NAME] [-domain SVC=DOMAIN]... [-values | -no-values]
              [-suspend-cron]                   a new app from APP's spec in another environment
                                                or project; links follow databases of the same
@@ -417,6 +420,9 @@ func cmdApps(args []string) error {
 	if len(args) > 0 && args[0] == "clone" {
 		return appsClone(args[1:])
 	}
+	if len(args) > 0 && (args[0] == "pause" || args[0] == "resume") {
+		return appsPause(args[0], args[1:])
+	}
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
 	if err := fs.Parse(args); err != nil {
@@ -430,6 +436,7 @@ func cmdApps(args []string) error {
 		ID, Project, Environment, Name, Image, Status string
 		Running, Count                                int
 		Domains                                       []string
+		Paused                                        *time.Time
 	}
 	if err := c.getJSON("/api/apps", &apps); err != nil {
 		return err
@@ -440,9 +447,71 @@ func cmdApps(args []string) error {
 		if *project != "" && a.Project != *project {
 			continue
 		}
+		if a.Paused != nil {
+			a.Status = "paused"
+		}
 		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, a.Status, a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
 	}
 	return tw.Flush()
+}
+
+// appsPause: flotila apps pause|resume [-a] APP [-suspend-cron].
+func appsPause(verb string, args []string) error {
+	a := newAppFlags("apps "+verb, false)
+	var suspend *bool
+	if verb == "pause" {
+		suspend = a.fs.Bool("suspend-cron", false, "also suspend the app's cron entries until the resume")
+	}
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 1 {
+		*a.app = pos[0]
+	} else if len(pos) > 1 {
+		return fmt.Errorf("usage: flotila apps %s [-a] APP", verb)
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	if suspend != nil && *suspend {
+		body["suspend_cron"] = true
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var res struct {
+		PausedCounts map[string]int `json:"paused_counts"`
+		Counts       map[string]int `json:"counts"`
+		Paused       *struct {
+			Cron []string `json:"cron"`
+		} `json:"paused"`
+	}
+	if err := c.doJSON("POST", appPath(id, "/"+verb), body, &res); err != nil {
+		return err
+	}
+	shown := strings.ReplaceAll(id, "--", "/")
+	counts := res.Counts
+	if verb == "pause" {
+		counts = res.PausedCounts
+	}
+	var parts []string
+	for svc, n := range counts {
+		parts = append(parts, fmt.Sprintf("%s=%d", svc, n))
+	}
+	slices.Sort(parts)
+	if verb == "pause" {
+		fmt.Printf("paused %s (counts kept: %s)\n", shown, strings.Join(parts, " "))
+		if res.Paused != nil && len(res.Paused.Cron) > 0 {
+			fmt.Printf("  cron suspended: %s\n", strings.Join(res.Paused.Cron, " "))
+		}
+	} else {
+		fmt.Printf("resumed %s (%s)\n", shown, strings.Join(parts, " "))
+	}
+	return nil
 }
 
 // appsClone: flotila apps clone [-a] APP PROJECT/ENV[/NAME].

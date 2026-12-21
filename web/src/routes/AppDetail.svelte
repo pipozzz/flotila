@@ -48,6 +48,8 @@
   let { id, tab } = $props()
   let templateOpen = $state(false)
   let cloneOpen = $state(false)
+  let pauseOpen = $state(false)
+  let pauseCron = $state(false)
   let envImportOpen = $state(false)
   let note = $state(takeNote(id)) // after a template deploy: what to do next
   // A watch that found a newer image for this app.
@@ -170,6 +172,17 @@
       reload()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
+  // Pause the whole app (every service to 0, the maintenance page) or resume it.
+  async function setPaused(on) {
+    busy = true
+    try {
+      if (on) await api.pauseApp(id, pauseCron); else await api.resumeApp(id)
+      toast(on ? `${app.name} paused: its domains show the maintenance page` : `Resuming ${app.name}`)
+      pauseOpen = false
+      reload(); refresh()
+    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
+  const pausedCounts = $derived(Object.entries(app?.paused_counts ?? {}).map(([s, n]) => `${s} ${n}`).join(', '))
   // The maintenance page of a service (edge only: instances keep running).
   async function setMaint(s, on) {
     busy = true
@@ -215,6 +228,10 @@
         {#if can.deploy(id)}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
         {#if app}<button type="button" class="btn-outline" title="Make a template of this app and its databases" onclick={() => (templateOpen = true)}><Icon name="template" class="size-3.5" />Save as template</button>{/if}
         {#if app && can.deploy(id)}<button type="button" class="btn-outline" title="Copy this app into another environment or project" onclick={() => (cloneOpen = true)}><Icon name="copy" class="size-3.5" />Clone</button>{/if}
+        {#if app && can.deploy(id)}
+          {#if app.paused}<button type="button" class="btn-outline" disabled={busy} title="Start its services with the counts they had" onclick={() => setPaused(false)}><Icon name="play" class="size-3.5" />Resume</button>
+          {:else}<button type="button" class="btn-outline" title="Scale every service to 0 until resumed" onclick={() => (pauseOpen = true)}><Icon name="pause" class="size-3.5" />Pause</button>{/if}
+        {/if}
         {#if hasSource && can.deploy(id)}
           <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
         {/if}
@@ -231,6 +248,16 @@
       {:else if can.deploy(id)}<a class="btn-outline h-7 px-2.5 text-[12.5px]" href={href.editApp(id)}>Edit image</a>{/if}
     </div>
   {/each}
+
+  {#if app?.paused}
+    <div role="status" class="mt-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-warn/30 bg-warn/[.06] px-4 py-2.5 text-[13px]">
+      <span class="text-warn"><Icon name="pause" class="size-4" /></span>
+      <span class="min-w-0 flex-1">Paused {ago(app.paused.at)}{#if app.paused.by} by <span class="font-medium">{app.paused.by}</span>{/if}: no instance runs and its domains show the maintenance page.
+        {#if pausedCounts}<span class="text-muted">Resume starts {pausedCounts}.</span>{/if}
+        {#if app.paused.cron?.length}<span class="text-muted">Cron suspended: <span class="mono">{app.paused.cron.join(', ')}</span>.</span>{/if}</span>
+      {#if can.deploy(id)}<button type="button" class="btn-outline h-7 px-2.5 text-[12.5px]" disabled={busy} onclick={() => setPaused(false)}>Resume</button>{/if}
+    </div>
+  {/if}
 
   {#key id}<DeployProblem {id} />{/key}
   <FreezeBanner {id} />
@@ -555,6 +582,17 @@
 {#if app}<EnvImport bind:open={envImportOpen} target={{ app: id }} label={app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
 {#if app}<CloneApp {id} {app} envKeys={detail?.env_keys ?? []} bind:open={cloneOpen} />{/if}
+
+<Modal bind:open={pauseOpen} title="Pause {app?.name}?">
+  Every service is scaled to 0 and its domains answer with the maintenance page until you resume it. The job, volumes, databases and backups stay; autoscaling, sleeping and scheduled scaling wait for the resume, which starts each service with the count it has now.
+  {#if app?.cron?.length}
+    <label class="mt-3 flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={pauseCron} class="accent-accent" />Also suspend its cron jobs until the resume</label>
+  {/if}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (pauseOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={() => setPaused(true)}><Icon name="pause" class="size-3.5" />{busy ? 'Pausing…' : 'Pause'}</button>
+  {/snippet}
+</Modal>
 
 <Modal bind:open={buildOpen} title="New build">
   <form id="build-form" onsubmit={build}>

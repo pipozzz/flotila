@@ -70,6 +70,8 @@ An app is named `<project>/<environment>/<name>` (or its ID
 
 ```sh
 flotila apps -p shop                       # state, instances, image, domains
+flotila apps pause shop/staging/web -suspend-cron   # every service to 0, a maintenance page
+flotila apps resume shop/staging/web       # the counts it had when paused
 export FLOTILA_APP=shop/production/web
 
 flotila status                             # instances: service, state, health, version, node
@@ -92,6 +94,8 @@ runs one (other flags change it for that run).
 flotila logs search -p shop -level error -q timeout -range 6h
 flotila logs search -saved "Shop errors" -json
 ```
+`apps pause` keeps the job, volumes and backups; see
+[Pausing apps](/guide/pausing).
 
 `exec` is a real terminal (resizes with the window); piped input works
 too, and the remote shell's exit code becomes `flotila`'s. When the

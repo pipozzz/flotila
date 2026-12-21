@@ -86,7 +86,11 @@ func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
 			}
 		}
 		for _, tg := range job.TaskGroups {
-			if n, ok := live[*tg.Name]; ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) && (tg.Scaling.Enabled == nil || *tg.Scaling.Enabled) {
+			n, ok := live[*tg.Name]
+			if c, resumed := a.ResumeCounts[*tg.Name]; resumed && n == 0 {
+				n, ok = c, true // resumed (pause.go): the count it had when paused
+			}
+			if ok && tg.Scaling != nil && n > 0 && !a.Asleep(*tg.Name) && (tg.Scaling.Enabled == nil || *tg.Scaling.Enabled) {
 				n = max(int(*tg.Scaling.Min), min(n, int(*tg.Scaling.Max)))
 				tg.Count = &n
 			}

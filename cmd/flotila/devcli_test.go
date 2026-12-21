@@ -348,3 +348,31 @@ func TestAppsClone(t *testing.T) {
 		}
 	}
 }
+
+func TestAppsPause(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"POST /api/apps/shop--prod--web/pause":  `{"app":"shop--prod--web","paused":{"at":"2026-12-21T10:00:00Z","cron":["nightly"]},"paused_counts":{"web":2,"worker":1}}`,
+		"POST /api/apps/shop--prod--web/resume": `{"app":"shop--prod--web","counts":{"web":2,"worker":1}}`,
+	})
+	out := captureStdout(t, func() {
+		if err := cmdApps([]string{"pause", "shop/prod/web", "-suspend-cron"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmdApps([]string{"resume", "-a", "shop/prod/web"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if f.body["POST /api/apps/shop--prod--web/pause"] == "" || !strings.Contains(f.body["POST /api/apps/shop--prod--web/pause"], `"suspend_cron":true`) {
+		t.Fatalf("body %q", f.body["POST /api/apps/shop--prod--web/pause"])
+	}
+	if !strings.Contains(out, "paused shop/prod/web (counts kept: web=2 worker=1)") || !strings.Contains(out, "cron suspended: nightly") ||
+		!strings.Contains(out, "resumed shop/prod/web (web=2 worker=1)") {
+		t.Fatalf("output %q", out)
+	}
+	if err := cmdApps([]string{"resume", "-suspend-cron", "shop/prod/web"}); err == nil {
+		t.Fatal("resume -suspend-cron accepted")
+	}
+	if err := cmdApps([]string{"pause", "a/b/c", "d/e/f"}); err == nil {
+		t.Fatal("two apps accepted")
+	}
+}

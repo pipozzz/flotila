@@ -13,14 +13,15 @@ export function health(status, running, count) {
 
 export const healthLabel = {
   healthy: 'Running', degraded: 'Degraded', down: 'Down', deploying: 'Deploying',
-  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring', asleep: 'Asleep',
+  building: 'Awaiting build', stopped: 'Stopped', restoring: 'Restoring', asleep: 'Asleep', paused: 'Paused',
 }
 
 export const healthTone = {
-  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted',
+  healthy: 'ok', degraded: 'warn', down: 'bad', deploying: 'info', building: 'info', stopped: 'muted', restoring: 'info', asleep: 'muted', paused: 'muted',
 }
 
 export function appHealth(a) {
+  if (a.paused) return 'paused' // scaled to 0 on purpose until resumed
   const count = a.services.reduce((n, s) => n + s.count, 0)
   const running = a.services.reduce((n, s) => n + s.running, 0)
   const h = health(a.status, running, count)

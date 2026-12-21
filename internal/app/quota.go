@@ -54,10 +54,15 @@ func (u Usage) Add(o Usage) Usage {
 
 // AppUsage is what an app reserves (after Defaults). Cron jobs, release
 // commands and one-off runs are short and not counted; memory_max_mb is
-// not reserved (memory.go), so memory counts memory_mb.
+// not reserved (memory.go), so memory counts memory_mb. A paused app
+// (pause.go) counts its volumes only.
 func AppUsage(a *App) Usage {
 	u := Usage{Apps: 1}
 	for _, s := range a.Services {
+		if a.IsPaused() { // a paused app reserves only its volumes
+			u.Volumes += len(s.Volumes)
+			continue
+		}
 		n := s.Count
 		if s.Autoscale != nil && s.Autoscale.Max > n {
 			n = s.Autoscale.Max

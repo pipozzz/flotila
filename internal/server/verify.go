@@ -128,6 +128,7 @@ func sameSpec(x, y json.RawMessage) bool {
 			a.Services[i].Count = 0
 		}
 		a.Scheduled, a.Sleeping, a.Slept, a.Released, a.FirstVersion, a.Tracing = nil, nil, nil, "", false, false
+		a.Paused, a.PausedCounts, a.Resumed = nil, nil, nil
 		b, _ := json.Marshal(a)
 		return string(b)
 	}
@@ -339,6 +340,7 @@ func (s *Server) verifyRollback(rec *store.Verification, reason string) {
 	}
 	// State the control plane keeps stays as it is now.
 	prev.Scheduled, prev.Sleeping, prev.Slept, prev.Released = cur.Scheduled, cur.Sleeping, cur.Slept, cur.Released
+	prev.Paused, prev.PausedCounts, prev.Resumed = cur.Paused, cur.PausedCounts, cur.Resumed
 	rollingBack.Store(rec.App, true)
 	defer rollingBack.Delete(rec.App)
 	if err := s.store.Put(&prev); err != nil {

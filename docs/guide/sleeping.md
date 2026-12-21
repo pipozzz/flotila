@@ -35,6 +35,9 @@ PUT /api/apps/shop--staging--admin
 - **What does not wake it:** workers and TCP services cannot sleep (no
   domain for a request to arrive at); a cron job of the app runs as usual.
 
+To stop a whole app on purpose until you start it again,
+[pause it](/guide/pausing) instead: nothing wakes a paused app.
+
 [Pull request previews](/guide/previews) can sleep by default: the
 project's `previews.sleep_after` applies to every preview web service that
 does not set its own.

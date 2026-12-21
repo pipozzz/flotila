@@ -264,6 +264,9 @@ export const api = {
   // Sleeping services: put one to sleep now, wake one (or all).
   sleepApp: (id, service) => req('POST', `/api/apps/${enc(id)}/sleep`, { service }),
   wakeApp: (id, service) => req('POST', `/api/apps/${enc(id)}/wake`, service ? { service } : {}),
+  // Pause (every service to 0, the edge's maintenance page) and resume.
+  pauseApp: (id, suspendCron) => req('POST', `/api/apps/${enc(id)}/pause`, suspendCron ? { suspend_cron: true } : {}),
+  resumeApp: (id) => req('POST', `/api/apps/${enc(id)}/resume`, {}),
   promoteDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/promote`, { member }),
   resyncDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/resync`, { member }),
   deleteApp: (id, purge) => req('DELETE', `/api/apps/${enc(id)}${purge ? '?purge_data=true' : ''}`),

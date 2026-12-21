@@ -90,6 +90,10 @@ func TestAppBadge(t *testing.T) {
 	if got, _ := appBadge(a, &api.Job{Status: ptr("running"), TaskGroups: cnt(0)}, nil, 0); got != "sleeping" {
 		t.Errorf("sleeping: %s", got)
 	}
+	a.Paused = &app.Pause{At: time.Now()}
+	if got, _ := appBadge(a, &api.Job{Status: ptr("running"), TaskGroups: cnt(0)}, &api.Deployment{Status: "running"}, 0); got != "paused" {
+		t.Errorf("paused: %s", got)
+	}
 	git := &app.App{Source: &app.GitSource{}}
 	if got, _ := appBadge(git, nil, nil, -1); got != "awaiting build" {
 		t.Errorf("git: %s", got)

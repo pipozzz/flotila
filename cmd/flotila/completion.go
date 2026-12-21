@@ -45,7 +45,9 @@ var completions = map[string]*compSpec{
 	"help":     {},
 	"doctor":   {flags: "json q refresh"},
 	"apps": {flags: "p=project", subs: map[string]*compSpec{
-		"clone": {flags: "a=app domain= values no-values suspend-cron", args: []string{"app", ""}},
+		"clone":  {flags: "a=app domain= values no-values suspend-cron", args: []string{"app", ""}},
+		"pause":  {flags: "a=app suspend-cron", args: []string{"app"}},
+		"resume": {flags: "a=app", args: []string{"app"}},
 	}},
 	"status": {flags: "a=app s="},
 	"logs": {flags: "a=app s= f n= run= task=", subs: map[string]*compSpec{

@@ -303,6 +303,9 @@ func appBadge(a *app.App, job *api.Job, dep *api.Deployment, running int) (strin
 	if (job.Stop != nil && *job.Stop) || (job.Status != nil && *job.Status == "dead") {
 		return "stopped", badgeGrey
 	}
+	if a.IsPaused() {
+		return "paused", badgeGrey
+	}
 	if dep != nil {
 		switch dep.Status {
 		case "failed":

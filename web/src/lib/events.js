@@ -9,7 +9,7 @@ export const eventGroups = [
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'terminal_session', 'file_copy'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed'] },
-  { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'db_failover'] },
+  { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover'] },
   { label: 'Cluster', types: ['node_maintenance'] },
   { label: 'Alerts', types: alertTypes },
 ]

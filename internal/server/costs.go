@@ -98,6 +98,9 @@ func reservedNow(a *app.App, running map[string]int) (u app.Usage, n int) {
 	u.Apps = 1
 	for _, sv := range a.Services {
 		k := running[sv.Name]
+		if a.IsPaused() {
+			k = 0 // instances still stopping
+		}
 		n += k
 		u.CPU += k * sv.GroupCPU() // with its sidecars
 		u.MemoryMB += k * sv.GroupMemoryMB()

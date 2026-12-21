@@ -777,7 +777,15 @@ POST   /api/apps/{id}/canary/abort    the new instances go, the previous version
 POST   /api/apps/{id}/sleep  {"service":"web"} (deployer): scale a service with sleep_after
                                  to 0 now (422 without sleep_after, 409 when asleep)
 POST   /api/apps/{id}/wake   {"service":"web"} or {} for all (deployer) → {"woken":[…]};
-                                 409 when nothing is asleep
+                                 409 when nothing is asleep (or the app is paused)
+POST   /api/apps/{id}/pause  {"suspend_cron":true} (deployer): every service to 0, the edge's
+                                 maintenance page on its domains → {"paused":{"at","by","cron"},
+                                 "paused_counts":{service: n}}; 409 when paused; GET of the app
+                                 has "paused", "paused_counts" and "resumed" ({"at","by",
+                                 "paused_at"}), GET /api/apps "paused" (since); see [Pausing apps](/guide/pausing)
+POST   /api/apps/{id}/resume (deployer): the counts it had, cron entries the pause suspended
+                                 run again → {"resumed","counts"}; 409 when not paused, 422 over
+                                 the project's quota
 GET    /_flotila/auth/check|start|callback|logout   sign-in at the edge (no token; the
                                  edge and the browser use them, see
                                  [Edge](/guide/edge#sign-in-with-flotila)): check answers 200 with
