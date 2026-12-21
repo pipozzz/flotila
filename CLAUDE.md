@@ -249,7 +249,8 @@ loop under a lease, `server/previewdata.go`); environment copy (with a
 moves the expiry, `data` fills like previews, `flotila env create|extend|keep|delete`, data mode `volumes`: an app's
 volume backups restored into the copy while its services are held,
 `App.Filling`, `server/volumedata.go`,
-`server/ephemeral.go`, `store/ephemeral.go`); users with roles
+`server/ephemeral.go`, `store/ephemeral.go`; services without a domain
+drop what needs one, `dropped` per app, `server.copyServices`); users with roles
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
 webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that

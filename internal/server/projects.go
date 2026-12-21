@@ -489,6 +489,9 @@ type cloneResult struct {
 	Kind  string `json:"kind"` // app | db
 	ID    string `json:"id"`
 	Error string `json:"error,omitempty"`
+	// Dropped: settings of an app's copy left out with its domains
+	// ("service <name>: <setting>", copyServices).
+	Dropped []string `json:"dropped,omitempty"`
 }
 
 // cloneEnvironment creates an environment as a copy of another.
@@ -586,7 +589,8 @@ type copyOpts struct {
 // copyEnvironment adds environment to and fills it with copies of from:
 // the same databases (empty, new passwords), and the same apps with their
 // env, image and services, linked to the new databases. Domains are left
-// out unless opts gives them, as are backups; cron entries are suspended. Creation goes through the
+// out unless opts gives them, with the settings that need one (reported
+// per app as dropped), as are backups; cron entries are suspended. Creation goes through the
 // normal handlers as the calling user, so validation and scoping apply.
 func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to string, opts copyOpts) ([]cloneResult, int, error) {
 	if err := app.ValidSegment("environment", to); err != nil {
@@ -627,18 +631,19 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 	for _, id := range dbs[from] {
 		d, err := s.store.GetDB(id)
 		if err != nil {
-			out = append(out, cloneResult{"db", id, err.Error()})
+			out = append(out, cloneResult{Kind: "db", ID: id, Error: err.Error()})
 			continue
 		}
 		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB, PGExtensions: d.PGExtensions}
-		out = append(out, cloneResult{"db", newID(d.Name), s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
+		out = append(out, cloneResult{Kind: "db", ID: newID(d.Name), Error: s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
 	}
 	var tcpUsed map[int]string // loaded when a TCP service is copied
 	var refFailed []app.App    // apps referencing an app not copied yet
+	droppedBy := map[string][]string{}
 	for _, id := range apps[from] {
 		a, err := s.store.Get(id)
 		if err != nil {
-			out = append(out, cloneResult{"app", id, err.Error()})
+			out = append(out, cloneResult{Kind: "app", ID: id, Error: err.Error()})
 			continue
 		}
 		c := *a
@@ -649,21 +654,10 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		for i := range c.Cron {
 			c.Cron[i].Suspended = true
 		}
-		c.Services = slices.Clone(a.Services)
+		var dropped []string
+		c.Services, dropped = copyServices(a, opts)
+		droppedBy[a.Name] = dropped
 		for i := range c.Services {
-			c.Services[i].Domains = nil
-			// Each service of a copy gets a domain of its own: no path to
-			// share it at (stripped or not, the service sees what it saw).
-			c.Services[i].Path, c.Services[i].StripPrefix = "", false
-			if opts.Domains != nil && c.Services[i].Port > 0 && c.Services[i].TCPPort == 0 {
-				c.Services[i].Domains = opts.Domains(a.Name, c.Services[i].Name)
-				if c.Services[i].SleepAfter == "" {
-					c.Services[i].SleepAfter = opts.SleepAfter
-				}
-			}
-			if len(c.Services[i].Domains) == 0 {
-				c.Services[i].SleepAfter = "" // nothing would wake it
-			}
 			// A TCP service gets its own port, as web services get their own domains.
 			if c.Services[i].TCPPort > 0 {
 				if tcpUsed == nil {
@@ -700,7 +694,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			refFailed = append(refFailed, c)
 			continue
 		}
-		out = append(out, cloneResult{"app", newID(a.Name), e})
+		out = append(out, cloneResult{Kind: "app", ID: newID(a.Name), Error: e, Dropped: dropped})
 	}
 	// References to apps copied later: again, while that gets further.
 	for len(refFailed) > 0 {
@@ -712,17 +706,56 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 				still, errs = append(still, c), append(errs, e)
 				continue
 			}
-			out = append(out, cloneResult{"app", newID(c.Name), e})
+			out = append(out, cloneResult{Kind: "app", ID: newID(c.Name), Error: e, Dropped: droppedBy[c.Name]})
 		}
 		if len(still) == len(refFailed) {
 			for i, c := range still {
-				out = append(out, cloneResult{"app", newID(c.Name), errs[i]})
+				out = append(out, cloneResult{Kind: "app", ID: newID(c.Name), Error: errs[i], Dropped: droppedBy[c.Name]})
 			}
 			break
 		}
 		refFailed = still
 	}
 	return out, 200, nil
+}
+
+// copyServices returns the services of an environment copy of a and the
+// settings it left out ("service <name>: <setting>"). Each web service
+// gets the domains opts gives, or none: the source's names are its own.
+// A copy's service has a domain to itself, so no path to share it at
+// (stripped or not, the service sees what it saw) and no redirects from
+// the source's names; a service left without a domain loses what needs
+// one (app.Service.DropDomainSettings), as an app clone does.
+func copyServices(a *app.App, opts copyOpts) ([]app.Service, []string) {
+	svcs := slices.Clone(a.Services)
+	var dropped []string
+	for i := range svcs {
+		sv := &svcs[i]
+		note := func(d string) { dropped = append(dropped, "service "+sv.Name+": "+d) }
+		sv.Domains = nil
+		if opts.Domains != nil && sv.Port > 0 && sv.TCPPort == 0 {
+			sv.Domains = opts.Domains(a.Name, sv.Name)
+		}
+		if len(sv.Domains) == 0 {
+			sv.Domains = nil
+			for _, d := range sv.DropDomainSettings() {
+				note(d)
+			}
+			continue
+		}
+		if sv.Path != "" {
+			note("path")
+			sv.Path, sv.StripPrefix = "", false
+		}
+		if len(sv.RedirectFrom) > 0 {
+			note("redirect_from")
+			sv.RedirectFrom = nil
+		}
+		if sv.SleepAfter == "" {
+			sv.SleepAfter = opts.SleepAfter
+		}
+	}
+	return svcs, dropped
 }
 
 // deleteEnvironment removes an environment with all its apps and databases.
@@ -776,7 +809,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	for _, id := range apps[env] {
 		e := s.internal(r, http.MethodDelete, s.deleteApp, "/api/apps/", id, q, nil)
 		failed = failed || e != ""
-		out = append(out, cloneResult{"app", id, e})
+		out = append(out, cloneResult{Kind: "app", ID: id, Error: e})
 	}
 	for _, id := range dbs[env] {
 		e := s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", id, q, nil)
@@ -786,7 +819,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 			e = s.internal(r, http.MethodDelete, s.deleteDB, "/api/dbs/", id, q, nil)
 		}
 		failed = failed || e != ""
-		out = append(out, cloneResult{"db", id, e})
+		out = append(out, cloneResult{Kind: "db", ID: id, Error: e})
 	}
 	if failed {
 		return out, nil

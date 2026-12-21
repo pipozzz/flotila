@@ -2388,6 +2388,12 @@ move a secret from one project to another. Links are re-pointed by database
 name, the same matching compare uses, and dropped (listed) when the target
 has no such database; databases themselves are not created, so a clone
 never makes something the caller did not ask for.
+An environment copy (and so an ephemeral environment or a preview) does
+the same per service (`copyServices`): without a domain the settings go,
+listed per app as `dropped`, so one app with `cors` no longer fails its
+copy. A preview's service gets its own domain and keeps them, except
+`path` (its domain is its own) and `redirect_from` (those names stay
+staging's and would collide in the domain claims).
 ### Status badges
 A badge is a token in a URL, stored by its hash like a deploy hook, so
 it can sit in a public README without a sign-in and be revoked alone.
