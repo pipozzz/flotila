@@ -21,6 +21,7 @@ type cliToken struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Projects  []string  `json:"projects"`
 	Role      string    `json:"role"`
+	AllowIPs  []string  `json:"allow_ips"`
 	IdleDays  int       `json:"idle_days"`
 	Expired   bool      `json:"expired"`
 }
@@ -32,7 +33,7 @@ func dayOr(t time.Time, none string) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-// cmdTokens: flotila tokens [create NAME | revoke ID | unused]: API tokens
+// cmdTokens: flotila tokens [create NAME | allow ID | revoke ID | unused]: API tokens
 // (your own, or a user's with -u for admins).
 func cmdTokens(args []string) error {
 	fs := flag.NewFlagSet("tokens", flag.ContinueOnError)
@@ -40,6 +41,7 @@ func cmdTokens(args []string) error {
 	expires := fs.String("expires", "", "create: lifetime, e.g. 90d or 12h (required when the cluster sets a maximum)")
 	projects := fs.String("projects", "", "create: limit to these projects (comma-separated)")
 	role := fs.String("role", "", "create: at most this role (viewer, deployer, admin)")
+	allowIP := fs.String("allow-ip", "", "create, allow: only from these addresses or CIDRs (comma-separated; allow without it: anywhere)")
 	days := fs.Int("days", 30, "unused: idle for at least this many days")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -78,6 +80,9 @@ func cmdTokens(args []string) error {
 			if t.Role != "" {
 				lim = append(lim, "at most "+t.Role)
 			}
+			if len(t.AllowIPs) > 0 {
+				lim = append(lim, "from "+strings.Join(t.AllowIPs, ","))
+			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Name, dayOr(t.Created, ""), dayOr(t.LastUsed, "never"), exp, strings.Join(lim, "; "))
 		}
 		return tw.Flush()
@@ -92,6 +97,9 @@ func cmdTokens(args []string) error {
 		if *role != "" {
 			body["role"] = *role
 		}
+		if *allowIP != "" {
+			body["allow_ips"] = splitList(*allowIP)
+		}
 		var out struct {
 			Token     string    `json:"token"`
 			ID        string    `json:"id"`
@@ -102,6 +110,17 @@ func cmdTokens(args []string) error {
 		}
 		fmt.Println(out.Token)
 		fmt.Fprintf(os.Stderr, "\nToken %s (%s), expires %s. Shown only now.\n", pos[1], out.ID, dayOr(out.ExpiresAt, "never"))
+		return nil
+	case len(pos) == 2 && pos[0] == "allow":
+		var out cliToken
+		if err := c.doJSON("PATCH", base+"/"+url.PathEscape(pos[1]), map[string]any{"allow_ips": splitList(*allowIP)}, &out); err != nil {
+			return err
+		}
+		if len(out.AllowIPs) == 0 {
+			fmt.Printf("token %s: usable from anywhere\n", pos[1])
+		} else {
+			fmt.Printf("token %s: only from %s\n", pos[1], strings.Join(out.AllowIPs, ", "))
+		}
 		return nil
 	case len(pos) == 2 && pos[0] == "revoke":
 		if _, _, err := c.do("DELETE", base+"/"+url.PathEscape(pos[1]), nil); err != nil {
@@ -133,5 +152,16 @@ func cmdTokens(args []string) error {
 		fmt.Println("\nrevoke with: flotila tokens -u USER revoke ID")
 		return nil
 	}
-	return errors.New("tokens: want nothing (list), create NAME, revoke ID or unused")
+	return errors.New("tokens: want nothing (list), create NAME, allow ID, revoke ID or unused")
+}
+
+// splitList: comma-separated values without blanks (never nil).
+func splitList(v string) []string {
+	out := []string{}
+	for _, f := range strings.Split(v, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
 }

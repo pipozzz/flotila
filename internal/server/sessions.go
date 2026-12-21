@@ -101,27 +101,36 @@ func trimAgent(ua string) string {
 }
 
 // sessionLive: the cookie's session still has its record (or has none to
-// check). It also moves the record's last-seen time now and then.
-func (s *Server) sessionLive(r *http.Request, u *auth.User, sess auth.Session) bool {
+// check) and the session policy does not end it (sessionpolicy.go). It
+// also moves the record's last-seen time now and then.
+func (s *Server) sessionLive(r *http.Request, u *auth.User, sess auth.Session) error {
+	now := time.Now()
 	if sess.ID == "" {
-		return true
+		if why := s.sessionPolicy().refuses(sess.Expires.Add(-auth.SessionTTL), time.Time{}, now); why != "" {
+			return sessionEnded{why}
+		}
+		return nil
 	}
 	key := u.Name + "/" + sess.ID
 	if s.sessCache.fresh(key) {
-		return true
+		return nil
 	}
 	recs, err := s.store.Sessions(u.Name, sess.ID)
 	if err != nil {
 		slog.Warn("sessions: read", "user", u.Name, "err", err)
-		return false
+		return errUnauth
 	}
 	i := slices.IndexFunc(recs, func(x store.SessionRec) bool { return x.ID == sess.ID })
 	if i < 0 {
 		s.sessCache.set(key, false)
-		return false
+		return errUnauth
+	}
+	if why := s.sessionPolicy().refuses(recs[i].Created, recs[i].LastSeen, now); why != "" {
+		s.sessCache.set(key, false)
+		return sessionEnded{why}
 	}
 	s.sessCache.set(key, true)
-	if time.Since(recs[i].LastSeen) > sessionSeenStep && s.writable() == nil {
+	if now.Sub(recs[i].LastSeen) > sessionSeenStep && s.writable() == nil {
 		ip, ua := clientIP(r), trimAgent(r.UserAgent())
 		go func() {
 			err := s.store.UpdateSessions(u.Name, func(recs []store.SessionRec) []store.SessionRec {
@@ -137,7 +146,7 @@ func (s *Server) sessionLive(r *http.Request, u *auth.User, sess auth.Session) b
 			}
 		}()
 	}
-	return true
+	return nil
 }
 
 // endSession removes the record of the request's session cookie (sign out).
@@ -181,6 +190,9 @@ func (s *Server) revokeSessions(user string, drop func(store.SessionRec) bool) e
 type sessionView struct {
 	store.SessionRec
 	Current bool `json:"current"`
+	// Ends: when the session ends under the session policy (idle timeout
+	// counted from its last-seen time) or its cookie's expiry.
+	Ends time.Time `json:"ends"`
 }
 
 func (s *Server) sessionViews(user, current string) ([]sessionView, error) {
@@ -194,11 +206,12 @@ func (s *Server) sessionViews(user, current string) ([]sessionView, error) {
 	}
 	out := []sessionView{}
 	now := time.Now()
+	pol := s.sessionPolicy()
 	for _, x := range recs {
-		if x.Gen != u.Gen || !now.Before(x.Expires) {
+		if x.Gen != u.Gen || !now.Before(x.Expires) || pol.refuses(x.Created, x.LastSeen, now) != "" {
 			continue
 		}
-		out = append(out, sessionView{SessionRec: x, Current: x.ID == current && current != ""})
+		out = append(out, sessionView{SessionRec: x, Current: x.ID == current && current != "", Ends: pol.ends(x.Created, x.LastSeen, x.Expires)})
 	}
 	slices.SortFunc(out, func(a, b sessionView) int { return b.LastSeen.Compare(a.LastSeen) })
 	return out, nil

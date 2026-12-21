@@ -333,13 +333,18 @@ A deploy hook is a secret URL that deploys the app when POSTed to; see
 flotila tokens                                  # your tokens: last used, expiry, limits
 flotila tokens create "CI: shop" -expires 90d -projects shop -role deployer
                                                 # prints the token once (stdout)
+flotila tokens create deploy-bot -allow-ip 203.0.113.0/24,2001:db8::/32
+                                                # usable only from these addresses
+flotila tokens allow 3f9a1c2e04 -allow-ip 198.51.100.7   # change the allowlist
+flotila tokens allow 3f9a1c2e04                 # usable from anywhere again
 flotila tokens revoke 3f9a1c2e04
 flotila tokens -u github-ci                     # a user's tokens (admin; also create/revoke)
 flotila tokens unused -days 60                  # every user's tokens idle 60 days (admin)
 ```
 
 `-expires` is required when the cluster sets a maximum lifetime; see
-[token expiry](/guide/sign-in#token-expiry).
+[token expiry](/guide/sign-in#token-expiry). `-allow-ip`: see
+[IP allowlists](/guide/sign-in#token-ip-allowlists).
 
 ## Invites
 

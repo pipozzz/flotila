@@ -11,9 +11,12 @@ POST   /api/auth/ci-token    {"token","project"}: a CI job's OIDC ID token for a
                                  {"token","expires","project","role","rule","subject"}, see
                                  [Deploys from CI](/guide/ci)
 GET    /api/projects/{p}/ci-trust  CI trust rules: {"name","issuer","audience","claims","role",
-                                 "ttl_minutes","created","created_by","last_used","last_subject"}
+                                 "ttl_minutes","allow_ips","created","created_by","last_used",
+                                 "last_subject"}
 PUT    /api/projects/{p}/ci-trust/{name}  {"issuer":"github"|"gitlab"|URL,"audience","claims":
-                                 {claim: pattern},"role","ttl_minutes"} (admin of the project)
+                                 {claim: pattern},"role","ttl_minutes","allow_ips":[CIDR…]}
+                                 (admin of the project); allow_ips: the exchange and its tokens
+                                 only from these addresses (403 elsewhere)
 DELETE /api/projects/{p}/ci-trust/{name}  also revokes the tokens it gave
 POST   /api/login/passkey/options  start a passwordless sign-in → {"state","options"}
                                  (PublicKeyCredentialRequestOptions, base64url fields)
@@ -29,8 +32,12 @@ GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: opt
                                  see [limited tokens](/guide/sign-in#limited-api-tokens);
                                  "expires_in" ("90d", "12h") or "expires_at": its
                                  [expiry](/guide/sign-in#token-expiry), required within the
-                                 cluster's maximum when one is set); the token is shown once;
-                                 GET lists "last_used" and "expires_at"
+                                 cluster's maximum when one is set; "allow_ips": up to 20
+                                 CIDRs or addresses it may be used from, see
+                                 [IP allowlists](/guide/sign-in#token-ip-allowlists)); the token
+                                 is shown once; GET lists "last_used", "expires_at", "allow_ips"
+PATCH  /api/me/tokens/{id}       {"allow_ips":[…]} change the allowlist ([] = anywhere); not
+                                 with a limited or allowlisted token (403)
 DELETE /api/me/tokens/{id}
 GET    /api/me/totp              {"enabled","recovery_left"}
 POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
@@ -46,13 +53,18 @@ POST   /api/me/passkeys          {"state","name","id","client_data_json","authen
 PATCH  /api/me/passkeys/{id}     {"name"}
 DELETE /api/me/passkeys/{id}
 DELETE /api/users/{name}/passkeys  remove all of a user's passkeys (admin)
-GET    /api/me/sessions          browser sessions [{"id","created","last_seen","expires","ip",
-                                 "user_agent","method","current"}]; method: password, passkey,
-                                 password+passkey, sso:<provider>
+GET    /api/me/sessions          browser sessions [{"id","created","last_seen","expires","ends",
+                                 "ip","user_agent","method","current"}]; method: password, passkey,
+                                 password+passkey, sso:<provider>; ends: when the session policy
+                                 (idle timeout from last_seen, lifetime) or expires ends it
 DELETE /api/me/sessions/{id}     revoke one
 DELETE /api/me/sessions          revoke all (also those without a record: moves the user's
                                  session generation); ?others=true keeps the caller's own
 GET|DELETE /api/users/{name}/sessions[/{id}]  the same for any user (admin)
+GET    /api/sessions/policy      {"idle_minutes","max_hours"}: the cluster's session policy
+                                 (0 = none); see [session policy](/guide/sign-in#session-policy)
+PUT    /api/sessions/policy      {"idle_minutes": 0 | 15-720, "max_hours": 0 | 1-12} (admin);
+                                 a session past either gets 401 on its next request
 GET    /api/me/signins           sign-in history, 90 days, newest first [{"time","ip","agent",
                                  "method","result","reason","new_device"}]; method: password,
                                  password+totp, passkey, password+passkey, sso:<provider>;
@@ -188,7 +200,7 @@ GET    /api/teams                teams with members and bindings (admin)
 PUT    /api/teams/{team}         {"description","members","bindings"} (admin)
 DELETE /api/teams/{team}         (admin)
 DELETE /api/users/{name}         also revokes their tokens
-GET|POST|DELETE /api/users/{name}/tokens[/{id}]           (admin)
+GET|POST|PATCH|DELETE /api/users/{name}/tokens[/{id}]     (admin)
 GET    /api/invites              pending and expired invites [{"id","role","projects","bindings",
                                  "teams","email","require_2fa","by","created","expires","expired"}]
                                  (admin)

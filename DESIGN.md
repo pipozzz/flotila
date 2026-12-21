@@ -1132,6 +1132,27 @@ data, so only the project's admins get them.
   an SSO-linked email, through an existing email channel's SMTP: users have
   no email field of their own. CI token exchanges are not recorded: they
   have no account and are already `LOGIN` audit events.
+- **Token IP allowlists and the session policy** (`server/clientaddr.go`,
+  `server/sessionpolicy.go`): `allow_ips` is checked in `authenticate`
+  after the secret (only the holder learns where it works), with 403 (the
+  credential is good, the place is not) and a `DENY-IP` audit event at most
+  once a minute per credential and address, so a leaked token hammered
+  from elsewhere cannot flood the event log. The address is not
+  `clientIP` (first `X-Forwarded-For` entry, fine for history and the login
+  limiter): `X-Forwarded-For` counts only from a trusted peer (loopback,
+  private ranges, the cluster's Nomad nodes, the edge's `TRUSTED_PROXIES`,
+  `FLOTILA_TRUSTED_PROXIES`) and is read right to left, so a client that
+  reaches the control plane directly or sends its own header cannot pick
+  an allowed address; a proxy we do not know makes every request look like
+  it comes from the proxy, which fails closed. A token with a list only
+  makes tokens inside it and cannot edit lists, or a stolen token could
+  mint an unrestricted one. The session policy reuses the session record:
+  idle is measured against `last_seen`, already written check-and-set at
+  most every 5 minutes, so enforcing it costs no extra writes (the idle
+  minimum of 15 minutes keeps that granularity harmless); it is checked
+  when a replica re-reads the record (every 10 s), the policy itself is
+  cached 30 s, and a read error keeps the last policy (sessions go on
+  without quorum, as sign-in does).
 - **Token expiry** (`server/tokens.go`): `expires_at` on the token record,
   checked in `authenticate` after the secret, so only the holder learns the
   token expired. The maximum lifetime (`flotila/token-policy`) is checked

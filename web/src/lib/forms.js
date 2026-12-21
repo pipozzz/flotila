@@ -76,3 +76,11 @@ export function labelError(s, tags = []) {
   if (tags.some((t) => splitLabel(t)[0] === k)) return `“${k}” is already set; remove it first.`
   return ''
 }
+
+// An IPv4/IPv6 address or CIDR range for allowlists (allow_ips); the
+// server checks it exactly.
+export function ipRangeError(v) {
+  const m = /^([0-9a-f:.]+)(?:\/(\d{1,3}))?$/i.exec(v)
+  const ok = m && (m[1].includes(':') ? +(m[2] ?? 128) <= 128 : /^\d{1,3}(\.\d{1,3}){3}$/.test(m[1]) && +(m[2] ?? 32) <= 32)
+  return ok ? '' : 'An IPv4/IPv6 address or CIDR range, e.g. 203.0.113.0/24.'
+}

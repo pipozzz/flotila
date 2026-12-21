@@ -1,0 +1,148 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/pipozzz/flotila/internal/auth"
+)
+
+// The session policy (flotila/session-policy, admin): an idle timeout and
+// an absolute lifetime for browser sessions, under the cookie's own 12
+// hours. Checked whenever a replica re-reads a session's record (every
+// sessionRecheck): idle against the record's last-seen time, which
+// sessionLive moves at most every sessionSeenStep (check-and-set), so the
+// idle timeout is at least three of those steps; the lifetime against
+// the record's creation (or the cookie's expiry for a session without a
+// record). API tokens are not sessions and are not affected.
+
+const (
+	sessionPolicyPath = "flotila/session-policy"
+	sessionPolicyTTL  = 30 * time.Second
+	minIdleMinutes    = 15
+)
+
+type sessionPolicy struct {
+	// IdleMinutes: a session unused this long ends (0: only the lifetime).
+	IdleMinutes int `json:"idle_minutes"`
+	// MaxHours: a session ends this long after sign-in (0: the cookie's
+	// 12 hours).
+	MaxHours int `json:"max_hours"`
+}
+
+func (p sessionPolicy) validate() error {
+	maxIdle := int(auth.SessionTTL / time.Minute)
+	var errs []error
+	if p.IdleMinutes != 0 && (p.IdleMinutes < minIdleMinutes || p.IdleMinutes > maxIdle) {
+		errs = append(errs, fmt.Errorf("idle_minutes: 0 (none) or %d-%d", minIdleMinutes, maxIdle))
+	}
+	if maxH := int(auth.SessionTTL / time.Hour); p.MaxHours < 0 || p.MaxHours > maxH {
+		errs = append(errs, fmt.Errorf("max_hours: 0 (the default %d) or 1-%d", maxH, maxH))
+	}
+	return errors.Join(errs...)
+}
+
+// ends is when a session ends under the policy (and its cookie's expiry).
+func (p sessionPolicy) ends(created, lastSeen, expires time.Time) time.Time {
+	end := expires
+	if p.MaxHours > 0 && !created.IsZero() {
+		if t := created.Add(time.Duration(p.MaxHours) * time.Hour); t.Before(end) {
+			end = t
+		}
+	}
+	if p.IdleMinutes > 0 && !lastSeen.IsZero() {
+		if t := lastSeen.Add(time.Duration(p.IdleMinutes) * time.Minute); t.Before(end) {
+			end = t
+		}
+	}
+	return end
+}
+
+// refuses says why the policy ends a session now ("" = it does not).
+func (p sessionPolicy) refuses(created, lastSeen time.Time, now time.Time) string {
+	if p.MaxHours > 0 && !created.IsZero() && !now.Before(created.Add(time.Duration(p.MaxHours)*time.Hour)) {
+		return fmt.Sprintf("the session is older than the cluster's session lifetime (%dh); sign in again", p.MaxHours)
+	}
+	if p.IdleMinutes > 0 && !lastSeen.IsZero() && !now.Before(lastSeen.Add(time.Duration(p.IdleMinutes)*time.Minute)) {
+		return fmt.Sprintf("the session was idle for more than %d minutes; sign in again", p.IdleMinutes)
+	}
+	return ""
+}
+
+type sessionPolicyCache struct {
+	mu  sync.Mutex
+	at  time.Time
+	pol sessionPolicy
+}
+
+func readSessionPolicy(items map[string]string) sessionPolicy {
+	var p sessionPolicy
+	p.IdleMinutes, _ = strconv.Atoi(items["idle_minutes"])
+	p.MaxHours, _ = strconv.Atoi(items["max_hours"])
+	if p.validate() != nil {
+		return sessionPolicy{}
+	}
+	return p
+}
+
+// sessionPolicy: the policy, cached sessionPolicyTTL per replica (a stale
+// read is fine: it changes rarely).
+func (s *Server) sessionPolicy() sessionPolicy {
+	c := &s.sessPol
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && time.Since(c.at) < sessionPolicyTTL {
+		return c.pol
+	}
+	v, err := s.store.GetVar("default", sessionPolicyPath)
+	c.at = time.Now()
+	if err != nil {
+		return c.pol // keep the last one known (no quorum: sessions go on)
+	}
+	c.pol = readSessionPolicy(v)
+	return c.pol
+}
+
+// GET /api/sessions/policy (anyone signed in: the sessions list shows it)
+func (s *Server) getSessionPolicy(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, s.sessionPolicy())
+}
+
+// PUT /api/sessions/policy {"idle_minutes","max_hours"} (admin; 0 = none)
+func (s *Server) putSessionPolicy(w http.ResponseWriter, r *http.Request) {
+	var p sessionPolicy
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&p); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	if err := p.validate(); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	items := map[string]string{}
+	if p.IdleMinutes > 0 {
+		items["idle_minutes"] = strconv.Itoa(p.IdleMinutes)
+	}
+	if p.MaxHours > 0 {
+		items["max_hours"] = strconv.Itoa(p.MaxHours)
+	}
+	if err := s.store.PutVar("default", sessionPolicyPath, items); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	s.sessPol.mu.Lock()
+	s.sessPol.pol, s.sessPol.at = p, time.Now()
+	s.sessPol.mu.Unlock()
+	addAuditNote(r, fmt.Sprintf("idle %d min, lifetime %d h", p.IdleMinutes, p.MaxHours))
+	writeJSON(w, p)
+}
+
+// sessionEnded: a session's refusal under the policy (401).
+type sessionEnded struct{ msg string }
+
+func (e sessionEnded) Error() string { return e.msg }

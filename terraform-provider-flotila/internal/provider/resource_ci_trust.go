@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -29,6 +31,7 @@ type ciTrustModel struct {
 	Claims   types.Map    `tfsdk:"claims"`
 	Role     types.String `tfsdk:"role"`
 	TTL      types.Int64  `tfsdk:"ttl_minutes"`
+	AllowIPs types.List   `tfsdk:"allow_ips"`
 }
 
 type apiCITrust struct {
@@ -39,6 +42,7 @@ type apiCITrust struct {
 	Claims   map[string]string `json:"claims"`
 	Role     string            `json:"role"`
 	TTL      int64             `json:"ttl_minutes"`
+	AllowIPs []string          `json:"allow_ips"`
 }
 
 func (r *ciTrustResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -60,6 +64,8 @@ func (r *ciTrustResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Description: "Claim patterns that must all match (* matches anything), e.g. {repository = \"acme/web\", ref = \"refs/heads/main\"}. One of sub, repository, repository_owner, project_path, namespace_path (or their _id) must be pinned."},
 			"role":        schema.StringAttribute{Optional: true, Computed: true, Description: "viewer or deployer (default)."},
 			"ttl_minutes": schema.Int64Attribute{Optional: true, Computed: true, Description: "Lifetime of the tokens it gives, 5-60 (default 15)."},
+			"allow_ips": schema.ListAttribute{Optional: true, ElementType: types.StringType,
+				Description: "Up to 20 IPv4/IPv6 CIDR ranges or addresses the exchange and its tokens may be used from (empty: anywhere); requests from elsewhere get 403."},
 		},
 	}
 }
@@ -82,6 +88,29 @@ func (r *ciTrustResource) fill(t *apiCITrust, m *ciTrustModel) {
 	}
 	m.Audience, m.Role, m.TTL = types.StringValue(t.Audience), types.StringValue(t.Role), types.Int64Value(t.TTL)
 	m.Claims = mapOf(t.Claims, m.Claims)
+	// The server writes ranges canonically (203.0.113.7 → 203.0.113.7/32,
+	// sorted): keep the configured form when it means the same.
+	if !slices.Equal(canonicalCIDRs(strList(context.Background(), m.AllowIPs)), t.AllowIPs) {
+		m.AllowIPs = listOf(t.AllowIPs, m.AllowIPs)
+	}
+}
+
+// canonicalCIDRs writes ranges as the server stores them.
+func canonicalCIDRs(in []string) []string {
+	out := []string{}
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if p, err := netip.ParsePrefix(v); err == nil {
+			out = append(out, p.Masked().String())
+		} else if a, err := netip.ParseAddr(v); err == nil {
+			a = a.Unmap()
+			out = append(out, netip.PrefixFrom(a, a.BitLen()).String())
+		} else {
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (r *ciTrustResource) write(ctx context.Context, m *ciTrustModel) error {
@@ -95,6 +124,7 @@ func (r *ciTrustResource) write(ctx context.Context, m *ciTrustModel) error {
 	if v := intPtr(m.TTL); v != nil {
 		body["ttl_minutes"] = *v
 	}
+	body["allow_ips"] = strList(ctx, m.AllowIPs)
 	var t apiCITrust
 	if err := r.c.do(ctx, "PUT", ciTrustPath(m.Project.ValueString(), m.Name.ValueString()), body, &t); err != nil {
 		return err

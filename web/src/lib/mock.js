@@ -2463,11 +2463,24 @@ const userView = (u) => ({ ...structuredClone(u), bindings: u.bindings ?? [], te
 const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString()
 const tokens = {
   peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40), last_used: daysAgo(36), expires_at: daysAhead(5) }],
-  'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150), last_used: hoursAgo(2) },
+  'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150), last_used: hoursAgo(2), allow_ips: ['203.0.113.0/24', '2001:db8:42::/48'] },
     { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3), expires_at: daysAhead(87) },
     { id: '9d0e3b77', name: 'old deploy script', created: daysAgo(120), last_used: daysAgo(95), expires_at: daysAgo(4) }],
 }
 const tokenSettings = { max_days: 90 }
+const sessionPolicy = { idle_minutes: 60, max_hours: 0 }
+// allow_ips as the server writes them: CIDRs, sorted, at most 20.
+function mockAllowIPs(list = []) {
+  const out = []
+  for (const v of list.flatMap((x) => String(x).split(/[\s,]+/)).filter(Boolean)) {
+    const m = /^([0-9a-f:.]+)(?:\/(\d{1,3}))?$/i.exec(v)
+    if (!m || (m[1].includes(':') ? +(m[2] ?? 128) > 128 : !/^\d+\.\d+\.\d+\.\d+$/.test(m[1]) || +(m[2] ?? 32) > 32)) fail(422, `allow_ips: "${v}" is not an IPv4/IPv6 address or CIDR range`)
+    out.push(m[2] ? v.toLowerCase() : `${m[1].toLowerCase()}/${m[1].includes(':') ? 128 : 32}`)
+  }
+  const sorted = [...new Set(out)].sort()
+  if (sorted.length > 20) fail(422, 'allow_ips: at most 20 ranges')
+  return sorted
+}
 // Invites: the demo's pending ones; tokens of those made here (any other
 // token opens the first one, so #/invite/demo shows the page).
 const invites = [
@@ -3078,7 +3091,15 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(?:me|users\/([^/]+))\/sessions(?:\/([^/]+))?$/))) {
     const who = m[1] ? decodeURIComponent(m[1]) : me.name
     const list = (sessionsOf[who] ??= [])
-    if (method === 'GET') return list.map((x) => ({ ...x, current: x.current && who === me.name }))
+    if (method === 'GET') {
+      const pol = sessionPolicy, at = (t, h) => new Date(new Date(t).getTime() + h * 3600e3)
+      return list.map((x) => {
+        let ends = new Date(x.expires)
+        if (pol.max_hours && at(x.created, pol.max_hours) < ends) ends = at(x.created, pol.max_hours)
+        if (pol.idle_minutes && at(x.last_seen, pol.idle_minutes / 60) < ends) ends = at(x.last_seen, pol.idle_minutes / 60)
+        return { ...x, ends: ends.toISOString(), current: x.current && who === me.name }
+      }).filter((x) => new Date(x.ends) > Date.now())
+    }
     if (m[2]) { const i = list.findIndex((x) => x.id === decodeURIComponent(m[2])); if (i < 0) fail(404, 'no such session'); list.splice(i, 1); return null }
     sessionsOf[who] = url.searchParams.get('others') === 'true' ? list.filter((x) => x.current) : []
     return null
@@ -3110,11 +3131,18 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (life && tokenSettings.max_days && +life[1] > tokenSettings.max_days) fail(422, `the expiry is past the cluster's maximum token lifetime of ${tokenSettings.max_days} days`)
       if (list.length >= 20) fail(422, 'token limit reached (20); revoke one first')
       if (body?.role && !['viewer', 'deployer', 'admin'].includes(body.role)) fail(422, `role "${body.role}": one of admin, deployer, viewer`)
+      const allow = mockAllowIPs(body?.allow_ips)
       const rec = { id: Math.random().toString(16).slice(2, 10), name, created: new Date().toISOString(),
         ...(body?.projects?.length ? { projects: [...new Set(body.projects)].sort() } : {}), ...(body?.role ? { role: body.role } : {}),
-        ...(life ? { expires_at: daysAhead(+life[1]) } : {}) }
+        ...(life ? { expires_at: daysAhead(+life[1]) } : {}), ...(allow.length ? { allow_ips: allow } : {}) }
       list.push(rec); u.tokens = list.length
       return { ...rec, token: 'flt_' + Array.from({ length: 40 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('') }
+    }
+    if (method === 'PATCH') {
+      const t = list.find((x) => x.id === decodeURIComponent(m[2])) ?? fail(404, 'no such token')
+      const allow = mockAllowIPs(body?.allow_ips)
+      if (allow.length) t.allow_ips = allow; else delete t.allow_ips
+      return structuredClone(t)
     }
     if (method === 'DELETE') {
       const i = list.findIndex((t) => t.id === decodeURIComponent(m[2]))
@@ -3122,6 +3150,15 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       list.splice(i, 1); u.tokens = list.length
       return null
     }
+  }
+  if (p === '/api/sessions/policy') {
+    if (method === 'PUT') {
+      const idle = body?.idle_minutes ?? 0, max = body?.max_hours ?? 0
+      if (!Number.isInteger(idle) || (idle !== 0 && (idle < 15 || idle > 720))) fail(422, 'idle_minutes: 0 (none) or 15-720')
+      if (!Number.isInteger(max) || max < 0 || max > 12) fail(422, 'max_hours: 0 (the default 12) or 1-12')
+      Object.assign(sessionPolicy, { idle_minutes: idle, max_hours: max })
+    }
+    return { ...sessionPolicy }
   }
   if (p === '/api/tokens/settings') {
     if (method === 'PUT') {
@@ -3262,7 +3299,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const name = decodeURIComponent(m[2])
     if (method === 'DELETE') { ciTrust[pj] = list.filter((t) => t.name !== name); return null }
     const iss = { github: 'https://token.actions.githubusercontent.com', gitlab: 'https://gitlab.com' }[body.issuer] ?? body.issuer
-    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, created: new Date().toISOString(), created_by: me.name }
+    const allow = mockAllowIPs(body.allow_ips)
+    const t = { name, project: pj, issuer: iss, audience: body.audience || 'flotila', claims: body.claims, role: body.role || 'deployer', ttl_minutes: body.ttl_minutes || 15, ...(allow.length ? { allow_ips: allow } : {}), created: new Date().toISOString(), created_by: me.name }
     ciTrust[pj] = [...list.filter((x) => x.name !== name), t].sort((a, b) => a.name.localeCompare(b.name))
     return structuredClone(t)
   }

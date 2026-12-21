@@ -1,13 +1,14 @@
 <script>
   // API tokens of one user: list (last used, expiry), create (secret shown
   // once, with an expiry; required when the cluster sets a maximum
-  // lifetime), revoke. base is /api/me/tokens or /api/users/<name>/tokens.
+  // lifetime), IP allowlists, revoke. base is /api/me/tokens or
+  // /api/users/<name>/tokens.
   import Icon from './Icon.svelte'
   import Copy from './Copy.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
   import { since, ago } from '../lib/format.js'
-  import { roles, segRe } from '../lib/forms.js'
+  import { roles, segRe, ipRangeError } from '../lib/forms.js'
   import { fleet } from '../lib/data.svelte.js'
   import TagInput from './form/TagInput.svelte'
   import { toast } from '../lib/toast.svelte.js'
@@ -25,7 +26,24 @@
   let limit = $state(false)
   let limProjects = $state([])
   let limRole = $state('')
+  let limIPs = $state([])
   const projectErr = (p) => !segRe.test(p) ? 'Not a valid project name.' : ''
+  const ipErr = ipRangeError
+  // Editing a token's allowlist.
+  let ipsOf = $state(null)
+  let ipsOpen = $state(false)
+  let ipsDraft = $state([])
+  function editIPs(t) { ipsOf = t; ipsDraft = [...(t.allow_ips ?? [])]; ipsOpen = true }
+  async function saveIPs(e) {
+    e.preventDefault()
+    busy = true
+    try {
+      const r = await api.setTokenAllowIPs(base, ipsOf.id, ipsDraft)
+      toast(r.allow_ips?.length ? `“${r.name}” works only from ${r.allow_ips.length === 1 ? r.allow_ips[0] : `${r.allow_ips.length} ranges`}` : `“${r.name}” works from anywhere`)
+      ipsOpen = false
+      await load(); onchange()
+    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
   // Expiry: the cluster's maximum (0 = none) limits the choices.
   let maxDays = $state(0)
   let expires = $state('90d')
@@ -50,10 +68,10 @@
     if (!name.trim()) return
     creating = true
     try {
-      const opts = { ...(limit ? { projects: limProjects, role: limRole } : {}), ...(expires ? { expires_in: expires } : {}) }
+      const opts = { ...(limit ? { projects: limProjects, role: limRole, allow_ips: limIPs } : {}), ...(expires ? { expires_in: expires } : {}) }
       const r = await api.createToken(base, name.trim(), opts)
-      fresh = { name: r.name, token: r.token, limited: !!(r.projects?.length || r.role), expires: r.expires_at }
-      name = ''; limit = false; limProjects = []; limRole = ''
+      fresh = { name: r.name, token: r.token, limited: !!(r.projects?.length || r.role || r.allow_ips?.length), expires: r.expires_at }
+      name = ''; limit = false; limProjects = []; limRole = ''; limIPs = []
       await load(); onchange()
     } catch (e) { toast(e.message, 'bad') } finally { creating = false }
   }
@@ -77,7 +95,7 @@
   </select>
   <button class="btn-primary" disabled={creating || !name.trim()}><Icon name="plus" class="size-3.5" />{creating ? 'Creating…' : 'Create token'}</button>
   <label class="flex w-full items-center gap-2 text-[12.5px] text-muted">
-    <input type="checkbox" bind:checked={limit} />Limit to projects or a lower role
+    <input type="checkbox" bind:checked={limit} />Limit to projects, a lower role or addresses
   </label>
   {#if limit}
     <div class="grid w-full gap-3 rounded-lg border border-line p-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
@@ -92,6 +110,11 @@
           <option value="">The user's role</option>
           {#each roles as r (r.value)}<option value={r.value}>{r.title}</option>{/each}
         </select>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="mb-1 block text-[12.5px] font-medium" for="tk-ips-{base}">Allowed addresses</label>
+        <TagInput id="tk-ips-{base}" bind:values={limIPs} mono max={20} placeholder="203.0.113.0/24" validate={ipErr} />
+        <p class="mt-1 text-[12px] text-faint">Empty = anywhere. With addresses or CIDR ranges (up to 20), a request from elsewhere is refused (403) and audited.</p>
       </div>
     </div>
   {/if}
@@ -119,7 +142,7 @@
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13.5px] font-medium">{t.name}</span>
-          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}
+          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}{#if t.allow_ips?.length} · <span class="mono" title="Only from {t.allow_ips.join(', ')}">from {t.allow_ips.length === 1 ? t.allow_ips[0] : `${t.allow_ips[0]} +${t.allow_ips.length - 1}`}</span>{/if}
             · {#if t.last_used}<span title={new Date(t.last_used).toLocaleString()}>used {ago(t.last_used)}</span>{:else}not used yet{/if}</span>
         </span>
         {#if expired(t)}
@@ -129,6 +152,7 @@
         {:else}
           <span class="text-[12px] text-faint">no expiry</span>
         {/if}
+        <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => editIPs(t)} title="Addresses this token may be used from" aria-label="Allowed addresses of {t.name}"><Icon name="shield" class="size-3.5" />IPs</button>
         <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10" onclick={() => { revoke = t; confirmOpen = true }}>Revoke</button>
       </li>
     {:else}
@@ -142,5 +166,19 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (confirmOpen = false)}>Cancel</button>
     <button type="button" class="btn-danger" onclick={doRevoke} disabled={busy}>{busy ? 'Revoking…' : 'Revoke token'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={ipsOpen} title="Allowed addresses of “{ipsOf?.name}”">
+  {#snippet children()}
+    <form id="tk-ips-form-{base}" onsubmit={saveIPs} novalidate>
+      <label class="mb-1 block text-[12.5px] font-medium" for="tk-ips-edit-{base}">Addresses or CIDR ranges</label>
+      <TagInput id="tk-ips-edit-{base}" bind:values={ipsDraft} mono max={20} placeholder="203.0.113.0/24" validate={ipErr} />
+      <p class="mt-2 text-[12px] text-faint">Empty = anywhere. Requests from other addresses get 403 and an audit entry. The address is the client's as the edge saw it; <code class="mono">X-Forwarded-For</code> counts only from trusted proxies.</p>
+    </form>
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (ipsOpen = false)}>Cancel</button>
+    <button type="submit" form="tk-ips-form-{base}" class="btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
   {/snippet}
 </Modal>

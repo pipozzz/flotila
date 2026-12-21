@@ -727,7 +727,17 @@ primary runs, else retried by the maintenance loop until in
 `DELETE /api/dbs/{id}/extensions/{name}` for the project's admin without
 CASCADE; `GET /api/dbs/{id}/extensions` available/installed with versions,
 Extensions card, form checkboxes, export, Terraform `pg_extensions`;
-`app/pgext.go`, `server/pgext.go`, docs/guide/databases.md).
+`app/pgext.go`, `server/pgext.go`, docs/guide/databases.md); token IP allowlists and a session policy (API
+tokens' and CI trust rules' `allow_ips`: up to 20 CIDRs, 403 + a `DENY-IP`
+audit event once a minute per credential and address, the client address
+from `X-Forwarded-For` only through trusted peers (private ranges, Nomad
+nodes, the edge's `TRUSTED_PROXIES`, `FLOTILA_TRUSTED_PROXIES`) read right
+to left, `PATCH .../tokens/{id}`, allowlisted tokens make tokens only
+inside their list, `flotila tokens create|allow -allow-ip`, Terraform
+`flotila_ci_trust.allow_ips`; `flotila/session-policy` idle timeout +
+lifetime checked against the session record, 401, `ends` in the sessions
+lists, Session policy card on the Users page; `server/clientaddr.go`,
+`server/sessionpolicy.go`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

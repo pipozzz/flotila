@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/pipozzz/flotila/internal/auth"
@@ -221,4 +224,83 @@ func nilTime(t time.Time) any {
 		return nil
 	}
 	return t
+}
+
+// tokenAllowIPs checks a new allowlist. A token with an allowlist only
+// makes tokens inside it: none given inherits the caller's.
+func (s *Server) tokenAllowIPs(r *http.Request, in []string) ([]string, error) {
+	allow, err := normalizeAllowIPs(in)
+	if err != nil {
+		return nil, err
+	}
+	parent := who(r).allowIPs
+	if len(parent) == 0 {
+		return allow, nil
+	}
+	if len(allow) == 0 {
+		return parent, nil
+	}
+	if !allowWithin(allow, parent) {
+		return nil, fmt.Errorf("allow_ips: the calling token is limited to %s; a token it makes must stay inside", strings.Join(parent, ", "))
+	}
+	return allow, nil
+}
+
+// allowWithin: every range of child lies inside a range of parent.
+func allowWithin(child, parent []string) bool {
+	ps := parsePrefixes(strings.Join(parent, " "))
+	for _, c := range parsePrefixes(strings.Join(child, " ")) {
+		if !slices.ContainsFunc(ps, func(p netip.Prefix) bool {
+			return p.Addr().BitLen() == c.Addr().BitLen() && p.Bits() <= c.Bits() && p.Contains(c.Addr())
+		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// PATCH /api/me/tokens/{id} and /api/users/{name}/tokens/{id}
+// {"allow_ips": [...]}: change a token's allowlist ([] removes it).
+func (s *Server) patchToken(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.tokenOwner(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("id")
+	if !auth.ValidTokenID(id) {
+		httpErr(w, 404, errors.New("no such token"))
+		return
+	}
+	var body struct {
+		AllowIPs *[]string `json:"allow_ips"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&body); err != nil {
+		httpErr(w, 400, err)
+		return
+	}
+	if body.AllowIPs == nil {
+		httpErr(w, 422, errors.New(`want {"allow_ips": ["203.0.113.0/24", ...]} ([] for anywhere)`))
+		return
+	}
+	if who(r).tokenLimited || len(who(r).allowIPs) > 0 {
+		httpErr(w, 403, errors.New("a token limited to projects, a role or addresses cannot change allowlists"))
+		return
+	}
+	allow, err := normalizeAllowIPs(*body.AllowIPs)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	t, err := s.store.UpdateToken(user, id, func(t *auth.Token) { t.AllowIPs = allow })
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, errors.New("no such token"))
+		return
+	}
+	if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	addAuditNote(r, fmt.Sprintf("token %q allow_ips %s", t.Name, cmpOr(strings.Join(allow, " "), "anywhere")))
+	t.Hash = ""
+	writeJSON(w, t)
 }

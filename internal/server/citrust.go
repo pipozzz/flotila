@@ -43,6 +43,7 @@ type ciTrustBody struct {
 	Claims   map[string]string `json:"claims"`
 	Role     string            `json:"role"`
 	TTL      int               `json:"ttl_minutes"`
+	AllowIPs []string          `json:"allow_ips"`
 }
 
 func issuerURL(s string) (string, error) {
@@ -101,10 +102,14 @@ func (b *ciTrustBody) toTrust(project, name string) (*store.CITrust, error) {
 	if ttl < 5 || ttl > 60 {
 		errs = append(errs, errors.New("ttl_minutes: 5-60"))
 	}
+	allow, err := normalizeAllowIPs(b.AllowIPs)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &store.CITrust{Name: name, Project: project, Issuer: iss, Audience: aud, Claims: b.Claims, Role: role, TTL: ttl}, nil
+	return &store.CITrust{Name: name, Project: project, Issuer: iss, Audience: aud, Claims: b.Claims, Role: role, TTL: ttl, AllowIPs: allow}, nil
 }
 
 // GET /api/projects/{project}/ci-trust
@@ -190,7 +195,7 @@ func (s *Server) mintCIToken(c ciClaims) (string, error) {
 }
 
 // ciIdentity: a token from the exchange, while its rule exists.
-func (s *Server) ciIdentity(tok string) (identity, error) {
+func (s *Server) ciIdentity(r *http.Request, tok string) (identity, error) {
 	p, sig, ok := strings.Cut(strings.TrimPrefix(tok, ciTokenPrefix), ".")
 	if !ok {
 		return identity{}, errUnauth
@@ -212,9 +217,13 @@ func (s *Server) ciIdentity(tok string) (identity, error) {
 	if err != nil {
 		return identity{}, errUnauth // the rule was removed: its tokens with it
 	}
+	name := "ci:" + c.Project + "/" + c.Trust
+	if err := s.checkAllowIPs(r, name, fmt.Sprintf("CI token of rule %q", c.Trust), t.AllowIPs); err != nil {
+		return identity{}, err
+	}
 	role := auth.Min(auth.Role(c.Role), auth.Role(t.Role))
-	return identity{Name: "ci:" + c.Project + "/" + c.Trust, Role: role, Via: "ci", Projects: []string{c.Project},
-		base: role, baseIn: []string{c.Project}, tokenLimited: true}, nil
+	return identity{Name: name, Role: role, Via: "ci", Projects: []string{c.Project},
+		base: role, baseIn: []string{c.Project}, tokenLimited: true, allowIPs: t.AllowIPs}, nil
 }
 
 // ciToken: POST /api/auth/ci-token {"token","project"} (no sign-in: the
@@ -306,6 +315,10 @@ func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) {
 		if auth.Role(t.Role).Allows(auth.Role(pick.Role)) && t.Role != pick.Role {
 			pick = t // the higher role
 		}
+	}
+	if err := s.checkAllowIPs(r, "ci:"+pick.Project+"/"+pick.Name, fmt.Sprintf("CI trust rule %q", pick.Name), pick.AllowIPs); err != nil {
+		httpErr(w, http.StatusForbidden, err)
+		return
 	}
 	exp := time.Now().Add(time.Duration(pick.TTL) * time.Minute)
 	if e, ok := claims["exp"].(float64); ok && time.Unix(int64(e), 0).Add(time.Duration(pick.TTL)*time.Minute).Before(exp) {

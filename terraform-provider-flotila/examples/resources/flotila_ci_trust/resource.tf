@@ -9,4 +9,6 @@ resource "flotila_ci_trust" "web_main" {
   }
   role        = "deployer"
   ttl_minutes = 15
+  # Optional: only from the self-hosted runners' network.
+  allow_ips = ["203.0.113.0/24"]
 }
