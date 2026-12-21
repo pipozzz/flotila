@@ -1870,6 +1870,35 @@ every edge rule at its limit at exactly Consul's 64 keys
 (`TestEdgeMetaBudget`, counting Nomad's `external-source`); 100 short
 rules fit, long ones are refused by length.
 
+### Request body limit and proxy timeouts
+
+A service's `limits` (`app/limits.go`) use Caddy's built-in `request_body
+max_size` and the `reverse_proxy` HTTP transport's `dial_timeout`,
+`read_timeout` and `write_timeout`, so the edge image does not change. All
+of it is one meta value, `flotila_limits`
+(`<max_body> <dial> <read> <write> <regexp>`, `-` for an unset part), re-printed by Go from the
+parsed size and durations, so no input text reaches the Caddyfile; the
+template takes it only when it has exactly five space-separated fields.
+`request_body` alone wraps the body in `http.MaxBytesReader`, which fails
+only when the proxy reads past the limit: the proxy then answers 413 (the
+error keeps its status through `reverse_proxy`) but counts the attempt as
+a failure of the instance, which with `fail_duration 30s` sidelines it for
+30 seconds, so one oversized upload could take a one-instance service down.
+The edge therefore answers a `Content-Length` above the limit with
+`respond 413` before anything reads the body, through `header_regexp` on a
+regular expression of "every decimal above N" that Go builds
+(`LargerThan`: more digits, or a higher digit after a common prefix, with
+`\d` instead of `{n}` so the pattern has no braces); only chunked bodies
+over the limit still reach `MaxBytesReader`. The check sits after the rate
+limit and before the WAF, which reads the body. A `read_timeout` that fires
+before the response starts counts as a failure in the same way (a 504 and
+30 seconds without that instance); the docs say to size it for the slowest
+response rather than to change the passive health settings that keep dead
+nodes out. The timeouts go to the service's proxy and its canary's, never
+to the control plane's (sign-in, waking pages), which keep 1s. The meta
+budget (`TestEdgeMetaBudget`) now counts only rules that can be combined: a
+path rules out `sign_in` and `sleep_after`, which freed the key.
+
 ### Own TLS certificates
 
 Uploaded certificates (`server/certs.go`, `app/certs.go`) are served with

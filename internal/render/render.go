@@ -834,10 +834,11 @@ func cacheNote(flags string) string {
 // flotila_cors_methods, flotila_cors_headers, flotila_cors_expose (", "
 // lists) and flotila_cors_credentials ("on"), flotila_redir_<n> and
 // flotila_rw_<n> (path redirects and rewrites: space-separated tokens,
-// app.Service.RouteRuleChunks). Nil without rules.
+// app.Service.RouteRuleChunks), flotila_limits ("<max_body> <dial>
+// <read> <write>", "-" for an unset one; app.Limits). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil && len(sv.Redirects) == 0 && len(sv.Rewrites) == 0 {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil && len(sv.Redirects) == 0 && len(sv.Rewrites) == 0 && sv.Limits.Edge() == "" {
 		return nil
 	}
 	m := map[string]string{}
@@ -878,6 +879,9 @@ func edgeMeta(sv *app.Service) map[string]string {
 		if c.Credentials {
 			m["flotila_cors_credentials"] = "on"
 		}
+	}
+	if l := sv.Limits.Edge(); l != "" {
+		m["flotila_limits"] = l
 	}
 	rd, rw := sv.RouteRuleChunks()
 	for i, c := range rd {

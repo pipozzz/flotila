@@ -110,7 +110,7 @@ clone builds the source's branch on its own).
   domain can carry (path routing, `sleep_after`, `redirect_from`, basic
   auth, `allow_ips` of a web service, maintenance and error pages, SLOs,
   sign-in, CORS, redirects and rewrites, rate limits, WAF, response
-  headers, autoscaling on requests per second); the answer lists each one under `dropped`.
+  headers, limits and timeouts, autoscaling on requests per second); the answer lists each one under `dropped`.
 - **Env**: every key comes along. The values, and the contents of
   [secret config files](/guide/config-files), only when the caller is an
   admin of the source's project; a deployer gets the keys with empty values

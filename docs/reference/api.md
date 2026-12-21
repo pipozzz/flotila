@@ -100,7 +100,7 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers,cors (origins),
-                                 redirects,rewrites}],"tcp":[…]} (admin)
+                                 redirects,rewrites,limits}],"tcp":[…]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing|
                                  pending, source acme|uploaded, certificate_id, fingerprint,
@@ -516,6 +516,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "cors":{"origins":["https://app.example.com","https://*.example.com"]
                                  or ["*"],"methods","headers","expose","credentials","max_age"}
                                  (preflights answered at the edge; see [Edge](/guide/edge#cors)),
+                                 "limits":{"max_body":"10MB","dial_timeout":"2s","read_timeout":"5m",
+                                 "write_timeout":"1m"} (413 above max_body, proxy timeouts; see
+                                 [Edge](/guide/edge#limits-and-timeouts)),
                                  "redirects":[{"from":"/blog/*","to":"https://blog.example.com/{path}",
                                  "code":301|302|307|308}], "rewrites":[{"from":"/v1/*",
                                  "to":"/api/v1/{path}"}] (path rules at the edge, at most 100

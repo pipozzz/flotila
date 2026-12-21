@@ -82,6 +82,7 @@ type serviceModel struct {
 	WAF          *wafModel         `tfsdk:"waf"`
 	Headers      *headersModel     `tfsdk:"headers"`
 	CORS         *corsModel        `tfsdk:"cors"`
+	Limits       *limitsModel      `tfsdk:"limits"`
 	Redirects    []redirectModel   `tfsdk:"redirects"`
 	Rewrites     []rewriteModel    `tfsdk:"rewrites"`
 	SignIn       *signInModel      `tfsdk:"sign_in"`
@@ -613,6 +614,7 @@ type apiApp struct {
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		Headers    *apiHeaders   `json:"headers,omitempty"`
 		CORS       *apiCORS      `json:"cors,omitempty"`
+		Limits     *apiLimits    `json:"limits,omitempty"`
 		Redirects  []apiRedirect `json:"redirects,omitempty"`
 		Rewrites   []apiRewrite  `json:"rewrites,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
@@ -767,6 +769,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				}},
 			"headers":   headersSchema(),
 			"cors":      corsSchema(),
+			"limits":    limitsSchema(),
 			"redirects": redirectsSchema(),
 			"rewrites":  rewritesSchema(),
 			"sign_in": schema.SingleNestedAttribute{Optional: true,
@@ -961,6 +964,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.CORS != nil {
 			sm["cors"] = corsBody(ctx, s.CORS)
+		}
+		if s.Limits != nil {
+			sm["limits"] = limitsBody(s.Limits)
 		}
 		if len(s.Redirects) > 0 {
 			sm["redirects"] = redirectsBody(s.Redirects)
@@ -1222,6 +1228,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.WAF = wafState(ctx, s.WAF, p.WAF)
 		sm.Headers = headersState(ctx, s.Headers, p.Headers)
 		sm.CORS = corsState(ctx, s.CORS, p.CORS)
+		sm.Limits = limitsState(s.Limits, p.Limits)
 		sm.Redirects = redirectsState(s.Redirects, p.Redirects)
 		sm.Rewrites = rewritesState(s.Rewrites, p.Rewrites)
 		sm.SignIn = signInState(s.SignIn, p.SignIn)

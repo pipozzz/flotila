@@ -19,7 +19,7 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   domain also loses the settings that need one (`path`, `redirect_from`,
   `basic_auth`, `allow_ips` of a web service, `maintenance`,
   `error_pages`, `slo`, `sign_in`, `cors`, `rate_limit`, `waf`,
-  `headers`, `sleep_after`, requests-per-second autoscaling); the answer
+  `headers`, `limits`, `sleep_after`, requests-per-second autoscaling); the answer
   lists them per app as `dropped` (`"service web: cors"`) and the UI shows
   them after the copy: add a domain, then those settings again. With a TTL it is
   [ephemeral](#ephemeral-environments): removed when the TTL runs out.

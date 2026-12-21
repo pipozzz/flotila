@@ -233,6 +233,8 @@ type edgeRoute struct {
 	// rewrites), in the order they apply.
 	Redirects []app.EdgeRedirect `json:"redirects,omitempty"`
 	Rewrites  []app.EdgeRewrite  `json:"rewrites,omitempty"`
+	// Limits: the request body limit and proxy timeouts (limits).
+	Limits *app.Limits `json:"limits,omitempty"`
 }
 
 type tcpRoute struct {
@@ -299,7 +301,7 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				if c := sv.CORS; c != nil {
 					rt.CORS = c.Origins
 				}
-				rt.Redirects, rt.Rewrites = sv.Redirects, sv.Rewrites
+				rt.Redirects, rt.Rewrites, rt.Limits = sv.Redirects, sv.Rewrites, sv.Limits
 				routes = append(routes, rt)
 			}
 			if len(sv.Domains) > 0 {

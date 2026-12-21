@@ -188,6 +188,8 @@ type Service struct {
 	Headers *Headers `json:"headers,omitempty"`
 	// CORS: cross-origin requests answered at the edge (cors.go).
 	CORS *CORS `json:"cors,omitempty"`
+	// Limits: request body limit and proxy timeouts at the edge (limits.go).
+	Limits *Limits `json:"limits,omitempty"`
 	// Redirects and Rewrites: path rules at the edge (redirects.go).
 	Redirects []EdgeRedirect `json:"redirects,omitempty"`
 	Rewrites  []EdgeRewrite  `json:"rewrites,omitempty"`
@@ -517,6 +519,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateWAF(pre)...)
 	errs = append(errs, sv.validateHeaders(pre)...)
 	errs = append(errs, sv.validateCORS(pre)...)
+	errs = append(errs, sv.validateLimits(pre)...)
 	errs = append(errs, sv.validateRouteRules(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)

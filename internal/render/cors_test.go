@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,14 +51,17 @@ func TestEdgeMetaBudget(t *testing.T) {
 	for i := range hs {
 		hs[i] = fmt.Sprintf("X-Header-%d", i)
 	}
+	// A path (flotila_path, flotila_strip) rules out sign_in and
+	// sleep_after (flotila_sso, flotila_sleep), as basic auth does sign_in.
 	sv := app.Service{Name: "web", Port: 80, Domains: []string{"a.example.com"}, Path: "/api", StripPrefix: true,
-		AllowIPs: []string{"10.0.0.0/8"}, BasicAuth: users, SleepAfter: "10m", SignIn: &app.SignIn{},
+		AllowIPs: []string{"10.0.0.0/8"}, BasicAuth: users,
 		Maintenance: &app.Maintenance{Enabled: true, AllowIPs: []string{"10.0.0.1"}},
 		ErrorPages:  map[string]string{"502": "x", "503": "x", "504": "x"},
 		RateLimit:   &app.RateLimit{Requests: 10, Per: "1m", Paths: []string{"/a"}},
 		WAF:         &app.WAF{Mode: "block", Exclude: []int{920350}},
 		Headers:     &app.Headers{Set: set, Security: &app.SecurityHeaders{}},
-		CORS:        &app.CORS{Origins: origins, Headers: hs, Expose: hs, Credentials: true}}
+		CORS:        &app.CORS{Origins: origins, Headers: hs, Expose: hs, Credentials: true},
+		Limits:      &app.Limits{MaxBody: "10GiB", DialTimeout: "1m", ReadTimeout: "23h59m59s", WriteTimeout: "23h59m59s"}}
 	// Redirects and rewrites filling their keys (validate refuses more).
 	for i := range 60 {
 		sv.Redirects = append(sv.Redirects, app.EdgeRedirect{From: fmt.Sprintf("/api/%s%d/*", strings.Repeat("o", 25), i), To: "/api/n/{path}", Code: 301})
@@ -77,7 +81,7 @@ func TestEdgeMetaBudget(t *testing.T) {
 	m["flotila_weight"] = "10"     // a staged deploy's
 	m["external-source"] = "nomad" // Nomad's own
 	if len(m) > 64 {
-		t.Fatalf("%d meta keys", len(m))
+		t.Fatalf("%d meta keys: %v", len(m), slices.Sorted(maps.Keys(m)))
 	}
 	for k, v := range m {
 		if len(v) > 512 {
