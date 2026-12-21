@@ -449,12 +449,12 @@ func TestBackupCopyAndRetention(t *testing.T) {
 		return ""
 	}
 	s := script(DBBackupJob(d))
-	if !strings.Contains(s, "--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune") || strings.Contains(s, "COPY_RESTIC_REPOSITORY") {
+	if !strings.Contains(s, "--keep-daily 7 --keep-weekly 4 --keep-monthly 12 --keep-tag flotila-pinned --prune") || strings.Contains(s, "COPY_RESTIC_REPOSITORY") {
 		t.Fatalf("retention, no copy:\n%s", s)
 	}
 	d.Backup.Copy = true
 	s = script(DBBackupJob(d))
-	if strings.Count(s, "restic backup --host flotila --tag shop--prod--db ") != 2 || strings.Count(s, "--keep-monthly 12 --prune") != 2 ||
+	if strings.Count(s, "restic backup --host flotila --tag shop--prod--db ") != 2 || strings.Count(s, "--keep-monthly 12 --keep-tag flotila-pinned --prune") != 2 ||
 		!strings.Contains(s, `(`+CopyRepoEnv) || !strings.HasSuffix(s, "--prune)") {
 		t.Fatalf("copy:\n%s", s)
 	}

@@ -26,7 +26,14 @@ type snapshot struct {
 	ShortID string    `json:"short_id"`
 	Time    time.Time `json:"time"`
 	Tags    []string  `json:"tags"`
-	Node    string    `json:"node,omitempty"` // where the backup ran
+	// Original: the snapshot's first ID, once restic rewrote it (a tag
+	// change); pins are recorded by it.
+	Original string `json:"original,omitempty"`
+	// Pinned: tagged flotila-pinned, kept by retention; Pin says who
+	// pinned it and why (server/backuppins.go).
+	Pinned bool             `json:"pinned,omitempty"`
+	Pin    *store.BackupPin `json:"pin,omitempty"`
+	Node   string           `json:"node,omitempty"` // where the backup ran
 	// Service: whose volumes the snapshot holds (backup kind volumes).
 	Service string `json:"service,omitempty"`
 	// Size: the bytes backed up (restic 0.17+ records it in the summary).
@@ -71,14 +78,15 @@ func (s *Server) listAppBackups(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// snapshots runs a one-shot restic job and writes the snapshots tagged name.
+// snapshots runs a one-shot restic job and writes the snapshots tagged
+// name, with their pins.
 func (s *Server) snapshots(w http.ResponseWriter, from string) {
 	snaps, code, err := s.listSnapshots(from)
 	if err != nil {
 		httpErr(w, code, err)
 		return
 	}
-	writeJSON(w, snaps)
+	writeJSON(w, s.withPins(from, "", snaps))
 }
 
 // listSnapshots lists the snapshots tagged name (or any of tags), newest
@@ -115,6 +123,9 @@ func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]sn
 			snaps[i].Size, snaps[i].Summary = snaps[i].Summary.Bytes, nil
 		}
 		for _, t := range snaps[i].Tags {
+			if t == render.PinTag {
+				snaps[i].Pinned = true
+			}
 			if n, ok := strings.CutPrefix(t, render.NodeTag); ok {
 				snaps[i].Node = n
 			}

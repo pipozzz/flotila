@@ -305,6 +305,40 @@ snapshots in either repository, and a restore can come from either
 {"snapshot": "…", "repo": "copy"}`). Point-in-time recovery and restore
 drills use the first repository.
 
+## Pinned backups
+
+Retention deletes old snapshots; a **pinned** snapshot stays until someone
+unpins it, whatever the retention says: a backup taken before a risky
+migration, or one an audit asked to keep. On the database's **Backups** tab
+(or an app's, for [volume backups](/guide/concepts#volume-backups)) each
+snapshot has a **Pin** button that asks for a note; **Pinned backup** runs
+a backup now and pins its snapshots when it ends. Pinned snapshots show the
+note, who pinned them and when; admins of the project unpin them.
+
+```sh
+flotila db backup shop/production/main -pin -note "before the v2.4 migration"
+flotila db pin shop/production/main 4f2a91c0 -note "kept for the audit"
+flotila db unpin shop/production/main 4f2a91c0
+```
+
+The snapshot gets the restic tag `flotila-pinned`, and every scheduled
+`restic forget` runs with `--keep-tag flotila-pinned`, so retention keeps
+it. restic rewrites a snapshot to change its tags: a pinned snapshot gets a
+new ID and keeps the first one as `original`, which the pin is recorded
+by. The note and who pinned it are kept in flotila's own variables
+(`flotila/backup-pins/<id>`), not in restic.
+
+With `copy`, the second repository's forget keeps pinned snapshots too. A
+pinned backup pins its snapshot in both repositories; pinning an existing
+snapshot pins it in the repository the picker shows (`"repo": "copy"` in
+the API, `-copy` in the CLI), since the copy is a snapshot of its own.
+
+A project limits how many pinned snapshots each database or app keeps per
+repository: 10 unless an admin changes it in the project's settings
+(**Pinned backups**, or `"backups": {"max_pinned": 25}` in `PUT
+/api/projects/{project}`, at most 100). A pinned backup that is still
+running counts too.
+
 ## Extensions: pgvector, PostGIS, TimescaleDB
 
 A postgres database can run with one of three extensions (UI: the

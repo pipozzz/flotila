@@ -533,6 +533,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/dbs/{name}/temp-credentials/{user}", s.need(D, s.revokeTempCredential))
 	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
 	mux.HandleFunc("POST /api/apps/{name}/backups", s.need(D, s.backupApp))
+	mux.HandleFunc("GET /api/apps/{name}/backups/pins", s.need(D, s.getPins))
+	mux.HandleFunc("POST /api/apps/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
+	mux.HandleFunc("DELETE /api/apps/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
 	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.restoreApp))
 	mux.HandleFunc("GET /api/apps/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
@@ -541,6 +544,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/preview-data", s.need(V, s.getPreviewData))
 	mux.HandleFunc("GET /api/apps/{name}/preview-data", s.need(V, s.getAppPreviewData))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
+	mux.HandleFunc("GET /api/dbs/{name}/backups/pins", s.need(D, s.getPins))
+	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
+	mux.HandleFunc("DELETE /api/dbs/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
 	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB)) // SQL console; writes: admin
 	mux.HandleFunc("POST /api/dbs/{name}/masking/check", s.need(D, s.checkMasking))
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
@@ -1121,6 +1127,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	s.purgeJob(render.RestoreJobID(name), sysW)
 	s.purgeJob(render.SnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
+	s.removePins(name)                             // pinned backups' notes (backuppins.go)
 	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
 	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
 	s.store.DeleteDeployHooks(name)

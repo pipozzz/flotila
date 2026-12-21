@@ -142,12 +142,11 @@ func (s *Server) backupApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("the app has no backup schedule"))
 		return
 	}
-	eval, _, err := s.nomad.Jobs().PeriodicForce(render.BackupJobID(a.ID), sysW)
-	if err != nil {
-		httpErr(w, 502, err)
+	body, ok := s.readPinOnStart(w, r, a.ID, a.Project)
+	if !ok {
 		return
 	}
-	writeJSON(w, map[string]string{"eval_id": eval})
+	s.startBackup(w, r, a.ID, body, false)
 }
 
 // waitGroupStopped waits until no allocation of the app's task group runs.

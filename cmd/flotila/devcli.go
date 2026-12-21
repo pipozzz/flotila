@@ -165,6 +165,13 @@ const devUsage = `
                                                only; -write for admins), or its plan
                                                as a tree with hints (-explain; analyze
                                                runs it and rolls back)
+  flotila db backup DB [-pin] [-note TEXT]
+                                               run the backup now; -pin: retention
+                                               keeps its snapshots (both repositories)
+  flotila db pin|unpin DB SNAPSHOT [-note TEXT] [-copy]
+                                               pin a snapshot with a note, or unpin it
+                                               (-copy: in the second repository;
+                                               unpin: the project's admins)
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
@@ -1705,8 +1712,11 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "query" {
 		return cmdDBQuery(args[1:])
 	}
+	if len(args) > 0 && (args[0] == "backup" || args[0] == "pin" || args[0] == "unpin") {
+		return cmdDBBackup(args[0], args[1:])
+	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json] or query DB SQL [-write] [-explain plan|analyze] [-json]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json], query DB SQL [-write] [-explain plan|analyze] [-json], backup DB [-pin] [-note TEXT] or pin|unpin DB SNAPSHOT [-note TEXT] [-copy]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }

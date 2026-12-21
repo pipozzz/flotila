@@ -7367,7 +7367,7 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 				script = tk.Config["args"].([]any)[0].(string)
 			}
 		}
-		if strings.Count(script, "--keep-daily 3 --keep-weekly 2 --prune") != 2 {
+		if strings.Count(script, "--keep-daily 3 --keep-weekly 2 --keep-tag flotila-pinned --prune") != 2 {
 			t.Fatalf("backup script:\n%s", script)
 		}
 		if c := root.must(200, "GET", "/api/backups/copy", nil); fmt.Sprint(get(c, "databases")) != "["+id+"]" {
@@ -15331,6 +15331,121 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		u := root.must(200, "GET", "/api/projects/"+pr+"/usage", nil)
 		if get(u, "reserved", "cpu") != 70.0 || get(u, "reserved", "memory_mb") != 64.0 {
 			t.Errorf("usage: %v", get(u, "reserved"))
+		}
+	})
+
+	run("pinned backups", func(t *testing.T) {
+		// Pins: the project's limit, the forget that keeps pinned
+		// snapshots, a pinned backup whose run fails (no repository in CI:
+		// the pending pin ends with an error). With FLOTILA_IT_RESTIC a
+		// backup runs, is pinned with a note, listed as pinned and unpinned.
+		root.t = t
+		const p = "itpins"
+		id := p + "--prod--cache"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		root.must(422, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"max_pinned": 101}})
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}, "backups": map[string]any{"max_pinned": 2}})
+		if pr := root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}}); get(pr, "backups", "max_pinned") != 2.0 { // omitted: kept
+			t.Fatalf("project backups: %v", get(pr, "backups"))
+		}
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis"})
+		root.must(422, "GET", "/api/dbs/"+id+"/backups/pins", nil) // no backups
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "backup": map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}})
+		job, _, err := nc.Jobs().Info(render.BackupJobID(id), sysQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tk := range job.TaskGroups[0].Tasks {
+			if tk.Name == "restic" && !strings.Contains(tk.Config["args"].([]any)[0].(string), "--keep-daily 3 --keep-tag flotila-pinned --prune") {
+				t.Fatalf("forget keeps no pins: %v", tk.Config["args"])
+			}
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil); get(v, "max") != 2.0 || fmt.Sprint(get(v, "pins")) != "[]" {
+			t.Fatalf("pins before: %v", v)
+		}
+		root.must(400, "POST", "/api/dbs/"+id+"/backups/not-an-id/pin", map[string]any{"note": "x"})
+		root.must(422, "POST", "/api/dbs/"+id+"/backups/abcd1234/pin", map[string]any{"note": "x", "repo": "copy"}) // no copy
+		root.must(422, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true, "note": "bad\x1b"})
+		if repo == "" {
+			// The run fails without a repository: nothing is pinned, and
+			// the record says why.
+			out := root.must(200, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true, "note": "before the migration"})
+			if get(out, "pin") != true || !strings.HasPrefix(fmt.Sprint(get(out, "job")), render.BackupJobID(id)+"/periodic-") {
+				t.Fatalf("pinned backup: %v", out)
+			}
+			if v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil); get(v, "pending", 0, "note") != "before the migration" || get(v, "pending", 0, "by") == nil {
+				t.Fatalf("pending: %v", v)
+			}
+			for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
+				s.reconcilePins()
+				v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil)
+				if fmt.Sprint(get(v, "pending")) == "[]" {
+					if !strings.Contains(fmt.Sprint(get(v, "error")), "nothing was pinned") {
+						t.Fatalf("after a failed pinned backup: %v", v)
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("pending pin never ended: %v", v)
+				}
+			}
+			return
+		}
+		waitHealthy(t, root, "dbs", id, 0)
+		out := root.must(200, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true, "note": "before the migration"})
+		job2 := fmt.Sprint(get(out, "job"))
+		var pinned string
+		for deadline := time.Now().Add(5 * time.Minute); pinned == ""; time.Sleep(3 * time.Second) {
+			s.reconcilePins()
+			v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil)
+			if pins, _ := get(v, "pins").([]any); len(pins) == 1 {
+				pinned = fmt.Sprint(get(pins, 0, "snapshot"))
+			} else if get(v, "error") != nil || time.Now().After(deadline) {
+				t.Fatalf("pinned backup %s: %v", job2, v)
+			}
+		}
+		list := root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any)
+		if len(list) != 1 || get(list, 0, "pinned") != true || get(list, 0, "pin", "note") != "before the migration" || get(list, 0, "original") != pinned {
+			t.Fatalf("listing after the pinned backup: %v", list)
+		}
+		// A second, unpinned backup, then pinned by hand; the limit (2) is
+		// then reached.
+		root.must(200, "POST", "/api/dbs/"+id+"/backups", nil)
+		for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+			if list = root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any); len(list) == 2 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no second backup")
+			}
+		}
+		second := fmt.Sprint(get(list, 0, "short_id"))
+		if get(list, 0, "pinned") == true {
+			t.Fatalf("the second backup is pinned: %v", list)
+		}
+		root.must(200, "POST", "/api/dbs/"+id+"/backups/"+second+"/pin", map[string]any{"note": "audit"})
+		root.must(409, "POST", "/api/dbs/"+id+"/backups", map[string]any{"pin": true})
+		list = root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any)
+		if get(list, 0, "pinned") != true || get(list, 0, "pin", "note") != "audit" {
+			t.Fatalf("pinned by hand: %v", list)
+		}
+		root.must(204, "DELETE", "/api/dbs/"+id+"/backups/"+fmt.Sprint(get(list, 0, "id"))+"/pin", nil)
+		list = root.must(200, "GET", "/api/dbs/"+id+"/backups", nil).([]any)
+		if get(list, 0, "pinned") == true || get(list, 0, "pin") != nil || get(list, 1, "pinned") != true {
+			t.Fatalf("after unpinning: %v", list)
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+id+"/backups/pins", nil); len(get(v, "pins").([]any)) != 1 {
+			t.Fatalf("pins after unpinning: %v", v)
 		}
 	})
 

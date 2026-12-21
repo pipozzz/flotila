@@ -42,7 +42,7 @@ func TestVolumeBackupJob(t *testing.T) {
 		t.Fatalf("binds %v", binds)
 	}
 	script := worker.Tasks[0].Config["args"].([]string)[0]
-	for _, want := range []string{"--tag shop--prod--cms --tag flotila-svc=worker", "/data/worker;", "--keep-daily 14 --prune", "--retry-lock"} {
+	for _, want := range []string{"--tag shop--prod--cms --tag flotila-svc=worker", "/data/worker;", "--keep-daily 14 --keep-tag flotila-pinned --prune", "--retry-lock"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("script misses %q:\n%s", want, script)
 		}

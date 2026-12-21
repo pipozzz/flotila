@@ -21,10 +21,53 @@
   let last = $state(null) // latest restore
   let logBox = $state()
 
+  let pins = $state(null) // { pins, pending, max, error }: pinned backups of this item
+  async function loadPins() {
+    try { pins = await api.backupPins(o.kind, o.id) } catch { pins = null }
+  }
   async function list() {
     if (!can.deploy(o.id) || !o.backup) return
     listing = true; listErr = ''
+    loadPins()
     try { snaps = await api.backups(o.kind, o.id, from, repo) } catch (e) { listErr = e.message; snaps = null } finally { listing = false }
+  }
+  // A pinned backup still running: look again until it is pinned.
+  $effect(() => {
+    if (!pins?.pending?.length) return
+    const t = setInterval(async () => {
+      if (document.hidden) return
+      const was = pins?.pending?.length ?? 0
+      await loadPins()
+      if ((pins?.pending?.length ?? 0) < was) list()
+    }, 5000)
+    return () => clearInterval(t)
+  })
+  const pinnedHere = $derived((pins?.pins ?? []).filter((x) => (x.repo || '') === repo).length + (pins?.pending?.length ?? 0))
+
+  // ---- pin: a snapshot that exists (pinPick) or a new backup (pinPick null) ----
+  let pinOpen = $state(false)
+  let pinPick = $state(null)
+  let pinNote = $state('')
+  let pinBusy = $state(false)
+  function askPin(s) { pinPick = s; pinNote = s?.pin?.note ?? ''; pinOpen = true }
+  async function pin() {
+    pinBusy = true
+    try {
+      if (pinPick) {
+        await api.pinBackup(o.kind, o.id, pinPick.id, pinNote, repo)
+        toast(`Snapshot ${pinPick.short_id} pinned: retention keeps it`)
+      } else {
+        await api.backupNow(o.id, o.kind, { note: pinNote })
+        toast('Pinned backup started: its snapshots are pinned when it ends')
+      }
+      pinOpen = false
+      await list()
+    } catch (e) { toast(e.message, 'bad') } finally { pinBusy = false }
+  }
+  let unpinning = $state('')
+  async function unpin(s) {
+    unpinning = s.id
+    try { await api.unpinBackup(o.kind, o.id, s.id, repo); toast(`Snapshot ${s.short_id} unpinned: the retention policy applies to it again`); await list() } catch (e) { toast(e.message, 'bad') } finally { unpinning = '' }
   }
   $effect(() => { from; repo; list() })
 
@@ -129,12 +172,22 @@
             {#each o.peers as p (p)}<option value={p}>{peerLabel(p)}</option>{/each}
           </select>
         {/if}
+        {#if pins && !fromPeer}<span class="chip" title="Pinned snapshots against the project's limit (backups.max_pinned)"><Icon name="pin" class="size-3" />{pinnedHere} of {pins.max} pinned</span>{/if}
+        {#if can.deploy(o.id) && !fromPeer && !repo}
+          <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askPin(null)}><Icon name="pin" class="size-3.5" />Pinned backup</button>
+        {/if}
         {#if can.deploy(o.id)}
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={list} disabled={listing}><Icon name="rotate" class="size-3.5 {listing ? 'animate-spin' : ''}" />Refresh</button>
         {/if}
       </div>
       {#if fromPeer}
         <p class="flex items-center gap-2 border-b border-line bg-info/[.06] px-5 py-2.5 text-[12.5px] text-info"><Icon name="layers" class="size-3.5" />Restoring one of these copies data from {peerLabel(from)} into {o.name}.</p>
+      {/if}
+      {#each (!fromPeer && pins?.pending) || [] as q (q.job)}
+        <p class="flex items-center gap-2 border-b border-line bg-info/[.06] px-5 py-2.5 text-[12.5px] text-info"><Icon name="rotate" class="size-3.5 animate-spin" />A pinned backup started by {q.by} {since(q.at)} is running; its snapshots are pinned when it ends{q.note ? `: ${q.note}` : '.'}</p>
+      {/each}
+      {#if !fromPeer && pins?.error}
+        <p class="flex items-center gap-2 border-b border-line bg-warn/[.08] px-5 py-2.5 text-[12.5px] text-warn"><Icon name="alert" class="size-3.5" />{pins.error}</p>
       {/if}
       {#if !can.deploy(o.id)}
         <p class="px-5 py-6 text-[13px] text-faint">Only deployers and admins can list snapshots.</p>
@@ -150,8 +203,16 @@
               <span class="min-w-0 flex-1">
                 <span class="block text-[13.5px] font-medium">{when(s.time)}{#if i === 0}<span class="ml-2 rounded-md bg-ok/10 px-1.5 py-0.5 text-[11px] font-semibold text-ok">latest</span>{/if}</span>
                 <span class="block text-[12px] text-faint"><span class="mono">{s.short_id}</span> · {since(s.time)}{#if o.showNode}{' '}· node <span class="mono">{s.node || 'unknown'}</span>{/if}</span>
+                {#if s.pin}<span class="mt-1 block text-[12px] text-muted">{#if s.pin.note}<span class="text-ink">{s.pin.note}</span> · {/if}pinned by {s.pin.by} {since(s.pin.at)}</span>{/if}
               </span>
+              {#if s.pinned || s.pin}<span class="chip text-accent" title="Pinned: the retention policy keeps this snapshot"><Icon name="pin" class="size-3" />pinned</span>{/if}
               {#if s.service}<span class="chip" title="The volumes of this service"><Icon name="layers" class="size-3" />{s.service}</span>{/if}
+              {#if !fromPeer && (s.pinned || s.pin)}
+                {#if can.deploy(o.id)}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askPin(s)} title="Change the note">Note</button>{/if}
+                {#if can.admin(o.id)}<button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={unpinning === s.id} onclick={() => unpin(s)}>{unpinning === s.id ? 'Unpinning…' : 'Unpin'}</button>{/if}
+              {:else if !fromPeer && can.deploy(o.id)}
+                <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askPin(s)}><Icon name="pin" class="size-3.5" />Pin</button>
+              {/if}
               {#if can.admin(o.id)}
                 <button type="button" class="btn-outline h-8 text-[12.5px]" disabled={active} onclick={() => ask(s)}><Icon name="rotate" class="size-3.5" />Restore</button>
               {/if}
@@ -191,5 +252,21 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     <button type="button" class="btn-danger" onclick={restore} disabled={busy || typed !== o.name}>{busy ? 'Starting…' : 'Restore now'}</button>
+  {/snippet}
+</Modal>
+
+<Modal bind:open={pinOpen} title={pinPick ? `Pin snapshot ${pinPick.short_id}?` : `Pinned backup of ${o.name}`}>
+  {#snippet children()}
+    <div class="grid gap-3 text-ink">
+      <p class="text-[13px] text-muted">{pinPick ? `The snapshot of ${when(pinPick.time)}${repo === 'copy' ? ' in the second repository' : ''} is kept by the retention policy until someone unpins it.` : `A backup runs now; when it ends, its snapshots${o.backup?.copy ? ' (in both repositories)' : ''} are pinned and kept by the retention policy until someone unpins them.`}</p>
+      <label class="text-[13px] font-medium" for="pin-note">Note <span class="font-normal text-faint">(why it is kept)</span></label>
+      <!-- svelte-ignore a11y_autofocus -->
+      <textarea id="pin-note" class="input min-h-20" maxlength="500" bind:value={pinNote} placeholder="Before the v2 migration; keep until the audit closes" autofocus></textarea>
+      {#if pins}<p class="text-[12px] text-faint">{pinnedHere} of {pins.max} pinned snapshots used{(pinPick?.pinned || pinPick?.pin) ? '' : '; this one counts too'}.</p>{/if}
+    </div>
+  {/snippet}
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (pinOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" onclick={pin} disabled={pinBusy}>{pinBusy ? 'Pinning…' : pinPick ? (pinPick.pinned || pinPick.pin ? 'Save note' : 'Pin') : 'Back up and pin'}</button>
   {/snippet}
 </Modal>
