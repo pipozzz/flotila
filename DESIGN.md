@@ -1098,6 +1098,22 @@ data, so only the project's admins get them.
   (`sso` on the user) and the provider's subject is pinned on first use;
   `auto_create` makes accounts only when the provider is limited by domain,
   org or group. SSO leaves 2FA to the provider and ends in a normal session.
+- **Invites** in `flotila/invites/<sha256 of the token>` (`server/invites.go`,
+  `store/invites.go`): the token (32 random bytes) is never stored, like
+  deploy hooks and badges. Accepting is a check-and-set delete of the
+  record read from the leader, then a check-and-set create of the user:
+  two posts of one link make one account, and a name taken in between puts
+  the invite back. The public routes count unknown and expired tokens as
+  failed sign-ins of the address (the login limiter), so links cannot be
+  guessed at speed. An invite's TOTP secret is handed out signed with the
+  session key and bound to the invite's hash, so the client cannot choose
+  its own and any replica can check it. SSO acceptance puts the token into
+  the signed sign-in state (OIDC, GitHub and SAML alike) and links the
+  identity to the new account at the callback; the provider's limits still
+  apply and `auto_create` is not involved, so an invite never widens who
+  the provider lets in. There is no cluster-wide "2FA required" setting
+  yet, so the invite carries `require_2fa`. A used invite is deleted, not
+  marked: `invite_accepted` in the event log is its record.
 - **SAML** providers keep the IdP's metadata in the provider record
   (fetched from `metadata_url` on save, so a rotated certificate needs a
   save). Signature checking (goxmldsig, through gosaml2) is the one part of

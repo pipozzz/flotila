@@ -7,6 +7,7 @@
 //   #/apps|dbs/<id>/edit     edit
 //   #/users                  users (admin)
 //   #/account                own password and API tokens
+//   #/invite/<token>         accept an invite (no sign-in)
 //   #/notifications          channels (admin)
 //   #/logs[?project=…&…]     central logs: search and live tail
 //   #/traces[?project=…&…|?trace=<id>]  traces: search, one trace's waterfall
@@ -43,6 +44,7 @@ function parse(h) {
     case 'apps': return parts[2] === 'edit' ? { name: 'appForm', id: parts[1] } : { name: 'app', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'dbs': return parts[2] === 'edit' ? { name: 'dbForm', id: parts[1] } : { name: 'db', id: parts[1], tab: parts[2] ?? 'overview' }
     case 'users': return { name: 'users' }
+    case 'invite': return { name: 'invite', token: parts[1] ?? '' }
     case 'account': return { name: 'account' }
     case 'notifications': return { name: 'notifications' }
     case 'logs': return { name: 'logs', query: Object.fromEntries(new URLSearchParams(qs)) }

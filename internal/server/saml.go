@@ -133,7 +133,7 @@ func samlSP(r *http.Request, p *store.SSOProvider) (*saml2.SAMLServiceProvider, 
 
 // samlLogin sends the browser to the identity provider with an
 // AuthnRequest; the state cookie remembers its ID.
-func (s *Server) samlLogin(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, key []byte) {
+func (s *Server) samlLogin(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, key []byte, invite, invUser string) {
 	sp, err := samlSP(r, p)
 	if err != nil {
 		slog.Warn("saml", "provider", p.Name, "err", err)
@@ -145,7 +145,7 @@ func (s *Server) samlLogin(w http.ResponseWriter, r *http.Request, p *store.SSOP
 		httpErr(w, 500, err)
 		return
 	}
-	st := ssoState{Provider: p.Name, State: doc.Root().SelectAttrValue("ID", ""), Expires: time.Now().Add(ssoTTL).Unix()}
+	st := ssoState{Provider: p.Name, State: doc.Root().SelectAttrValue("ID", ""), Expires: time.Now().Add(ssoTTL).Unix(), Invite: invite, User: invUser}
 	u, err := sp.BuildAuthURLRedirect("", doc)
 	if err != nil {
 		httpErr(w, 500, err)
@@ -250,7 +250,7 @@ func (s *Server) samlFinish(w http.ResponseWriter, r *http.Request, p *store.SSO
 		ssoFail(w, r, "the sign-in expired or was started in another browser; try again")
 		return
 	}
-	s.finishSSO(w, r, p, &ssoIdentity{Subject: h.Subject, Key: h.Key, Name: h.Name, Emails: h.Emails, Groups: h.Groups})
+	s.finishSSO(w, r, p, &ssoIdentity{Subject: h.Subject, Key: h.Key, Name: h.Name, Emails: h.Emails, Groups: h.Groups}, st)
 }
 
 // Attribute names tried when the provider names none (Okta/Keycloak

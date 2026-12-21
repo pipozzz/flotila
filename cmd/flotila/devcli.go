@@ -36,7 +36,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "doctor": cmdDoctor,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "invites": cmdInvites, "doctor": cmdDoctor,
 	"promote": cmdPromote, "open": cmdOpen, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
@@ -157,6 +157,13 @@ const devUsage = `
                                                maximum lifetime)
   flotila tokens revoke ID [-u USER]           revoke a token (-u: a user's, admin)
   flotila tokens unused [-days 30]             every user's tokens idle that long (admin)
+  flotila invites                              pending user invitations (admin)
+  flotila invites create ROLE [-email ADDRESS] [-expires 7d] [-projects P,Q]
+                [-bind P=ROLE,...] [-teams T,...] [-2fa]
+                                               a single-use link to make an account
+                                               (printed once; mailed with -email when
+                                               an email channel exists)
+  flotila invites revoke ID                    revoke a pending invite
   flotila access [-all]                        just-in-time access requests (yours
                                                and those you decide)
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]

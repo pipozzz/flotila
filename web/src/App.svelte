@@ -7,6 +7,7 @@
   import CommandPalette from './components/CommandPalette.svelte'
   import Toasts from './components/Toasts.svelte'
   import Login from './routes/Login.svelte'
+  import Invite from './routes/Invite.svelte'
   import Overview from './routes/Overview.svelte'
   import Users from './routes/Users.svelte'
   import Account from './routes/Account.svelte'
@@ -105,6 +106,8 @@
 
 {#if !session.checked}
   <div class="flex min-h-screen items-center justify-center"><Logo class="size-10 animate-pulse" /></div>
+{:else if cur.name === 'invite'}
+  <Invite token={cur.token} />
 {:else if !session.me}
   <Login />
 {:else}

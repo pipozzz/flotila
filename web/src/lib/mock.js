@@ -2097,6 +2097,58 @@ const tokens = {
     { id: '9d0e3b77', name: 'old deploy script', created: daysAgo(120), last_used: daysAgo(95), expires_at: daysAgo(4) }],
 }
 const tokenSettings = { max_days: 90 }
+// Invites: the demo's pending ones; tokens of those made here (any other
+// token opens the first one, so #/invite/demo shows the page).
+const invites = [
+  { id: 'a1b2c3d4e5f6', role: 'deployer', projects: ['shop'], bindings: [{ project: 'blog', role: 'viewer' }], teams: ['blog-team'], email: 'jana@firma.sk', require_2fa: true, by: 'peter', created: daysAgo(1), expires: daysAhead(6) },
+  { id: '0f9e8d7c6b5a', role: 'viewer', by: 'peter', created: daysAgo(9), expires: daysAgo(2) },
+]
+const inviteTokens = {}
+const inviteView = (i) => ({ ...structuredClone(i), projects: i.projects ?? [], bindings: i.bindings ?? [], teams: i.teams ?? [], email: i.email ?? '', expired: new Date(i.expires) <= Date.now() })
+function invitesMock(method, p, body) {
+  let m
+  if (p === '/api/invites' && method === 'GET') return invites.map(inviteView)
+  if (p === '/api/invites' && method === 'POST') {
+    if (!['viewer', 'deployer', 'admin'].includes(body?.role)) fail(422, `role "${body?.role ?? ''}": one of admin, deployer, viewer`)
+    for (const t of body.teams ?? []) if (!teams.some((x) => x.name === t && !x.scim)) fail(422, `teams: no team "${t}"`)
+    const days = parseInt(body.expires_in || '7d')
+    const inv = { id: Math.random().toString(16).slice(2, 14).padEnd(12, '0'), role: body.role, projects: body.projects ?? [], bindings: checkBindings(body.bindings ?? []), teams: body.teams ?? [],
+      email: (body.email ?? '').trim(), require_2fa: !!body.require_2fa, by: me.name, created: new Date().toISOString(), expires: daysAhead(days) }
+    invites.push(inv)
+    const token = Array.from({ length: 43 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[Math.floor(Math.random() * 64)]).join('')
+    inviteTokens[token] = inv.id
+    return { invite: inviteView(inv), token, url: `${location.origin}/invite/${token}`, emailed: inv.email && channels.some((c) => c.kind === 'email') ? channels.find((c) => c.kind === 'email').name : '' }
+  }
+  if ((m = p.match(/^\/api\/invites\/([^/]+)$/)) && method === 'DELETE') {
+    const i = invites.findIndex((x) => x.id === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'no such invite')
+    invites.splice(i, 1); return null
+  }
+  const inviteOf = (tok) => {
+    const inv = inviteTokens[tok] ? invites.find((x) => x.id === inviteTokens[tok]) : invites.find((x) => new Date(x.expires) > Date.now())
+    if (!inv) fail(404, 'this invite does not exist, was used or has expired')
+    return inv
+  }
+  if ((m = p.match(/^\/api\/invites\/([^/]+)$/)) && method === 'GET') {
+    const inv = inviteOf(decodeURIComponent(m[1]))
+    const secret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
+    return { role: inv.role, projects: inv.projects ?? [], bindings: inv.bindings ?? [], teams: inv.teams ?? [], email: inv.email ?? '', by: inv.by, expires: inv.expires,
+      require_2fa: !!inv.require_2fa, sso: ssoProviders.map((x) => ({ name: x.name, title: x.title || x.name, kind: x.kind })),
+      ...(inv.require_2fa ? { totp: { secret, url: `otpauth://totp/flotila:new%20user?secret=${secret}&issuer=flotila`, setup: 'demo' } } : {}) }
+  }
+  if ((m = p.match(/^\/api\/invites\/([^/]+)\/accept$/))) {
+    const inv = inviteOf(decodeURIComponent(m[1]))
+    if (!/^[a-z][a-z0-9-]{1,30}$/.test(body?.username ?? '')) fail(422, `username "${body?.username ?? ''}": 2-31 lowercase letters, digits, dashes`)
+    if (users.some((u) => u.name === body.username)) fail(409, `the username ${body.username} is taken; pick another`)
+    if ((body.password ?? '').length < 10) fail(422, 'password must be at least 10 characters')
+    if (inv.require_2fa && !/^\d{6}$/.test(body.totp_code ?? '')) fail(422, 'that code does not match; check the time on your phone and try the next one')
+    invites.splice(invites.indexOf(inv), 1)
+    users.push({ name: body.username, role: inv.role, has_password: true, tokens: 0, created: new Date().toISOString(), projects: inv.projects ?? [], totp: !!inv.require_2fa, sso: {}, bindings: inv.bindings ?? [] })
+    for (const t of teams) if (inv.teams?.includes(t.name)) t.members.push(body.username)
+    signedIn = true; renameMe(body.username)
+    return { me: structuredClone(me), ...(inv.require_2fa ? { recovery_codes: ['k3j9x-p2m4q', 'w8r7t-z5n1c', 'h6d2f-b9v3l', 'q4s8g-m1x7y', 'c5n2w-t8k6p', 'r9j3h-v2d4z', 'f7b1x-l3q8m', 'y2p6c-g9w5n'] } : {}) }
+  }
+}
 // The demo signs in as whoever you type; that user becomes the admin you see.
 function renameMe(name) {
   if (!name || !/^[a-z][a-z0-9-]{1,30}$/.test(name) || name === me.name) return
@@ -2682,6 +2734,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       .map((t) => ({ ...t, idle_days: Math.floor((Date.now() - new Date(t.last_used ?? t.created)) / 864e5), ...(t.expires_at && new Date(t.expires_at) <= Date.now() ? { expired: true } : {}) }))
       .filter((t) => t.idle_days >= days)
   }
+  if (p.startsWith('/api/invites')) { const v = invitesMock(method, p, body); if (v !== undefined) return v }
   if (p === '/api/users') return users.map(userView)
   if (p === '/api/teams') return structuredClone(teams)
   if ((m = p.match(/^\/api\/teams\/([^/]+)$/))) {

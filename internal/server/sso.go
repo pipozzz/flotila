@@ -250,6 +250,44 @@ type ssoState struct {
 	Nonce    string `json:"n"`
 	Verifier string `json:"v"`
 	Expires  int64  `json:"e"`
+	// Invite: the token of an invite accepted with this sign-in, and the
+	// username chosen for it ("" = one from the identity).
+	Invite string `json:"i,omitempty"`
+	User   string `json:"u,omitempty"`
+}
+
+// inviteState reads ?invite=&username= of a sign-in that accepts an
+// invite and checks both; "" = not an invite.
+func (s *Server) inviteState(r *http.Request) (token, user, msg string) {
+	token = r.URL.Query().Get("invite")
+	if token == "" {
+		return "", "", ""
+	}
+	ip := clientIP(r)
+	if s.logins.blocked("ip:"+ip, loginMaxIP) {
+		return "", "", "too many failed attempts; try again in a few minutes"
+	}
+	var inv *store.Invite
+	if inviteTokenRe.MatchString(token) {
+		inv, _ = s.store.InviteByToken(token)
+	}
+	if inv == nil || inv.Expired(time.Now()) {
+		s.logins.failed("ip:" + ip)
+		return "", "", errNoInvite.Error()
+	}
+	user = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("username")))
+	if user != "" {
+		if err := auth.ValidUsername(user); err != nil {
+			return "", "", err.Error()
+		}
+		if user == "root" || user == "dev" {
+			return "", "", "that username is reserved"
+		}
+		if _, err := s.store.GetUser(user); err == nil {
+			return "", "", "the username " + user + " is taken; pick another"
+		}
+	}
+	return token, user, ""
 }
 
 func randToken() string {
@@ -293,11 +331,17 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	if p.Kind == "saml" {
-		s.samlLogin(w, r, p, key)
+	invite, invUser, msg := s.inviteState(r)
+	if msg != "" {
+		ssoFail(w, r, msg)
 		return
 	}
-	st := ssoState{Provider: p.Name, State: randToken(), Nonce: randToken(), Verifier: randToken(), Expires: time.Now().Add(ssoTTL).Unix()}
+	if p.Kind == "saml" {
+		s.samlLogin(w, r, p, key, invite, invUser)
+		return
+	}
+	st := ssoState{Provider: p.Name, State: randToken(), Nonce: randToken(), Verifier: randToken(), Expires: time.Now().Add(ssoTTL).Unix(),
+		Invite: invite, User: invUser}
 	sum := sha256.Sum256([]byte(st.Verifier))
 	q := url.Values{
 		"client_id":             {p.ClientID},
@@ -407,12 +451,14 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		ssoFail(w, r, "sign-in failed at the provider")
 		return
 	}
-	s.finishSSO(w, r, p, id)
+	s.finishSSO(w, r, p, id, st)
 }
 
 // finishSSO signs in the identity a provider vouched for: limits, the
-// linked (or a new) account, the session.
-func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, id *ssoIdentity) {
+// linked (or a new) account, the session. With an invite in the state,
+// the account is the invite's, made for this identity (the provider's
+// limits still apply; auto_create plays no part).
+func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOProvider, id *ssoIdentity, st ssoState) {
 	name, ip := p.Name, clientIP(r)
 	if msg := ssoAllowed(p, id); msg != "" {
 		s.logins.failed("ip:" + ip)
@@ -420,7 +466,13 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOP
 		ssoFail(w, r, msg)
 		return
 	}
-	u, err := s.ssoUser(p, id)
+	var u *auth.User
+	var err error
+	if st.Invite != "" {
+		u, err = s.acceptInviteSSO(r, p, id, st.Invite, st.User)
+	} else {
+		u, err = s.ssoUser(p, id)
+	}
 	if err != nil {
 		s.logins.failed("ip:" + ip)
 		slog.Warn("sso refused", "provider", name, "who", id.Key, "ip", ip, "why", err)

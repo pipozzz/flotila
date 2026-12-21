@@ -12788,6 +12788,157 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 	})
 
+	run("invites", func(t *testing.T) {
+		// Invites: made by an admin, accepted once with a password (and
+		// TOTP when required) or with single sign-on; expired, used and
+		// revoked links are refused.
+		root.t = t
+		const pw = "it-password-123"
+		// The public calls come from their own address: refused links
+		// count as failed sign-ins of it.
+		from := func() *browser {
+			b := sessionClient(t, hs.URL)
+			b.http.Transport = signInRT{ua: "curl/8.5.0", ip: "192.0.2.80"}
+			return b
+		}
+		pub := from()
+		root.must(200, "PUT", "/api/teams/itinvteam", map[string]any{"members": []string{}, "bindings": []any{map[string]any{"project": "itinvt", "role": "deployer"}}})
+		defer root.call("DELETE", "/api/teams/itinvteam", nil)
+		root.must(422, "POST", "/api/invites", map[string]any{"role": "boss"})
+		root.must(422, "POST", "/api/invites", map[string]any{"role": "viewer", "teams": []string{"itnoteam"}})
+		root.must(422, "POST", "/api/invites", map[string]any{"role": "viewer", "expires_in": "90d"})
+		mk := func(body map[string]any) (token, id string) {
+			t.Helper()
+			out := root.must(200, "POST", "/api/invites", body)
+			token, id = fmt.Sprint(get(out, "token")), fmt.Sprint(get(out, "invite", "id"))
+			if !strings.HasSuffix(fmt.Sprint(get(out, "url")), "/invite/"+token) {
+				t.Fatalf("invite: %v", out)
+			}
+			return token, id
+		}
+		token, id := mk(map[string]any{"role": "viewer", "projects": []string{"itinv"}, "teams": []string{"itinvteam"},
+			"bindings": []any{map[string]any{"project": "itinvb", "role": "deployer"}}, "email": "new@it.example", "expires_in": "2d"})
+		defer root.call("DELETE", "/api/invites/"+id, nil)
+		if l := fmt.Sprint(root.must(200, "GET", "/api/invites", nil)); !strings.Contains(l, id) || strings.Contains(l, token) || !strings.Contains(l, "new@it.example") {
+			t.Fatalf("list: %s", l)
+		}
+		if info := pub.must(200, "GET", "/api/invites/"+token, nil); get(info, "role") != "viewer" || get(info, "require_2fa") != false || get(info, "totp") != nil {
+			t.Fatalf("info: %v", info)
+		}
+		// Accept with a password: the account is made and signed in.
+		pub.must(422, "POST", "/api/invites/"+token+"/accept", map[string]any{"username": "itinvited", "password": "short"})
+		pub.must(422, "POST", "/api/invites/"+token+"/accept", map[string]any{"username": "Bad Name", "password": pw})
+		root.must(200, "PUT", "/api/users/itinvtaken", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itinvtaken", nil)
+		pub.must(409, "POST", "/api/invites/"+token+"/accept", map[string]any{"username": "itinvtaken", "password": pw})
+		b := from()
+		acc := b.must(200, "POST", "/api/invites/"+token+"/accept", map[string]any{"username": "itinvited", "password": pw})
+		defer root.call("DELETE", "/api/users/itinvited", nil)
+		if get(acc, "me", "name") != "itinvited" || get(acc, "recovery_codes") != nil {
+			t.Fatalf("accept: %v", acc)
+		}
+		if me := b.must(200, "GET", "/api/me", nil); get(me, "name") != "itinvited" || get(me, "role") != "viewer" {
+			t.Fatalf("me: %v", me)
+		}
+		c := from()
+		c.must(200, "POST", "/api/login", map[string]any{"username": "itinvited", "password": pw})
+		var u any
+		for _, x := range root.must(200, "GET", "/api/users", nil).([]any) {
+			if get(x, "name") == "itinvited" {
+				u = x
+			}
+		}
+		if fmt.Sprint(get(u, "projects")) != "[itinv]" || get(u, "bindings", 0, "project") != "itinvb" || fmt.Sprint(get(u, "teams")) != "[itinvteam]" {
+			t.Fatalf("user: %v", u)
+		}
+		// Used: gone.
+		pub.must(404, "POST", "/api/invites/"+token+"/accept", map[string]any{"username": "itinvited2", "password": pw})
+		pub.must(404, "GET", "/api/invites/"+token, nil)
+		if strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/invites", nil)), id) {
+			t.Fatal("a used invite is still listed")
+		}
+
+		// Expired.
+		tok2, id2 := mk(map[string]any{"role": "viewer", "expires_in": "1h"})
+		defer root.call("DELETE", "/api/invites/"+id2, nil)
+		inv, err := s.store.InviteByToken(tok2)
+		if err != nil || inv == nil {
+			t.Fatalf("stored invite: %v %v", inv, err)
+		}
+		inv.Expires = time.Now().Add(-time.Minute)
+		if err := s.store.PutInvite(inv); err != nil {
+			t.Fatal(err)
+		}
+		pub.must(404, "GET", "/api/invites/"+tok2, nil)
+		pub.must(404, "POST", "/api/invites/"+tok2+"/accept", map[string]any{"username": "itinvexp", "password": pw})
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/invites", nil)), "expired:true") {
+			t.Fatal("the expired invite is not marked")
+		}
+
+		// Revoked.
+		tok3, id3 := mk(map[string]any{"role": "deployer"})
+		root.must(204, "DELETE", "/api/invites/"+id3, nil)
+		root.must(404, "DELETE", "/api/invites/"+id3, nil)
+		pub.must(404, "GET", "/api/invites/"+tok3, nil)
+
+		// Two-factor sign-in required: set up with the invite.
+		tok4, id4 := mk(map[string]any{"role": "viewer", "require_2fa": true})
+		defer root.call("DELETE", "/api/invites/"+id4, nil)
+		info := pub.must(200, "GET", "/api/invites/"+tok4, nil)
+		secret, setup := fmt.Sprint(get(info, "totp", "secret")), get(info, "totp", "setup")
+		pub.must(422, "POST", "/api/invites/"+tok4+"/accept", map[string]any{"username": "itinv2fa", "password": pw})
+		pub.must(422, "POST", "/api/invites/"+tok4+"/accept", map[string]any{"username": "itinv2fa", "password": pw, "totp_setup": setup, "totp_code": "000000"})
+		code, _ := auth.TOTPCode(secret, auth.TOTPStep(time.Now()))
+		acc = from().must(200, "POST", "/api/invites/"+tok4+"/accept", map[string]any{"username": "itinv2fa", "password": pw, "totp_setup": setup, "totp_code": code})
+		defer root.call("DELETE", "/api/users/itinv2fa", nil)
+		if rc, _ := get(acc, "recovery_codes").([]any); len(rc) == 0 {
+			t.Fatalf("2FA accept: %v", acc)
+		}
+		if out := from().must(401, "POST", "/api/login", map[string]any{"username": "itinv2fa", "password": pw}); get(out, "totp_required") != true {
+			t.Fatalf("login without the code: %v", out)
+		}
+
+		// Single sign-on: the identity is linked to the invite's account
+		// (the provider makes no accounts of its own).
+		idp := fakeIdP(t)
+		root.must(200, "PUT", "/api/sso/providers/itinvsso", map[string]any{"kind": "oidc", "title": "IT", "issuer": idp.URL, "client_id": "cid", "client_secret": "csecret", "domains": []string{"it.example"}})
+		defer root.call("DELETE", "/api/sso/providers/itinvsso", nil)
+		tok5, id5 := mk(map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/invites/"+id5, nil)
+		sb := from()
+		res, err := sb.http.Get(hs.URL + "/api/sso/itinvsso/login?" + url.Values{"invite": {tok5}, "username": {"itinvsso"}}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if strings.Contains(res.Request.URL.RawQuery, "sso_error") {
+			t.Fatalf("sso accept: %s", res.Request.URL)
+		}
+		defer root.call("DELETE", "/api/users/itinvsso", nil)
+		if me := sb.must(200, "GET", "/api/me", nil); get(me, "name") != "itinvsso" || get(me, "role") != "deployer" {
+			t.Fatalf("me after sso accept: %v", me)
+		}
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/users", nil)), "itinvsso:ann@it.example") {
+			t.Fatal("the identity is not linked")
+		}
+		// The same identity cannot take a second invite.
+		tok6, id6 := mk(map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/invites/"+id6, nil)
+		res, _ = from().http.Get(hs.URL + "/api/sso/itinvsso/login?invite=" + tok6)
+		res.Body.Close()
+		if !strings.Contains(res.Request.URL.RawQuery, "sso_error") {
+			t.Fatalf("second sso accept: %s", res.Request.URL)
+		}
+		pub.must(200, "GET", "/api/invites/"+tok6, nil) // still there
+
+		s.flushEvents()
+		for _, typ := range []string{"user_invited", "invite_accepted"} {
+			if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type="+typ+"&limit=50", nil)); !strings.Contains(ev, "itinv") && !strings.Contains(ev, "new@it.example") {
+				t.Fatalf("%s: %s", typ, ev)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -277,6 +277,19 @@ flotila tokens unused -days 60                  # every user's tokens idle 60 da
 `-expires` is required when the cluster sets a maximum lifetime; see
 [token expiry](/guide/sign-in#token-expiry).
 
+## Invites
+
+```sh
+flotila invites                                 # pending and expired invites (admin)
+flotila invites create viewer -email jana@example.com -projects shop -expires 3d
+                                                # prints the single-use link once (stdout)
+flotila invites create deployer -bind blog=admin -teams shop-devs -2fa
+flotila invites revoke 4f1c9a0b2e3d
+```
+
+The invitee opens the link and picks a username and password, or signs in
+with single sign-on; see [invites](/guide/sign-in#invites).
+
 ## Maintenance
 
 ```sh

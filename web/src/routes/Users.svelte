@@ -1,6 +1,6 @@
 <script>
   // Users (admin): role, project scope, roles in single projects
-  // (bindings), password, API tokens, delete; teams below.
+  // (bindings), password, API tokens, delete; invites and teams below.
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -8,6 +8,7 @@
   import TagInput from '../components/form/TagInput.svelte'
   import Bindings from '../components/form/Bindings.svelte'
   import Teams from '../components/Teams.svelte'
+  import Invites from '../components/Invites.svelte'
   import TokenList from '../components/TokenList.svelte'
   import TokenPolicy from '../components/TokenPolicy.svelte'
   import Sessions from '../components/Sessions.svelte'
@@ -207,6 +208,8 @@
       {/each}
     {/if}
   </ul>
+
+  <Invites onchange={load} />
 
   <Teams users={users ?? []} onchange={load} />
 

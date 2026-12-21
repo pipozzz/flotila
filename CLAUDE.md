@@ -575,7 +575,14 @@ service without the edge tag), interval/timeout, `failures` + `grace` as
 `check_restart`; `health_path` folded into `health.path` and mirrored back,
 an app with only `health_path` renders the same job; explain's `check`,
 compose `healthcheck` mapped, Terraform `services.health`; `app/health.go`,
-`render/health.go`, `compose/health.go`, docs/guide/concepts.md).
+`render/health.go`, `compose/health.go`, docs/guide/concepts.md); user invitations
+(`POST /api/invites`: role, projects, bindings, teams, email, expiry 1h-30d, `require_2fa`,
+never above the inviter's roles; single-use link `/invite/<token>` → `#/invite/<token>`,
+token kept by its sha256 in `flotila/invites/`, mailed through the first email channel;
+accept with username + password (+ TOTP from a signed setup) by a CAS delete, or with SSO
+via `?invite=` in the signed sign-in state; unknown/expired tokens count in the login
+limiter; `user_invited`/`invite_accepted`; `flotila invites`, Users page, `Invite.svelte`;
+`server/invites.go`, `store/invites.go`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

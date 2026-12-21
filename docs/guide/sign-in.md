@@ -154,6 +154,46 @@ and the token (Bearer). A new token replaces the old one;
   `displayName eq "…"`, paging, `/ServiceProviderConfig` and
   `/ResourceTypes`. Changes are in the audit log as `scim:<name>`.
 
+## Invites
+
+Instead of choosing a password for someone and passing it on, an admin
+**invites** them (Users page, Invites; `POST /api/invites`; `flotila
+invites create`). An invite carries the account to be made: role, project
+limit, roles in single projects, teams, and an expiry (7 days unless set,
+1 hour to 30 days). It is a single-use link `<flotila>/invite/<token>`:
+
+```sh
+flotila invites create deployer -email jana@example.com -projects shop -teams shop-devs -expires 3d
+```
+
+- With an `email` and an email [notification channel](/guide/notifications),
+  the link is mailed through the first email channel (by name). The link is
+  also shown once to the admin, so it can be passed on another way.
+- The invitee opens the link and picks a **username and password** (the
+  same rules as for any user). With `require_2fa` they also scan a TOTP
+  secret and enter a code, and get their recovery codes on the spot.
+- Or they **continue with single sign-on**: the provider's identity is
+  linked to the new account (pinned to the provider's subject, as at a
+  first sign-in). The provider's `domains`, `orgs` and `groups` still
+  apply; its `auto_create` plays no part. An identity that already has an
+  account cannot take an invite. This works for OpenID Connect, GitHub and
+  SAML providers alike (the invite travels in the signed sign-in state).
+- Accepting signs the new account in and deletes the invite with a
+  check-and-set write, so a link makes one account even if it is posted
+  twice at once. Used, revoked, expired and unknown links all answer 404,
+  and each such attempt counts as a failed sign-in of the address (20 in
+  five minutes block it for a while).
+- An invite never grants more than its maker has: the role is at most the
+  admin's own, and the roles in projects (its own bindings and those of
+  its teams) at most the admin's there. Teams managed by SCIM cannot be
+  joined by invite.
+- Only the token's SHA-256 is stored (`flotila/invites/<hash>`); the token
+  itself is never kept. `GET /api/invites` lists pending and expired
+  invites; revoke one with `DELETE /api/invites/{id}` or `flotila invites
+  revoke ID`. Expired ones are cleared when the next invite is made.
+- `user_invited` and `invite_accepted` go to the [event log](/guide/events)
+  and to channels that subscribe to them.
+
 ## Project limits
 
 **Projects.** A viewer or deployer can be limited to projects: `PUT /api/users/{name} {"projects":["shop"]}`. A limited user sees and changes only apps and databases of those projects and cannot link or clone databases of others. Admins are always global.
