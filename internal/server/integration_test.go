@@ -12254,6 +12254,71 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		(&itClient{t: t, base: hs.URL, token: oldSecret}).must(401, "GET", "/api/apps", nil)
 	})
 
+	run("health check types", func(t *testing.T) {
+		// A tcp check on a busybox httpd and a command check on a worker
+		// (test -f of a file its own command creates) both turn healthy:
+		// the deployment waits for the checks of both groups.
+		root.t = t
+		p := "ithealth"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		id := p + "--staging--hc"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		body := map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "web", "port": 7000, "count": 1, "cpu": 50, "memory_mb": 32,
+				"command": []string{"httpd", "-f", "-p", "7000", "-h", "/tmp"},
+				"health":  map[string]any{"type": "tcp", "interval": "5s", "timeout": "2s", "failures": 3, "grace": "20s"}},
+			map[string]any{"name": "jobs", "count": 1, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", "touch /tmp/ok; exec sleep 86400"},
+				"health":  map[string]any{"type": "command", "command": []string{"/bin/sh", "-c", "test -f /tmp/ok"}, "interval": "5s"}},
+		}}
+		bad := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "jobs", "count": 1,
+			"command": []string{"sleep", "60"}, "health": map[string]any{"type": "tcp"}}}}
+		root.must(422, "PUT", "/api/apps/"+id, bad)
+		root.must(200, "PUT", "/api/apps/"+id, body)
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(v, "app", "services", 0, "health", "type") != "tcp" || get(v, "app", "services", 0, "health_path") != nil {
+			t.Fatalf("GET: %v", get(v, "app", "services"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tg := range job.TaskGroups {
+			c := tg.Services[0].Checks[0]
+			switch *tg.Name {
+			case "web":
+				if c.Type != "tcp" || c.CheckRestart == nil || c.CheckRestart.Limit != 3 {
+					t.Fatalf("web check %+v", c)
+				}
+			case "jobs":
+				if c.Type != "script" || c.Command != "/bin/sh" || tg.Services[0].PortLabel != "" || *tg.Update.HealthCheck != "checks" {
+					t.Fatalf("jobs check %+v", c)
+				}
+			}
+		}
+		waitHealthy(t, root, "apps", id, *job.Version)
+		// Consul has both instances passing.
+		for _, svc := range []string{id + "-web", id + "-jobs"} {
+			var entries []any
+			for i := 0; i < 30; i++ {
+				if resp, err := http.Get("http://127.0.0.1:18500/v1/health/service/" + svc + "?passing=true"); err == nil {
+					entries = nil
+					json.NewDecoder(resp.Body).Decode(&entries)
+					resp.Body.Close()
+					if len(entries) > 0 {
+						break
+					}
+				}
+				time.Sleep(2 * time.Second)
+			}
+			if len(entries) != 1 {
+				t.Fatalf("%s not passing in Consul: %v", svc, entries)
+			}
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

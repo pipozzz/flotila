@@ -28,6 +28,9 @@ project (shop) ─┬─ environment production ─┬─ app web ─┬─ serv
   nothing is cached on the node yet, and a new database registering
   restarts the instance once to render its links. Raise it for large
   images or slow starts (JVM apps, migrations on start).
+- **Health check**: an HTTP GET on `health_path` (default `/`) for a
+  service with a port, a TCP connect for a TCP service, none for a worker;
+  `health` sets another type ([below](#health-checks)).
 - **Start order**: a service can wait for other services of the app and
   its linked databases before it starts (`depends_on`,
   [below](#start-order)).
@@ -165,6 +168,67 @@ Changes that do not touch the job (labels, say) are not deploys and are
 not listed. Builds made before flotila recorded commits, or from an
 uploaded directory, have no commit list.
 
+## Health checks
+
+Each instance's health check decides whether the edge routes to it (Consul
+returns only instances whose check passes) and when a deploy counts it as
+healthy. Without one of its own, a service with a port gets an HTTP GET on
+`health_path`, a TCP service a TCP connect, and a worker none (it is
+healthy once it has run for a while). A service's `health` sets another:
+
+```yaml
+services:
+  - name: web
+    port: 8080
+    health:
+      path: /ready                       # http (the default type): any 2xx passes
+      headers: { X-Health-Token: internal }
+      host: shop.example.com
+      interval: 15s                      # 2s-5m, default 10s
+      timeout: 5s                        # 1s-1m, below the interval, default 3s
+      failures: 3                        # restart after 3 failed checks in a row
+      grace: 1m                          # ... not counting the first minute after a start
+  - name: rpc
+    port: 9000
+    health: { type: grpc, grpc_service: acme.Orders }
+  - name: mqtt
+    port: 1883
+    health: { type: tcp }
+  - name: worker
+    command: [bin/worker]
+    health:
+      type: command                      # in the container, healthy on exit 0
+      command: [/bin/sh, -c, "test -f /tmp/alive"]
+```
+
+| Type | What passes |
+|------|-------------|
+| `http` (default) | a 2xx answer to a GET on `path` on the service's port; `X-Forwarded-Proto: https` is sent (as the edge does) unless `headers` set it, `host` sets the Host header |
+| `tcp` | a TCP connection to the service's port |
+| `grpc` | `SERVING` from the [gRPC health protocol](https://grpc.io/docs/guides/health-checking/) on the service's port, for `grpc_service` or the whole server |
+| `command` | the command run in the container (no shell unless it starts one) exits 0 within the timeout; the only type a worker can have |
+
+- `failures` restarts an instance after that many failed checks in a row
+  (1-20), ignoring failures in the `grace` after each start (default
+  30s). Without it a failing instance only leaves the edge's rotation, as
+  with `health_path`, and Nomad's deploy still waits for it to pass.
+- `health_path` stays as the short form of an HTTP check. With `health`
+  set, `health.path` wins; an empty `health.path` takes `health_path`, and
+  `health_path` then shows the path in force (empty for the other types).
+  An app with only `health_path` renders the same Nomad job as before.
+- A worker with a command check is registered in Consul without a port
+  (and without the edge's tag), so its deploys wait for the check too.
+- Health checks are not [deploy verification](/guide/verification): they
+  run all the time on every instance; verification runs once after a
+  deploy and rolls back.
+- A failing one shows up in [Why a deploy failed](#why-a-deploy-failed)
+  as *Health check* with its type.
+
+In the UI: **Custom health check** on each service in the app form; the
+service card shows the check. flotila.yaml and Terraform
+(`services.health`) carry it, and the
+[compose import](/guide/as-code#from-docker-compose) maps `healthcheck`.
+
 ## Why a deploy failed
 
 When a deploy fails or does not get healthy, the app's page says why in
@@ -178,7 +242,7 @@ placement and task events and picks the most specific cause:
 | Image (`image_pull`) | the image cannot be pulled | registry credentials, the name and tag, or the node's network |
 | Out of memory (`oom`) | an instance was killed for using more memory than reserved | raise the memory |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |
-| Health check (`health_check`) | it runs but its check does not pass | the check's path and port, listening on 0.0.0.0 |
+| Health check (`health_check`) | it runs but its [check](#health-checks) does not pass; `check` names its type (http, tcp, grpc, command) | for the type: the path and port, listening on 0.0.0.0, the gRPC health service, or the command's exit code |
 | Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service or database it waited for (its log names it) |
 | Deadline (`deadline`) | the deployment failed on its progress deadline | a longer `start_timeout` |
 

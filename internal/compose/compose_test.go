@@ -163,6 +163,25 @@ func TestConvert(t *testing.T) {
 			"apps.mailer.services.0.depends_on.0.condition": "started",
 		}, warn: []string{"waits for migrate to finish", "worker: depends on mailer, which became the app mailer"}},
 
+		{file: "health.yml", want: map[string]any{
+			"apps.web.services.0.health_path":         "/up",
+			"apps.web.services.0.health.type":         nil, // http
+			"apps.web.services.0.health.interval":     "30s",
+			"apps.web.services.0.health.timeout":      "5s",
+			"apps.web.services.0.health.failures":     4.0,
+			"apps.web.services.0.health.grace":        "1m",
+			"apps.worker.services.0.health.type":      "command",
+			"apps.worker.services.0.health.command.0": "/bin/sh",
+			"apps.worker.services.0.health.command.2": "test -f /tmp/ok",
+			"apps.worker.services.0.health.failures":  3.0, // Docker's default retries
+			"apps.worker.services.0.health.grace":     "20s",
+			"apps.api.services.0.health.command.0":    "grpc_health_probe",
+			"apps.api.services.0.health.interval":     "2s",
+			"apps.api.services.0.health.timeout":      "1s",
+			"apps.quiet.services.0.health":            nil,
+		}, warn: []string{"web: healthcheck: an instance is restarted after 4", "api: healthcheck interval 1s: flotila allows 2s-5m, 2s is used",
+			"timeout 3s: flotila's must be shorter than the interval, 1s is used"}},
+
 		{file: "listenv.yml", want: map[string]any{
 			"apps.kuma.env.TZ": "Europe/Bratislava",
 			"apps.kuma.env.UPTIME_KUMA_DISABLE_FRAME_SAMEORIGIN": "true",

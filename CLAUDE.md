@@ -539,7 +539,14 @@ lifetime in `flotila/token-policy` for new tokens only, `last_used` written
 check-and-set at most hourly, `token_expiring` 7d/1d and `token_expired` from
 the notify loop to the owner and channels, unused tokens report
 `GET /api/tokens/unused` with revoke on the Users page, `flotila tokens`;
-`server/tokens.go`, `TokenPolicy.svelte`, docs/guide/sign-in.md).
+`server/tokens.go`, `TokenPolicy.svelte`, docs/guide/sign-in.md); health
+check types (a service's `health`: http with path/headers/host, tcp, grpc,
+command (a script check in the app task; a worker gets a portless Consul
+service without the edge tag), interval/timeout, `failures` + `grace` as
+`check_restart`; `health_path` folded into `health.path` and mirrored back,
+an app with only `health_path` renders the same job; explain's `check`,
+compose `healthcheck` mapped, Terraform `services.health`; `app/health.go`,
+`render/health.go`, `compose/health.go`, docs/guide/concepts.md).
 
 What is planned next: the open GitHub issues.
 

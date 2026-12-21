@@ -22,9 +22,12 @@ import (
 
 // explanation of a deployment; Kind "" means nothing is wrong (yet).
 type explanation struct {
-	Version uint64   `json:"version"`
-	Status  string   `json:"status"`         // the deployment's: running, failed, successful…; "" without one
-	Kind    string   `json:"kind,omitempty"` // placement | image_pull | oom | crash | depends_on | health_check | deadline
+	Version uint64 `json:"version"`
+	Status  string `json:"status"`         // the deployment's: running, failed, successful…; "" without one
+	Kind    string `json:"kind,omitempty"` // placement | image_pull | oom | crash | depends_on | health_check | deadline
+	// Check: the failing health check's type (health_check): http, tcp,
+	// grpc or command.
+	Check   string   `json:"check,omitempty"`
 	Service string   `json:"service,omitempty"`
 	Reason  string   `json:"reason,omitempty"`
 	Hint    string   `json:"hint,omitempty"`
@@ -317,9 +320,19 @@ func healthFailure(e *explanation, job *api.Job, dep *api.Deployment, al *api.Al
 		}
 	}
 	e.Kind, e.Service, e.alloc, e.task = "health_check", al.TaskGroup, al.ID, task
-	check := groupCheck(job, al.TaskGroup)
+	typ, check := groupCheck(job, al.TaskGroup)
+	e.Check = typ
 	e.Reason = fmt.Sprintf("service %s runs, but its health check (%s) did not pass", al.TaskGroup, check)
-	e.Hint = "the app must answer on the service's port on 0.0.0.0, not localhost; checks send X-Forwarded-Proto: https, so an https redirect passes. A slow start needs a longer start_timeout"
+	switch typ {
+	case "command":
+		e.Hint = "the service's health command must exit 0 in the container within the check's timeout (it runs without a shell unless it starts one). A slow start needs a longer start_timeout"
+	case "grpc":
+		e.Hint = "the app must serve the gRPC health protocol (grpc.health.v1.Health/Check) on the service's port on 0.0.0.0 and answer SERVING. A slow start needs a longer start_timeout"
+	case "tcp":
+		e.Hint = "the app must accept connections on the service's port on 0.0.0.0, not localhost. A slow start needs a longer start_timeout"
+	default:
+		e.Hint = "the app must answer 2xx on the service's port on 0.0.0.0, not localhost; checks send X-Forwarded-Proto: https, so an https redirect passes. A slow start needs a longer start_timeout"
+	}
 	return true
 }
 
@@ -412,20 +425,29 @@ func taskImage(job *api.Job, group, task string) string {
 	return "(unknown)"
 }
 
-func groupCheck(job *api.Job, group string) string {
+func groupCheck(job *api.Job, group string) (typ, desc string) {
 	g := findGroup(job, group)
 	if g == nil {
-		return "unknown"
+		return "", "unknown"
 	}
 	for _, sv := range g.Services {
+		if slices.Contains(sv.Tags, render.MetricsTag) {
+			continue
+		}
 		for _, c := range sv.Checks {
-			if c.Type == "http" {
-				return fmt.Sprintf("HTTP GET %s on port %s, timeout %s", orDefault(c.Path, "/"), orDefault(c.PortLabel, sv.PortLabel), c.Timeout)
+			port := orDefault(c.PortLabel, sv.PortLabel)
+			switch c.Type {
+			case "http":
+				return c.Type, fmt.Sprintf("HTTP GET %s on port %s, timeout %s", orDefault(c.Path, "/"), port, c.Timeout)
+			case "script":
+				return "command", fmt.Sprintf("command %s in task %s, timeout %s", strings.Join(append([]string{c.Command}, c.Args...), " "), orDefault(c.TaskName, "app"), c.Timeout)
+			case "grpc":
+				return c.Type, fmt.Sprintf("gRPC health %s on port %s, timeout %s", orDefault(c.GRPCService, "(server)"), port, c.Timeout)
 			}
-			return fmt.Sprintf("%s on port %s", c.Type, orDefault(c.PortLabel, sv.PortLabel))
+			return c.Type, fmt.Sprintf("%s on port %s", c.Type, port)
 		}
 	}
-	return "none"
+	return "", "none"
 }
 
 // lastLogLines: the last n lines of a task's stderr and stdout (stderr

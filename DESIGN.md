@@ -2000,6 +2000,31 @@ database reference restarts (with splay) when the address moves, like
 `links.env`. Limits follow the variable size (64 KiB): 32 KiB per file,
 48 KiB per service, 56 KiB after resolving.
 
+### Health check types
+A service's `health` is a Nomad service check in Consul, like the plain
+`health_path` check, so the edge's "only passing instances" and the
+deploy's `health_check = "checks"` work unchanged for every type. An
+app with only `health_path` renders byte for byte the job it did before
+(a render test compares the JSON): `health` with its defaults is the same
+check, and nothing is added without it. `health_path` stays the short
+form: Normalize folds it into an empty `health.path` and then mirrors the
+path in force back into it, so old clients, exports and the policy and
+diff code that read `health_path` keep seeing the truth; refusing both
+would have broken every client that sends back what GET returned (GET
+always carries `health_path`). A command check is a Nomad script check
+in the app task (exec, no shell added). For a worker it needs a service
+registration: a Consul service under the service's usual name, without a
+port and without the edge's tag (the edge template selects by tag, and
+`depends_on` still accepts only services with a port), which also switches
+the group's deploy health from task states to checks. `failures` maps to
+`check_restart` (limit, grace) rather than Consul's
+`failures_before_critical`: a check that turns critical takes the
+instance out of rotation at once, as before, and `failures` adds what
+Docker's `retries` plus a restart policy would do. The compose import
+keeps a test that fetches localhost on the service's port as an HTTP
+check (cheaper, no curl in the image needed) and turns any other into a
+command check.
+
 ### flotila init and upload-only apps
 `flotila init` is a client-side helper: detection reads a handful of
 files (no code runs, nothing leaves the machine but the API calls), and

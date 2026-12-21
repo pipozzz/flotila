@@ -80,6 +80,7 @@ type serviceModel struct {
 	DependsOn    []dependsModel    `tfsdk:"depends_on"`
 	Metrics      *metricsModel     `tfsdk:"metrics"`
 	Files        []fileModel       `tfsdk:"files"`
+	Health       *healthModel      `tfsdk:"health"`
 }
 
 // fileModel: a config file written into the service's containers.
@@ -588,6 +589,7 @@ type apiApp struct {
 		DependsOn  []apiDepends  `json:"depends_on,omitempty"`
 		Metrics    *apiMetrics   `json:"metrics,omitempty"`
 		Files      []apiFile     `json:"files,omitempty"`
+		Check      *apiHealth    `json:"health,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
@@ -665,7 +667,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"command":       schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Overrides the image's command."},
 			"port":          schema.Int64Attribute{Optional: true, Description: "Container port; none for a worker."},
 			"domains":       schema.ListAttribute{Optional: true, ElementType: types.StringType},
-			"health_path":   schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /)."},
+			"health_path":   schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: keepStr, Description: "HTTP check path (default /); the short form of health. With health set it is ignored."},
+			"health":        healthSchema(),
 			"count":         schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's."},
 			"redirect_from": schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Domains that redirect (308) to the first domain."},
 			"allow_ips":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed)."},
@@ -905,6 +908,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if s.Verify != nil {
 			sm["verify"] = verifyBody(s.Verify)
 		}
+		if s.Health != nil {
+			sm["health"] = healthBody(ctx, s.Health)
+		}
 		if s.Metrics != nil {
 			sm["metrics"] = metricsBody(s.Metrics)
 		}
@@ -1135,6 +1141,11 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.SLO = sloState(s.SLO, p.SLO)
 		sm.DependsOn = dependsState(s.DependsOn, p.DependsOn)
 		sm.Metrics = metricsState(s.Metrics, p.Metrics)
+		sm.Health = healthState(s.Check, p.Health)
+		if s.Check != nil && !p.HealthPath.IsNull() && !p.HealthPath.IsUnknown() {
+			// health.path is in force; health_path keeps its configured value.
+			sm.HealthPath = p.HealthPath
+		}
 		sm.Files = filesState(s.Files, p.Files)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()

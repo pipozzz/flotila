@@ -87,3 +87,30 @@ func TestExplain(t *testing.T) {
 		})
 	}
 }
+
+func TestExplainCheckTypes(t *testing.T) {
+	no := false
+	al := stub(3)
+	al.ClientStatus, al.DeploymentStatus = "running", &api.AllocDeploymentStatus{Healthy: &no}
+	for _, c := range []struct {
+		check       api.ServiceCheck
+		typ, reason string
+		hint        string
+	}{
+		{api.ServiceCheck{Type: "script", TaskName: "app", Command: "/bin/sh", Args: []string{"-c", "test -f /tmp/ok"}, Timeout: 3 * time.Second},
+			"command", "command /bin/sh -c test -f /tmp/ok in task app", "exit 0"},
+		{api.ServiceCheck{Type: "grpc", GRPCService: "acme.Api", Timeout: time.Second}, "grpc", "gRPC health acme.Api on port http", "SERVING"},
+		{api.ServiceCheck{Type: "tcp"}, "tcp", "tcp on port http", "accept connections"},
+	} {
+		job := explainJob()
+		// The metrics service of the group is not the health check.
+		job.TaskGroups[0].Services = []*api.Service{
+			{PortLabel: "metrics", Tags: []string{render.MetricsTag}},
+			{PortLabel: "http", Checks: []api.ServiceCheck{c.check}},
+		}
+		e := explainFrom(job, 3, &api.Deployment{JobVersion: 3, Status: "running"}, nil, []*api.AllocationListStub{al})
+		if e.Kind != "health_check" || e.Check != c.typ || !strings.Contains(e.Reason, c.reason) || !strings.Contains(e.Hint, c.hint) {
+			t.Errorf("%s: %+v", c.typ, e)
+		}
+	}
+}

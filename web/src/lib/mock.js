@@ -582,6 +582,8 @@ function appDetail(id) {
           { path: '/run/config/stripe.json', mode: '0600', secret: true, content_sha256: 'sha256:9b2e61f0c4d8a7e3' },
         ] } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
+        ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
+        ...(v.port && s.id === 'shop--production--api' ? { health_path: '/ready', health: { path: '/ready', headers: { 'X-Health-Token': 'internal' }, interval: '15s', failures: 5 } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -751,9 +753,14 @@ function buildsFor(id) {
 }
 
 // Deploy explanations: plausible crashes on a missing secret; the other
-// apps are fine. A version (Deploys tab) explains plausible's deploy 3.
+// apps are fine. A version (Deploys tab) explains plausible's deploy 3
+// (and 2: a failing command health check).
 function explainMock(id, version) {
   appDetail(id) ?? fail(404, 'not found')
+  if (id === 'analytics--production--plausible' && version === '2') return { version: 2, status: 'failed', kind: 'health_check', check: 'command', service: 'plausible',
+    reason: 'service plausible runs, but its health check (command /bin/sh -c test -f /tmp/ready in task app, timeout 3s) did not pass',
+    hint: "the service's health command must exit 0 in the container within the check's timeout (it runs without a shell unless it starts one). A slow start needs a longer start_timeout",
+    logs: ['Loading plausible..', 'Waiting for ClickHouse at plausible-events:8123'] }
   if (id !== 'analytics--production--plausible' || (version !== null && version !== '3')) return { version: +(version ?? 1), status: 'successful' }
   return { version: 3, status: 'failed', kind: 'crash', service: 'plausible', reason: 'service plausible exited with code 1 (restarted 3 times)',
     hint: 'the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)',

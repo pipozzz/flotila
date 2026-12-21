@@ -410,6 +410,14 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  web services with domains: "slo":{"window":"7d"|"28d",
                                  "availability":99.9,"latency":{"percentile":95,"ms":250}}
                                  (ms one of the edge's buckets 5-10000); see [Service level objectives](/guide/slo)
+                                 every service: "health":{"type":"http"|"tcp"|"grpc"|"command",
+                                 "path","headers":{…},"host" (http),"grpc_service" (grpc),
+                                 "command":[…] (command; the only type for a worker),"interval":
+                                 "10s" (2s-5m),"timeout":"3s" (1s-1m, below the interval),
+                                 "failures":1-20 (restart after that many in a row),"grace":"30s"
+                                 (0s-30m, with failures)}; "health_path" is the short form
+                                 (health.path wins, health_path then mirrors it); see
+                                 [Health checks](/guide/concepts#health-checks)
                                  every service: "files":[{"path":"/etc/nginx/nginx.conf","content",
                                  "mode":"0644","secret":false}] (at most 20, 32 KiB each, 48 KiB
                                  together; content may reference ${{app.KEY}}, ${{db.URL}},
@@ -573,7 +581,8 @@ GET    /api/apps/{id}/deployment the job version and its latest deployment (also
 GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
                                  failed or is stuck: {"version","status","kind":
                                  "placement|image_pull|oom|crash|depends_on|health_check|deadline"
-                                 ("" when all is well),"service","reason","hint","logs"}
+                                 ("" when all is well),"check" (health_check: http|tcp|grpc|command),
+                                 "service","reason","hint","logs"}
 GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
                                  access log: {"range","step_seconds","domains","available",
                                  "reason","totals":{"requests","status_4xx","status_5xx","bytes",

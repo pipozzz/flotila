@@ -945,16 +945,8 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 	}
 
 	// Health check.
-	if hc, ok := s["healthcheck"].(map[string]any); ok && a.svc.Port > 0 && hc["disable"] != true {
-		test := strings.Join(strList(hc["test"]), " ")
-		if m := healthURL.FindStringSubmatch(test); m != nil && (m[1] == "" || m[1] == strconv.Itoa(a.svc.Port)) {
-			a.svc.Health = m[2]
-			if a.svc.Health == "" {
-				a.svc.Health = "/"
-			}
-		} else if test != "" && test != "NONE" {
-			c.warn(n, "healthcheck %q: no HTTP path found; flotila checks GET / on the port (set health_path)", test)
-		}
+	if hc, ok := s["healthcheck"].(map[string]any); ok {
+		c.healthcheck(n, &a.svc, hc)
 	}
 
 	// Replicas and resources.
