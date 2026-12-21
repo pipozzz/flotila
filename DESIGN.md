@@ -791,6 +791,23 @@ data, so only the project's admins get them.
   between runs. A rebuild without the cache only skips the import, so it
   also refreshes the stored cache; `source.cache: false` skips both. Job
   meta `flotila.cache` records the mode per build.
+- Build image retention (`server/imageretention.go`) is flotila's, not
+  zot's: only flotila knows what is in use (app records of every app, so a
+  preview or environment copy running another app's image counts; deploy
+  records, which are the rollback window; the images of job versions with
+  live allocations; builds newer than the deployed one, held by approvals
+  or freezes). zot's own retention (count + pulled within) could delete a
+  rollback target, so its policy now keeps every tag and only drops
+  untagged manifests; its GC frees the blobs. Only tags shaped like build
+  IDs are candidates; a tag is deleted by its manifest digest (the
+  distribution API's only portable delete), which removes every tag on it,
+  so a digest any kept tag shares (the cache, a hand-made tag, a newer
+  build of the same content) is protected. Unknown state deletes nothing:
+  an app record that fails to read aborts the run, an unreadable tag is
+  kept. Deleted apps are found through the catalog (no record, no job) and
+  lose their build tags; their cache stays. Hourly under one lease; the
+  settings and the last run sit in separate variables so a save never
+  races the loop.
 - Builder `auto` (default): the Dockerfile when the context has one,
   Railpack otherwise. Railpack (CLI pinned by version and sha256, downloaded
   by the build; its BuildKit frontend image at the same version) writes a

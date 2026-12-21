@@ -1,10 +1,13 @@
 # Image registry for git builds: zot (https://zotregistry.dev), one
 # instance. Storage is S3-compatible (AWS S3, Cloudflare R2, Backblaze B2,
 # MinIO, ...) or, without a bucket, the allocation's sticky disk (a single
-# node, tests). Garbage collection and retention run inside zot while it
-# serves. One instance because zot's replicas on one bucket need its
-# scale-out cluster (fixed members, a shared cache); a restart pauses builds
-# and new pulls for a moment, running apps are not affected.
+# node, tests). Which build images stay is flotila's choice (build image
+# retention: the newest per app plus those in use, deleted by digest
+# through the API); zot keeps every tag, drops untagged manifests and
+# garbage-collects the blobs nothing points to while it serves. One
+# instance because zot's replicas on one bucket need its scale-out cluster
+# (fixed members, a shared cache); a restart pauses builds and new pulls
+# for a moment, running apps are not affected.
 # Exposed through the edge (TLS) at var.domain, so nodes pull over HTTPS.
 #
 # Variable nomad/jobs/flotila-registry (namespace default), set by the
@@ -20,18 +23,6 @@ variable "domain" {
 variable "image" {
   type    = string
   default = "ghcr.io/project-zot/zot:v2.1.24"
-}
-
-# Retention: tags kept per repository (the most recently pushed) ...
-variable "keep_tags" {
-  type    = number
-  default = 20
-}
-
-# ... plus tags pulled within this many days (images apps still start).
-variable "keep_pulled_days" {
-  type    = number
-  default = 30
 }
 
 job "flotila-registry" {
@@ -114,11 +105,7 @@ job "flotila-registry" {
               "policies": [{
                 "repositories": ["**"],
                 "deleteUntagged": true,
-                "keepTags": [{
-                  "patterns": [".*"],
-                  "mostRecentlyPushedCount": ${var.keep_tags},
-                  "pulledWithin": "${var.keep_pulled_days * 24}h"
-                }]
+                "keepTags": [{ "patterns": [".*"] }]
               }]
             }
           },

@@ -548,7 +548,17 @@ type GitSource struct {
 	// cache in the build registry (<registry>/<app>:buildcache). Nil or
 	// true: on.
 	Cache *bool `json:"cache,omitempty"`
+	// KeepImages: how many of the newest build images the registry
+	// retention keeps (images in use are kept too). 0: the cluster default
+	// (DefaultKeepImages unless set in the registry settings).
+	KeepImages int `json:"keep_images,omitempty"`
 }
+
+// Build image retention: the default and the bounds of keep_images.
+const (
+	DefaultKeepImages = 20
+	MaxKeepImages     = 1000
+)
 
 // CacheOn reports whether builds use the registry cache.
 func (g *GitSource) CacheOn() bool { return g != nil && (g.Cache == nil || *g.Cache) }
@@ -775,6 +785,9 @@ func (a *App) Validate() error {
 			if p != "" && (!pathRe.MatchString(p) || strings.Contains(p, "..")) {
 				errs = append(errs, fmt.Errorf("invalid path %q", p))
 			}
+		}
+		if g.KeepImages < 0 || g.KeepImages > MaxKeepImages {
+			errs = append(errs, fmt.Errorf("source.keep_images: 1 to %d (0 or omitted: the cluster default)", MaxKeepImages))
 		}
 	}
 	if len(a.Release) > 64 || (len(a.Release) > 0 && a.Release[0] == "") {

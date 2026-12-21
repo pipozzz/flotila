@@ -33,10 +33,9 @@ nodes, image watches and scans pull with it, and each build gets it in its
 task's own variable (`nomad/jobs/flotila-build-<app>/build/build`) to push.
 The keys are write-only: the API answers only whether they are set.
 
-Old images are removed inside zot: per repository it keeps the 20 most
-recently pushed tags plus every tag pulled within 30 days (what apps still
-start), and garbage-collects untagged layers (`keep_tags`,
-`keep_pulled_days` in the component's settings).
+Which images stay is decided by flotila ([Build images](#build-images)):
+zot keeps every tag, drops untagged manifests (an overwritten build cache)
+and garbage-collects the layers nothing points to any more.
 
 One instance, because zot's replicas on one bucket need its scale-out
 cluster (fixed members and a shared cache). While it restarts, builds and
@@ -48,6 +47,44 @@ point the new registry at an empty prefix or bucket, copy what running
 apps use (`skopeo sync --src docker --dest docker old/app new/` or
 `regctl image copy`), or simply build the apps again.
 :::
+
+## Build images
+
+Each build pushes `<registry>/<app>:<build id>` (a tag like
+`20261221-101500-a1b2c3`). Every hour one control-plane replica goes over
+the apps' repositories and keeps:
+
+- the **newest** `source.keep_images` build images of the app (1-1000;
+  without it the cluster default, 20, set under **Components → Build
+  registry → Image retention**);
+- every image **in use**: the image of the app's record (and of any other
+  app that runs it, such as a preview or an environment copy), the images
+  of its deploy records (the rollback window the Deploys tab and the
+  rollback dialog offer), what its running allocations run (during a
+  deployment the old version's too), and builds newer than the one it
+  deployed (waiting for an approval or a freeze);
+- the **build cache** (`<app>:buildcache`) and any tag that is not a build
+  ID (one you pushed by hand), and every image such a tag shares.
+
+The others are deleted through the registry API: the tag is resolved to its
+manifest digest and the manifest is deleted (with every tag pointing to it,
+so a digest a kept tag shares is never deleted; cosign signatures stored as
+`sha256-<digest>.sig` tags go with their image). The registry frees the
+layers at its next garbage collection (zot: within hours). Repositories of
+deleted apps lose all their build images except those another app still
+runs (their build cache stays).
+
+The **Images** card on an app's Builds tab lists its build images, newest
+first, with digest, size, age and why each one is kept, or that the next
+run deletes it. A project admin can delete one at once (not one in use;
+`DELETE /api/apps/{id}/images/{tag}`): its build can then no longer be
+deployed. **Image retention** under Components shows what the last run
+deleted, turns the hourly run off, and has **Run now**.
+
+With `FLOTILA_REGISTRY` the same happens against that registry when it
+allows deletes (`registry:2` needs `REGISTRY_STORAGE_DELETE_ENABLED=true`
+and its own garbage collection); use a registry, or a prefix of one, that
+holds only flotila's builds.
 
 ## Build cache
 
@@ -69,7 +106,7 @@ failure to export it never fails the build.
 - **Turn it off** for an app with `source.cache: false` (the *Reuse the
   build cache* checkbox in the app form, `cache = false` in Terraform):
   builds then neither import nor export it. The tag stays in the registry
-  until zot's retention removes it.
+  (retention never deletes it).
 
 ## Builders
 

@@ -5,9 +5,11 @@ package regtest
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -16,6 +18,8 @@ import (
 type Registry struct {
 	*httptest.Server
 	User, Pass string // basic auth when set
+	// Deleted lists the manifests deleted (repo@digest), in order.
+	Deleted []string
 
 	mu        sync.Mutex
 	manifests map[string][]byte // repo + "@" + tag or digest
@@ -50,6 +54,14 @@ func (r *Registry) PutImage(repo, tag string, manifest []byte) string {
 	return d
 }
 
+// Tag points repo:tag at the manifest already stored under digest.
+func (r *Registry) Tag(repo, tag, digest string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	k := repo + "@" + digest
+	r.manifests[repo+"@"+tag], r.types[repo+"@"+tag] = r.manifests[k], r.types[k]
+}
+
 // Has reports whether repo has a manifest for ref.
 func (r *Registry) Has(repo, ref string) bool {
 	r.mu.Lock()
@@ -70,6 +82,32 @@ func (r *Registry) serve(w http.ResponseWriter, q *http.Request) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	switch {
+	case path == "_catalog" && q.Method == http.MethodGet:
+		repos := map[string]bool{}
+		for k := range r.manifests {
+			repo, _, _ := strings.Cut(k, "@")
+			repos[repo] = true
+		}
+		out := []string{}
+		for repo := range repos {
+			out = append(out, repo)
+		}
+		sort.Strings(out)
+		json.NewEncoder(w).Encode(map[string]any{"repositories": out})
+	case strings.HasSuffix(path, "/tags/list") && q.Method == http.MethodGet:
+		repo := strings.TrimSuffix(path, "/tags/list")
+		tags := []string{}
+		for k := range r.manifests {
+			if rp, ref, _ := strings.Cut(k, "@"); rp == repo && !strings.HasPrefix(ref, "sha256:") {
+				tags = append(tags, ref)
+			}
+		}
+		if len(tags) == 0 {
+			http.Error(w, `{"errors":[{"code":"NAME_UNKNOWN"}]}`, http.StatusNotFound)
+			return
+		}
+		sort.Strings(tags)
+		json.NewEncoder(w).Encode(map[string]any{"name": repo, "tags": tags})
 	case strings.Contains(path, "/manifests/"):
 		repo, ref, _ := strings.Cut(path, "/manifests/")
 		key := repo + "@" + ref
@@ -93,6 +131,25 @@ func (r *Registry) serve(w http.ResponseWriter, q *http.Request) {
 			}
 			w.Header().Set("Docker-Content-Digest", d)
 			w.WriteHeader(http.StatusCreated)
+		case http.MethodDelete:
+			// By digest only (as the distribution spec allows), removing
+			// every tag that points to it.
+			if !strings.HasPrefix(ref, "sha256:") {
+				http.Error(w, "delete by digest", http.StatusBadRequest)
+				return
+			}
+			if _, ok := r.manifests[key]; !ok {
+				http.NotFound(w, q)
+				return
+			}
+			for k, b := range r.manifests {
+				if rp, _, _ := strings.Cut(k, "@"); rp == repo && digestOf(b) == ref {
+					delete(r.manifests, k)
+					delete(r.types, k)
+				}
+			}
+			r.Deleted = append(r.Deleted, repo+"@"+ref)
+			w.WriteHeader(http.StatusAccepted)
 		}
 	case strings.HasSuffix(path, "/blobs/uploads/") && q.Method == http.MethodPost:
 		w.Header().Set("Location", "/v2/"+path+"u1")

@@ -13498,6 +13498,97 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("image retention", func(t *testing.T) {
+		// Build image retention against an in-process registry standing in
+		// for the build registry: the newest keep_images build tags and
+		// the images in use stay, the build cache always, the rest goes.
+		root.t = t
+		const p = "itimgret"
+		id := p + "--prod--web"
+		reg := regtest.New()
+		defer reg.Close()
+		envBuild := s.build
+		defer func() { s.build = envBuild }()
+
+		// Without a build registry the listing answers with nothing.
+		s.build = render.BuildOpts{}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		worker := []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": worker})
+		if s.buildOpts().Registry == "" {
+			if v := root.must(200, "GET", "/api/apps/"+id+"/images", nil); get(v, "registry") != "" || fmt.Sprint(get(v, "images")) != "[]" {
+				t.Fatalf("no registry: %v", v)
+			}
+			root.must(409, "DELETE", "/api/apps/"+id+"/images/20261201-101500-abcdef", nil)
+		}
+		s.build = render.BuildOpts{Registry: reg.Host(), Insecure: true}
+
+		// keep_images: 1-1000 on a git source, the cluster default 1-1000.
+		src := map[string]any{"repo": "https://github.com/acme/web", "keep_images": -1}
+		for _, n := range []int{-1, 1001} {
+			src["keep_images"] = n
+			if r := root.must(422, "PUT", "/api/apps/"+id, map[string]any{"source": src, "services": worker}); !strings.Contains(fmt.Sprint(get(r, "error")), "keep_images") {
+				t.Fatalf("keep_images %d: %v", n, r)
+			}
+		}
+		root.must(422, "PUT", "/api/registry/retention", map[string]any{"keep_images": 5000})
+
+		tag := func(i int) string { return fmt.Sprintf("202612%02d-101500-abcdef", i) }
+		for i := 1; i <= 6; i++ {
+			reg.PutImage(id, tag(i), fmt.Appendf(nil, `{"schemaVersion":2,"config":{"size":10},"layers":[{"size":%d}]}`, i*1000))
+		}
+		reg.PutImage(id, "buildcache", []byte(`{"schemaVersion":2,"layers":[{"size":7}]}`))
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": reg.Host() + "/" + id + ":" + tag(2), "services": worker})
+
+		v := root.must(200, "GET", "/api/apps/"+id+"/images", nil)
+		if get(v, "keep") != float64(20) || len(get(v, "images").([]any)) != 6 || get(v, "cache", "tag") != "buildcache" {
+			t.Fatalf("images: %v", v)
+		}
+		if get(v, "images", 0, "tag") != tag(6) || get(v, "images", 0, "size") != float64(6010) || get(v, "images", 4, "kept") != "in use" {
+			t.Fatalf("images: %v", v)
+		}
+		root.must(200, "PUT", "/api/registry/retention", map[string]any{"keep_images": 2})
+		defer root.call("PUT", "/api/registry/retention", map[string]any{})
+		v = root.must(200, "GET", "/api/apps/"+id+"/images", nil)
+		kept := map[string]any{}
+		for _, img := range get(v, "images").([]any) {
+			kept[fmt.Sprint(get(img, "tag"))] = get(img, "kept")
+		}
+		if kept[tag(6)] != "newest" || kept[tag(5)] != "newest" || kept[tag(2)] != "in use" || kept[tag(4)] != nil || kept[tag(1)] != nil {
+			t.Fatalf("kept: %v", kept)
+		}
+
+		// By hand: refused while in use, and for the build cache.
+		if r := root.must(409, "DELETE", "/api/apps/"+id+"/images/"+tag(2), nil); !strings.Contains(fmt.Sprint(get(r, "error")), "the image of app") {
+			t.Fatalf("in use: %v", r)
+		}
+		root.must(400, "DELETE", "/api/apps/"+id+"/images/buildcache", nil)
+		root.must(404, "DELETE", "/api/apps/"+id+"/images/20260101-000000-000000", nil)
+		root.must(200, "DELETE", "/api/apps/"+id+"/images/"+tag(4), nil)
+		if reg.Has(id, tag(4)) {
+			t.Fatal("deleted image still there")
+		}
+
+		// The run deletes the rest that is neither new nor in use.
+		res := root.must(200, "POST", "/api/registry/retention/run", nil)
+		if get(res, "deleted") != float64(2) || get(res, "error") != nil {
+			t.Fatalf("run: %v", res)
+		}
+		for i, want := range map[int]bool{1: false, 2: true, 3: false, 5: true, 6: true} {
+			if reg.Has(id, tag(i)) != want {
+				t.Errorf("%s there: %v, want %v", tag(i), !want, want)
+			}
+		}
+		if !reg.Has(id, "buildcache") {
+			t.Error("build cache deleted")
+		}
+		if r := root.must(200, "GET", "/api/registry/retention", nil); get(r, "keep_images") != float64(2) || get(r, "last_run", "deleted") != float64(2) {
+			t.Fatalf("retention: %v", r)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

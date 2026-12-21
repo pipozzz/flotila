@@ -120,6 +120,12 @@ GET    /api/registry             the managed build registry (zot): domain, login
 PUT    /api/registry             {"domain","endpoint","region","bucket","access_key","secret_key"}:
                                  storage and domain; generates the login once (keys write-only)
 POST   /api/registry/test        same body → write and delete a test object in the bucket
+GET    /api/registry/retention   build image retention: keep_images (0 = default_keep_images, 20),
+                                 off, registry, last_run {last, apps, deleted, freed, total_deleted,
+                                 error} (admin); see [Build images](/guide/builds#build-images)
+PUT    /api/registry/retention   {"keep_images": 1-1000 or 0, "off": bool}
+POST   /api/registry/retention/run  prune every app's repository now → the run (409 while another
+                                 replica runs or without a build registry)
 GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups (every role)
 GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
                                  and their health, quorum, failure tolerance (admin); see
@@ -985,6 +991,14 @@ GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, e
                                  build whose repository config was invalid: status failed)
 GET    /api/apps/{id}/builds/{id}/logs
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
+GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
+                                 retention (on), images newest first [{tag, digest, size, created,
+                                 kept: newest|in use|shared|"" (deleted at the next run), in_use:
+                                 [why]}], cache {tag: buildcache, digest, size}; no registry:
+                                 registry "" and no images
+DELETE /api/apps/{id}/images/{tag}  delete a build image now (admin): its manifest by digest; 409
+                                 while in use or when a kept tag shares it, 400 for other tags
+                                 (the build cache)
 GET    /api/dbs
 GET    /api/dbs/{id}           spec, node with the data, linked apps
 PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup":{"schedule":"0 3 * * *"}}
@@ -1362,6 +1376,8 @@ repository (services, cron, release, env) applied with each build
 ([config in the repository](../guide/builds.md#config-in-the-repository));
 GET shows what the last build's file did in `repo_config`
 (`build`, `path`, `managed`, `declared`, `missing`, `error`, `none`).
+`keep_images` (1-1000): the newest build images kept in the build registry
+(default: the cluster's, 20; [build images](../guide/builds.md#build-images)).
 
 ```json
 PUT /api/apps/api

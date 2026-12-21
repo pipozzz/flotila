@@ -138,6 +138,9 @@ export const api = {
   scanApp: (id) => req('POST', `/api/apps/${enc(id)}/scan`),
   // Volume sizes (measured every hour): { volumes: [{name, service, volume, member, node, bytes, growth_per_day, measured, error, history}], last_run, every_seconds }
   appVolumes: (id) => req('GET', `/api/apps/${enc(id)}/volumes`),
+  // An app's build images in the build registry: kept (newest, in use) or not.
+  appImages: (id) => req('GET', `/api/apps/${enc(id)}/images`),
+  deleteAppImage: (id, tag) => req('DELETE', `/api/apps/${enc(id)}/images/${enc(tag)}`),
   dbVolumes: (id) => req('GET', `/api/dbs/${enc(id)}/volumes`),
   // Admin: every volume, the nodes' disks, the last run; measure now.
   volumes: () => req('GET', '/api/volumes'),
@@ -642,6 +645,10 @@ export const api = {
   registrySettings: () => req('GET', '/api/registry'),
   putRegistrySettings: (body) => req('PUT', '/api/registry', body),
   testRegistryStorage: (body) => req('POST', '/api/registry/test', body),
+  // Build image retention: the cluster default of keep_images, off, the last run.
+  imageRetention: () => req('GET', '/api/registry/retention'),
+  putImageRetention: (body) => req('PUT', '/api/registry/retention', body),
+  runImageRetention: () => req('POST', '/api/registry/retention/run'),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
   // Platform health checks (admin): {checked, status, counts, checks:[{id, category, title, status, finding, hint, docs, items}]}.
