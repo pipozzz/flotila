@@ -12647,6 +12647,147 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 	})
 
+	run("incident timelines and postmortems", func(t *testing.T) {
+		// An inbound alert opens an incident; its timeline records the
+		// page, the update, the acknowledgement, a note and the
+		// resolution in order; a postmortem is written by the admin,
+		// read by the deployer and published to a status page; MTTA and
+		// MTTR count it.
+		root.t = t
+		const pp = "itpostmortem"
+		root.must(200, "PUT", "/api/projects/"+pp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pp, nil)
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+		defer hook.Close()
+		root.must(200, "PUT", "/api/users/itpmdep", map[string]any{"role": "deployer", "projects": []string{pp}})
+		defer root.call("DELETE", "/api/users/itpmdep", nil)
+		root.must(200, "PUT", "/api/users/itpmdep/contacts", []any{map[string]any{"kind": "webhook", "url": hook.URL}})
+		tok := root.must(200, "POST", "/api/users/itpmdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		pol := pp + "--pager"
+		root.must(200, "PUT", "/api/oncall/policies/"+pol, map[string]any{"levels": []any{
+			map[string]any{"targets": []any{map[string]any{"type": "user", "name": "itpmdep"}}}}})
+		defer root.call("DELETE", "/api/oncall/policies/"+pol, nil)
+		ep := pp + "--gen"
+		gt := get(root.must(201, "PUT", "/api/oncall/inbound/"+ep, map[string]any{"format": "generic", "policy": pol}), "token").(string)
+		defer root.call("DELETE", "/api/oncall/inbound/"+ep, nil)
+		anon := &itClient{t: t, base: root.base}
+		list := func(q string) []any {
+			return root.must(200, "GET", "/api/oncall/incidents?project="+pp+q, nil).([]any)
+		}
+		defer func() {
+			for _, in := range list("&state=all") {
+				s.store.DeletePostmortem(fmt.Sprint(get(in, "id")))
+				s.store.DeleteOncallIncident(fmt.Sprint(get(in, "id")))
+			}
+		}()
+		wait := func(what string, ok func() bool) {
+			t.Helper()
+			for range 100 {
+				if ok() {
+					return
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			t.Fatalf("%s: %v", what, list("&state=all"))
+		}
+		anon.must(202, "POST", "/hooks/alerts/"+gt, map[string]any{"title": "Checkout down", "dedup_key": "co", "severity": "critical", "description": "502s"})
+		wait("opened", func() bool { return len(list("")) == 1 })
+		id := fmt.Sprint(get(list("")[0], "id"))
+		anon.must(202, "POST", "/hooks/alerts/"+gt, map[string]any{"title": "Checkout down", "dedup_key": "co", "severity": "critical", "description": "502s and 504s"})
+		wait("updated", func() bool { return strings.Contains(fmt.Sprint(get(list("")[0], "detail")), "504s") })
+
+		time.Sleep(1100 * time.Millisecond) // whole seconds for MTTA
+		dep.must(200, "POST", "/api/oncall/incidents/"+id+"/ack", nil)
+		if n := len(list("&state=acknowledged")); n != 1 || len(list("&state=unacknowledged")) != 0 {
+			t.Fatalf("acknowledged: %d", n)
+		}
+		dep.must(422, "POST", "/api/oncall/incidents/"+id+"/notes", map[string]any{"text": " "})
+		dep.must(200, "POST", "/api/oncall/incidents/"+id+"/notes", map[string]any{"text": "Rolled back to v41."})
+		time.Sleep(1100 * time.Millisecond)
+		in := dep.must(200, "POST", "/api/oncall/incidents/"+id+"/resolve", nil)
+		dep.must(200, "POST", "/api/oncall/incidents/"+id+"/notes", map[string]any{"text": "Cause: a bad config map."}) // resolved: still notes
+
+		var kinds []string
+		var page any
+		for _, n := range get(in, "log").([]any) {
+			kinds = append(kinds, fmt.Sprint(get(n, "kind")))
+			if get(n, "kind") == "page" && get(n, "target") == "itpmdep" {
+				page = n
+			}
+		}
+		if strings.Join(kinds, " ") != "opened page page update ack note resolved" {
+			t.Fatalf("timeline %v: %v", kinds, get(in, "log"))
+		}
+		if get(page, "method") != "webhook" || get(page, "result") != "sent" || get(page, "level") != 1.0 {
+			t.Fatalf("page entry %v", page)
+		}
+		if n := get(in, "log", 5); get(n, "by") != "itpmdep" || get(n, "text") != "Rolled back to v41." {
+			t.Fatalf("note %v", n)
+		}
+
+		// Filters and pages.
+		if len(list("&state=resolved&days=1")) != 1 || len(list("")) != 0 || len(list("&state=all&limit=1&offset=1")) != 0 {
+			t.Fatal("filters")
+		}
+		root.must(422, "GET", "/api/oncall/incidents?state=closed", nil)
+
+		// The postmortem: admins write it, viewers read it.
+		root.must(404, "GET", "/api/oncall/incidents/"+id+"/postmortem", nil)
+		pmBody := map[string]any{"summary": "Checkout returned **502** for 3 minutes.", "impact": "About 40 failed orders.",
+			"root_cause": "A config map with a wrong upstream.", "action_items": []any{map[string]any{"text": "Validate config maps in CI", "owner": "itpmdep"}}}
+		dep.must(403, "PUT", "/api/oncall/incidents/"+id+"/postmortem", pmBody)
+		root.must(422, "PUT", "/api/oncall/incidents/"+id+"/postmortem", map[string]any{"status": "published"})
+		pm := root.must(200, "PUT", "/api/oncall/incidents/"+id+"/postmortem", pmBody)
+		if get(pm, "status") != "draft" || get(pm, "author") != "root" || get(pm, "action_items", 0, "owner") != "itpmdep" {
+			t.Fatalf("postmortem %v", pm)
+		}
+		if get(dep.must(200, "GET", "/api/oncall/incidents/"+id+"/postmortem", nil), "summary") != get(pmBody, "summary") {
+			t.Fatal("the deployer does not read it")
+		}
+		if got := root.must(200, "GET", "/api/oncall/incidents/"+id, nil); get(got, "postmortem") != "draft" {
+			t.Fatalf("incident %v", got)
+		}
+
+		// Published to a status page of the project: a new resolved
+		// incident; publishing again rewrites the same update.
+		page = "itpostmortem-status"
+		root.must(200, "PUT", "/api/status-pages/"+page.(string), map[string]any{"project": pp, "title": "Status", "components": []any{}})
+		defer root.call("DELETE", "/api/status-pages/"+page.(string), nil)
+		dep.must(403, "POST", "/api/oncall/incidents/"+id+"/postmortem/publish", map[string]any{"page": page})
+		root.must(422, "POST", "/api/oncall/incidents/"+id+"/postmortem/publish", map[string]any{"page": "nope"})
+		pub := root.must(200, "POST", "/api/oncall/incidents/"+id+"/postmortem/publish", map[string]any{"page": page, "title": "Checkout errors"})
+		si := fmt.Sprint(get(pub, "status_incident", "id"))
+		if get(pub, "postmortem", "status") != "published" || get(pub, "postmortem", "published", "incident") != si ||
+			get(pub, "status_incident", "status") != "resolved" || !strings.Contains(fmt.Sprint(get(pub, "status_incident", "updates", 0, "message")), "Postmortem: Checkout returned 502 for 3 minutes.") {
+			t.Fatalf("published %v", pub)
+		}
+		pub = root.must(200, "POST", "/api/oncall/incidents/"+id+"/postmortem/publish", map[string]any{"page": page, "incident": si, "message": "Postmortem: corrected."})
+		sp := root.must(200, "GET", "/api/status-pages/"+page.(string), nil)
+		if n := len(get(sp, "incidents").([]any)); n != 1 || len(get(sp, "incidents", 0, "updates").([]any)) != 1 || get(sp, "incidents", 0, "updates", 0, "message") != "Postmortem: corrected." {
+			t.Fatalf("status page %v", get(sp, "incidents"))
+		}
+		got := root.must(200, "GET", "/api/oncall/incidents/"+id, nil)
+		if get(got, "postmortem") != "published" || !strings.Contains(fmt.Sprint(get(got, "log")), "postmortem published to status page "+page.(string)) {
+			t.Fatalf("incident after publishing %v", got)
+		}
+
+		// MTTA and MTTR over 30 days.
+		st := root.must(200, "GET", "/api/oncall/incidents/stats?days=30&project="+pp, nil)
+		ps := get(st, "projects").([]any)
+		if len(ps) != 1 || get(ps[0], "incidents") != 1.0 || get(ps[0], "acknowledged") != 1.0 || get(ps[0], "resolved") != 1.0 {
+			t.Fatalf("stats %v", st)
+		}
+		if a, r := get(ps[0], "mtta_s").(float64), get(ps[0], "mttr_s").(float64); a < 1 || r < 2 || r < a {
+			t.Fatalf("mtta %v mttr %v", a, r)
+		}
+		root.must(422, "GET", "/api/oncall/incidents/stats?days=365", nil)
+		root.must(204, "DELETE", "/api/oncall/incidents/"+id+"/postmortem", nil)
+		if got := root.must(200, "GET", "/api/oncall/incidents/"+id, nil); get(got, "postmortem") != nil {
+			t.Fatalf("after deleting the postmortem %v", got)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

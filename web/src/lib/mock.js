@@ -1287,11 +1287,22 @@ const oncallIncidents = [
   { id: 'shop--inc-7f3a91c2', project: 'shop', policy: 'shop--urgent', alert_key: 'latency_high/shop--production--web#shop-latency', rule: 'shop-latency', event: 'latency_high',
     name: 'shop--production--web', detail: 'p95 latency 1240 ms (threshold 800 ms) for 10 min', started: new Date(Date.now() - 7 * 60e3).toISOString(), level: 0, round: 0,
     next_at: new Date(Date.now() + 8 * 60e3).toISOString(), paged: [{ type: 'user', name: 'peter' }],
-    log: [{ time: new Date(Date.now() - 7 * 60e3).toISOString(), text: 'opened by rule shop-latency' }, { time: new Date(Date.now() - 7 * 60e3).toISOString(), text: 'level 1 paged: peter' }] },
+    log: [{ time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'opened', by: 'rule shop-latency', text: 'opened by rule shop-latency' },
+      { time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'page', level: 1, target: 'peter', method: 'slack', result: 'sent', text: 'paged user peter' },
+      { time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'page', level: 1, target: 'peter', method: 'email', result: 'dial tcp: i/o timeout', text: 'paged user peter' },
+      { time: new Date(Date.now() - 7 * 60e3).toISOString(), kind: 'page', level: 1, text: 'level 1 paged: peter' }] },
   { id: 'shop--inc-1c09d4e8', project: 'shop', policy: 'shop--urgent', alert_key: 'service_down/shop--production--worker#service_down', rule: 'service_down', event: 'service_down',
     name: 'shop--production--worker', detail: '0 of 2 instances running', started: new Date(Date.now() - 3 * 86400e3).toISOString(), level: 0, round: 0,
     acked: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), acked_by: 'eva', resolved: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), paged: [{ type: 'user', name: 'eva' }],
-    log: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), text: 'level 1 paged: eva' }, { time: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), text: 'acknowledged by eva' }, { time: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), text: 'resolved: the alert cleared' }] },
+    postmortem: 'published',
+    log: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), kind: 'opened', by: 'rule service_down', text: 'opened by rule service_down' },
+      { time: new Date(Date.now() - 3 * 86400e3).toISOString(), kind: 'page', level: 1, target: 'eva', method: 'telegram', result: 'sent', text: 'paged user eva' },
+      { time: new Date(Date.now() - 3 * 86400e3).toISOString(), kind: 'page', level: 1, text: 'level 1 paged: eva' },
+      { time: new Date(Date.now() - 3 * 86400e3 + 120e3).toISOString(), kind: 'ack', by: 'eva', text: 'acknowledged by eva' },
+      { time: new Date(Date.now() - 3 * 86400e3 + 300e3).toISOString(), kind: 'note', by: 'eva', text: 'The worker OOMs on the nightly export; raised memory to 512 MB.' },
+      { time: new Date(Date.now() - 3 * 86400e3 + 900e3).toISOString(), kind: 'resolved', text: 'resolved: the alert cleared' },
+      { time: new Date(Date.now() - 2 * 86400e3).toISOString(), kind: 'postmortem', by: 'peter', text: 'postmortem started (draft)' },
+      { time: new Date(Date.now() - 2 * 86400e3 + 3600e3).toISOString(), kind: 'postmortem', by: 'peter', text: 'postmortem published to status page shop' }] },
 ]
 let oncallSettings = { public_url: '' }
 // Inbound alert endpoints: an Alertmanager one with two payloads, the
@@ -1310,7 +1321,32 @@ oncallIncidents.unshift({ id: 'shop--inc-b2d4e6f8', project: 'shop', policy: 'sh
   name: 'PostgresReplicationLag', detail: 'replica pg-2 is 94 s behind\nseverity: critical\nlabels: instance=pg-2\nhttp://prometheus:9090/graph\nfrom shop--prometheus',
   source: 'shop--prometheus', severity: 'critical', url: 'http://prometheus:9090/graph', labels: { alertname: 'PostgresReplicationLag', severity: 'critical', instance: 'pg-2' },
   started: new Date(Date.now() - 25 * 60e3).toISOString(), level: 0, round: 0, acked: new Date(Date.now() - 20 * 60e3).toISOString(), acked_by: 'peter', paged: [{ type: 'user', name: 'peter' }],
-  log: [{ time: new Date(Date.now() - 25 * 60e3).toISOString(), text: 'opened by shop--prometheus' }, { time: new Date(Date.now() - 25 * 60e3).toISOString(), text: 'level 1 paged: peter' }, { time: new Date(Date.now() - 20 * 60e3).toISOString(), text: 'acknowledged by peter' }] })
+  log: [{ time: new Date(Date.now() - 25 * 60e3).toISOString(), kind: 'opened', by: 'shop--prometheus', text: 'opened by shop--prometheus' },
+    { time: new Date(Date.now() - 25 * 60e3).toISOString(), kind: 'page', level: 1, target: 'peter', method: 'slack', result: 'sent', text: 'paged user peter' },
+    { time: new Date(Date.now() - 25 * 60e3).toISOString(), kind: 'page', level: 1, text: 'level 1 paged: peter' },
+    { time: new Date(Date.now() - 22 * 60e3).toISOString(), kind: 'update', by: 'shop--prometheus', text: 'updated by shop--prometheus (severity critical): replica pg-2 is 94 s behind' },
+    { time: new Date(Date.now() - 20 * 60e3).toISOString(), kind: 'ack', by: 'peter', text: 'acknowledged by peter' }] })
+// Older resolved incidents (the Incidents page: pages, MTTA/MTTR).
+for (let i = 0; i < 32; i++) {
+  const started = Date.now() - (4 + i * 2.6) * 86400e3, project = i % 3 ? 'shop' : 'blog'
+  const ack = (2 + (i * 7) % 11) * 60e3, res = ack + (10 + (i * 13) % 50) * 60e3
+  oncallIncidents.push({ id: `${project}--inc-${(0x3a00f0 + i * 7919).toString(16).padStart(8, '0')}`, project, policy: `${project}--urgent`,
+    alert_key: `check_down/${project}--api#${i}`, rule: 'check_down', event: 'check_down', name: `${project}--api`, detail: 'HTTP 502 from /healthz for 3 min',
+    started: new Date(started).toISOString(), level: 0, round: 0, acked: new Date(started + ack).toISOString(), acked_by: i % 2 ? 'eva' : 'peter',
+    resolved: new Date(started + res).toISOString(), paged: [{ type: 'user', name: 'peter' }],
+    log: [{ time: new Date(started).toISOString(), kind: 'opened', by: 'rule check_down', text: 'opened by rule check_down' },
+      { time: new Date(started + ack).toISOString(), kind: 'ack', by: i % 2 ? 'eva' : 'peter', text: `acknowledged by ${i % 2 ? 'eva' : 'peter'}` },
+      { time: new Date(started + res).toISOString(), kind: 'resolved', text: 'resolved: the alert cleared' }] })
+}
+const postmortems = {
+  'shop--inc-1c09d4e8': { incident: 'shop--inc-1c09d4e8', project: 'shop', status: 'published', author: 'peter', updated: new Date(Date.now() - 2 * 86400e3 + 3600e3).toISOString(),
+    summary: 'The **worker** ran out of memory during the nightly export and stopped processing orders for 15 minutes.',
+    impact: '- About 120 orders waited up to 15 minutes for confirmation emails\n- No orders were lost',
+    root_cause: '## What happened\nThe export loads every order of the day into memory. Black Friday tripled the volume; the task hit its `256 MB` limit and was killed.\n\nSee the [memory chart](https://grafana.example.com/d/worker).',
+    action_items: [{ text: 'Stream the export instead of loading it whole', owner: 'eva', done: false }, { text: 'Raise the worker memory to 512 MB', owner: 'eva', done: true },
+      { text: 'Add a memory_high alert rule with escalation for the worker', owner: 'peter', done: false }],
+    published: { page: 'shop', incident: 'f6e5d4c3b2a1', update: new Date(Date.now() - 2 * 86400e3 + 3600e3).toISOString(), by: 'peter' } },
+}
 const myContacts = [{ kind: 'slack', url: 'https://hooks.slack.com/services/T000/B000/XXXX' }, { kind: 'email', to: ['peter@example.com'], via: 'ops-mail' }]
 function onCallAt(sc, t) {
   for (const o of [...(sc.overrides ?? [])].reverse()) if (t >= new Date(o.from) && t < new Date(o.until)) return [o.user, 'override']
@@ -1395,7 +1431,65 @@ function mockOncall(method, p, url, body) {
     const token = 'fal_' + Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
     return { endpoint: structuredClone(ep), token, url: `/hooks/alerts/${token}` }
   }
-  if (p === '/api/oncall/incidents') return structuredClone(oncallIncidents.filter((x) => url.searchParams.get('all') === 'true' || !x.resolved))
+  if (p === '/api/oncall/incidents') {
+    const q = url.searchParams, state = q.get('state') || (q.get('all') === 'true' ? 'all' : 'open')
+    const from = q.get('days') ? Date.now() - +q.get('days') * 86400e3 : 0
+    const st = (x) => x.resolved ? 'resolved' : x.acked ? 'acknowledged' : 'unacknowledged'
+    const list = oncallIncidents.filter((x) => (!q.get('project') || x.project === q.get('project')) && new Date(x.started) >= from &&
+      (state === 'all' || (state === 'open' ? !x.resolved : st(x) === state))).sort((a, b) => new Date(b.started) - new Date(a.started))
+    const off = +(q.get('offset') ?? 0), lim = +(q.get('limit') || list.length)
+    return structuredClone(list.slice(off, off + lim))
+  }
+  if (p === '/api/oncall/incidents/stats') {
+    const days = +(url.searchParams.get('days') || 30), from = Date.now() - days * 86400e3, by = {}
+    for (const x of oncallIncidents) {
+      if (new Date(x.started) < from || (url.searchParams.get('project') && x.project !== url.searchParams.get('project'))) continue
+      const s = (by[x.project] ??= { project: x.project, incidents: 0, acknowledged: 0, resolved: 0, open: 0, a: 0, r: 0 })
+      s.incidents++
+      if (x.acked) { s.acknowledged++; s.a += (new Date(x.acked) - new Date(x.started)) / 1000 }
+      if (x.resolved) { s.resolved++; s.r += (new Date(x.resolved) - new Date(x.started)) / 1000 } else s.open++
+    }
+    return { days, projects: Object.values(by).sort((a, b) => a.project.localeCompare(b.project)).map(({ a, r, ...s }) =>
+      ({ ...s, mtta_s: s.acknowledged ? Math.round(a / s.acknowledged) : 0, mttr_s: s.resolved ? Math.round(r / s.resolved) : 0 })) }
+  }
+  if ((m = p.match(/^\/api\/oncall\/incidents\/([^/]+?)\/(notes|postmortem)(\/publish)?$/))) {
+    const id = decodeURIComponent(m[1]), inc = oncallIncidents.find((x) => x.id === id) ?? fail(404, 'not found')
+    const now = new Date().toISOString()
+    if (m[2] === 'notes') {
+      const text = (body?.text ?? '').trim()
+      if (!text || text.length > 2000) fail(422, 'text: 1 to 2000 characters')
+      inc.log.push({ time: now, kind: 'note', by: me.name, text })
+      return structuredClone(inc)
+    }
+    const pm = postmortems[id]
+    if (m[3]) {
+      if (!pm) fail(404, 'no postmortem yet: write one first')
+      const page = statusPagesMock.find((x) => x.name === body.page && x.project === inc.project) ?? fail(422, `page: no status page "${body.page}" in project ${inc.project}`)
+      let si = body.incident ? page.incidents.find((x) => x.id === body.incident) ?? fail(422, `incident: no incident "${body.incident}" on status page ${body.page}`) : null
+      if (!si) {
+        si = { id: Math.random().toString(16).slice(2, 14), title: body.title || inc.name, impact: body.impact || 'minor', status: 'resolved', created: now, resolved: now, updates: [] }
+        page.incidents.unshift(si)
+      }
+      const prev = pm.published?.page === body.page && pm.published?.incident === si.id ? si.updates.find((u) => u.time === pm.published.update) : null
+      const upd = prev ?? { time: now, status: si.status, by: me.name }
+      upd.message = body.message
+      if (!prev) si.updates.unshift(upd)
+      Object.assign(pm, { status: 'published', updated: now, published: { page: body.page, incident: si.id, update: upd.time, by: me.name } })
+      inc.postmortem = 'published'
+      inc.log.push({ time: now, kind: 'postmortem', by: me.name, text: `postmortem published to status page ${body.page}` })
+      return { postmortem: structuredClone(pm), status_incident: structuredClone(si) }
+    }
+    if (method === 'GET') return pm ? structuredClone(pm) : fail(404, 'no postmortem yet')
+    if (method === 'DELETE') { delete postmortems[id]; delete inc.postmortem; inc.log.push({ time: now, kind: 'postmortem', by: me.name, text: 'postmortem deleted' }); return null }
+    const status = body.status || 'draft'
+    if (status === 'published' && !body.summary?.trim()) fail(422, 'summary: required to publish')
+    if ((body.action_items ?? []).some((a) => !a.text?.trim())) fail(422, 'action item: text: 1 to 300 characters')
+    if (!pm || pm.status !== status) inc.log.push({ time: now, kind: 'postmortem', by: me.name, text: pm ? `postmortem ${status}` : `postmortem started (${status})` })
+    postmortems[id] = { incident: id, project: inc.project, summary: body.summary ?? '', impact: body.impact ?? '', root_cause: body.root_cause ?? '',
+      action_items: body.action_items ?? [], status, author: me.name, updated: now, published: pm?.published }
+    inc.postmortem = status
+    return structuredClone(postmortems[id])
+  }
   if ((m = p.match(/^\/api\/oncall\/incidents\/([^/]+?)(\/(ack|resolve))?$/))) {
     const inc = oncallIncidents.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'not found')
     if (!m[3]) return structuredClone(inc)
@@ -1404,10 +1498,10 @@ function mockOncall(method, p, url, body) {
     if (m[3] === 'ack') {
       if (inc.acked) fail(409, `already acknowledged by ${inc.acked_by}`)
       Object.assign(inc, { acked: now, acked_by: me.name, next_at: undefined })
-      inc.log.push({ time: now, text: `acknowledged by ${me.name}` })
+      inc.log.push({ time: now, kind: 'ack', by: me.name, text: `acknowledged by ${me.name}` })
     } else {
       Object.assign(inc, { resolved: now, next_at: undefined })
-      inc.log.push({ time: now, text: `resolved: by ${me.name}` })
+      inc.log.push({ time: now, kind: 'resolved', by: me.name, text: `resolved: by ${me.name}` })
     }
     return structuredClone(inc)
   }

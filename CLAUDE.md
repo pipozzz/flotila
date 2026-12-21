@@ -378,7 +378,15 @@ endpoints per project at `/hooks/alerts/<token>` (Alertmanager, Grafana,
 generic JSON) open, update and resolve incidents that page the endpoint's
 policy, dedup by fingerprint with a CAS record, 202 then paged in the
 background, last payloads kept; `server/inboundalerts.go`,
-`store/inboundalerts.go`); edge client IP behind a CDN
+`store/inboundalerts.go`; incident timelines: typed `log` entries (opened, page with
+target/method/result, escalated, update, ack, resolved, note, postmortem) capped at 200
+entries/32 KiB keeping the first, notes `POST /api/oncall/incidents/{id}/notes`, filters
+and pages on the list, MTTA/MTTR `GET /api/oncall/incidents/stats` (also in digests),
+resolved ones kept 90 days or while a postmortem exists; postmortems in
+`flotila/postmortems/<incident>` (Markdown rendered without HTML, action items,
+draft/published, admins write), published as plain text to a status page incident of the
+project (rewrites its own update); `server/incidents.go`, `server/postmortems.go`,
+`store/postmortems.go`, Incidents and Incident pages, `web/src/lib/markdown.js`); edge client IP behind a CDN
 (`TRUSTED_PROXIES`); custom domain verification (TXT `_flotila-challenge.<domain>` per
 project claim, wildcards proven at the apex, most specific claim owns a
 name, checked in putApp/putProject, in-use names grandfathered, free

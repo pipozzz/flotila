@@ -349,7 +349,11 @@ func (s *Server) inboundFiring(e *store.AlertEndpoint, a inboundAlert, now time.
 					return "", nil // repeated notification
 				}
 				in.Detail, in.Severity, in.URL, in.Labels = detail, a.Severity, a.URL, a.Labels
-				in.Note(now, "updated by "+e.ID)
+				text := "updated by " + e.ID
+				if a.Severity != "" {
+					text += " (severity " + a.Severity + ")"
+				}
+				in.Add(store.OncallNote{Time: now, Kind: "update", By: e.ID, Text: text + ": " + firstLine(detail)})
 				if err := s.store.PutOncallIncident(in); err != nil {
 					continue // changed meanwhile: read again
 				}
@@ -371,7 +375,7 @@ func (s *Server) inboundFiring(e *store.AlertEndpoint, a inboundAlert, now time.
 		if !ok {
 			continue // another replica opened it: update that one
 		}
-		in.Note(now, "opened by "+e.ID)
+		in.Add(store.OncallNote{Time: now, Kind: "opened", By: e.ID, Text: "opened by " + e.ID})
 		if pol, err := s.store.GetPolicy(e.Policy); err != nil {
 			in.Note(now, fmt.Sprintf("policy %s: %v; nobody paged", e.Policy, err))
 		} else {
@@ -397,7 +401,7 @@ func (s *Server) inboundResolved(e *store.AlertEndpoint, a inboundAlert, now tim
 	what := ""
 	in, err := s.store.GetOncallIncident(cur)
 	if err == nil && in.Open() {
-		if err := s.closeIncident(in, "resolved at "+e.ID, a.detail(e.ID), now); err != nil {
+		if err := s.closeIncident(in, "resolved at "+e.ID, "", a.detail(e.ID), now); err != nil {
 			return "", err
 		}
 		what = "closed"

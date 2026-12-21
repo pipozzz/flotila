@@ -27,7 +27,8 @@ import (
 
 const (
 	oncallLease     = time.Minute
-	oncallKeep      = 30 * 24 * time.Hour // resolved incidents
+	oncallKeep      = 30 * 24 * time.Hour // past overrides
+	incidentKeep    = 90 * 24 * time.Hour // resolved incidents without a postmortem
 	oncallRepeatMin = 5 * time.Minute
 	shiftsMaxDays   = 31
 )
@@ -284,21 +285,27 @@ func (s *Server) contactChannel(user string, i int, c store.Contact) (*store.Cha
 	return ch, nil
 }
 
-// send delivers e to a paged target (a user's contacts or a channel) and
-// notes the outcome.
-func (s *Server) send(in *store.OncallIncident, t store.PageTarget, e event, now time.Time) {
+// delivery is the outcome of sending to one channel of a target
+// (Method "": the target could not be reached at all).
+type delivery struct {
+	Method string
+	Err    error
+}
+
+// send delivers e to a paged target (a user's contacts or a channel).
+func (s *Server) send(in *store.OncallIncident, t store.PageTarget, e event) []delivery {
 	var chans []*store.Channel
+	var out []delivery
 	switch t.Type {
 	case "user":
 		cs, err := s.store.Contacts(t.Name)
 		if err != nil || len(cs) == 0 {
-			in.Note(now, fmt.Sprintf("%s has no contact methods", t.Name))
-			return
+			return []delivery{{Err: errors.New("no contact methods")}}
 		}
 		for i, c := range cs {
 			ch, err := s.contactChannel(t.Name, i, c)
 			if err != nil {
-				in.Note(now, fmt.Sprintf("%s: %v", t.Name, err))
+				out = append(out, delivery{Method: c.Kind, Err: err})
 				continue
 			}
 			chans = append(chans, ch)
@@ -306,15 +313,35 @@ func (s *Server) send(in *store.OncallIncident, t store.PageTarget, e event, now
 	case "channel":
 		ch, err := s.store.GetChannel(t.Name)
 		if err != nil {
-			in.Note(now, fmt.Sprintf("channel %s: %v", t.Name, err))
-			return
+			return []delivery{{Err: err}}
 		}
 		chans = append(chans, ch)
 	}
 	for _, ch := range chans {
-		if err := deliver(ch, e); err != nil {
+		err := deliver(ch, e)
+		if err != nil {
 			slog.Warn("oncall: delivery failed", "incident", in.ID, "to", t.Name, "kind", ch.Kind, "err", err)
-			in.Note(now, fmt.Sprintf("%s %s (%s): %v", t.Type, t.Name, ch.Kind, err))
+		}
+		out = append(out, delivery{Method: ch.Kind, Err: err})
+	}
+	return out
+}
+
+// deliveryText is a failed delivery as a line of the timeline.
+func deliveryText(t store.PageTarget, d delivery) string {
+	if d.Method == "" {
+		return fmt.Sprintf("%s %s: %v", t.Type, t.Name, d.Err)
+	}
+	return fmt.Sprintf("%s %s (%s): %v", t.Type, t.Name, d.Method, d.Err)
+}
+
+// tell sends e to everyone paged so far, noting failures.
+func (s *Server) tell(in *store.OncallIncident, e event, now time.Time) {
+	for _, t := range in.Paged {
+		for _, d := range s.send(in, t, e) {
+			if d.Err != nil {
+				in.Note(now, deliveryText(t, d))
+			}
 		}
 	}
 }
@@ -340,13 +367,20 @@ func (s *Server) pageLevel(in *store.OncallIncident, p *store.EscalationPolicy, 
 			}
 			target = store.PageTarget{Type: "user", Name: u}
 		}
-		s.send(in, target, e, now)
+		for _, d := range s.send(in, target, e) {
+			res := "sent"
+			if d.Err != nil {
+				res = d.Err.Error()
+			}
+			in.Add(store.OncallNote{Time: now, Kind: "page", Level: in.Level + 1, Target: target.Name, Method: d.Method, Result: res,
+				Text: fmt.Sprintf("paged %s %s", target.Type, target.Name)})
+		}
 		who = append(who, target.Name)
 		if !slices.Contains(in.Paged, target) {
 			in.Paged = append(in.Paged, target)
 		}
 	}
-	in.Note(now, fmt.Sprintf("level %d paged: %s", in.Level+1, strings.Join(who, ", ")))
+	in.Add(store.OncallNote{Time: now, Kind: "page", Level: in.Level + 1, Text: fmt.Sprintf("level %d paged: %s", in.Level+1, strings.Join(who, ", "))})
 	switch {
 	case in.Level+1 < len(p.Levels):
 		in.NextAt = now.Add(time.Duration(p.Levels[in.Level+1].DelayMinutes) * time.Minute)
@@ -372,12 +406,19 @@ func (s *Server) openIncident(rule *store.AlertRule, e event, now time.Time) {
 	}
 	for _, in := range ins {
 		if in.Open() && in.AlertKey == e.alertKey {
+			if e.Detail != "" && e.Detail != in.Detail { // fired again with news: on the timeline
+				in.Detail = e.Detail
+				in.Add(store.OncallNote{Time: now, Kind: "update", By: "rule " + rule.Name, Text: "updated by rule " + rule.Name + ": " + firstLine(e.Detail)})
+				if err := s.store.PutOncallIncident(in); err != nil {
+					slog.Info("oncall: update incident", "incident", in.ID, "err", err)
+				}
+			}
 			return
 		}
 	}
 	in := &store.OncallIncident{ID: p.Project + app.Sep + "inc-" + randomHex(4), Project: p.Project, Policy: p.ID, AlertKey: e.alertKey,
 		Rule: rule.Name, Event: e.Event, Name: e.Name, Detail: e.Detail, Started: now, Token: randomHex(16)}
-	in.Note(now, "opened by rule "+rule.Name)
+	in.Add(store.OncallNote{Time: now, Kind: "opened", By: "rule " + rule.Name, Text: "opened by rule " + rule.Name})
 	s.pageLevel(in, p, now)
 	if err := s.store.PutOncallIncident(in); err != nil {
 		slog.Warn("oncall: open incident", "err", err)
@@ -397,18 +438,16 @@ func (s *Server) resolveIncidents(alertKey string, detail string, now time.Time)
 		if !in.Open() || in.AlertKey != alertKey {
 			continue
 		}
-		s.closeIncident(in, "the alert cleared", detail, now)
+		s.closeIncident(in, "the alert cleared", "", detail, now)
 	}
 }
 
-// closeIncident resolves in and sends the resolution to everyone paged.
-func (s *Server) closeIncident(in *store.OncallIncident, why, detail string, now time.Time) error {
+// closeIncident resolves in and sends the resolution to everyone paged;
+// by is the user who resolved it ("" when the alert did).
+func (s *Server) closeIncident(in *store.OncallIncident, why, by, detail string, now time.Time) error {
 	in.Resolved, in.NextAt = now, time.Time{}
-	in.Note(now, "resolved: "+why)
-	e := s.incidentEvent(in, now, detail, true)
-	for _, t := range in.Paged {
-		s.send(in, t, e, now)
-	}
+	in.Add(store.OncallNote{Time: now, Kind: "resolved", By: by, Text: "resolved: " + why})
+	s.tell(in, s.incidentEvent(in, now, detail, true), now)
 	if err := s.store.PutOncallIncident(in); err != nil {
 		return err
 	}
@@ -425,11 +464,8 @@ func (s *Server) ackIncident(in *store.OncallIncident, by string, now time.Time)
 		return fmt.Errorf("already acknowledged by %s", in.AckedBy)
 	}
 	in.Acked, in.AckedBy, in.NextAt = now, by, time.Time{}
-	in.Note(now, "acknowledged by "+by)
-	e := s.incidentEvent(in, now, fmt.Sprintf("%s\nAcknowledged by %s.", in.Detail, by), false)
-	for _, t := range in.Paged {
-		s.send(in, t, e, now)
-	}
+	in.Add(store.OncallNote{Time: now, Kind: "ack", By: by, Text: "acknowledged by " + by})
+	s.tell(in, s.incidentEvent(in, now, fmt.Sprintf("%s\nAcknowledged by %s.", in.Detail, by), false), now)
 	if err := s.store.PutOncallIncident(in); err != nil {
 		return err
 	}
@@ -494,7 +530,7 @@ func (s *Server) escalateOnce(now time.Time) {
 	}
 	for _, in := range ins {
 		if !in.Open() {
-			if now.Sub(in.Resolved) > oncallKeep {
+			if now.Sub(in.Resolved) > incidentKeep && in.Postmortem == "" {
 				s.store.DeleteOncallIncident(in.ID)
 			}
 			continue
@@ -512,6 +548,11 @@ func (s *Server) escalateOnce(now time.Time) {
 			} else {
 				in.Round, in.Level = in.Round+1, 0
 			}
+			text := fmt.Sprintf("escalated to level %d", in.Level+1)
+			if in.Round > 0 {
+				text += fmt.Sprintf(" (round %d)", in.Round+1)
+			}
+			in.Add(store.OncallNote{Time: now, Kind: "escalated", Level: in.Level + 1, Text: text})
 			s.pageLevel(in, p, now)
 		}
 		if err := s.store.PutOncallIncident(in); err != nil { // acknowledged meanwhile: the ack wins
