@@ -800,6 +800,9 @@ type Project struct {
 	// Digest: the weekly or daily summary (app/digest.go). Omitted in a
 	// PUT keeps it; {} removes it.
 	Digest *Digest `json:"digest,omitempty"`
+	// Backups: the project's backup settings (app/backuppins.go).
+	// Omitted in a PUT keeps them; {} removes them.
+	Backups *BackupPolicy `json:"backups,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -908,6 +911,9 @@ func (p *Project) Validate() error {
 		}
 	}
 	errs = append(errs, p.validateFreezes()...)
+	if err := p.Backups.Validate(); err != nil {
+		errs = append(errs, err)
+	}
 	if p.Digest != nil {
 		if err := p.Digest.Validate(); err != nil {
 			errs = append(errs, err)

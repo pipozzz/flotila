@@ -441,6 +441,21 @@ nodes marked `*`, nodes with a hint `!` and the hints below;
 `analyze` runs the statement (rolled back). `-json` prints the API's
 answer. See [Explain](/guide/databases#explain).
 
+## Backups and pins
+
+```sh
+flotila db backup shop/production/main                  # run the backup now
+flotila db backup shop/production/main -pin -note "before the v2.4 migration"
+flotila db pin shop/production/main 4f2a91c0 -note "kept for the audit"
+flotila db pin shop/production/main 9c03e1aa -copy      # in the second repository
+flotila db unpin shop/production/main 4f2a91c0          # the project's admins
+```
+
+`-pin` pins the backup's snapshots when it ends (in both repositories with
+`backup.copy`); `pin` pins a snapshot that exists (an ID or its short ID
+from the Backups tab). Retention keeps pinned snapshots until they are
+unpinned. See [Pinned backups](/guide/databases#pinned-backups).
+
 ## Temporary database credentials
 
 ```sh

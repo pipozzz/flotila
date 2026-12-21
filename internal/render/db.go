@@ -360,7 +360,7 @@ DBPORT={{ .Port }}
 			// The dump snapshot keeps its path; the base backup is a
 			// snapshot of its own (BaseTag), with the same retention.
 			bj.dump(d.Image(), script+"\n"+baseBackup, addr)
-			bj.also = fmt.Sprintf(`restic backup --host flotila --tag %[1]s /alloc/data/base; restic forget --host flotila --tag %[1]s %[2]s; `, BaseTag(d.ID), d.Backup.Retention())
+			bj.also = fmt.Sprintf(`restic backup --host flotila --tag %[1]s /alloc/data/base; restic forget --host flotila --tag %[1]s %[2]s `+KeepPinned+`; `, BaseTag(d.ID), d.Backup.Retention())
 			return bj.finishPolicy("/alloc/data/"+DumpFile["postgres"], d.Backup.Retention(), d.Backup.Copy)
 		}
 	case "mysql":

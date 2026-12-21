@@ -417,7 +417,8 @@ SQLite in the middle of a write) may need a quiet moment; real databases
 belong in [flotila's databases](/guide/databases), which dump consistently.
 In the UI: **What to back up → Service volumes** in the app form; the
 app's **Backups** tab lists the snapshots and has **Back up now**
-(`POST /api/apps/{id}/backups`). A [rollout](/guide/rollouts) with
+(`POST /api/apps/{id}/backups`); a snapshot can be
+[pinned](/guide/databases#pinned-backups) so retention keeps it. A [rollout](/guide/rollouts) with
 pre-change backups runs it before changing the app.
 
 A restore (admin) picks a snapshot, which names its service:

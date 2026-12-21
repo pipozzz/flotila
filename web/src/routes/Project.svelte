@@ -25,6 +25,7 @@
   import ImageSignatures from '../components/ImageSignatures.svelte'
   import AccessPolicy from '../components/AccessPolicy.svelte'
   import TerminalPolicy from '../components/TerminalPolicy.svelte'
+  import BackupPinPolicy from '../components/BackupPinPolicy.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import GitOps from '../components/GitOps.svelte'
   import Icon from '../components/Icon.svelte'
@@ -362,6 +363,8 @@
   <AccessPolicy {p} {teams} save={(access, msg) => put({ access }, msg)} />
 
   <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
+
+  <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
 
   <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
 

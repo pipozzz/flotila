@@ -62,7 +62,7 @@ func TestPITRBackupAndSetup(t *testing.T) {
 		t.Errorf("dump: %s", dump)
 	}
 	if r := b[1].Config["args"].([]string)[0]; !strings.Contains(r, "--tag shop--production--main.base /alloc/data/base") ||
-		!strings.Contains(r, `$NODE" /alloc/data/dump.pgc`) || !strings.HasSuffix(r, "--keep-daily 7 --prune") {
+		!strings.Contains(r, `$NODE" /alloc/data/dump.pgc`) || !strings.HasSuffix(r, "--keep-daily 7 --keep-tag flotila-pinned --prune") {
 		t.Errorf("restic: %s", r)
 	}
 	setup := taskNamed(t, DBJob(d).TaskGroups[0].Tasks, "setup")

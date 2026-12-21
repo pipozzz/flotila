@@ -267,7 +267,12 @@ export const api = {
   restore: (kind, id, snapshot, node, repo, service, maskFrom) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}) }),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
-  backupNow: (id, kind = 'dbs') => req('POST', `/api/${kind}/${enc(id)}/backups`),
+  backupNow: (id, kind = 'dbs', pin) => req('POST', `/api/${kind}/${enc(id)}/backups`, pin ? { pin: true, note: pin.note || '' } : undefined),
+  // Pinned backups: retention keeps a pinned snapshot. pins = recorded
+  // pins, pinned backups still running and the project's limit.
+  backupPins: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/backups/pins`),
+  pinBackup: (kind, id, snapshot, note, repo) => req('POST', `/api/${kind}/${enc(id)}/backups/${enc(snapshot)}/pin`, { note: note || '', repo: repo || '' }),
+  unpinBackup: (kind, id, snapshot, repo) => req('DELETE', `/api/${kind}/${enc(id)}/backups/${enc(snapshot)}/pin${repo ? '?repo=' + enc(repo) : ''}`),
   // Restore drills (backup.drill): recorded runs, start one now.
   drills: (id) => req('GET', `/api/dbs/${enc(id)}/drills`),
   runDrill: (id) => req('POST', `/api/dbs/${enc(id)}/drills`),

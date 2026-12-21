@@ -531,7 +531,7 @@ func (b *backup) finish(path string, keep int) *api.Job {
 func (b *backup) finishPolicy(path, policy string, copy bool) *api.Job {
 	run := fmt.Sprintf(`restic cat config >/dev/null 2>&1 || restic init; `+
 		`restic backup --host flotila --tag %[1]s --tag "`+NodeTag+`$NODE" %[2]s; `, b.tag, path)
-	forget := fmt.Sprintf(`restic forget --host flotila --tag %s %s --prune`, b.tag, policy)
+	forget := fmt.Sprintf(`restic forget --host flotila --tag %s %s `+KeepPinned+` --prune`, b.tag, policy)
 	script := `set -e; ` + run + b.also + forget
 	if copy {
 		script += `; echo "flotila: copying to the second repository"; (` + CopyRepoEnv + run + forget + `)`

@@ -327,12 +327,12 @@ func (s *Server) backupDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("the database has no backup schedule"))
 		return
 	}
-	eval, _, err := s.nomad.Jobs().PeriodicForce(render.BackupJobID(d.ID), sysW)
-	if err != nil {
-		httpErr(w, 502, err)
+	// {"pin": true, "note": "..."}: its snapshots are pinned when it ends.
+	body, ok := s.readPinOnStart(w, r, d.ID, d.Project)
+	if !ok {
 		return
 	}
-	writeJSON(w, map[string]string{"eval_id": eval})
+	s.startBackup(w, r, d.ID, body, d.Backup.Copy)
 }
 
 type switchReq struct {

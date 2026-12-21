@@ -333,6 +333,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Backup settings: omitted keep them, {} removes them; admins of
+	// the project only.
+	{
+		var oldB *app.BackupPolicy
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldB = old.Backups
+		}
+		if p.Backups == nil {
+			p.Backups = oldB
+		} else if *p.Backups == (app.BackupPolicy{}) {
+			p.Backups = nil
+		}
+		if !reflect.DeepEqual(oldB, p.Backups) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("backups: only an admin of the project can change them"))
+			return
+		}
+	}
 	// Digest: omitted keeps it, {} removes it; its channels must exist,
 	// take the project and not be PagerDuty.
 	{

@@ -981,6 +981,23 @@ data, so only the project's admins get them.
   renames the database inside Postgres. `POST /api/dbs/{id}/switch` then
   moves the environment's apps (links, references, the environment's own
   groups) through the normal app PUT.
+- **Pinned backups**: a pin is the restic tag `flotila-pinned`, and every
+  scheduled `forget` (dumps, PITR base backups, volume backups, the second
+  repository's copy) adds `--keep-tag flotila-pinned`: retention itself
+  keeps them, so a control plane that is down or a record that is lost
+  never lets a pinned snapshot go. The note and who pinned it live in
+  `flotila/backup-pins/<id>`, not in restic (tags are comma-separated
+  words in the repository, readable by anyone with its keys). restic
+  rewrites a snapshot to change its tags (new ID, `original` = the first
+  one), so pins are recorded by the first ID. A pinned manual backup cannot
+  pass anything to the periodic job it forces (`PeriodicForce` has no
+  meta), so the forced child job is recorded as pending and the reconcile
+  loop, once it is dead, tags the snapshots of that name taken between its
+  allocations' start and end (in the second repository too), claiming the
+  pending entry check-and-set first. Tagging the run's snapshots from the
+  backup script instead (a flag in the job's variable) was rejected: a
+  scheduled run starting at the same time would pick it up, and clearing
+  the variable while the backup runs restarts its task.
 - **Restore drills** (`backup.drill`, any kind): a periodic job per
   database in `flotila-system` (`flotila-drill-<id>`) restores the newest
   snapshot into a throwaway database inside its own allocation and runs a

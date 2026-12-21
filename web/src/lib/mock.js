@@ -3422,6 +3422,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
     let access = body.access === undefined ? pr.access : body.access?.max_hours ? body.access : undefined
     const terminal = body.terminal === undefined ? pr.terminal : body.terminal?.require_recording ? { require_recording: true } : undefined
+    const backups = body.backups === undefined ? pr.backups : body.backups?.max_pinned ? { max_pinned: body.backups.max_pinned } : undefined
+    if (backups && !(backups.max_pinned >= 0 && backups.max_pinned <= 100)) fail(422, 'backups: max_pinned must be 0-100 (0: 10)')
     if (access && !(access.max_hours >= 1 && access.max_hours <= 168)) fail(422, 'access.max_hours: 1-168')
     let signatures = body.signatures === undefined ? pr.signatures : body.signatures
     if (signatures && !signatures.require && !signatures.sign_builds && !signatures.keys?.length && !signatures.identities?.length && !signatures.environments?.length) signatures = undefined
@@ -3438,7 +3440,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
     const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
     if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
-    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest })
+    Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })
     return { ...structuredClone(pr), ...freezeView(pr) }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/slo$/))) return { services: sloViews([decodeURIComponent(m[1])], true) }
@@ -3971,7 +3973,37 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       ...(_def ? { failover: _def.failover } : id === 'shop--production--main' ? { failover: { after_seconds: 60 }, failovers: [{ time: new Date(Date.now() - 3 * 86400e3).toISOString(), from: 1, to: 0, reason: 'node node-3 down since ' + new Date(Date.now() - 3 * 86400e3 - 75e3).toISOString().slice(0, 19) + 'Z' }] } : {}) },
       summary: structuredClone(plain), linked_apps: linked, peers: [id, ...dbs.filter((x) => x.id !== id && x.kind === d.kind).map((x) => x.id)] }
   }
-  if (method === 'POST' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) return { eval_id: 'e' + Date.now().toString(36) }
+  if (method === 'POST' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
+    const id = decodeURIComponent(m[2]), job = `flotila-backup-${id}/periodic-${Math.floor(Date.now() / 1000)}`
+    if (!body?.pin) return { eval_id: 'e' + Date.now().toString(36) }
+    const st = pinsOf(id)
+    const pinMax = pinMaxOf(id)
+    if (st.pins.filter((x) => !x.repo).length + st.pending.length >= pinMax) fail(409, `${id} has ${pinMax} pinned snapshots, the project's limit (backups.max_pinned); unpin one first`)
+    st.pending.push({ job, note: body.note || undefined, by: me.name, at: new Date().toISOString() })
+    return { eval_id: 'e' + Date.now().toString(36), job, pin: true }
+  }
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups\/pins$/))) {
+    const st = pinsOf(decodeURIComponent(m[2]))
+    return structuredClone({ pins: st.pins, pending: st.pending, max: pinMaxOf(decodeURIComponent(m[2])) })
+  }
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups\/([^/]+)\/pin$/))) {
+    const id = decodeURIComponent(m[2]), sid = decodeURIComponent(m[3]), st = pinsOf(id)
+    const repo = method === 'DELETE' ? url.searchParams.get('repo') || '' : body?.repo || ''
+    await wait(900) // a restic job tags the snapshot
+    const i = st.pins.findIndex((x) => x.snapshot === sid && (x.repo || '') === repo)
+    if (method === 'DELETE') {
+      if (me.role !== 'admin') fail(403, 'forbidden: needs the admin role')
+      if (i < 0) fail(404, `no snapshot ${sid} of ${id}`)
+      st.pins.splice(i, 1)
+      return null
+    }
+    if ((body?.note || '').length > 500) fail(422, 'note: at most 500 characters')
+    const pinMax = pinMaxOf(id)
+    if (i < 0 && st.pins.filter((x) => (x.repo || '') === repo).length + st.pending.length >= pinMax) fail(409, `${id} has ${pinMax} pinned snapshots, the project's limit (backups.max_pinned); unpin one first`)
+    const pin = { snapshot: sid, ...(repo ? { repo } : {}), note: (body?.note || '').trim() || undefined, by: me.name, at: new Date().toISOString() }
+    if (i < 0) st.pins.push(pin); else st.pins[i] = pin
+    return pin
+  }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
@@ -4088,7 +4120,11 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/backups$/))) {
     const from = url.searchParams.get('from') || decodeURIComponent(m[2])
     await wait(700) // listing asks restic, which is slow
-    const list = snapshotsOf(from, m[1] === 'apps')
+    const st = pinsOf(from), repo = url.searchParams.get('repo') || ''
+    const list = snapshotsOf(from, m[1] === 'apps').map((x) => {
+      const pin = st.pins.find((q) => q.snapshot === x.id && (q.repo || '') === repo)
+      return pin ? { ...x, tags: [...x.tags, 'flotila-pinned'], pinned: true, pin: structuredClone(pin) } : x
+    })
     const def = m[1] === 'apps' ? defs[from] ?? appDetail(from)?.app : null
     const vol = def?.backup?.kind === 'volumes' ? def.services.find((v) => v.volumes?.length) : null
     return vol ? list.map((x) => ({ ...x, tags: [...x.tags, 'flotila-svc=' + vol.name], service: vol.name })) : list
@@ -4454,6 +4490,27 @@ export function mockSocket(url) {
 
 // ---- backups: daily snapshots, and a restore that plays out over ~12 s ----
 const restores = {}
+// Pinned backups per database or app: retention keeps them. A pinned
+// "Back up now" waits a few seconds, then its newest snapshot is pinned.
+const pinMaxOf = (id) => projects.find((x) => x.name === id.split('--')[0])?.backups?.max_pinned || 10
+const pinState = {}
+function pinsOf(id) {
+  if (!pinState[id]) {
+    pinState[id] = { pins: [], pending: [] }
+    if (id === 'shop--production--main') {
+      const s = snapshotsOf(id, false)[5]
+      pinState[id].pins.push({ snapshot: s.id, note: 'Before the orders table split (v2.4 migration); keep until the audit closes', by: 'ana', at: new Date(new Date(s.time).getTime() + 3600e3).toISOString() })
+    }
+  }
+  const st = pinState[id]
+  for (const q of [...st.pending]) {
+    if (Date.now() - new Date(q.at).getTime() < 6000) continue
+    st.pending.splice(st.pending.indexOf(q), 1)
+    const s = snapshotsOf(id, false)[0]
+    if (!st.pins.some((x) => x.snapshot === s.id && !x.repo)) st.pins.push({ snapshot: s.id, note: q.note, by: q.by, at: new Date().toISOString() })
+  }
+  return st
+}
 function snapshotsOf(id, isApp) {
   let h = 0
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0

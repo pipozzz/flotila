@@ -268,6 +268,10 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "terminal":{"require_recording":true}: refuse terminals that
                                  cannot be recorded (an admin of the project; omitted keeps it,
                                  {} removes it), see [Terminal recording](/guide/terminal-recording)
+                                 "backups":{"max_pinned":10}: pinned snapshots per database or
+                                 app and repository, 1-100 (an admin of the project; omitted
+                                 keeps it, {} removes it: 10), see [Pinned
+                                 backups](/guide/databases#pinned-backups)
                                  "digest":{"frequency":"weekly|daily","day":"monday","hour":9,
                                  "time_zone":"Europe/Bratislava","channels":["ops"],
                                  "cost_report":true}: the project's summary, and with
@@ -1104,7 +1108,12 @@ GET    /api/slos?project=        every service with objectives the caller sees, 
 GET    /api/alerts/history       the last 100 fired and resolved alerts, newest first
 GET    /api/apps/{id}/backups  snapshots of the app's own backup (each with its node; kind volumes:
                                  its "service"; "size": bytes backed up, restic 0.17+)
-POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id"}
+POST   /api/apps/{id}/backups  run the backup now (deployer) → {"eval_id"}; body {"pin":true,
+                                 "note"}: its snapshots are pinned when it ends → {"eval_id","job",
+                                 "pin"} (409 at the project's limit)
+GET    /api/apps/{id}/backups/pins  as for databases, below
+POST   /api/apps/{id}/backups/{snapshot}/pin  as for databases, below
+DELETE /api/apps/{id}/backups/{snapshot}/pin  as for databases, below
 POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the service, restores
                                  its volumes (--delete), starts it again (app "restoring":
                                  {service, snapshot, restore, started, by} meanwhile; 409 while one
@@ -1247,7 +1256,23 @@ DELETE /api/dbs/{id}/object    ?bucket=&key= one object, or ?prefix= every objec
                                  objects](/guide/databases#browsing-the-objects)
 GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists another
                                  database of the same kind, to clone it here; ?repo=copy lists
-                                 the second repository)
+                                 the second repository); each [{"id","short_id","time","tags",
+                                 "original" (the first ID once restic rewrote it),"pinned"
+                                 (tagged flotila-pinned),"pin":{"snapshot","repo","note","by",
+                                 "at"},"node","size"}]
+GET    /api/dbs/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapshot" (the first
+                                 ID),"repo","note","by","at"}],"pending":[{"job","note","by",
+                                 "at","copy"}] (pinned backups still running),"max" (the
+                                 project's limit per repository),"error" (why the last pinned
+                                 backup pinned nothing)}; see [Pinned
+                                 backups](/guide/databases#pinned-backups)
+POST   /api/dbs/{id}/backups/{snapshot}/pin  {"note","repo":""|"copy"}: tag the snapshot
+                                 flotila-pinned (retention keeps it) and record the note
+                                 (deployer; again: changes the note) → the pin; 404 for a
+                                 snapshot that is not this database's, 409 at the project's
+                                 limit (backups.max_pinned, default 10)
+DELETE /api/dbs/{id}/backups/{snapshot}/pin  ?repo=copy: remove the tag and the note (admin);
+                                 the retention policy applies to it again → 204
 POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the second
                                  repository; + "from":"<db>","mask":true runs that
                                  database's masking rules after the restore, 422 without
@@ -1275,7 +1300,9 @@ GET    /api/apps/{id}/preview-data  a copy's volumes filled from the source app'
                                  "filled","skipped" ["svc: why"],"size","started","finished"};
                                  {} without; while filling, the app's "filling" lists the held
                                  services
-POST   /api/dbs/{id}/backups   run the backup job now (deployer)
+POST   /api/dbs/{id}/backups   run the backup job now (deployer) → {"eval_id"}; body
+                                 {"pin":true,"note"}: its snapshots (in both repositories with
+                                 backup.copy) are pinned when it ends → {"eval_id","job","pin"}
 GET    /api/dbs/{id}/drills    restore drills: {"schedule","check" (the one that runs),
                                  "running","runs":[{"job","status":"succeeded|failed",
                                  "snapshot","taken","check","error","started",

@@ -753,7 +753,17 @@ and costs by `GroupCPU`/`GroupMemoryMB` (Nomad's sizing), policies check
 their images; `?task=` on logs/exec/files, status `tasks` per instance,
 explain's `task`; `flotila logs|exec|cp -task`, MCP `app_logs` `task`,
 Terraform `services.sidecars`; `app/sidecars.go`, `render/sidecars.go`,
-docs/guide/sidecars.md).
+docs/guide/sidecars.md); pinned backups (`POST/DELETE
+/api/{dbs,apps}/{id}/backups/{snapshot}/pin`: restic tag `flotila-pinned`
+via a one-shot `flotila-pin-<id>` job, every scheduled forget with
+`--keep-tag flotila-pinned` (`render.KeepPinned`, the copy too), notes and
+who in `flotila/backup-pins/<id>` keyed by the snapshot's first ID
+(`original`); `POST …/backups {"pin":true,"note"}` records the forced
+child job as pending, the reconcile loop tags its run's snapshots in both
+repositories; a project's `backups.max_pinned` (default 10) per
+repository; `flotila db backup -pin`, `db pin|unpin`; `app/backuppins.go`,
+`store/backuppins.go`, `server/backuppins.go`, `render/backuppins.go`,
+docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 
