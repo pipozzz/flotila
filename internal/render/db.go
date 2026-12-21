@@ -136,10 +136,10 @@ func dbTask(d *app.Database, varID string) *api.Task {
 		if args := d.MyArgs(); args != nil { // performance_schema
 			task.SetConfig("args", args)
 		}
-	case "redis":
+	case "redis", "valkey":
 		env = "REDIS_PASSWORD"
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})
-		cmd := `exec docker-entrypoint.sh redis-server --appendonly yes --requirepass "$REDIS_PASSWORD"`
+		cmd := `exec docker-entrypoint.sh ` + app.RedisServer(d.Kind) + ` --appendonly yes --requirepass "$REDIS_PASSWORD"`
 		if a := d.RedisArgs(); a != "" {
 			cmd += " " + a
 		}
@@ -374,8 +374,8 @@ DBPORT={{ .Port }}
 		script = mongoAuth + fmt.Sprintf(`mongodump "$@" --host "$DBHOST" --port "$DBPORT" --db %s --archive=/alloc/data/dump.archive`, d.Name)
 	case "mariadb":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb-dump -h "$DBHOST" -P "$DBPORT" -u %s --single-transaction --no-tablespaces %s > /alloc/data/dump.sql`, app.DBUser, d.Name)
-	case "redis":
-		script = `redis-cli -h "$DBHOST" -p "$DBPORT" -a "$PASSWORD" --no-auth-warning --rdb /alloc/data/dump.rdb`
+	case "redis", "valkey":
+		script = app.RedisCLI(d.Kind) + ` -h "$DBHOST" -p "$DBPORT" -a "$PASSWORD" --no-auth-warning --rdb /alloc/data/dump.rdb`
 	case "clickhouse":
 		bj.dump(curlImage, "DB="+app.EngineDB(d.Kind, d.Name)+"\n"+strings.TrimSpace(clickhouseDump), addr)
 		bj.tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(2048)}
@@ -474,7 +474,7 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 	user := fmt.Sprintf("%q", dbUser)
 	k := app.Kinds[l.Kind]
 	switch l.Kind {
-	case "redis":
+	case "redis", "valkey":
 		url = `printf "redis://default:%s@%s:%d/0" ` + pw + ` .Address .Port`
 		user, dbName = `"default"`, "0"
 	case "nats":

@@ -31,6 +31,7 @@ var DefaultCheck = map[string]string{
 	"mongodb":    `db.getCollectionNames().length`,
 	"libsql":     `SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'`,
 	"redis":      `DBSIZE`,
+	"valkey":     `DBSIZE`,
 	"clickhouse": `SELECT count() FROM system.tables WHERE database = currentDatabase()`,
 	// s3: the check is a prefix in the bucket (empty: all of it); the
 	// drill prints the count and size of the objects under it.
@@ -61,6 +62,7 @@ var drillReady = map[string]string{
 	"mongodb":    `mongosh --host "$DBHOST" --port "$DBPORT" --quiet --eval 'db.runCommand({ping: 1}).ok'`,
 	"libsql":     `curl -fsS "http://$DBHOST:$DBPORT/health"`,
 	"redis":      `[ "$(redis-cli -h "$DBHOST" -p "$DBPORT" ping 2>/dev/null)" = PONG ]`,
+	"valkey":     `[ "$(valkey-cli -h "$DBHOST" -p "$DBPORT" ping 2>/dev/null)" = PONG ]`,
 	"clickhouse": `curl -fsS "http://$DBHOST:$DBPORT/ping"`,
 	// The setup task has made the bucket and given the key access to it.
 	"s3": `rclone lsf "s3:$BUCKET" --max-depth 1`,
@@ -95,9 +97,9 @@ vals=$(printf '%s' "$out" | grep -o '"value":"\([^"\\]\|\\.\)*"' | sed 's/^"valu
 	case "rabbitmq":
 		return `out=$(curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/${CHECK#/}")
 out=$(printf '%s' "$out" | grep -o '"name":"[^"]*"' | cut -d'"' -f4)`
-	case "redis":
-		return `out=$(redis-cli -h "$DBHOST" -p "$DBPORT" $CHECK)
-case "$out" in ERR*|WRONGTYPE*|NOAUTH*|"(error)"*) echo "check failed: $out" >&2; exit 1 ;; esac`
+	case "redis", "valkey":
+		return redisBins(d.Kind, `out=$(redis-cli -h "$DBHOST" -p "$DBPORT" $CHECK)
+case "$out" in ERR*|WRONGTYPE*|NOAUTH*|"(error)"*) echo "check failed: $out" >&2; exit 1 ;; esac`)
 	}
 	return ""
 }
@@ -137,9 +139,9 @@ echo "%[2]ssnapshot $snap"
 
 	image := toolImage(d)
 	var load string
-	if d.Kind == "redis" {
+	if app.RedisLike(d.Kind) {
 		// The RDB file is the database: a redis started on it is the restore.
-		load = `redis-server --bind 127.0.0.1 --port "$DBPORT" --dir /alloc/data --dbfilename ` + DumpFile[d.Kind] + ` --appendonly no --save "" --daemonize yes --logfile /alloc/data/redis.log`
+		load = app.RedisServer(d.Kind) + ` --bind 127.0.0.1 --port "$DBPORT" --dir /alloc/data --dbfilename ` + DumpFile[d.Kind] + ` --appendonly no --save "" --daemonize yes --logfile /alloc/data/redis.log`
 	} else {
 		db := dbTask(d, id)
 		db.SetLifecycle(&api.TaskLifecycle{Hook: "prestart", Sidecar: true})
@@ -170,7 +172,7 @@ echo "%[2]ssnapshot $snap"
 	}
 	pre, post := "", load
 	switch d.Kind {
-	case "redis":
+	case "redis", "valkey":
 		pre, post = load, ""
 	case "s3":
 		pre = rcloneEnv
@@ -191,7 +193,7 @@ echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
 		SetConfig("image", image).
 		SetConfig("entrypoint", []string{"/bin/sh", "-c"}).
 		SetConfig("args", []string{literal(script)})
-	if d.Kind != "redis" {
+	if !app.RedisLike(d.Kind) {
 		drill.SetConfig("network_mode", "container:"+d.Kind+"-${NOMAD_ALLOC_ID}")
 	}
 	drill.Env = map[string]string{"DBHOST": "127.0.0.1", "DBPORT": fmt.Sprint(drillPort(d.Kind))}
@@ -203,7 +205,7 @@ echo "%[6]scheck: $(printf '%%s' "$out" | tr '\n' ' ' | cut -c1-500)"`,
 	}
 	drill.Templates = []*api.Template{{EmbeddedTmpl: ptr(ownVar(id)), DestPath: ptr("secrets/db.env"), Envvars: ptr(true)}}
 	drill.Resources = &api.Resources{CPU: ptr(500), MemoryMB: ptr(512)}
-	if d.Kind == "redis" {
+	if app.RedisLike(d.Kind) {
 		drill.Resources.MemoryMB = ptr(max(512, d.MemoryMB))
 	}
 	tg.Tasks = append(tg.Tasks, drill)

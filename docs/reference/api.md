@@ -1034,7 +1034,7 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  backup: "keep_daily" (default 14), "keep_weekly", "keep_monthly",
                                  "copy":true (also into the second repository; 422 without one)
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
-                                 | clickhouse | s3 | meilisearch | nats | rabbitmq (meilisearch
+                                 | valkey (redis's code paths, REDIS_URL) | clickhouse | s3 | meilisearch | nats | rabbitmq (meilisearch
                                  and nats have no backups: "backup" is 422; rabbitmq: a
                                  -management version tag, backups hold the vhost's
                                  definitions; s3: name ≥ 3
@@ -1069,14 +1069,14 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  a replica when the primary's node is down that long,
                                  30-3600; GET also has "failovers", the latest ones),
                                  "redis":{"maxmemory":"200mb","maxmemory_policy":
-                                 "allkeys-lru"} (redis: the limit in redis's notation,
+                                 "allkeys-lru"} (redis, valkey: the limit in redis's notation,
                                  at most memory_mb, and the eviction policy, on the
                                  command line; a change restarts redis),
                                  "profile":{"slowms":100} (mongodb: the profiler at level
                                  1 for operations slower than slowms, 1-60000, on mongod's
                                  command line; a change restarts the database),
                                  "rotate":{"every":"30d"} (postgres, mysql 8+, mariadb,
-                                 redis without replicas: password rotation, {} = on
+                                 redis, valkey without replicas: password rotation, {} = on
                                  demand only, every 1d-365d; turning it on restarts the
                                  database once),
                                  "maintenance":{"schedule":"0 3 * * 0"} (postgres: a
@@ -1234,7 +1234,7 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  application,client,state,query,started,query_start,
                                  state_change,wait}],"stats_since"}}; 409 when not running;
                                  see [Query insights](/guide/databases#query-insights);
-                                 redis: {"kind":"redis","data":{"version","uptime_s","role",
+                                 redis, valkey: {"kind":"redis"|"valkey","data":{"version","uptime_s","role",
                                  "memory":{used,peak,rss,fragmentation,maxmemory,policy},
                                  "stats":{ops_per_sec,commands,hits,misses,hit_rate (null
                                  before a lookup),evicted,expired,connected_clients,
@@ -1336,7 +1336,7 @@ GET    /api/dbs/{id}/schema/table?name=…[&schema=public]   (deployer) one tabl
                                  definition}],"definition" (a view's query)}; 404 without it;
                                  see [Schema browser](/guide/databases#schema-browser)
 POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
-                                 in the primary (postgres, mysql, mariadb; redis: a command):
+                                 in the primary (postgres, mysql, mariadb; redis, valkey: a command):
                                  {"columns","rows" [[string]],"truncated" (over 1000 rows),
                                  "message" (a statement without rows),"ms","write"}; read-only
                                  as flotila_console unless write; 422 with the database's error,

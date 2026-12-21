@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -54,7 +55,7 @@ return cjson.encode({cur, n, keys, redis.call('DBSIZE')})`
 
 // redisInsightsView is GET /api/dbs/{name}/insights for redis.
 type redisInsightsView struct {
-	Kind string            `json:"kind"` // redis
+	Kind string            `json:"kind"` // redis or valkey
 	Data redisInsightsData `json:"data"`
 }
 
@@ -139,6 +140,8 @@ type redisSlow struct {
 
 // redisCLI runs a command (redis-cli, or sh -c with redis-cli calls) in
 // the database's task. A non-zero exit is an error with redis's message.
+// redis-cli becomes the kind's own client (valkey-cli for valkey), which
+// also reads REDISCLI_AUTH.
 func (s *Server) redisCLI(ctx context.Context, d *app.Database, al *api.Allocation, limit time.Duration, args ...string) (string, error) {
 	pw, err := s.store.DBPassword(d.ID)
 	if err != nil {
@@ -146,7 +149,7 @@ func (s *Server) redisCLI(ctx context.Context, d *app.Database, al *api.Allocati
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	cmd := append([]string{"env", "REDISCLI_AUTH=" + pw}, args...)
+	cmd := append([]string{"env", "REDISCLI_AUTH=" + pw}, redisCLIArgs(d.Kind, args)...)
 	var out, errOut bytes.Buffer
 	code, err := s.nomad.Allocations().Exec(ctx, al, d.Kind, false, cmd, strings.NewReader(""), &out, &errOut, nil, nil)
 	if err != nil {
@@ -160,6 +163,22 @@ func (s *Server) redisCLI(ctx context.Context, d *app.Database, al *api.Allocati
 		return "", fmt.Errorf("redis: %s", truncate(msg, 500))
 	}
 	return out.String(), nil
+}
+
+// redisCLIArgs names the kind's client in a redis-cli command or in the
+// script of an sh -c one (other arguments, such as Lua scripts, stay).
+func redisCLIArgs(kind string, args []string) []string {
+	cli := app.RedisCLI(kind)
+	out := slices.Clone(args)
+	for i, a := range out {
+		switch {
+		case i == 0 && a == "redis-cli":
+			out[i] = cli
+		case i == 2 && out[0] == "sh" && out[1] == "-c":
+			out[i] = strings.ReplaceAll(a, "redis-cli ", cli+" ")
+		}
+	}
+	return out
 }
 
 // redisInsightsScript prints INFO, CLIENT LIST and the slow log as JSON
@@ -184,7 +203,7 @@ func (s *Server) getRedisInsights(w http.ResponseWriter, r *http.Request, d *app
 		httpErr(w, 502, err)
 		return
 	}
-	writeJSON(w, redisInsightsView{Kind: "redis", Data: *data})
+	writeJSON(w, redisInsightsView{Kind: d.Kind, Data: *data})
 }
 
 // parseRedisInsights reads the output of redisInsightsScript.
@@ -196,7 +215,7 @@ func parseRedisInsights(out string) (*redisInsightsData, error) {
 	}
 	num := func(k string) int64 { n, _ := strconv.ParseInt(info[k], 10, 64); return n }
 	v := &redisInsightsData{
-		Version: info["redis_version"], UptimeS: num("uptime_in_seconds"), Role: info["role"],
+		Version: cmp.Or(info["valkey_version"], info["redis_version"]), UptimeS: num("uptime_in_seconds"), Role: info["role"],
 		Memory: redisMemory{Used: num("used_memory"), Peak: num("used_memory_peak"), RSS: num("used_memory_rss"),
 			MaxMemory: num("maxmemory"), Policy: info["maxmemory_policy"]},
 		Stats: redisStats{OpsPerSec: num("instantaneous_ops_per_sec"), Commands: num("total_commands_processed"),
@@ -377,8 +396,8 @@ func (s *Server) redisBigKeys(w http.ResponseWriter, r *http.Request) {
 	if d == nil {
 		return
 	}
-	if d.Kind != "redis" {
-		httpErr(w, 422, errors.New("the keys scan is for redis databases"))
+	if !app.RedisLike(d.Kind) {
+		httpErr(w, 422, errors.New("the keys scan is for redis and valkey databases"))
 		return
 	}
 	db := 0

@@ -48,12 +48,17 @@ export const dbKind = {
   mongodb: { env: 'MONGODB_URL', label: 'MongoDB', short: 'Mg', color: '#13aa52' },
   libsql: { env: 'LIBSQL_URL', label: 'libSQL', short: 'Ls', color: '#1a9e84' },
   redis: { env: 'REDIS_URL', label: 'Redis', short: 'Rd', color: '#d82c20' },
+  valkey: { env: 'REDIS_URL', label: 'Valkey', short: 'Vk', color: '#5d6ef0' },
   clickhouse: { env: 'CLICKHOUSE_URL', label: 'ClickHouse', short: 'CH', color: '#b08800', backupNote: 'Each table is dumped over HTTP in turn (ClickHouse has no snapshot across tables). Views and dictionaries keep their definition; Kafka, URL and similar tables have no rows of their own.' },
   s3: { env: 'S3_ENDPOINT', label: 'S3 storage', short: 'S3', color: '#c2410c', service: true, backupNote: 'A copy of the bucket\'s objects; restic stores each unchanged object once. A restore makes the bucket match the backup (newer objects are deleted).' },
   meilisearch: { env: 'MEILI_URL', label: 'Meilisearch', short: 'Me', color: '#d6338a', service: true, noBackup: 'A search index has no backups: rebuild it from your app\'s data.' },
   nats: { env: 'NATS_URL', label: 'NATS', short: 'Na', color: '#2a8fbd', service: true, noBackup: 'Streams and messages are not backed up.' },
   rabbitmq: { env: 'RABBITMQ_URL', label: 'RabbitMQ', short: 'Rb', color: '#ff6600', service: true, backupNote: 'The definitions of the service\'s vhost (queues, exchanges, bindings, policies) from the management API; messages are not backed up. A restore imports them: what was declared since stays.' },
 }
+
+// redisLike: the kinds that speak the Redis protocol and share its UI
+// (insights, key browser, console, memory limit; app.RedisLike).
+export const redisLike = (kind) => kind === 'redis' || kind === 'valkey'
 
 // Credential keys of GET /api/dbs/{id}/credentials, in display order;
 // secret ones are masked until revealed.

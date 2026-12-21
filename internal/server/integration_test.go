@@ -14137,6 +14137,71 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("valkey", func(t *testing.T) {
+		// A valkey database on redis's code paths: valkey-server in the
+		// valkey image, the console, insights with valkey's version, the
+		// key browser, and an app linked with REDIS_URL (redis://).
+		root.t = t
+		const p = "itvalkey"
+		id, appID := p+"--prod--cache", p+"--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer func() { // the app, then the database (reads may lag the app's delete), then the project
+			root.call("DELETE", "/api/apps/"+appID, nil)
+			for i := 0; i < 10; i++ {
+				if code, _ := root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil); code == 204 || code == 404 {
+					break
+				}
+				time.Sleep(time.Second)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "valkey", "memory_mb": 128,
+			"redis": map[string]any{"maxmemory": "64mb", "maxmemory_policy": "allkeys-lru"}})
+		waitHealthy(t, root, "dbs", id, 0)
+		if out := allocExec(t, nc, id, "valkey", "sh", "-c", `valkey-cli -a "$REDIS_PASSWORD" --no-auth-warning CONFIG GET maxmemory-policy | tail -1`); out != "allkeys-lru" {
+			t.Fatalf("valkey settings: %q", out)
+		}
+
+		// The console: a write as the admin, then a read.
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if code, _ := root.call("POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "SET greeting ahoj", "write": true}); code == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("valkey console: no answer")
+			}
+		}
+		if r := root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "GET greeting"}); fmt.Sprint(get(r, "rows")) != "[[ahoj]]" {
+			t.Fatalf("console read %v", r)
+		}
+		root.must(422, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "DEL greeting"})
+
+		// Insights and the key browser.
+		in := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+		if get(in, "kind") != "valkey" || !strings.HasPrefix(fmt.Sprint(get(in, "data", "version")), "9.") || get(in, "data", "memory", "policy") != "allkeys-lru" {
+			t.Fatalf("valkey insights %v", in)
+		}
+		pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern=greet*", nil)
+		if len(get(pg, "keys").([]any)) != 1 || get(pg, "keys", 0, "key") != "greeting" || get(pg, "keys", 0, "type") != "string" {
+			t.Fatalf("valkey browse %v", pg)
+		}
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=greeting", nil); get(k, "value", "text") != "ahoj" {
+			t.Fatalf("valkey key %v", k)
+		}
+
+		// An app's link: REDIS_URL with the redis:// URL of the credentials.
+		cr := root.must(200, "GET", "/api/dbs/"+id+"/credentials", nil)
+		if u := fmt.Sprint(get(cr, "url")); !strings.HasPrefix(u, "redis://default:") {
+			t.Fatalf("valkey credentials %v", cr)
+		}
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "busybox:1.37", "databases": []any{map[string]any{"db": id}},
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "apps", appID, 0)
+		if got := groupExec(t, nc, appID, "worker", "app", "sh", "-c", `echo "$REDIS_URL"`); got != fmt.Sprint(get(cr, "url")) {
+			t.Fatalf("REDIS_URL %q, want %v", got, get(cr, "url"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

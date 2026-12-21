@@ -25,7 +25,7 @@ import (
 // runs after the masking and refuses to without its marker.
 
 // DumpKinds can be dumped to one file.
-var DumpKinds = []string{"postgres", "mysql", "mariadb", "mongodb", "redis", "libsql"}
+var DumpKinds = []string{"postgres", "mysql", "mariadb", "mongodb", "redis", "valkey", "libsql"}
 
 // DumpJobID is the dump job of a database; its variable (EnvPath) holds
 // the password.

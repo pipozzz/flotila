@@ -34,7 +34,7 @@
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import { fleet, can, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
-  import { credFields, dbHealth, dbKind, splitId } from '../lib/format.js'
+  import { credFields, dbHealth, dbKind, splitId, redisLike } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let { id, tab } = $props()
@@ -57,15 +57,15 @@
   })
   const k = $derived(dbKind[sum?.kind ?? detail?.db?.kind] ?? { label: sum?.kind, short: '?', color: '#64748b' })
   // flotila proxy: the usual local port of the kind (the CLI's default).
-  const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900, rabbitmq: 5672 }
+  const proxyPorts = { postgres: 5432, mysql: 3306, mariadb: 3306, mongodb: 27017, redis: 6379, valkey: 6379, clickhouse: 8123, libsql: 8080, meilisearch: 7700, nats: 4222, s3: 3900, rabbitmq: 5672 }
   const proxyCmd = $derived(`flotila proxy ${id.replaceAll('--', '/')}`)
   const proxyPort = $derived(proxyPorts[detail?.db?.kind] ?? 8080)
   // Kinds the SQL console runs queries in (POST /api/dbs/{id}/query).
-  const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis']
+  const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
-    ...(['postgres', 'mysql', 'mariadb', 'redis', 'mongodb', 'rabbitmq'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
+    ...(['postgres', 'mysql', 'mariadb', 'redis', 'valkey', 'mongodb', 'rabbitmq'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
     ...(consoleKinds.includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
     ...(['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'schema', label: 'Schema', icon: 'list', href: href.db(id, 'schema') }] : []),
     ...((sum?.kind ?? detail?.db?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
@@ -232,7 +232,7 @@
       <SchemaBrowser {id} kind={sum?.kind ?? detail?.db?.kind} />
     {:else if tab === 'browser' && can.deploy(id)}
       <S3Browser {id} />
-    {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'redis'}
+    {:else if tab === 'insights' && redisLike(sum?.kind ?? detail?.db?.kind)}
       <RedisInsights {id} />
     {:else if tab === 'insights' && ['mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind)}
       <MySQLInsights {id} />
@@ -249,7 +249,7 @@
       {#if detail}
         <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
           target: `${detail.db.name} (${ids.project} / ${ids.environment})`,
-          warn: detail.db.kind === 'redis' ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
+          warn: redisLike(detail.db.kind) ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
             : detail.db.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
             : detail.db.kind === 'mongodb' ? 'Collections in the backup are dropped and re-created; current data in them is replaced. Apps stay running.'
             : 'Tables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.' }} />
@@ -257,7 +257,7 @@
           <div class="mt-6"><PointInTime {id} name={detail.db.name} /></div>
         {/if}
         <div class="mt-6"><RestoreDrills {id} hasBackup={!!detail.db.backup} /></div>
-        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'libsql'].includes(detail.db.kind)}
+        {#if ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey', 'libsql'].includes(detail.db.kind)}
           <div class="mt-6"><Dumps {id} hasBackup={!!detail.db.backup} /></div>
         {/if}
       {:else}
@@ -348,7 +348,7 @@
           {/if}
           <div class="mt-4 flex flex-wrap gap-2">{#if k.noBackup}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{/if}{:else}{#if can.deploy(id)}<a href={href.editDB(id)} class="btn-outline">Settings</a>{#if detail?.db?.backup}<button type="button" class="btn-outline" onclick={backupNow} disabled={backingUp}><Icon name="upload" class="size-3.5" />{backingUp ? 'Starting…' : 'Back up now'}</button>{/if}{/if}<a href={href.db(id, 'backups')} class="btn-ghost">{detail?.db?.backup ? 'Snapshots and restore' : 'Backups'}</a>{/if}</div>
         </section>
-        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis'].includes(detail.db.kind) && !detail.db.replicas}
+        {#if detail && ['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(detail.db.kind) && !detail.db.replicas}
           <PasswordRotation {id} kind={detail.db.kind} linked={detail.linked_apps?.length ?? 0} onrotated={() => { creds = null; reveal = false }} />
         {/if}
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-la">

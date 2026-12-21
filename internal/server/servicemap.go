@@ -300,8 +300,9 @@ func (s *Server) envRefTargets(a *app.App) ([]envRefTarget, error) {
 	return out, nil
 }
 
-// dbSystems maps OpenTelemetry's db.system to flotila's database kinds.
-var dbSystems = map[string]string{"postgresql": "postgres", "mysql": "mysql", "mariadb": "mariadb", "redis": "redis",
+// dbSystems maps OpenTelemetry's db.system to flotila's database kinds
+// (a redis client talks to valkey too: the RedisLike kinds match either).
+var dbSystems = map[string]string{"postgresql": "postgres", "mysql": "mysql", "mariadb": "mariadb", "redis": "redis", "valkey": "valkey",
 	"mongodb": "mongodb", "clickhouse": "clickhouse", "sqlite": "libsql"}
 
 // traceEdges adds the edges the apps' client spans show.
@@ -404,7 +405,7 @@ func (s *Server) traceTarget(from *app.App, m map[string]string, byName map[stri
 	if kind, ok := dbSystems[m["span_attr:db.system"]]; ok {
 		var match string
 		for _, l := range from.Databases {
-			if d := dbs[l.DB]; d != nil && d.Kind == kind {
+			if d := dbs[l.DB]; d != nil && (d.Kind == kind || app.RedisLike(d.Kind) && app.RedisLike(kind)) {
 				if match != "" {
 					match = "" // two of a kind: cannot tell
 					break

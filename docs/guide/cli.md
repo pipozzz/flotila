@@ -47,7 +47,7 @@ flotila init -no-create -o flotila.yaml        # only write the file
    Railpack, and the app gets `PORT`. `-port` overrides the port.
 2. **A database**: `DATABASE_URL`, `REDIS_URL`, `MONGODB_URL` … in
    `.env.example` (or `.env.sample`, `.env.template`, `.env.dist`), else a
-   postgres, mysql, mariadb, mongo or redis image in a compose file. It
+   postgres, mysql, mariadb, mongo, redis or valkey image in a compose file. It
    offers to create one named `db` and link it (`-db KIND` picks one,
    `-db none` skips it).
 3. **The source**: the `origin` remote as an https URL (SSH remotes are

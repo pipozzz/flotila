@@ -24,7 +24,7 @@ import (
 // Default local ports per database kind (the usual ones, so clients need
 // no port); apps get 8080.
 var proxyPorts = map[string]int{
-	"postgres": 5432, "mysql": 3306, "mariadb": 3306, "mongodb": 27017, "redis": 6379,
+	"postgres": 5432, "mysql": 3306, "mariadb": 3306, "mongodb": 27017, "redis": 6379, "valkey": 6379,
 	"clickhouse": 8123, "libsql": 8080, "meilisearch": 7700, "nats": 4222, "s3": 3900,
 	"rabbitmq": 5672,
 }

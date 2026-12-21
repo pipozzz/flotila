@@ -59,6 +59,7 @@ const dbs = [
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
+  { id: 'blog--production--sessions', name: 'sessions', kind: 'valkey', version: '9.2-alpine', status: 'running', running: 1, node: 'node-2', backup: true, project: 'blog', environment: 'production', redis: { maxmemory: '200mb', maxmemory_policy: 'allkeys-lru' } },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
   { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
@@ -333,7 +334,7 @@ function mockQuery(id, { sql = '', write = false, explain = '' }) {
   const q = sql.trim()
   if (!q) fail(400, 'sql is required')
   if (explain) return mockExplain(d, q, write, explain)
-  if (d?.kind === 'redis') {
+  if (d?.kind === 'redis' || d?.kind === 'valkey') {
     const cmd = q.split(/\s+/)[0].toUpperCase()
     if (!write && !['GET', 'HGETALL', 'KEYS', 'SCAN', 'TTL', 'INFO', 'DBSIZE', 'TYPE', 'EXISTS'].includes(cmd)) fail(422, `${cmd} is not a read-only command; tick "Allow writes" (admins)`)
     return { columns: ['value'], rows: [['"cart:42"'], ['"session:9f1c"']], ms: 2, write }
@@ -354,7 +355,7 @@ function mockQuery(id, { sql = '', write = false, explain = '' }) {
 // the orders scan reads 100k rows for 4210 and its estimate misses.
 function mockExplain(d, q, write, explain) {
   const kind = d?.kind ?? 'postgres'
-  if (kind === 'redis') fail(422, 'explain is for postgres, mysql and mariadb, not redis')
+  if (kind === 'redis' || kind === 'valkey') fail(422, `explain is for postgres, mysql and mariadb, not ${kind}`)
   if (explain === 'analyze' && kind === 'mysql') fail(422, 'explain analyze is for postgres and mariadb; mysql: plan')
   if (/;\s*\S/.test(q.replace(/;\s*$/, ''))) fail(422, 'explain takes one statement')
   if (/^\s*explain\b/i.test(q)) fail(422, 'give the statement without EXPLAIN: the console adds it')
@@ -409,15 +410,15 @@ function mockS3(id, q) {
 
 // Redis insights: INFO, clients and the slow log of a cache.
 const redisKilled = new Set()
-function mockRedisInsights(id) {
+function mockRedisInsights(id, kind = 'redis') {
   const t = (s) => new Date(Date.now() - s * 1000).toISOString()
   const clients = [
     { id: 18, addr: '10.0.2.14:51022', name: 'web', user: 'default', age_s: 86400, idle_s: 0, db: 0, cmd: 'get', flags: 'N', mem_bytes: 22400 },
     { id: 21, addr: '10.0.2.15:40110', name: 'worker', user: 'default', age_s: 7200, idle_s: 3, db: 0, cmd: 'blpop', flags: 'b', mem_bytes: 20500 },
     { id: 34, addr: '10.0.2.14:51388', user: 'default', age_s: 600, idle_s: 412, db: 1, cmd: 'hgetall', flags: 'N', mem_bytes: 18900 },
   ].filter((c) => !redisKilled.has(`${id}/${c.id}`))
-  return { kind: 'redis', data: {
-    version: '8.0.2', uptime_s: 1209600, role: 'master',
+  return { kind, data: {
+    version: kind === 'valkey' ? '9.2.2' : '8.0.2', uptime_s: 1209600, role: 'master',
     memory: { used: 188e6, peak: 201e6, rss: 231e6, fragmentation: 1.23, maxmemory: 200 * 2 ** 20, policy: 'allkeys-lru' },
     stats: { ops_per_sec: 1840, commands: 912338411, hits: 80211933, misses: 9120044, hit_rate: 80211933 / (80211933 + 9120044), evicted: 120433, expired: 3304912,
       connected_clients: clients.length, blocked_clients: 1, max_clients: 10000, connections_received: 4410, connections_rejected: 0 },
@@ -716,7 +717,7 @@ function mockRabbitInsights(id) {
 
 function mockInsights(id) {
   const kind = dbs.find((x) => x.id === id)?.kind
-  if (kind === 'redis') return mockRedisInsights(id)
+  if (kind === 'redis' || kind === 'valkey') return mockRedisInsights(id, kind)
   if (kind === 'mysql' || kind === 'mariadb') return mockMyInsights(id, kind)
   if (kind === 'mongodb') return mockMongoInsights(id)
   if (kind === 'rabbitmq') return mockRabbitInsights(id)
@@ -790,7 +791,7 @@ function putDB(id, b) {
   }
   if ((primaries[id] ?? 0) > (b.replicas ?? 0)) fail(422, `primary: member ${primaries[id]} does not exist (replicas: ${b.replicas ?? 0}); promote another member before removing replicas`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
-    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine' }[b.kind], backup: !!b.backup,
+    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
@@ -819,7 +820,7 @@ function pitr(id, method, b) {
 
 // Restore drills: shop--production--main has a weekly drill with a few
 // recorded runs (one failed); a started drill succeeds after a few seconds.
-const drillChecks = { postgres: "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')", mysql: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mariadb: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mongodb: 'db.getCollectionNames().length', libsql: "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'", redis: 'DBSIZE', clickhouse: 'SELECT count() FROM system.tables WHERE database = currentDatabase()', s3: '' }
+const drillChecks = { postgres: "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')", mysql: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mariadb: 'SELECT count(*) FROM information_schema.tables WHERE table_schema = DATABASE()', mongodb: 'db.getCollectionNames().length', libsql: "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'libsql_%'", redis: 'DBSIZE', valkey: 'DBSIZE', clickhouse: 'SELECT count() FROM system.tables WHERE database = currentDatabase()', s3: '' }
 const drillRuns = {}
 const drillRunning = {}
 function drillState(id) {
@@ -875,7 +876,7 @@ function dumps(id, method, rest, body) {
   }
   if (!rest) {
     const rules = !!d.masking?.length
-    return { dumps: structuredClone(list), supported: ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'libsql'].includes(d.kind), backups: !!d.backup, masking: rules, can_unmask: rules && me.role === 'admin' }
+    return { dumps: structuredClone(list), supported: ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey', 'libsql'].includes(d.kind), backups: !!d.backup, masking: rules, can_unmask: rules && me.role === 'admin' }
   }
   const [dumpID, link] = rest.split('/')
   const i = list.findIndex((x) => x.id === dumpID)
@@ -900,13 +901,13 @@ function rotation(id, method) {
   const def = d._def ? d._def.rotate : id === 'shop--production--cache' ? { every: '30d' } : undefined
   const r = (rotations[id] ??= { status: 'idle', runs: [] })
   if (method === 'POST') {
-    if (!['postgres', 'mysql', 'mariadb', 'redis'].includes(d.kind)) fail(422, `${d.kind} databases cannot rotate their password`)
+    if (!['postgres', 'mysql', 'mariadb', 'redis', 'valkey'].includes(d.kind)) fail(422, `${d.kind} databases cannot rotate their password`)
     if (!def) fail(422, 'password rotation is off for this database: set rotate in its settings first')
     if (r.status !== 'idle') fail(409, 'a rotation of this database is in progress; try again in a few minutes')
     const now = new Date()
     r.last = now.toISOString()
     r.runs.unshift({ time: r.last, by: 'you', ok: true })
-    if (d.kind === 'redis' || d.kind === 'mysql') {
+    if (d.kind === 'redis' || d.kind === 'valkey' || d.kind === 'mysql') {
       r.status = 'grace'; r.grace_until = new Date(+now + 5 * 60e3).toISOString()
       setTimeout(() => { r.status = 'idle'; delete r.grace_until }, 20000)
     }
@@ -2299,7 +2300,7 @@ function importMock(src, url) {
   const apps = {}, databases = {}
   for (const [n, s] of Object.entries(svcs)) {
     const base = (s.image ?? '').split('/').pop().split(':')[0]
-    const kind = { postgres: 'postgres', postgis: 'postgres', mysql: 'mysql', mariadb: 'mysql', redis: 'redis', valkey: 'redis' }[base]
+    const kind = { postgres: 'postgres', postgis: 'postgres', mysql: 'mysql', mariadb: 'mysql', redis: 'redis', valkey: 'valkey' }[base]
     if (kind) { databases[n] = { kind }; warnings.push(`${n}: data in its volumes is not migrated: the flotila database starts empty`); continue }
     if (!s.image) warnings.push(`${n}: build cannot be converted: set image or source`)
     const port = s.ports.find((p) => ![22, 443, 5432, 3306, 6379].includes(p))
@@ -3743,14 +3744,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
-    const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222, rabbitmq: 5672 }[d.kind] ?? 5432}`
+    const address = `10.0.0.12:${{ redis: 6379, valkey: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222, rabbitmq: 5672 }[d.kind] ?? 5432}`
     const scheme = { mariadb: 'mysql', clickhouse: 'http' }[d.kind] ?? d.kind
     if (d.kind === 's3') return { access_key_id: 'GK0123456789abcdef01234567', secret_access_key: 'demo-not-a-secret', bucket: d.name, region: 'garage', address, url: `http://${address}` }
     if (d.kind === 'meilisearch') return { master_key: 'demo-not-a-secret', address, url: `http://${address}` }
     if (d.kind === 'nats') return { user: 'app', password: 'demo-not-a-secret', address, url: `nats://app:demo-not-a-secret@${address}` }
     if (d.kind === 'rabbitmq') return { user: 'app', password: 'demo-not-a-secret', vhost: d.name, address, url: `amqp://app:demo-not-a-secret@${address}/${d.name}`, management_url: 'http://app:demo-not-a-secret@10.0.0.12:25672' }
     if (d.kind === 'libsql') return { token: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.e30.demo-not-a-secret', address, url: `http://${address}` }
-    return d.kind === 'redis'
+    return d.kind === 'redis' || d.kind === 'valkey'
       ? { password: 'demo-not-a-secret', address, url: `redis://default:demo-not-a-secret@${address}/0` }
       : { user: 'app', password: 'demo-not-a-secret', database: d.name, address, url: `${scheme}://app:demo-not-a-secret@${address}/${d.name}${d.kind === 'mongodb' ? '?authSource=admin' : ''}` }
   }

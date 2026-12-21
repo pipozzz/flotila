@@ -17,14 +17,15 @@ func TestTraceTarget(t *testing.T) {
 		Databases: []app.DBLink{{DB: "shop--prod--main"}, {DB: "shop--prod--cache"}}}
 	api := &app.App{ID: "shop--prod--api", Name: "api", Environment: "prod", Services: []app.Service{{Name: "web"}, {Name: "worker"}}}
 	byName := map[string]*app.App{"prod/web": web, "prod/web-web": web, "prod/api": api, "prod/api-worker": api}
-	dbs := map[string]*app.Database{"shop--prod--main": {ID: "shop--prod--main", Kind: "postgres"}, "shop--prod--cache": {ID: "shop--prod--cache", Kind: "redis"}}
+	dbs := map[string]*app.Database{"shop--prod--main": {ID: "shop--prod--main", Kind: "postgres"}, "shop--prod--cache": {ID: "shop--prod--cache", Kind: "valkey"}}
 	hostOf := map[string]string{"api.example.com": api.ID}
 	s := &Server{}
 	for want, attrs := range map[string]map[string]string{
 		api.ID:                     {"span_attr:peer.service": "api-worker"},
 		api.ID + " ":               {"span_attr:server.address": "API.example.com"},
 		"shop--prod--main":         {"span_attr:server.address": "shop--prod--main.service.consul"},
-		"shop--prod--cache":        {"span_attr:db.system": "redis", "span_attr:server.address": "127.0.0.1"},
+		"shop--prod--cache":        {"span_attr:db.system": "redis", "span_attr:server.address": "127.0.0.1"}, // a valkey database
+		"shop--prod--cache ":       {"span_attr:db.system": "valkey"},
 		"ext:api.stripe.com":       {"span_attr:server.address": "api.stripe.com"},
 		"":                         {"span_attr:server.address": "localhost"},
 		"shop--prod--main ":        {"span_attr:db.system": "postgresql"},

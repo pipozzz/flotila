@@ -21,7 +21,7 @@ type Rotation struct {
 }
 
 // RotationKinds can rotate their password.
-var RotationKinds = []string{"postgres", "mysql", "mariadb", "redis"}
+var RotationKinds = []string{"postgres", "mysql", "mariadb", "redis", "valkey"}
 
 // MinRotateEvery and MaxRotateEvery bound a schedule.
 const (

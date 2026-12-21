@@ -211,8 +211,8 @@ func (s *Server) redisKeysDB(w http.ResponseWriter, r *http.Request) (*app.Datab
 	if d == nil {
 		return nil, nil
 	}
-	if d.Kind != "redis" {
-		httpErr(w, 422, errors.New("the key browser is for redis databases"))
+	if !app.RedisLike(d.Kind) {
+		httpErr(w, 422, errors.New("the key browser is for redis and valkey databases"))
 		return nil, nil
 	}
 	return d, func(args ...string) (string, error) {

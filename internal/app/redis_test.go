@@ -52,3 +52,26 @@ func TestRedisSettingsValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestValkeyKind(t *testing.T) {
+	r, v := Kinds["redis"], Kinds["valkey"]
+	if v.Image != "valkey/valkey" || !strings.HasSuffix(v.Version, "-alpine") {
+		t.Fatalf("valkey image: %s:%s", v.Image, v.Version)
+	}
+	v.Image, v.Version = r.Image, r.Version
+	if v != r {
+		t.Fatalf("valkey differs from redis beyond the image: %+v", v)
+	}
+	if !RedisLike("redis") || !RedisLike("valkey") || RedisLike("nats") {
+		t.Fatal("RedisLike")
+	}
+	if RedisCLI("valkey") != "valkey-cli" || RedisServer("valkey") != "valkey-server" || RedisCLI("redis") != "redis-cli" || RedisServer("redis") != "redis-server" {
+		t.Fatal("binaries")
+	}
+	d := &Database{ID: "p--prod--c", Project: "p", Environment: "prod", Name: "c", Kind: "valkey", MemoryMB: 256,
+		Redis: &RedisSettings{MaxMemory: "200mb", MaxMemoryPolicy: "allkeys-lru"}, Rotate: &Rotation{}}
+	d.Defaults()
+	if err := d.Validate(); err != nil || d.RedisArgs() != "--maxmemory 200mb --maxmemory-policy allkeys-lru" || d.Image() != "valkey/valkey:"+Kinds["valkey"].Version {
+		t.Fatalf("valkey settings: %v %q %s", err, d.RedisArgs(), d.Image())
+	}
+}

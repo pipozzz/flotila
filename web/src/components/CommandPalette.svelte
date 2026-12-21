@@ -91,7 +91,7 @@
       redeployOpen = false
     } finally { busy = false }
   }
-  const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis']
+  const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
   // Quick actions for the best app and database results.
   function actionsFor(results) {
     const out = []

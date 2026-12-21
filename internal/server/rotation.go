@@ -255,7 +255,7 @@ func (s *Server) finishRotation(d *app.Database, r *store.DBRotation) error {
 }
 
 // graceKind: the engine keeps the old password valid next to the new one.
-func graceKind(kind string) bool { return kind == "mysql" || kind == "redis" }
+func graceKind(kind string) bool { return kind == "mysql" || app.RedisLike(kind) }
 
 // endGrace drops the old password (mysql, redis).
 func (s *Server) endGrace(d *app.Database, r *store.DBRotation) {
@@ -317,13 +317,13 @@ func (s *Server) setDBPassword(ctx context.Context, d *app.Database, al *api.All
 		}
 		_, err := s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + old, cli, "-uroot", "-e", sql.String()})
 		return err
-	case "redis":
-		out, err := s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + old, "redis-cli", "--no-auth-warning", "ACL", "SETUSER", "default", "on", ">" + next})
+	case "redis", "valkey":
+		out, err := s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + old, app.RedisCLI(d.Kind), "--no-auth-warning", "ACL", "SETUSER", "default", "on", ">" + next})
 		if err == nil && strings.TrimSpace(out) != "OK" {
 			err = fmt.Errorf("redis: %s", strings.TrimSpace(out))
 		}
 		if err != nil { // set already?
-			if out, e := s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + next, "redis-cli", "--no-auth-warning", "PING"}); e == nil && strings.TrimSpace(out) == "PONG" {
+			if out, e := s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + next, app.RedisCLI(d.Kind), "--no-auth-warning", "PING"}); e == nil && strings.TrimSpace(out) == "PONG" {
 				return nil
 			}
 		}
@@ -345,12 +345,12 @@ func (s *Server) dropOldPassword(ctx context.Context, d *app.Database, al *api.A
 			fmt.Fprintf(&sql, "ALTER USER IF EXISTS %s DISCARD OLD PASSWORD;", u)
 		}
 		_, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + next, "mysql", "-uroot", "-e", sql.String()})
-	case "redis":
+	case "redis", "valkey":
 		if old == "" || old == next {
 			return nil
 		}
 		var out string
-		out, err = s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + next, "redis-cli", "--no-auth-warning", "ACL", "SETUSER", "default", "<" + old})
+		out, err = s.execOut(ctx, al, d.Kind, []string{"env", "REDISCLI_AUTH=" + next, app.RedisCLI(d.Kind), "--no-auth-warning", "ACL", "SETUSER", "default", "<" + old})
 		if err == nil && strings.TrimSpace(out) != "OK" {
 			err = fmt.Errorf("redis: %s", strings.TrimSpace(out))
 		}

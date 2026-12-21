@@ -9,6 +9,29 @@ import (
 	"strings"
 )
 
+// RedisLike: the kinds that speak the Redis protocol and share redis's
+// code paths (render, backups, insights, key browser, console, rotation).
+// Valkey is the Redis fork; only its image and binaries differ.
+func RedisLike(kind string) bool { return kind == "redis" || kind == "valkey" }
+
+// RedisCLI is the command-line client of a RedisLike kind (valkey's image
+// also links redis-cli, but its own name does not depend on that).
+func RedisCLI(kind string) string {
+	if kind == "valkey" {
+		return "valkey-cli"
+	}
+	return "redis-cli"
+}
+
+// RedisServer is the server binary of a RedisLike kind (valkey's
+// entrypoint only drops root for "valkey-server").
+func RedisServer(kind string) string {
+	if kind == "valkey" {
+		return "valkey-server"
+	}
+	return "redis-server"
+}
+
 // RedisSettings are the redis server's memory limit and what it does when
 // the limit is reached, rendered onto redis-server's command line
 // (changing them restarts redis; the data stays in the append-only file).
@@ -57,8 +80,8 @@ func (d *Database) validateRedis() []error {
 	if r == nil {
 		return nil
 	}
-	if d.Kind != "redis" {
-		return []error{errors.New("redis: only for redis databases")}
+	if !RedisLike(d.Kind) {
+		return []error{errors.New("redis: only for redis and valkey databases")}
 	}
 	var errs []error
 	if r.MaxMemory != "" {
@@ -82,7 +105,7 @@ func (d *Database) validateRedis() []error {
 // validated values only).
 func (d *Database) RedisArgs() string {
 	r := d.Redis
-	if d.Kind != "redis" || r == nil {
+	if !RedisLike(d.Kind) || r == nil {
 		return ""
 	}
 	var out []string

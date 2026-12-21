@@ -1,7 +1,7 @@
 # Databases
 
 A database is one instance of postgres, mysql, mariadb, mongodb, libsql,
-redis or clickhouse on a persistent volume, in one environment. The same
+redis, valkey or clickhouse on a persistent volume, in one environment. The same
 model runs [services](#services-s3-storage-search-and-messaging): S3 object
 storage, Meilisearch, NATS and RabbitMQ. flotila generates the password, and apps
 that link to it get the connection URL (`DATABASE_URL`, `REDIS_URL`) and,
@@ -32,6 +32,7 @@ restored to any second of its retention: see
 | `mongodb` | `8.2` | `mongo` | `MONGODB_URL` (`mongodb://…?authSource=admin`) |
 | `libsql` | `v0.24.33` | `ghcr.io/tursodatabase/libsql-server` | `LIBSQL_URL` (`http://`) + `LIBSQL_AUTH_TOKEN` |
 | `redis` | `7.4-alpine` | `redis` | `REDIS_URL` |
+| `valkey` | `9.2-alpine` | `valkey/valkey` | `REDIS_URL` (`redis://`) |
 | `clickhouse` | `26.8-alpine` | `clickhouse/clickhouse-server` | `CLICKHOUSE_URL` (`http://`) |
 | `s3` | `v2.6.0` | `dxflrs/garage` | `S3_ENDPOINT` (`http://`) + keys, bucket, region |
 | `meilisearch` | `v1.60` | `getmeili/meilisearch` | `MEILI_URL` (`http://`) + `MEILI_MASTER_KEY` |
@@ -61,6 +62,28 @@ The same check applies to an [upgrade](#major-version-upgrades) or a
 [point-in-time restore](#point-in-time-recovery) into a new database. A database created with such a
 name before the check keeps working; rename it by cloning its backup into
 a database with another name.
+
+## Valkey or Redis
+
+[Valkey](https://valkey.io) is the open-source fork of Redis 7.2 and
+speaks the same protocol, so `kind: valkey` is redis with another image
+(`valkey/valkey`, run as `valkey-server`, read with `valkey-cli`). A
+linked app gets the same `redis://default:<password>@host:port/0` URL in
+`REDIS_URL` (another name with the link's `env`), so apps and Redis
+client libraries work unchanged. Everything on this page about Redis
+applies to Valkey too: the password, the append-only file, backups
+(an RDB file), restore, clone and drills, [insights](#redis-insights) and
+the key browser, the console's read commands,
+[password rotation](#password-rotation) and the
+[memory limit](#memory-limit) (the setting is still called `redis`):
+
+```json
+{"kind": "valkey", "memory_mb": 256, "redis": {"maxmemory": "200mb", "maxmemory_policy": "allkeys-lru"}}
+```
+
+A backup restores only into a database of its own kind (a Redis backup
+into a Redis database). The compose import turns `valkey/valkey` images
+into a valkey database.
 
 ## MariaDB or MySQL
 
@@ -689,7 +712,7 @@ deployer role in the project.
 
 ## Redis insights
 
-A Redis database's **Insights** tab shows how it is doing:
+A Redis (or [Valkey](#valkey-or-redis)) database's **Insights** tab shows how it is doing:
 
 - **Memory**: used memory against `maxmemory` (with the eviction policy),
   the peak, the resident size and the fragmentation ratio, and how many
@@ -712,7 +735,7 @@ A Redis database's **Insights** tab shows how it is doing:
   admin can kill one (`CLIENT KILL ID`); apps usually reconnect.
 
 **Reset statistics** runs `CONFIG RESETSTAT` and `SLOWLOG RESET`. The tab
-reads with `redis-cli` in the database's task, with the stored password
+reads with `redis-cli` (Valkey: `valkey-cli`) in the database's task, with the stored password
 (the current one after a [rotation](#password-rotation)), and needs the
 deployer role in the project.
 
@@ -814,7 +837,7 @@ seeing the tab needs the deployer role in the project.
 
 ## SQL console
 
-A Postgres, MySQL, MariaDB or Redis database's **Console** tab runs a
+A Postgres, MySQL, MariaDB, Redis or Valkey database's **Console** tab runs a
 statement (Redis: a command) in the primary and shows the result as a
 table, without a local client or a tunnel (for those,
 [`flotila proxy`](/guide/cli)). Results stop at 1000 rows and a query at
@@ -1234,7 +1257,7 @@ rotation card with Rotate now.) `rotate: {}` allows rotating on demand
 only; `every` is days (`30d`) or a duration (`720h`), from 1 to 365 days.
 The first scheduled rotation is one interval after the schedule is set.
 
-Postgres, MySQL (8 or newer), MariaDB and Redis rotate; databases with
+Postgres, MySQL (8 or newer), MariaDB, Redis and Valkey rotate; databases with
 replicas do not yet. A rotation:
 
 1. sets the new password in the running database (as its superuser,

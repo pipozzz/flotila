@@ -1,5 +1,5 @@
 <script>
-  // Redis insights (GET /api/dbs/{id}/insights for a redis database):
+  // Redis insights (GET /api/dbs/{id}/insights for a redis or valkey database):
   // memory against maxmemory, hit rate, evictions, persistence, key space
   // per database, the clients (an admin can kill one), the slow log and a
   // sampled scan for the biggest keys (GET .../insights/keys); the key
@@ -30,6 +30,7 @@
     return () => clearInterval(t)
   })
   const d = $derived(v?.data ?? {})
+  const engine = $derived(v?.kind ?? 'redis') // redis or valkey
   const mem = $derived(d.memory ?? {})
   const st = $derived(d.stats ?? {})
   const per = $derived(d.persistence ?? {})
@@ -67,7 +68,7 @@
     <section class="card p-5" aria-labelledby="h-m">
       <div class="flex flex-wrap items-center gap-3">
         <h2 id="h-m" class="text-[14px] font-semibold">Memory</h2>
-        <span class="text-[12px] text-faint">redis {d.version} · up {secs(d.uptime_s ?? 0)}</span>
+        <span class="text-[12px] text-faint">{engine} {d.version} · up {secs(d.uptime_s ?? 0)}</span>
         <button type="button" class="btn-outline ml-auto h-8 px-2.5 text-[12.5px]" disabled={busy} onclick={reset}><Icon name="rotate" class="size-3" />Reset statistics</button>
       </div>
       <div class="mt-3 flex flex-wrap items-baseline gap-x-2 text-[13px]">
@@ -80,7 +81,7 @@
           <div class="h-full rounded-full {memPct > 90 ? 'bg-bad' : memPct > 75 ? 'bg-warn' : 'bg-accent'}" style="width: {memPct}%"></div>
         </div>
       {:else}
-        <p class="mt-1 text-[12px] text-muted">Without a limit redis is killed when it outgrows the container. Set <span class="mono">maxmemory</span> in <a class="text-accent hover:underline" href={href.editDB(id)}>the settings</a>.</p>
+        <p class="mt-1 text-[12px] text-muted">Without a limit {engine} is killed when it outgrows the container. Set <span class="mono">maxmemory</span> in <a class="text-accent hover:underline" href={href.editDB(id)}>the settings</a>.</p>
       {/if}
       <dl class="mt-4 grid grid-cols-2 gap-4 text-[12.5px] sm:grid-cols-4">
         <div><dt class="text-muted">Peak</dt><dd class="tabular-nums">{bytes(mem.peak)}</dd></div>
@@ -154,7 +155,7 @@
 
     <section class="card overflow-hidden" aria-labelledby="h-sl">
       <div class="border-b border-line px-5 py-3"><h2 id="h-sl" class="text-[14px] font-semibold">Slow log</h2><p class="text-[12px] text-muted">Commands that took longer than <span class="mono">slowlog-log-slower-than</span> (10 ms by default), newest first.</p></div>
-      {#if d.slowlog == null}<p class="px-5 py-4 text-[13px] text-muted">The slow log needs redis 7 or newer here.</p>
+      {#if d.slowlog == null}<p class="px-5 py-4 text-[13px] text-muted">The slow log needs redis 7 (or valkey) or newer here.</p>
       {:else if !d.slowlog.length}<p class="px-5 py-4 text-[13px] text-muted">No slow commands.</p>{:else}
         <div class="overflow-x-auto">
           <table class="w-full text-[12.5px]">
