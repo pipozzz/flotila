@@ -196,6 +196,9 @@ func (s *Server) pinBackup(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, fmt.Errorf("the snapshot is pinned, but its note was not recorded: %w", err))
 		return
 	}
+	// A backup job registered before pins existed forgets without
+	// --keep-tag: render it as this release does.
+	s.rerenderOwner(t.name)
 	writeJSON(w, pin)
 }
 

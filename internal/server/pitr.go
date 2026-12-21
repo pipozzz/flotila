@@ -332,6 +332,9 @@ func (s *Server) backupDB(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if body.Pin {
+		s.rerenderOwner(d.ID) // the run keeps the pinned tag (--keep-tag)
+	}
 	s.startBackup(w, r, d.ID, body, d.Backup.Copy)
 }
 

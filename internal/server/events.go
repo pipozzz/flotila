@@ -27,7 +27,7 @@ import (
 
 // eventTypes are the types in the event log: API writes and sign-ins
 // ("audit") and everything notifications know about.
-var eventTypes = append([]string{"audit", "incident_opened", "incident_acknowledged", "incident_resolved", "db_credential", "terminal_session", "file_copy", "build_skipped"}, notifyEvents...)
+var eventTypes = append([]string{"audit", "incident_opened", "incident_acknowledged", "incident_resolved", "db_credential", "terminal_session", "file_copy", "build_skipped", "jobs_rerendered"}, notifyEvents...)
 
 // eventQueue batches events of one replica: emit returns at once and one
 // goroutine appends what has queued up.

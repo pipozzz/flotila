@@ -61,6 +61,33 @@ data answer 503 with `Retry-After` for the moments in between.
 Some releases change what flotila puts in app jobs. An app then gets a new
 job version at its next deploy, not during the upgrade itself.
 
+## Platform jobs
+
+flotila also renders jobs of its own from database and app records: the
+backup job of a database or an app, a database's restore drill and the
+WAL stream of a postgres database with point-in-time recovery. A release
+can change them (for example a backup's `restic forget` keeping
+[pinned snapshots](/guide/databases#pinned-backups)), so after an upgrade
+one control-plane replica renders each of them again from its record and
+re-registers those that this version renders otherwise. It runs once per
+version, within five minutes of the first new replica starting:
+
+- every job carries a hash of its spec in its meta (`flotila.spec`), so a
+  job that did not change is left alone (no new job version);
+- only jobs that exist are re-registered; nothing is created or removed;
+- a backup or drill with a run in progress is skipped and tried again
+  every 30 minutes (the run keeps its spec either way);
+- a WAL stream that changed restarts once, keeping the WAL it has.
+
+The run is recorded in `flotila/rerender`. What changed goes to the
+[event log](/guide/events) as `jobs_rerendered`, the
+[health checks](/guide/cluster#health-checks) warn until it is done for
+the running version, and the **Platform jobs** card on the Components page
+shows the last run with **Re-render now**, which runs it at once (also
+`POST /api/system/rerender`). Pinning a snapshot re-registers that
+database's or app's backup job right away when it was rendered by an
+older release.
+
 ## Going back
 
 `GET /api/system` shows:

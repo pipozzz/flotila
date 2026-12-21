@@ -8,6 +8,7 @@
   import ComponentInstall from '../components/ComponentInstall.svelte'
   import RegistrySettings from '../components/RegistrySettings.svelte'
   import ImageRetention from '../components/ImageRetention.svelte'
+  import PlatformJobs from '../components/PlatformJobs.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -133,6 +134,7 @@
         </li>
       {/each}
     </ul>
+    <PlatformJobs />
     <p class="mt-4 text-[12.5px] text-faint">Install, Update and Settings run the job file of this flotila release (an image that followed the previous release's default moves to this one's; one you set stays) with the variables you set, after a preview of what changes. Credentials a component needs stay in its variable: the build registry's from Storage and login (write-only), the others' (S3 keys, tokens) from <code class="mono">install.sh</code> or <code class="mono">nomad var put</code>.</p>
   {:else if !error}
     <div class="mt-6 grid gap-4 lg:grid-cols-2">{#each [1, 2, 3, 4] as i (i)}<div class="card h-44 animate-pulse"></div>{/each}</div>

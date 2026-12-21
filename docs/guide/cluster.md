@@ -35,6 +35,7 @@ and says what to do about each:
 | Volume disk space | a disk with volumes 85% full or full within 14 days at the volumes' growth, measuring failed on a node, or no measurement in 3 hours | 95% full, or full within 3 days ([volume usage](/guide/volumes)) |
 | Transaction ID wraparound | a postgres database past 50% of the way to wraparound ([maintenance](/guide/databases#maintenance)) | past 75% |
 | Components | degraded, or older than this release | down |
+| Platform jobs | the backup, drill and WAL jobs not yet [re-rendered](/guide/upgrading#platform-jobs) for this version, or some could not be | |
 | Build registry | | `/v2/` not reachable or 5xx |
 | Control plane token | expires within 14 days, a management token, ACLs off | expired |
 | Two-factor sign-in | an admin with a password and no TOTP or passkey | |

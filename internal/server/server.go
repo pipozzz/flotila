@@ -175,6 +175,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/registry/retention", s.need(A, s.getImageRetention))
 	mux.HandleFunc("PUT /api/registry/retention", s.need(A, s.putImageRetention))
 	mux.HandleFunc("POST /api/registry/retention/run", s.need(A, s.runImageRetention))
+	mux.HandleFunc("GET /api/system/rerender", s.need(A, s.getRerender))
+	mux.HandleFunc("POST /api/system/rerender", s.need(A, s.runRerender))
 	mux.HandleFunc("PUT /api/scanning", s.need(A, s.putScanning))
 	mux.HandleFunc("POST /api/apps/{name}/cron/{cron}/run", s.need(D, s.runCron))
 	mux.HandleFunc("GET /api/templates", s.need(V, s.listTemplates))
@@ -1072,13 +1074,13 @@ func (s *Server) syncBackup(a *app.App) error {
 		if err := s.store.DeleteBackupSource(render.SystemNamespace, id); err != nil {
 			return err
 		}
-		_, _, err = s.nomad.Jobs().Register(render.VolumeBackupJob(a, locs), sys)
+		_, _, err = s.nomad.Jobs().Register(render.Stamp(render.VolumeBackupJob(a, locs)), sys)
 		return err
 	}
 	if err := s.store.PutBackupSource(render.SystemNamespace, id, a.Backup.Source); err != nil {
 		return err
 	}
-	_, _, err := s.nomad.Jobs().Register(render.BackupJob(a), sys)
+	_, _, err := s.nomad.Jobs().Register(render.Stamp(render.BackupJob(a)), sys)
 	return err
 }
 
