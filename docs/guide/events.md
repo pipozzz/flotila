@@ -21,6 +21,7 @@ without polling the whole API.
 | `vulnerabilities_found` | an [image scan](/guide/scanning) found new critical vulnerabilities |
 | `backup_failed`, `cron_failed`, `drill_succeeded`, `drill_failed` | scheduled jobs |
 | `auth_new_device`, `auth_failures` | a [sign-in from a new device](/guide/sign-in), five failed sign-ins to one account within 15 minutes |
+| `user_invited`, `invite_accepted` | an admin made an [invite](/guide/sign-in#invites) (`user`: the admin), or someone accepted one (`name` and `user`: the new account) |
 | `token_expiring`, `token_expired` | an API token [expires](/guide/sign-in#token-expiry) in 7 days or a day, or expired (`user`: its owner) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |

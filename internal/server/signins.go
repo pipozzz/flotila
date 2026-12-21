@@ -135,6 +135,8 @@ func methodText(m string) string {
 		return "password and code"
 	case m == "password+passkey":
 		return "password and passkey"
+	case m == "invite":
+		return "an accepted invite"
 	case strings.HasPrefix(m, "sso:"):
 		return "single sign-on with " + strings.TrimPrefix(m, "sso:")
 	}

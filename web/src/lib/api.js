@@ -560,6 +560,13 @@ export const api = {
   teams: () => req('GET', '/api/teams'),
   putTeam: (name, body) => req('PUT', `/api/teams/${enc(name)}`, body),
   deleteTeam: (name) => req('DELETE', `/api/teams/${enc(name)}`),
+  // Invites (admin): single-use links to make an account; the token is
+  // shown once. The invitee's page reads and accepts one without sign-in.
+  invites: () => req('GET', '/api/invites'),
+  createInvite: (body) => req('POST', '/api/invites', body),
+  revokeInvite: (id) => req('DELETE', `/api/invites/${enc(id)}`),
+  invite: (token) => req('GET', `/api/invites/${enc(token)}`),
+  acceptInvite: (token, body) => { setToken(''); return req('POST', `/api/invites/${enc(token)}/accept`, body) },
 
   // Two-factor sign-in (own account, password session only).
   totp: () => req('GET', '/api/me/totp'),                       // {enabled, recovery_left, has_password}
