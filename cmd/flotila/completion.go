@@ -69,6 +69,7 @@ var completions = map[string]*compSpec{
 		"upgrade": {flags: "name= switch nowait", args: []string{"db"}},
 		"dump":    {flags: "o=file backup=latest masked unmasked", args: []string{"db"}},
 		"connect": {flags: "rw ttl= m= print keep", args: []string{"db"}},
+		"schema":  {flags: "schema= q= limit= json", args: []string{"db"}},
 	}},
 	"init":    {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
 	"gitops":  {flags: "apply runs=", args: []string{"project", "sync"}},

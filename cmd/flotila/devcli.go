@@ -142,6 +142,11 @@ const devUsage = `
                                                your own temporary user (readonly;
                                                -rw for admins) through a tunnel, in
                                                psql or mysql; revoked when it exits
+  flotila db schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]
+                                               tables and views with row estimates
+                                               and sizes (postgres, mysql, mariadb),
+                                               or one table's columns, indexes and
+                                               foreign keys (TABLE or schema.table)
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
@@ -1523,8 +1528,11 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "connect" {
 		return cmdDBConnect(args[1:])
 	}
+	if len(args) > 0 && args[0] == "schema" {
+		return cmdDBSchema(args[1:])
+	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked] or connect DB [-rw] [-ttl MIN] [-m REASON] [-print]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print] or schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }

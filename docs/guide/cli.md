@@ -331,6 +331,19 @@ masking rules dumps masked unless `-unmasked` (the project's admins);
 `-masked` asks for it explicitly. See [Dumps](/guide/databases#dumps)
 and [Masked dumps](/guide/databases#masked-dumps).
 
+## Database schema
+
+```sh
+flotila db schema shop/production/main                   # tables and views, rows, sizes
+flotila db schema shop/production/main -schema billing -q inv
+flotila db schema shop/production/main orders            # columns, indexes, foreign keys
+flotila db schema shop/production/main billing.invoices -json
+```
+
+Postgres, MySQL and MariaDB, read from the catalogs. A table is `name`
+(Postgres: in `public`) or `schema.name`; the list shows 200 tables
+(`-limit` up to 1000). See [Schema browser](/guide/databases#schema-browser).
+
 ## Temporary database credentials
 
 ```sh

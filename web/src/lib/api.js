@@ -217,6 +217,11 @@ export const api = {
     req('GET', `/api/dbs/${enc(id)}/insights/keys/browse?${new URLSearchParams({ db, pattern, cursor, count })}`),
   redisKey: (id, db, keyHex) => req('GET', `/api/dbs/${enc(id)}/insights/key?${new URLSearchParams({ db, key_hex: keyHex })}`),
   redisKeyAction: (id, body) => req('POST', `/api/dbs/${enc(id)}/insights/key`, body),
+  // Schema browser: schemas and a page of tables (filter by schema and a
+  // name substring), and one table's columns, indexes and foreign keys.
+  dbSchema: (id, { schema = '', q = '', limit = 200, offset = 0 } = {}) =>
+    req('GET', `/api/dbs/${enc(id)}/schema?${new URLSearchParams({ schema, q, limit, offset })}`),
+  dbSchemaTable: (id, schema, name) => req('GET', `/api/dbs/${enc(id)}/schema/table?${new URLSearchParams({ schema, name })}`),
   // SQL console: a read-only query (or a write, admins) in the primary.
   dbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/query`, body),
   stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),
