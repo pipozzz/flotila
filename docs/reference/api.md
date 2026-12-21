@@ -579,8 +579,12 @@ GET    /api/scans/packages?q=    apps whose image has a matching package: [{"app
                                  "packages"}]; q = name or name@version prefix
 GET    /api/checks               uptime checks with state and uptime (24h/7d/30d/90d), see
                                  [Uptime and status pages](/guide/uptime)
-GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target","interval_seconds",
+GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp"|"dns","target","interval_seconds",
                                  "timeout_seconds","expect_status","keyword","paused"} (deployer);
+                                 http: "json": [{"path":"data.status","op":"equals"|"not_equals"|
+                                 "exists","value"}] (at most 5); dns (target = the name): "dns":
+                                 {"record":"A"|"AAAA"|"CNAME"|"MX"|"TXT"|"NS","resolver":"host:port",
+                                 "values":[…],"match":"any"|"all"}; dns and json: control plane only;
                                  GET adds recent runs, hourly and daily sums; DELETE: 409 while
                                  a status page shows it. "type":"heartbeat" with "interval_seconds"
                                  and "grace_seconds" (no target): views add "ping_path" (deployers),

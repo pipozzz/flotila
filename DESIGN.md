@@ -193,6 +193,18 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   random token in the URL rather than the check's ID plus a signature:
   jobs only need `curl`, and rotation is a new token. Lookup by token
   scans the checks (a handful per cluster), compared in constant time.
+- **DNS checks and JSON assertions** run on the control plane only. The
+  edge probe stays curl in a shell loop (no flotila binary on the edge,
+  no version coupling), and curl can neither resolve a chosen record type
+  through a chosen server nor parse JSON; sending the body back to the
+  control plane would cost a request body per run per node. So putCheck
+  refuses edge `locations` for both instead of silently running half the
+  check. The lookup goes through Go's `net.Resolver` (a custom `Dial` for
+  `resolver`), behind the package variable `dnsLookup` so unit tests need
+  no network. The JSON path is a tiny dot evaluator (keys, array
+  indices) rather than JSONPath/JMESPath: five assertions on a health
+  endpoint need no library, and a string value also matches the number or
+  boolean written the same way because the form sends text.
 - **Uptime checks from the edge** run in a group of the edge job, not in
   per-round batch jobs (too slow for 30 s intervals) nor in Caddy's group
   (a crashing probe would restart the allocation that routes traffic).

@@ -14841,6 +14841,73 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("dns checks and json assertions", func(t *testing.T) {
+		// A dns check of localhost (the hosts file) and of Consul's own
+		// service through the dev agent's DNS port; json assertions on an
+		// http check's body. Both are control plane only.
+		root.t = t
+		const p = "itdnscheck"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		dc, jc := p+"--resolve", p+"--api"
+		defer root.call("DELETE", "/api/checks/"+dc, nil)
+		defer root.call("DELETE", "/api/checks/"+jc, nil)
+
+		root.must(422, "PUT", "/api/checks/"+dc, map[string]any{"type": "dns", "target": "localhost", "dns": map[string]any{"record": "SRV"}})
+		root.must(422, "PUT", "/api/checks/"+dc, map[string]any{"type": "dns", "target": "localhost", "locations": []string{"control-plane", "edge"}})
+		root.must(422, "PUT", "/api/checks/"+dc, map[string]any{"type": "dns", "target": "localhost", "keyword": "x"})
+		c := root.must(200, "PUT", "/api/checks/"+dc, map[string]any{"type": "dns", "target": "localhost", "interval_seconds": 30,
+			"dns": map[string]any{"values": []string{"127.0.0.1"}}})
+		if get(c, "dns", "record") != "A" || get(c, "dns", "match") != "any" {
+			t.Fatalf("defaults %v", c)
+		}
+		if r := root.must(200, "POST", "/api/checks/"+dc+"/run", nil); get(r, "ok") != true {
+			t.Fatalf("localhost run %v", r)
+		}
+		root.must(200, "PUT", "/api/checks/"+dc, map[string]any{"type": "dns", "target": "localhost", "interval_seconds": 30,
+			"dns": map[string]any{"values": []string{"127.0.0.1", "10.255.255.1"}, "match": "all"}})
+		if r := root.must(200, "POST", "/api/checks/"+dc+"/run", nil); get(r, "ok") != false || !strings.Contains(fmt.Sprint(get(r, "error")), "missing 10.255.255.1") {
+			t.Fatalf("mismatch run %v", r)
+		}
+		if d := root.must(200, "GET", "/api/checks/"+dc, nil); get(d, "status") != "down" || len(get(d, "recent").([]any)) != 2 {
+			t.Fatalf("dns check detail %v", d)
+		}
+		// Consul's DNS on the dev agent: the consul service.
+		root.must(200, "PUT", "/api/checks/"+dc, map[string]any{"type": "dns", "target": "consul.service.consul", "interval_seconds": 30, "timeout_seconds": 5,
+			"dns": map[string]any{"resolver": "127.0.0.1:18600"}})
+		if r := root.must(200, "POST", "/api/checks/"+dc+"/run", nil); get(r, "ok") != true {
+			t.Fatalf("consul dns run %v", r)
+		}
+
+		status := "ok"
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"data":{"status":%q},"items":[{"ok":true}]}`, status)
+		}))
+		defer api.Close()
+		six := make([]any, 6)
+		for i := range six {
+			six[i] = map[string]any{"path": "data.status", "op": "exists"}
+		}
+		root.must(422, "PUT", "/api/checks/"+jc, map[string]any{"target": api.URL, "json": six})
+		root.must(422, "PUT", "/api/checks/"+jc, map[string]any{"target": api.URL, "json": []any{map[string]any{"path": "data..status", "op": "exists"}}})
+		root.must(422, "PUT", "/api/checks/"+jc, map[string]any{"target": api.URL, "locations": []string{"edge"}, "json": []any{map[string]any{"path": "data", "op": "exists"}}})
+		root.must(200, "PUT", "/api/checks/"+jc, map[string]any{"target": api.URL, "interval_seconds": 30, "json": []any{
+			map[string]any{"path": "data.status", "op": "equals", "value": "ok"},
+			map[string]any{"path": "items.0.ok", "op": "equals", "value": true},
+			map[string]any{"path": "error", "op": "not_equals", "value": true}}})
+		if r := root.must(200, "POST", "/api/checks/"+jc+"/run", nil); get(r, "ok") != true || get(r, "code") != float64(200) {
+			t.Fatalf("json run %v", r)
+		}
+		status = "degraded"
+		if r := root.must(200, "POST", "/api/checks/"+jc+"/run", nil); get(r, "ok") != false || get(r, "error") != `json data.status: "degraded", expected "ok"` {
+			t.Fatalf("json failing run %v", r)
+		}
+		if d := root.must(200, "GET", "/api/checks/"+jc, nil); get(d, "json", 0, "path") != "data.status" || get(d, "status") != "down" {
+			t.Fatalf("json check detail %v", d)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
