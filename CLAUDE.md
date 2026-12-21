@@ -272,7 +272,9 @@ address), Pushover (emergency for critical alerts, cancelled by tag when
 they clear); `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, Metabase,
-Gitea, listmonk, Outline, Directus, custom; `internal/templates/builtin/`,
+Gitea, listmonk, Outline, Directus, Grafana, Vaultwarden, Nextcloud,
+Mattermost, PocketBase, Forgejo, custom; `internal/templates/builtin/`,
+brand hues of the gallery's monograms in `web/src/lib/templates.svelte.js`,
 pinned tags, every one validated like a PUT in `TestBuiltinValid`) and
 template registries (index.json at a URL or a GitHub repository at a ref,
 sha256 per file, optional ed25519 signature, cached in

@@ -1,0 +1,33 @@
+name: vaultwarden
+title: Vaultwarden
+version: "1.0.0"
+description: Password manager compatible with the Bitwarden apps and browser extensions, with a PostgreSQL database backed up daily and attachments on a volume.
+notes: "Open https://${domain} and create your account. Sign-ups are open while signups is true: once everyone who needs one has an account, set SIGNUPS_ALLOWED=false in the app's env. The admin page (/admin) stays off until you set ADMIN_TOKEN; invitations and password hints by mail need SMTP_* env vars."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. vault.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the vaultwarden/server image", default: "1.38.0"}
+  - {name: signups, title: Sign-ups allowed, description: "true lets anyone register an account; false closes registration", default: "true"}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "vaultwarden/server:${version}"
+    labels: {template: vaultwarden}
+    env:
+      DOMAIN: "https://${domain}"
+      SIGNUPS_ALLOWED: "${signups}"
+      ROCKET_PORT: "8080"
+      DATA_FOLDER: /data
+    databases:
+      - db: "${name}-db"          # DATABASE_URL
+    services:
+      - name: web
+        port: 8080
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /alive
+        memory_mb: 256
+        # Attachments, sends, icon cache and the RSA key that signs sessions.
+        volumes: [{name: data, path: /data}]

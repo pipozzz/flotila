@@ -1394,6 +1394,23 @@ volume (`FILE_STORAGE=local`) instead of an s3 service: one fewer moving
 part, and volume backups (`backup.kind: volumes`) cover it. Gitea's SSH stays off
 because a `tcp_port` service cannot share the web service's volume.
 
+The same rules hold for Grafana, Vaultwarden, Nextcloud, Mattermost,
+PocketBase and Forgejo. Grafana is the one exception to "no admin
+password": its image always starts with `admin`/`admin` and forces a
+change at the first sign-in, so the notes say to sign in right away rather
+than inventing a password nobody could read back. Vaultwarden's sign-ups
+are a plain param (`signups`, default `true`) because the first account
+must be able to register; the notes say to close it. Nextcloud gets its
+database and Redis by env parts and an empty web installer that only asks
+for the admin, with the whole `/var/www/html` on one volume (the image
+copies itself there on first start, so its `start_timeout` is 10 min).
+Mattermost keeps `config.json` on its own volume (System Console changes
+survive a restart) and moves plugins into the data volume rather than a
+volume per directory. PocketBase has no official image; the template uses
+`ghcr.io/muchobien/pocketbase`, the most used community build, whose
+entrypoint serves `/pb_data` on 8090. Forgejo is Gitea's template with
+`FORGEJO__` keys and the image from codeberg.org.
+
 Template registries are read over plain HTTPS (a GitHub repository through
 raw.githubusercontent.com at a ref), not git: the control plane image has
 no git and a registry is just `index.json` plus files. The index carries a

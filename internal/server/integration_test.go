@@ -16264,6 +16264,48 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("templates more", func(t *testing.T) {
+		// The templates of #412 expand and plan against the real API
+		// (dry run: no jobs, no image pulls): the app and its databases
+		// would be created, the notes name the domain, nothing is made.
+		root.t = t
+		const tp = "ittpl2"
+		root.must(200, "PUT", "/api/projects/"+tp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+tp, nil)
+		want := map[string][]string{
+			"grafana": {"x-db"}, "vaultwarden": {"x-db"}, "nextcloud": {"x-db", "x-redis"},
+			"mattermost": {"x-db"}, "pocketbase": nil, "forgejo": {"x-db"},
+		}
+		for name, dbs := range want {
+			out := root.must(200, "POST", "/api/templates/"+name+"/deploy", map[string]any{
+				"project": tp, "environment": "prod", "name": "x",
+				"params": map[string]any{"domain": name + ".it.localhost"}, "dry_run": true})
+			if !strings.Contains(fmt.Sprint(get(out, "notes")), "https://"+name+".it.localhost") || get(out, "template", "source") != "builtin" {
+				t.Fatalf("%s: %v", name, out)
+			}
+			got := map[string]string{}
+			for _, c := range get(out, "plan", "changes").([]any) {
+				if e := get(c, "error"); e != nil {
+					t.Fatalf("%s: change %v", name, c)
+				}
+				got[fmt.Sprint(get(c, "kind"), " ", get(c, "id"))] = fmt.Sprint(get(c, "action"))
+			}
+			if got["app "+tp+"--prod--x"] != "create" {
+				t.Fatalf("%s: no app in the plan: %v", name, got)
+			}
+			for _, d := range dbs {
+				if got["database "+tp+"--prod--"+d] != "create" {
+					t.Fatalf("%s: no database %s in the plan: %v", name, d, got)
+				}
+			}
+			root.must(404, "GET", "/api/apps/"+tp+"--prod--x", nil)
+		}
+		// A param the template does not have is refused.
+		root.must(422, "POST", "/api/templates/vaultwarden/deploy", map[string]any{
+			"project": tp, "environment": "prod", "name": "x",
+			"params": map[string]any{"domain": "v.it.localhost", "nope": "1"}, "dry_run": true})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -4,8 +4,11 @@ A template deploys an app with its database in one step, already labelled
 for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
 (PostgreSQL), **Plausible Analytics** (PostgreSQL and ClickHouse), **Umami**
 (PostgreSQL), **Uptime Kuma**, **Metabase**, **Gitea**, **listmonk**,
-**Outline** (PostgreSQL and Redis) and **Directus** (the last four with
-PostgreSQL); each database that can be backed up gets a daily backup.
+**Outline** (PostgreSQL and Redis), **Directus**, **Grafana**,
+**Vaultwarden**, **Nextcloud** (PostgreSQL and Redis), **Mattermost**,
+**Forgejo** (the ones from Gitea on with PostgreSQL) and **PocketBase**
+(SQLite on a volume); each database that can be backed up gets a daily
+backup.
 
 | Template | Image (default tag) | What it needs after the deploy |
 |---|---|---|
@@ -14,12 +17,21 @@ PostgreSQL); each database that can be backed up gets a daily backup.
 | `listmonk` | `listmonk/listmonk:v6.2.0` | The release command installs (`--install --idempotent`) and upgrades the schema; the first visitor creates the admin; set the Root URL and SMTP in Settings. |
 | `outline` | `outlinewiki/outline:1.13.0` | A sign-in provider in the env (OpenID Connect, Google, Slack, Microsoft, or SMTP for email links): Outline has no passwords. Attachments on a volume (`FILE_STORAGE=local`); migrations run on start. |
 | `directus` | `directus/directus:12.7.0` | `/admin` creates the first admin. Uploads on a volume; the image installs and migrates the database on start. |
+| `grafana` | `grafana/grafana:13.4.0` | Sign in as `admin` / `admin` right away: Grafana asks for a new password at once. Dashboards and users in PostgreSQL, plugins on a volume. |
+| `vaultwarden` | `vaultwarden/server:1.38.0` | Create your account; the `signups` param (default `true`) sets `SIGNUPS_ALLOWED`, set it to `false` in the env once everyone has an account. `/admin` stays off until you set `ADMIN_TOKEN`. Attachments and the session key on a volume. |
+| `nextcloud` | `nextcloud:35.0.4-apache` | The first visitor creates the admin (the database is configured). The first start copies Nextcloud onto its volume (`/var/www/html`, files included) and takes minutes; Redis holds the cache and file locks. `upload_limit` sets PHP's limit. |
+| `mattermost` | `mattermost/mattermost-team-edition:12.2.1` | The first account becomes the system admin. Files and plugins on the `data` volume, `config.json` on the `config` volume; SMTP in the System Console. |
+| `pocketbase` | `ghcr.io/muchobien/pocketbase:0.43.3` | The installer link in the app's logs (with the domain as its host), or `pocketbase superuser upsert EMAIL PASSWORD --dir=/pb_data` in the terminal, creates the first superuser. PocketBase publishes no image: this one is the widely used community build. SQLite on a volume: one instance. |
+| `forgejo` | `codeberg.org/forgejo/forgejo:17.0.4` | Register: the first account is the admin. Repositories on a volume; clone over HTTPS (SSH is off). |
 
 Secrets (encryption keys, `SECRET_KEY`s) are generated at deploy when left
 empty. The ones that encrypt stored data (Metabase's `encryption_key`,
-Gitea's and Outline's `secret_key`) stay in the app's env: keep them when
-you edit the app. Apps whose first visitor becomes the admin should be
-opened right after the deploy. The `version` param picks another tag; a
+Gitea's, Forgejo's, Grafana's and Outline's `secret_key`) stay in the
+app's env: keep them when you edit the app. Apps that keep their data on
+a volume rather than in a database (Nextcloud's files, PocketBase's
+SQLite, Vaultwarden's attachments) are covered by [volume
+backups](/guide/concepts#volume-backups) (`backup.kind: volumes`). Apps whose first
+visitor becomes the admin should be opened right after the deploy. The `version` param picks another tag; a
 template's notes, shown after the deploy, say where to sign in.
 
 ```
