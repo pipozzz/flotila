@@ -450,13 +450,15 @@ func (s *Server) Reconcile(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
-		s.reconcileOnce()
-		s.reconcileReleases()
-		s.reconcilePITR()
-		s.reconcileUpgrades()
-		s.reconcileDrills()
-		s.reconcileRuns()
-		s.sweepSources()
+		s.loopRun("reconcile", func() {
+			s.reconcileOnce()
+			s.reconcileReleases()
+			s.reconcilePITR()
+			s.reconcileUpgrades()
+			s.reconcileDrills()
+			s.reconcileRuns()
+			s.sweepSources()
+		})
 		select {
 		case <-ctx.Done():
 			return

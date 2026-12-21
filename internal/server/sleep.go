@@ -45,7 +45,7 @@ func (s *Server) Sleep(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.sleepOnce(ctx, time.Now().UTC())
+			s.loopRun("sleep", func() { s.sleepOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

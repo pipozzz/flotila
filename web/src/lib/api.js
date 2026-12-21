@@ -651,6 +651,8 @@ export const api = {
   runImageRetention: () => req('POST', '/api/registry/retention/run'),
   // Cluster (admin): nodes, servers, drain, join commands.
   cluster: () => req('GET', '/api/cluster'),
+  // This replica's own numbers (admin): request rate, errors, routes, loops and leases.
+  controlPlane: () => req('GET', '/api/cluster/control-plane'),
   // Platform health checks (admin): {checked, status, counts, checks:[{id, category, title, status, finding, hint, docs, items}]}.
   healthChecks: (refresh) => req('GET', '/api/health/checks' + (refresh ? '?refresh=true' : '')),
   joinCommand: (body) => req('POST', '/api/cluster/join', body),

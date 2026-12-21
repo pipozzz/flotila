@@ -202,7 +202,7 @@ func (s *Server) Notify(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.notifyOnce()
+			s.loopRun("notify", func() { s.notifyOnce() })
 		}
 	}
 }

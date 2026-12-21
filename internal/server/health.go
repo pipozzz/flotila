@@ -868,7 +868,7 @@ func (s *Server) HealthChecks(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.healthOnce(ctx, time.Now().UTC())
+			s.loopRun("health", func() { s.healthOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

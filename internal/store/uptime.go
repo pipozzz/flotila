@@ -341,6 +341,14 @@ func (s *Store) TakeUptimeLease(owner string, now, until time.Time) (bool, error
 // takeLease makes owner the holder of the lease at path until until, if it
 // is free, expired or already owner's.
 func (s *Store) takeLease(path, owner string, now, until time.Time) (bool, error) {
+	held, err := s.tryLease(path, owner, now, until)
+	if s.leaseHook != nil {
+		s.leaseHook(path, held, until)
+	}
+	return held, err
+}
+
+func (s *Store) tryLease(path, owner string, now, until time.Time) (bool, error) {
 	v, _, err := s.c.Variables().Peek(path, nil)
 	if err != nil {
 		return false, err

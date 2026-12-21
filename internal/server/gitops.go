@@ -101,7 +101,7 @@ func (s *Server) GitOps(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.gitopsOnce(time.Now().UTC())
+			s.loopRun("gitops", func() { s.gitopsOnce(time.Now().UTC()) })
 		}
 	}
 }

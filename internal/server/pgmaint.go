@@ -402,7 +402,7 @@ func (s *Server) DBMaintenance(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.maintOnce(ctx, time.Now().UTC())
+			s.loopRun("db-maintenance", func() { s.maintOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

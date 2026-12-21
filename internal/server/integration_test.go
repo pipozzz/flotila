@@ -13722,6 +13722,52 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.logsContaining("/api/apps/"+appID+"/logs?run="+fmt.Sprint(get(done, "job")), fmt.Sprintf("amqp=%s mgmt=%s", get(cr, "url"), get(cr, "management_url")))
 	})
 
+	run("control plane metrics", func(t *testing.T) {
+		root.t = t
+		// A token generated and stored, mirrored for the autoscaler's Prometheus.
+		s.loopRun("metrics-token", s.metricsTokenOnce) // counted like the loop does
+		defer nc.Variables().Delete("flotila/metrics-token", nil)
+		defer nc.Variables().Delete(store.MetricsScrapeVarPath, &api.WriteOptions{Namespace: render.SystemNamespace})
+		tok, err := s.store.MetricsToken()
+		if err != nil || len(tok) < 32 {
+			t.Fatalf("stored token %q: %v", tok, err)
+		}
+		mv, _, err := nc.Variables().Peek(store.MetricsScrapeVarPath, &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil || mv == nil || mv.Items[store.MetricsScrapeKey] != tok {
+			t.Fatalf("autoscaler's variable: %v %v", mv, err)
+		}
+		root.must(200, "GET", "/api/system", nil)
+		anon.must(401, "GET", "/metrics", nil)
+		root.must(401, "GET", "/metrics", nil) // an API token is not the scrape token
+		scraper := &itClient{t: t, base: hs.URL, token: tok}
+		body := fmt.Sprint(scraper.must(200, "GET", "/metrics", nil))
+		for _, want := range []string{
+			`flotila_build_info{version=`,
+			"flotila_schema_version " + fmt.Sprint(SchemaVersion),
+			"flotila_read_only 0",
+			`flotila_http_requests_total{pattern="GET /api/system",code="200"}`,
+			`flotila_http_request_duration_seconds_bucket{pattern="GET /api/system",le="+Inf"}`,
+			`flotila_loop_runs_total{loop="metrics-token"}`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("/metrics lacks %q", want)
+			}
+		}
+		cpv := root.must(200, "GET", "/api/cluster/control-plane", nil)
+		if get(cpv, "metrics_token") != "stored" || get(cpv, "requests").(float64) < 1 || get(cpv, "last_scrape") == nil {
+			t.Fatalf("control plane: %v", cpv)
+		}
+		found := false
+		for _, l := range get(cpv, "loops").([]any) {
+			if get(l, "name") == "metrics-token" && get(l, "runs").(float64) >= 1 {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("loops: %v", get(cpv, "loops"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

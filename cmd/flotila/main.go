@@ -25,6 +25,7 @@ func main() {
 	if isCLI(os.Args) {
 		os.Exit(runCLI(os.Args))
 	}
+	server.CountLogs() // warnings and errors in the control plane's metrics
 	addr := flag.String("listen", envOr("FLOTILA_LISTEN", ":8080"), "listen address")
 	flag.Parse()
 
@@ -75,6 +76,8 @@ func main() {
 		slog.Warn("FLOTILA_REGISTRY not set: git builds disabled")
 	}
 	srv := server.New(nc, token, build)
+	// The bearer token of GET /metrics; empty: one generated and stored.
+	srv.SetMetricsToken(os.Getenv("FLOTILA_METRICS_TOKEN"))
 	// Uploaded sources (flotila deploy -dir): builds download them from this
 	// replica, at its address in the cluster (the job's http port).
 	if u := os.Getenv("FLOTILA_SOURCE_URL"); u != "" {
@@ -127,6 +130,7 @@ func main() {
 	go srv.VolumeUsage(ctx, time.Minute)
 	go srv.ImageRetention(ctx, 5*time.Minute)
 	go srv.TemplateRegistries(ctx, 5*time.Minute)
+	go srv.MetricsToken(ctx, 10*time.Minute)
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

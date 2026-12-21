@@ -89,7 +89,7 @@ func (s *Server) PreviewData(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.previewDataOnce()
+			s.loopRun("preview-data", func() { s.previewDataOnce() })
 		}
 	}
 }

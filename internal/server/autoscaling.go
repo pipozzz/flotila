@@ -305,7 +305,7 @@ func (s *Server) Autoscaling(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.autoscalingOnce(ctx)
+			s.loopRun("autoscaling", func() { s.autoscalingOnce(ctx) })
 		}
 	}
 }

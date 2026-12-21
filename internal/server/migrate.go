@@ -53,7 +53,9 @@ func (s *Server) writable() error {
 	if err != nil {
 		return err
 	}
-	return readOnlyReason(sc, replicaID)
+	ro := readOnlyReason(sc, replicaID)
+	cp.noteSchema(sc, ro)
+	return ro
 }
 
 func readOnlyReason(sc *store.Schema, me string) error {

@@ -10,6 +10,8 @@
   how many servers a majority needs and how many failures the cluster
   survives.
 - **Health**: the platform checks below, problems first.
+- **Control plane**: the replica's own request rate, errors, busiest
+  routes and background loops ([below](#control-plane-metrics)).
 
 ## Health checks
 
@@ -50,6 +52,55 @@ Every hour one replica runs the checks and records them; a check that
 turns to fail sends `health_check_failed` to the
 [notification channels](/guide/notifications) that subscribe to it (at
 most once a day per check).
+
+## Control plane metrics
+
+Each control-plane replica serves its own metrics at `GET /metrics` in
+the Prometheus text format:
+
+| Metric | Labels | What |
+| --- | --- | --- |
+| `flotila_http_requests_total` | `pattern`, `code` | API and UI requests by route pattern (`GET /api/apps/{name}`, never the raw path) and status code |
+| `flotila_http_request_duration_seconds` | `pattern` | latency histogram, 5 ms to 30 s (streams and websockets left out) |
+| `flotila_http_requests_in_flight` | | requests being served |
+| `flotila_loop_runs_total`, `flotila_loop_errors_total` | `loop` | ticks of each background loop, and the warnings and errors it logged while running |
+| `flotila_loop_last_duration_seconds`, `flotila_loop_last_run_timestamp_seconds` | `loop` | how long the last tick took, and when it ended |
+| `flotila_lease_held` | `lease` | 1 while this replica holds a loop's lease |
+| `flotila_events_total` | `type` | events this replica recorded (deploys, builds, rollouts, alerts, audit) |
+| `flotila_webhook_deliveries_total` | `result` | outgoing webhooks: `ok`, `failed` (retried), `gave_up` |
+| `flotila_log_messages_total` | `level` | warnings and errors logged |
+| `flotila_schema_version`, `flotila_schema_stored_version`, `flotila_read_only` | | the schema this build knows, the stored one, read-only mode |
+| `flotila_build_info` | `version`, `go_version` | always 1 |
+| `flotila_goroutines`, `flotila_heap_bytes`, `flotila_process_start_time_seconds` | | the process |
+
+The numbers are the replica's since it started; sum over the replicas in
+Prometheus (`sum by (pattern) (rate(flotila_http_requests_total[5m]))`).
+
+**Scrape token.** `/metrics` needs `Authorization: Bearer <token>`. Set
+`FLOTILA_METRICS_TOKEN` (an item of the variable `nomad/jobs/flotila`,
+which the control-plane job reads), or let flotila generate
+one: it is stored in the Nomad variable `flotila/metrics-token` (`nomad
+var get flotila/metrics-token` shows it, to scrape from a Prometheus of
+your own).
+
+**The autoscaler's Prometheus** (component *Autoscaler and metrics*)
+scrapes every healthy replica of the Consul service `flotila` with that
+token as its job `flotila`. The control plane copies the token into
+`nomad/jobs/flotila-autoscaler/autoscaler/prometheus` (namespace
+`flotila-system`), the only place that Prometheus can read it from; it
+needs the line for `nomad/jobs/flotila-autoscaler/*` in
+`deploy/acl/flotila-cp.hcl`. On a cluster installed before it, apply the
+policy again (`nomad acl policy apply -namespace default -job flotila
+flotila-cp deploy/acl/flotila-cp.hcl`) and reinstall the component on the
+Components page so its job file has the new scrape job.
+
+The **Control plane** card on the Cluster page shows the numbers of the
+replica that answered (`GET /api/cluster/control-plane`): requests and
+5xx answers per second over the last minute, the busiest routes with
+their average latency, the background loops with their last run, errors
+and whether this replica holds their lease, and when Prometheus last
+scraped it. Other replicas have their own numbers: use Prometheus for the
+whole picture.
 
 ## Maintenance: drain
 

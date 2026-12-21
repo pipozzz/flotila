@@ -25,7 +25,7 @@ func (s *Server) Schedules(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.scheduleOnce(time.Now().UTC())
+			s.loopRun("schedules", func() { s.scheduleOnce(time.Now().UTC()) })
 		}
 	}
 }

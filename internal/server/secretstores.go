@@ -294,7 +294,7 @@ func (s *Server) SecretRefresh(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.secretRefreshOnce(time.Now().UTC())
+			s.loopRun("secret-refresh", func() { s.secretRefreshOnce(time.Now().UTC()) })
 		}
 	}
 }

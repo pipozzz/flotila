@@ -408,7 +408,7 @@ func (s *Server) CostReports(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.costReportsOnce(ctx, time.Now().UTC())
+			s.loopRun("cost-reports", func() { s.costReportsOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

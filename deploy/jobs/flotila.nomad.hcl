@@ -3,7 +3,8 @@
 # no long-lived token. Bind the ACL policy first (see deploy/install.sh):
 #   nomad acl policy apply -namespace default -job flotila flotila-cp deploy/acl/flotila-cp.hcl
 #
-# Variable nomad/jobs/flotila: FLOTILA_TOKEN (API bearer token).
+# Variable nomad/jobs/flotila: FLOTILA_TOKEN (API bearer token), optional
+# FLOTILA_METRICS_TOKEN (the scrape token of /metrics; else generated).
 
 variable "image" {
   type = string
@@ -89,7 +90,8 @@ job "flotila" {
         destination = "secrets/flotila.env"
         env         = true
         data        = <<-EOT
-        {{ with nomadVar "nomad/jobs/flotila" }}FLOTILA_TOKEN={{ .FLOTILA_TOKEN | toJSON }}{{ end }}
+        {{ with nomadVar "nomad/jobs/flotila" }}FLOTILA_TOKEN={{ .FLOTILA_TOKEN | toJSON }}
+        {{ if .FLOTILA_METRICS_TOKEN.Value }}FLOTILA_METRICS_TOKEN={{ .FLOTILA_METRICS_TOKEN | toJSON }}{{ end }}{{ end }}
         EOT
       }
 

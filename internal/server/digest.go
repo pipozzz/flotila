@@ -505,7 +505,7 @@ func (s *Server) Digests(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.digestsOnce(ctx, time.Now().UTC())
+			s.loopRun("digests", func() { s.digestsOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

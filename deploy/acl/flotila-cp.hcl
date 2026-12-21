@@ -28,6 +28,9 @@ namespace "flotila-system" {
     path "nomad/jobs/flotila-scan-*"    { capabilities = ["read", "write", "list", "destroy"] }
     # CrowdSec's Local API and agents (server/crowdsec.go)
     path "nomad/jobs/flotila-crowdsec*" { capabilities = ["read", "write", "list", "destroy"] }
+    # the scrape token of /metrics for the autoscaler's Prometheus
+    # (server/cpmetrics.go)
+    path "nomad/jobs/flotila-autoscaler/*" { capabilities = ["read", "write"] }
   }
 }
 

@@ -233,7 +233,7 @@ func (s *Server) TemplateRegistries(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.templateRegistriesOnce(ctx, time.Now().UTC())
+			s.loopRun("template-registries", func() { s.templateRegistriesOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

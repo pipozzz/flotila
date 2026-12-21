@@ -11,6 +11,7 @@
   import History from '../components/History.svelte'
   import HealthChecks from '../components/HealthChecks.svelte'
   import ClusterVolumes from '../components/ClusterVolumes.svelte'
+  import ControlPlane from '../components/ControlPlane.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -128,6 +129,8 @@
     </div>
 
     <HealthChecks />
+
+    <ControlPlane />
 
     {#if !c.servers_error && c.servers.length}
       <section class="card mt-4 overflow-x-auto" aria-labelledby="h-srv">

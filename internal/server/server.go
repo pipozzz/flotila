@@ -68,10 +68,19 @@ type Server struct {
 	scanner // test overrides of the scan job
 	// volumeUsageImage replaces the measuring job's image (tests).
 	volumeUsageImage string
+
+	// The scrape token of /metrics (cpmetrics.go): FLOTILA_METRICS_TOKEN,
+	// or the stored one, cached.
+	metricsEnvToken string
+	metricsMu       sync.Mutex
+	metricsTok      string
+	metricsTokAt    time.Time
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
-	return &Server{nomad: c, store: store.New(c), token: token, build: build}
+	st := store.New(c)
+	st.OnLease(cp.noteLease)
+	return &Server{nomad: c, store: st, token: token, build: build}
 }
 
 // Bootstrap ensures the system namespace exists. Creating it needs a
@@ -92,6 +101,8 @@ func (s *Server) Bootstrap() error {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.Write([]byte("ok")) })
+	// Prometheus scrapes with the scrape token (cpmetrics.go).
+	mux.HandleFunc("GET /metrics", s.metricsHandler)
 	mux.Handle("GET /", uiHandler())
 	V, D, A := auth.Viewer, auth.Deployer, auth.Admin
 	mux.HandleFunc("POST /api/login", s.login)
@@ -282,6 +293,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/health/checks", s.need(A, s.getHealthChecks))
 	mux.HandleFunc("GET /api/pools", s.need(V, s.listPools))
 	mux.HandleFunc("GET /api/cluster/metrics", s.need(A, s.clusterHistory))
+	mux.HandleFunc("GET /api/cluster/control-plane", s.need(A, s.controlPlane)) // this replica's metrics
 	mux.HandleFunc("POST /api/cluster/join", s.need(A, s.joinCommand))
 	mux.HandleFunc("POST /api/cluster/nodes/{id}/drain", s.need(A, s.drainNode))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}/drain", s.need(A, s.undrainNode))
@@ -560,7 +572,7 @@ func (s *Server) Handler() http.Handler {
 		httpErr(w, http.StatusMethodNotAllowed, errors.New("POST JSON-RPC messages; no server-sent stream"))
 	})
 	s.mux = mux
-	return mux
+	return instrument(mux)
 }
 
 type appSummary struct {

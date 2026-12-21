@@ -632,7 +632,15 @@ shares, deleted apps' repositories from the catalog; zot keeps every tag
 and GCs blobs; `GET/DELETE /api/apps/{id}/images`, `/api/registry/retention`
 (+ `/run`), Images card on the Builds tab, Image retention on Components;
 `server/imageretention.go`, `registry/retention.go`, `store/imageretention.go`,
-docs/guide/builds.md).
+docs/guide/builds.md); control plane metrics (`GET /metrics` in the Prometheus
+text format with a bearer scrape token: `FLOTILA_METRICS_TOKEN` or generated
+into `flotila/metrics-token`, copied to
+`nomad/jobs/flotila-autoscaler/autoscaler/prometheus` for the autoscaler's
+scrape job `flotila`; requests by ServeMux pattern and code with latency,
+loops through `loopRun` (runs, logged errors, duration), leases via
+`store.OnLease`, events, webhooks, schema/read-only; `internal/metrics`,
+`server/cpmetrics.go`; Control plane card on the Cluster page from
+`GET /api/cluster/control-plane`, per replica; docs/guide/cluster.md).
 
 What is planned next: the open GitHub issues.
 

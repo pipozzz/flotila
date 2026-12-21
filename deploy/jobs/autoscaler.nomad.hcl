@@ -16,6 +16,10 @@
 # restarts; per host at the edge requests, latency, status codes and bytes;
 # and the apps' own metrics (a service's "metrics", internal/server/
 # appmetrics.go).
+# And the control plane itself (GET /metrics on each replica of Consul
+# service "flotila", internal/server/cpmetrics.go) with the scrape token
+# the control plane writes into nomad/jobs/flotila-autoscaler/autoscaler/
+# prometheus (FLOTILA_METRICS_TOKEN); without that variable, not scraped.
 # Targets come from the Consul catalog through templates: no Consul access
 # from Prometheus itself. History is kept for var.retention (at most
 # var.retention_size on disk) on a sticky ephemeral disk: it survives job
@@ -105,11 +109,23 @@ job "flotila-autoscaler" {
         EOT
       }
 
+      # The control plane's scrape token; Prometheus reads the file at each
+      # scrape, so a new token needs no restart.
+      template {
+        destination = "secrets/flotila-metrics-token"
+        change_mode = "noop"
+        perms       = "0400"
+        data        = <<-EOT
+        {{- if nomadVarExists "nomad/jobs/flotila-autoscaler/autoscaler/prometheus" }}{{ with nomadVar "nomad/jobs/flotila-autoscaler/autoscaler/prometheus" }}{{ .FLOTILA_METRICS_TOKEN.Value }}{{ end }}{{ end }}
+        EOT
+      }
+
       template {
         destination = "local/prometheus.yml"
         change_mode = "restart"
         data        = <<-EOT
         {{- $tls := false }}{{ if nomadVarExists "nomad/jobs/flotila-autoscaler" }}{{ with nomadVar "nomad/jobs/flotila-autoscaler" }}{{ if .NOMAD_CA.Value }}{{ $tls = true }}{{ end }}{{ end }}{{ end }}
+        {{- $cp := false }}{{ if nomadVarExists "nomad/jobs/flotila-autoscaler/autoscaler/prometheus" }}{{ with nomadVar "nomad/jobs/flotila-autoscaler/autoscaler/prometheus" }}{{ if .FLOTILA_METRICS_TOKEN.Value }}{{ $cp = true }}{{ end }}{{ end }}{{ end }}
         global:
           scrape_interval: 15s
         scrape_configs:
@@ -143,6 +159,13 @@ job "flotila-autoscaler" {
             file_sd_configs: [{files: [/local/apps.yml]}]
             sample_limit: 5000
             label_limit: 30
+        {{- if $cp }}
+          # The control plane's replicas (flotila_* metrics).
+          - job_name: flotila
+            authorization: {credentials_file: /secrets/flotila-metrics-token}
+            file_sd_configs: [{files: [/local/flotila.yml]}]
+            scrape_interval: 30s
+        {{- end }}
         EOT
       }
 
@@ -172,6 +195,15 @@ job "flotila-autoscaler" {
             flotila_environment: {{ .ServiceMeta.flotila_environment | toJSON }}
             flotila_service: {{ .ServiceMeta.flotila_service | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
+        EOT
+      }
+
+      # The control plane's replicas (healthy instances of service flotila).
+      template {
+        destination = "local/flotila.yml"
+        change_mode = "noop"
+        data        = <<-EOT
+        - targets: [{{ range $i, $s := service "flotila" }}{{ if $i }}, {{ end }}"{{ .Address }}:{{ .Port }}"{{ end }}]
         EOT
       }
 
