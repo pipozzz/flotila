@@ -16373,7 +16373,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			get(rule, "log", "level") != "warn" || get(rule, "threshold") != 3.0 || get(rule, "log", "window_seconds") != 300.0 {
 			t.Fatalf("rule: %v", rule)
 		}
-		root.must(409, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "itls-errors"})
+		root.must(409, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "itls-errors", "threshold": 3})
 		root.must(422, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "Bad Name"})
 		root.must(204, "DELETE", "/api/alerts/rules/itls-errors", nil)
 
