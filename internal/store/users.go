@@ -226,12 +226,13 @@ const (
 	notifyStatePath = "flotila/notify-state"
 )
 
-// Channel is where notifications go. URL (slack, discord, teams, webhook),
-// Token (telegram, ntfy, pagerduty's routing key) and Password (email)
-// are secrets; ntfy's URL is its server, not a secret.
+// Channel is where notifications go. URL (slack, discord, teams,
+// mattermost, googlechat, webhook), Token (telegram, ntfy, pagerduty's
+// routing key, gotify's and pushover's app token) and Password (email)
+// are secrets; ntfy's and gotify's URL is the server, not a secret.
 type Channel struct {
 	Name  string `json:"name"`
-	Kind  string `json:"kind"` // slack | discord | telegram | webhook | email | ntfy | teams | pagerduty
+	Kind  string `json:"kind"` // slack | discord | telegram | webhook | email | ntfy | teams | pagerduty | mattermost | googlechat | gotify | pushover
 	URL   string `json:"url,omitempty"`
 	Token string `json:"token,omitempty"`
 	Chat  string `json:"chat,omitempty"`
@@ -244,6 +245,11 @@ type Channel struct {
 	Password string   `json:"password,omitempty"`
 	From     string   `json:"from,omitempty"`
 	To       []string `json:"to,omitempty"`
+	// pushover: User is the user or group key; emergency messages (firing
+	// critical alerts) repeat every Retry seconds until acknowledged or
+	// Expire seconds pass (defaults 60 and 3600).
+	Retry    int      `json:"retry,omitempty"`
+	Expire   int      `json:"expire,omitempty"`
 	Events   []string `json:"events"`
 	Projects []string `json:"projects,omitempty"` // empty = all
 }

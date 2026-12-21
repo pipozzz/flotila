@@ -15,7 +15,7 @@
   ]
   const mine = ['deploy_failed', 'deploy_succeeded', 'deploy_verified']
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC'] } })()
-  const kindName = { email: 'Email', slack: 'Slack', discord: 'Discord', teams: 'Teams', telegram: 'Telegram', ntfy: 'ntfy', webhook: 'Webhook', pagerduty: 'PagerDuty' }
+  const kindName = { email: 'Email', slack: 'Slack', discord: 'Discord', teams: 'Teams', telegram: 'Telegram', ntfy: 'ntfy', webhook: 'Webhook', pagerduty: 'PagerDuty', mattermost: 'Mattermost', googlechat: 'Google Chat', gotify: 'Gotify', pushover: 'Pushover' }
 
   let view = $state(null)
   let subs = $state([])

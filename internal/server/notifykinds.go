@@ -1,13 +1,18 @@
 package server
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"mime"
 	"net"
+	"net/http"
 	"net/mail"
+	"net/netip"
 	"net/smtp"
 	"net/textproto"
 	"net/url"
@@ -16,15 +21,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pipozzz/flotila/internal/store"
 )
 
 // Channel kinds besides the chat webhooks: email over SMTP, ntfy,
-// Microsoft Teams (a workflow webhook) and PagerDuty (Events API v2).
+// Microsoft Teams (a workflow webhook), PagerDuty (Events API v2),
+// Mattermost and Google Chat (incoming webhooks), Gotify and Pushover.
 
 // pagerDutyURL is the Events API (a variable for tests).
 var pagerDutyURL = "https://events.pagerduty.com"
+
+// pushoverURL is Pushover's API (a variable for tests).
+var pushoverURL = "https://api.pushover.net"
 
 // severity ranks an event for ntfy's priority and PagerDuty's severity:
 // 1 info, 2 warning, 3 error, 4 critical.
@@ -122,6 +132,110 @@ func pagerDutyEvent(c *store.Channel, e event, action string) (string, map[strin
 			"custom_details": map[string]any{"detail": e.detail(), "event": e.Event, "rule": e.Rule}}
 	}
 	return pagerDutyURL + "/v2/enqueue", ev
+}
+
+// mattermostMessage is an incoming webhook post in Markdown: the title
+// in bold, the detail, then the event, project and time in small print.
+func mattermostMessage(e event) map[string]any {
+	text := "**" + e.title() + "**"
+	if d := e.detail(); d != "" {
+		text += "\n" + d
+	}
+	text += "\n_" + e.Event
+	if e.Project != "" {
+		text += " · " + e.Project
+	}
+	text += " · " + e.Time.UTC().Format(time.RFC3339) + "_"
+	return map[string]any{"username": "flotila", "text": text}
+}
+
+// googleChatMessage is a text message for a space's incoming webhook
+// (Google Chat's own markup: *bold*).
+func googleChatMessage(e event) map[string]any {
+	text := "*" + e.title() + "*"
+	if d := e.detail(); d != "" {
+		text += "\n" + d
+	}
+	if e.Project != "" {
+		text += "\nProject: " + e.Project
+	}
+	return map[string]any{"text": text}
+}
+
+// gotifyMessage is a message for Gotify's POST /message; priority 0-10
+// (the Android app notifies from 4 and pops up from 8).
+func gotifyMessage(e event) map[string]any {
+	prio := []int{5, 2, 5, 7, 9}[e.severity()]
+	if e.Event == "test" {
+		prio = 5
+	}
+	title, body := e.title(), e.detail()
+	if body == "" {
+		body = title
+	}
+	return map[string]any{"title": title, "message": body, "priority": prio,
+		"extras": map[string]any{"client::display": map[string]string{"contentType": "text/plain"}}}
+}
+
+// pushoverEmergency: a critical alert (node, service or check down) pages
+// with Pushover's emergency priority, repeated until acknowledged.
+func pushoverEmergency(e event) bool {
+	f := e
+	f.Resolved = false
+	return f.severity() == 4 && slices.Contains(alertEvents, e.Event)
+}
+
+// pushoverTag names an alert's emergency message so its resolution can
+// cancel the retries (receipts/cancel_by_tag).
+func pushoverTag(e event) string {
+	key := e.alertKey
+	if key == "" {
+		key = e.Event + "/" + e.Name
+	}
+	h := sha256.Sum256([]byte(key))
+	return "flotila-" + hex.EncodeToString(h[:8])
+}
+
+// pushoverMessage is a message for Pushover's API: priority -1 (quiet)
+// for successes and resolutions, 0 for warnings, 1 (high) for failures
+// and 2 (emergency, with retry/expire and a tag) for firing critical alerts.
+func pushoverMessage(c *store.Channel, e event) map[string]any {
+	prio := []int{0, -1, 0, 1, 1}[e.severity()]
+	if e.Event == "test" {
+		prio = 0
+	}
+	title, body := e.title(), e.detail()
+	if body == "" {
+		body = title
+	}
+	m := map[string]any{"token": c.Token, "user": c.User, "title": truncRunes(title, 250),
+		"message": truncRunes(body, 1024), "priority": prio, "timestamp": e.Time.Unix()}
+	if !e.Resolved && pushoverEmergency(e) {
+		m["priority"], m["retry"], m["expire"], m["tags"] = 2, c.Retry, c.Expire, pushoverTag(e)
+	}
+	if e.AckURL != "" {
+		m["url"], m["url_title"] = e.AckURL, "Acknowledge"
+	}
+	return m
+}
+
+// sendPushover sends the message; a resolved critical alert first
+// cancels the retries of the emergency message it sent when it fired.
+func sendPushover(c *store.Channel, e event) error {
+	if e.Resolved && pushoverEmergency(e) {
+		if err := post(pushoverURL+"/1/receipts/cancel_by_tag/"+pushoverTag(e)+".json", map[string]string{"token": c.Token}, http.Header{}); err != nil {
+			slog.Info("notify: pushover emergency not cancelled", "channel", c.Name, "err", err)
+		}
+	}
+	return post(pushoverURL+"/1/messages.json", pushoverMessage(c, e), http.Header{})
+}
+
+// truncRunes cuts s to at most n characters (not bytes).
+func truncRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n-1]) + "…"
 }
 
 func trunc(s string, n int) string {
@@ -288,7 +402,40 @@ var (
 	smtpHostRe   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,252}[A-Za-z0-9])?$`)
 	ntfyTopicRe  = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	pdRoutingKey = regexp.MustCompile(`^[A-Za-z0-9]{32}$`)
+	gotifyToken  = regexp.MustCompile(`^[A-Za-z0-9._-]{8,128}$`)
+	pushoverKey  = regexp.MustCompile(`^[A-Za-z0-9]{30}$`)
+	cgnat        = netip.MustParsePrefix("100.64.0.0/10")
 )
+
+// privateHost: an address of a private network (RFC 1918, ULA, loopback,
+// link-local, CGNAT as used by Tailscale) or a name that only resolves
+// inside one (no dot, localhost, .local, .lan, .internal, .home.arpa,
+// .consul). Gotify may be plain http there.
+func privateHost(host string) bool {
+	if a, err := netip.ParseAddr(host); err == nil {
+		a = a.Unmap()
+		return a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() || cgnat.Contains(a)
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "" {
+		return false
+	}
+	if !strings.Contains(host, ".") {
+		return true
+	}
+	for _, suf := range []string{".localhost", ".local", ".lan", ".internal", ".home.arpa", ".consul"} {
+		if strings.HasSuffix(host, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+// httpsHookURL: an https URL with a host and no user info.
+func httpsHookURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
+}
 
 // checkChannel validates the kinds of this file and clears the fields
 // another kind uses.
@@ -352,10 +499,61 @@ func checkChannel(c *store.Channel) error {
 		}
 		c.URL, c.Chat, c.Topic = "", "", ""
 		clearMail(c)
+	case "mattermost":
+		if !httpsHookURL(c.URL) {
+			return errors.New("url: the https URL of a Mattermost incoming webhook")
+		}
+		c.Token, c.Chat, c.Topic = "", "", ""
+		clearMail(c)
+	case "googlechat":
+		if !httpsHookURL(c.URL) {
+			return errors.New("url: the https URL of a Google Chat space's webhook")
+		}
+		c.Token, c.Chat, c.Topic = "", "", ""
+		clearMail(c)
+	case "gotify":
+		u, err := url.Parse(c.URL)
+		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+			(u.Scheme != "https" && (u.Scheme != "http" || !privateHost(u.Hostname()))) {
+			return errors.New("url: the Gotify server, https (http only on a private address), e.g. https://gotify.example.com")
+		}
+		c.URL = strings.TrimRight(c.URL, "/")
+		if !gotifyToken.MatchString(c.Token) {
+			return errors.New("token: the token of a Gotify application")
+		}
+		c.Chat, c.Topic = "", ""
+		clearMail(c)
+	case "pushover":
+		if !pushoverKey.MatchString(c.Token) {
+			return errors.New("token: the API token of a Pushover application (30 characters)")
+		}
+		if !pushoverKey.MatchString(c.User) {
+			return errors.New("user: a Pushover user or group key (30 characters)")
+		}
+		retry, expire := c.Retry, c.Expire
+		if retry == 0 {
+			retry = 60
+		}
+		if expire == 0 {
+			expire = 3600
+		}
+		if retry < 30 || retry > 10800 {
+			return errors.New("retry: 30-10800 seconds between emergency repeats")
+		}
+		if expire < retry || expire > 10800 {
+			return errors.New("expire: retry-10800 seconds of emergency repeats")
+		}
+		user := c.User
+		c.URL, c.Chat, c.Topic = "", "", ""
+		clearMail(c)
+		c.User, c.Retry, c.Expire = user, retry, expire
 	}
 	return nil
 }
 
+// clearMail clears the fields of email and pushover (when another kind
+// is saved).
 func clearMail(c *store.Channel) {
 	c.Host, c.Port, c.TLS, c.User, c.Password, c.From, c.To = "", 0, "", "", "", "", nil
+	c.Retry, c.Expire = 0, 0
 }

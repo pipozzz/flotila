@@ -931,8 +931,12 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  kinds: slack, discord, teams, webhook ("url"); telegram ("token","chat");
                                  email ("host","port","tls":"starttls"|"tls"|"none","user","password",
                                  "from","to":[…]); ntfy ("url" server, default https://ntfy.sh, "topic",
-                                 optional "token"); pagerduty ("token": Events API v2 routing key).
-                                 url (except ntfy's), token and password are write-only: omitted keeps them
+                                 optional "token"); pagerduty ("token": Events API v2 routing key);
+                                 mattermost, googlechat ("url": https incoming webhook); gotify ("url"
+                                 server: https, or http on a private address, "token": app token);
+                                 pushover ("token": app API token, "user": user/group key, "retry" 30-10800
+                                 default 60, "expire" up to 10800 default 3600: emergency repeats).
+                                 url (except ntfy's and gotify's), token and password are write-only: omitted keeps them
                                  events: see GET; alerts (node_down, service_down, crash_loop, memory_high,
                                  disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}
