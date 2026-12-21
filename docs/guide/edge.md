@@ -37,7 +37,7 @@ with a TXT record first: [Custom domains](/guide/domains).
   that failed, a DNS record that does not point at the edge, a rate limit).
 - **Routes**: every domain and where it goes: an app's service, a redirect
   (`redirect_from`), or a status page; with maintenance, IP rules, basic
-  auth, error pages and wildcard certificates marked, running instances,
+  auth, error pages, response headers and wildcard certificates marked, running instances,
   and the TCP ports. Two apps claiming one domain are marked as a conflict.
 - **Settings**: the ACME email, the trusted proxies and client IP headers
   (see [Behind a CDN](#behind-a-cdn-or-load-balancer)) and the access log
@@ -198,6 +198,49 @@ threshold, with each domain's most matched rules (the candidates for
 Caddy's own on each node, so after an edge restart the list starts over.
 The edge image needs the `coraza-caddy` module: edge image `2.11-5` and
 later (update the edge on the Components page).
+
+## Response headers
+
+A web service can have the edge set or remove headers on its responses
+(app → Edit → a service → **Response headers**), for headers the app
+cannot easily send itself (a static site, a third-party image):
+
+```json
+"headers": {
+  "set": {"Cache-Control": "public, max-age=3600",
+          "Content-Security-Policy": "default-src 'self'; img-src * data:"},
+  "remove": ["Server", "X-Powered-By"],
+  "security": {"hsts_max_age": 31536000, "include_subdomains": false,
+               "frame_options": "SAMEORIGIN",
+               "referrer_policy": "strict-origin-when-cross-origin"}
+}
+```
+
+- `set`: headers put on every response, replacing what the app sent. The
+  edge applies them as the response is written, so they also hold for the
+  edge's own answers (maintenance page, 403 of the IP allowlist, 429 of the
+  rate limit).
+- `remove`: headers dropped from every response (the app's `X-Powered-By`,
+  `Server`, which Caddy itself also sends).
+- `security`: a preset of `Strict-Transport-Security: max-age=<hsts_max_age>`
+  (default a year, `includeSubDomains` with `include_subdomains`),
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy` (default
+  `strict-origin-when-cross-origin`) and `X-Frame-Options` (`SAMEORIGIN`
+  or `DENY`). Each is set only when the app did not send it; a header in
+  `set` replaces the preset's, one in `remove` drops it. `{}` takes the
+  defaults.
+- Names: letters, digits and dashes, written canonically
+  (`cache-control` is stored as `Cache-Control`). Hop-by-hop headers
+  (`Connection`, `Transfer-Encoding`, `Upgrade`, …), `Content-Length`,
+  `Content-Encoding`, `Date` and flotila's `X-Flotila-*` cannot be changed;
+  `Set-Cookie` can be removed but not set.
+- Values: printable ASCII up to 400 bytes, without `"`, `\`, `{` and `}`
+  (the edge's configuration would read them as syntax or placeholders).
+- At most 20 headers set and removed together; a name cannot be both.
+
+Headers apply to every domain of the service. The Edge page's routes show
+how many headers each domain gets and whether the security preset is on.
+Any edge image works: Caddy's `header` directive is built in.
 
 ## Maintenance and error pages
 

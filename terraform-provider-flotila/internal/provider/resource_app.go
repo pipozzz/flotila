@@ -73,6 +73,7 @@ type serviceModel struct {
 	ScheduleTZ   types.String      `tfsdk:"schedule_time_zone"`
 	RateLimit    *rateLimitModel   `tfsdk:"rate_limit"`
 	WAF          *wafModel         `tfsdk:"waf"`
+	Headers      *headersModel     `tfsdk:"headers"`
 	SignIn       *signInModel      `tfsdk:"sign_in"`
 	Placement    *placementModel   `tfsdk:"placement"`
 	Verify       *verifyModel      `tfsdk:"verify"`
@@ -591,6 +592,7 @@ type apiApp struct {
 		Files      []apiFile     `json:"files,omitempty"`
 		Check      *apiHealth    `json:"health,omitempty"`
 		WAF        *apiWAF       `json:"waf,omitempty"`
+		Headers    *apiHeaders   `json:"headers,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
@@ -732,6 +734,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"paranoia": schema.Int64Attribute{Optional: true, Description: "The CRS paranoia level, 1 (default) to 4."},
 					"exclude":  schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Rule IDs to remove for this service, e.g. [942100]."},
 				}},
+			"headers": headersSchema(),
 			"sign_in": schema.SingleNestedAttribute{Optional: true,
 				Description: "Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila).",
 				Attributes: map[string]schema.Attribute{
@@ -898,6 +901,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.WAF != nil {
 			sm["waf"] = wafBody(ctx, s.WAF)
+		}
+		if s.Headers != nil {
+			sm["headers"] = headersBody(ctx, s.Headers)
 		}
 		if s.SignIn != nil {
 			sm["sign_in"] = signInBody(ctx, s.SignIn)
@@ -1135,6 +1141,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			sm.RateLimit = rm
 		}
 		sm.WAF = wafState(ctx, s.WAF, p.WAF)
+		sm.Headers = headersState(ctx, s.Headers, p.Headers)
 		sm.SignIn = signInState(s.SignIn, p.SignIn)
 		sm.Placement = placementState(s.Placement, p.Placement)
 		sm.Verify = verifyState(s.Verify, p.Verify)

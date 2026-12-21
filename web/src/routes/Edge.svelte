@@ -178,6 +178,7 @@
                     {#if r.error_pages}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted">{r.error_pages} error page{r.error_pages === 1 ? '' : 's'}</span>{/if}
                     {#if r.rate_limit}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Requests per client IP{r.rate_limited_1h > 0 ? `; ${r.rate_limited_1h} answered 429 in the last hour (the app's own 429s included)` : r.rate_limited_1h === -1 ? '; the edge metrics are not available' : '; none limited in the last hour'}">{r.rate_limit}{#if r.rate_limited_1h > 0}<span class="ml-1 text-warn">· {r.rate_limited_1h} limited</span>{/if}</span>{/if}
                     {#if r.waf}<span class="rounded px-1.5 py-0.5 {r.waf.startsWith('block') ? 'bg-ok/10 text-ok' : 'bg-surface-2 text-muted'}" title="Web application firewall: {r.waf.startsWith('block') ? 'blocks' : 'only logs'} what the OWASP Core Rule Set matches (paranoia level {r.waf.split('/')[1]})">WAF {r.waf.split('/')[0]}</span>{/if}
+                    {#if r.headers}<span class="rounded bg-surface-2 px-1.5 py-0.5 text-muted" title="Response headers the edge sets or removes{r.security_headers ? ', the security preset included' : ''}">{r.headers} header{r.headers === 1 ? '' : 's'}{#if r.security_headers}<span class="ml-1 text-ok">· security</span>{/if}</span>{/if}
                     {#if r.wildcard}<span class="mono rounded bg-info/10 px-1.5 py-0.5 text-info" title="Served with the wildcard certificate">{r.wildcard}</span>{/if}
                   </div>
                 </td>

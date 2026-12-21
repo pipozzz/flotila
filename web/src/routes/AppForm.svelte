@@ -96,6 +96,11 @@
   }
   let seq = 0
   const pageCodes = ['502', '503', '504']
+  // Response headers (app/headers.go): what the API accepts.
+  const hdrNameRe = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
+  const hdrValueRe = /^[ !#-[\]-z|~]*$/
+  const hdrFixed = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'content-length', 'content-encoding', 'date']
+  const referrerPolicies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url']
   const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
@@ -111,6 +116,9 @@
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
     pages: { 502: s.error_pages?.['502'] ?? '', 503: s.error_pages?.['503'] ?? '', 504: s.error_pages?.['504'] ?? '' },
     sso: { on: !!s.sign_in, teams: s.sign_in?.teams ?? [], users: s.sign_in?.users ?? [] },
+    hdr: { set: Object.entries(s.headers?.set ?? {}).map(([name, value]) => ({ key: ++seq, name, value })), remove: s.headers?.remove ?? [],
+      sec: { on: !!s.headers?.security, hsts: s.headers?.security?.hsts_max_age || 31536000, sub: !!s.headers?.security?.include_subdomains,
+        frame: s.headers?.security?.frame_options || 'SAMEORIGIN', ref: s.headers?.security?.referrer_policy || 'strict-origin-when-cross-origin' } },
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     sched: (s.schedule ?? []).map((en) => ({ key: ++seq, cron: en.cron, off: en.count === 0, count: en.count ?? 1, min: en.min ?? 1, max: en.max ?? 2 })),
@@ -287,6 +295,22 @@
       if (s.web && !s.tcp && s.rl.on && !(+s.rl.requests >= 1 && +s.rl.requests <= 1000000)) e[`s${i}.rl`] = 'Requests: 1 to 1,000,000.'
       if (s.web && !s.tcp && !s.domains.length && (s.maint.on || pageCodes.some((c) => s.pages[c].trim()))) e[`s${i}.pages`] = 'The edge serves these pages: add a domain.'
       else if (s.web && !s.tcp && [s.maint.message, ...pageCodes.map((c) => s.pages[c])].some((m) => m.trim().length > 300)) e[`s${i}.pages`] = 'A message has at most 300 characters.'
+      if (s.web && !s.tcp) {
+        const h = s.hdr
+        h.set.forEach((x, j) => {
+          const n = x.name.trim().toLowerCase()
+          if (!hdrNameRe.test(x.name.trim())) e[`s${i}.h${j}`] = 'Name: letters, digits and dashes.'
+          else if (hdrFixed.includes(n) || n.startsWith('x-flotila-')) e[`s${i}.h${j}`] = 'This header cannot be changed at the edge.'
+          else if (n === 'set-cookie') e[`s${i}.h${j}`] = 'Set-Cookie can only be removed at the edge.'
+          else if (h.set.some((y, k) => k < j && y.name.trim().toLowerCase() === n)) e[`s${i}.h${j}`] = 'This header is already listed.'
+          else if (h.remove.some((r) => r.toLowerCase() === n)) e[`s${i}.h${j}`] = 'This header is also removed.'
+          else if (!x.value.trim()) e[`s${i}.h${j}`] = 'Set a value (or remove the header below).'
+          else if (!hdrValueRe.test(x.value.trim()) || x.value.trim().length > 400) e[`s${i}.h${j}`] = 'Value: up to 400 printable ASCII characters, no " \\ { }.'
+        })
+        if (h.set.length + h.remove.length > 20) e[`s${i}.hdr`] = 'At most 20 headers set and removed together.'
+        else if (!s.domains.length && (h.set.length || h.remove.length || h.sec.on)) e[`s${i}.hdr`] = 'Response headers apply at the edge: add a domain.'
+        else if (h.sec.on && !(+h.sec.hsts >= 1 && +h.sec.hsts <= 63072000)) e[`s${i}.hdr`] = 'HSTS max-age: 1 to 63072000 seconds.'
+      }
       if (s.auto && !s.volumes.length) {
         const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
@@ -413,6 +437,14 @@
         const pages = Object.fromEntries(pageCodes.filter((c) => s.pages[c].trim()).map((c) => [c, s.pages[c].trim()]))
         if (Object.keys(pages).length) o.error_pages = pages
         if (s.sleep.on) o.sleep_after = s.sleep.after
+        const h = s.hdr
+        if (h.set.length || h.remove.length || h.sec.on) {
+          o.headers = {}
+          if (h.set.length) o.headers.set = Object.fromEntries(h.set.map((x) => [x.name.trim(), x.value.trim()]))
+          if (h.remove.length) o.headers.remove = h.remove
+          if (h.sec.on) o.headers.security = { ...(+h.sec.hsts !== 31536000 ? { hsts_max_age: +h.sec.hsts } : {}), ...(h.sec.sub ? { include_subdomains: true } : {}),
+            ...(h.sec.frame !== 'SAMEORIGIN' ? { frame_options: h.sec.frame } : {}), ...(h.sec.ref !== 'strict-origin-when-cross-origin' ? { referrer_policy: h.sec.ref } : {}) }
+        }
         const v = s.vf
         if (v.on) o.verify = { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
           for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) }
@@ -843,6 +875,54 @@
                             {/each}
                           </div>
                         </div>
+                      </div>
+                    </details>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.hdr.set.length || s.hdr.remove.length || s.hdr.sec.on)}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Response headers <span class="text-[12px] font-normal text-faint">set or remove headers at the edge, security preset</span></summary>
+                      {#if err(`s${i}.hdr`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hdr`)}</p>{/if}
+                      <div class="mt-3 grid gap-4">
+                        <div>
+                          <div class="flex items-start gap-3">
+                            <Toggle id="s{s.key}-hsec" bind:checked={s.hdr.sec.on} label="Security headers" />
+                            <div class="min-w-0">
+                              <label for="s{s.key}-hsec" class="text-[13px] font-medium">Security headers</label>
+                              <p class="mt-0.5 text-[12px] text-muted"><span class="mono">Strict-Transport-Security</span>, <span class="mono">X-Content-Type-Options: nosniff</span>, <span class="mono">Referrer-Policy</span> and <span class="mono">X-Frame-Options</span>, each only when the app does not send it. Headers set below win.</p>
+                            </div>
+                          </div>
+                          {#if s.hdr.sec.on}
+                            <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                              <Field label="HSTS max-age" id="s{s.key}-hsts" hint="Seconds; 31536000 = a year.">
+                                <input id="s{s.key}-hsts" class="input mono" type="number" min="1" max="63072000" bind:value={s.hdr.sec.hsts} />
+                              </Field>
+                              <Field label="Frame options" id="s{s.key}-hfo">
+                                <select id="s{s.key}-hfo" class="input" bind:value={s.hdr.sec.frame}><option value="SAMEORIGIN">SAMEORIGIN</option><option value="DENY">DENY</option></select>
+                              </Field>
+                              <Field label="Referrer policy" id="s{s.key}-hrp">
+                                <select id="s{s.key}-hrp" class="input" bind:value={s.hdr.sec.ref}>
+                                  {#each referrerPolicies as v (v)}<option value={v}>{v}</option>{/each}
+                                </select>
+                              </Field>
+                              <label class="flex items-center gap-2 text-[12.5px] sm:col-span-3"><input type="checkbox" bind:checked={s.hdr.sec.sub} /> HSTS for subdomains too (<span class="mono">includeSubDomains</span>)</label>
+                            </div>
+                          {/if}
+                        </div>
+                        <div>
+                          <div class="mb-1.5 flex items-center justify-between">
+                            <p class="text-[13px] font-medium">Set <span class="text-[11.5px] font-normal text-faint">replaces the app's own value</span></p>
+                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.hdr.set.push({ key: ++seq, name: '', value: '' })}><Icon name="plus" class="size-3" />Header</button>
+                          </div>
+                          {#each s.hdr.set as x, j (x.key)}
+                            <div class="mb-2 grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)_auto] items-start gap-2">
+                              <input class="input mono" bind:value={x.name} placeholder="Cache-Control" aria-label="Header name" autocomplete="off" aria-invalid={!!err(`s${i}.h${j}`)} />
+                              <input class="input mono" bind:value={x.value} placeholder="public, max-age=3600" aria-label="Value of {x.name || 'the header'}" autocomplete="off" maxlength="400" />
+                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove header {x.name}" onclick={() => s.hdr.set.splice(j, 1)}><Icon name="x" /></button>
+                              {#if err(`s${i}.h${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.h${j}`)}</p>{/if}
+                            </div>
+                          {/each}
+                        </div>
+                        <Field label="Remove" id="s{s.key}-hrm" optional hint="Headers dropped from every response, e.g. Server, X-Powered-By.">
+                          <TagInput id="s{s.key}-hrm" bind:values={s.hdr.remove} placeholder="X-Powered-By" mono max={20} validate={(v) => (!hdrNameRe.test(v) ? 'Letters, digits and dashes.' : hdrFixed.includes(v.toLowerCase()) || v.toLowerCase().startsWith('x-flotila-') ? 'This header cannot be changed at the edge.' : '')} />
+                        </Field>
                       </div>
                     </details>
                     <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">

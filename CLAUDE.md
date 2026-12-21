@@ -582,7 +582,13 @@ token kept by its sha256 in `flotila/invites/`, mailed through the first email c
 accept with username + password (+ TOTP from a signed setup) by a CAS delete, or with SSO
 via `?invite=` in the signed sign-in state; unknown/expired tokens count in the login
 limiter; `user_invited`/`invite_accepted`; `flotila invites`, Users page, `Invite.svelte`;
-`server/invites.go`, `store/invites.go`, docs/guide/sign-in.md).
+`server/invites.go`, `store/invites.go`, docs/guide/sign-in.md); response
+headers per service (a service's `headers`: `set`, `remove` and a
+`security` preset (HSTS, nosniff, Referrer-Policy, X-Frame-Options, set
+only when the app sent none) as service meta `flotila_hdr_<n>` +
+`flotila_hdr_remove`, one deferred `header` block in the edge's route;
+values without `"` `\` `{` `}`, hop-by-hop refused; Edge page routes,
+Terraform `services.headers`; `app/headers.go`, docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 
