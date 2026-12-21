@@ -437,6 +437,11 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  422 with the command to turn it on while Nomad's memory
                                  oversubscription is off, unless the stored value is kept;
                                  see [Concepts](/guide/concepts#memory-above-the-reservation))
+                                 "sidecars":[{"name","image","command":[…],"lifecycle":
+                                 "sidecar"|"init"|"post_stop","env":{…},"inherit_env":true,
+                                 "cpu","memory_mb"}] (at most 5 per service; names not app or
+                                 depends-on, at most 20 characters; cpu 100 and memory_mb 128 by
+                                 default; see [Sidecar and init tasks](/guide/sidecars))
                                  links: "databases":[{"db","env","env_parts","replica","pooled",
                                  "role":"owner"|"readwrite"|"readonly"}] (role: a user of the
                                  app's own; see [Databases](/guide/databases#users-per-app))
@@ -686,7 +691,8 @@ GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that jo
                                  failed or is stuck: {"version","status","kind":
                                  "placement|image_pull|oom|crash|depends_on|health_check|deadline"
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
-                                 "service","reason","hint","logs"}
+                                 "service","task" (a sidecar, init or post_stop task that
+                                 failed),"reason","hint","logs"}
 GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
                                  access log: {"range","step_seconds","domains","route_paths"
                                  (domain + path of services with a path: only those requests),"available",
@@ -803,7 +809,9 @@ POST   /api/apps/{id}/runs     {"command":["bin/rails","db:seed"],"interactive":
                                  409 with 5 active runs) → the run
 GET    /api/apps/{id}/runs/{run}   one run (its id or job)
 DELETE /api/apps/{id}/runs/{run}   stop and remove it (deployer)
-GET    /api/apps/{id}/status   allocations + health
+GET    /api/apps/{id}/status   allocations + health: [{"id","node","status","version","healthy",
+                                 "service","tasks":{"<sidecar>":"pending|running|dead|failed"}}]
+                                 (tasks: the service's sidecar, init and post_stop tasks)
 POST   /api/apps/{id}/build    {"ref": "...", "no_cache": true} both optional: ref defaults to
                                  source.ref, no_cache rebuilds without importing the build cache
                                  (it still exports a fresh one; builds list "cache": registry,
@@ -906,14 +914,17 @@ GET    /api/apps/{id}/scaling  autoscaled services: desired, running, last scali
 GET    /api/apps/{id}/logs     ?alloc=<id>&tail=<bytes>&follow=true; text/plain, stdout+stderr;
                                  ?run=<cron run id> reads a cron run's instance;
                                  ?release=true the release run's (alloc from GET …/release);
-                                 ?run=<job> a one-off run's (alloc optional)
+                                 ?run=<job> a one-off run's (alloc optional);
+                                 &task=<name> a sidecar, init or post_stop task of the
+                                 instance's service (404 when it has none; default the app's)
 DELETE /api/apps/{id}?purge_data=true   also delete the app's volumes (else kept)
 GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; dbs: admin).
                                  Binary frames = terminal bytes, text = {"resize":{cols,rows}} up,
                                  {"exit":n} / {"error":"…"} down. Cookie (same origin only) or
                                  subprotocol "bearer.<token>" next to "flotila".
                                  ?run=<job> of an interactive one-off run runs its command
-                                 instead of a shell (no alloc) and removes the run afterwards
+                                 instead of a shell (no alloc) and removes the run afterwards;
+                                 &task=<name> a shell in a running sidecar of the service
                                  A recorded session first gets {"recording":"<id>"} down; 412
                                  when the project requires recording and it cannot be recorded
                                  ([Terminal recording](/guide/terminal-recording))
@@ -933,7 +944,8 @@ PUT    /api/apps/{id}/files?path=/dir[&service=&alloc=&max=]   body: a tar strea
                                  of the archive: 422 (the copy stops there). A file_copy event
                                  records who, where, the path and the bytes ([flotila cp](/guide/cli#copying-files))
 GET    /api/apps/{id}/files/stat?path=[&service=&alloc=]   {"path","exists","type","size","alloc"}
-                                 (the same under /api/dbs/{id}/files…)
+                                 (the same under /api/dbs/{id}/files…); apps also take
+                                 &task=<sidecar> (without service: the service it belongs to)
 GET    /api/recordings?project=&user=  terminal sessions and file copies of the retention, newest first
                                  (admin): {"recordings":[{id,time,user,project,target,
                                  duration_s,detail}],"retention_days"}; id "" = not recorded

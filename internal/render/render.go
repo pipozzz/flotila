@@ -50,7 +50,11 @@ const ResolvedEnvKey = "_env"
 // PullAuthPath is where a task reads the pull credentials of its image: the
 // task's own workload-identity path (nomad/jobs/<job>/<group>/<task>). The
 // control plane copies the registry's credentials there (or removes them).
-func PullAuthPath(jobID, group string) string { return LinkPath(jobID, group) + "/app" }
+func PullAuthPath(jobID, group string) string { return PullAuthTaskPath(jobID, group, app.MainTask) }
+
+// PullAuthTaskPath is the pull credentials' path of one task of a group
+// (a service's sidecar reads its own image's).
+func PullAuthTaskPath(jobID, group, task string) string { return LinkPath(jobID, group) + "/" + task }
 
 // pullAuth gives an app task registry credentials: an env template renders
 // them from PullAuthPath (empty when there are none, which Docker treats as
@@ -58,7 +62,10 @@ func PullAuthPath(jobID, group string) string { return LinkPath(jobID, group) + 
 // present, so adding or changing a registry needs no redeploy. The values
 // are in the task's environment, so use read-only pull tokens.
 func pullAuth(task *api.Task, jobID, group string) {
-	p := PullAuthPath(jobID, group)
+	pullAuthAt(task, PullAuthTaskPath(jobID, group, task.Name))
+}
+
+func pullAuthAt(task *api.Task, p string) {
 	task.Templates = append(task.Templates, &api.Template{
 		EmbeddedTmpl: ptr(fmt.Sprintf(`{{ if nomadVarExists %[1]q }}{{ with nomadVar %[1]q }}FLOTILA_REGISTRY_USERNAME={{ .username | toJSON }}
 FLOTILA_REGISTRY_PASSWORD={{ .password | toJSON }}
@@ -234,28 +241,8 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	}
 	addMetrics(a, &sv, tg, task)
 
-	if a.DerivedEnv() && a.Resolved != nil {
-		// The resolved env (groups merged, references replaced) is written by
-		// the control plane as JSON into the service's own variable, next to
-		// the link passwords (a task reads only its job's, group's and task's
-		// paths; the app's own path keeps the env as the user wrote it).
-		task.Templates = []*api.Template{{
-			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar %q }}{{ with (index . %q).Value }}{{ range $k, $v := parseJSON . }}{{ $k }}={{ $v | toJSON }}
-{{ end }}{{ end }}{{ end }}`, LinkPath(a.ID, sv.Name), ResolvedEnvKey)),
-			DestPath:   ptr("secrets/app.env"),
-			Envvars:    ptr(true),
-			ChangeMode: ptr("noop"), // rollout is driven by flotila.envref in meta
-		}}
-	} else if len(a.Env) > 0 {
-		// Env lives in nomad/jobs/<id>; workload identity grants every task of
-		// the job access, so secrets never appear in the job spec.
-		task.Templates = []*api.Template{{
-			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
-{{ end }}{{ end }}`, a.ID)),
-			DestPath:   ptr("secrets/app.env"),
-			Envvars:    ptr(true),
-			ChangeMode: ptr("noop"), // rollout is driven by flotila.env in meta
-		}}
+	if t := appEnvTemplate(a, sv.Name); t != nil {
+		task.Templates = []*api.Template{t}
 	}
 	if len(a.Links()) > 0 {
 		task.Templates = append(task.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
@@ -315,16 +302,46 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			tg.Scaling.Min, tg.Scaling.Enabled = ptr(int64(0)), ptr(false)
 		}
 	}
-	tg.Tasks = []*api.Task{task}
+	tg.Tasks = sidecarTasks(a, &sv, task)
 	if len(sv.DependsOn) > 0 {
 		// The waiter may take the whole start timeout, and the service
 		// still needs its own after it.
 		wait := startTimeout(a, &sv)
-		tg.Tasks = []*api.Task{dependsTask(a, &sv, wait), task}
+		tg.Tasks = append([]*api.Task{dependsTask(a, &sv, wait)}, tg.Tasks...)
 		tg.Update.HealthyDeadline = ptr(*tg.Update.HealthyDeadline + wait)
 		tg.Update.ProgressDeadline = ptr(max(*tg.Update.ProgressDeadline, *tg.Update.HealthyDeadline+5*time.Minute))
 	}
 	return tg
+}
+
+// appEnvTemplate renders the app's env into a task of service svc (nil:
+// the app has none).
+func appEnvTemplate(a *app.App, svc string) *api.Template {
+	if a.DerivedEnv() && a.Resolved != nil {
+		// The resolved env (groups merged, references replaced) is written by
+		// the control plane as JSON into the service's own variable, next to
+		// the link passwords (a task reads only its job's, group's and task's
+		// paths; the app's own path keeps the env as the user wrote it).
+		return &api.Template{
+			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar %q }}{{ with (index . %q).Value }}{{ range $k, $v := parseJSON . }}{{ $k }}={{ $v | toJSON }}
+{{ end }}{{ end }}{{ end }}`, LinkPath(a.ID, svc), ResolvedEnvKey)),
+			DestPath:   ptr("secrets/app.env"),
+			Envvars:    ptr(true),
+			ChangeMode: ptr("noop"), // rollout is driven by flotila.envref in meta
+		}
+	}
+	if len(a.Env) > 0 {
+		// Env lives in nomad/jobs/<id>; workload identity grants every task of
+		// the job access, so secrets never appear in the job spec.
+		return &api.Template{
+			EmbeddedTmpl: ptr(fmt.Sprintf(`{{ with nomadVar "nomad/jobs/%s" }}{{ range .Tuples }}{{ .K }}={{ .V | toJSON }}
+{{ end }}{{ end }}`, a.ID)),
+			DestPath:   ptr("secrets/app.env"),
+			Envvars:    ptr(true),
+			ChangeMode: ptr("noop"), // rollout is driven by flotila.env in meta
+		}
+	}
+	return nil
 }
 
 // CronGroup is the task group of a cron job; its links live in

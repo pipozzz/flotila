@@ -77,6 +77,8 @@ flotila logs -f                            # every running instance, prefixed
 flotila logs -s worker -n 65536            # one service, the last 64 KiB
 flotila exec                               # a shell in the first running instance
 flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from status)
+flotila logs -task otel -f                 # a sidecar or init task of the service
+flotila exec -task otel                    # a shell in a running sidecar
 ```
 
 `exec` is a real terminal (resizes with the window); piped input works
@@ -115,7 +117,8 @@ default any running one). The path is absolute.
   absolute names, `..` and entries through a symlink of the archive are
   refused (the same rules apply on the server to what you upload).
 - `-max` (default `1G`) stops a copy that gets larger; `-q` hides the
-  progress line on stderr.
+  progress line on stderr; `-task NAME` copies in a
+  [sidecar](/guide/sidecars) of the service instead of the app's task.
 - The image needs a shell and `tar` (busybox, alpine and debian based ones
   have them; a distroless image answers "tar not found in the container").
 

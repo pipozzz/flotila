@@ -128,19 +128,13 @@ func imageTag(image string) (tag string, digest bool) {
 func (p *Policy) CheckApp(a *App) []string {
 	var out []string
 	if a.Source == nil && a.Image != "" {
-		if len(p.Registries) > 0 && !slices.ContainsFunc(p.Registries, func(r string) bool { return strings.HasPrefix(a.Image, r) }) {
-			out = append(out, fmt.Sprintf("image %s is not from %s", a.Image, strings.Join(p.Registries, ", ")))
-		}
-		tag, digest := imageTag(a.Image)
-		if p.Digest && !digest {
-			out = append(out, fmt.Sprintf("image %s is not pinned by digest (@sha256:…)", a.Image))
-		}
-		if p.NoLatest && !digest && (tag == "" || tag == "latest") {
-			out = append(out, fmt.Sprintf("image %s: give a version tag, not latest", a.Image))
-		}
+		out = append(out, p.checkImage("", a.Image)...)
 	}
 	for _, sv := range a.Services {
 		pre := "service " + sv.Name + ": "
+		for _, sc := range sv.Sidecars {
+			out = append(out, p.checkImage(pre+"sidecar "+sc.Name+": ", sc.Image)...)
+		}
 		if p.MinInstances > 0 && sv.Port > 0 {
 			n := sv.Count
 			if sv.Autoscale != nil {
@@ -165,6 +159,22 @@ func (p *Policy) CheckApp(a *App) []string {
 		if p.Backups && len(sv.Volumes) > 0 && a.Backup == nil {
 			out = append(out, pre+"has volumes: set a backup schedule")
 		}
+	}
+	return out
+}
+
+// checkImage: the registries, digest and latest rules for one image.
+func (p *Policy) checkImage(pre, image string) []string {
+	var out []string
+	if len(p.Registries) > 0 && !slices.ContainsFunc(p.Registries, func(r string) bool { return strings.HasPrefix(image, r) }) {
+		out = append(out, fmt.Sprintf(pre+"image %s is not from %s", image, strings.Join(p.Registries, ", ")))
+	}
+	tag, digest := imageTag(image)
+	if p.Digest && !digest {
+		out = append(out, fmt.Sprintf(pre+"image %s is not pinned by digest (@sha256:…)", image))
+	}
+	if p.NoLatest && !digest && (tag == "" || tag == "latest") {
+		out = append(out, fmt.Sprintf(pre+"image %s: give a version tag, not latest", image))
 	}
 	return out
 }

@@ -2588,6 +2588,27 @@ record is cleaned up with the others). Removal never drops: an extension
 can carry columns and indexes, and losing them by unticking a box is
 the wrong default, so the list only says what must exist, and dropping
 one left installed is an explicit admin action without CASCADE.
+### Sidecar and init tasks
+A service's `sidecars` are Nomad tasks with lifecycle hooks in the
+service's own task group, not separate groups: only tasks of one group
+share an allocation's network namespace and `/alloc`, which is the whole
+point of a sidecar or an init task. The main task stays `app` (logs,
+exec, metrics, right-sizing and alerts all select it by that name), so a
+sidecar's name may not be `app` or `depends-on`, and every place that picks
+a task takes an explicit `?task=` instead of guessing. Each sidecar pulls
+its own image with that image's registry credentials, copied to its own
+task path `nomad/jobs/<job>/<group>/<task>` like the app task's (a task
+can only read its own task path, so it cannot share the app task's copy);
+the app's env and link passwords already live at the job and group paths,
+which every task of the group may read, so `inherit_env` is just the same
+templates and needs no new secret copies. A sidecar's own `env` is plain
+spec, not a secret store: secrets come through `inherit_env`. Quotas and
+costs count an instance the way Nomad sizes the allocation (sidecars add
+to the app task, init and post_stop tasks only when larger than it), so
+the numbers match what the scheduler reserves; right-sizing stays per app
+task because its metrics are per task and a sidecar has no knobs there.
+Init tasks run alongside the `depends_on` waiter (Nomad starts all
+prestart tasks together); chaining them would need a shell in every image.
 
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC

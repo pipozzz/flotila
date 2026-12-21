@@ -81,6 +81,9 @@ func (s *Server) exec(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, err)
 		return
 	}
+	if runJob == "" && !allocHasTask(w, r, al, task) {
+		return
+	}
 	if al.ClientStatus != "running" {
 		httpErr(w, 409, fmt.Errorf("instance %s is %s", al.ID[:8], al.ClientStatus))
 		return

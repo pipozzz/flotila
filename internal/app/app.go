@@ -205,6 +205,9 @@ type Service struct {
 	Metrics *Metrics `json:"metrics,omitempty"`
 	// Files: config files written into the containers (files.go).
 	Files []File `json:"files,omitempty"`
+	// Sidecars: extra tasks in the service's group, next to the app,
+	// before it (init) or after it (post_stop) (sidecars.go).
+	Sidecars []Sidecar `json:"sidecars,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -681,6 +684,7 @@ func (a *App) Defaults() {
 			sv.Health = "/"
 		}
 		sv.normalizeHealth()
+		sv.defaultSidecars()
 		if as := sv.Autoscale; as != nil {
 			if as.Cooldown == 0 {
 				as.Cooldown = 120
@@ -835,6 +839,7 @@ func (a *App) Validate() error {
 	seenTCP := map[int]bool{}
 	for _, sv := range a.Services {
 		errs = append(errs, sv.validate()...)
+		errs = append(errs, sv.validateSidecars("service "+sv.Name+": ", a.ID)...)
 		if seenSvc[sv.Name] {
 			errs = append(errs, fmt.Errorf("service %q twice", sv.Name))
 		}

@@ -73,6 +73,8 @@ let onHeld = () => {}
 export const setHeldHandler = (fn) => (onHeld = fn)
 
 const enc = encodeURIComponent
+// The instance (and task) a logs, exec or file copy call reads.
+const inst = (alloc, task) => `alloc=${enc(alloc)}${task && task !== 'app' ? `&task=${enc(task)}` : ''}`
 
 export const api = {
   me: () => req('GET', '/api/me'),
@@ -123,8 +125,10 @@ export const api = {
   putAppMetricCharts: (id, charts) => req('PUT', `/api/apps/${enc(id)}/metrics/custom/charts`, { charts }),
   // Live count and recent events of autoscaled services (Nomad Autoscaler).
   appScaling: (id) => req('GET', `/api/apps/${enc(id)}/scaling`),
-  logs: (kind, id, alloc, { follow = true, tail = 32768, signal } = {}) =>
-    req('GET', `/api/${kind}/${enc(id)}/logs?alloc=${enc(alloc)}&tail=${tail}&follow=${follow}`, undefined, { raw: true, signal }),
+  // task: a sidecar, init or post_stop task of the instance's service
+  // (the app's own task without one).
+  logs: (kind, id, alloc, { follow = true, tail = 32768, signal, task } = {}) =>
+    req('GET', `/api/${kind}/${enc(id)}/logs?${inst(alloc, task)}&tail=${tail}&follow=${follow}`, undefined, { raw: true, signal }),
 
   // Cron entries with next and recent runs; a run's log: logs with ?run=.
   cron: (id) => req('GET', `/api/apps/${enc(id)}/cron`),
@@ -204,15 +208,15 @@ export const api = {
   s3Delete: (id, bucket, { key, prefix }) => req('DELETE', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&${key ? `key=${enc(key)}` : `prefix=${enc(prefix)}`}`),
   // Files of a running instance (flotila cp): what a path is, the path as a
   // tar download, a tar (lib/tar.js) extracted into a directory.
-  fileStat: (kind, id, alloc, path) => req('GET', `/api/${kind}/${enc(id)}/files/stat?alloc=${enc(alloc)}&path=${enc(path)}`),
-  downloadFiles: async (kind, id, alloc, path) => {
-    const url = `/api/${kind}/${enc(id)}/files?alloc=${enc(alloc)}&path=${enc(path)}`
+  fileStat: (kind, id, alloc, path, task) => req('GET', `/api/${kind}/${enc(id)}/files/stat?${inst(alloc, task)}&path=${enc(path)}`),
+  downloadFiles: async (kind, id, alloc, path, task) => {
+    const url = `/api/${kind}/${enc(id)}/files?${inst(alloc, task)}&path=${enc(path)}`
     let href = url
     if (token || isMock) href = URL.createObjectURL(await (await req('GET', url, undefined, { raw: true })).blob())
     Object.assign(document.createElement('a'), { href, download: `${path.split('/').filter(Boolean).pop() || 'root'}.tar` }).click()
     if (href !== url) setTimeout(() => URL.revokeObjectURL(href), 30000)
   },
-  uploadFiles: (kind, id, alloc, dir, tar) => req('PUT', `/api/${kind}/${enc(id)}/files?alloc=${enc(alloc)}&path=${enc(dir)}`, tar, { blob: true }),
+  uploadFiles: (kind, id, alloc, dir, tar, task) => req('PUT', `/api/${kind}/${enc(id)}/files?${inst(alloc, task)}&path=${enc(dir)}`, tar, { blob: true }),
   // A download: a plain link with the session cookie; with a bearer token
   // (or the mock) fetched into a blob first.
   s3Download: async (id, bucket, key) => {

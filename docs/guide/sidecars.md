@@ -1,0 +1,107 @@
+# Sidecar and init tasks
+
+<div v-pre>
+
+A service runs the app's image as one task per instance. Its `sidecars`
+add more tasks to the same instance, each with its own image: a proxy or
+a log shipper running next to the app, an exporter for a database the app
+uses, or an **init task** that prepares something before the app starts
+(fetching a file, waiting for a migration). All tasks of an instance share
+its network (they reach each other on `localhost`) and the alloc directory
+`/alloc` (`/alloc/data` for files, `/alloc/logs` with every task's output).
+
+UI: the app's form, each service → *Sidecar and init tasks*. The app page
+lists them on each service and shows each instance's tasks with their
+state; the *Logs* and *Shell* tabs pick the task next to the instance.
+
+```
+PUT /api/apps/shop--production--api
+{"image": "ghcr.io/acme/api:2.14", "services": [{"name": "web", "port": 8080,
+  "health_path": "/seed.txt",
+  "sidecars": [
+    {"name": "seed", "image": "busybox:1.37", "lifecycle": "init",
+     "command": ["sh", "-c", "wget -qO /alloc/data/geo.mmdb https://example.com/geo.mmdb"]},
+    {"name": "otel", "image": "otel/opentelemetry-collector-contrib:0.115.0",
+     "env": {"OTEL_LOG_LEVEL": "warn"}, "cpu": 100, "memory_mb": 128},
+    {"name": "flush", "image": "ghcr.io/acme/api:2.14", "lifecycle": "post_stop",
+     "command": ["bin/flush-queue"], "inherit_env": true}
+  ]}], …}
+```
+
+- `name`: lowercase letters, digits and single dashes, at most 20
+  characters, unique in the service. `app` (the main task) and
+  `depends-on` (the [start order](/guide/concepts#start-order) waiter) are
+  reserved.
+- `image`: any image; it is pulled with the credentials of its own
+  registry ([Private registries](/guide/registries)), which flotila copies
+  to the task like it does for the app's image.
+- `command`: replaces the image's `CMD` (its entrypoint stays), like a
+  service's command. `${VAR}` reaches the container as written.
+- `lifecycle`:
+
+  | | Runs | Nomad |
+  |---|---|---|
+  | `sidecar` (default) | starts before the app and keeps running next to it; restarted when it stops | `prestart` hook, `sidecar = true` |
+  | `init` | before the app starts, to completion; it must exit 0, or the instance does not start (Nomad restarts it, then reschedules the instance) | `prestart` hook |
+  | `post_stop` | after the app stopped (a deploy, a scale down) | `poststop` hook |
+
+- `env`: the task's own variables. They are part of the app's spec: the API
+  returns them, exports and the deploy history show them. Do not put
+  secrets there.
+- `inherit_env`: the task also gets the service's env: the app's env, its
+  [env groups and references](/guide/env) and the database links
+  (`DATABASE_URL`, …), from the same Nomad variables the app task reads, so
+  secrets stay out of the job. A key set in both takes the inherited value.
+  Without it a task gets only its own `env`. The service's volumes, config
+  files, `PORT` and the tracing env stay the app task's: share files through
+  `/alloc/data`.
+- `cpu` (MHz, default 100) and `memory_mb` (default 128, also its limit):
+  at least 10 MHz and 16 MB.
+
+At most **5** tasks per service.
+
+## Health and deploys
+
+A deploy is healthy when the app task passes its health check and every
+sidecar runs; init tasks must have finished. A failing init task or a
+sidecar that keeps crashing fails the deploy like the app would, and the
+[explanation](/guide/concepts#why-a-deploy-failed) names the task
+(`"task": "seed"`, "init task seed of service web exited with code 1")
+with its last log lines.
+
+Init tasks run at the same time as the `depends_on` waiter, not after it:
+an init task that needs a database waits for it itself.
+
+## Logs, shell and files
+
+The task is a parameter of the instance:
+
+```sh
+flotila logs -a shop/production/api -task otel -f
+flotila logs -a shop/production/api -task seed       # an init task's output stays readable
+flotila exec -a shop/production/api -task otel       # a shell in a running sidecar
+flotila cp -task otel shop/production/api:/etc/otelcol ./otelcol
+```
+
+The API takes `&task=<name>` on `…/logs`, `…/exec` and `…/files`
+(404 when the instance's service has no such task), and
+`GET /api/apps/{id}/status` lists each instance's tasks with their state.
+The MCP tool `app_logs` takes `task` too.
+
+## Quotas, costs and policies
+
+An instance reserves what Nomad reserves for it: the app task plus its
+sidecars; init and post_stop tasks run before or after the app and count
+only when they need more than it. [Project quotas](/guide/concepts#quotas-and-usage) and
+[cost estimates](/guide/costs) use that sum.
+[Right-sizing](/guide/rightsizing) measures and suggests for the app task
+only. [Guardrail policies](/guide/policies) check a sidecar's image like
+the app's (registries, digest, no `latest`).
+
+## As code
+
+`services[].sidecars` is part of `flotila.yaml` ([Projects as code](/guide/as-code)),
+the deploy diff and the Terraform provider (`services.sidecars` of
+`flotila_app`).
+
+</div>

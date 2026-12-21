@@ -99,8 +99,8 @@ func reservedNow(a *app.App, running map[string]int) (u app.Usage, n int) {
 	for _, sv := range a.Services {
 		k := running[sv.Name]
 		n += k
-		u.CPU += k * sv.CPU
-		u.MemoryMB += k * sv.MemoryMB
+		u.CPU += k * sv.GroupCPU() // with its sidecars
+		u.MemoryMB += k * sv.GroupMemoryMB()
 		u.Volumes += len(sv.Volumes)
 	}
 	return u, n

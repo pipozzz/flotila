@@ -264,6 +264,7 @@ var mcpTools = []*mcpTool{
 		Description: "Recent stdout and stderr of one instance of an app (the first running one of the service unless instance is given).",
 		Props: map[string]any{"app": pApp, "service": pStr("service name (default: the first)"),
 			"instance": pStr("instance (allocation) ID or its first 8+ characters, from app_status"),
+			"task":     pStr("a sidecar, init or post_stop task of the service (default: the app's own task)"),
 			"bytes":    pInt("how much of the end of the output, 1000-65536 (default 8000)")},
 		Required: []string{"app"},
 		Run: func(c *mcpCall, a mcpArgs) (any, error) {
@@ -280,7 +281,10 @@ var mcpTools = []*mcpTool{
 				for _, running := range []bool{true, false} {
 					for _, it := range list {
 						m, _ := it.(map[string]any)
-						if (a.str("service") == "" || m["service"] == a.str("service")) && (!running || m["status"] == "running") {
+						tasks, _ := m["tasks"].(map[string]any)
+						_, hasTask := tasks[a.str("task")]
+						if (a.str("service") == "" || m["service"] == a.str("service")) && (!running || m["status"] == "running") &&
+							(a.str("task") == "" || a.str("task") == "app" || hasTask) {
 							inst, _ = m["id"].(string)
 							break
 						}
@@ -294,6 +298,9 @@ var mcpTools = []*mcpTool{
 				}
 			}
 			q := url.Values{"alloc": {inst}, "tail": {fmt.Sprint(a.num("bytes", 8000, 1000, 65536))}}
+			if t := a.str("task"); t != "" {
+				q.Set("task", t)
+			}
 			return c.api("GET", appEP(id, "/logs?"+q.Encode()), nil)
 		}},
 	{Name: "search_logs", Title: "Search central logs", ReadOnly: true, Role: auth.Viewer,

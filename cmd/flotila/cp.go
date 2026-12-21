@@ -36,6 +36,7 @@ type cpRemote struct {
 	id      string // the API's ID
 	service string
 	alloc   string
+	task    string // a sidecar of the service (-task)
 	path    string
 	dir     bool // the path ended with /: a directory
 }
@@ -98,6 +99,9 @@ func (r cpRemote) url(rest string, extra url.Values) string {
 	if r.alloc != "" {
 		q.Set("alloc", r.alloc)
 	}
+	if r.task != "" && !r.db {
+		q.Set("task", r.task)
+	}
 	for k, v := range extra {
 		q[k] = v
 	}
@@ -135,6 +139,7 @@ func cmdCp(args []string) error {
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
 	maxS := fs.String("max", "1G", "the largest copy (1G, 500M...)")
 	quiet := fs.Bool("q", false, "no progress line")
+	task := fs.String("task", "", "a sidecar of the app's service (default: the app's own task)")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -154,6 +159,7 @@ func cmdCp(args []string) error {
 	if err != nil {
 		return err
 	}
+	src.task, dst.task = *task, *task
 	if srcRemote == dstRemote {
 		return errors.New("cp: one side is a container (TARGET:/path), the other a local path or -")
 	}

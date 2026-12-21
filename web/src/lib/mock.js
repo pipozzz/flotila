@@ -1060,6 +1060,10 @@ function appDetail(id) {
         ] } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
+        ...(v.port && s.id === 'shop--production--api' ? { sidecars: [
+          { name: 'migrate', image: 'ghcr.io/acme/shop-api:2.14.0', command: ['bin/migrate', 'up'], lifecycle: 'init', inherit_env: true, cpu: 200, memory_mb: 256 },
+          { name: 'otel', image: 'otel/opentelemetry-collector-contrib:0.115.0', env: { OTEL_LOG_LEVEL: 'warn' }, cpu: 100, memory_mb: 128 },
+        ] } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { health_path: '/ready', health: { path: '/ready', headers: { 'X-Health-Token': 'internal' }, interval: '15s', failures: 5 } } : {}),
         ...(v.port && s.id === 'shop--staging--api' ? { domains: ['staging.shop.example.com'], path: '/api', strip_prefix: true } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
@@ -1165,6 +1169,8 @@ function allocs(id) {
   if (s) return s.services.flatMap((v) => Array.from({ length: v.count }, (_, i) => ({
     id: hash(id + v.name + i), node: `node-${(i % 3) + 1}`, status: i < v.running ? 'running' : 'pending',
     version: 14, healthy: i < v.running, service: v.name,
+    // Sidecar and init tasks (the api's migrate and otel).
+    ...(id === 'shop--production--api' && v.port ? { tasks: i < v.running ? { migrate: 'dead', otel: 'running' } : { migrate: 'running', otel: 'pending' } } : {}),
   })))
   const d = dbs.find((x) => x.id === id)
   return [{ id: hash(id), node: d.node || 'node-1', status: d.running ? 'running' : 'pending', version: 3, healthy: !!d.running, service: d.kind }]

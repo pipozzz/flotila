@@ -32,8 +32,10 @@ type explanation struct {
 	Reason  string   `json:"reason,omitempty"`
 	Hint    string   `json:"hint,omitempty"`
 	Logs    []string `json:"logs,omitempty"` // the last lines of the failing instance
-	alloc   string
-	task    string
+	// Task: the sidecar, init or post_stop task that failed ("": the app's).
+	Task  string `json:"task,omitempty"`
+	alloc string
+	task  string
 }
 
 // explainLogLines is how many log lines an explanation carries.
@@ -203,7 +205,11 @@ func blockedPlacement(e *explanation, job *api.Job, evals []*api.Evaluation) boo
 		why = append(why, fmt.Sprintf("%d of %d nodes evaluated could not take it", m.NodesExhausted+m.NodesFiltered, m.NodesEvaluated))
 	}
 	e.Reason = fmt.Sprintf("no node can run service %s: %s", g, strings.Join(why, ", "))
-	res := groupResources(job, g)
+	res := groupResources(job, g, "")
+	if res.total != "" {
+		res.cpu += " (" + res.total + ")"
+		res.mem += " (" + res.total + ")"
+	}
 	switch {
 	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "memory"):
 		e.Hint = fmt.Sprintf("the service asks for %s of memory per instance: lower it, scale down something else or add a node", res.mem)
@@ -256,8 +262,14 @@ func oomFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool {
 			if ev.Type != api.TaskTerminated || (ev.Details["oom_killed"] != "true" && !strings.Contains(ev.DisplayMessage, "OOM")) {
 				continue
 			}
-			res := groupResources(job, al.TaskGroup)
+			res := groupResources(job, al.TaskGroup, task)
 			e.Kind, e.Service, e.alloc, e.task = "oom", al.TaskGroup, al.ID, task
+			if task != app.MainTask {
+				e.Task = task
+				e.Reason = fmt.Sprintf("task %s of service %s ran out of memory (%s) and was killed", task, al.TaskGroup, res.mem)
+				e.Hint = "raise the sidecar's memory_mb"
+				return true
+			}
 			e.Reason = fmt.Sprintf("service %s ran out of memory (%s) and was killed", al.TaskGroup, res.mem)
 			e.Hint = "raise the service's memory, or look for a leak or a too large cache or worker count in the app"
 			if res.memMax != "" {
@@ -290,6 +302,10 @@ func crashFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 				how = fmt.Sprintf("was stopped by signal %d", ev.Signal)
 			}
 			e.Reason = fmt.Sprintf("service %s %s", al.TaskGroup, how)
+			if task != app.MainTask {
+				e.Task = task
+				e.Reason = fmt.Sprintf("%s of service %s %s", taskKind(job, al.TaskGroup, task), al.TaskGroup, how)
+			}
 			if ts.Restarts > 0 {
 				e.Reason += fmt.Sprintf(" (restarted %d %s)", ts.Restarts, plural(int(ts.Restarts), "time"))
 			}
@@ -300,6 +316,9 @@ func crashFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool
 				e.Hint = "killed (SIGKILL): usually memory, or a stop that took too long"
 			default:
 				e.Hint = "the app stopped by itself: the log lines below usually say why (a missing env variable, a database it cannot reach)"
+			}
+			if task != app.MainTask && ev.ExitCode != 137 {
+				e.Hint = "an init task must exit 0 before the app starts and a sidecar must keep running: the log lines below are the task's own; check its image, command and env"
 			}
 			return true
 		}
@@ -394,32 +413,73 @@ func findGroup(job *api.Job, name string) *api.TaskGroup {
 	return nil
 }
 
-// groupRes: a group's CPU and memory as text; memMax is its memory_max
-// ("" when it does not burst above mem).
-type groupRes struct{ cpu, mem, memMax string }
+// groupRes: a task's CPU and memory as text; memMax is its memory_max
+// ("" when it does not burst above mem); total is what the group asks for
+// with its sidecars ("" without any).
+type groupRes struct{ cpu, mem, memMax, total string }
 
-func groupResources(job *api.Job, group string) groupRes {
+// groupResources: the resources of the group's task (the app task when
+// task is empty).
+func groupResources(job *api.Job, group, task string) groupRes {
 	r := groupRes{cpu: "its share", mem: "its limit"}
 	g := findGroup(job, group)
 	if g == nil {
 		return r
 	}
+	task = orDefault(task, app.MainTask)
+	// As Nomad sizes the allocation (app.Service.GroupCPU): running
+	// sidecars add up, init and post_stop tasks count when larger.
+	var side, init, post, main [2]int
+	n := 0
 	for _, t := range g.Tasks {
-		if t.Resources == nil || t.Name == render.DependsTask {
+		if t.Resources == nil || t.Resources.CPU == nil || t.Resources.MemoryMB == nil || t.Name == render.DependsTask {
 			continue
 		}
-		if t.Resources.CPU != nil {
-			r.cpu = fmt.Sprintf("%d MHz", *t.Resources.CPU)
+		n++
+		c, m := *t.Resources.CPU, *t.Resources.MemoryMB
+		add := func(x *[2]int) { x[0] += c; x[1] += m }
+		switch lc := t.Lifecycle; {
+		case lc == nil:
+			add(&main)
+		case lc.Hook == api.TaskLifecycleHookPrestart && lc.Sidecar:
+			add(&side)
+		case lc.Hook == api.TaskLifecycleHookPrestart:
+			add(&init)
+		default:
+			add(&post)
 		}
-		if t.Resources.MemoryMB != nil {
-			r.mem = fmt.Sprintf("%d MB", *t.Resources.MemoryMB)
-			if mx := t.Resources.MemoryMaxMB; mx != nil && *mx > *t.Resources.MemoryMB {
-				r.memMax = fmt.Sprintf("%d MB", *mx)
-			}
+		if t.Name != task {
+			continue
 		}
-		return r
+		r.cpu = fmt.Sprintf("%d MHz", c)
+		r.mem = fmt.Sprintf("%d MB", m)
+		if mx := t.Resources.MemoryMaxMB; mx != nil && *mx > m {
+			r.memMax = fmt.Sprintf("%d MB", *mx)
+		}
+	}
+	if n > 1 {
+		r.total = fmt.Sprintf("%d MHz and %d MB with its sidecars", side[0]+max(main[0], init[0], post[0]), side[1]+max(main[1], init[1], post[1]))
 	}
 	return r
+}
+
+// taskKind names a task of a group for an explanation: "init task
+// migrate", "sidecar proxy".
+func taskKind(job *api.Job, group, task string) string {
+	if g := findGroup(job, group); g != nil {
+		for _, t := range g.Tasks {
+			if t.Name != task || t.Lifecycle == nil {
+				continue
+			}
+			switch {
+			case t.Lifecycle.Hook == api.TaskLifecycleHookPrestart && !t.Lifecycle.Sidecar:
+				return "init task " + task
+			case t.Lifecycle.Hook == api.TaskLifecycleHookPoststop:
+				return "post_stop task " + task
+			}
+		}
+	}
+	return "sidecar " + task
 }
 
 func taskImage(job *api.Job, group, task string) string {
