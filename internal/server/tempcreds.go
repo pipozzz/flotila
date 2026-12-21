@@ -223,6 +223,16 @@ func (s *Server) dropTempUser(ctx context.Context, d *app.Database, c *store.Tem
 	if !tempUserRe.MatchString(c.User) { // never drop anything else
 		return s.store.DeleteTempCredential(d.ID, c.User)
 	}
+	if err := s.dropUserNow(ctx, d, c.User); err != nil {
+		return err
+	}
+	return s.store.DeleteTempCredential(d.ID, c.User)
+}
+
+// dropUserNow ends a database user's sessions and drops it (what it
+// owned goes to the shared user). user must be a validated [a-z0-9_]
+// name.
+func (s *Server) dropUserNow(ctx context.Context, d *app.Database, user string) error {
 	al, err := s.primaryAlloc(d)
 	if err != nil {
 		return err
@@ -232,8 +242,8 @@ func (s *Server) dropTempUser(ctx context.Context, d *app.Database, c *store.Tem
 	switch d.Kind {
 	case "postgres":
 		_, err = s.psql(ctx, d, al,
-			fmt.Sprintf(`SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = '%s'`, c.User),
-			fmt.Sprintf(`DO $$BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '%[1]s') THEN EXECUTE 'ALTER ROLE %[1]s NOLOGIN'; EXECUTE 'REASSIGN OWNED BY %[1]s TO %[2]s'; EXECUTE 'DROP OWNED BY %[1]s'; EXECUTE 'DROP ROLE %[1]s'; END IF; END$$`, c.User, app.DBUser))
+			fmt.Sprintf(`SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE usename = '%s'`, user),
+			fmt.Sprintf(`DO $$BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '%[1]s') THEN EXECUTE 'ALTER ROLE %[1]s NOLOGIN'; EXECUTE 'REASSIGN OWNED BY %[1]s TO %[2]s'; EXECUTE 'DROP OWNED BY %[1]s'; EXECUTE 'DROP ROLE %[1]s'; END IF; END$$`, user, app.DBUser))
 	case "mysql", "mariadb":
 		var pw, ids string
 		if pw, err = s.store.DBPassword(d.ID); err != nil {
@@ -241,11 +251,11 @@ func (s *Server) dropTempUser(ctx context.Context, d *app.Database, c *store.Tem
 		}
 		// Dropping a user leaves its sessions open: kill them first.
 		ids, err = s.execOut(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-uroot", "-N", "-B", "-e",
-			fmt.Sprintf("SELECT id FROM information_schema.processlist WHERE user = '%s'", c.User)})
+			fmt.Sprintf("SELECT id FROM information_schema.processlist WHERE user = '%s'", user)})
 		if err != nil {
 			return err
 		}
-		sql := []string{fmt.Sprintf("DROP USER IF EXISTS '%s'@'%%'", c.User)}
+		sql := []string{fmt.Sprintf("DROP USER IF EXISTS '%s'@'%%'", user)}
 		for _, f := range strings.Fields(ids) {
 			if strings.Trim(f, "0123456789") == "" {
 				sql = append(sql, "KILL "+f)
@@ -256,10 +266,7 @@ func (s *Server) dropTempUser(ctx context.Context, d *app.Database, c *store.Tem
 			err = nil // it ended by itself in between
 		}
 	}
-	if err != nil {
-		return err
-	}
-	return s.store.DeleteTempCredential(d.ID, c.User)
+	return err
 }
 
 // tempUserSQL makes the user. Names are tmp_[a-z0-9_] and passwords hex:

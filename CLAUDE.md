@@ -220,6 +220,13 @@ mysql, mariadb) gives the app its own user `app.LinkUser`, password in
 `flotila/db-users/<db>` and the link variable item `user--<db>`, created,
 granted and dropped through exec on every save, rotated with the
 database; `app/linkuser.go`, `server/dbusers.go`;
+users made by hand per database (`POST /api/dbs/{id}/users` by the
+project's admin: name, role, postgres `schema`, `rotate_with_db`;
+password once on create/rotate, stored with a `_manual_<user>` record
+next to the link users and granted by the same sync, delete ends its
+sessions; `db_user` events; Database users card, `flotila db users`,
+Terraform `flotila_database_user`; `app/dbuser.go`,
+`server/dbusersmanual.go`);
 data masking per database (`masking` rules: null, fixed, email, hash,
 name, phone, truncate; run in copies after the restore by the preview
 data loop, status `masking`, dry-run check, clones with `mask`;

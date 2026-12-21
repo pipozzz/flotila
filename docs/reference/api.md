@@ -1345,9 +1345,21 @@ POST   /api/dbs/{id}/rotate    rotate the password now (deployer) → the same v
                                  422 when rotation is off (rotate) or the kind cannot,
                                  409 while one runs or before the database runs the
                                  job with rotation on; 502 when the database refused
-GET    /api/dbs/{id}/users     links with a user of their own: {"db","supported",
-                                 "shared_user","users":[{"app","user","role"}]} (no passwords;
+GET    /api/dbs/{id}/users     links with a user of their own and users made by hand:
+                                 {"db","kind","supported","shared_user","users":[{"app","user",
+                                 "role"} or {"user","role","schema","manual":true,
+                                 "rotate_with_db","by","created","rotated"}]} (no passwords;
                                  see [Databases](/guide/databases#users-per-app))
+POST   /api/dbs/{id}/users     {"user","role":"readonly|readwrite|owner","schema"
+                                 (postgres),"rotate_with_db"} (admin): a user made by hand
+                                 → {"user","password","connection"}, the password only here;
+                                 422 bad or reserved name, 409 taken, a second owner or the
+                                 database not running, 502 when the database refused
+                                 ([Databases](/guide/databases#users-made-by-hand))
+POST   /api/dbs/{id}/users/{user}/rotate   (admin) a new password, the old one stops
+                                 at once → {"user","password","connection"}; 422 for a
+                                 link's user, 404 unknown
+DELETE /api/dbs/{id}/users/{user}   (admin) end its sessions and drop it; 204
 GET    /api/dbs/{id}/pitr      postgres with backup.pitr: {"from","to","base_backups",
                                  "wal_at"}, the moments a restore can target (deployer)
 POST   /api/dbs/{id}/pitr      {"name":"<new db>","target_time":"<RFC 3339, optional>"}

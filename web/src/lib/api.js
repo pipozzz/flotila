@@ -103,6 +103,9 @@ export const api = {
   db: (id) => req('GET', `/api/dbs/${enc(id)}`),
   dbCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/credentials`),
   dbUsers: (id) => req('GET', `/api/dbs/${enc(id)}/users`),
+  createDbUser: (id, body) => req('POST', `/api/dbs/${enc(id)}/users`, body),
+  rotateDbUser: (id, user) => req('POST', `/api/dbs/${enc(id)}/users/${enc(user)}/rotate`),
+  deleteDbUser: (id, user) => req('DELETE', `/api/dbs/${enc(id)}/users/${enc(user)}`),
 
   // kind: "apps" | "dbs"
   status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),
