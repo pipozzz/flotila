@@ -15622,7 +15622,10 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 		root.must(409, "POST", base, map[string]any{"user": "bi"})
 		psql := func(pw, sql string) (string, error) {
-			return groupExecErr(nc, pg, "db", "postgres", "env", "PGPASSWORD="+pw, "psql", "-h", "127.0.0.1", "-U", "bi", "-d", "pg", "-qAtc", sql)
+			// Over the container's own address: the image trusts 127.0.0.1,
+			// so a password is only checked on another interface.
+			return groupExecErr(nc, pg, "db", "postgres", "sh", "-c",
+				`PGPASSWORD="$1" psql -h "$(hostname -i | cut -d' ' -f1)" -U bi -d pg -qAtc "$2"`, "-", pw, sql)
 		}
 		if out, err := psql(pw, "SELECT count(*) FROM notes"); err != nil || strings.TrimSpace(out) != "1" {
 			t.Fatalf("readonly select: %q %v", out, err)
