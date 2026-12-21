@@ -1,9 +1,10 @@
-# Compare and promote
+# Compare, promote and clone
 
 Staging and production drift apart without anyone noticing: a variable
 added in one, more memory in the other, a release tested in staging that
 never made it further. flotila compares two environments of a project side
-by side and promotes apps from one to the other.
+by side, promotes apps from one to the other, and clones a single app
+into another environment or project.
 
 ## Compare
 
@@ -94,3 +95,55 @@ dialog shows what each app would get before anything changes.
 
 AI agents have the same as [MCP tools](/guide/mcp): `compare_environments`
 and `promote`.
+
+## Clone an app
+
+A clone is a new app made from an existing one's spec, in another
+environment, another project, or under another name in the same
+environment: the services with their resources, health checks, start order
+and edge settings, the cron jobs, config files, labels, release command,
+env groups the target environment has, and the image or git source (a git
+clone builds the source's branch on its own).
+
+- **Domains** belong to one app, so the clone has none unless you give new
+  ones per service. A service left without domains also loses what only a
+  domain can carry (path routing, `sleep_after`, `redirect_from`, basic
+  auth, `allow_ips` of a web service, maintenance and error pages, SLOs,
+  sign-in, CORS, rate limits, WAF, response headers, autoscaling on
+  requests per second); the answer lists each one under `dropped`.
+- **Env**: every key comes along. The values, and the contents of
+  [secret config files](/guide/config-files), only when the caller is an
+  admin of the source's project; a deployer gets the keys with empty values
+  to fill in (and no secret files). An admin can still ask for keys only
+  with `"env_values": false`.
+- **Database links** follow databases by name: a link to `main` becomes a
+  link to the target environment's `main` when there is one and is dropped
+  when there is none (the answer lists both). Databases are not copied:
+  create them first, or [copy the whole environment](/guide/concepts#ephemeral-environments).
+- **Not copied**: backups (set one up for the clone), volume contents (the
+  clone's volumes start empty), deploy and env history, the sleep and
+  schedule state. A TCP service gets a free edge port of its own.
+- `suspend_cron` makes the clone's cron jobs start suspended.
+
+The clone is created by the normal `PUT` as the caller, so the caller
+needs deployer in the target project too, and everything that applies to a
+new app applies: validation, [domain claims](/guide/domains),
+[quotas](/guide/concepts#quotas-and-usage), [policies](/guide/policies),
+[image signatures](/guide/signatures), and in a
+[protected environment](/guide/approvals) a deployer's clone waits as an
+approval (`status: pending approval`); a [deploy freeze](/guide/freezes)
+refuses it.
+
+```sh
+flotila apps clone shop/production/web shop/staging                 # same name, another environment
+flotila apps clone shop/production/web lab/dev/web-test -domain web=web-test.example.com
+flotila apps clone -a shop/production/web shop/staging -no-values -suspend-cron
+```
+
+```
+POST /api/apps/shop--production--web/clone
+{"environment":"staging","domains":{"web":["staging.shop.example.com"]},"suspend_cron":true}
+```
+
+In the UI: **Clone** on the app's page. AI agents have the `clone_app`
+[MCP tool](/guide/mcp).

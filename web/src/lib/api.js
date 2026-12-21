@@ -488,6 +488,8 @@ export const api = {
   // description, env: {KEY: input|secret|omit}, include_values, save,
   // replace} → {name, yaml, inputs, notes, saved}.
   appTemplate: (id, body) => req('POST', `/api/apps/${enc(id)}/template`, body),
+  // Clone an app into another environment or project: { app, status, links, env_keys, env_values, dropped, approval? }.
+  cloneApp: (id, body) => req('POST', `/api/apps/${enc(id)}/clone`, body),
   // Template registries (index.json at a URL, cached in Nomad Variables);
   // their templates are "registry:name". Refresh: 502 with {error, registry}.
   templateRegistries: () => req('GET', '/api/template-registries'),

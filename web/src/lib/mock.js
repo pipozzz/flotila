@@ -162,6 +162,56 @@ function putApp(id, b) {
   return b.source ? { build_id: '1' } : { app: id }
 }
 
+// Clone an app (POST /api/apps/{id}/clone): the spec into another
+// environment or project as a new app; domains only when given (their edge
+// settings go otherwise), env values and secret files for project admins,
+// links by database name in the target environment.
+function cloneAppMock(id, b = {}) {
+  const d = appDetail(id), a = d.app
+  const project = b.project || a.project, environment = b.environment || a.environment, name = b.name || a.name
+  const p = projects.find((x) => x.name === project)
+  if (!p) fail(404, `project ${project} not found`)
+  if (!p.environments.includes(environment)) fail(422, `project ${project} has no environment "${environment}"`)
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name) || name.length > 30) fail(422, `app name "${name}": lowercase letters, digits and single dashes, at most 30 characters`)
+  const to = `${project}--${environment}--${name}`
+  if (to === id) fail(422, 'the clone needs another name, environment or project')
+  if (apps.some((x) => x.id === to) || defs[to]) fail(409, `app ${to} exists`)
+  const admin = me.role === 'admin'
+  if (b.env_values && !admin) fail(403, "env values and secret files are copied only for the source project's admins; leave env_values out to get the keys")
+  const values = b.env_values ?? admin
+  const dropped = [], links = []
+  if (a.backup) dropped.push('backup')
+  const edge = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers']
+  const services = a.services.map((sv) => {
+    const o = structuredClone(sv)
+    const given = b.domains?.[sv.name] ?? []
+    if (given.length) o.domains = given
+    else {
+      delete o.domains
+      for (const k of edge) if (o[k] && !(k === 'allow_ips' && o.tcp_port)) { dropped.push(`service ${sv.name}: ${k}`); delete o[k] }
+      if (o.autoscale?.requests_per_second) { dropped.push(`service ${sv.name}: autoscale.requests_per_second`); o.autoscale = { ...o.autoscale, requests_per_second: undefined } }
+    }
+    if (o.tcp_port) o.tcp_port = 10950
+    if (o.files && !values) {
+      for (const f of o.files.filter((f) => f.secret)) dropped.push(`service ${sv.name}: file ${f.path} (secret)`)
+      o.files = o.files.filter((f) => !f.secret)
+    }
+    return o
+  })
+  const databases = []
+  for (const l of a.databases ?? []) {
+    const target = `${project}--${environment}--${l.name}`
+    if (dbs.some((x) => x.id === target)) { databases.push({ ...l, db: target }); links.push({ from: l.db, to: target, env: l.env, status: 'linked' }) }
+    else links.push({ from: l.db, env: l.env, status: 'dropped' })
+  }
+  const keys = [...d.env_keys].sort()
+  const spec = { image: a.image, source: a.source, labels: a.labels, release: a.release, services, databases,
+    cron: b.suspend_cron ? a.cron?.map((c) => ({ ...c, suspended: true })) : a.cron, env: Object.fromEntries(keys.map((k) => [k, ''])) }
+  const out = putApp(to, spec)
+  if (p.protected?.some((x) => x.environment === environment) && !admin) return { app: to, source: id, status: 'pending approval', approval: 'a-clone', links, env_keys: keys, env_values: values, dropped }
+  return { app: to, source: id, status: 'created', ...(out.build_id ? { build_id: out.build_id } : {}), links, env_keys: keys, env_values: values, dropped }
+}
+
 // .env import (internal/dotenv, simplified): entries, errors by line, duplicates.
 // Values the mock "stores" per app, so the preview can tell changed from
 // unchanged (the real server compares with the stored env).
@@ -3317,6 +3367,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (method === 'PUT' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return putApp(decodeURIComponent(m[1]), body)
   if (method === 'PATCH' && (m = p.match(/^\/api\/apps\/([^/]+)$/))) return patchApp(decodeURIComponent(m[1]), body).res
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/template$/))) return appTemplateMock(decodeURIComponent(m[1]), body)
+  if (method === 'POST' && (m = p.match(/^\/api\/apps\/([^/]+)\/clone$/))) return cloneAppMock(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
   // ---- rollouts ----
   if (p === '/api/rollouts' && method === 'GET') return structuredClone(rollouts.map(pub))

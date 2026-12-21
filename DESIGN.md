@@ -2356,6 +2356,21 @@ in `putApp` so an approval replays it unchanged, and the target's own next
 build replaces it, as after a rollback. Missing env keys come over empty
 unless the values are asked for: a staging secret should not land in
 production by default.
+Cloning one app (`POST /api/apps/{id}/clone`, `server/appclone.go`) is the
+same idea for a new app: the source's spec is turned into a `PUT` body by a
+pure function (`cloneSpec`) and sent in-process through `gated("app.put")`,
+so the target's project scope, quotas, policies, domain claims and
+approvals are those of any new app. Domains are never carried over (a name
+belongs to one app); a service left without them drops the settings
+`Validate` refuses without a domain (`Service.DropDomainSettings`) instead
+of failing, and the answer lists them. Env values and secret config files
+come along only for the source project's admin, the role that may read
+them anyway (exports, templates with values); a deployer, who may create
+apps in both places, gets the keys empty, so a clone never lets a deployer
+move a secret from one project to another. Links are re-pointed by database
+name, the same matching compare uses, and dropped (listed) when the target
+has no such database; databases themselves are not created, so a clone
+never makes something the caller did not ask for.
 ### Status badges
 A badge is a token in a URL, stored by its hash like a deploy hook, so
 it can sit in a public README without a sign-in and be revoked alone.

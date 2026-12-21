@@ -75,6 +75,10 @@ const devUsage = `
   flotila ci-token                             a short-lived token for this CI job from its OIDC
                                                ID token (or set FLOTILA_OIDC=true for any command)
   flotila apps [-p project]                    apps you can see, with their state
+  flotila apps clone [-a] APP PROJECT/ENV[/NAME] [-domain SVC=DOMAIN]... [-values | -no-values]
+             [-suspend-cron]                   a new app from APP's spec in another environment
+                                               or project; links follow databases of the same
+                                               name, env values only for the project's admin
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-n bytes] [-f]
   flotila exec    -a APP [-s service] [-i instance]   a shell in a running instance
@@ -370,6 +374,9 @@ func appPath(id string, rest ...string) string {
 }
 
 func cmdApps(args []string) error {
+	if len(args) > 0 && args[0] == "clone" {
+		return appsClone(args[1:])
+	}
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
 	if err := fs.Parse(args); err != nil {
@@ -396,6 +403,101 @@ func cmdApps(args []string) error {
 		fmt.Fprintf(tw, "%s/%s/%s\t%s\t%d/%d\t%s\t%s\n", a.Project, a.Environment, a.Name, a.Status, a.Running, a.Count, a.Image, strings.Join(a.Domains, " "))
 	}
 	return tw.Flush()
+}
+
+// appsClone: flotila apps clone [-a] APP PROJECT/ENV[/NAME].
+func appsClone(args []string) error {
+	a := newAppFlags("apps clone", false)
+	domains := map[string][]string{}
+	a.fs.Func("domain", "SERVICE=DOMAIN for the clone (repeat; default: no domains)", func(v string) error {
+		svc, d, ok := strings.Cut(v, "=")
+		if !ok || svc == "" || d == "" {
+			return errors.New("-domain SERVICE=DOMAIN")
+		}
+		domains[svc] = append(domains[svc], d)
+		return nil
+	})
+	values := a.fs.Bool("values", false, "copy env values and secret files (the source project's admin; the default for them)")
+	noValues := a.fs.Bool("no-values", false, "only env keys, with empty values, and no secret files")
+	suspend := a.fs.Bool("suspend-cron", false, "the clone's cron entries start suspended")
+	pos, err := parseInterleaved(a.fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 2 {
+		*a.app = pos[0]
+		pos = pos[1:]
+	}
+	if len(pos) != 1 {
+		return errors.New("usage: flotila apps clone [-a] APP PROJECT/ENV[/NAME]")
+	}
+	if *values && *noValues {
+		return errors.New("-values or -no-values, not both")
+	}
+	id, err := a.appID()
+	if err != nil {
+		return err
+	}
+	parts := strings.Split(pos[0], "/")
+	if len(parts) < 2 || len(parts) > 3 {
+		return fmt.Errorf("target %q: PROJECT/ENV or PROJECT/ENV/NAME", pos[0])
+	}
+	body := map[string]any{"project": parts[0], "environment": parts[1], "suspend_cron": *suspend}
+	if len(parts) == 3 {
+		body["name"] = parts[2]
+	}
+	if len(domains) > 0 {
+		body["domains"] = domains
+	}
+	if *values || *noValues {
+		body["env_values"] = *values
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var res struct {
+		App       string   `json:"app"`
+		Status    string   `json:"status"`
+		Approval  string   `json:"approval"`
+		BuildID   string   `json:"build_id"`
+		EnvKeys   []string `json:"env_keys"`
+		EnvValues bool     `json:"env_values"`
+		Links     []struct {
+			From, To, Env, Status string
+		} `json:"links"`
+		Dropped  []string `json:"dropped"`
+		Warnings []string `json:"warnings"`
+	}
+	if err := c.doJSON("POST", appPath(id, "/clone"), body, &res); err != nil {
+		return err
+	}
+	shown := strings.ReplaceAll(res.App, "--", "/")
+	switch {
+	case res.Status == "pending approval":
+		fmt.Printf("%s waits for an approval (%s)\n", shown, res.Approval)
+	case res.BuildID != "":
+		fmt.Printf("created %s; building (%s)\n", shown, res.BuildID)
+	default:
+		fmt.Printf("created %s\n", shown)
+	}
+	for _, l := range res.Links {
+		if l.Status == "linked" {
+			fmt.Printf("  link %s -> %s\n", strings.ReplaceAll(l.From, "--", "/"), strings.ReplaceAll(l.To, "--", "/"))
+		} else {
+			fmt.Printf("  link %s dropped: no database of that name in the target environment\n", strings.ReplaceAll(l.From, "--", "/"))
+		}
+	}
+	if len(res.EnvKeys) > 0 && !res.EnvValues {
+		fmt.Printf("  env keys without values (set them with flotila env set -a %s): %s\n", shown, strings.Join(res.EnvKeys, " "))
+	}
+	for _, d := range res.Dropped {
+		fmt.Println("  not copied:", d)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
+	return nil
 }
 
 type instance struct {

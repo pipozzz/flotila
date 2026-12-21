@@ -539,6 +539,16 @@ POST   /api/apps/{id}/template  {"name","title","description","env":{KEY:"input"
                                  "include_values","save","replace"} → {name, yaml, inputs, notes, saved}:
                                  the app and its databases as a template (include_values: project admin;
                                  save: admin); see [Save an app as a template](/guide/templates#save-an-app-as-a-template)
+POST   /api/apps/{id}/clone[?override_freeze=true]  {"project","environment","name" (each
+                                 default: the source's),"domains":{service:[domains]},"env_values",
+                                 "suspend_cron"} (deployer in both projects): a new app with the
+                                 source's spec through the normal create path (validation, quotas,
+                                 policies, approvals, freezes) → {app, source, status (created|
+                                 pending approval), approval, build_id, links:[{from,to,env,status
+                                 (linked|dropped)}], env_keys, env_values, dropped, warnings}; env
+                                 values and secret files only for the source project's admin
+                                 (env_values true otherwise: 403); 409 when the app exists; see
+                                 [Clone an app](/guide/promote#clone-an-app)
 GET    /api/template-registries  registries with their last refresh; GET /api/template-registries/{name}
 PUT    /api/template-registries/{name}  {"url","ref","public_key","refresh_hours"} (admin): saves and
                                  fetches at once (the result's error says if that failed)

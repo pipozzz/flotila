@@ -41,10 +41,12 @@
   import PreviewData from '../components/PreviewData.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import SaveTemplate from '../components/SaveTemplate.svelte'
+  import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
+  let cloneOpen = $state(false)
   let envImportOpen = $state(false)
   let note = $state(takeNote(id)) // after a template deploy: what to do next
   // A watch that found a newer image for this app.
@@ -211,6 +213,7 @@
         {/each}
         {#if can.deploy(id)}<a class="btn-outline" href={href.editApp(id)}><Icon name="settings" class="size-3.5" />Edit</a>{/if}
         {#if app}<button type="button" class="btn-outline" title="Make a template of this app and its databases" onclick={() => (templateOpen = true)}><Icon name="template" class="size-3.5" />Save as template</button>{/if}
+        {#if app && can.deploy(id)}<button type="button" class="btn-outline" title="Copy this app into another environment or project" onclick={() => (cloneOpen = true)}><Icon name="copy" class="size-3.5" />Clone</button>{/if}
         {#if hasSource && can.deploy(id)}
           <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>
         {/if}
@@ -547,6 +550,7 @@
 
 {#if app}<EnvImport bind:open={envImportOpen} target={{ app: id }} label={app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
+{#if app}<CloneApp {id} {app} envKeys={detail?.env_keys ?? []} bind:open={cloneOpen} />{/if}
 
 <Modal bind:open={buildOpen} title="New build">
   <form id="build-form" onsubmit={build}>

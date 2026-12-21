@@ -737,7 +737,14 @@ inside their list, `flotila tokens create|allow -allow-ip`, Terraform
 `flotila_ci_trust.allow_ips`; `flotila/session-policy` idle timeout +
 lifetime checked against the session record, 401, `ends` in the sessions
 lists, Session policy card on the Users page; `server/clientaddr.go`,
-`server/sessionpolicy.go`, docs/guide/sign-in.md).
+`server/sessionpolicy.go`, docs/guide/sign-in.md); app clone (`POST /api/apps/{id}/clone`: the spec
+into another environment/project/name through `gated("app.put")` as the
+caller, deployer in both, domains only when given (`Service.DropDomainSettings`
+drops what needs one), env values and secret files only for the source
+project's admin, links re-pointed by database name or dropped, backups not
+copied, `suspend_cron`; Clone dialog on the app page, `flotila apps clone`,
+MCP `clone_app`; `app/clone.go`, `server/appclone.go`, `CloneApp.svelte`,
+docs/guide/promote.md).
 
 What is planned next: the open GitHub issues.
 
