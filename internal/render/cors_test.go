@@ -58,8 +58,24 @@ func TestEdgeMetaBudget(t *testing.T) {
 		WAF:         &app.WAF{Mode: "block", Exclude: []int{920350}},
 		Headers:     &app.Headers{Set: set, Security: &app.SecurityHeaders{}},
 		CORS:        &app.CORS{Origins: origins, Headers: hs, Expose: hs, Credentials: true}}
+	// Redirects and rewrites filling their keys (validate refuses more).
+	for i := range 60 {
+		sv.Redirects = append(sv.Redirects, app.EdgeRedirect{From: fmt.Sprintf("/api/%s%d/*", strings.Repeat("o", 25), i), To: "/api/n/{path}", Code: 301})
+	}
+	for i := range 40 {
+		sv.Rewrites = append(sv.Rewrites, app.EdgeRewrite{From: fmt.Sprintf("/api/%s%d/*", strings.Repeat("r", 25), i), To: "/api/s/{path}"})
+	}
+	rd, rw := sv.RouteRuleChunks()
+	for len(rd)+len(rw) > 6 {
+		sv.Redirects = sv.Redirects[:len(sv.Redirects)-1]
+		rd, rw = sv.RouteRuleChunks()
+	}
+	if errs := (&app.App{Name: "shop", Image: "nginx", Services: []app.Service{sv}}).Validate(); errs != nil && strings.Contains(errs.Error(), "redirects and rewrites") {
+		t.Fatal(errs)
+	}
 	m := edgeMeta(&sv)
-	m["flotila_weight"] = "10" // a staged deploy's
+	m["flotila_weight"] = "10"     // a staged deploy's
+	m["external-source"] = "nomad" // Nomad's own
 	if len(m) > 64 {
 		t.Fatalf("%d meta keys", len(m))
 	}

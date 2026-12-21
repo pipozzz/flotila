@@ -348,6 +348,67 @@ The response headers of the service cannot set or remove
 the allowed origins. Any edge image works: the edge uses only Caddy's
 built-in matchers and the `header` and `respond` directives.
 
+## Redirects and rewrites
+
+A web service can have the edge redirect old paths or change the path the
+app gets (app → Edit → a service → **Redirects and rewrites**), without
+code in the app:
+
+```json
+"redirects": [
+  {"from": "/old-pricing", "to": "/pricing"},
+  {"from": "/blog/*", "to": "https://blog.example.com/{path}", "code": 308}
+],
+"rewrites": [
+  {"from": "/v1/*", "to": "/api/v1/{path}"},
+  {"from": "/healthz", "to": "/internal/health"}
+]
+```
+
+- `from`: a path (`/old-pricing`) or a prefix ending in `*` (`/blog/*`
+  matches `/blog/` and everything below it, not `/blog` itself: add a
+  rule for that). Matched without regard to case, like
+  [path routing](#several-services-on-one-domain), against the path as the
+  visitor sends it. Letters, digits and `. _ ~ ! $ & ' ( ) + , ; = : @ / -`;
+  no `%`, spaces, quotes or braces; `*` only at the end; not under
+  `/_flotila`.
+- `to`: for a redirect a path or an `http(s)://` URL (a query and fragment
+  may follow), for a rewrite a path (no query, `%` or `*`). `{path}` in it,
+  once, is what the `*` matched: `/blog/2024/hello` →
+  `https://blog.example.com/2024/hello`. No other braces.
+- `code` (redirects): `301` (default), `302`, `307` or `308`.
+- At most 100 redirects and rewrites together (and about 3000 characters
+  of rules, which the edge carries in the service's Consul metadata).
+
+How the edge applies them, inside the service's route:
+
+- After the access rules (maintenance, IP allowlist, rate limit, WAF,
+  sign-in or basic auth), so a protected service does not reveal where its
+  paths lead. Response headers and CORS apply to the redirects too.
+- Redirects first: the first rule that matches answers, and the request
+  never reaches the app (also while no instance is healthy). The visitor's
+  query string is not carried over to the target.
+- Then the rewrites, in order: each one sees the path the ones before it
+  left, so rules can chain. The query string stays. The app sees only the
+  new path (its access log too).
+- With [several services on one domain](#several-services-on-one-domain)
+  each service has its own rules and only sees requests for its path:
+  `from` starts with the service's `path` (`/api/old/*` for a service at
+  `/api`). Rules run before `strip_prefix`: a rewrite's `to` under the
+  prefix has it removed like any request, one outside it reaches the app
+  as it is.
+
+A [static site](/guide/builds#static-sites) has `source.static.redirects`
+of the same shape (`from`, `to`, `code`), served by the site's own Caddy in
+the container (`{path}` there is the whole path). The service's
+`redirects` run at the edge for any web service and can carry the matched
+rest; use them for apps, or when the rules should not need a new build.
+
+The Edge page's routes show the number of redirects and rewrites, and the
+rules when you point at them. Any edge image works: the edge uses only
+Caddy's built-in `path_regexp` matcher and the `redir` and `rewrite`
+directives.
+
 ## Maintenance and error pages
 
 The edge can answer for a web service itself. In the UI: app → Edit → a

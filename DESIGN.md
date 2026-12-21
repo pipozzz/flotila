@@ -1735,6 +1735,36 @@ headers, `headers` may not set or remove `Access-Control-*` or `Vary`
 while `cors` is on. Everything sits inside the service's `route`, so path
 routing gives each prefix its own policy.
 
+### Redirects and rewrites at the edge
+
+A service's `redirects` and `rewrites` (`app/redirects.go`) use only
+Caddy's built-in `path_regexp`, `redir` and `rewrite`, so the edge image
+does not change. The shape is the static site's (`from`, `to`, `code`, not
+the issue's `status`) so the two read alike; the service field stays
+`redirects` because it sits at another level (`source.static.redirects`
+is served by the site's own Caddy in the container) and both can be used
+together. Go builds the regular expression (`RulePattern`: `(?i)^` +
+`regexp.QuoteMeta` of the path, `(.*)$` for a trailing `*`), so the
+template never turns user text into syntax; `from` and `to` are limited to
+URL characters without spaces, quotes, backslashes, backticks, `%` or `>`
+(the meta separator), and the only brace is `{path}`, which the template
+replaces with the matcher's own capture `{re.<name>.1}`: nothing can expand
+an environment variable or another placeholder. Matcher names carry the
+route index and the rule number (`rd<i>_<n>`), so two services of one
+domain never share a capture. Case-insensitive matching follows the path
+matcher that path routing uses. The rules run inside the service's
+`route` after the access rules (an allowlisted or signed-in service does
+not reveal its targets) and before `strip_prefix`, so `from` and `to` are
+the paths the visitor sees and a path service's rules must start with its
+prefix. Redirects answer (first match wins, as `redir` ends the route);
+rewrites chain in order like nginx's `rewrite` without a flag: first-match
+for rewrites would need a variable per rule and buys little. Rules are
+packed as space-separated tokens into at most six meta values of 500
+bytes (`flotila_redir_<n>`, `flotila_rw_<n>`), which keeps a service with
+every edge rule at its limit at exactly Consul's 64 keys
+(`TestEdgeMetaBudget`, counting Nomad's `external-source`); 100 short
+rules fit, long ones are refused by length.
+
 ### Own TLS certificates
 
 Uploaded certificates (`server/certs.go`, `app/certs.go`) are served with

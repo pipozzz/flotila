@@ -87,7 +87,8 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  settings (credentials by name only) (admin); see
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
-                                 headers (count set/removed),security_headers,cors (origins)}],"tcp":[…]} (admin)
+                                 headers (count set/removed),security_headers,cors (origins),
+                                 redirects,rewrites}],"tcp":[…]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing|
                                  pending, source acme|uploaded, certificate_id, fingerprint,
@@ -479,6 +480,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "cors":{"origins":["https://app.example.com","https://*.example.com"]
                                  or ["*"],"methods","headers","expose","credentials","max_age"}
                                  (preflights answered at the edge; see [Edge](/guide/edge#cors)),
+                                 "redirects":[{"from":"/blog/*","to":"https://blog.example.com/{path}",
+                                 "code":301|302|307|308}], "rewrites":[{"from":"/v1/*",
+                                 "to":"/api/v1/{path}"}] (path rules at the edge, at most 100
+                                 together; see [Edge](/guide/edge#redirects-and-rewrites)),
                                  "placement":{"pool","prefer","spread"} (node pool, required or
                                  preferred; spread over nodes, "none" or a node meta key; see
                                  [Placement](/guide/placement)),

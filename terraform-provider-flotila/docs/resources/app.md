@@ -99,6 +99,8 @@ Optional:
 - `port` (Number) Container port; none for a worker.
 - `rate_limit` (Attributes) Requests per client IP at the edge (each edge node counts on its own); over the limit: 429 with Retry-After. Needs domains. (see [below for nested schema](#nestedatt--services--rate_limit))
 - `redirect_from` (List of String) Domains that redirect (308) to the first domain.
+- `redirects` (Attributes List) Path redirects answered at the edge before the request reaches the app, after the access rules; the first matching one answers. At most 100 redirects and rewrites together. Needs domains (docs: Edge, Redirects and rewrites). (see [below for nested schema](#nestedatt--services--redirects))
+- `rewrites` (Attributes List) Path rewrites at the edge: the app gets the request at another path (the query string stays). Applied in order after the redirects, each on the path the ones before it left, before strip_prefix. Needs domains. (see [below for nested schema](#nestedatt--services--rewrites))
 - `schedule` (Attributes List) Change the instance count at set times (cron, five fields); the entry whose time passed last is in force. With autoscale an entry sets min and max, or count 0 for no instance. (see [below for nested schema](#nestedatt--services--schedule))
 - `schedule_time_zone` (String) IANA time zone of the schedule (default UTC).
 - `sidecars` (Attributes List) Extra tasks in the service's group (at most 5): a sidecar running next to the app, an init task that must exit 0 before the app starts, or a post_stop task run after it stops. They share the instance's network (localhost) and /alloc (docs: Sidecar and init tasks). (see [below for nested schema](#nestedatt--services--sidecars))
@@ -263,6 +265,28 @@ Required:
 Optional:
 
 - `paths` (List of String) Only these path patterns (/api/*, /login, *.php); default every path.
+
+
+<a id="nestedatt--services--redirects"></a>
+### Nested Schema for `services.redirects`
+
+Required:
+
+- `from` (String) A path like /old, or a prefix ending in * like /blog/* (matched case-insensitively; with path routing it starts with the service's path).
+- `to` (String) A path or an http(s):// URL; {path} in it is the rest the * matched (/blog/* to https://blog.example.com/{path}).
+
+Optional:
+
+- `code` (Number) 301 (default), 302, 307 or 308.
+
+
+<a id="nestedatt--services--rewrites"></a>
+### Nested Schema for `services.rewrites`
+
+Required:
+
+- `from` (String) A path like /old, or a prefix ending in * like /blog/* (matched case-insensitively; with path routing it starts with the service's path).
+- `to` (String) A path; {path} in it is the rest the * matched (/v1/* to /api/v1/{path}).
 
 
 <a id="nestedatt--services--schedule"></a>
