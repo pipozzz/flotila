@@ -9,7 +9,7 @@
   import { splitId, since } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
-  // o: { kind, id, name, backup, peers, editHref, summary, warn, target, showNode, restoring }
+  // o: { kind, id, name, engine, backup, peers, editHref, summary, warn, target, showNode, restoring }
   // Snapshots of service volumes carry service: the restore stops it.
   let { o } = $props()
 
@@ -100,10 +100,39 @@
   let typed = $state('')
   let busy = $state(false)
   let mask = $state(false) // databases: run the source's masking rules after
-  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'dbs'; open = true }
+  function ask(s) { pick = s; typed = ''; mask = fromPeer && o.kind === 'dbs'; only = false; tables = null; tablesErr = ''; chosen = []; tableQ = ''; target = 'rename'; replace = false; open = true }
+
+  // ---- only these tables (postgres, mysql, mariadb) ----
+  const tableKinds = ['postgres', 'mysql', 'mariadb']
+  const byTable = $derived(o.kind === 'dbs' && tableKinds.includes(o.engine))
+  let only = $state(false)
+  let tables = $state(null) // the snapshot's tables
+  let tablesErr = $state('')
+  let tablesBusy = $state(false)
+  let chosen = $state([])
+  let tableQ = $state('')
+  let target = $state('rename') // 'rename' | 'original'
+  let replace = $state(false)
+  async function loadTables() {
+    if (tables || tablesBusy) return
+    tablesBusy = true; tablesErr = ''
+    try { tables = (await api.backupTables(o.id, pick.id, from, repo)).tables } catch (e) { tablesErr = e.message } finally { tablesBusy = false }
+  }
+  $effect(() => { if (only && pick) untrack(loadTables) })
+  const shownTables = $derived((tables ?? []).filter((t) => !tableQ || t.toLowerCase().includes(tableQ.toLowerCase())))
+  function toggleTable(t) { chosen = chosen.includes(t) ? chosen.filter((x) => x !== t) : [...chosen, t] }
+  const stampHint = 'restored_<time>'
+
   async function restore() {
     busy = true
     try {
+      if (only) {
+        const r = await api.restore(o.kind, o.id, pick.id, '', repo, '', '', { tables: chosen, target, replace: target === 'original' && replace, from })
+        toast(`Restore of ${r.tables.length} table${r.tables.length === 1 ? '' : 's'} started${r.pre_restore_tag ? '; the live tables are backed up first' : ''}`)
+        open = false
+        await poll()
+        return
+      }
       await api.restore(o.kind, o.id, pick.id, pick.node, repo, pick.service, mask ? from : '')
       toast(mask ? 'Restore started; masked when it ends' : 'Restore started')
       open = false
@@ -151,6 +180,7 @@
           <Icon name={icon[last.status] ?? 'pause'} class="size-3.5 {last.status === 'running' ? 'animate-spin' : ''}" />{last.status}
         </span>
         <span class="mono text-[12px] text-faint">snapshot {last.snapshot?.slice(0, 8)}</span>
+        {#if last.tables?.length}<span class="chip" title={last.tables.join(', ')}><Icon name="layers" class="size-3" />{last.tables.length === 1 ? last.tables[0] : `${last.tables.length} tables`}</span>{/if}
       </div>
       <pre bind:this={logBox} class="mono max-h-72 overflow-auto bg-[#07090d] p-4 text-[12px] leading-[1.6] text-[#c9d3df]">{last.logs || (last.status === 'queued' ? 'Waiting to start…' : 'No output.')}</pre>
     </section>
@@ -206,11 +236,12 @@
                 {#if s.pin}<span class="mt-1 block text-[12px] text-muted">{#if s.pin.note}<span class="text-ink">{s.pin.note}</span> · {/if}pinned by {s.pin.by} {since(s.pin.at)}</span>{/if}
               </span>
               {#if s.pinned || s.pin}<span class="chip text-accent" title="Pinned: the retention policy keeps this snapshot"><Icon name="pin" class="size-3" />pinned</span>{/if}
+              {#if s.pre_restore}<span class="chip text-info" title="The tables a table restore replaced, backed up just before it">pre-restore</span>{/if}
               {#if s.service}<span class="chip" title="The volumes of this service"><Icon name="layers" class="size-3" />{s.service}</span>{/if}
               {#if !fromPeer && (s.pinned || s.pin)}
                 {#if can.deploy(o.id)}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askPin(s)} title="Change the note">Note</button>{/if}
                 {#if can.admin(o.id)}<button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={unpinning === s.id} onclick={() => unpin(s)}>{unpinning === s.id ? 'Unpinning…' : 'Unpin'}</button>{/if}
-              {:else if !fromPeer && can.deploy(o.id)}
+              {:else if !fromPeer && can.deploy(o.id) && !s.pre_restore}
                 <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => askPin(s)}><Icon name="pin" class="size-3.5" />Pin</button>
               {/if}
               {#if can.admin(o.id)}
@@ -238,8 +269,45 @@
             <span class="block text-muted">{repo === 'copy' ? 'From the second repository, ' : ''}{fromPeer ? `From ${peerLabel(from)} into ${o.target}` : pick.service ? `Into the volumes of service ${pick.service}` : `Into ${o.target}`}{#if o.showNode && pick.node}{' '}on node <span class="mono">{pick.node}</span>{/if}</span>
           </span>
         </div>
-        <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{o.warn}</span></p>
-        {#if o.kind === 'dbs' && !pick.service}
+        {#if byTable && !pick.service}
+          <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={only} />
+            <span>Only these tables <span class="block text-[12px] text-faint">Restore chosen tables and leave the rest of the database as it is.</span></span></label>
+        {/if}
+        {#if only}
+          <div class="grid gap-2 rounded-xl border border-line p-3">
+            {#if tablesBusy}
+              <p class="flex items-center gap-2 text-[13px] text-faint"><Icon name="rotate" class="size-3.5 animate-spin" />Reading the tables in this backup…</p>
+            {:else if tablesErr}
+              <p class="text-[13px] text-bad">{tablesErr}</p>
+            {:else if tables}
+              <div class="flex items-center gap-2">
+                <label class="sr-only" for="rs-tq">Filter tables</label>
+                <input id="rs-tq" class="input h-8 flex-1 text-[13px]" placeholder="Filter {tables.length} tables" bind:value={tableQ} autocomplete="off" />
+                <span class="text-[12px] text-faint">{chosen.length} chosen</span>
+              </div>
+              <ul class="max-h-48 overflow-auto rounded-lg border border-line" aria-label="Tables in the backup">
+                {#each shownTables as t (t)}
+                  <li><label class="flex items-center gap-2 px-3 py-1.5 text-[13px] hover:bg-surface-2"><input type="checkbox" checked={chosen.includes(t)} onchange={() => toggleTable(t)} /><span class="mono">{t}</span></label></li>
+                {:else}
+                  <li class="px-3 py-3 text-[12.5px] text-faint">{tables.length ? 'No table matches.' : 'The backup holds no tables.'}</li>
+                {/each}
+              </ul>
+              <fieldset class="grid gap-1.5 text-[13px]">
+                <legend class="mb-1 font-medium">Restore them</legend>
+                <label class="flex items-start gap-2"><input type="radio" class="mt-0.5" bind:group={target} value="rename" />
+                  <span>Next to the live tables <span class="block text-[12px] text-faint">As <span class="mono">{chosen[0] ?? 'table'}_{stampHint}</span>: copy back what you need. Columns and rows only.</span></span></label>
+                <label class="flex items-start gap-2"><input type="radio" class="mt-0.5" bind:group={target} value="original" />
+                  <span>Under their own names <span class="block text-[12px] text-faint">{fromPeer ? 'Into this database. ' : ''}Refused if a table exists, unless its rows are replaced.</span></span></label>
+                {#if target === 'original'}
+                  <label class="ml-6 flex items-start gap-2"><input type="checkbox" class="mt-0.5" bind:checked={replace} />
+                    <span>Replace the rows of existing tables <span class="block text-[12px] text-faint">The live tables are backed up first (a pre-restore snapshot); their structure stays, foreign keys are not checked while the rows are loaded.</span></span></label>
+                {/if}
+              </fieldset>
+            {/if}
+          </div>
+        {/if}
+        <p class="flex gap-2 rounded-xl border border-warn/40 bg-warn/[.08] p-3 text-[13px] leading-relaxed"><Icon name="alert" class="mt-0.5 size-4 shrink-0 text-warn" /><span>{only ? (target === 'original' && replace ? 'The rows of the chosen tables are replaced by the ones in the backup, in one transaction. Other tables are not touched.' : 'The chosen tables are created from the backup; nothing that exists is changed.') : o.warn}</span></p>
+        {#if o.kind === 'dbs' && !pick.service && !only}
           <label class="flex items-start gap-2 text-[13px]"><input type="checkbox" class="mt-0.5" bind:checked={mask} />
             <span>Mask the data after the restore <span class="block text-[12px] text-faint">Runs the masking rules of {from === o.id ? 'this database' : peerLabel(from)} on the restored copy. Refused when it has none.</span></span></label>
         {/if}
@@ -251,7 +319,7 @@
   {/snippet}
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
-    <button type="button" class="btn-danger" onclick={restore} disabled={busy || typed !== o.name}>{busy ? 'Starting…' : 'Restore now'}</button>
+    <button type="button" class="btn-danger" onclick={restore} disabled={busy || typed !== o.name || (only && !chosen.length)}>{busy ? 'Starting…' : only ? `Restore ${chosen.length} table${chosen.length === 1 ? '' : 's'}` : 'Restore now'}</button>
   {/snippet}
 </Modal>
 

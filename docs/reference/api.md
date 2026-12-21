@@ -1282,7 +1282,8 @@ GET    /api/dbs/{id}/backups   restic snapshots, newest first (?from=<db> lists 
                                  the second repository); each [{"id","short_id","time","tags",
                                  "original" (the first ID once restic rewrote it),"pinned"
                                  (tagged flotila-pinned),"pin":{"snapshot","repo","note","by",
-                                 "at"},"node","size"}]
+                                 "at"},"node","size","pre_restore" (a table restore's backup
+                                 of the tables it replaced, tag pre-restore--<db>)}]
 GET    /api/dbs/{id}/backups/pins  pinned backups (deployer): {"pins":[{"snapshot" (the first
                                  ID),"repo","note","by","at"}],"pending":[{"job","note","by",
                                  "at","copy"}] (pinned backups still running),"max" (the
@@ -1304,7 +1305,21 @@ POST   /api/dbs/{id}/restore   {"snapshot": "<id>"} (+ "repo":"copy" from the se
                                  (422 for kinds without backups)
                                  (409 until the database runs and passes its health check)
                                  (redis: one-off replication from the backup, no downtime)
-GET    /api/dbs/{id}/restore   last restore: status + logs
+                                 + "tables":["schema.table"|"table"] (postgres, mysql,
+                                 mariadb; at most 50): only these tables, "target":"rename"
+                                 (default: <table>_restored_<time> next to them) or
+                                 "original" (their own names; fails if one exists) with
+                                 "replace":true (rows replaced in one transaction after a
+                                 pre-restore backup tagged pre-restore--<db>); "from": a
+                                 snapshot of another database of the same kind → {"name",
+                                 "restore_id","snapshot","target","replace","tables":[{"table",
+                                 "as"}],"pre_restore_tag"}; 422 for names not in the snapshot
+                                 (see [Restoring single tables](/guide/databases#restoring-single-tables))
+GET    /api/dbs/{id}/restore   last restore: status + logs (+ "tables" of a table restore)
+GET    /api/dbs/{id}/backups/{snapshot}/tables  ?repo=copy, ?from=<db>: the tables the
+                                 snapshot's dump holds, read by a short job and cached
+                                 → {"snapshot" (full ID),"kind","tables"} (admin; postgres
+                                 schema.table; 404 for a snapshot that is not the database's)
 GET    /api/dbs/{id}/preview-data  in a preview: how the database was filled (previews.data):
                                  {"db","source","mode","status":"waiting"|"restoring"|"masking"|
                                  "seeding"|"done"|"failed","reason","snapshot","snapshot_time",

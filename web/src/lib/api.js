@@ -267,7 +267,10 @@ export const api = {
   // The second backup repository (admin): GET never returns the secrets.
   backupCopy: () => req('GET', '/api/backups/copy'),
   putBackupCopy: (body) => req('PUT', '/api/backups/copy', body),
-  restore: (kind, id, snapshot, node, repo, service, maskFrom) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}) }),
+  // only (databases): { tables, target: 'rename'|'original', replace, from } restores just those tables.
+  restore: (kind, id, snapshot, node, repo, service, maskFrom, only) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
+  // The tables a snapshot's dump holds (postgres schema.table), read by a short job.
+  backupTables: (id, snapshot, from, repo) => req('GET', `/api/dbs/${enc(id)}/backups/${enc(snapshot)}/tables${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
   restoreStatus: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/restore`),
   // Run a database's backup job now.
   backupNow: (id, kind = 'dbs', pin) => req('POST', `/api/${kind}/${enc(id)}/backups`, pin ? { pin: true, note: pin.note || '' } : undefined),

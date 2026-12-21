@@ -631,6 +631,7 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("delete db: maintenance record", "db", name, "err", err)
 	}
 	s.removePins(name) // pinned backups' notes (backuppins.go)
+	s.removeTableRestore(name)
 	// A listing of the second repository leaves its job and keys behind.
 	s.purgeJob(render.CopySnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.CopySnapshotsJobID(name)), nil)

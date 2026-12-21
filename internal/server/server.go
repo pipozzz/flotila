@@ -551,6 +551,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/preview-data", s.need(V, s.getAppPreviewData))
 	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
 	mux.HandleFunc("GET /api/dbs/{name}/backups/pins", s.need(D, s.getPins))
+	mux.HandleFunc("GET /api/dbs/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
 	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
 	mux.HandleFunc("DELETE /api/dbs/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
 	mux.HandleFunc("POST /api/dbs/{name}/query", s.need(D, s.queryDB)) // SQL console; writes: admin

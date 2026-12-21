@@ -339,6 +339,60 @@ repository: 10 unless an admin changes it in the project's settings
 /api/projects/{project}`, at most 100). A pinned backup that is still
 running counts too.
 
+## Restoring single tables
+
+A restore from the **Backups** tab replaces the whole database. To get back
+a table someone emptied, or to look at last week's rows next to today's,
+restore only chosen tables: postgres, MySQL and MariaDB backups. In the
+restore dialog, tick **Only these tables**: flotila reads the tables the
+snapshot holds (a short job fetches the dump and lists it) and you pick
+them. Admins of the project restore; the restore is in the audit log with
+its tables.
+
+Where they land:
+
+- **Next to the live tables** (the default, `"target": "rename"`): each one
+  as `<table>_restored_<time>` (postgres in the same schema), cut to fit 63
+  characters. Nothing that exists is touched; copy back what you need with
+  SQL. These copies hold the columns and rows: indexes, constraints,
+  defaults (sequences), foreign keys and triggers are not restored.
+- **Under their own names** (`"target": "original"`): the tables are
+  created; the restore fails before it changes anything when one exists.
+  Use it to bring back a dropped table, or into another database: pick a
+  snapshot of another database of the same kind in the snapshot picker
+  (`"from"`), for example a fresh database you created for it.
+- **Replace their rows** (`"target": "original", "replace": true`): the
+  existing tables keep their structure, indexes and grants; their rows are
+  deleted and the backup's loaded, in one transaction. Before that the
+  restore dumps the live tables and backs them up with the tag
+  `pre-restore--<database>`: the snapshot list shows it as
+  **pre-restore**, and restoring its tables (with replace again) undoes the
+  restore. The newest 10 are kept; scheduled retention does not touch
+  them. Foreign keys are not checked and triggers do not fire while the
+  rows load (postgres `session_replication_role = replica`, MySQL
+  `FOREIGN_KEY_CHECKS=0`); sequences keep their values.
+
+```sh
+flotila db restore shop/production/main latest -list
+flotila db restore shop/production/main 4f2a91c0 -table orders,order_items
+flotila db restore shop/production/main 4f2a91c0 -table public.users -original -replace
+flotila db restore shop/staging/scratch latest -from shop/production/main -table users -original
+```
+
+How it works: postgres backups are custom-format dumps, so `pg_restore -l`
+lists their entries; a list file with the chosen `TABLE` (and `TABLE DATA`)
+entries makes `pg_restore -L` write only those as SQL, an awk script
+renames the `CREATE TABLE` and `COPY` lines, and `psql
+--single-transaction` loads it: a failure changes nothing. MySQL and
+MariaDB backups are mysqldump text; awk keeps the chosen tables' blocks
+(structure and data), renaming them, without `DROP TABLE` and without
+foreign keys and check constraints (their names are unique per database).
+New tables are checked against `information_schema` before anything
+loads; replacing rows runs in one transaction. Table names are plain
+identifiers (letters, digits, `_`) and must be in the snapshot's list. A
+TimescaleDB hypertable's rows are in its chunks: restore the whole
+database for those.
+
 ## Extensions: pgvector, PostGIS, TimescaleDB
 
 A postgres database can run with one of three extensions (UI: the

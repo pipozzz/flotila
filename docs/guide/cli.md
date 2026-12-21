@@ -479,6 +479,24 @@ flotila db unpin shop/production/main 4f2a91c0          # the project's admins
 from the Backups tab). Retention keeps pinned snapshots until they are
 unpinned. See [Pinned backups](/guide/databases#pinned-backups).
 
+## Restoring single tables
+
+```sh
+flotila db restore shop/production/main latest -list           # the tables in the newest backup
+flotila db restore shop/production/main 4f2a91c0 -table orders,order_items
+flotila db restore shop/production/main 4f2a91c0 -table users -original -replace
+flotila db restore shop/staging/scratch latest -from shop/production/main -table users -original
+```
+
+Restores chosen tables of a postgres, MySQL or MariaDB backup (the
+project's admins): by default as `<table>_restored_<time>` next to the live
+tables; `-original` under their own names (refused when one exists);
+`-replace` with it replaces their rows after backing the live tables up.
+`-from` takes the snapshot from another database of the same kind,
+`-copy` from the second repository. It waits for the restore and prints
+the row counts (`-nowait` returns at once). See [Restoring single
+tables](/guide/databases#restoring-single-tables).
+
 ## Temporary database credentials
 
 ```sh
