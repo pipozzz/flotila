@@ -1578,6 +1578,25 @@ run continues on the new replicas. Nomad and Consul restart in place:
 Docker tasks keep running and Nomad picks them up again, so nodes are
 not drained.
 
+### Scheduled node maintenance
+`server/nodemaint.go`, `store/nodemaint.go`. A window is a record of its
+own (`flotila/node-maintenance/<id>`), not state on the Nomad node: Nomad
+has no notion of a future drain, and a record keeps the reason, who
+ended it and the history for notifications after the node is gone. The
+loop (30 s, every replica) needs no global lease: each status change
+(scheduled → active → ended) is a check-and-set write with the writer's
+lease, then the Nomad call, then `applied`; a replica that loses the
+write skips, one whose lease ran out is retried by another. "End now"
+runs the same step in the request. Ending lifts any drain and marks the
+node eligible (whoever drained it meanwhile): the window owns the node
+for its time. node_down is muted by checking the active windows in
+`alertConditions` rather than creating a silence, so nothing is left
+behind when a window is cancelled or ends early. The single-node check
+(no other ready, eligible node in the pool) runs at scheduling and again
+at the start, since the cluster may have changed; `force` skips both. A
+rolling upgrade working on the node goes first (the window waits) since
+its step checks that the node is ready and Nomad restarts there.
+
 ### App autoscaling
 Services scale with the Nomad Autoscaler rather than a loop of flotila's
 own: it is the standard way on Nomad, keeps scaling going while the

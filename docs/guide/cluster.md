@@ -118,6 +118,34 @@ default) is stopped. **Cancel drain** makes the node eligible again.
 A Nomad server that is drained still votes in Raft: restart servers one
 at a time and wait until the cluster is healthy again before the next.
 
+## Scheduled maintenance
+
+**Maintenance** on a node plans a window: a start (now or later), a
+duration (up to 7 days), a reason and the drain's deadline. When the window
+starts, flotila drains the node as above (it becomes ineligible); when it
+ends, or on **End now**, the drain is lifted and the node is eligible
+again. The Cluster page lists the active and upcoming windows (and past
+ones on request); **Cancel** drops a window that has not started.
+
+- `node_down` alerts are muted for a node in an active window, so a reboot
+  does not page anyone. Past the window's end the alert is back.
+- [Notifications](/guide/notifications) and the [event log](/guide/events)
+  get `node_maintenance` when a window starts, ends or cannot start.
+- If no other ready, eligible node in the node's pool could take its
+  work (a single-node cluster, say), the window is refused unless
+  **force** is set; the same check runs again at the start.
+- A [rolling upgrade](#upgrades) working on the node goes first: the
+  window waits (shown on the page) until that node's step is done. A
+  window that never got to start by its end fails.
+- Windows overlapping an open one of the same node are refused.
+
+A loop on the control plane (every 30 s) starts and ends windows. Each is a
+record in `flotila/node-maintenance/<id>`; a status change is written
+check-and-set before the Nomad call, so one replica carries it out and
+another retries it if that replica stops. From the CLI:
+`flotila nodes maintenance` ([CLI](/guide/cli#node-maintenance)); in the
+API: `POST /api/cluster/nodes/{id}/maintenance`.
+
 ## Add a node
 
 **Add node** prints a command for a fresh Debian or Ubuntu machine on the

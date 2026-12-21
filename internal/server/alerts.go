@@ -228,12 +228,14 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	}
 
 	// Nodes that stopped heartbeating. A drained (ineligible) node going
-	// down is a planned removal (cluster autoscaling, maintenance).
+	// down is a planned removal (cluster autoscaling, maintenance), and so
+	// is a node in a maintenance window (nodemaint.go).
 	if nodes, _, err := s.nomad.Nodes().List(stale); err != nil {
 		unknown = append(unknown, "node_down/")
 	} else {
+		maintained := s.maintainedNodes() // in a maintenance window: muted
 		for _, n := range nodes {
-			if n.Status == "down" && n.SchedulingEligibility != "ineligible" {
+			if n.Status == "down" && n.SchedulingEligibility != "ineligible" && !maintained[n.ID] {
 				d := fmt.Sprintf("node %s (%s) stopped responding; its instances move to other nodes", n.Name, n.Address)
 				out = append(out, observation{kind: "node_down", target: n.ID, name: "node " + n.Name, detail: func(float64) string { return d }})
 			}

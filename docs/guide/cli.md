@@ -394,6 +394,20 @@ flotila invites revoke 4f1c9a0b2e3d
 The invitee opens the link and picks a username and password, or signs in
 with single sign-on; see [invites](/guide/sign-in#invites).
 
+## Node maintenance
+
+```sh
+flotila nodes maintenance                       # windows: scheduled, active, past (admin)
+flotila nodes maintenance add fsn1-2 -duration 2h -start 2026-12-24T02:00:00Z -reason "kernel update"
+flotila nodes maintenance add fsn1-3 -duration 90m -start +30m -deadline 30m
+flotila nodes maintenance add fsn1-1 -duration 1h -force   # now, even with no other node
+flotila nodes maintenance end nm-3c1f9a20b4e1   # end an active window now
+flotila nodes maintenance cancel nm-81d0aa52c7f3
+```
+
+`NODE` is a node's name, ID or ID prefix. See
+[scheduled maintenance](/guide/cluster#scheduled-maintenance).
+
 ## Maintenance
 
 ```sh

@@ -151,6 +151,7 @@ var cpLoops = map[string]*cpLoop{
 	"template-registries":  {prefixes: []string{"template registry refresh", "template registries"}, lease: "template-sync"},
 	"metrics-token":        {prefixes: []string{"metrics token"}},
 	"rerender":             {prefixes: []string{"rerender"}, lease: "rerender"},
+	"node-maintenance":     {prefixes: []string{"node maintenance"}},
 }
 
 // loopByPrefix: the loops a log message prefix belongs to.

@@ -16188,6 +16188,82 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(204, "DELETE", "/api/checks/"+id, nil)
 	})
 
+	run("node maintenance", func(t *testing.T) {
+		root.t = t
+		nodes, _, err := nc.Nodes().List(nil)
+		if err != nil || len(nodes) == 0 {
+			t.Fatalf("nodes: %v", err)
+		}
+		node := nodes[0].ID
+		// Whatever happens, the node is eligible again for the steps after.
+		defer nc.Nodes().UpdateDrainOpts(node, &api.DrainOptions{DrainSpec: nil, MarkEligible: true}, nil)
+		path := "/api/cluster/nodes/" + node + "/maintenance"
+		// One node: the drain would leave its apps nowhere to run.
+		root.must(409, "POST", path, map[string]any{"duration": "10m"})
+		root.must(422, "POST", path, map[string]any{"duration": "10s", "force": true})
+		// A scheduled window, an overlapping one refused, then cancelled.
+		later := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
+		sched := root.must(201, "POST", path, map[string]any{"start": later, "duration": "2h", "reason": "kernel", "force": true})
+		sid := fmt.Sprint(get(sched, "id"))
+		root.must(409, "POST", path, map[string]any{"start": later, "duration": "1h", "force": true})
+		if out := root.must(200, "DELETE", "/api/cluster/maintenance/"+sid, nil); get(out, "status") != "cancelled" {
+			t.Fatalf("cancelled: %v", out)
+		}
+		root.must(204, "DELETE", "/api/cluster/maintenance/"+sid, nil)
+
+		// A window from now: the loop drains the node.
+		begin := time.Now().UTC().Add(-time.Second)
+		w := root.must(201, "POST", path, map[string]any{"duration": "30m", "reason": "integration test", "deadline_seconds": 3600, "force": true})
+		id := fmt.Sprint(get(w, "id"))
+		defer s.store.DeleteNodeMaint(id)
+		if get(w, "status") != "scheduled" {
+			t.Fatalf("new window: %v", w)
+		}
+		s.loopRun("node-maintenance", func() { s.nodeMaintOnce(time.Now().UTC()) })
+		var cur map[string]any
+		for _, x := range root.must(200, "GET", "/api/cluster/maintenance?node="+node, nil).([]any) {
+			if get(x, "id") == id {
+				cur = x.(map[string]any)
+			}
+		}
+		if get(cur, "status") != "active" || get(cur, "applied") != true {
+			t.Fatalf("after the loop: %v", cur)
+		}
+		n, _, err := nc.Nodes().Info(node, nil)
+		if err != nil || n.SchedulingEligibility != api.NodeSchedulingIneligible || n.DrainStrategy == nil {
+			t.Fatalf("node not drained: %+v %v", n, err)
+		}
+		if !s.maintainedNodes()[node] {
+			t.Fatal("node_down not muted for the node")
+		}
+		root.must(409, "DELETE", "/api/cluster/maintenance/"+id, nil) // active: end it first
+
+		// End it now: eligible again.
+		out := root.must(200, "POST", "/api/cluster/maintenance/"+id+"/end", nil)
+		if get(out, "status") != "ended" || get(out, "applied") != true || get(out, "ended_by") == nil {
+			t.Fatalf("ended: %v", out)
+		}
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+			n, _, err = nc.Nodes().Info(node, nil)
+			if err == nil && n.SchedulingEligibility == api.NodeSchedulingEligible && n.DrainStrategy == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("node not eligible again: %+v %v", n, err)
+			}
+		}
+		root.must(409, "POST", "/api/cluster/maintenance/"+id+"/end", nil)
+		var kinds []string
+		for _, e := range s.nodeMaintEvents(begin) {
+			if strings.HasPrefix(e.Key, "nodemaint/"+id+"/") {
+				kinds = append(kinds, strings.TrimPrefix(e.Key, "nodemaint/"+id+"/"))
+			}
+		}
+		if fmt.Sprint(kinds) != "[started ended]" {
+			t.Fatalf("events: %v", kinds)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
