@@ -2754,6 +2754,28 @@ const cluster = {
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
   scheduler: { algorithm: 'binpack', memory_oversubscription: mockOversub, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
+// Scheduled node maintenance: an active window on workers-a3f9c1 (drained
+// above), one scheduled on fsn1-2 and an ended one.
+const inH = (h) => new Date(Date.now() + h * 3600000).toISOString()
+const nodeMaint = [
+  { id: 'nm-3c1f9a20b4e1', node_id: 'node-4', node_name: 'workers-a3f9c1', reason: 'kernel update and reboot', start: inH(-0.05), end: inH(1.95), deadline_seconds: 600, force: false, by: 'admin', created: inH(-24), status: 'active', started: inH(-0.05), applied: true },
+  { id: 'nm-81d0aa52c7f3', node_id: 'node-2', node_name: 'fsn1-2', reason: 'disk replacement (provider ticket 48213)', start: inH(30), end: inH(33), deadline_seconds: 1800, force: false, by: 'admin', created: inH(-2), status: 'scheduled', applied: false },
+  { id: 'nm-0b77e2d91a6c', node_id: 'node-3', node_name: 'fsn1-3', reason: 'Docker upgrade', start: inH(-74), end: inH(-73), deadline_seconds: 600, force: false, by: 'admin', created: inH(-80), status: 'ended', started: inH(-74), ended: inH(-73.2), ended_by: 'admin', applied: true },
+]
+function tickNodeMaint() {
+  const now = Date.now(), iso = new Date().toISOString()
+  for (const w of nodeMaint) {
+    const n = cluster.nodes.find((x) => x.id === w.node_id)
+    if (w.status === 'scheduled' && now >= Date.parse(w.start)) {
+      Object.assign(w, { status: 'active', started: iso, applied: true })
+      if (n) { n.drain = { deadline: new Date(now + w.deadline_seconds * 1000).toISOString(), started: iso }; n.eligible = false }
+    }
+    if (w.status === 'active' && now >= Date.parse(w.end)) {
+      Object.assign(w, { status: 'ended', ended: iso, ended_by: 'schedule', applied: true })
+      if (n) { n.drain = undefined; n.eligible = true }
+    }
+  }
+}
 let upgrade = null
 // A mock upgrade moves one node every ~5 s while the page polls.
 function tickUpgrade() {
@@ -2909,9 +2931,39 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) registries.push(rec); else registries[i] = rec
     return { ...rec, apps: 0 }
   }
-  if (p === '/api/cluster') { tickUpgrade(); return structuredClone(cluster) }
+  if (p === '/api/cluster') { tickUpgrade(); tickNodeMaint(); return structuredClone(cluster) }
+  if (p === '/api/cluster/maintenance') { tickNodeMaint(); return structuredClone(nodeMaint).sort((a, b) => a.start.localeCompare(b.start)) }
+  if ((m = p.match(/^\/api\/cluster\/maintenance\/([^/]+)(\/end)?$/))) {
+    const i = nodeMaint.findIndex((w) => w.id === decodeURIComponent(m[1]))
+    if (i < 0) fail(404, 'maintenance window not found')
+    const w = nodeMaint[i], n = cluster.nodes.find((x) => x.id === w.node_id)
+    if (m[2]) {
+      if (w.status !== 'active') fail(409, `the window is ${w.status}: only an active one ends (cancel a scheduled one)`)
+      Object.assign(w, { status: 'ended', ended: new Date().toISOString(), ended_by: 'admin', applied: true })
+      if (n) { n.drain = undefined; n.eligible = true }
+      return structuredClone(w)
+    }
+    if (w.status === 'active') fail(409, 'the window is active: end it first (POST …/end)')
+    if (w.status === 'scheduled') { Object.assign(w, { status: 'cancelled', ended: new Date().toISOString(), ended_by: 'admin' }); return structuredClone(w) }
+    nodeMaint.splice(i, 1); return null
+  }
+  if ((m = p.match(/^\/api\/cluster\/nodes\/([^/]+)\/maintenance$/))) {
+    const n = cluster.nodes.find((x) => x.id === decodeURIComponent(m[1]))
+    if (!n) fail(404, 'node not found')
+    const d = String(body.duration ?? '').match(/^(\d+)(m|h)$/)
+    const mins = d ? +d[1] * (d[2] === 'h' ? 60 : 1) : 0
+    if (mins < 1 || mins > 168 * 60) fail(422, 'duration: from 1m to 168h, such as 2h or 90m')
+    if (n.status === 'down') fail(409, `node ${n.name} is down`)
+    const start = body.start && Date.parse(body.start) > Date.now() ? new Date(body.start).toISOString() : new Date().toISOString()
+    const end = new Date(Date.parse(start) + mins * 60000).toISOString()
+    const clash = nodeMaint.find((w) => w.node_id === n.id && (w.status === 'scheduled' || w.status === 'active') && w.start < end && start < w.end)
+    if (clash) fail(409, `it overlaps window ${clash.id} (${clash.start} to ${clash.end})`)
+    if (!body.force && !cluster.nodes.some((o) => o.id !== n.id && o.pool === n.pool && o.status === 'ready' && o.eligible && !o.drain)) fail(409, `no other eligible node in pool ${n.pool}: draining ${n.name} would leave its apps nowhere to run (force: drain it anyway)`)
+    const w = { id: 'nm-' + Math.random().toString(16).slice(2, 14), node_id: n.id, node_name: n.name, reason: (body.reason ?? '').trim(), start, end, deadline_seconds: body.deadline_seconds ?? 600, force: !!body.force, by: 'admin', created: new Date().toISOString(), status: 'scheduled', applied: false }
+    nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
+  }
   if (p === '/api/cluster/control-plane') {
-    const loops = ['autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
+    const loops = ['autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
     const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
     const now = Date.now()
     return {

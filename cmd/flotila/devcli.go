@@ -36,7 +36,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "invites": cmdInvites, "doctor": cmdDoctor,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
 	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
@@ -206,6 +206,14 @@ const devUsage = `
                                                (printed once; mailed with -email when
                                                an email channel exists)
   flotila invites revoke ID                    revoke a pending invite
+  flotila nodes maintenance [list] [-node NODE]
+                                               node maintenance windows (admin)
+  flotila nodes maintenance add NODE -duration 2h [-start TIME|+30m] [-reason R]
+                [-deadline 10m] [-force]       drain the node for the window, eligible
+                                               again after it (-force: even when no
+                                               other node can take its work)
+  flotila nodes maintenance end|cancel ID      end an active window now; cancel a
+                                               scheduled one
   flotila access [-all]                        just-in-time access requests (yours
                                                and those you decide)
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]

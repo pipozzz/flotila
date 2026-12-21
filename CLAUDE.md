@@ -813,7 +813,15 @@ dump backed up with tag `pre-restore--<db>` in the same job; postgres
 `GET .../backups/{snapshot}/tables` by a short job, cached in
 `flotila/backup-tables/<db>`; admin, audited; restore dialog's "Only these
 tables", `flotila db restore -table`; `app/tablerestore.go`,
-`render/tablerestore.go`, `server/tablerestore.go`, docs/guide/databases.md).
+`render/tablerestore.go`, `server/tablerestore.go`, docs/guide/databases.md); scheduled node maintenance (windows per node:
+start, duration, reason, drain deadline, `force` when no other eligible
+node in the pool; a loop every 30 s drains the node at the start and lifts
+the drain at the end or on end now, status changes check-and-set then
+applied, waits for a rolling upgrade on the node; `node_down` muted for
+nodes in an active window, `node_maintenance` events; records in
+`flotila/node-maintenance/<id>`, Maintenance card and button on the
+Cluster page, `flotila nodes maintenance`; `server/nodemaint.go`,
+`store/nodemaint.go`, `NodeMaintenance.svelte`, docs/guide/cluster.md).
 
 What is planned next: the open GitHub issues.
 

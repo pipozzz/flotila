@@ -708,6 +708,11 @@ export const api = {
   undrainNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}/drain`),
   nodeEligibility: (id, eligible) => req('PUT', `/api/cluster/nodes/${enc(id)}/eligibility`, { eligible }),
   removeNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}`),
+  // Scheduled node maintenance: windows (scheduled, active, ended, cancelled, failed).
+  nodeMaintenance: () => req('GET', '/api/cluster/maintenance'),
+  addNodeMaintenance: (id, body) => req('POST', `/api/cluster/nodes/${enc(id)}/maintenance`, body),
+  endNodeMaintenance: (id) => req('POST', `/api/cluster/maintenance/${enc(id)}/end`),
+  deleteNodeMaintenance: (id) => req('DELETE', `/api/cluster/maintenance/${enc(id)}`),
   clusterUpgrade: () => req('GET', '/api/cluster/upgrade'),
   startUpgrade: (body) => req('POST', '/api/cluster/upgrade', body),
   cancelUpgrade: () => req('POST', '/api/cluster/upgrade/cancel'),

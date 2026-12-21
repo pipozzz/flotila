@@ -12,6 +12,7 @@
   import HealthChecks from '../components/HealthChecks.svelte'
   import ClusterVolumes from '../components/ClusterVolumes.svelte'
   import ControlPlane from '../components/ControlPlane.svelte'
+  import NodeMaintenance from '../components/NodeMaintenance.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -55,6 +56,9 @@
     drainOpen = false
     act(n, 'drain', () => api.drainNode(n.id, +deadline), `Draining ${n.name}`)
   }
+  let maint = $state()
+  let windows = $state([])
+  const windowOf = (n) => windows.find((w) => w.node_id === n.id && w.status === 'active') ?? windows.find((w) => w.node_id === n.id && w.status === 'scheduled')
   let removeOf = $state(null)
   let removeOpen = $state(false)
   function remove() {
@@ -191,6 +195,10 @@
               <td class="whitespace-nowrap px-5 py-3">
                 <span class="font-medium {st.tone}">{st.label}</span>
                 <p class="mt-0.5 text-[11.5px] text-faint">{n.allocs} allocation{n.allocs === 1 ? '' : 's'}{n.drain?.deadline ? ` · stop by ${new Date(n.drain.deadline).toLocaleTimeString()}` : ''}</p>
+                {#if windowOf(n)}
+                  {@const w = windowOf(n)}
+                  <p class="mt-0.5 text-[11.5px] {w.status === 'active' ? 'text-warn' : 'text-info'}" title={w.reason}>{w.status === 'active' ? `maintenance until ${new Date(w.end).toLocaleString()}` : `maintenance ${new Date(w.start).toLocaleString()}`}</p>
+                {/if}
                 {#if !n.docker_healthy && n.status === 'ready'}<p class="mt-0.5 text-[11.5px] text-bad">Docker unhealthy</p>{/if}
               </td>
               {#each [[n.cpu_used, n.cpu, ghz], [n.memory_used_mb, n.memory_mb, gb]] as [u, t, f], i (i)}
@@ -215,6 +223,7 @@
                     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy}
                       onclick={() => act(n, 'undrain', () => api.undrainNode(n.id), `${n.name} is eligible again`)}>{n.drain ? 'Cancel drain' : 'Make eligible'}</button>
                   {:else}
+                    <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Drain it for a window, now or later; eligible again after" onclick={() => maint?.schedule(n)}>Maintenance</button>
                     <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={!!busy} title="Keep new allocations off it; running ones stay"
                       onclick={() => act(n, 'inel', () => api.nodeEligibility(n.id, false), `${n.name}: no new allocations`)}>Pause</button>
                     <button type="button" class="btn-ghost h-8 border border-line text-[12.5px]" disabled={!!busy} onclick={() => { deadline = 600; drainOf = n; drainOpen = true }}>Drain</button>
@@ -226,6 +235,8 @@
         </tbody>
       </table>
     </section>
+
+    <NodeMaintenance bind:this={maint} bind:windows {nodes} onchange={load} />
 
     <ClusterVolumes />
 

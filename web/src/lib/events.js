@@ -10,6 +10,7 @@ export const eventGroups = [
   { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'db_failover'] },
+  { label: 'Cluster', types: ['node_maintenance'] },
   { label: 'Alerts', types: alertTypes },
 ]
 export const eventTypes = eventGroups.flatMap((g) => g.types)
@@ -30,6 +31,7 @@ export function eventTone(t, e) {
   if (t === 'update_available') return 'text-info bg-info/10'
   if (t === 'build_skipped') return 'text-muted bg-surface-2'
   if (t === 'vulnerabilities_found') return 'text-bad bg-bad/10'
+  if (t === 'node_maintenance') return / did not start: /.test(e?.detail ?? '') ? 'text-bad bg-bad/10' : 'text-info bg-info/10'
   return 'text-ok bg-ok/10'
 }
 

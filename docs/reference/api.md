@@ -171,6 +171,19 @@ POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
 DELETE /api/cluster/nodes/{id}   remove a node that is down (admin)
+POST   /api/cluster/nodes/{id}/maintenance  {"start": RFC 3339 (default now), "duration": "2h"
+                                 (1m-168h), "reason", "deadline_seconds": 600, "force": false}:
+                                 schedule a maintenance window, 201; 409 when it overlaps an
+                                 open window of the node or no other eligible node in its pool
+                                 would take its work (unless force) (admin)
+GET    /api/cluster/maintenance[?node=ID|NAME]  windows by start: id, node_id, node_name, reason,
+                                 start, end, deadline_seconds, force, by, status (scheduled,
+                                 active, ended, cancelled, failed), started, ended, ended_by,
+                                 applied, waiting, error; finished ones kept 30 days (admin)
+POST   /api/cluster/maintenance/{id}/end   end an active window now: the drain is lifted,
+                                 the node eligible again (admin)
+DELETE /api/cluster/maintenance/{id}   cancel a scheduled window (200, the record) or remove
+                                 a finished one (204); 409 for an active one (admin)
 GET    /api/cluster/upgrade      the last rolling upgrade with its steps, the latest Nomad,
                                  Consul and flotila releases, this build's version (admin)
 POST   /api/cluster/upgrade      {"kind":"hashicorp","nomad":"2.1.2","consul":"2.1.2"} or

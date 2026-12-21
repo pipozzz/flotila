@@ -118,6 +118,7 @@ func main() {
 	go srv.DBMaintenance(ctx, 30*time.Second)
 	go srv.GitOps(ctx, 30*time.Second)
 	go srv.Ephemeral(ctx, 30*time.Second)
+	go srv.NodeMaintenance(ctx, 30*time.Second)
 	go srv.Digests(ctx, time.Minute)
 	go srv.CostReports(ctx, 10*time.Minute)
 	go srv.HealthChecks(ctx, time.Hour)
