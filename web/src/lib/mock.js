@@ -1679,6 +1679,63 @@ function tailLogsMock(q, signal) {
   }))
 }
 
+// Saved log searches: the user's own and the shared ones of a project.
+const logSearches = [
+  { id: 'a1b2c3d4e5f6', name: 'Checkout errors', shared: true, owner: 'jana', project: 'shop', environment: 'production', app: 'api', level: 'error', range: '6h', created: new Date(Date.now() - 9 * 86400e3).toISOString(), by: 'jana' },
+  { id: 'b2c3d4e5f6a1', name: 'Timeouts anywhere', owner: 'peter', q: 'timeout', range: '24h', created: new Date(Date.now() - 2 * 86400e3).toISOString(), by: 'peter' },
+  { id: 'c3d4e5f6a1b2', name: 'Platform warnings', owner: 'peter', scope: 'platform', level: 'warn', created: new Date(Date.now() - 86400e3).toISOString(), by: 'peter' },
+]
+function logSearchQuery(ls) {
+  const q = (v) => JSON.stringify(v)
+  const parts = [ls.scope === 'platform' ? 'namespace:="flotila-system"' : ls.scope === 'all' ? '!namespace:="flotila-recordings"' : 'namespace:="default"']
+  for (const [k, f] of [['project', 'project'], ['environment', 'environment'], ['app', 'app'], ['service', 'group']]) if (ls[k]) parts.push(`${f}:=${q(ls[k])}`)
+  if (ls.trace) parts.push(`trace_id:=${q(ls.trace)}`)
+  if (ls.level) parts.push(`level:in(${{ error: ['error'], warn: ['warn', 'error'], info: ['info', 'warn', 'error'] }[ls.level].map(q).join(',')})`)
+  if (ls.q) parts.push(`i(${q(ls.q)})`)
+  return parts.join(' ')
+}
+const logSearchView = (ls) => ({ ...structuredClone(ls), query: logSearchQuery(ls) })
+function logSearchesMock(method, path, url, body) {
+  if (path === '/api/logs/searches' && method === 'GET') {
+    const p = url.searchParams.get('project')
+    return { searches: logSearches.filter((x) => !p || x.project === p).map(logSearchView).sort((a, b) => a.name.localeCompare(b.name)) }
+  }
+  if (path === '/api/logs/searches' && method === 'POST') {
+    const ls = { ...body, name: (body.name ?? '').trim() }
+    if (!ls.name || ls.name.length > 60) fail(422, 'name: 1 to 60 characters')
+    if (ls.shared && !ls.project) fail(422, 'a shared search needs its project')
+    if (ls.shared && ls.scope && ls.scope !== 'apps') fail(422, "a shared search is about its project's apps (scope apps)")
+    if (ls.scope === 'apps') delete ls.scope
+    const i = logSearches.findIndex((x) => !!x.shared === !!ls.shared && (!ls.shared || x.project === ls.project) && x.name.toLowerCase() === ls.name.toLowerCase())
+    const now = new Date().toISOString()
+    if (i >= 0) { logSearches[i] = { ...ls, id: logSearches[i].id, owner: logSearches[i].owner, created: logSearches[i].created, by: me.name }; return logSearchView(logSearches[i]) }
+    const n = { ...ls, id: Math.random().toString(16).slice(2, 14), owner: me.name, created: now, by: me.name }
+    logSearches.push(n)
+    return logSearchView(n)
+  }
+  let m
+  if ((m = path.match(/^\/api\/logs\/searches\/([^/]+)$/)) && method === 'DELETE') {
+    const i = logSearches.findIndex((x) => x.id === m[1])
+    if (i < 0) fail(404, 'no such saved search')
+    logSearches.splice(i, 1)
+    return null
+  }
+  if ((m = path.match(/^\/api\/logs\/searches\/([^/]+)\/alert$/)) && method === 'POST') {
+    const ls = logSearches.find((x) => x.id === m[1])
+    if (!ls) fail(404, 'no such saved search')
+    if (ls.scope) fail(422, 'only searches of apps (scope apps) become alert rules')
+    if (!ls.q && !ls.level) fail(422, 'log: a text or a level, or every line would count')
+    if (!/^[a-z][a-z0-9_-]{0,39}$/.test(body.name ?? '')) fail(422, 'name: lowercase letters, digits, dashes and underscores, starting with a letter')
+    if (alertRules.some((r) => r.name === body.name)) fail(409, `alert rule "${body.name}" exists`)
+    const window = body.window_seconds || ({ '15m': 900, '1h': 3600, '6h': 21600, '24h': 86400 }[ls.range] ?? 300)
+    const r = { name: body.name, kind: 'log_match', threshold: body.threshold || 1, for_seconds: 0, project: ls.project, environment: ls.environment, app: ls.app,
+      log: { text: ls.q, level: ls.level, service: ls.service, window_seconds: window } }
+    alertRules.push(r)
+    return r
+  }
+  return undefined
+}
+
 // Alerts: kinds and built-in rules as the server has them.
 const alertKinds = [
   { kind: 'node_down', title: 'Node down', default_for_seconds: 60, scoped: false, metrics: false, help: 'A node stops responding (not a drained one: that is a planned removal).' },
@@ -3885,6 +3942,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   // ---- central logs ----
   if (p === '/api/logs/status') return { available: true }
+  if (p.startsWith('/api/logs/searches')) { const r = logSearchesMock(method, p, url, body); if (r !== undefined) return r }
   if (p === '/api/logs') return searchLogsMock(url.searchParams)
   if (p === '/api/logs/tail') return tailLogsMock(url.searchParams, signal)
   // ---- traces ----

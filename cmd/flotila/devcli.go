@@ -81,6 +81,9 @@ const devUsage = `
                                                name, env values only for the project's admin
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-task T] [-n bytes] [-f]
+  flotila logs search [-saved NAME] [-p project] [-e env] [-app NAME] [-s service]
+             [-level L] [-q TEXT] [-trace ID] [-scope S] [-range R] [-n lines] [-json]
+             [-save NAME [-shared]] | -list   central logs of many apps; saved searches
   flotila exec    -a APP [-s service] [-i instance] [-task T]   a shell in a running instance
   flotila proxy   TARGET [-p port] [-i instance] [-pool] [-member N] [-management]
                                                a local port tunnelled to a database
@@ -598,6 +601,9 @@ func cmdStatus(args []string) error {
 }
 
 func cmdLogs(args []string) error {
+	if len(args) > 0 && args[0] == "search" {
+		return cmdLogSearch(args[1:])
+	}
 	a := newAppFlags("logs", true)
 	follow := a.fs.Bool("f", false, "follow new output")
 	tail := a.fs.Int("n", 16<<10, "bytes of earlier output per instance")

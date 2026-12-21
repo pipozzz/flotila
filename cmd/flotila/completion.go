@@ -48,10 +48,12 @@ var completions = map[string]*compSpec{
 		"clone": {flags: "a=app domain= values no-values suspend-cron", args: []string{"app", ""}},
 	}},
 	"status": {flags: "a=app s="},
-	"logs":   {flags: "a=app s= f n= run= task="},
-	"exec":   {flags: "a=app s= i= task="},
-	"proxy":  {flags: "p= bind= i= pool member= management", args: []string{"target"}},
-	"cp":     {flags: "max= q task=", args: []string{"file", "file"}},
+	"logs": {flags: "a=app s= f n= run= task=", subs: map[string]*compSpec{
+		"search": {flags: "saved= save= shared list scope=apps|platform|all p=project e=env app= s= level=error|warn|info q= trace= range=15m|1h|6h|24h|7d n= json"},
+	}},
+	"exec":  {flags: "a=app s= i= task="},
+	"proxy": {flags: "p= bind= i= pool member= management", args: []string{"target"}},
+	"cp":    {flags: "max= q task=", args: []string{"file", "file"}},
 	"env": {flags: "a=app g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
 		"import": {flags: "a=app g= replace dry-run", args: []string{"file"}},

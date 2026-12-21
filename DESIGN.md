@@ -2827,6 +2827,17 @@ convenience, and nothing in the control plane depends on it. The control
 plane never takes LogsQL from a caller: it builds the query from the
 filters, adds the project list of a limited user and keeps the platform's
 namespace to admins, so scoping cannot be escaped with a query.
+Saved log searches follow the same rule: they store the filters, not
+LogsQL (the issue asked for a query; the filters are what a query may
+safely be), and every run of a saved search goes through `logFilter` with
+the runner's identity. Sharing a search therefore shares no access: a
+shared search a viewer can no longer run is listed with the reason
+instead. Shared searches live per project (one variable, written
+check-and-set) so a project's deletion takes them along, and only that
+project's deployers save them; a user's own live under
+`flotila/log-searches/user/<name>`. Because filters and `log_match`
+rules use the same fields, a search becomes an alert rule without a
+translation that could count different lines.
 
 Tracing follows the same shape with VictoriaTraces as the store (the
 VictoriaLogs engine: spans are rows queried with LogsQL, so the scoping

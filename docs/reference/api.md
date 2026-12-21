@@ -1258,6 +1258,24 @@ GET    /api/logs                central logs, newest first: ?project, environmen
                                  projects only. See [Central logs](/guide/logs)
 GET    /api/logs/tail           the same filters (no range): new lines as NDJSON entries
 GET    /api/logs/status         {"available","reason"}: whether the log store runs
+GET    /api/logs/searches       saved log searches: the caller's own and the shared ones
+                                 of the projects they see (?project: of that project) →
+                                 {"searches":[{id,name,shared,owner,scope,project,
+                                 environment,app,service,level,q,trace,range,created,by,
+                                 query (the LogsQL filter it runs as for the caller),
+                                 error (why it cannot run for them now)}]}
+POST   /api/logs/searches       {name, shared, and the filters of GET /api/logs: scope,
+                                 project, environment, app, service, level, q, trace,
+                                 range}: saved as the caller's own, or shared with project
+                                 (needs its deployer role; scope apps); the same name in
+                                 the same place replaces it; 50 per user and per project
+DELETE /api/logs/searches/{id}  your own, or a shared one (its project's deployers, or
+                                 who shared it) → 204
+POST   /api/logs/searches/{id}/alert  (admin) {name, threshold, window_seconds
+                                 (default: the search's range up to a day, else 300),
+                                 for_seconds, channels, escalation}: a log_match alert
+                                 rule counting the search's lines; 409 if the rule exists.
+                                 See [Central logs](/guide/logs#saved-searches)
 GET    /api/traces              traces with a matching span, newest first: ?project,
                                  environment, app, service, name (span name, words, any
                                  case), errors=true, min_ms (a span at least this long),

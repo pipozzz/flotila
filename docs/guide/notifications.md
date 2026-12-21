@@ -254,7 +254,8 @@ carries the newest three lines; it resolves when the count drops under
 the threshold. There is no built-in rule: each rule says what it looks
 for. Like the log search, flotila builds the query from these fields, so
 a rule never runs LogsQL of its own (and only reads app and database
-logs, not the platform's).
+logs, not the platform's). A [saved log search](/guide/logs#saved-searches)
+becomes a rule in one step (its **Alert** button on the Logs page).
 
 ```sh
 curl -X PUT $FLOTILA/api/alerts/rules/shop-payments -H "Authorization: Bearer $TOKEN" \

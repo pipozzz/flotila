@@ -316,6 +316,12 @@ export const api = {
   logsStatus: () => req('GET', '/api/logs/status'),
   searchLogs: (params) => req('GET', `/api/logs?${params}`),
   tailLogs: (params, signal) => req('GET', `/api/logs/tail?${params}`, undefined, { raw: true, signal }),
+  // Saved log searches: the caller's own and the shared ones of their
+  // projects; a saved search becomes a log_match alert rule (admin).
+  logSearches: (project = '') => req('GET', `/api/logs/searches${project ? `?project=${enc(project)}` : ''}`).then((r) => r.searches),
+  saveLogSearch: (body) => req('POST', '/api/logs/searches', body),
+  deleteLogSearch: (id) => req('DELETE', `/api/logs/searches/${enc(id)}`),
+  logSearchAlert: (id, body) => req('POST', `/api/logs/searches/${enc(id)}/alert`, body),
   // Traces: params = URLSearchParams of the filters; one trace by ID
   // (start: its summary's start narrows the search).
   tracesStatus: () => req('GET', '/api/traces/status'),
