@@ -328,10 +328,11 @@ const primaries = { 'shop--production--main': 0 }
 const replicasOf = (d) => d?.replicas ?? 0
 
 // SQL console: a few canned results; writes only when asked for.
-function mockQuery(id, { sql = '', write = false }) {
+function mockQuery(id, { sql = '', write = false, explain = '' }) {
   const d = dbs.find((x) => x.id === id)
   const q = sql.trim()
   if (!q) fail(400, 'sql is required')
+  if (explain) return mockExplain(d, q, write, explain)
   if (d?.kind === 'redis') {
     const cmd = q.split(/\s+/)[0].toUpperCase()
     if (!write && !['GET', 'HGETALL', 'KEYS', 'SCAN', 'TTL', 'INFO', 'DBSIZE', 'TYPE', 'EXISTS'].includes(cmd)) fail(422, `${cmd} is not a read-only command; tick "Allow writes" (admins)`)
@@ -346,6 +347,44 @@ function mockQuery(id, { sql = '', write = false }) {
     rows: [['42', 'ada@example.com', '2026-12-18 09:12:44'], ['41', 'grace@example.com', '2026-12-17 16:03:10'], ['40', 'linus@example.com', '2026-12-16 11:47:52']],
     ms: 7, write,
   }
+}
+
+// EXPLAIN in the console: a join of orders and customers, sorted; postgres
+// shapes for postgres, MySQL-family ones otherwise. Analyze adds actuals:
+// the orders scan reads 100k rows for 4210 and its estimate misses.
+function mockExplain(d, q, write, explain) {
+  const kind = d?.kind ?? 'postgres'
+  if (kind === 'redis') fail(422, 'explain is for postgres, mysql and mariadb, not redis')
+  if (explain === 'analyze' && kind === 'mysql') fail(422, 'explain analyze is for postgres and mariadb; mysql: plan')
+  if (/;\s*\S/.test(q.replace(/;\s*$/, ''))) fail(422, 'explain takes one statement')
+  if (/^\s*explain\b/i.test(q)) fail(422, 'give the statement without EXPLAIN: the console adds it')
+  const writes = !/^\s*(select|with|values|table|\()/i.test(q)
+  if (explain === 'analyze' && writes && !write) fail(403, 'explain analyze runs the statement, and this one writes: it needs write mode (the project\'s admin), and is rolled back')
+  const an = explain === 'analyze'
+  const node = (o, a) => (an ? { ...o, ...a } : o)
+  const pg = kind === 'postgres'
+  const scan = node({ id: 2, type: pg ? 'Seq Scan' : 'Full table scan', relation: 'orders', rows: pg ? 100 : 98712, cost: pg ? 2097 : 9588.18, self: an ? 36.2 : 2097, share: an ? 86.4 : 92.4, hot: true,
+    details: pg ? { Alias: 'o', Filter: "(status = 'open'::text)", 'Startup Cost': 0, 'Plan Width': 20, ...(an ? { 'Rows Removed by Filter': 95790 } : {}) } : { access_type: 'ALL', attached_condition: "(`shop`.`o`.`status` = 'open')", possible_keys: ['customer_id'], filtered: '10.00' } },
+  { actual_rows: 4210, actual_ms: 36.2, loops: 1 })
+  const lookup = node({ id: pg ? 4 : 3, type: pg ? 'Index Scan' : 'Unique index lookup', relation: 'customers', index: pg ? 'customers_pkey' : 'PRIMARY', rows: 1, cost: pg ? 18 : 3455.09, self: an ? 0.2 : 18, share: an ? 0.5 : 0.8,
+    details: pg ? { Alias: 'c', 'Scan Direction': 'Forward' } : { access_type: 'eq_ref', ref: ['shop.o.customer_id'], used_key_parts: ['id'] } },
+  { actual_rows: 1, actual_ms: 0.2, loops: 4210 })
+  const plan = pg
+    ? node({ id: 0, type: 'Sort', rows: 100, cost: 2155.68, self: an ? 2.4 : 3.6, share: an ? 5.7 : 0.2, details: { 'Sort Key': ['o.created_at DESC'], ...(an ? { 'Sort Method': 'external merge', 'Sort Space Used': 4096 } : {}) },
+      children: [node({ id: 1, type: 'Hash Join', rows: 100, cost: 2152.1, self: an ? 2.3 : 37.1, share: an ? 5.4 : 1.6, details: { 'Join Type': 'Inner', 'Hash Cond': '(o.customer_id = c.id)' },
+        children: [scan, node({ id: 3, type: 'Hash', rows: 1000, cost: 18, self: 0, share: 0, children: [lookup] }, { actual_rows: 1000, actual_ms: 0.35, loops: 1 })] }, { actual_rows: 4210, actual_ms: 38.9, loops: 1 })] },
+      { actual_rows: 4210, actual_ms: 41.3, loops: 1 })
+    : node({ id: 0, type: 'Query block #1', cost: 10587.32, self: 0, share: 0, details: { select_id: 1 },
+      children: [{ id: 1, type: kind === 'mariadb' ? 'Filesort' : 'Sort', self: 0, share: 0, details: { using_filesort: true, using_temporary_table: true },
+        children: [{ id: 2, type: 'Nested loop', self: 0, share: 0, children: [{ ...scan, id: 3 }, { ...lookup, id: 4 }] }] }] }, { actual_ms: 41.3 })
+  const hints = []
+  if (an || !pg) hints.push({ kind: 'seq_scan', node: pg ? 2 : 3, message: `${pg ? 'Seq Scan' : 'Full table scan'} on orders reads about 100k rows to filter them (status = 'open'): an index on the filtered columns may help.` })
+  if (an) hints.push({ kind: 'estimate', node: pg ? 2 : 3, message: `${pg ? 'Seq Scan' : 'Full table scan'} on orders: estimated ${pg ? 100 : '99k'} rows, got 4210: the statistics may be stale (ANALYZE the table) or the conditions correlated.` })
+  if (pg && an) hints.push({ kind: 'disk_sort', node: 0, message: 'The sort spilled to disk (external merge): more work_mem or fewer rows to sort would keep it in memory.' })
+  if (!pg) hints.push({ kind: 'filesort', node: 1, message: 'Sorts with a filesort: an index in the ORDER BY / GROUP BY order would avoid it.' }, { kind: 'temporary', node: 1, message: 'Uses a temporary table (GROUP BY, DISTINCT or UNION on columns without a fitting index).' })
+  const raw = pg ? [{ Plan: { 'Node Type': 'Sort', 'Total Cost': 2155.68, 'Plan Rows': 100, Plans: ['…'] }, ...(an ? { 'Planning Time': 0.31, 'Execution Time': 41.9 } : {}) }]
+    : { query_block: { select_id: 1, cost_info: { query_cost: '10587.32' }, ordering_operation: { using_filesort: true, nested_loop: ['…'] } } }
+  return { explain, kind, plan, hints, unit: an ? 'ms' : 'cost', ...(an ? { planning_ms: pg ? 0.31 : 0.14, execution_ms: pg ? 41.9 : 41.3 } : {}), raw, ms: an ? 58 : 9, write }
 }
 
 // S3 storage browser: the objects of each mock s3 service, in memory.

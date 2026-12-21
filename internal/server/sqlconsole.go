@@ -38,8 +38,9 @@ const (
 )
 
 type queryReq struct {
-	SQL   string `json:"sql"`
-	Write bool   `json:"write"`
+	SQL     string `json:"sql"`
+	Write   bool   `json:"write"`
+	Explain string `json:"explain,omitempty"` // "plan" or "analyze": the statement's plan instead of its rows (sqlexplain.go)
 }
 
 type queryResult struct {
@@ -88,6 +89,10 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 	mode := "read-only"
 	if req.Write {
 		mode = "write"
+	}
+	if req.Explain != "" {
+		s.explainDB(w, r, d, req, mode)
+		return
 	}
 	addAuditNote(r, "query ("+mode+"): "+truncate(strings.Join(strings.Fields(req.SQL), " "), consoleAuditMax))
 	switch d.Kind {
@@ -261,34 +266,45 @@ func isStatusLine(s string) bool {
 }
 
 func (s *Server) queryMySQL(ctx context.Context, d *app.Database, al *api.Allocation, req queryReq) (*queryResult, error) {
-	rootPW, err := s.store.DBPassword(d.ID)
+	user, pw, err := s.mysqlConsoleUser(ctx, d, al, req.Write)
 	if err != nil {
 		return nil, err
 	}
-	cli := d.Kind // the mysql or mariadb client
-	user, pw := "root", rootPW
-	if !req.Write {
-		// A user that may only read this database, with a new password
-		// each time (none is stored).
-		pw = store.NewPassword()
-		db := app.EngineDB(d.Kind, d.Name)
-		setup := fmt.Sprintf("CREATE USER IF NOT EXISTS '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; ALTER USER '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; GRANT SELECT, SHOW VIEW ON `%[3]s`.* TO '%[1]s'@'localhost'",
-			consoleRole, pw, db)
-		if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, cli, "-uroot", "-e", setup}); err != nil {
-			return nil, fmt.Errorf("read-only user: %w", err)
-		}
-		user = consoleRole
-	}
-	timeout := fmt.Sprintf("SET SESSION max_execution_time=%d", consoleTimeout.Milliseconds())
-	if d.Kind == "mariadb" {
-		timeout = fmt.Sprintf("SET SESSION max_statement_time=%d", int(consoleTimeout.Seconds()))
-	}
-	cmd := []string{"env", "MYSQL_PWD=" + pw, cli, "-u" + user, "--batch", "--init-command=" + timeout, app.EngineDB(d.Kind, d.Name), "-e", req.SQL}
+	cmd := []string{"env", "MYSQL_PWD=" + pw, d.Kind, "-u" + user, "--batch", "--init-command=" + mysqlConsoleTimeout(d.Kind), app.EngineDB(d.Kind, d.Name), "-e", req.SQL}
 	out, cut, err := s.consoleExec(ctx, al, d.Kind, cmd)
 	if err != nil {
 		return nil, err
 	}
 	return parseTSVResult(out, cut), nil
+}
+
+// mysqlConsoleUser returns the user and password a console statement runs
+// as: root for writes, else a user that may only read this database, with
+// a new password each time (none is stored).
+func (s *Server) mysqlConsoleUser(ctx context.Context, d *app.Database, al *api.Allocation, write bool) (string, string, error) {
+	rootPW, err := s.store.DBPassword(d.ID)
+	if err != nil {
+		return "", "", err
+	}
+	if write {
+		return "root", rootPW, nil
+	}
+	pw := store.NewPassword()
+	db := app.EngineDB(d.Kind, d.Name)
+	setup := fmt.Sprintf("CREATE USER IF NOT EXISTS '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; ALTER USER '%[1]s'@'localhost' IDENTIFIED BY '%[2]s'; GRANT SELECT, SHOW VIEW ON `%[3]s`.* TO '%[1]s'@'localhost'",
+		consoleRole, pw, db)
+	if _, _, err := s.consoleExec(ctx, al, d.Kind, []string{"env", "MYSQL_PWD=" + rootPW, d.Kind, "-uroot", "-e", setup}); err != nil {
+		return "", "", fmt.Errorf("read-only user: %w", err)
+	}
+	return consoleRole, pw, nil
+}
+
+// mysqlConsoleTimeout is the session's statement time limit.
+func mysqlConsoleTimeout(kind string) string {
+	if kind == "mariadb" {
+		return fmt.Sprintf("SET SESSION max_statement_time=%d", int(consoleTimeout.Seconds()))
+	}
+	return fmt.Sprintf("SET SESSION max_execution_time=%d", consoleTimeout.Milliseconds())
 }
 
 // parseTSVResult reads mysql --batch output: a header and tab-separated

@@ -356,6 +356,22 @@ Postgres, MySQL and MariaDB, read from the catalogs. A table is `name`
 (Postgres: in `public`) or `schema.name`; the list shows 200 tables
 (`-limit` up to 1000). See [Schema browser](/guide/databases#schema-browser).
 
+## SQL console and explain
+
+```sh
+flotila db query shop/production/main "SELECT id, email FROM users LIMIT 5"
+flotila db query shop/production/main -write "UPDATE users SET plan = 'pro' WHERE id = 42"
+flotila db query shop/production/main -explain plan "SELECT * FROM orders WHERE status = 'open'"
+flotila db query shop/production/main -explain analyze - < slow.sql
+```
+
+Runs one statement in the [SQL console](/guide/databases#sql-console):
+read-only unless `-write` (the project's admins); `-` reads it from
+stdin. `-explain` prints the plan as a tree instead, the most expensive
+nodes marked `*`, nodes with a hint `!` and the hints below;
+`analyze` runs the statement (rolled back). `-json` prints the API's
+answer. See [Explain](/guide/databases#explain).
+
 ## Temporary database credentials
 
 ```sh
