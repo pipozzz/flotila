@@ -41,6 +41,26 @@ Meilisearch and NATS have no backups in flotila (`backup` is refused), so
 no restore, clone or drills either. ClickHouse and S3 storage are backed up
 like the databases.
 
+### Names
+
+A database's name (the last part of its ID) is lowercase letters, digits
+and single dashes, at most 30 characters. It is also the name of the
+database created inside the server (in ClickHouse with dashes as
+underscores), so a new database cannot take a name its server keeps for
+itself; the create answers 422:
+
+| `kind` | reserved names |
+| --- | --- |
+| `postgres` | `postgres`, `template0`, `template1` |
+| `mysql`, `mariadb` | `mysql`, `sys` (and `information_schema`, `performance_schema`) |
+| `mongodb` | `admin`, `config`, `local` |
+| `clickhouse` | `system`, `information-schema` |
+
+The same check applies to an [upgrade](#major-version-upgrades) or a
+[point-in-time restore](#point-in-time-recovery) into a new database. A database created with such a
+name before the check keeps working; rename it by cloning its backup into
+a database with another name.
+
 ## MariaDB or MySQL
 
 Both speak the MySQL protocol and get a `mysql://` URL, so apps and drivers

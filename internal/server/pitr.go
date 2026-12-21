@@ -109,6 +109,10 @@ func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("name: %w", err))
 		return
 	}
+	if err := app.ReservedDBName(src.Kind, body.Name); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	id := src.Project + app.Sep + src.Environment + app.Sep + body.Name
 	if _, err := s.store.GetDB(id); err == nil {
 		httpErr(w, 409, fmt.Errorf("a database named %q exists in this environment", body.Name))

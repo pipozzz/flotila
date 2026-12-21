@@ -27,6 +27,8 @@
   const subs = { redis: 'Cache and queues', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
     s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)' }
   const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.' }
+  // Mirrors app.ReservedDBNames: the server's own databases (ClickHouse turns dashes into underscores).
+  const reserved = { postgres: ['postgres', 'template0', 'template1'], mysql: ['mysql', 'sys'], mariadb: ['mysql', 'sys'], mongodb: ['admin', 'config', 'local'], clickhouse: ['system', 'information-schema'] }
   const noBackup = $derived(!!dbKind[kind]?.noBackup)
 
   let loading = $state(editing)
@@ -158,7 +160,7 @@
   }
   const errors = $derived.by(() => {
     const e = {}
-    if (!editing) { const n = nameError(name); if (n) e.name = n; else if (kind === 's3' && name.length < 3) e.name = 'A bucket name needs at least 3 characters.' }
+    if (!editing) { const n = nameError(name); if (n) e.name = n; else if (kind === 's3' && name.length < 3) e.name = 'A bucket name needs at least 3 characters.'; else if (reserved[kind]?.includes(name)) e.name = `${name} is reserved: ${kind} keeps a database of that name for itself.` }
     if (backupOn && !schedule.trim()) e.schedule = 'Enter a backup schedule.'
     if (backupOn && drillOn && !drillSchedule.trim()) e.drill = 'Enter a drill schedule.'
     if (backupOn && drillOn && drillCheck.length > 2000) e.check = 'At most 2000 characters.'

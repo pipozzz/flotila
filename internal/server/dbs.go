@@ -259,6 +259,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
+		if err := app.ReservedDBName(d.Kind, d.Name); err != nil { // new records only
+			httpErr(w, 422, err)
+			return
+		}
 		if _, err := s.store.Get(d.ID); err == nil {
 			httpErr(w, 409, fmt.Errorf("an app named %q exists in this environment", d.Name))
 			return

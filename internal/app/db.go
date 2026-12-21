@@ -60,6 +60,29 @@ func EngineDB(kind, name string) string {
 	return name
 }
 
+// ReservedDBNames are, per kind, the databases a server keeps for itself:
+// a database record whose EngineDB is one of them would point its apps,
+// insights, the console and dumps at the server's own schema. Names only
+// hold lowercase letters, digits and dashes, so the underscore names can
+// only come from ClickHouse (EngineDB turns dashes into underscores).
+var ReservedDBNames = map[string][]string{
+	"postgres":   {"postgres", "template0", "template1"},
+	"mysql":      {"mysql", "sys", "information_schema", "performance_schema"},
+	"mariadb":    {"mysql", "sys", "information_schema", "performance_schema"},
+	"mongodb":    {"admin", "config", "local"},
+	"clickhouse": {"system", "information_schema"},
+}
+
+// ReservedDBName refuses a new database whose name is one of its server's
+// own databases (ReservedDBNames). Checked on create only: an existing
+// record with such a name keeps loading and saving.
+func ReservedDBName(kind, name string) error {
+	if slices.Contains(ReservedDBNames[kind], strings.ToLower(EngineDB(kind, name))) {
+		return fmt.Errorf("name %q is reserved: %s keeps a database of that name for itself (reserved: %s)", name, kind, strings.Join(ReservedDBNames[kind], ", "))
+	}
+	return nil
+}
+
 // S3Region is the region the object storage answers for.
 const S3Region = "garage"
 
