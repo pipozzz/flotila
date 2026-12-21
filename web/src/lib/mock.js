@@ -2706,6 +2706,31 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { ...rec, apps: 0 }
   }
   if (p === '/api/cluster') { tickUpgrade(); return structuredClone(cluster) }
+  if (p === '/api/cluster/control-plane') {
+    const loops = ['autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
+    const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
+    const now = Date.now()
+    return {
+      replica: 'flotila-7f9c4-a1b2c3', version: '0.13.0', started: new Date(now - 3 * 86400e3).toISOString(),
+      schema_version: 2, stored_schema_version: 2, read_only: false, goroutines: 184, heap_bytes: 48_300_000,
+      requests: 182_431, errors_5xx: 37, errors_4xx: 1_204, request_rate: 4.3 + Math.random(), error_rate: 0, in_flight: 2,
+      warnings: 61, errors_logged: 3, events: 2_318, webhook_deliveries: { ok: 412, failed: 6 }, metrics_token: 'stored',
+      last_scrape: new Date(now - 12e3).toISOString(),
+      routes: [
+        { pattern: 'GET /api/apps', requests: 41_220, errors: 0, avg_ms: 38.2 },
+        { pattern: 'GET /api/apps/{name}', requests: 30_118, errors: 4, avg_ms: 22.7 },
+        { pattern: 'GET /api/events', requests: 18_902, errors: 0, avg_ms: 12.1 },
+        { pattern: 'GET /', requests: 12_440, errors: 0, avg_ms: 0.8 },
+        { pattern: 'GET /metrics', requests: 17_280, errors: 0, avg_ms: 3.4 },
+        { pattern: 'PUT /api/apps/{name}', requests: 312, errors: 21, avg_ms: 412.5 },
+      ].sort((a, b) => b.requests - a.requests),
+      loops: loops.map((name, i) => ({
+        name, runs: 1000 + i * 37, errors: name === 'notify' ? 2 : name === 'edge-dns' ? 5 : 0,
+        last_duration_s: name === 'reconcile' ? 1.8 : 0.004 + (i % 5) * 0.03, last_run: new Date(now - ((i * 7) % 60) * 1000).toISOString(),
+        running: name === 'reconcile', lease: lease[name], lease_held: !!lease[name] && i % 2 === 0,
+      })),
+    }
+  }
   if (p === '/api/health/checks') {
     const checks = [
       { id: 'raft', category: 'cluster', title: 'Raft quorum', status: 'ok', finding: '3 servers, tolerates 1 failure(s)', docs: '/guide/cluster' },

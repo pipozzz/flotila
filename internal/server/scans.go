@@ -49,7 +49,7 @@ func (s *Server) Scans(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.scansOnce()
+			s.loopRun("scans", func() { s.scansOnce() })
 		}
 	}
 }

@@ -472,7 +472,7 @@ func (s *Server) StatusSubscriptions(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.statusSubsOnce(ctx, time.Now().UTC())
+			s.loopRun("status-subscriptions", func() { s.statusSubsOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

@@ -143,7 +143,7 @@ func (s *Server) Verifications(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.verifyOnce(ctx)
+			s.loopRun("verify", func() { s.verifyOnce(ctx) })
 		}
 	}
 }

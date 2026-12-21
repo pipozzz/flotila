@@ -44,6 +44,9 @@ func (s *Server) emit(evs ...store.Event) {
 	s.evMu.Lock()
 	defer s.evMu.Unlock()
 	s.evBuf = append(s.evBuf, evs...)
+	for _, e := range evs {
+		cp.events.Inc(e.Type)
+	}
 	if s.evRunning {
 		return
 	}
@@ -607,7 +610,7 @@ func (s *Server) Webhooks(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.webhooksOnce(ctx)
+			s.loopRun("webhooks", func() { s.webhooksOnce(ctx) })
 		}
 	}
 }
@@ -677,18 +680,21 @@ func (s *Server) deliverWebhook(ctx context.Context, h *store.Webhook, now time.
 			d.Attempt = st.Attempts + 1
 			changed = true
 			if d.Error == "" {
+				cp.webhooks.Inc("ok")
 				st.Add(d)
 				st.Cursor, st.Attempts, st.Next = e.Seq, 0, time.Time{}
 				continue
 			}
 			st.Attempts++
 			if st.Attempts >= webhookMaxAttempts {
+				cp.webhooks.Inc("gave_up")
 				d.GaveUp = true
 				st.Add(d)
 				slog.Warn("webhooks: gave up on an event", "webhook", h.ID, "seq", e.Seq, "err", d.Error)
 				st.Cursor, st.Attempts, st.Next = e.Seq, 0, time.Time{}
 				continue
 			}
+			cp.webhooks.Inc("failed")
 			st.Add(d)
 			st.Next = time.Now().UTC().Add(webhookBackoff(st.Attempts))
 			stopped = true

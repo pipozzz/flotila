@@ -252,7 +252,7 @@ func (s *Server) EdgeDNS(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.edgeDNSOnce(ctx)
+			s.loopRun("edge-dns", func() { s.edgeDNSOnce(ctx) })
 		}
 	}
 }

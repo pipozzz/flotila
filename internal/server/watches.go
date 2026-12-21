@@ -190,7 +190,7 @@ func (s *Server) Watches(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.watchesOnce(ctx)
+			s.loopRun("watches", func() { s.watchesOnce(ctx) })
 		}
 	}
 }

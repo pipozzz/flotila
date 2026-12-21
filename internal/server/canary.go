@@ -360,7 +360,7 @@ func (s *Server) Canary(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.canaryOnce(time.Now().UTC())
+			s.loopRun("canary", func() { s.canaryOnce(time.Now().UTC()) })
 		}
 	}
 }

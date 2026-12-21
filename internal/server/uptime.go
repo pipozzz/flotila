@@ -435,7 +435,7 @@ func (s *Server) Uptime(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.uptimeOnce(ctx)
+			s.loopRun("uptime", func() { s.uptimeOnce(ctx) })
 		}
 	}
 }

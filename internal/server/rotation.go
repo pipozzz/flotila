@@ -51,7 +51,7 @@ func (s *Server) Rotations(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.rotationsOnce(time.Now().UTC())
+			s.loopRun("rotations", func() { s.rotationsOnce(time.Now().UTC()) })
 		}
 	}
 }

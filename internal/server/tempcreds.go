@@ -303,7 +303,7 @@ func (s *Server) TempCredentials(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.tempCredsOnce(ctx, time.Now().UTC())
+			s.loopRun("temp-credentials", func() { s.tempCredsOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

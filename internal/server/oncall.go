@@ -511,7 +511,7 @@ func (s *Server) Oncall(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.escalateOnce(time.Now().UTC())
+			s.loopRun("oncall", func() { s.escalateOnce(time.Now().UTC()) })
 		}
 	}
 }

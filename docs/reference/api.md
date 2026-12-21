@@ -137,6 +137,18 @@ GET    /api/health/checks        platform health checks (admin; ?refresh=true, e
 GET    /api/cluster/metrics?range=1h  as the app history: node_cpu, node_memory,
                                  node_disk (percent, a series per node), edge_requests,
                                  edge_traffic (admin)
+GET    /metrics                  the replica's Prometheus metrics (text format), no sign-in:
+                                 Authorization: Bearer <scrape token> (FLOTILA_METRICS_TOKEN, or
+                                 the one generated in flotila/metrics-token); 401 without it; see
+                                 [Cluster](/guide/cluster#control-plane-metrics)
+GET    /api/cluster/control-plane  this replica's own numbers (admin): replica, version, started,
+                                 schema_version, stored_schema_version, read_only(_reason),
+                                 requests, errors_5xx, errors_4xx, request_rate and error_rate
+                                 (per second, last minute), in_flight, warnings, errors_logged,
+                                 events, webhook_deliveries, metrics_token (env|stored|none),
+                                 last_scrape, routes (the 10 busiest: pattern, requests, errors,
+                                 avg_ms), loops [{name, runs, errors, last_duration_s, last_run,
+                                 running, lease, lease_held}]; see [Cluster](/guide/cluster#control-plane-metrics)
 POST   /api/cluster/join         {"pool","edge"} → {"command","expires"}: join a client node (admin)
 POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin)
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)

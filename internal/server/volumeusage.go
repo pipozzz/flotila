@@ -41,7 +41,7 @@ func (s *Server) VolumeUsage(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.volumeUsageOnce(time.Now().UTC())
+			s.loopRun("volume-usage", func() { s.volumeUsageOnce(time.Now().UTC()) })
 		}
 	}
 }

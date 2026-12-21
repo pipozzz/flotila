@@ -2175,6 +2175,33 @@ is the app's. Per-target `sample_limit` and `label_limit` keep one app
 from filling the shared Prometheus. Saved charts are one variable per
 app, replaced whole on save (a list edited by a few people, rarely).
 
+### Control plane metrics
+The control plane exports its own metrics without a Prometheus client
+library: `internal/metrics` writes counters, gauges and fixed-bucket
+histograms in the text format, which is all a scrape needs, and avoids
+a dependency tree for a few dozen series. HTTP requests are labelled by
+the ServeMux pattern the request matched (`r.Pattern`, set on the same
+request the middleware holds), never by the path, so names in URLs
+cannot grow the series; unmatched requests share `none`. Websockets and
+streams stay out of the latency histogram (they would only measure how
+long people watch). The loops get one wrapper (`loopRun`) around each
+tick and the leases one hook in the store's `takeLease`, instead of
+metrics code in thirty loops. Their "errors" are the warnings and errors
+they log: the loops log and carry on rather than return errors, so a
+writer under the log package parses each line's level and message
+prefix and counts it for the loop of that prefix while that loop is
+running; a counting slog handler would have to wrap slog's default
+handler, which deadlocks once it becomes the default. The Nomad API
+calls are not counted: the client's exec needs its transport to be a
+plain `*http.Transport`, so it cannot be wrapped. Every number is per
+replica and in memory; Prometheus sums the replicas, and the Cluster
+page's card says it shows the replica that answered rather than
+aggregating through Nomad. The scrape token is a bearer secret
+(`FLOTILA_METRICS_TOKEN` or generated into `flotila/metrics-token`),
+copied into a variable of the autoscaler's Prometheus task, the only
+path its workload identity can read, which takes one more line in the
+control plane's ACL policy.
+
 ### Config files per service
 A service's `files` live outside the app record, like env: one variable
 per service (`flotila/files/<app>/<service>`, control plane only), so the

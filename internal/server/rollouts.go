@@ -353,7 +353,7 @@ func (s *Server) Rollouts(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.rolloutsOnce()
+			s.loopRun("rollouts", func() { s.rolloutsOnce() })
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"maps"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -27,9 +28,18 @@ var ErrNotFound = errors.New("not found")
 // it is given, which would then filter every later call sharing them.
 var Stale = &api.QueryOptions{AllowStale: true}
 
-type Store struct{ c *api.Client }
+type Store struct {
+	c *api.Client
+	// leaseHook hears each lease taken or missed (OnLease).
+	leaseHook func(path string, held bool, until time.Time)
+}
 
 func New(c *api.Client) *Store { return &Store{c: c} }
+
+// OnLease sets f to be called after each attempt to take a loop's lease:
+// whether this replica holds it, and until when (the control plane's
+// metrics). Set it before the loops start.
+func (s *Store) OnLease(f func(path string, held bool, until time.Time)) { s.leaseHook = f }
 
 // Get returns the app record. Env is loaded from the app's job variable.
 func (s *Store) Get(id string) (*app.App, error) {

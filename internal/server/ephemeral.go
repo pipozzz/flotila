@@ -39,7 +39,7 @@ func (s *Server) Ephemeral(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.ephemeralOnce(time.Now().UTC())
+			s.loopRun("ephemeral", func() { s.ephemeralOnce(time.Now().UTC()) })
 		}
 	}
 }

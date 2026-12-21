@@ -32,7 +32,7 @@ func (s *Server) DBFailover(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.failoverOnce(ctx, time.Now().UTC())
+			s.loopRun("db-failover", func() { s.failoverOnce(ctx, time.Now().UTC()) })
 		}
 	}
 }

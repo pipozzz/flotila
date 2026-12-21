@@ -255,12 +255,14 @@ func (s *Server) LogDrainSync(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if s.writable() != nil {
-				continue
-			}
-			if err := s.syncLogDrains(); err != nil {
-				slog.Warn("log drains: sync", "err", err)
-			}
+			s.loopRun("log-drains", func() {
+				if s.writable() != nil {
+					return
+				}
+				if err := s.syncLogDrains(); err != nil {
+					slog.Warn("log drains: sync", "err", err)
+				}
+			})
 		}
 	}
 }

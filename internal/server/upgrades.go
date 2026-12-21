@@ -303,7 +303,7 @@ func (s *Server) Upgrades(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.upgradeOnce(ctx)
+			s.loopRun("upgrades", func() { s.upgradeOnce(ctx) })
 		}
 	}
 }
