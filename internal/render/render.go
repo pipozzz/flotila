@@ -535,6 +535,16 @@ func BuildPushAuthPath(appName string) string {
 	return "nomad/jobs/" + BuildJobID(appName) + "/build/build"
 }
 
+// BuildSecretsPath is the build task group's variable: the values of
+// source.build_secrets, copied from the app's env when a build starts
+// (the build job cannot read the app's own variable).
+func BuildSecretsPath(appName string) string {
+	return "nomad/jobs/" + BuildJobID(appName) + "/build"
+}
+
+// BuildSecretsDir is where the build task finds one file per build secret.
+const BuildSecretsDir = "/secrets/build"
+
 // BuildOpts configures where builds push.
 type BuildOpts struct {
 	Registry    string // host[:port][/prefix], e.g. registry.internal:5000
@@ -662,6 +672,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 			DestPath:     ptr("secrets/docker/config.json"),
 		},
 	}
+	task.Templates = append(task.Templates, buildSecretTemplates(a)...)
 	task.Resources = &api.Resources{CPU: ptr(1000), MemoryMB: ptr(2048)}
 	tg.Tasks = []*api.Task{task}
 	job.TaskGroups = []*api.TaskGroup{tg}
@@ -745,20 +756,20 @@ CACHE='%[12]s'
 if [ -n "$CACHE" ]; then echo "flotila: build cache %[13]s"; else echo "flotila: build cache off"; fi
 SECRET=""
 [ -n "$GIT_TOKEN" ] && SECRET="--secret id=GIT_AUTH_TOKEN,env=GIT_TOKEN"
-if [ "$B" = static ]; then
+%[14]sif [ "$B" = static ]; then
   mkdir "$W/static"
   echo '%[11]s' | base64 -d > "$W/static/Dockerfile"
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$W/static" \
-    --output '%[7]s' $CACHE $SECRET
+    --output '%[7]s' $CACHE $SECRET "$@"
 fi
 if [ "$B" = dockerfile ]; then
   exec buildctl-daemonless.sh build --progress=plain \
     --frontend dockerfile.v0 \
     --local "context=$CTX" --local "dockerfile=$CTX" \
     --opt 'filename=%[6]s' \
-    --output '%[7]s' $CACHE $SECRET
+    --output '%[7]s' $CACHE $SECRET "$@"
 fi
 case "$(uname -m)" in
   x86_64) A=x86_64 S=%[9]s ;;
@@ -770,13 +781,14 @@ wget -q -O "$W/$F" "https://github.com/railwayapp/railpack/releases/download/v%[
 echo "$S  $W/$F" | sha256sum -c -s -
 tar -xzf "$W/$F" -C "$W" railpack
 mkdir "$W/plan"
-"$W/railpack" prepare "$CTX" --plan-out "$W/plan/railpack-plan.json"
+"$W/railpack" prepare "$CTX" --plan-out "$W/plan/railpack-plan.json"%[15]s
 exec buildctl-daemonless.sh build --progress=plain \
   --frontend gateway.v0 \
   --opt source=ghcr.io/railwayapp/railpack-frontend:v%[8]s \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
-  --output '%[7]s' $CACHE $SECRET`, image, fetch, "", ctx, builder, g.Dockerfile, output,
-		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache))
+  --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
+		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
+		buildArgFlags(g), railpackEnv(g))
 }
 
 // cacheNote is the build log line's description of the cache flags.

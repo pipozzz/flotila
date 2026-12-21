@@ -567,6 +567,13 @@ type GitSource struct {
 	// match to start a build (monorepos); empty: every push builds. Manual
 	// builds and deploy hooks always build (watchpaths.go).
 	WatchPaths []string `json:"watch_paths,omitempty"`
+	// BuildArgs are plain build arguments (name -> value): --build-arg for
+	// a Dockerfile, env of the Railpack plan (app/buildargs.go).
+	BuildArgs map[string]string `json:"build_args,omitempty"`
+	// BuildSecrets are names of the app's env keys given to the build as
+	// BuildKit secrets (RUN --mount=type=secret,id=NAME), never as values
+	// in the record, the job spec, the build log or the image.
+	BuildSecrets []string `json:"build_secrets,omitempty"`
 }
 
 // Build image retention: the default and the bounds of keep_images.
@@ -808,6 +815,7 @@ func (a *App) Validate() error {
 		if g.KeepImages < 0 || g.KeepImages > MaxKeepImages {
 			errs = append(errs, fmt.Errorf("source.keep_images: 1 to %d (0 or omitted: the cluster default)", MaxKeepImages))
 		}
+		errs = append(errs, g.validateBuildArgs()...)
 	}
 	if len(a.Release) > 64 || (len(a.Release) > 0 && a.Release[0] == "") {
 		errs = append(errs, errors.New(`release: 1 to 64 arguments, e.g. ["bin/rails", "db:migrate"]`))

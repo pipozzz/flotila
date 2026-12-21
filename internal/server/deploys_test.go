@@ -66,3 +66,23 @@ func TestCommitLine(t *testing.T) {
 		t.Fatal("accepted a non-SHA")
 	}
 }
+
+func TestSpecChangesBuildArgs(t *testing.T) {
+	old := &app.App{ID: "shop--prod--web", Source: &app.GitSource{Repo: "https://github.com/acme/web", BuildArgs: map[string]string{"VERSION": "1"}},
+		Services: []app.Service{{Name: "web"}}}
+	cur := cloneApp(old)
+	cur.Source = &app.GitSource{Repo: old.Source.Repo, BuildArgs: map[string]string{"VERSION": "2", "NODE_ENV": "production"}, BuildSecrets: []string{"NPM_TOKEN"}}
+	got := map[string]string{}
+	for _, c := range specChanges(deploySpec(old), deploySpec(cur)) {
+		got[c.Path] = fmt.Sprintf("%s %s → %s", c.Kind, c.From, c.To)
+	}
+	for p, w := range map[string]string{
+		"source.build_args.VERSION":  "changed 1 → 2",
+		"source.build_args.NODE_ENV": "added  → production",
+		"source.build_secrets":       `added  → ["NPM_TOKEN"]`,
+	} {
+		if got[p] != w {
+			t.Errorf("%s: %q, want %q (all: %v)", p, got[p], w, got)
+		}
+	}
+}

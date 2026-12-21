@@ -838,6 +838,25 @@ data, so only the project's admins get them.
   wanting one. The glob matcher is our own (stdlib `path.Match` per segment
   plus `**`) so the semantics are fixed and documented, with a directory
   pattern covering what is under it as in `.gitignore`.
+- Build arguments and secrets (`source.build_args`, `source.build_secrets`;
+  `app/buildargs.go`, `render/buildargs.go`, `server/buildargs.go`): a
+  build secret is a name, not a value, so the value has one home (the
+  app's env, with env groups, history and rotation) and the record, the
+  deploy diff and the job spec hold names only. The build job cannot read
+  `nomad/jobs/<app>` (workload identity reaches only its own job's
+  paths), so each build start copies just the named values (resolved like
+  a deploy) into the build group's variable
+  `nomad/jobs/flotila-build-<app>/build`, separate from the task's
+  REGISTRY_AUTH variable and the job's git token so neither write wipes
+  the other. A template per name renders a file under `/secrets/build`,
+  passed as `--secret id=NAME,src=...`: BuildKit mounts it per `RUN` and
+  never into a layer. Build argument values are plain config (shown in
+  diffs) and travel base64-encoded in the script, so neither shell
+  quoting nor Nomad's `${...}` interpolation of task args can change
+  them. Railpack takes every plan variable as a BuildKit secret, so for
+  it both become secrets (`railpack prepare --env`, values from the env
+  or the files). A missing name is refused at save (422), and checked
+  again at build start since env groups can change in between.
 - Builder `auto` (default): the Dockerfile when the context has one,
   Railpack otherwise. Railpack (CLI pinned by version and sha256, downloaded
   by the build; its BuildKit frontend image at the same version) writes a

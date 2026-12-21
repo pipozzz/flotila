@@ -36,10 +36,27 @@
   let mode = $state('image')
   let image = $state('')
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', watch_paths: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '' })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
+  // Build arguments: NAME=value per line (the value may hold = and spaces).
+  function parseBuildArgs(text) {
+    const out = {}
+    for (const line of (text ?? '').split('\n')) {
+      if (!line.trim()) continue
+      const i = line.indexOf('=')
+      out[(i < 0 ? line : line.slice(0, i)).trim()] = i < 0 ? '' : line.slice(i + 1)
+    }
+    return out
+  }
+  function buildArgsError(text) {
+    const names = Object.keys(parseBuildArgs(text))
+    const bad = names.find((k) => !envKeyRe.test(k))
+    if (bad) return `“${bad}” is not a valid name (letters, digits, _).`
+    if (names.length > 50) return 'At most 50 build arguments.'
+    return ''
+  }
   function parseRedirects(text) {
     return text.split('\n').filter((l) => l.trim()).map((l) => { const [from, to, code] = redirectLine(l); return { from, to, ...(code ? { code: +code } : {}) } })
   }
@@ -216,7 +233,7 @@
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -373,6 +390,17 @@
       if (c.schedule.trim().split(/\s+/).length !== 5) e[`c${i}.schedule`] = 'Five fields: minute hour day month weekday.'
       if (!parseCommand(c.command).length) e[`c${i}.command`] = 'Enter the command to run.'
     })
+    if (mode !== 'image') {
+      const ba = buildArgsError(src.build_args)
+      if (ba) e.buildArgs = ba
+      const dup = src.build_secrets.find((k) => k in parseBuildArgs(src.build_args))
+      if (dup) e.buildSecrets = `${dup} is also a build argument.`
+      else if (envMode !== 'clear' && !envGroups.length) {
+        const keys = new Set(envMode === 'replace' ? envRows.map((r) => r.k) : envKeys)
+        const miss = src.build_secrets.filter((k) => !keys.has(k))
+        if (miss.length) e.buildSecrets = `Not in the app's variables: ${miss.join(', ')}.`
+      } else if (envMode === 'clear' && src.build_secrets.length) e.buildSecrets = 'The variables are cleared: no value to give the build.'
+    }
     if (envMode === 'replace') envRows.forEach((r, i) => {
       if ((r.k || r.v) && !envKeyRe.test(r.k)) e[`env${i}`] = 'Invalid variable name.'
     })
@@ -385,7 +413,7 @@
     return e
   })
   const sectionErr = $derived({
-    source: ['name', 'image', 'repo'].some((k) => errors[k]),
+    source: ['name', 'image', 'repo', 'buildArgs', 'buildSecrets'].some((k) => errors[k]),
     services: Object.keys(errors).some((k) => k === 'services' || /^s\d/.test(k)),
     cron: Object.keys(errors).some((k) => /^c\d/.test(k)),
     env: Object.keys(errors).some((k) => k.startsWith('env')),
@@ -407,6 +435,9 @@
       if (+src.keep_images > 0) b.source.keep_images = +src.keep_images
       const wp = mode === 'git' ? src.watch_paths.split('\n').map((l) => l.trim()).filter(Boolean) : []
       if (wp.length) b.source.watch_paths = wp
+      const bargs = parseBuildArgs(src.build_args)
+      if (Object.keys(bargs).length) b.source.build_args = bargs
+      if (src.build_secrets.length) b.source.build_secrets = [...src.build_secrets]
       if (src.builder === 'static') {
         b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
         if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
@@ -716,6 +747,16 @@
               <Field label="Build images to keep" id="f-keep" optional hint="The newest kept in the build registry; images in use (the live one, deploys you can roll back to, previews) always stay. Empty: the cluster default.">
                 <input id="f-keep" class="input mono" type="number" min="1" max="1000" bind:value={src.keep_images} placeholder="20" />
               </Field>
+              <div class="sm:col-span-2">
+                <Field label="Build arguments" id="f-bargs" optional error={err('buildArgs')} hint="NAME=value, one per line: --build-arg for a Dockerfile (ARG NAME), variables for Railpack. Plain values, shown in deploy diffs; use build secrets for credentials.">
+                  <textarea id="f-bargs" class="input mono min-h-16 py-2" rows="3" bind:value={src.build_args} placeholder="NODE_VERSION=22"></textarea>
+                </Field>
+              </div>
+              <div class="sm:col-span-2">
+                <Field label="Build secrets" id="f-bsec" optional error={err('buildSecrets')} hint="Names of this app's variables given to the build as BuildKit secrets: RUN --mount=type=secret,id=NAME in a Dockerfile. Never stored in the image or printed in the build log.">
+                  <TagInput id="f-bsec" bind:values={src.build_secrets} lower={false} max={50} mono placeholder="NPM_TOKEN" validate={(k) => !envKeyRe.test(k) ? 'Letters, digits and _, not starting with a digit.' : k === 'GIT_AUTH_TOKEN' ? 'Reserved for the clone token.' : src.build_secrets.includes(k) ? 'Already listed.' : ''} />
+                </Field>
+              </div>
               <label class="flex items-center gap-2 text-[12.5px] sm:col-span-2"><input type="checkbox" bind:checked={src.cache} class="accent-accent" />Reuse the build cache <span class="text-faint">(layers stored in the build registry; unchanged steps are not built again)</span></label>
               {#if mode === 'git' && !src.conn}
                 <Field label="Access token" id="f-tok" optional hint={hadSource ? 'Leave empty to keep the current one.' : 'For private repositories.'}>

@@ -916,6 +916,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := checkBuildSecrets(&a); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.resolveFiles(&a); err != nil {
 		httpErr(w, 422, err)
 		return

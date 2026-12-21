@@ -77,6 +77,9 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, e
 	if err := s.syncBuildPushAuth(a.ID); err != nil {
 		return "", err
 	}
+	if err := s.syncBuildSecrets(a); err != nil {
+		return "", err
+	}
 	o := s.buildOpts()
 	o.NoCache = noCache
 	if _, _, err := s.nomad.Jobs().Register(render.BuildJob(a, id, ref, o), sysW); err != nil {
@@ -95,6 +98,7 @@ func (s *Server) removeBuilds(name string) error {
 	s.store.DeleteGitHubDeployment(name)
 	s.store.DeleteSkippedBuilds(name)
 	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
+	s.nomad.Variables().Delete(render.BuildSecretsPath(name), sysW)
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
 	return err
 }
@@ -122,8 +126,12 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 		ref = body.Ref
 	}
 	id, err := s.startBuildWith(a, ref, body.NoCache)
+	var bse buildSecretsError
 	if errors.Is(err, errUploadOnly) {
 		httpErr(w, 409, err)
+		return
+	} else if errors.As(err, &bse) {
+		httpErr(w, 422, err)
 		return
 	} else if err != nil {
 		httpErr(w, 502, err)

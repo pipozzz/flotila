@@ -1491,6 +1491,13 @@ GET shows what the last build's file did in `repo_config`
 `watch_paths` (up to 50 globs from the repository root, `**`, `!` excludes):
 a push builds only when one of its changed files matches; skipped pushes show
 in the builds list ([watch paths](../guide/builds.md#watch-paths)).
+`build_args` (name -> value, plain, at most 50, values up to 4 KiB):
+BuildKit build arguments (Railpack: plan variables). `build_secrets`: names
+of the app's env keys given to the build as BuildKit secrets
+(`RUN --mount=type=secret,id=NAME`); the values are never returned, and a
+name not in the app's env (after env groups) is refused with 422, also by
+`POST /api/apps/{id}/build`
+([build arguments and secrets](../guide/builds.md#build-arguments-and-secrets)).
 
 ```json
 PUT /api/apps/api
