@@ -300,11 +300,10 @@ func parseTSVResult(out string, cut bool) *queryResult {
 		res.Message = "OK"
 		return res
 	}
-	unescape := strings.NewReplacer(`\t`, "\t", `\n`, "\n", `\\`, `\`, `\0`, "\x00")
 	split := func(l string) []string {
 		f := strings.Split(l, "\t")
 		for i := range f {
-			f[i] = unescape.Replace(f[i])
+			f[i] = mySQLUnescape.Replace(f[i])
 		}
 		return f
 	}

@@ -164,6 +164,12 @@ background through exec, one per database, leased runs in
 for the whole database, `db_maintenance_failed`; the loop measures the XID
 age for the `db_wraparound` alert and health check; `app/pgmaint.go`,
 `server/pgmaint.go`, `store/dbmaint.go`, `PgMaintenance.svelte`);
+mysql/mariadb insights (the same routes: performance_schema statement
+digests, tables, unused indexes from index usage, redundant indexes worked
+out from `information_schema.STATISTICS`, PROCESSLIST with KILL QUERY or
+CONNECTION, one `mysql -N -B` exec with section markers; `Insights` = MySQL
+`--performance-schema=OFF` when false, MariaDB `=ON` when true,
+`Database.MyArgs`; `server/myinsights.go`, `MySQLInsights.svelte`);
 SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;

@@ -118,9 +118,12 @@ type Database struct {
 	// Failovers are the latest automatic promotes (set by the platform,
 	// never by a PUT; newest last, at most MaxFailoverRecords).
 	Failovers []DBFailoverRecord `json:"failovers,omitempty"`
-	// Insights (postgres): preload pg_stat_statements for the query
-	// statistics (server/insights.go). New databases get it; an omitted
-	// value keeps the stored one; turning it on or off restarts postgres.
+	// Insights: the query statistics of the Insights tab
+	// (server/insights.go, server/myinsights.go). Postgres: preload
+	// pg_stat_statements (new databases get it). MySQL: performance_schema,
+	// on unless this is false. MariaDB: performance_schema, off unless this
+	// is true (it costs memory). An omitted value keeps the stored one;
+	// changing it restarts the database.
 	Insights *bool `json:"insights,omitempty"`
 	// Masking: rules run on this database's copies after a restore
 	// (preview data, environment copies, clones with mask; app/masking.go).
@@ -136,9 +139,28 @@ type Database struct {
 	Maintenance *DBMaintenance `json:"maintenance,omitempty"`
 }
 
-// InsightsOn reports whether postgres runs with pg_stat_statements.
+// InsightsOn reports whether the database runs with its query statistics:
+// pg_stat_statements (postgres) or performance_schema (mysql, mariadb).
 func (d *Database) InsightsOn() bool {
-	return d.Kind == "postgres" && d.Insights != nil && *d.Insights
+	switch d.Kind {
+	case "postgres", "mariadb":
+		return d.Insights != nil && *d.Insights
+	case "mysql":
+		return d.Insights == nil || *d.Insights // the server's default
+	}
+	return false
+}
+
+// MyArgs are the MySQL or MariaDB server options the platform sets (after
+// the image's entrypoint, which puts the server in front of options).
+func (d *Database) MyArgs() []string {
+	switch {
+	case d.Kind == "mariadb" && d.InsightsOn():
+		return []string{"--performance-schema=ON"}
+	case d.Kind == "mysql" && !d.InsightsOn():
+		return []string{"--performance-schema=OFF"}
+	}
+	return nil
 }
 
 // PGArgs are the postgres server options the platform sets.
@@ -507,8 +529,8 @@ func (d *Database) Defaults() {
 func (d *Database) Validate() error {
 	var errs []error
 	errs = append(errs, d.Placement.validate("", false)...)
-	if d.Insights != nil && *d.Insights && d.Kind != "postgres" {
-		errs = append(errs, errors.New("insights: postgres only"))
+	if d.Insights != nil && *d.Insights && d.Kind != "postgres" && d.Kind != "mysql" && d.Kind != "mariadb" {
+		errs = append(errs, errors.New("insights: postgres, mysql and mariadb only"))
 	}
 	errs = append(errs, validMaskRules(d.Kind, d.Masking)...)
 	if err := validIDs(d.ID, d.Project, d.Environment, d.Name); err != nil {

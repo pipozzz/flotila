@@ -86,7 +86,10 @@
   let poolPrefer = $state(false)
   let pools = $state([])
   api.pools().then((ps) => { pools = ps }).catch(() => {})
-  let insights = $state(true) // pg_stat_statements; new databases get it
+  // Query insights: pg_stat_statements (postgres, new databases get it) or
+  // performance_schema (mysql: on by default; mariadb: opt-in, costs memory).
+  let insights = $state(true)
+  const insightKinds = ['postgres', 'mysql', 'mariadb']
   let insights0 = $state(true)
   let maxmemory = $state('') // redis: maxmemory ('' = no limit) and maxmemory-policy
   let maxPolicy = $state('')
@@ -119,6 +122,7 @@
   }
 
   $effect(() => { if (!editing) memory = defaults[kind].mem })
+  $effect(() => { if (!editing) insights = kind !== 'mariadb' })
 
   if (editing) {
     api.db(id).then(({ db }) => {
@@ -126,7 +130,7 @@
       ext0 = ext = db.extensions?.[0] ?? ''
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
-      insights0 = insights = !!db.insights
+      insights0 = insights = db.insights ?? db.kind === 'mysql'
       maxmemory = db.redis?.maxmemory ?? ''; maxPolicy = db.redis?.maxmemory_policy ?? ''; redis0 = `${maxmemory}|${maxPolicy}`
       masking = (db.masking ?? []).map((r) => ({ table: r.table, column: r.column ?? '', kind: r.rule.startsWith('fixed:') ? 'fixed' : r.rule, value: r.rule.startsWith('fixed:') ? r.rule.slice(6) : '' }))
       rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
@@ -186,7 +190,7 @@
     if (kind === 'postgres' && ext) b.extensions = [ext]
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
-    if (kind === 'postgres') b.insights = insights
+    if (insightKinds.includes(kind)) b.insights = insights
     if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
     if (kind === 'redis' && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
@@ -345,14 +349,20 @@
         </div>
       </div>
     {/if}
-    {#if kind === 'postgres'}
+    {#if insightKinds.includes(kind)}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Query insights</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Loads <span class="mono">pg_stat_statements</span> for the slowest and most frequent queries on the Insights tab. Costs a little CPU per query.{#if editing && insights !== insights0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">
+            {#if kind === 'postgres'}Loads <span class="mono">pg_stat_statements</span> for the slowest and most frequent queries on the Insights tab. Costs a little CPU per query.
+            {:else if kind === 'mysql'}Keeps <span class="mono">performance_schema</span> on (MySQL's default) for the slowest and most frequent statements and unused indexes on the Insights tab.
+            {:else}Turns on <span class="mono">performance_schema</span> for the slowest and most frequent statements and unused indexes on the Insights tab. Off by default in MariaDB: it takes some memory (plan about 100 MB more).{/if}
+            {#if editing && insights !== insights0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
         </div>
         <Toggle bind:checked={insights} label="Query insights" />
       </div>
+    {/if}
+    {#if kind === 'postgres'}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Scheduled maintenance</p>

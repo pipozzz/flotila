@@ -943,9 +943,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "warning" (replicas that share a node)},
                                  "placement":{"pool","prefer"} (where the data volume is created;
                                  cannot change later, see [Placement](/guide/placement)),
-                                 "insights":true|false (postgres: preload pg_stat_statements;
-                                 new databases default to true, omitted keeps it, a change
-                                 restarts postgres),
+                                 "insights":true|false (postgres: preload pg_stat_statements,
+                                 new databases default to true; mysql: performance_schema,
+                                 on unless false; mariadb: performance_schema, off unless
+                                 true; omitted keeps it, a change restarts the database),
                                  "masking":[{"table","column","rule"}] (postgres, mysql,
                                  mariadb: rules copies of this database run after their
                                  restore; null, fixed:<v>, email, hash, name, phone, truncate;
@@ -1129,9 +1130,24 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  avg_ttl_ms}],"clients" [{id,addr,name,user,age_s,idle_s,db,
                                  cmd,flags,mem_bytes}],"slowlog" [{id,time,duration_us,
                                  command,client,name}] (null before redis 7)}}; see
-                                 [Redis insights](/guide/databases#redis-insights)
+                                 [Redis insights](/guide/databases#redis-insights);
+                                 mysql, mariadb: {"kind","enabled" (the setting),
+                                 "performance_schema" (on in the running server),
+                                 "statements" (digests collected),"data":{"version",
+                                 "slowest","frequent","heaviest" [{id (digest),query,calls,
+                                 mean_ms,total_ms,rows (sent),rows_examined,errors,
+                                 last_seen}] (null without performance_schema),"tables"
+                                 [{name,engine,rows,table_bytes,index_bytes,total_bytes}],
+                                 "unused_indexes" [{table,name,columns}] (null without
+                                 performance_schema),"redundant_indexes" [{table,name,
+                                 columns,by,by_columns,drop}],"connections" [{pid,user,
+                                 client,database,command,time_s,state,query}],
+                                 "stats_since"}}; see
+                                 [MySQL and MariaDB insights](/guide/databases#mysql-and-mariadb-insights)
 POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer); redis:
-                                 CONFIG RESETSTAT and SLOWLOG RESET
+                                 CONFIG RESETSTAT and SLOWLOG RESET; mysql, mariadb:
+                                 TRUNCATE the statement digests (409 without
+                                 performance_schema)
 GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
                                  database number by MEMORY USAGE, a sample: the scan stops
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,
@@ -1171,6 +1187,9 @@ POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (d
                                  422 for a wrong kind or a system schema, 409 while another
                                  run of the database is in progress or it is not running; in
                                  the audit log with the statement
+                                 redis: /connections/{client id}/kill (CLIENT KILL ID);
+                                 mysql, mariadb: KILL QUERY (cancel) or KILL CONNECTION
+                                 (terminate) of a PROCESSLIST ID, in the audit log
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
                                  "access_key_id","region","databases" (that copy to it)}; the
                                  password and secret key are never returned

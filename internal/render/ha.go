@@ -182,6 +182,7 @@ func myMember(d *app.Database, tg *api.TaskGroup, i int) {
 		server, client, dump = "mariadbd", "mariadb", "mariadb-dump"
 		opts = []string{"--log-slave-updates=ON", "--binlog-format=ROW", "--skip-slave-start", "--expire-logs-days=7"}
 	}
+	opts = append(opts, d.MyArgs()...) // performance_schema
 	t.Env["FLOTILA_MY"], t.Env["FLOTILA_CLIENT"], t.Env["FLOTILA_DUMP"] = d.Kind, client, dump
 	// The relay log's name must not follow the container's host name,
 	// which changes with every allocation.

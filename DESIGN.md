@@ -1586,6 +1586,21 @@ never catches up on the past). The transaction ID age is measured by the
 same loop every 10 minutes into the record, so the alert loop (every 20 s)
 and the health check read a variable instead of exec'ing into every
 database.
+### MySQL and MariaDB insights
+
+The same routes and exec as Postgres, with the `mysql`/`mariadb` client as
+root (the stored password, like the SQL console). The engines disagree on
+JSON functions (`JSON_ARRAYAGG` ordering, MariaDB's `group_concat_max_len`
+truncation), so the batch is plain `-N -B` output, tab-separated with the
+client's own escaping, one result set after each marker row. Redundant
+indexes are computed in Go from `information_schema.STATISTICS` rather
+than `sys.schema_redundant_indexes`: the same answer on MySQL and MariaDB,
+whether or not the sys schema is installed. performance_schema is the one
+cost: on by default in MySQL (kept), off in MariaDB (it takes memory), so
+the existing `Database.Insights` pointer means "MySQL unless false, MariaDB
+only if true", rendered as a server option after the image's entrypoint
+and in the HA members' start script; without it the tab still shows
+what `information_schema` knows.
 
 ### SQL console
 
