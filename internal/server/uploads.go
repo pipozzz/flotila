@@ -98,6 +98,11 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 	sum := hex.EncodeToString(h.Sum(nil))
 	ref := "upload:" + sum[:12]
 	id := newBuildID()
+	if err := s.syncBuildSecrets(a); err != nil {
+		os.Remove(path)
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.syncBuildPushAuth(a.ID); err != nil {
 		os.Remove(path)
 		httpErr(w, 502, err)

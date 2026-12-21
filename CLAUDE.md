@@ -704,7 +704,15 @@ truncated) match none start no build, recorded in
 `flotila/skipped-builds/<app>` and listed as status `skipped` with the
 reason on the Builds tab, `build_skipped` event; unknown files build;
 manual builds and deploy hooks always build; Terraform `source.watch_paths`;
-`server/watchpaths.go`, `store/skippedbuilds.go`, docs/guide/builds.md).
+`server/watchpaths.go`, `store/skippedbuilds.go`, docs/guide/builds.md); build arguments and secrets (a git source's
+`build_args`: plain, base64 in the script, `--opt build-arg:` or Railpack
+plan variables, in deploy diffs; `build_secrets`: names of the app's env
+keys, resolved values copied at build start into the build group's
+variable `nomad/jobs/flotila-build-<app>/build`, a template file per name
+under `/secrets/build` as `--secret id=NAME,src=`, missing names 422 at
+save and build; UI source form, Terraform `source.build_args`/
+`build_secrets`; `app/buildargs.go`, `render/buildargs.go`,
+`server/buildargs.go`, docs/guide/builds.md).
 
 What is planned next: the open GitHub issues.
 

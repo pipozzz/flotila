@@ -108,6 +108,60 @@ failure to export it never fails the build.
   builds then neither import nor export it. The tag stays in the registry
   (retention never deletes it).
 
+## Build arguments and secrets
+
+`source.build_args` are plain build arguments (name and value), and
+`source.build_secrets` names keys of the app's own env that the build gets
+as [BuildKit secrets](https://docs.docker.com/build/building/secrets/):
+
+```yaml
+apps:
+  web:
+    source:
+      repo: https://github.com/acme/web
+      build_args:
+        NODE_VERSION: "22"
+        APP_VERSION: 2.4.1
+      build_secrets: [NPM_TOKEN]   # a key of env (or of an env group)
+    env:
+      NPM_TOKEN: npm_...
+```
+
+```dockerfile
+ARG NODE_VERSION=20
+FROM node:${NODE_VERSION}-alpine
+ARG APP_VERSION
+RUN --mount=type=secret,id=NPM_TOKEN,env=NPM_TOKEN npm ci
+# or as a file: RUN --mount=type=secret,id=NPM_TOKEN cat /run/secrets/NPM_TOKEN
+```
+
+- **Build arguments** go to BuildKit as `--build-arg NAME=value`: the
+  Dockerfile reads them with `ARG NAME`. They are part of the app's record
+  (GET returns them, the [deploy diff](/guide/concepts#deploy-history) shows a changed
+  one), so keep credentials out of them. Names like env names, values up
+  to 4 KiB, at most 50.
+- **Build secrets** are only names: the values stay in the app's env
+  (`env` or env groups, references resolved), are never returned by the
+  API, and BuildKit mounts them only for the `RUN` step that asks for one:
+  they are not in the image's layers, its history or the build log. Each
+  build copies the current values into the build job's own variable, since
+  the build job cannot read the app's. A name missing from the env is
+  refused when the app is saved (422) and fails a build that starts
+  without it.
+- **Railpack** (no Dockerfile) takes both as variables of its build plan:
+  the build steps see them as environment variables, and they steer its
+  detection (`RAILPACK_*`, `NODE_ENV`, ...).
+- The build cache does not notice a secret's new value: after rotating one
+  that a cached step used, rebuild [without the cache](#build-cache).
+- The build log names them (`flotila: build arguments ...`,
+  `flotila: build secrets ...`), never their values.
+
+Set them in the app form under *Build arguments* and *Build secrets*, in
+`flotila.yaml`, or in Terraform (`source.build_args`, `source.build_secrets`).
+`GIT_AUTH_TOKEN` is the clone token's secret (see
+[private repositories](#private-repositories)) and cannot be a build
+secret.
+
 ## Builders
 
 `source.builder` picks how the image is made:

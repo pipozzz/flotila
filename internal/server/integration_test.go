@@ -14767,6 +14767,80 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(204, "DELETE", "/api/git/connections/wp", nil)
 	})
 
+	run("build arguments and secrets", func(t *testing.T) {
+		// source.build_args go to BuildKit in the script; build_secrets
+		// name env keys whose values are copied into the build group's
+		// variable and rendered as files, never into the job or the API.
+		root.t = t
+		const p = "itbargs"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		const secret = "npm_s3cr3t_value"
+		body := func(env map[string]any, secrets ...string) map[string]any {
+			src := map[string]any{"repo": "https://github.com/acme/web", "builder": "dockerfile",
+				"build_args": map[string]any{"NODE_VERSION": "22", "APP_VERSION": "2.4 ${HOME}"}}
+			if len(secrets) > 0 {
+				src["build_secrets"] = secrets
+			}
+			return map[string]any{"source": src, "env": env, "services": []any{map[string]any{"name": "web", "port": 3000}}}
+		}
+		if r := root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"OTHER": "x"}, "NPM_TOKEN")); !strings.Contains(fmt.Sprint(get(r, "error")), "NPM_TOKEN not in the app's env") {
+			t.Fatalf("missing secret: %v", r)
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{"NPM_TOKEN": secret}, "GIT_AUTH_TOKEN"))
+		bad := body(nil)
+		bad["source"].(map[string]any)["build_args"] = map[string]any{"1X": "y"}
+		root.must(422, "PUT", "/api/apps/"+id, bad)
+
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"NPM_TOKEN": secret}, "NPM_TOKEN"))
+		got := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(got, "app", "source", "build_args", "NODE_VERSION") != "22" || fmt.Sprint(get(got, "app", "source", "build_secrets")) != "[NPM_TOKEN]" {
+			t.Fatalf("stored source: %v", get(got, "app", "source"))
+		}
+		if b, _ := json.Marshal(got); strings.Contains(string(b), secret) {
+			t.Fatal("secret value in GET")
+		}
+		sysq := &api.QueryOptions{Namespace: render.SystemNamespace}
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), sysq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := job.TaskGroups[0].Tasks[0]
+		script := task.Config["args"].([]any)[0].(string)
+		for _, w := range []string{`--opt "build-arg:NODE_VERSION=$(echo`, "--secret id=NPM_TOKEN,src=/secrets/build/NPM_TOKEN", `$SECRET "$@"`} {
+			if !strings.Contains(script, w) {
+				t.Fatalf("script misses %q:\n%s", w, script)
+			}
+		}
+		hasTmpl := false
+		for _, tp := range task.Templates {
+			hasTmpl = hasTmpl || *tp.DestPath == "secrets/build/NPM_TOKEN"
+		}
+		if b, _ := json.Marshal(job); !hasTmpl || strings.Contains(string(b), secret) {
+			t.Fatalf("job: template %v, secret in the job %v", hasTmpl, strings.Contains(string(b), secret))
+		}
+		v, _, err := nc.Variables().Peek(render.BuildSecretsPath(id), sysq)
+		if err != nil || v == nil || v.Items["NPM_TOKEN"] != secret || len(v.Items) != 1 {
+			t.Fatalf("build secrets variable: %v %v", v, err)
+		}
+		// The env key cannot go while a build secret names it.
+		root.must(422, "PUT", "/api/apps/"+id, body(map[string]any{}, "NPM_TOKEN"))
+		// A new value reaches the next build.
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"NPM_TOKEN": secret + "2"}, "NPM_TOKEN"))
+		root.must(200, "POST", "/api/apps/"+id+"/build", map[string]any{})
+		if v, _, _ := nc.Variables().Peek(render.BuildSecretsPath(id), sysq); v == nil || v.Items["NPM_TOKEN"] != secret+"2" {
+			t.Fatalf("after a new value: %v", v)
+		}
+		// Without build secrets the variable goes.
+		root.must(200, "PUT", "/api/apps/"+id, body(map[string]any{"NPM_TOKEN": secret}))
+		root.must(200, "POST", "/api/apps/"+id+"/build", map[string]any{})
+		if v, _, _ := nc.Variables().Peek(render.BuildSecretsPath(id), sysq); v != nil {
+			t.Fatalf("variable left: %v", v.Items)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

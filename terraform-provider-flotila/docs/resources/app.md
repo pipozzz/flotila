@@ -377,6 +377,8 @@ Optional:
 
 Optional:
 
+- `build_args` (Map of String) Plain build arguments (name = value): --build-arg for a Dockerfile, variables of the Railpack plan. Shown in deploy diffs; use build_secrets for credentials.
+- `build_secrets` (List of String) Names of the app's env keys given to the build as BuildKit secrets (RUN --mount=type=secret,id=NAME): never in the image, the job or the build log.
 - `cache` (Boolean) Builds reuse the BuildKit cache stored in the build registry (default true); false builds every layer each time.
 - `config_path` (String) A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference.
 - `context` (String) Subdirectory.
