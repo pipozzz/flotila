@@ -17,7 +17,7 @@
       <p class="font-medium">{waiting.length === 1 ? 'A change waits' : `${waiting.length} changes wait`} for an approval (protected environment)</p>
       <ul class="mt-1 grid gap-0.5 text-muted">
         {#each waiting as a (a.id)}
-          <li>{a.summary}{#if a.fields?.length} <span class="mono text-[12px]">({a.fields.join(', ')})</span>{/if}, asked by {a.requested_by} {ago(a.requested)}</li>
+          <li>{a.summary}{#if a.fields?.length} <span class="mono text-[12px]">({a.fields.join(', ')})</span>{/if}, asked by {a.requested_by} {ago(a.requested)}{#if (a.required ?? 1) > 1}; {a.approvals?.length ?? 0} of {a.required} approvals{#if a.approvals?.length} ({a.approvals.map((v) => v.user).join(', ')}){/if}{/if}</li>
         {/each}
       </ul>
     </div>

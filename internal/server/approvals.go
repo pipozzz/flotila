@@ -100,7 +100,7 @@ func (s *Server) gate(op string, h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)
-		writeJSON(w, map[string]any{"approval": viewApproval(a), "status": "pending approval",
+		writeJSON(w, map[string]any{"approval": s.viewOf(a), "status": "pending approval",
 			"message": fmt.Sprintf("environment %s is protected: the change waits for an approval (%s)", env, a.ID)})
 	}
 }
@@ -466,6 +466,8 @@ type approvalView struct {
 	// Stale: the app, database or env group changed since the request;
 	// approving needs "force".
 	Stale bool `json:"stale,omitempty"`
+	// Missing: approvals still needed (pending ones).
+	Missing int `json:"missing,omitempty"`
 }
 
 func viewApproval(a *store.Approval) approvalView {
@@ -516,20 +518,43 @@ func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
 			q.Get("project") != "" && a.Project != q.Get("project") || q.Get("target") != "" && a.Target != q.Get("target") {
 			continue
 		}
-		v := viewApproval(a)
-		v.Approvers, v.Stale = s.approversOf(a), s.stale(a)
-		out = append(out, v)
+		out = append(out, s.viewOf(a))
 	}
 	writeJSON(w, out)
 }
 
 func (s *Server) approversOf(a *store.Approval) string {
-	if p, err := s.store.GetProject(a.Project); err == nil {
-		if pe := p.ProtectionOf(a.Environment); pe != nil {
-			return pe.Approvers
-		}
+	if pe := s.protectionFor(a); pe != nil {
+		return pe.Approvers
 	}
 	return ""
+}
+
+// protectionFor: the protection of the approval's environment now (nil:
+// no longer protected, one approval applies it).
+func (s *Server) protectionFor(a *store.Approval) *app.ProtectedEnv {
+	if p, err := s.store.GetProject(a.Project); err == nil {
+		return p.ProtectionOf(a.Environment)
+	}
+	return nil
+}
+
+// viewOf: the API's view with the approvers team, the approvals still
+// missing and staleness.
+func (s *Server) viewOf(a *store.Approval) approvalView {
+	v := viewApproval(a)
+	pe := s.protectionFor(a)
+	if pe != nil {
+		v.Approvers = pe.Approvers
+	}
+	if a.Status == store.ApprovalPending {
+		v.Required = pe.RequiredApprovals()
+		v.Missing = max(0, v.Required-len(a.Approvals))
+		v.Stale = s.stale(a)
+	} else if v.Required == 0 {
+		v.Required = max(1, len(a.Approvals))
+	}
+	return v
 }
 
 func (s *Server) loadApproval(w http.ResponseWriter, r *http.Request) (*store.Approval, uint64, bool) {
@@ -553,9 +578,7 @@ func (s *Server) getApproval(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v := viewApproval(a)
-	v.Approvers, v.Stale = s.approversOf(a), s.stale(a)
-	writeJSON(w, v)
+	writeJSON(w, s.viewOf(a))
 }
 
 // mayApprove: an admin of the project, or a member of the environment's
@@ -597,76 +620,122 @@ func readDecision(r *http.Request) (decisionReq, error) {
 	return d, nil
 }
 
-// approve: POST /api/approvals/{id}/approve {"comment"}: apply the change
-// as it was asked for, through its handler.
+// approve: POST /api/approvals/{id}/approve {"comment","force"}: one
+// user's approval. Below the environment's required count it is recorded
+// (check-and-set: concurrent approvers retry, none is lost); the approval
+// that reaches it applies the change as it was asked for, through its
+// handler, as that approver.
 func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 	d, err := readDecision(r)
 	if err != nil {
 		httpErr(w, 400, err)
 		return
 	}
-	a, idx, ok := s.loadApproval(w, r)
-	if !ok {
-		return
-	}
 	id := who(r)
-	if a.Status != store.ApprovalPending {
-		httpErr(w, 409, fmt.Errorf("the change is %s", a.Status))
-		return
-	}
-	if err := s.mayApprove(id, a); err != nil {
-		httpErr(w, 403, err)
-		return
-	}
-	// During a deploy freeze only an admin of the project applies changes.
-	if f := s.frozenIn(a.Project, a.Environment, time.Now()); f != nil {
-		if !id.roleIn(a.Project).Allows(auth.Admin) {
-			writeFrozen(w, f, a.Project, a.Environment)
+	noted := false
+	for attempt := 0; ; attempt++ {
+		a, idx, ok := s.loadApproval(w, r)
+		if !ok {
 			return
 		}
-		addAuditNote(r, "approved during a freeze: "+frozenMsg(f, a.Project, a.Environment))
-	}
-	if !d.Force && s.stale(a) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(409)
-		json.NewEncoder(w).Encode(map[string]any{"stale": true,
-			"error": fmt.Sprintf("%s changed since %s asked for this change: review it again and approve with force to apply it anyway", strings.ReplaceAll(a.Target, app.Sep, "/"), a.RequestedBy)})
-		return
-	}
-	h := s.gateOps()[opOf(a)]
-	if h == nil {
-		httpErr(w, 500, fmt.Errorf("no handler for %s %s", a.Kind, a.Action))
-		return
-	}
-	// Taken first (check-and-set), so two approvers cannot both apply it.
-	// The body may carry env values: kept only while the change waits.
-	body := a.Body
-	a.Status, a.DecidedBy, a.Decided, a.Comment, a.Body = store.ApprovalApproved, id.Name, time.Now().UTC(), d.Comment, ""
-	if err := s.store.UpdateApproval(a, idx); errors.Is(err, store.ErrChanged) {
-		httpErr(w, 409, errors.New("someone decided meanwhile"))
-		return
-	} else if err != nil {
-		httpErr(w, 500, err)
-		return
-	}
-	code, msg := s.replay(r, a, body, h)
-	if code >= 300 {
-		var e struct {
-			Error string `json:"error"`
+		if a.Status != store.ApprovalPending {
+			httpErr(w, 409, fmt.Errorf("the change is %s", a.Status))
+			return
 		}
-		a.Status, a.Error = store.ApprovalFailed, msg
-		if json.Unmarshal([]byte(msg), &e) == nil && e.Error != "" {
-			a.Error = e.Error
+		if err := s.mayApprove(id, a); err != nil {
+			httpErr(w, 403, err)
+			return
 		}
-		if cur, ci, err := s.store.GetApproval(a.ID); err == nil {
-			cur.Status, cur.Error = a.Status, a.Error
-			s.store.UpdateApproval(cur, ci)
+		need := s.protectionFor(a).RequiredApprovals()
+		if a.ApprovedBy(id.Name) {
+			httpErr(w, 409, fmt.Errorf("you approved this change already (%d of %d): %s", len(a.Approvals), need, missingNote(need-len(a.Approvals))))
+			return
 		}
+		// During a deploy freeze only an admin of the project approves.
+		if f := s.frozenIn(a.Project, a.Environment, time.Now()); f != nil {
+			if !id.roleIn(a.Project).Allows(auth.Admin) {
+				writeFrozen(w, f, a.Project, a.Environment)
+				return
+			}
+			if !noted {
+				addAuditNote(r, "approved during a freeze: "+frozenMsg(f, a.Project, a.Environment))
+				noted = true
+			}
+		}
+		final := len(a.Approvals)+1 >= need
+		if final && !d.Force && s.stale(a) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(409)
+			json.NewEncoder(w).Encode(map[string]any{"stale": true,
+				"error": fmt.Sprintf("%s changed since %s asked for this change: review it again and approve with force to apply it anyway", strings.ReplaceAll(a.Target, app.Sep, "/"), a.RequestedBy)})
+			return
+		}
+		h := s.gateOps()[opOf(a)]
+		if h == nil {
+			httpErr(w, 500, fmt.Errorf("no handler for %s %s", a.Kind, a.Action))
+			return
+		}
+		now := time.Now().UTC()
+		a.Approvals = append(a.Approvals, store.ApprovalVote{User: id.Name, At: now, Comment: d.Comment})
+		a.Required = need
+		if !final {
+			if err := s.store.UpdateApproval(a, idx); errors.Is(err, store.ErrChanged) && attempt < 5 {
+				continue // another approver at the same time: count again
+			} else if errors.Is(err, store.ErrChanged) {
+				httpErr(w, 409, errors.New("the change was being decided meanwhile: try again"))
+				return
+			} else if err != nil {
+				httpErr(w, 500, err)
+				return
+			}
+			left := need - len(a.Approvals)
+			addAuditNote(r, fmt.Sprintf("approval %d of %d", len(a.Approvals), need))
+			v := s.viewOf(a)
+			writeJSON(w, map[string]any{"approval": v, "status": "partially approved", "approvals": len(a.Approvals),
+				"required": need, "missing": left, "message": fmt.Sprintf("approved %d of %d: %s", len(a.Approvals), need, missingNote(left))})
+			return
+		}
+		// Taken first (check-and-set), so two approvers cannot both apply
+		// it. The body may carry env values: kept only while the change
+		// waits.
+		body := a.Body
+		a.Status, a.DecidedBy, a.Decided, a.Comment, a.Body = store.ApprovalApproved, id.Name, now, d.Comment, ""
+		if err := s.store.UpdateApproval(a, idx); errors.Is(err, store.ErrChanged) && attempt < 5 {
+			continue
+		} else if errors.Is(err, store.ErrChanged) {
+			httpErr(w, 409, errors.New("someone decided meanwhile"))
+			return
+		} else if err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+		code, msg := s.replay(r, a, body, h)
+		if code >= 300 {
+			var e struct {
+				Error string `json:"error"`
+			}
+			a.Status, a.Error = store.ApprovalFailed, msg
+			if json.Unmarshal([]byte(msg), &e) == nil && e.Error != "" {
+				a.Error = e.Error
+			}
+			if cur, ci, err := s.store.GetApproval(a.ID); err == nil {
+				cur.Status, cur.Error = a.Status, a.Error
+				s.store.UpdateApproval(cur, ci)
+			}
+		}
+		if code >= 300 {
+			w.WriteHeader(code)
+		}
+		writeJSON(w, map[string]any{"approval": s.viewOf(a), "result": json.RawMessage(msgJSON(msg))})
+		return
 	}
-	if code >= 300 {
-		w.WriteHeader(code)
+}
+
+func missingNote(n int) string {
+	if n == 1 {
+		return "1 more approval needed"
 	}
-	writeJSON(w, map[string]any{"approval": viewApproval(a), "result": json.RawMessage(msgJSON(msg))})
+	return fmt.Sprintf("%d more approvals needed", n)
 }
 
 func errNote(e string) string {
@@ -721,7 +790,7 @@ func (s *Server) replay(r *http.Request, a *store.Approval, body string, h http.
 	}
 	rec := httptest.NewRecorder()
 	h(rec, req)
-	s.audit(id.Name, a.Method, req, rec.Code, fmt.Sprintf("via %s, approval %s asked by %s", rid.Via, a.ID, a.RequestedBy))
+	s.audit(id.Name, a.Method, req, rec.Code, fmt.Sprintf("via %s, approval %s asked by %s, approved by %s", rid.Via, a.ID, a.RequestedBy, strings.Join(a.ApproverNames(), ", ")))
 	return rec.Code, strings.TrimSpace(rec.Body.String())
 }
 
@@ -759,26 +828,42 @@ func (s *Server) reject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, viewApproval(a))
+	writeJSON(w, s.viewOf(a))
 }
 
-// approvalEvents: requested and decided approvals since from, for the
-// notifications (events approval_requested, approval_decided).
+// approvalEvents: requested, partly approved and decided approvals since
+// from, for the notifications (events approval_requested,
+// approval_partial, approval_decided).
 func (s *Server) approvalEvents(from time.Time) []event {
 	all, err := s.store.ListApprovals()
 	if err != nil {
 		return nil
 	}
+	return approvalEventsOf(all, from)
+}
+
+func approvalEventsOf(all []*store.Approval, from time.Time) []event {
 	var out []event
 	for _, a := range all {
 		if !a.Requested.Before(from) {
 			out = append(out, event{Key: "approval/" + a.ID + "/requested", Event: "approval_requested", Name: a.Target, Project: a.Project,
 				Detail: fmt.Sprintf("%s in %s, asked by %s; approve or reject it in flotila (%s)", a.Summary, a.Environment, a.RequestedBy, a.ID), Time: a.Requested})
 		}
+		for i, v := range a.Approvals {
+			// The approval that applied it is the decision.
+			if v.At.Before(from) || (a.Status == store.ApprovalApproved || a.Status == store.ApprovalFailed) && i == len(a.Approvals)-1 {
+				continue
+			}
+			need := max(a.Required, i+2)
+			out = append(out, event{Key: "approval/" + a.ID + "/approved/" + v.User, Event: "approval_partial", Name: a.Target, Project: a.Project,
+				Detail: fmt.Sprintf("%s in %s: approved by %s (%d of %d), %s (%s; asked by %s)", a.Summary, a.Environment, v.User, i+1, need, missingNote(need-i-1), a.ID, a.RequestedBy), Time: v.At})
+		}
 		if a.Status != store.ApprovalPending && !a.Decided.IsZero() && !a.Decided.Before(from) {
 			by := a.DecidedBy
 			if by == "" {
 				by = "nobody in 7 days"
+			} else if a.Status != store.ApprovalRejected && len(a.Approvals) > 1 {
+				by = strings.Join(a.ApproverNames(), ", ")
 			}
 			out = append(out, event{Key: "approval/" + a.ID + "/decided", Event: "approval_decided", Name: a.Target, Project: a.Project,
 				Detail: fmt.Sprintf("%s in %s: %s (%s; asked by %s)%s", a.Summary, a.Environment, a.Status, by, a.RequestedBy, errNote(cmpOr(a.Error, a.Comment))), Time: a.Decided})

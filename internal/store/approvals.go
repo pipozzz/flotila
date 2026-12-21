@@ -45,9 +45,37 @@ type Approval struct {
 	Decided     time.Time         `json:"decided,omitzero"`
 	Comment     string            `json:"comment,omitempty"`
 	Error       string            `json:"error,omitempty"` // applying it failed
+	// Approvals: who approved so far, in order (one entry per user). The
+	// change is applied by the approval that reaches Required; its
+	// approver is DecidedBy.
+	Approvals []ApprovalVote `json:"approvals,omitempty"`
+	// Required: approvals the change needs, as the environment asked when
+	// the last approval was given (0 in old records: 1).
+	Required int `json:"required,omitempty"`
 	// Base fingerprints the target when the change was asked for (empty:
 	// not tracked), so approving notices a change made meanwhile.
 	Base string `json:"base,omitempty"`
+}
+
+// ApprovalVote is one user's approval of a waiting change.
+type ApprovalVote struct {
+	User    string    `json:"user"`
+	At      time.Time `json:"at"`
+	Comment string    `json:"comment,omitempty"`
+}
+
+// ApprovedBy: the user approved the change already.
+func (a *Approval) ApprovedBy(user string) bool {
+	return slices.ContainsFunc(a.Approvals, func(v ApprovalVote) bool { return v.User == user })
+}
+
+// ApproverNames: the users who approved, in order.
+func (a *Approval) ApproverNames() []string {
+	out := make([]string, len(a.Approvals))
+	for i, v := range a.Approvals {
+		out[i] = v.User
+	}
+	return out
 }
 
 func (s *Store) PutApproval(a *Approval) error {

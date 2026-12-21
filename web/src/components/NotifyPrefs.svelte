@@ -11,7 +11,7 @@
   // The events most people want first; the rest under "More events".
   const common = [
     ['deploy_failed', 'Deploy failed'], ['deploy_succeeded', 'Deploy succeeded'], ['build_failed', 'Build failed'],
-    ['alerts', 'Alerts (incidents)'], ['approval_requested', 'Approval waiting for me'], ['access_requested', 'Access request waiting for me'],
+    ['alerts', 'Alerts (incidents)'], ['approval_requested', 'Approval waiting for me'], ['approval_partial', 'Approval partly given, waiting for more'], ['access_requested', 'Access request waiting for me'],
   ]
   const mine = ['deploy_failed', 'deploy_succeeded', 'deploy_verified']
   const zones = (() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['UTC'] } })()

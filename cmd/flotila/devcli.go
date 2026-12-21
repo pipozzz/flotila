@@ -1466,6 +1466,21 @@ type cliApproval struct {
 	Comment     string    `json:"comment"`
 	Error       string    `json:"error"`
 	Stale       bool      `json:"stale"`
+	Required    int       `json:"required"`
+	Missing     int       `json:"missing"`
+	Approvals   []struct {
+		User string    `json:"user"`
+		At   time.Time `json:"at"`
+	} `json:"approvals"`
+}
+
+// approvedBy: "alice, bob".
+func (a cliApproval) approvedBy() string {
+	var names []string
+	for _, v := range a.Approvals {
+		names = append(names, v.User)
+	}
+	return strings.Join(names, ", ")
 }
 
 // cmdApprovals: flotila approvals [-all] | approve ID [-force] | reject ID [-m comment].
@@ -1501,6 +1516,13 @@ func cmdApprovals(args []string) error {
 			if len(a.Fields) > 0 {
 				fmt.Printf("    fields: %s\n", strings.Join(a.Fields, ", "))
 			}
+			if a.Status == "pending" && a.Required > 1 {
+				fmt.Printf("    approvals: %d of %d", len(a.Approvals), a.Required)
+				if len(a.Approvals) > 0 {
+					fmt.Printf(" (%s)", a.approvedBy())
+				}
+				fmt.Println()
+			}
 			if a.Stale {
 				fmt.Println("    changed since it was asked for: approve with -force after checking it")
 			}
@@ -1523,6 +1545,15 @@ func cmdApprovals(args []string) error {
 		a := out.cliApproval
 		if out.Approval != nil {
 			a = *out.Approval
+		}
+		if pos[0] == "approve" && a.Status == "pending" {
+			// Required approvals: this one is recorded, more are missing.
+			fmt.Printf("%s: approved %d of %d (%s); waiting for %d more from other approvers\n", a.Summary, len(a.Approvals), a.Required, a.approvedBy(), a.Missing)
+			return nil
+		}
+		if a.Status == "approved" && len(a.Approvals) > 1 {
+			fmt.Printf("%s: approved by %s and applied\n", a.Summary, a.approvedBy())
+			return nil
 		}
 		fmt.Printf("%s: %s\n", a.Summary, a.Status)
 		return nil

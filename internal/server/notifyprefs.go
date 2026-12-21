@@ -181,9 +181,11 @@ func (s *Server) mayHear(id identity, e event) bool {
 		return false
 	}
 	switch e.Event {
-	case "approval_requested":
-		ap, _, err := s.store.GetApproval(strings.TrimSuffix(strings.TrimPrefix(e.Key, "approval/"), "/requested"))
-		return err == nil && s.mayApprove(id, ap) == nil
+	case "approval_requested", "approval_partial":
+		// Those who may still approve it.
+		apID, _, _ := strings.Cut(strings.TrimPrefix(e.Key, "approval/"), "/")
+		ap, _, err := s.store.GetApproval(apID)
+		return err == nil && s.mayApprove(id, ap) == nil && !ap.ApprovedBy(id.Name)
 	case "access_requested":
 		all, _ := s.store.ListAccess()
 		i := slices.IndexFunc(all, func(a *store.AccessRequest) bool { return "access/"+a.ID == e.Key })
