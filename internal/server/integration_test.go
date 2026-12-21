@@ -16563,7 +16563,8 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 				kinds[e.Event]++
 			}
 		}
-		if kinds["deploy_scheduled"] != 4 || kinds["scheduled_deploy_done"] != 2 || kinds["scheduled_deploy_failed"] != 1 {
+		// The events come from the records: the removed (cancelled) one has none.
+		if kinds["deploy_scheduled"] != 3 || kinds["scheduled_deploy_done"] != 2 || kinds["scheduled_deploy_failed"] != 1 {
 			t.Fatalf("events: %v", kinds)
 		}
 		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(time.Second) {
