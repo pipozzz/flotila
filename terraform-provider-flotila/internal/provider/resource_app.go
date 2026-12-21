@@ -33,6 +33,7 @@ type sourceModel struct {
 	Git        types.String `tfsdk:"git"`
 	Upload     types.Bool   `tfsdk:"upload"`
 	Cache      types.Bool   `tfsdk:"cache"`
+	KeepImages types.Int64  `tfsdk:"keep_images"`
 }
 
 type linkModel struct {
@@ -540,6 +541,7 @@ type apiApp struct {
 		Git        string `json:"git,omitempty"`
 		Upload     bool   `json:"upload,omitempty"`
 		Cache      *bool  `json:"cache,omitempty"`
+		KeepImages int64  `json:"keep_images,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
@@ -636,6 +638,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"upload":      schema.BoolAttribute{Optional: true, Description: "No repository: the app is built only from directories uploaded with flotila deploy -dir."},
 			"ref":         schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
 			"cache":       schema.BoolAttribute{Optional: true, Description: "Builds reuse the BuildKit cache stored in the build registry (default true); false builds every layer each time."},
+			"keep_images": schema.Int64Attribute{Optional: true, Description: "Newest build images kept in the build registry (1-1000; default: the cluster's, 20). Images in use (the current one, deploys of the rollback window, running allocations) are always kept."},
 			"dockerfile":  schema.StringAttribute{Optional: true},
 			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
 			"config_path": schema.StringAttribute{Optional: true, Description: "A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference."},
@@ -825,6 +828,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if !m.Source.Cache.IsNull() && !m.Source.Cache.IsUnknown() {
 			src["cache"] = m.Source.Cache.ValueBool()
+		}
+		if !m.Source.KeepImages.IsNull() && !m.Source.KeepImages.IsUnknown() && m.Source.KeepImages.ValueInt64() > 0 {
+			src["keep_images"] = m.Source.KeepImages.ValueInt64()
 		}
 		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
 			if p := strPtr(v); p != nil && *p != "" {
@@ -1048,7 +1054,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			pr = *prior
 			m.Source.Token = prior.Token
 		} else {
-			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull()}
+			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null()}
 		}
 		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
 		m.Source.Upload = pr.Upload
@@ -1060,6 +1066,12 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			m.Source.Cache = types.BoolValue(*a.Source.Cache)
 		} else if a.Source.Cache == nil && !pr.Cache.IsNull() && !pr.Cache.IsUnknown() {
 			m.Source.Cache = types.BoolValue(true)
+		}
+		m.Source.KeepImages = pr.KeepImages
+		if a.Source.KeepImages > 0 {
+			m.Source.KeepImages = types.Int64Value(a.Source.KeepImages)
+		} else if !pr.KeepImages.IsUnknown() && !pr.KeepImages.IsNull() && pr.KeepImages.ValueInt64() > 0 {
+			m.Source.KeepImages = types.Int64Null()
 		}
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
 		m.Source.Git = optString(a.Source.Git, pr.Git)

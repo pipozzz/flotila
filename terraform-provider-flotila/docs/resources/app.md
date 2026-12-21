@@ -365,6 +365,7 @@ Optional:
 - `dockerfile` (String)
 - `git` (String) Name of a GitLab or Gitea/Forgejo connection (System → Git connections): builds clone with its token, flotila adds the repository's webhook, merge/pull requests get previews.
 - `github` (String) Name of a GitHub App connection (System → GitHub): builds get a short-lived token for the repository, pushes build and pull requests get previews without a webhook per app.
+- `keep_images` (Number) Newest build images kept in the build registry (1-1000; default: the cluster's, 20). Images in use (the current one, deploys of the rollback window, running allocations) are always kept.
 - `ref` (String) Branch, tag or commit (default main).
 - `repo` (String) https URL (required unless upload).
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.

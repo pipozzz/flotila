@@ -1063,6 +1063,43 @@ function buildsFor(id) {
   ])
 }
 
+// Build images (GET /api/apps/{id}/images): 26 builds of a git app, the
+// newest 20 kept, two older ones in use (rollback window, a preview).
+const buildImages = {}
+function imagesFor(id) {
+  return (buildImages[id] ??= Array.from({ length: 26 }, (_, i) => {
+    const t = new Date(Date.now() - (i * 26 + 3) * 3600e3)
+    const tag = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-') + '-' + (0xa1b2c3 + i * 7919).toString(16).slice(-6)
+    const use = i === 0 ? ['the image of app ' + id, 'deploy #41 (rollback)', 'running'] : i === 22 ? ['deploy #29 (rollback)'] : i === 24 ? ['the image of app ' + id.replace(/--[^-]+--/, '--pr-412--')] : []
+    return { tag, digest: 'sha256:' + (i * 2654435761 >>> 0).toString(16).padStart(8, '0') + 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8', size: 148e6 + ((i * 7349) % 9000) * 1e4,
+      created: t.toISOString(), kept: use.length ? 'in use' : i < 20 ? 'newest' : '', in_use: use.length ? use : undefined }
+  }))
+}
+let retention = { keep_images: 0, off: false }
+const retentionRun = { last: new Date(Date.now() - 22 * 60e3).toISOString(), apps: 9, deleted: 4, freed: 612e6, total_deleted: 187, registry: 'registry.example.com' }
+function imagesMock(method, id, tag, body) {
+  const a = appDetail(id).app
+  const keep = a.source?.keep_images || retention.keep_images || 20
+  const list = imagesFor(id)
+  if (method === 'DELETE') {
+    const img = list.find((x) => x.tag === tag) ?? fail(404, `no image registry.example.com/${id}:${tag}`)
+    if (img.in_use) fail(409, 'in use: ' + img.in_use.join(', '))
+    buildImages[id] = list.filter((x) => x !== img)
+    return { deleted: tag, digest: img.digest, size: img.size }
+  }
+  list.forEach((x, i) => { if (!x.in_use) x.kept = i < keep ? 'newest' : '' })
+  return { registry: 'registry.example.com', repository: 'registry.example.com/' + id, keep, retention: !retention.off, images: structuredClone(list),
+    cache: { tag: 'buildcache', digest: 'sha256:9c1f00d2be7a4410c3d6ae1c0d6b5e98f1a3b0e4c2d1f9e8a7b6c5d4e3f2a1b0', size: 391e6, kept: 'build cache' } }
+}
+function retentionMock(method, p, body) {
+  if (p.endsWith('/run')) return { ...retentionRun, last: new Date().toISOString(), deleted: 0, freed: 0 }
+  if (method === 'PUT') {
+    if (body.keep_images < 0 || body.keep_images > 1000) fail(422, 'keep_images: 1 to 1000 (0: the default, 20)')
+    retention = { keep_images: body.keep_images || 0, off: !!body.off }
+  }
+  return { ...retention, default_keep_images: 20, registry: 'registry.example.com', last_run: retentionRun }
+}
+
 // Deploy explanations: plausible crashes on a missing secret; the other
 // apps are fine. A version (Deploys tab) explains plausible's deploy 3
 // (and 2: a failing command health check).
@@ -2783,6 +2820,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return null
   }
   if (p === '/api/components' || p.startsWith('/api/components/')) return componentsMock(method, p, body)
+  if (p.startsWith('/api/registry/retention')) return retentionMock(method, p, body)
   if (p === '/api/registry' || p === '/api/registry/test') return registryMock(method, p, body)
   if (p === '/api/scanning' || p.startsWith('/api/scans') || /^\/api\/apps\/[^/]+\/(scan|packages)$/.test(p)) return scanMock(method, p, body, url)
   if (p === '/api/edge/waf') return wafMock(url.searchParams.get('domain'))
@@ -3563,6 +3601,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/run$/))) return cronMock('POST', decodeURIComponent(m[1]), decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/builds$/))) return structuredClone(buildsFor(decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/images(?:\/([^/]+))?$/))) return imagesMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/explain$/))) return explainMock(decodeURIComponent(m[1]), url.searchParams.get('version'))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/traffic$/))) return trafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h', url.searchParams.get('service') || '')
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/traffic$/))) return projectTrafficMock(decodeURIComponent(m[1]), url.searchParams.get('range') || '24h')
@@ -4376,8 +4415,7 @@ function compView(d) {
 }
 const compVars = {
   edge: [{ name: 'caddy_image', type: 'string', default: 'ghcr.io/pipozzz/flotila-caddy:2.11-3' }, { name: 'http_port', type: 'number', default: '80' }, { name: 'https_port', type: 'number', default: '443' }],
-  registry: [{ name: 'domain', type: 'string', default: '', required: true, description: 'Domain the edge serves the registry on (TLS); builds push and nodes pull there.' }, { name: 'image', type: 'string', default: 'ghcr.io/project-zot/zot:v2.1.24' },
-    { name: 'keep_tags', type: 'number', default: '20' }, { name: 'keep_pulled_days', type: 'number', default: '30' }],
+  registry: [{ name: 'domain', type: 'string', default: '', required: true, description: 'Domain the edge serves the registry on (TLS); builds push and nodes pull there.' }, { name: 'image', type: 'string', default: 'ghcr.io/project-zot/zot:v2.1.24' }],
   logs: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-logs:v1.55.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '8000', description: 'Oldest days are dropped beyond this much disk.' }],
   'log-collector': [{ name: 'image', type: 'string', default: 'timberio/vector:0.63.0-alpine' }],
   traces: [{ name: 'image', type: 'string', default: 'victoriametrics/victoria-traces:v0.13.0' }, { name: 'retention', type: 'string', default: '7d' }, { name: 'max_disk_mb', type: 'number', default: '4000', description: 'Oldest days are dropped beyond this much disk.' }],

@@ -7,6 +7,7 @@
   import Copy from '../components/Copy.svelte'
   import ComponentInstall from '../components/ComponentInstall.svelte'
   import RegistrySettings from '../components/RegistrySettings.svelte'
+  import ImageRetention from '../components/ImageRetention.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -36,6 +37,7 @@
   let installOpen = $state(false)
   function openInstall(c) { installKey = c.key; installOpen = true }
   let registryOpen = $state(false)
+  let retentionOpen = $state(false)
   // Saved settings of a registry not installed yet: install it next.
   function registrySaved(r) { load(); if (!r.component.installed) openInstall({ key: 'registry' }) }
 
@@ -111,6 +113,7 @@
           <div class="mt-auto flex flex-wrap items-center gap-2 pt-4">
             {#if c.key === 'registry'}
               <button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" onclick={() => (registryOpen = true)}><Icon name="key" class="size-3.5" />Storage and login</button>
+              <button type="button" class="btn-outline h-8 px-2.5 text-[12.5px]" onclick={() => (retentionOpen = true)}><Icon name="layers" class="size-3.5" />Image retention</button>
             {/if}
             {#if !c.installed && c.managed_on}
               <a class="btn-outline h-8 px-2.5 text-[12.5px]" href={managedLink[c.managed_on]}>Set up on the {c.managed_on} page</a>
@@ -150,3 +153,4 @@
 
 <ComponentInstall bind:open={installOpen} key={installKey} ondone={load} />
 <RegistrySettings bind:open={registryOpen} ondone={registrySaved} />
+<ImageRetention bind:open={retentionOpen} />

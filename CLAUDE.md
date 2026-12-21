@@ -617,7 +617,16 @@ error pages by the `flotila_route` var; domain + path once, other projects'
 domains refused in putApp (`server/paths.go`); not with sign_in,
 sleep_after, slo, redirect_from, RPS autoscaling; traffic filtered by path;
 `app/paths.go`, `render/edgetmpl_test.go` renders the whole edge template,
-docs/guide/edge.md).
+docs/guide/edge.md); build image retention (hourly under a lease: per app
+the newest `source.keep_images` build tags (default 20, cluster default in
+`flotila/registry/retention`) plus those in use (app records, deploy
+records, running allocations' versions, undeployed builds), deleted by
+digest through the registry API, never `buildcache` or a digest a kept tag
+shares, deleted apps' repositories from the catalog; zot keeps every tag
+and GCs blobs; `GET/DELETE /api/apps/{id}/images`, `/api/registry/retention`
+(+ `/run`), Images card on the Builds tab, Image retention on Components;
+`server/imageretention.go`, `registry/retention.go`, `store/imageretention.go`,
+docs/guide/builds.md).
 
 What is planned next: the open GitHub issues.
 

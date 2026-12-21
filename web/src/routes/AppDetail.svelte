@@ -41,6 +41,7 @@
   import PreviewData from '../components/PreviewData.svelte'
   import VolumeSizes from '../components/VolumeSizes.svelte'
   import SaveTemplate from '../components/SaveTemplate.svelte'
+  import BuildImages from '../components/BuildImages.svelte'
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
@@ -320,6 +321,7 @@
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
         </div>
       </div>
+      <BuildImages {id} class="mt-4" />
     {:else if tab === 'config'}
       {#if app}
         <div class="grid gap-4 lg:grid-cols-2">
