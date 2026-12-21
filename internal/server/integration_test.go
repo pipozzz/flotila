@@ -15512,10 +15512,11 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if job.Meta[render.SpecMeta] != want || !strings.Contains(resticArgs(job), "--keep-tag flotila-pinned") {
 			t.Fatalf("not re-rendered: %v %s", job.Meta, resticArgs(job))
 		}
-		// Done for this version: the loop does nothing; a forced run
-		// finds the job current.
+		// Done for this version: the loop does nothing (it returns the
+		// last run unchanged); a forced run finds the job current.
+		first := run.Last
 		s.loopRun("rerender", func() { run, err = s.rerenderOnce(time.Now().UTC(), false, "") })
-		if err != nil || slices.Contains(run.Updated, bid) || run.Version != Version {
+		if err != nil || !run.Last.Equal(first) || run.Version != Version {
 			t.Fatalf("second run %+v: %v", run, err)
 		}
 		v := root.must(200, "POST", "/api/system/rerender", nil)
