@@ -208,7 +208,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 	w.Write(out)
 }
 
-func isPreview(env string) bool { return strings.HasPrefix(env, "pr-") }
+func isPreview(env string) bool { return strings.HasPrefix(env, "pr-") || app.IsBranchPreviewEnv(env) }
 
 // state returns the project's apps and databases by ID.
 func (s *Server) state(project string) (map[string]*app.App, map[string]*app.Database, error) {
@@ -529,6 +529,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	want.Budget.Normalize()
 	if want.Previews != nil && want.Previews.Max == 0 {
 		want.Previews.Max = 5
+	}
+	if want.Previews != nil && len(want.Previews.Branches) > 0 && want.Previews.MaxBranches == 0 {
+		want.Previews.MaxBranches = app.DefaultMaxBranches
 	}
 	if old == nil {
 		if want.Terminal != nil && *want.Terminal == (app.TerminalPolicy{}) {

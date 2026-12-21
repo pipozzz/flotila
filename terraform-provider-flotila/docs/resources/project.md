@@ -140,8 +140,10 @@ Required:
 
 Optional:
 
+- `branches` (List of String) Branch previews: glob patterns of branches (e.g. feature/*; ** spans segments, ! excludes) whose pushes get a preview environment br-<slug>; deleting the branch removes it.
 - `data` (Attributes List) What a preview's databases (and apps' volumes) start with; without an entry they start empty. (see [below for nested schema](#nestedatt--previews--data))
 - `max` (Number) Open previews at most (default 5).
+- `max_branches` (Number) Branch previews at most (default 5 when branches is set).
 - `sleep_after` (String) The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after.
 
 <a id="nestedatt--previews--data"></a>

@@ -237,14 +237,17 @@ GET    /api/system/rerender      platform jobs re-rendered after an upgrade (adm
 POST   /api/system/rerender      re-render every backup, drill and WAL job now: re-registers those
                                  this version renders otherwise (spec hash in meta flotila.spec);
                                  → the same view (409 while another replica runs it)
-GET    /api/projects             with environments and app/database counts
+GET    /api/projects             with environments and app/database counts; "branch_previews":
+                                 {"<env>":{"branch","repo","created"}} for branch previews
 PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"cpu","memory_mb",
                                  "apps","databases","volumes","volume_gb"}} (admin); only empty
                                  environments can be removed; omitted quota is kept, {} removes it
                                  "previews":{"from","domain","max","sleep_after","data":[{"db",
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
-                                 {"app","mode":"volumes","max_age","skip_services"}]}: see
-                                 [Pull request previews](/guide/previews)
+                                 {"app","mode":"volumes","max_age","skip_services"}],
+                                 "branches":["feature/*",…],"max_branches"}: see
+                                 [Pull request previews](/guide/previews); branches: pushes to
+                                 matching branches get br-<slug> (max_branches, default 5)
                                  "protected":[{"environment","approvers","required"}]: deploy
                                  approvals, required 1-3 approvals from distinct users (default 1)
                                  (an admin of the project; omitted keeps them, [] removes them),
@@ -1587,12 +1590,15 @@ GET    /api/dbs/{id}/upgrade   on the new database: {"upgrade": {from, from_vers
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
                                  or X-Gitlab-Token, secret from GET /api/apps/{id}; → {"status":
                                  "building","build_id"} or {"status":"skipped","reason"} (no
-                                 changed file matches source.watch_paths)
+                                 changed file matches source.watch_paths); a push to or the
+                                 deletion of another branch of an app in previews.from answers
+                                 the branch preview's result ({"status":"created"|"building"|
+                                 "deleted"|"ignored","environment","branch",…})
 POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)
 POST   /hooks/git/{name}         a git connection's webhook (GitLab: push, tag push, merge
                                  request; Gitea/Forgejo: push, pull_request); a push answers
                                  {"status":"ok","builds":{app: build ID | "skipped: <reason>" |
-                                 "error: ..."}}
+                                 "error: ..."},"previews":{project: branch preview result}}
 ```
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the

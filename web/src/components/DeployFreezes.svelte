@@ -9,7 +9,7 @@
   import { toast } from '../lib/toast.svelte.js'
 
   let { p, save } = $props() // save(freezes, message)
-  const envs = $derived(p.environments.filter((e) => !/^pr-\d+$/.test(e)))
+  const envs = $derived(p.environments.filter((e) => !/^(pr-\d+$|br-)/.test(e)))
   const list = $derived(p.freezes ?? [])
 
   let open = $state(false)

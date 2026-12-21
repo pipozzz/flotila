@@ -67,6 +67,9 @@ type projectView struct {
 	NextFreeze map[string]*app.FreezeState `json:"next_freeze,omitempty"`
 	// Ephemeral: environments with an expiry (ephemeral.go).
 	Ephemeral map[string]ephemeralView `json:"ephemeral,omitempty"`
+	// BranchPreviews: the branch each branch preview environment shows
+	// (branchpreviews.go).
+	BranchPreviews map[string]store.BranchPreview `json:"branch_previews,omitempty"`
 }
 
 // contents counts the apps and databases of a project per environment.
@@ -115,7 +118,7 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		if !who(r).sees(p.Name) {
 			continue
 		}
-		v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}, Ephemeral: eph[p.Name]}
+		v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}, Ephemeral: eph[p.Name], BranchPreviews: s.branchPreviewsOf(p)}
 		if len(p.Freezes) > 0 {
 			now := time.Now()
 			v.Frozen, v.NextFreeze = map[string]*app.FreezeState{}, map[string]*app.FreezeState{}
@@ -372,11 +375,21 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 	if p.Previews != nil && p.Previews.Max == 0 {
 		p.Previews.Max = 5
 	}
+	if p.Previews != nil && len(p.Previews.Branches) > 0 && p.Previews.MaxBranches == 0 {
+		p.Previews.MaxBranches = app.DefaultMaxBranches
+	}
 	if err := p.Validate(); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
-	if old, err := s.store.GetProject(p.Name); err == nil {
+	old, oldErr := s.store.GetProject(p.Name)
+	for _, e := range p.Environments {
+		if app.IsBranchPreviewEnv(e) && (oldErr != nil || !slices.Contains(old.Environments, e)) {
+			httpErr(w, 422, fmt.Errorf("environment %s: names starting with %s are kept for branch previews", e, app.BranchEnvPrefix))
+			return
+		}
+	}
+	if err := oldErr; err == nil {
 		apps, dbs, err := s.contents(p.Name)
 		if err != nil {
 			httpErr(w, 500, err)
@@ -448,6 +461,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.DeleteSigningKey(name); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	if err := s.store.DeleteBranchPreviews(name); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
@@ -537,6 +554,10 @@ func (s *Server) cloneEnvironment(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, err)
 			return
 		}
+	}
+	if app.IsBranchPreviewEnv(body.Name) {
+		httpErr(w, 422, fmt.Errorf("environment %s: names starting with %s are kept for branch previews", body.Name, app.BranchEnvPrefix))
+		return
 	}
 	var vdata map[string]string
 	if len(data) > 0 && app.ValidSegment("environment", body.Name) == nil && !slices.Contains(p.Environments, body.Name) {
@@ -841,6 +862,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	if err := s.store.DeleteEphemeral(p.Name, env); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return out, err
 	}
+	s.forgetBranchPreview(p.Name, env)
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
 	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })
 	p.DropFreezeEnv(env)

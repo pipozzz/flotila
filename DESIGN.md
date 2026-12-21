@@ -2714,6 +2714,23 @@ must be recent (`max_age`) so a preview never silently starts from a
 months-old copy; a missing repository fails at once instead of retrying.
 The record goes when its database does (the preview closed).
 
+Branch previews (`previews.branches`) reuse the same open/rebuild/close
+helpers (`openPreview`, `rebuildPreview`, `closePreview`); only the
+trigger differs: a push to a matching branch, a push with a zero `after`
+for the deletion. The environment is `br-<slug>`, because a branch name
+does not fit the environment alphabet: lowercase, dashes, cut to 27
+characters, and `br-<slug>-<hash>` when two branches slug alike. Since the
+name is lossy, the branch each environment previews is kept apart in
+`flotila/branch-previews/<project>` (check-and-set), and pushes and
+deletions look the branch up there instead of recomputing the name; a
+record whose environment is gone is ignored and dropped by
+`removeEnvironment`. Pushes to the preview's own apps are not built by the
+ordinary push loop (that skips every preview environment) but by the
+branch preview path, so per-app webhooks (which only the source app has)
+and connections behave alike and watch paths apply to both. The limit is
+separate from the pull requests' `max` so a busy branch pattern cannot
+starve request previews.
+
 `PATCH /api/apps/{id}` turns the stored app (with its env and backup source)
 into JSON, applies the merge patch, and runs the PUT handler: one code path
 for validation and deploy.

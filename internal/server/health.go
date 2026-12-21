@@ -603,7 +603,7 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 		return []healthCheck{unknownCheck(id, cat, title, err)}
 	}
 	temp := s.temporaryEnvs()
-	isTemp := func(project, env string) bool { return previewEnvRe.MatchString(env) || temp[project+"/"+env] }
+	isTemp := func(project, env string) bool { return app.IsPreviewEnv(env) || temp[project+"/"+env] }
 	var none, failed, stale []string
 	covered := 0
 	judge := func(name, job string, schedule string) {

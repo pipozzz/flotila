@@ -857,6 +857,11 @@ type Previews struct {
 	// Data: what the previews' databases start with (PreviewData);
 	// databases without an entry start empty.
 	Data []PreviewData `json:"data,omitempty"`
+	// Branches: glob patterns of branches whose pushes get a preview
+	// br-<slug> too (app/branchpreview.go); MaxBranches bounds them
+	// (DefaultMaxBranches when 0).
+	Branches    []string `json:"branches,omitempty"`
+	MaxBranches int      `json:"max_branches,omitempty"`
 }
 
 // PreviewEnv is the environment of pull request n.
@@ -865,11 +870,7 @@ func PreviewEnv(n int) string { return fmt.Sprintf("pr-%d", n) }
 // PreviewDomain is a service's domain in a preview: one label below Domain,
 // so one wildcard certificate covers every preview.
 func (pv *Previews) PreviewDomain(n int, app, svc string) string {
-	l := fmt.Sprintf("pr-%d-%s", n, app)
-	if svc != "web" {
-		l += "-" + svc
-	}
-	return l + "." + pv.Domain
+	return pv.EnvDomain(PreviewEnv(n), app, svc)
 }
 
 // Validate checks names and preview settings.
@@ -941,6 +942,7 @@ func (p *Project) Validate() error {
 			}
 		}
 		errs = append(errs, validatePreviewData(pv.Data)...)
+		errs = append(errs, validateBranchPatterns(pv.Branches, pv.MaxBranches)...)
 	}
 	return errors.Join(errs...)
 }

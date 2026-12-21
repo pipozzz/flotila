@@ -29,6 +29,9 @@ type previewsModel struct {
 	SleepAfter types.String `tfsdk:"sleep_after"`
 	// Data: what each database starts with in a preview.
 	Data []previewDataModel `tfsdk:"data"`
+	// Branches: glob patterns of branches previewed on push.
+	Branches    types.List  `tfsdk:"branches"`
+	MaxBranches types.Int64 `tfsdk:"max_branches"`
 }
 
 type previewDataModel struct {
@@ -216,11 +219,13 @@ type apiProject struct {
 	Description  string   `json:"description,omitempty"`
 	Environments []string `json:"environments"`
 	Previews     *struct {
-		From       string           `json:"from"`
-		Domain     string           `json:"domain"`
-		Max        int64            `json:"max,omitempty"`
-		SleepAfter string           `json:"sleep_after,omitempty"`
-		Data       []apiPreviewData `json:"data,omitempty"`
+		From        string           `json:"from"`
+		Domain      string           `json:"domain"`
+		Max         int64            `json:"max,omitempty"`
+		SleepAfter  string           `json:"sleep_after,omitempty"`
+		Data        []apiPreviewData `json:"data,omitempty"`
+		Branches    []string         `json:"branches,omitempty"`
+		MaxBranches int64            `json:"max_branches,omitempty"`
 	} `json:"previews,omitempty"`
 	Protected []struct {
 		Environment string `json:"environment"`
@@ -253,10 +258,12 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"environments": schema.ListAttribute{Required: true, ElementType: types.StringType, Description: "e.g. [\"production\", \"staging\"]"},
 			"previews": schema.SingleNestedAttribute{Optional: true, Description: "PR previews: copy an environment per pull request.",
 				Attributes: map[string]schema.Attribute{
-					"from":        schema.StringAttribute{Required: true, Description: "Environment to copy, e.g. staging."},
-					"domain":      schema.StringAttribute{Required: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>."},
-					"max":         schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
-					"sleep_after": schema.StringAttribute{Optional: true, Description: "The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after."},
+					"from":         schema.StringAttribute{Required: true, Description: "Environment to copy, e.g. staging."},
+					"domain":       schema.StringAttribute{Required: true, Description: "Services get pr-<n>-<app>[-<service>].<domain>."},
+					"max":          schema.Int64Attribute{Optional: true, Computed: true, Description: "Open previews at most (default 5)."},
+					"sleep_after":  schema.StringAttribute{Optional: true, Description: "The previews' web services sleep after this long without requests (e.g. 30m), unless they set their own sleep_after."},
+					"branches":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Branch previews: glob patterns of branches (e.g. feature/*; ** spans segments, ! excludes) whose pushes get a preview environment br-<slug>; deleting the branch removes it."},
+					"max_branches": schema.Int64Attribute{Optional: true, Computed: true, Description: "Branch previews at most (default 5 when branches is set)."},
 					"data": schema.ListNestedAttribute{Optional: true, Description: "What a preview's databases (and apps' volumes) start with; without an entry they start empty.",
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 							"db":            schema.StringAttribute{Optional: true, Description: "The database's name in the source environment (not for mode volumes)."},
@@ -366,6 +373,12 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 		}
 		if v := strPtr(m.Previews.SleepAfter); v != nil && *v != "" {
 			p["sleep_after"] = *v
+		}
+		if bs := strList(ctx, m.Previews.Branches); len(bs) > 0 {
+			p["branches"] = bs
+		}
+		if v := intPtr(m.Previews.MaxBranches); v != nil {
+			p["max_branches"] = *v
 		}
 		if m.Previews.Data != nil {
 			data := []apiPreviewData{}
@@ -505,10 +518,10 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	if p.Previews == nil {
 		m.Previews = nil
 	} else {
-		sleep := types.StringNull()
+		sleep, branches := types.StringNull(), types.ListNull(types.StringType)
 		var priorData []previewDataModel
 		if m.Previews != nil {
-			sleep, priorData = m.Previews.SleepAfter, m.Previews.Data
+			sleep, priorData, branches = m.Previews.SleepAfter, m.Previews.Data, m.Previews.Branches
 		}
 		var data []previewDataModel
 		if priorData != nil || len(p.Previews.Data) > 0 {
@@ -531,7 +544,8 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			}
 		}
 		m.Previews = &previewsModel{From: types.StringValue(p.Previews.From), Domain: types.StringValue(p.Previews.Domain), Max: types.Int64Value(p.Previews.Max),
-			SleepAfter: optString(p.Previews.SleepAfter, sleep), Data: data}
+			SleepAfter: optString(p.Previews.SleepAfter, sleep), Data: data,
+			Branches: listOf(p.Previews.Branches, branches), MaxBranches: types.Int64Value(p.Previews.MaxBranches)}
 	}
 	if m.Protected != nil { // only when managed here
 		prot := []protectedModel{}

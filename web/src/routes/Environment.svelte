@@ -126,7 +126,7 @@
       {@const sel = e === env}
       <a bind:this={tabs[i]} role="tab" href={href.env(projectName, e)} aria-selected={sel} tabindex={sel ? 0 : -1} onkeydown={(ev) => tabKey(ev, i)}
         class="relative inline-flex shrink-0 items-center gap-2 px-3 pb-2.5 pt-1 text-[13.5px] font-medium {sel ? 'text-ink' : 'text-muted hover:text-ink'}">
-        {#if /^pr-\d+$/.test(e)}<Icon name="branch" class="size-3.5 text-info" />{/if}{e}
+        {#if /^(pr-\d+$|br-)/.test(e)}<Icon name="branch" class="size-3.5 text-info" />{/if}{e}
         <span class="rounded-full bg-surface-3 px-1.5 text-[11px] tabular-nums text-muted">{counts[e]}</span>
         {#if sel}<span class="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" style="box-shadow:0 0 12px var(--accent)"></span>{/if}
       </a>

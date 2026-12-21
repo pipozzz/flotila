@@ -44,7 +44,8 @@
   let { project } = $props()
   const p = $derived(fleet.projects.find((x) => x.name === project))
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`
-  const isPreview = (e) => /^pr-\d+$/.test(e)
+  const isPreview = (e) => /^pr-\d+$/.test(e) || e.startsWith('br-')
+  const isBranchPreview = (e) => e.startsWith('br-')
   const count = (e) => (p?.apps?.[e] ?? 0) + (p?.dbs?.[e] ?? 0)
   const empty = $derived(!!p && p.environments.every((e) => count(e) === 0))
 
@@ -167,6 +168,8 @@
   let pvDomain = $state('')
   let pvMax = $state(5)
   let pvSleep = $state('') // '' = previews do not sleep
+  let pvBranches = $state('') // branch patterns, one per line or comma separated
+  let pvMaxBranches = $state(5)
   let pvTried = $state(false)
   let pvBusy = $state(false)
   let pvLoadedFor = ''
@@ -178,6 +181,8 @@
     pvDomain = p.previews?.domain ?? ''
     pvMax = p.previews?.max ?? 5
     pvSleep = p.previews?.sleep_after ?? ''
+    pvBranches = (p.previews?.branches ?? []).join('\n')
+    pvMaxBranches = p.previews?.max_branches || 5
     pvVol = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode === 'volumes').map((d) => [d.app, { on: true, max_age: d.max_age ?? '', skip: [...(d.skip_services ?? [])] }]))
     pvData = Object.fromEntries((p.previews?.data ?? []).filter((d) => d.mode !== 'volumes').map((d) => [d.db, {
       mode: d.mode, max_age: d.max_age ?? '', app: d.app ?? '',
@@ -213,16 +218,19 @@
   const pvDataErr = $derived(Object.entries(pvData).find(([, d]) => d.mode === 'seed' && (!d.app || !d.command.trim())) ? 'A seed needs an app and a command.' : '')
   const dataKey = (d) => (d.mode === 'volumes' ? '~' + d.app : d.db)
   const sameData = (a, b) => JSON.stringify(a ?? []) === JSON.stringify([...(b ?? [])].sort((x, y) => dataKey(x).localeCompare(dataKey(y))))
+  const branchList = () => pvBranches.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean)
+  const pvBranchErr = $derived(branchList().length && branchList().every((x) => x.startsWith('!')) ? 'At least one pattern that is not an exclude (!).' : branchList().length > 20 ? 'At most 20 patterns.' : '')
+  const sameBranches = () => JSON.stringify(branchList()) === JSON.stringify(p.previews?.branches ?? []) && (!branchList().length || pvMaxBranches === (p.previews?.max_branches || 5))
   const pvErr = $derived(pvOn && !domainRe.test(pvDomain.trim()) ? 'A domain, e.g. preview.example.com; point *.preview.example.com at the edge.' : '')
-  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '') || !sameData(dataList(), p.previews?.data)))))
+  const pvChanged = $derived(!!p && (pvOn !== !!p.previews || (pvOn && (pvFrom !== p.previews?.from || pvDomain.trim() !== p.previews?.domain || pvMax !== p.previews?.max || pvSleep !== (p.previews?.sleep_after ?? '') || !sameData(dataList(), p.previews?.data) || !sameBranches()))))
   const previewEnvs = $derived((p?.environments ?? []).filter(isPreview))
   async function savePreviews(e) {
     e.preventDefault()
     pvTried = true
-    if (pvErr || pvDataErr) return
+    if (pvErr || pvDataErr || pvBranchErr) return
     pvBusy = true
     try {
-      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}), ...(dataList().length ? { data: dataList() } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
+      await put({ previews: pvOn ? { from: pvFrom, domain: pvDomain.trim(), max: pvMax, ...(pvSleep ? { sleep_after: pvSleep } : {}), ...(dataList().length ? { data: dataList() } : {}), ...(branchList().length ? { branches: branchList(), max_branches: pvMaxBranches } : {}) } : null }, pvOn ? 'Preview environments on' : 'Preview environments off')
       pvTried = false
     } catch (e) { toast(e.message, 'bad') } finally { pvBusy = false }
   }
@@ -279,7 +287,7 @@
         <li class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
           <span class="flex size-8 items-center justify-center rounded-lg {isPreview(e) ? 'bg-info/10 text-info' : 'bg-surface-2 text-muted'}"><Icon name={isPreview(e) ? 'branch' : 'layers'} class="size-4" /></span>
           <a href={href.env(project, e)} class="mono min-w-0 flex-1 text-[14px] font-medium hover:text-accent">{e}
-            {#if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
+            {#if isBranchPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info" title="Removed when the branch is deleted">branch {p.branch_previews?.[e]?.branch ?? 'preview'}</span>{:else if isPreview(e)}<span class="ml-2 rounded-md bg-info/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-info">PR preview</span>{/if}
             {#if p.previews?.from === e}<span class="ml-2 rounded-md bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-accent">previews copy this</span>{/if}
             {#if p.ephemeral?.[e]}{@const x = p.ephemeral[e]}<span class="ml-2 rounded-md px-1.5 py-0.5 font-sans text-[11px] font-semibold {x.status === 'failed' ? 'bg-bad/10 text-bad' : 'bg-warn/10 text-warn'}" title="{x.status === 'failed' ? 'Removal failed: ' + x.error : 'Removed at ' + new Date(x.expires).toLocaleString()}{x.created_by ? ' · created by ' + x.created_by : ''}">{x.status === 'failed' ? 'removal failed' : x.status === 'deleting' ? 'removing…' : left(x.expires)}</span>{/if}
           </a>
@@ -376,7 +384,7 @@
       <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info/10 text-info"><Icon name="branch" class="size-5" /></span>
       <div class="min-w-0 flex-1">
         <h2 id="h-pv" class="text-[15px] font-semibold">Pull request previews</h2>
-        <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes.</p>
+        <p class="mt-0.5 text-[13px] text-muted">Every open pull or merge request gets its own environment <code class="mono">pr-&lt;n&gt;</code>: a copy of one environment, with the request's branch built and deployed. It is torn down when the request closes. Pushed branches matching the patterns below get <code class="mono">br-&lt;branch&gt;</code> the same way, torn down when the branch is deleted.</p>
       </div>
       <Toggle bind:checked={pvOn} id="pv-on" label="Preview environments" />
     </div>
@@ -397,6 +405,14 @@
           <select id="pv-sleep" class="input" bind:value={pvSleep}>
             {#each [['', 'Never'], ['15m', 'after 15 minutes'], ['30m', 'after 30 minutes'], ['1h', 'after 1 hour'], ['6h', 'after 6 hours'], ['24h', 'after 24 hours']] as [v, l] (v)}<option value={v}>{l}</option>{/each}
           </select>
+        </Field>
+      </div>
+      <div class="mt-4 grid gap-4 sm:grid-cols-[1.4fr_auto]">
+        <Field label="Branch previews" id="pv-branches" error={pvTried ? pvBranchErr : ''} hint="Branch patterns, one per line: * stays within a segment, ** spans segments, ! excludes. Empty: only pull requests get previews.">
+          <textarea id="pv-branches" class="input mono min-h-[4.5rem]" rows="3" bind:value={pvBranches} placeholder={'feature/*\n!feature/wip-*'} aria-invalid={pvTried && !!pvBranchErr}></textarea>
+        </Field>
+        <Field label="Branches at most" id="pv-max-branches" hint="Branch previews at once.">
+          <Stepper id="pv-max-branches" bind:value={pvMaxBranches} min={1} max={50} />
         </Field>
       </div>
       {#if pvDbs.length}
@@ -476,7 +492,7 @@
         </fieldset>
       {/if}
       <p class="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><Icon name="alert" class="size-3.5 text-warn" />Previews get the copied environment's secrets, so requests from forks are never deployed. Point the repository's webhook at the app's webhook URL.</p>
-      {#if previewEnvs.length}<p class="mt-2 text-[12.5px] text-muted">Running now: {#each previewEnvs as e, i (e)}<a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a>{i < previewEnvs.length - 1 ? ', ' : ''}{/each}</p>{/if}
+      {#if previewEnvs.length}<p class="mt-2 text-[12.5px] text-muted">Running now: {#each previewEnvs as e, i (e)}<a class="mono text-accent hover:underline" href={href.env(project, e)}>{e}</a>{#if p.branch_previews?.[e]}<span class="text-faint"> ({p.branch_previews[e].branch})</span>{/if}{i < previewEnvs.length - 1 ? ', ' : ''}{/each}</p>{/if}
     {/if}
     <div class="mt-4 flex justify-end"><button class="btn-primary" disabled={pvBusy || !pvChanged}>{pvBusy ? 'Saving…' : 'Save previews'}</button></div>
   </form>

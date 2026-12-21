@@ -374,15 +374,31 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 func (s *Server) repoEvent(w http.ResponseWriter, r *http.Request, body []byte, kind, ref, after string, deleted bool, apps []*app.App, comment func(project string, number int)) {
 	switch kind {
 	case "push":
+		ch := parsePush(body)
+		// Branch previews, once per project.
+		previews := map[string]any{}
+		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			for _, a := range apps {
+				if _, done := previews[a.Project]; done {
+					continue
+				}
+				if _, res := s.branchPush(r, a, branch, after, deleted, ch); res != nil {
+					previews[a.Project] = res
+				}
+			}
+		}
 		if deleted {
-			writeJSON(w, map[string]string{"status": "ignored", "reason": "branch deleted"})
+			out := map[string]any{"status": "ignored", "reason": "branch deleted"}
+			if len(previews) > 0 {
+				out = map[string]any{"status": "ok", "previews": previews}
+			}
+			writeJSON(w, out)
 			return
 		}
 		builds := map[string]string{}
-		ch := parsePush(body)
 		for _, a := range apps {
-			if previewEnvRe.MatchString(a.Environment) {
-				continue // previews rebuild on pull request events
+			if app.IsPreviewEnv(a.Environment) {
+				continue // previews rebuild on pull request events and through branchPush
 			}
 			if ref != "refs/heads/"+a.Source.Ref && ref != "refs/tags/"+a.Source.Ref {
 				continue
@@ -402,7 +418,11 @@ func (s *Server) repoEvent(w http.ResponseWriter, r *http.Request, body []byte, 
 				builds[a.ID] = id
 			}
 		}
-		writeJSON(w, map[string]any{"status": "ok", "builds": builds})
+		out := map[string]any{"status": "ok", "builds": builds}
+		if len(previews) > 0 {
+			out["previews"] = previews
+		}
+		writeJSON(w, out)
 	case "pull_request":
 		pr, _, err := parsePullRequest(r, body)
 		if err != nil {
@@ -606,7 +626,7 @@ func (s *Server) githubDeploy(ctx context.Context, g *store.GitHubApp, owner, re
 	cur, err := s.store.GetGitHubDeployment(a.ID)
 	if err != nil || cur.Build != build {
 		id, err := github.CreateDeployment(ctx, ghClient(), t.Token, owner, repo, github.DeploymentRequest{Ref: sha, Environment: a.Environment,
-			Description: "flotila: " + a.ID, Transient: previewEnvRe.MatchString(a.Environment), Production: a.Environment == "production"})
+			Description: "flotila: " + a.ID, Transient: app.IsPreviewEnv(a.Environment), Production: a.Environment == "production"})
 		if err != nil {
 			slog.Warn("github: create deployment", "app", a.ID, "err", err)
 			return

@@ -251,7 +251,13 @@ multi-service apps (web with domains, workers; `start_timeout` per
 service, a first deploy gets at least 10 min, `render.startTimeout`); PATCH;
 PR previews (GitHub/GitLab; `previews.data` per database: the
 source's latest backup restored or a seed run of the preview's app, a
-loop under a lease, `server/previewdata.go`); environment copy (with a
+loop under a lease, `server/previewdata.go`; branch previews: pushes to
+branches matching `previews.branches` globs copy `from` to `br-<slug>`
+(`-<hash>` on collision), rebuilt on push with watch paths, removed when
+the branch is deleted, `max_branches` default 5, branch per environment in
+`flotila/branch-previews/<project>` and `branch_previews` on the project
+list; `app/branchpreview.go`, `server/branchpreviews.go`,
+`store/branchpreviews.go`); environment copy (with a
 `ttl`: ephemeral, removed by a loop under a lease when it expires, PATCH
 moves the expiry, `data` fills like previews, `flotila env create|extend|keep|delete`, data mode `volumes`: an app's
 volume backups restored into the copy while its services are held,
