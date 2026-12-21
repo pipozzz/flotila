@@ -520,6 +520,13 @@ DELETE /api/status-pages/{name}/incidents/{id}
                                  (5, https/mailto), "footer" (200)}; GET returns images as {"type","hash","size"}
                                  and "embed_origins": [https origins] (10; "https://*.example.com" allowed):
                                  the sites that may frame /status/{name}/embed (empty: none)
+                                 and "access": public (default) | password | sign_in; "password"
+                                 (8-72, with password: stored as a bcrypt hash, never returned; empty
+                                 keeps it, a new one ends the cookies), "sign_in": {"teams","users"}
+                                 (empty: every viewer of the project)
+GET    /api/status-pages/{name}/feed-token  a private page's feed token (deployer): {"token",
+                                 "urls": {"feed.atom","feed.rss","status.json","embed","badge.svg"}};
+                                 POST makes a new one; 409 for a public page
 GET    /api/status-pages/{name}/subscribers     [{"id","kind","email","url","confirmed","created","by"}]
 POST   /api/status-pages/{name}/subscribers     {"email"} (sends a confirmation) | {"webhook": url}
                                  → {"subscriber", "secret"} (the webhook's signing secret, once)
@@ -535,6 +542,12 @@ GET    /status/{name}            the public page (no auth); /status/{name}/statu
                                  (Atom 1.0, RSS 2.0, 50 newest); /embed: a script-free widget for
                                  a 300x60 iframe (framed only by "embed_origins"); /badge.svg
                                  (all also on the page's own domain: /feed.atom, /embed, ...)
+                                 A private page answers 401 (the page: a password form or a redirect
+                                 to sign in) unless let in by its cookie, the flotila session
+                                 (sign_in on /status/{name}) or ?token= (feeds, status.json, embed,
+                                 badge.svg); POST /status/{name}/_auth/password (form "password",
+                                 throttled, 429); GET /status/{name}/_auth/start[?domain=1],
+                                 /_auth/callback?code= (own domain), /_auth/logout
 GET    /api/watches              GET/PUT/DELETE /api/watches/{name} (PUT/DELETE: deployer)
 POST   /api/watches/{name}/check ?dry_run=true (viewer) | ?retry=true: check now
 GET    /api/clouds               cloud accounts (admin): Hetzner Cloud project tokens

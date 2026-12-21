@@ -426,6 +426,9 @@ export const api = {
   deleteStatusSubscriber: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/subscribers/${enc(id)}`),
   createMaintenance: (n, body) => req('POST', `/api/status-pages/${enc(n)}/maintenance`, body),
   deleteMaintenance: (n, id) => req('DELETE', `/api/status-pages/${enc(n)}/maintenance/${enc(id)}`),
+  // A private page's feed token: {token, urls: {"feed.atom", "feed.rss", "status.json", "embed", "badge.svg"}}; rotate makes a new one.
+  statusFeedToken: (n) => req('GET', `/api/status-pages/${enc(n)}/feed-token`),
+  rotateStatusFeedToken: (n) => req('POST', `/api/status-pages/${enc(n)}/feed-token`),
   // Image watches: look for newer tags of labelled apps, notify or roll out.
   watches: () => req('GET', '/api/watches'),
   watch: (n) => req('GET', `/api/watches/${enc(n)}`),

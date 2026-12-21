@@ -197,6 +197,9 @@ func (s *Server) badgeTargetIn(project, kind, target string) error {
 		var p *store.StatusPage
 		if p, err = s.store.GetStatusPage(target); err == nil {
 			in = p.Project
+			if in == project && pageAccess(p) != accessPublic {
+				return fmt.Errorf("target: status page %s is private; a badge would show its state to anyone", target)
+			}
 		}
 	}
 	if errors.Is(err, store.ErrNotFound) || (err == nil && in != project) {
@@ -258,6 +261,9 @@ func (s *Server) badgeValue(b *store.Badge) (string, string) {
 		v, err := s.publicStatusFor(b.Target)
 		if err != nil || v == nil {
 			return "unknown", badgeGrey
+		}
+		if v.gate.private() { // follows the page's gate
+			return "private", badgeGrey
 		}
 		return pageBadge(v.Status)
 	}

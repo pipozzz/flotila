@@ -63,6 +63,11 @@ func (sv *Service) validateSignIn(pre string) []error {
 	if len(sv.BasicAuth) > 0 {
 		errs = append(errs, errors.New(pre+"sign_in and basic_auth cannot both be on (pick one)"))
 	}
+	return append(errs, s.listErrs(pre)...)
+}
+
+func (s *SignIn) listErrs(pre string) []error {
+	var errs []error
 	if len(s.Teams)+len(s.Users) > MaxSignInNames {
 		errs = append(errs, fmt.Errorf(pre+"sign_in: at most %d teams and users", MaxSignInNames))
 	}
@@ -77,4 +82,11 @@ func (sv *Service) validateSignIn(pre string) []error {
 		}
 	}
 	return errs
+}
+
+// Clean normalizes the lists and checks them (a status page's sign_in,
+// server/statusaccess.go).
+func (s *SignIn) Clean() error {
+	s.normalize()
+	return errors.Join(s.listErrs("")...)
 }

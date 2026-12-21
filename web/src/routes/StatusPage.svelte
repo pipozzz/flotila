@@ -5,6 +5,7 @@
   import Field from '../components/form/Field.svelte'
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
+  import TagInput from '../components/form/TagInput.svelte'
   import { when, toLocalInput, fromLocalInput } from '../lib/oncall.js'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
@@ -26,6 +27,7 @@
       page = p
       checks = cs.filter((c) => c.project === p.project)
       if (can.deploy(p.project)) api.statusSubscribers(name).then((x) => (subs = x)).catch(() => {})
+      loadFeedToken(p)
       f ??= settingsOf(p)
       error = ''
     } catch (e) { error = e.message }
@@ -33,7 +35,25 @@
   load()
   const settingsOf = (p) => ({ title: p.title, description: p.description ?? '', domain: p.domain ?? '', components: p.components.map((c) => ({ ...c })),
     subscriptions: { email: !!p.subscriptions?.email, via: p.subscriptions?.via ?? '' }, branding: brandingForm(p.branding),
-    embed: (p.embed_origins ?? []).join('\n') })
+    embed: (p.embed_origins ?? []).join('\n'),
+    access: p.access || 'public', password: '', signTeams: [...(p.sign_in?.teams ?? [])], signUsers: [...(p.sign_in?.users ?? [])] })
+  const accessOptions = [
+    { value: 'public', title: 'Public', sub: 'Anyone with the address', icon: 'globe' },
+    { value: 'password', title: 'Password', sub: 'One shared password; a cookie for 7 days', icon: 'key' },
+    { value: 'sign_in', title: 'Project sign-in', sub: 'flotila users who may view the project', icon: 'users' },
+  ]
+  const isPrivate = (p) => !!p?.access && p.access !== 'public'
+  // A private page's feed token: feeds, JSON, the widget and the badge take it as ?token=.
+  let feedTok = $state(null)
+  function loadFeedToken(p) {
+    if (!isPrivate(p) || !can.deploy(p.project)) { feedTok = null; return }
+    api.statusFeedToken(name).then((t) => (feedTok = t)).catch(() => (feedTok = null))
+  }
+  async function rotateFeedToken() {
+    busy = 'tok'
+    try { feedTok = await api.rotateStatusFeedToken(name); toast('New feed token: the old links stop working') }
+    catch (e) { toast(e.message, 'bad') } finally { busy = '' }
+  }
   let brandSrcs = $state({}) // hash → data URL of the images uploaded here (the preview)
   // Email channels for the subscriptions (the list is for admins; others type the name).
   let mailChannels = $state([])
@@ -42,12 +62,13 @@
   const publicURL = $derived(page ? (page.domain ? `https://${page.domain}/` : `${location.origin}/status/${page.name}`) : '')
   // Feeds and the widget: where to paste them (the page's public address).
   const pageBase = $derived(publicURL.replace(/\/$/, ''))
+  const tq = $derived(isPrivate(page) && feedTok?.token ? `?token=${feedTok.token}` : '')
   const snippets = $derived(page ? [
-    { label: 'Atom feed', text: `${pageBase}/feed.atom` },
-    { label: 'RSS feed', text: `${pageBase}/feed.rss` },
-    { label: 'JSON', text: `${pageBase}/status.json` },
-    { label: 'Widget (iframe)', text: `<iframe src="${pageBase}/embed" title="${page.title} status" width="300" height="60" style="border:0"></iframe>` },
-    { label: 'Badge (Markdown)', text: `[![status](${pageBase}/badge.svg)](${publicURL})` },
+    { label: 'Atom feed', text: `${pageBase}/feed.atom${tq}` },
+    { label: 'RSS feed', text: `${pageBase}/feed.rss${tq}` },
+    { label: 'JSON', text: `${pageBase}/status.json${tq}` },
+    { label: 'Widget (iframe)', text: `<iframe src="${pageBase}/embed${tq}" title="${page.title} status" width="300" height="60" style="border:0"></iframe>` },
+    ...(isPrivate(page) ? [] : [{ label: 'Badge (Markdown)', text: `[![status](${pageBase}/badge.svg)](${publicURL})` }]),
   ] : [])
   const checkOf = (id) => checks.find((c) => c.id === id)
   const unused = $derived(checks.filter((c) => !f?.components.some((x) => x.check === c.id)))
@@ -59,7 +80,10 @@
     try {
       page = await api.putStatusPage(name, { project: page.project, title: f.title, description: f.description, domain: f.domain.trim(), components: f.components,
         subscriptions: f.subscriptions.email ? { email: true, via: f.subscriptions.via.trim() } : undefined, branding: brandingBody(f.branding),
-        embed_origins: f.embed.split(/[\s,]+/).filter(Boolean) })
+        embed_origins: f.embed.split(/[\s,]+/).filter(Boolean), access: f.access,
+        ...(f.access === 'password' && f.password ? { password: f.password } : {}),
+        ...(f.access === 'sign_in' && (f.signTeams.length || f.signUsers.length) ? { sign_in: { teams: f.signTeams, users: f.signUsers } } : {}) })
+      loadFeedToken(page)
       for (const k of ['logo', 'favicon']) if (f.branding[k].data && page.branding?.[k]?.hash) brandSrcs[page.branding[k].hash] = f.branding[k].data
       f = settingsOf(page)
       toast('Saved')
@@ -183,7 +207,7 @@
   {:else}
     <div class="mt-3 flex flex-wrap items-end gap-3">
       <div class="min-w-0 flex-1">
-        <h1 class="text-[26px] font-semibold tracking-tight">{page.title}</h1>
+        <h1 class="text-[26px] font-semibold tracking-tight">{page.title}{#if isPrivate(page)}<span class="ml-3 inline-flex items-center gap-1 rounded-full bg-surface-2 px-2.5 py-0.5 align-middle text-[12px] font-medium text-muted"><Icon name="lock" class="size-3" />{page.access === 'password' ? 'Password' : 'Project sign-in'}</span>{/if}</h1>
         <a href={publicURL} target="_blank" rel="noopener" class="mono mt-1 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-accent">{publicURL}<Icon name="external" class="size-3" /></a>
         {#if page.domain}<p class="text-[12px] text-faint">also at <span class="mono">{location.origin}/status/{page.name}</span></p>{/if}
       </div>
@@ -321,6 +345,28 @@
           {/if}
         </div>
         <div class="grid gap-3">
+          <p class="text-[13px] font-medium">Who can see it</p>
+          <Choice bind:value={f.access} options={accessOptions} label="Who can see the page" />
+          {#if f.access === 'password'}
+            <Field label={page.access === 'password' ? 'New password' : 'Password'} id="s-pw" optional={page.access === 'password'}
+              hint={page.access === 'password' ? 'Empty keeps the current one. A new password signs everyone out.' : '8 to 72 characters. Stored as a bcrypt hash; flotila never shows it again.'}>
+              <input id="s-pw" type="password" class="input w-72" bind:value={f.password} minlength="8" maxlength="72" autocomplete="new-password" required={page.access !== 'password'} />
+            </Field>
+          {:else if f.access === 'sign_in'}
+            <div class="grid gap-4 sm:grid-cols-2">
+              <Field label="Teams" id="s-si-teams" optional hint="Empty lists: every user who may view {page.project}. Admins always pass.">
+                <TagInput id="s-si-teams" bind:values={f.signTeams} placeholder="support" max={50} />
+              </Field>
+              <Field label="Users" id="s-si-users" optional>
+                <TagInput id="s-si-users" bind:values={f.signUsers} placeholder="ana" max={50} />
+              </Field>
+            </div>
+          {/if}
+          {#if f.access !== 'public'}
+            <p class="text-[12px] text-faint">Feeds, JSON and the widget take the page's feed token (under Feeds and embedding); badges of a private page show "private". Subscribers keep getting updates.</p>
+          {/if}
+        </div>
+        <div class="grid gap-3">
           <div class="flex items-center gap-3">
             <Toggle id="s-subs" bind:checked={f.subscriptions.email} label="Email subscriptions" />
             <label for="s-subs" class="text-[13px]"><span class="font-medium">Email subscriptions</span> <span class="text-faint">· a form on the page; confirmed by a link</span></label>
@@ -347,6 +393,13 @@
             <span class="font-normal text-faint">· Atom, RSS, JSON, a widget and a badge for other sites</span>
           </summary>
           <div class="grid gap-4 border-t border-line p-4">
+            {#if isPrivate(page)}
+              <div class="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+                <Icon name="lock" class="size-3.5" />
+                <span class="flex-1">{feedTok ? 'Private page: these links carry its feed token. Anyone with a link reads the feed.' : 'Private page: the links need its feed token.'}</span>
+                <button type="button" class="btn-outline h-8" onclick={rotateFeedToken} disabled={busy === 'tok'}><Icon name="rotate" class="size-3.5" />Rotate token</button>
+              </div>
+            {/if}
             <ul class="grid gap-1.5">
               {#each snippets as sn (sn.label)}
                 <li class="flex items-center gap-2">
@@ -357,7 +410,7 @@
               {/each}
             </ul>
             <Field label="Sites that may embed the widget" id="s-embed" optional
-              hint="https origins, one per line (https://example.com, https://*.example.com), at most 10. Empty: the widget cannot be shown in a frame. Feeds, JSON and the badge are always public.">
+              hint="https origins, one per line (https://example.com, https://*.example.com), at most 10. Empty: the widget cannot be shown in a frame. On a public page feeds, JSON and the badge are public too.">
               <textarea id="s-embed" class="input mono min-h-16" bind:value={f.embed} placeholder="https://www.example.com"></textarea>
             </Field>
           </div>

@@ -104,6 +104,23 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if err := validStatusAccess(&b); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if old, err := s.store.GetStatusPage(name); err == nil && !id.sees(old.Project) {
+		httpErr(w, 404, store.ErrNotFound)
+		return
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 500, err)
+		return
+	}
+	// The secrets first: a record naming a private access never goes
+	// without them (statusaccess.go).
+	if code, err := s.saveStatusAccess(name, &b); err != nil {
+		httpErr(w, code, err)
+		return
+	}
 	uploads, keep, err := validBranding(b.Branding)
 	if err == nil {
 		err = s.checkKeptImages(name, b.Branding, keep)
@@ -139,6 +156,9 @@ func (s *Server) putStatusPage(w http.ResponseWriter, r *http.Request) {
 		}
 		uploads = nil
 		if err := s.store.PutStatusPage(&b); err == nil {
+			if b.Access == accessPublic {
+				s.dropStatusAccess(name)
+			}
 			s.dropUnusedImages(&b)
 			s.statusPages.forget()
 			if err := s.syncStatusDomains(); err != nil {
@@ -445,6 +465,8 @@ type publicStatus struct {
 	// widget.
 	feed         []feedEntry
 	embedOrigins []string
+	// gate: who may see it (statusaccess.go).
+	gate statusGate
 }
 
 type publicMaintenance struct {
@@ -600,6 +622,9 @@ func (s *Server) publicStatusFor(name string) (*publicStatus, error) {
 		return nil, err
 	}
 	v := s.publicView(p, now)
+	if v.gate, err = s.pageGate(p); err != nil {
+		return nil, err
+	}
 	s.statusPages.mu.Lock()
 	if s.statusPages.views == nil {
 		s.statusPages.views = map[string]cachedView{}
@@ -639,6 +664,10 @@ type statusPageData struct {
 	Action   string
 	Branding brandingView
 	Base     string // "/status/<page>", or "" on the page's own domain
+	// A private page's: the feeds' query (?token=…) and the sign-out link.
+	FeedQuery string
+	SignOut   string
+	Private   bool
 }
 
 //go:embed statuspage.html
@@ -683,11 +712,18 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.Method == http.MethodPost || rest == "subscribe" || strings.HasPrefix(rest, "confirm/") || strings.HasPrefix(rest, "unsubscribe/") {
-		s.publicSubscription(w, r, name, rest, r.PathValue("name") == "_domain")
+	byDomain := r.PathValue("name") == "_domain"
+	if strings.HasPrefix(rest, statusAuthPrefix) {
+		s.statusAuth(w, r, name, strings.TrimPrefix(rest, statusAuthPrefix), byDomain)
 		return
 	}
-	if rest != "" && rest != "status.json" && !slices.Contains(brandKinds, rest) && !slices.Contains(feedRoutes, rest) {
+	// Confirm and unsubscribe links show no status: open on private pages.
+	if strings.HasPrefix(rest, "confirm/") || strings.HasPrefix(rest, "unsubscribe/") || (r.Method == http.MethodPost && rest != "subscribe") ||
+		(rest == "subscribe" && r.Method != http.MethodPost) {
+		s.publicSubscription(w, r, name, rest, byDomain)
+		return
+	}
+	if rest != "" && rest != "status.json" && rest != "subscribe" && !slices.Contains(brandKinds, rest) && !slices.Contains(feedRoutes, rest) {
 		http.NotFound(w, r)
 		return
 	}
@@ -700,29 +736,52 @@ func (s *Server) publicStatusPage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if slices.Contains(brandKinds, rest) {
+	if slices.Contains(brandKinds, rest) { // branding only: public on private pages too
 		s.serveStatusAsset(w, r, name, rest)
 		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=15")
+	base := "/status/" + name
+	if byDomain {
+		base = ""
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if v.gate.private() {
+		// Never the shared cache's copy to someone the gate did not let in,
+		// nor a copy kept by anyone on the way.
+		privateHeaders(w)
+		if !s.letIn(r, name, rest, v.gate, byDomain) {
+			s.statusDenied(w, r, name, base, rest, v, byDomain)
+			return
+		}
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=15")
+	}
+	if rest == "subscribe" {
+		s.publicSubscription(w, r, name, rest, byDomain)
+		return
+	}
 	if rest == "status.json" {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		writeJSON(w, v)
 		return
-	}
-	base := "/status/" + name
-	if r.PathValue("name") == "_domain" {
-		base = ""
 	}
 	if slices.Contains(feedRoutes, rest) {
 		s.serveStatusExtra(w, r, v, name, base, rest)
 		return
 	}
 	bv := brandingFor(v.Branding, base)
+	data := statusPageData{publicStatus: v, Action: base + "/subscribe", Branding: bv, Base: base, Private: v.gate.private()}
+	if v.gate.private() {
+		if v.gate.feedToken != "" {
+			data.FeedQuery = "?" + statusTokenParam + "=" + v.gate.feedToken
+		}
+		if v.gate.access == accessPassword || byDomain { // on flotila's domain the session lets in
+			data.SignOut = base + "/" + statusAuthPrefix + "logout"
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", statusCSP(bv))
-	if err := statusTmpl.Execute(w, statusPageData{v, base + "/subscribe", bv, base}); err != nil {
+	if err := statusTmpl.Execute(w, data); err != nil {
 		slog.Warn("status page", "err", err)
 	}
 }

@@ -379,7 +379,24 @@ type StatusPage struct {
 	// EmbedOrigins: the https origins that may show the page's widget
 	// (/status/<page>/embed) in an iframe; empty: none.
 	EmbedOrigins []string `json:"embed_origins,omitempty"`
-	Index        uint64   `json:"-"`
+	// Access: public (default, also ""), password or sign_in
+	// (server/statusaccess.go).
+	Access string `json:"access,omitempty"`
+	// SignIn: with access sign_in, the project's teams and users let in;
+	// empty lists: every viewer of the project.
+	SignIn *StatusSignIn `json:"sign_in,omitempty"`
+	// Password: in a PUT only, the new password of access password. Its
+	// bcrypt hash lives in flotila/uptime/page-access/<page>; it is never
+	// stored here nor returned.
+	Password string `json:"password,omitempty"`
+	Index    uint64 `json:"-"`
+}
+
+// StatusSignIn lists who passes a sign_in page (besides the project's
+// admins), like a service's sign_in.
+type StatusSignIn struct {
+	Teams []string `json:"teams,omitempty"`
+	Users []string `json:"users,omitempty"`
 }
 
 // StatusBranding is how a status page looks: no HTML or CSS of the
@@ -475,6 +492,7 @@ func (s *Store) GetStatusPage(name string) (*StatusPage, error) {
 
 // PutStatusPage writes with check-and-set on Index (0: create).
 func (s *Store) PutStatusPage(p *StatusPage) error {
+	p.Password = "" // never stored
 	b, _ := json.Marshal(p)
 	return s.checkedPut(&api.Variable{Path: statusPagePrefix + p.Name, ModifyIndex: p.Index, Items: api.VariableItems{"page": string(b)}})
 }

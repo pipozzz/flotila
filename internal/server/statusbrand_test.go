@@ -80,7 +80,7 @@ func TestBrandedStatusPage(t *testing.T) {
 	for _, base := range []string{"/status/acme", ""} {
 		bv := brandingFor(b, base)
 		var out strings.Builder
-		if err := statusTmpl.Execute(&out, statusPageData{v, base + "/subscribe", bv, base}); err != nil {
+		if err := statusTmpl.Execute(&out, statusPageData{publicStatus: v, Action: base + "/subscribe", Branding: bv, Base: base}); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range []string{`data-theme="dark"`, `--accent:#ff0066`, `<img class="logo" src="` + base + `/logo?v=0123abcd" alt="Acme">`,
