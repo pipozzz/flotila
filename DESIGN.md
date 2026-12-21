@@ -2500,6 +2500,22 @@ the job's meta: a new job version rolled out like any change (the
 Kubernetes `restartedAt` idea), kept by writes that omit it so an apply
 or a full PUT does not restart the app again. The answer carries only
 what happened, not the app's record: the token is not a sign-in.
+Registry webhooks (`server/registryhooks.go`) reuse the same URL rather
+than a second endpoint per registry: the payload's shape (Docker Hub's
+`push_data`, Harbor's `event_data`, Quay's `updated_tags`, a generic
+`image`, GitHub's `X-GitHub-Event` header) picks the parser, and what it
+yields is only a repository and tags, which then go through the plain
+`?tag=` path. The pushed repository must equal the app's image's (after
+normalizing Docker Hub's short names), so a hook can never move an app to
+another repository, the same rule as `?tag=`. Pings, other events and
+tags the hook's `tags` globs refuse answer 200 `ignored`: a registry
+retries non-2xx answers and would hammer a hook that is doing what it was
+told. A hook's optional secret makes the URL alone not enough: GitHub
+signs with HMAC-SHA256 (`X-Hub-Signature-256`), Harbor can only send a
+fixed `Authorization` header, so both are accepted; Docker Hub and Quay
+cannot sign at all, so a secret is per hook rather than per app. The
+secret is a second item of the hook's variable, never in the JSON the API
+returns (`signed` says one exists).
 
 ### Compare and promote
 Environments are compared by name, app with app and database with

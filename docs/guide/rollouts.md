@@ -46,7 +46,9 @@ POST /api/rollouts
 ## Image watches
 
 A watch looks for newer tags of the images of labelled apps and either
-notifies or rolls them out:
+notifies or rolls them out (to deploy one app the moment its registry
+gets a push, use a [registry webhook](/guide/ci#registry-webhooks)
+instead):
 
 ```
 PUT /api/watches/ghost

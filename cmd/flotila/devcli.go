@@ -6,6 +6,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -195,7 +197,7 @@ const devUsage = `
                                                changes waiting in protected
                                                environments: list, approve (applies
                                                it) or reject (or withdraw your own)
-  flotila hooks -a APP [create NAME|delete NAME]
+  flotila hooks -a APP [create NAME [-tags v*,1.*] [-secret]|delete NAME]
                                                deploy hooks: secret URLs that deploy
                                                the app (POST; ?tag= for an image
                                                tag, ?ref= for a git app's build)
@@ -2047,6 +2049,8 @@ func cmdDBDump(args []string) error {
 // hooks, secret URLs that deploy the app (a tag, a build or a redeploy).
 func cmdHooks(args []string) error {
 	a := newAppFlags("hooks", false)
+	tags := a.fs.String("tags", "", "create: comma-separated tag globs the hook deploys (default any)")
+	secret := a.fs.Bool("secret", false, "create: generate a signing secret (calls must be signed)")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
@@ -2069,6 +2073,9 @@ func cmdHooks(args []string) error {
 			LastAction string    `json:"last_action"`
 			LastStatus int       `json:"last_status"`
 			LastError  string    `json:"last_error"`
+			LastSource string    `json:"last_source"`
+			Tags       []string  `json:"tags"`
+			Signed     bool      `json:"signed"`
 		}
 		if err := c.getJSON(appPath(id, "/hooks"), &list); err != nil {
 			return err
@@ -2077,14 +2084,24 @@ func cmdHooks(args []string) error {
 			fmt.Println("no deploy hooks: flotila hooks -a APP create NAME")
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tCREATED\tLAST USED\tRESULT")
+		fmt.Fprintln(tw, "NAME\tCREATED\tTAGS\tSIGNED\tLAST USED\tRESULT")
 		for _, h := range list {
 			last, result := "never", ""
 			if !h.LastUsed.IsZero() {
 				last = h.LastUsed.Local().Format("2006-01-02 15:04")
 				result = fmt.Sprintf("%s %d %s", h.LastAction, h.LastStatus, h.LastError)
+				if h.LastSource != "" && h.LastSource != "api" {
+					result = h.LastSource + ": " + result
+				}
 			}
-			fmt.Fprintf(tw, "%s\t%s %s\t%s\t%s\n", h.Name, h.Created.Local().Format("2006-01-02"), h.By, last, strings.TrimSpace(result))
+			tg, sg := strings.Join(h.Tags, ","), "no"
+			if tg == "" {
+				tg = "any"
+			}
+			if h.Signed {
+				sg = "yes"
+			}
+			fmt.Fprintf(tw, "%s\t%s %s\t%s\t%s\t%s\t%s\n", h.Name, h.Created.Local().Format("2006-01-02"), h.By, tg, sg, last, strings.TrimSpace(result))
 		}
 		return tw.Flush()
 	case len(pos) == 2 && pos[0] == "create":
@@ -2092,14 +2109,29 @@ func cmdHooks(args []string) error {
 			Token string `json:"token"`
 			URL   string `json:"url"`
 		}
-		if err := c.doJSON("POST", appPath(id, "/hooks"), map[string]string{"name": pos[1]}, &out); err != nil {
+		body := map[string]any{"name": pos[1]}
+		if *tags != "" {
+			body["tags"] = strings.Split(*tags, ",")
+		}
+		sec := ""
+		if *secret {
+			b := make([]byte, 20)
+			rand.Read(b)
+			sec = hex.EncodeToString(b)
+			body["secret"] = sec
+		}
+		if err := c.doJSON("POST", appPath(id, "/hooks"), body, &out); err != nil {
 			return err
 		}
 		u := out.URL
 		if strings.HasPrefix(u, "/") {
 			u = strings.TrimRight(c.base, "/") + u
 		}
-		fmt.Printf("%s\n\nShown only now. Deploy with:\n  curl -fsS -X POST %s            # redeploy (or build a git app)\n  curl -fsS -X POST '%s?tag=v1.2.3'  # an image tag\n", u, u, u)
+		if sec != "" {
+			fmt.Printf("%s\nsecret: %s\n\nShown only now. Calls must be signed (X-Hub-Signature-256, GitHub's webhook secret)\nor carry the secret as Authorization (Harbor's auth header).\n", u, sec)
+			return nil
+		}
+		fmt.Printf("%s\n\nShown only now. Deploy with:\n  curl -fsS -X POST %s            # redeploy (or build a git app)\n  curl -fsS -X POST '%s?tag=v1.2.3'  # an image tag\nor paste it as a registry's push webhook (Docker Hub, GHCR, Harbor, Quay).\n", u, u, u)
 		return nil
 	case len(pos) == 2 && pos[0] == "delete":
 		if _, _, err := c.do("DELETE", appPath(id, "/hooks/"+url.PathEscape(pos[1])), nil); err != nil {

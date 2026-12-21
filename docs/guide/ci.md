@@ -127,7 +127,60 @@ through a hook. The call runs the same API handler a deployer's
 the app's project: approvals (202 with the approval's ID), freezes (423),
 policies and image signatures (422) and the read-only mode (503) apply,
 and the change is an `audit` event by the hook. The answer is
-`{"app","hook","action","image","build_id","approval","error"}` (never
+`{"app","hook","action","image","build_id","approval","source","reason","error"}` (never
 the app's settings) with the handler's status code; the hook list shows
 each hook's last call and how it ended. Deleting a hook (or the app)
 kills its URL; to rotate, delete it and create one with the same name.
+
+### Registry webhooks
+
+An image app's hook also understands the push webhooks of registries,
+so a new tag deploys the moment it is pushed instead of waiting for an
+[image watch](/guide/rollouts#image-watches) to poll. Paste the hook's URL as the
+registry's webhook:
+
+| Registry | Where | Event | Signed |
+| --- | --- | --- | --- |
+| Docker Hub | Repository → Webhooks | every push | no |
+| GHCR (GitHub) | Repository or organization → Settings → Webhooks, content type `application/json` | *Packages* (`package`) or *Registry packages* (`registry_package`), action `published` | `X-Hub-Signature-256` with the webhook's secret |
+| Harbor | Project → Webhooks, notify type http | *Artifact pushed* (`PUSH_ARTIFACT`) | the secret as the auth header (`Bearer <secret>`) |
+| Quay | Repository → Settings → Notifications | *Push to repository*, Webhook POST | no |
+| anything else | | `{"image": "registry/repo", "tag": "v1"}` (or `"digest"`, or the tag in `image`) | `X-Hub-Signature-256` if you compute it |
+
+flotila reads the pushed repository and tag (or digest) from the
+payload and:
+
+- answers **422** when the repository is not the app's image's (compared
+  without the tag, lowercase, Docker Hub's `nginx` = `docker.io/library/nginx`);
+  the call shows in the hook list like any other;
+- deploys the first pushed tag that the hook's **tags** take: globs like
+  `v*` or `1.*.*` (at most 10, set when creating the hook, in its
+  settings or as Terraform's `tags`). A push of another tag answers 200
+  with `"action": "ignored"` and the reason, so registries do not retry
+  it. The filter applies to `?tag=` calls too (422 there). A push without
+  a tag deploys its digest, only on a hook without tags;
+- ignores other events (a GitHub `ping`, a package update, a Harbor pull)
+  with 200.
+
+The deploy itself is the hook's normal `PATCH` of the image's tag:
+approvals, freezes, policies and image signatures apply, and git apps
+refuse registry pushes (they build their own images).
+
+**Signing.** A hook with a **secret** (the UI's *Require a signature*,
+`flotila hooks create NAME -secret`, Terraform's `secret`) takes only
+calls that carry either `X-Hub-Signature-256: sha256=<HMAC-SHA256 of the
+body>` (GitHub's webhook secret) or the secret in `Authorization`
+(Harbor's auth header, with or without `Bearer `); anything else is
+**401**. Docker Hub and Quay cannot sign: give them a hook without a
+secret (the URL is still the secret). A signed call from a script:
+
+```sh
+body='{"image":"ghcr.io/acme/web","tag":"v1.4.2"}'
+sig=$(printf %s "$body" | openssl dgst -sha256 -hmac "$HOOK_SECRET" | cut -d' ' -f2)
+curl -fsS -X POST -H "X-Hub-Signature-256: sha256=$sig" \
+  -H 'Content-Type: application/json' -d "$body" "$HOOK_URL"
+```
+
+The secret is stored next to the hook in Nomad Variables and never
+returned; change or remove it in the hook's settings (`PATCH`) without a
+new URL.

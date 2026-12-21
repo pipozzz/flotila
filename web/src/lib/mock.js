@@ -4103,12 +4103,28 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const list = (deployHooksMock[app] ??= app.endsWith('--api') ? [
       { id: 'h1', app, name: 'ci', created: mins(60 * 24 * 20), by: 'admin', last_used: mins(42), last_action: 'deploy', last_status: 200 },
       { id: 'h2', app, name: 'nightly', created: mins(60 * 24 * 6), by: 'admin', last_used: mins(60 * 9), last_action: 'redeploy', last_status: 423, last_error: 'prod is frozen until Jan 2 (it launch)' },
+      { id: 'h3', app, name: 'ghcr', created: mins(60 * 24 * 3), by: 'admin', tags: ['v*'], signed: true, last_used: mins(75), last_action: 'deploy', last_status: 200, last_source: 'github' },
+      { id: 'h4', app, name: 'hub', created: mins(60 * 24 * 2), by: 'admin', last_used: mins(60 * 30), last_action: 'deploy', last_status: 422, last_source: 'dockerhub', last_error: 'repository docker.io/acme/api-old is not the app\'s image ghcr.io/acme/api:v1.14.2' },
     ] : [])
     if (method === 'GET') return structuredClone(list)
     if (method === 'DELETE') { list.splice(list.findIndex((h) => h.name === decodeURIComponent(m[2])), 1); return null }
+    const hookOpts = (b, h) => {
+      const tags = b.tags ?? h.tags ?? []
+      if (tags.length > 10 || tags.some((t) => !/^[A-Za-z0-9_.*?[\]!:-]{1,128}$/.test(t))) fail(422, 'tags: globs like v* or 1.*.*')
+      if (b.secret && (b.secret.length < 16 || /\s/.test(b.secret))) fail(422, 'secret: 16 to 256 characters without spaces')
+      if (tags.length) h.tags = tags; else delete h.tags
+      if (b.secret !== undefined) { if (b.secret) h.signed = true; else delete h.signed }
+    }
+    if (method === 'PATCH') {
+      const h = list.find((x) => x.name === decodeURIComponent(m[2]) || x.id === decodeURIComponent(m[2]))
+      if (!h) fail(404, 'not found')
+      hookOpts(body, h)
+      return structuredClone(h)
+    }
     if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(body.name ?? '')) fail(422, 'name: lowercase letters, digits and dashes, at most 40 characters')
     if (list.some((h) => h.name === body.name)) fail(409, `deploy hook "${body.name}" exists; delete it to make a new token`)
     const hook = { id: Math.random().toString(16).slice(2, 14), app, name: body.name, created: new Date().toISOString(), by: 'admin' }
+    hookOpts(body, hook)
     list.push(hook)
     const token = 'fdh_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
     return { hook, token, url: '/hooks/deploy/' + token }

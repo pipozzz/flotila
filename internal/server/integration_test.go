@@ -16580,6 +16580,82 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("registry webhooks", func(t *testing.T) {
+		// A deploy hook reads a registry's push: the repository must be the
+		// app's image's, the hook's tags filter, a secret requires a
+		// signature.
+		root.t = t
+		const pr = "itreghook"
+		id := pr + "--staging--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "1"}}}})
+		base := "/api/apps/" + id + "/hooks"
+		root.must(422, "POST", base, map[string]any{"name": "reg", "tags": []string{"v["}})
+		root.must(422, "POST", base, map[string]any{"name": "reg", "secret": "short"})
+		const secret = "it-registry-secret-0123"
+		h := root.must(200, "POST", base, map[string]any{"name": "reg", "tags": []string{"1.3*"}, "secret": secret})
+		token, _ := get(h, "token").(string)
+		if l := root.must(200, "GET", base, nil).([]any); get(l, 0, "signed") != true || fmt.Sprint(get(l, 0, "tags")) != "[1.3*]" || strings.Contains(fmt.Sprint(l), secret) {
+			t.Fatalf("list: %v", l)
+		}
+		post := func(header map[string]string, body string, sign bool, want int) any {
+			t.Helper()
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/deploy/"+token, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			for k, v := range header {
+				req.Header.Set(k, v)
+			}
+			if sign {
+				m := hmac.New(sha256.New, []byte(secret))
+				m.Write([]byte(body))
+				req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(m.Sum(nil)))
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var v any
+			json.NewDecoder(resp.Body).Decode(&v)
+			if resp.StatusCode != want {
+				t.Fatalf("hook %s: %d, want %d: %v", body, resp.StatusCode, want, v)
+			}
+			return v
+		}
+		hub := func(repo, tag string) string {
+			return `{"push_data":{"tag":"` + tag + `"},"repository":{"repo_name":"` + repo + `"}}`
+		}
+		post(nil, hub("library/busybox", "1.36"), false, 401) // no signature
+		if r := post(map[string]string{"X-GitHub-Event": "ping"}, `{"zen":"hi"}`, true, 200); get(r, "action") != "ignored" || get(r, "source") != "github" {
+			t.Fatalf("ping: %v", r)
+		}
+		post(nil, hub("acme/other", "1.36"), true, 422) // not the app's repository
+		if l := root.must(200, "GET", base, nil).([]any); get(l, 0, "last_status") != 422.0 || get(l, 0, "last_source") != "dockerhub" {
+			t.Fatalf("last use after a wrong repository: %v", l)
+		}
+		if r := post(nil, hub("library/busybox", "2.0"), true, 200); get(r, "action") != "ignored" || get(r, "reason") == nil {
+			t.Fatalf("filtered tag: %v", r)
+		}
+		if r := post(nil, hub("library/busybox", "1.36"), true, 200); get(r, "action") != "deploy" || get(r, "image") != "busybox:1.36" {
+			t.Fatalf("docker hub push: %v", r)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "image") != "busybox:1.36" {
+			t.Fatalf("image after the push: %v", get(a, "app", "image"))
+		}
+		post(nil, `{"tag":"2.0"}`, true, 422) // a plain call obeys the tags too
+		// Without the secret and the filter: a generic payload unsigned.
+		if p := root.must(200, "PATCH", base+"/reg", map[string]any{"secret": "", "tags": []string{}}); get(p, "signed") != nil || get(p, "tags") != nil {
+			t.Fatalf("patched: %v", p)
+		}
+		if r := post(nil, `{"image":"docker.io/library/busybox","tag":"1.35"}`, false, 200); get(r, "image") != "busybox:1.35" || get(r, "source") != "generic" {
+			t.Fatalf("generic push: %v", r)
+		}
+		root.must(404, "PATCH", base+"/nope", map[string]any{"tags": []string{"v*"}})
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
