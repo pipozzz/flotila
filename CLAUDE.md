@@ -601,7 +601,15 @@ headers per service (a service's `headers`: `set`, `remove` and a
 only when the app sent none) as service meta `flotila_hdr_<n>` +
 `flotila_hdr_remove`, one deferred `header` block in the edge's route;
 values without `"` `\` `{` `}`, hop-by-hop refused; Edge page routes,
-Terraform `services.headers`; `app/headers.go`, docs/guide/edge.md).
+Terraform `services.headers`; `app/headers.go`, docs/guide/edge.md); .env
+import (`internal/dotenv`: comments, `export`, quotes with escapes,
+multiline, errors by line without the text, duplicates; `POST
+/api/import/dotenv` previews keys by line, against `?app=` or a group
+added/changed/unchanged by the stored values (deployer), never values;
+PATCH `env_import` `{dotenv, remove_missing}` on apps and env groups =
+one env patch, one history version; `flotila env import [-g] [-replace]
+[-dry-run] FILE|-`, `EnvImport.svelte`; `server/dotenvimport.go`,
+docs/guide/env.md).
 
 What is planned next: the open GitHub issues.
 

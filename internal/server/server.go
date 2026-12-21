@@ -132,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/projects/{project}/gitops", s.need(A, s.deleteGitOps))
 	mux.HandleFunc("POST /api/projects/{project}/gitops/sync", s.need(D, s.syncGitOps))
 	mux.HandleFunc("POST /api/import/compose", s.need(V, s.importCompose))
+	mux.HandleFunc("POST /api/import/dotenv", s.needAny(V, s.importDotenv))
 	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
 	mux.HandleFunc("GET /api/apps/{name}/scan", s.need(V, s.getAppScan))
 	mux.HandleFunc("GET /api/apps/{name}/volumes", s.need(V, s.getAppVolumes))

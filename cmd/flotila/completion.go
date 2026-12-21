@@ -51,6 +51,7 @@ var completions = map[string]*compSpec{
 	"proxy":    {flags: "p= bind= i= pool member=", args: []string{"target"}},
 	"env": {flags: "a=app g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
+		"import": {flags: "a=app g= replace dry-run", args: []string{"file"}},
 		"create": {flags: "from=env ttl= data=previews", args: []string{"project"}},
 		"extend": {flags: "ttl=", args: []string{"project", "env"}},
 		"keep":   {args: []string{"project", "env"}},

@@ -507,6 +507,7 @@ func (s *Server) patchEnvGroup(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Description *string            `json:"description"`
 		Env         map[string]*string `json:"env"`
+		EnvImport   *envImport         `json:"env_import"` // dotenvimport.go
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
 		httpErr(w, 400, err)
@@ -518,6 +519,25 @@ func (s *Server) patchEnvGroup(w http.ResponseWriter, r *http.Request) {
 	} else if err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if in.EnvImport != nil {
+		if in.Env != nil {
+			httpErr(w, 422, errors.New("env_import and env: one or the other"))
+			return
+		}
+		pe, err := in.EnvImport.patch(g.Env)
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		in.Env = map[string]*string{}
+		for k, v := range pe {
+			if s, ok := v.(string); ok {
+				in.Env[k] = &s
+			} else {
+				in.Env[k] = nil
+			}
+		}
 	}
 	if in.Description != nil {
 		g.Description = *in.Description

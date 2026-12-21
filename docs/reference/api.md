@@ -342,7 +342,8 @@ PUT    /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"
                                  changed ("" if none); see [Env groups](/guide/env)
 PATCH  /api/projects/{project}/env-groups/{name}[?environment=e]  {"description"?,"env":{"K":"v","OLD":null}}
                                  (deployer): sets and removes single variables, keeps the
-                                 rest; creates the group if missing; → as PUT
+                                 rest; creates the group if missing; → as PUT;
+                                 {"env_import":{"dotenv","remove_missing"}}: a .env file (as for apps)
 DELETE /api/projects/{project}/env-groups/{name}[?environment=e]  409 while apps take it
 GET    /api/projects/{project}/secret-stores  external secret stores: name, kind (vault |
                                  onepassword | infisical), address, mount, kv_version, namespace,
@@ -466,6 +467,11 @@ DELETE /api/projects/{p}/gitops  stop following the file (admin); what was appli
 POST   /api/projects/{p}/gitops/sync  check now (deployer; 409 while one runs) → the status;
                                  ?apply=true (admin, mode apply) also applies drift
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
+POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status}],"errors":[{line,error}],
+                                 "duplicates":[{key,lines}],"missing"} (changes nothing, never values);
+                                 ?app=ID or ?project=&environment=&group= (deployer there): status
+                                 added|changed|unchanged against the stored values, "missing" the
+                                 target's keys the file lacks; see [Import a .env file](/guide/env#import-a-env-file)
 GET    /api/templates            custom, registry and built-in ones, each with source, ref, version
                                  (shadowed_by on a built-in one a registry replaces);
                                  GET/PUT/DELETE /api/templates/{ref} (PUT/DELETE: admin, custom only)
@@ -677,6 +683,9 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  {"services":{"worker":{"count":4}}}
                                  {"image":"acme/web:1.5","env":{"FEATURE_X":"on","OLD":null}}
                                  {"env_restore":N}: the env of history version N (not with "env")
+                                 {"env_import":{"dotenv":"A=1\n…","remove_missing":false}}: set what a
+                                 .env file says, one env change (not with "env"); 422 with its errors
+                                 by line; remove_missing also removes the keys it lacks
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
                                  "added","changed","removed","keys","restored"}; never values
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",

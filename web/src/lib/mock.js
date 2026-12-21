@@ -153,11 +153,67 @@ function putApp(id, b) {
   return b.source ? { build_id: '1' } : { app: id }
 }
 
+// .env import (internal/dotenv, simplified): entries, errors by line, duplicates.
+// Values the mock "stores" per app, so the preview can tell changed from
+// unchanged (the real server compares with the stored env).
+const appEnvVals = {}
+const mockAppEnv = (id) => (appEnvVals[id] ??= Object.fromEntries((envKeys[id] ?? appDetail(id).env_keys ?? []).map((k) => [k, `stored-${k}`])))
+function parseDotenvMock(text) {
+  const lines = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n')
+  const entries = [], errors = [], seen = {}
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].replace(/^[ \t]+/, '')
+    if (!line || line[0] === '#') continue
+    line = line.replace(/^export[ \t]+/, '')
+    const eq = line.indexOf('=')
+    if (eq < 0) { errors.push({ line: i + 1, error: 'expected KEY=value' }); continue }
+    const key = line.slice(0, eq).trimEnd()
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)) { errors.push({ line: i + 1, error: 'invalid variable name: letters, digits and _, not starting with a digit, at most 64' }); continue }
+    let v = line.slice(eq + 1).replace(/^[ \t]+/, ''), start = i
+    const q = v[0]
+    if (q === '"' || q === "'") {
+      v = v.slice(1)
+      while (!v.includes(q) && i + 1 < lines.length) v += '\n' + lines[++i]
+      if (!v.includes(q)) { errors.push({ line: start + 1, error: `the ${q === '"' ? 'double' : 'single'} quote is never closed` }); i = start; continue }
+      v = v.slice(0, v.indexOf(q))
+      if (q === '"') v = v.replace(/\\([ntr"\\$])/g, (_, c) => ({ n: '\n', t: '\t', r: '\r' })[c] ?? c)
+    } else v = v.replace(/(^|[ \t])#.*$/, '').trimEnd()
+    entries.push({ key, value: v, line: start + 1 });
+    (seen[key] ??= []).push(start + 1)
+  }
+  const duplicates = Object.entries(seen).filter(([, ls]) => ls.length > 1).map(([key, ls]) => ({ key, lines: ls }))
+  return { entries, errors, duplicates }
+}
+function envImportPatch(imp, cur) {
+  const r = parseDotenvMock(imp.dotenv)
+  if (r.errors.length) fail(422, `the .env file has errors: ${r.errors.slice(0, 3).map((e) => `line ${e.line}: ${e.error}`).join('; ')}`)
+  const env = Object.fromEntries(r.entries.map((e) => [e.key, e.value]))
+  if (!Object.keys(env).length) fail(422, 'env_import: the .env file sets no variables')
+  const out = {}
+  for (const [k, v] of Object.entries(env)) if (cur[k] !== v) out[k] = v
+  if (imp.remove_missing) for (const k of Object.keys(cur)) if (!(k in env)) out[k] = null
+  return out
+}
+function dotenvPreviewMock(text, url) {
+  const r = parseDotenvMock(text)
+  let cur = null
+  const appId = url.searchParams.get('app'), group = url.searchParams.get('group')
+  if (appId) { if (!apps.some((a) => a.id === appId)) fail(404, `app "${appId}" not found`); cur = mockAppEnv(appId) }
+  else if (group) cur = envGroups.find((g) => g.project === url.searchParams.get('project') && g.name === group && (g.environment ?? '') === (url.searchParams.get('environment') ?? ''))?.env ?? {}
+  const last = {}
+  r.entries.forEach((e, i) => (last[e.key] = i))
+  const env = Object.fromEntries(r.entries.map((e) => [e.key, e.value]))
+  const keys = r.entries.filter((e, i) => last[e.key] === i).map((e) => ({ key: e.key, line: e.line,
+    ...(cur ? { status: !(e.key in cur) ? 'added' : cur[e.key] === env[e.key] ? 'unchanged' : 'changed' } : {}) }))
+  return { keys, errors: r.errors, duplicates: r.duplicates, ...(cur ? { missing: Object.keys(cur).filter((k) => !(k in env)).sort() } : {}) }
+}
+
 // JSON merge patch, as PATCH /api/apps/{id}: services by name, env and labels
 // by key, null deletes, anything else replaces.
 function patchApp(id, patch) {
   const cur = appDetail(id).app
   const next = structuredClone(cur)
+  if (patch?.env_import) patch = { ...patch, env: envImportPatch(patch.env_import, mockAppEnv(id)) }
   if (patch?.env_restore !== undefined) {
     const v = envHistory(id).find((x) => x.version === patch.env_restore) ?? fail(422, `env_restore: no version ${patch.env_restore} in the env history`)
     const before = envKeys[id] ?? appDetail(id).env_keys
@@ -167,7 +223,9 @@ function patchApp(id, patch) {
   }
   for (const [k, v] of Object.entries(patch ?? {})) {
     if (k === 'services') next.services = cur.services.map((s) => ({ ...s, ...(v?.[s.name] ?? {}) }))
+    else if (k === 'env_import') continue
     else if (k === 'env') {
+      for (const [ek, ev] of Object.entries(v ?? {})) ev === null ? delete mockAppEnv(id)[ek] : (mockAppEnv(id)[ek] = ev)
       const before = envKeys[id] ?? appDetail(id).env_keys
       const keys = new Set(before)
       for (const [ek, ev] of Object.entries(v ?? {})) ev === null ? keys.delete(ek) : keys.add(ek)
@@ -2110,7 +2168,7 @@ function systemMock(method, p, body) {
 // Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
 function readOnlyGate(method, p, url, body) {
   if (!sysState.read_only || method === 'GET') return
-  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/dotenv'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState
@@ -2519,7 +2577,12 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       envGroups.splice(i, 1); return null
     }
     if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(name)) fail(422, `env group name "${name}": lowercase letters, digits and single dashes`)
-    const g = { project, ...(env ? { environment: env } : {}), name, description: body.description ?? '', env: body.env ?? envGroups[i]?.env ?? {} }
+    let genv = body.env ?? envGroups[i]?.env ?? {}
+    if (method === 'PATCH' && body.env_import) {
+      genv = { ...(envGroups[i]?.env ?? {}) }
+      for (const [k, v] of Object.entries(envImportPatch(body.env_import, genv))) v === null ? delete genv[k] : (genv[k] = v)
+    }
+    const g = { project, ...(env ? { environment: env } : {}), name, description: body.description ?? envGroups[i]?.description ?? '', env: genv }
     if (i < 0) envGroups.push(g); else envGroups[i] = g
     const view = groupView(g)
     return { group: view, rollout: i >= 0 && view.apps.length ? 'mock-redeploy' : '' }
@@ -2921,6 +2984,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p === '/api/import/compose') return importMock(body, url)
+  if (p === '/api/import/dotenv') return dotenvPreviewMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/template-registries')) return templateRegistriesMock(method, p, body)
   if (p.startsWith('/api/watches')) return watchesMock(method, p, body, url)

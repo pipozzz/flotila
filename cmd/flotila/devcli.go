@@ -91,6 +91,9 @@ const devUsage = `
   flotila env rollback -a APP VERSION          put a version's variables back and deploy
   flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
                                                it); apps taking it are redeployed
+  flotila env import -a APP|-g GROUP FILE|- [-replace] [-dry-run]
+                                               set what a .env file says (one change;
+                                               -replace also removes keys it lacks)
   flotila env create PROJECT NAME -from ENV [-ttl 8h] [-data previews]
                                                a copy of an environment; with -ttl it
                                                is removed when that runs out
@@ -653,6 +656,9 @@ func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) 
 func cmdEnv(args []string) error {
 	if len(args) > 0 && args[0] == "diff" {
 		return cmdEnvDiff(args[1:])
+	}
+	if len(args) > 0 && args[0] == "import" {
+		return cmdEnvImport(args[1:])
 	}
 	if len(args) > 0 && (args[0] == "create" || args[0] == "extend" || args[0] == "keep" || args[0] == "delete") {
 		return cmdEnvironment(args[0], args[1:])

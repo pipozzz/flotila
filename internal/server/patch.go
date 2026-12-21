@@ -74,6 +74,32 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 		patch["env"] = pe
 		r = r.WithContext(context.WithValue(r.Context(), envRestoreKey{}, int(n)))
 	}
+	// "env_import": {"dotenv": text, "remove_missing": bool} sets what a
+	// .env file says (dotenvimport.go): an "env" patch of the keys that
+	// differ, so the import is one env change.
+	if v, ok := patch["env_import"]; ok {
+		if _, ok := patch["env"]; ok {
+			httpErr(w, 422, errors.New("env_import and env: one or the other"))
+			return
+		}
+		if _, ok := patch["env_restore"]; ok {
+			httpErr(w, 422, errors.New("env_import and env_restore: one or the other"))
+			return
+		}
+		var in envImport
+		b, _ := json.Marshal(v)
+		if err := json.Unmarshal(b, &in); err != nil {
+			httpErr(w, 422, fmt.Errorf("env_import: %w", err))
+			return
+		}
+		pe, err := in.patch(old.Env)
+		if err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+		delete(patch, "env_import")
+		patch["env"] = pe
+	}
 	body, err := mergedApp(old, patch)
 	if err != nil {
 		httpErr(w, 500, err)

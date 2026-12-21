@@ -340,6 +340,12 @@ export const api = {
   envGroups: (project) => req('GET', `/api/projects/${enc(project)}/env-groups`),
   putEnvGroup: (project, name, env, body) => req('PUT', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`, body),
   deleteEnvGroup: (project, name, env) => req('DELETE', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`),
+  // .env import: the preview parses and compares by key name (never values)
+  // against target {app} or {project, environment, group}; the import is
+  // one PATCH env_import (merge; remove_missing also drops keys it lacks).
+  previewDotenv: (text, t = {}) => req('POST', `/api/import/dotenv?${new URLSearchParams(Object.entries(t).filter(([, v]) => v)).toString()}`, text, { text: true }),
+  importAppEnv: (id, text, removeMissing) => req('PATCH', `/api/apps/${enc(id)}`, { env_import: { dotenv: text, remove_missing: !!removeMissing } }),
+  importGroupEnv: (project, name, env, text, removeMissing) => req('PATCH', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`, { env_import: { dotenv: text, remove_missing: !!removeMissing } }),
   // Secret stores: views carry auth and used_by, never credentials. PUT
   // without credentials keeps the stored ones. Test: { ok, error?, found? }.
   secretStores: (project) => req('GET', `/api/projects/${enc(project)}/secret-stores`),
