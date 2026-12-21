@@ -1328,7 +1328,17 @@ POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's a
                                  "message" (a statement without rows),"ms","write"}; read-only
                                  as flotila_console unless write; 422 with the database's error,
                                  409 when not running; in the audit log with the text; see
-                                 [SQL console](/guide/databases#sql-console)
+                                 [SQL console](/guide/databases#sql-console).
+                                 With "explain": "plan"|"analyze" (postgres, mysql, mariadb;
+                                 analyze: postgres, mariadb) one statement's plan instead:
+                                 {"explain","kind","unit" (ms analyzed, else cost),"plan" {id,
+                                 type,relation,index,rows,cost,actual_rows,actual_ms,loops,self,
+                                 share (percent),hot,details,children},"hints" [{kind (seq_scan,
+                                 estimate,filesort,temporary,disk_sort),node,message}],
+                                 "planning_ms","execution_ms","raw" (the engine's JSON),"ms",
+                                 "write"}; analyze runs it in a transaction that is rolled back,
+                                 a statement that writes needs write (403 otherwise); 422 for
+                                 more than one statement; see [Explain](/guide/databases#explain)
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes;
                                  redis: /connections/{client id}/kill (CLIENT KILL ID);

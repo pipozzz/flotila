@@ -150,6 +150,11 @@ const devUsage = `
                                                and sizes (postgres, mysql, mariadb),
                                                or one table's columns, indexes and
                                                foreign keys (TABLE or schema.table)
+  flotila db query DB SQL|- [-write] [-explain plan|analyze] [-json]
+                                               a statement in the SQL console (read-
+                                               only; -write for admins), or its plan
+                                               as a tree with hints (-explain; analyze
+                                               runs it and rolls back)
   flotila approvals [-all] [approve|reject ID [-m COMMENT] [-force]]
                                                changes waiting in protected
                                                environments: list, approve (applies
@@ -1537,8 +1542,11 @@ func cmdDB(args []string) error {
 	if len(args) > 0 && args[0] == "schema" {
 		return cmdDBSchema(args[1:])
 	}
+	if len(args) > 0 && args[0] == "query" {
+		return cmdDBQuery(args[1:])
+	}
 	if len(args) == 0 || args[0] != "upgrade" {
-		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print] or schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json]")
+		return errors.New("db: want upgrade DB VERSION [-name NEW] [-switch] [-nowait], dump DB [-o FILE] [-backup latest|ID] [-masked|-unmasked], connect DB [-rw] [-ttl MIN] [-m REASON] [-print], schema DB [TABLE] [-schema S] [-q TEXT] [-limit N] [-json] or query DB SQL [-write] [-explain plan|analyze] [-json]")
 	}
 	fs := flag.NewFlagSet("db upgrade", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }

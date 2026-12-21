@@ -192,7 +192,12 @@ env; `app/mongo.go`, `server/mongoinsights.go`, `MongoInsights.svelte`);
 SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;
-`server/sqlconsole.go`);
+`server/sqlconsole.go`; `explain` plan/analyze: postgres JSON plans,
+MySQL/MariaDB `FORMAT=JSON`, MariaDB `ANALYZE`, one statement, analyze
+between BEGIN and ROLLBACK and a write only with `write`, normalized into
+one tree with self/share, hot nodes and hints, raw JSON kept;
+`server/sqlexplain.go`, `server/sqlplan.go`, `ExplainPlan.svelte`,
+`flotila db query -explain`, MCP `db_explain`);
 schema browser (`GET /api/dbs/{id}/schema`: schemas and a page of tables
 with row estimates and sizes, `schema`/`q`/`limit`/`offset`, partitions
 folded in; `GET .../schema/table`: columns, indexes, foreign keys both

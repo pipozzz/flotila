@@ -13891,6 +13891,99 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("sql explain", func(t *testing.T) {
+		// POST /api/dbs/{id}/query with "explain": the plan as a tree;
+		// analyze runs the statement read-only, or as a write (admin) in a
+		// transaction that is rolled back.
+		root.t = t
+		const p = "itexplain"
+		pg, my := p+"--prod--pg", p+"--prod--my"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, id := range []string{pg, my} {
+			defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		}
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(200, "PUT", "/api/dbs/"+my, map[string]any{"kind": "mariadb", "memory_mb": 256})
+		for _, id := range []string{pg, my} {
+			waitHealthy(t, root, "dbs", id, 0)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"})
+			st2, _ := root.call("POST", "/api/dbs/"+my+"/query", map[string]any{"sql": "SELECT 1"})
+			if st == 200 && st2 == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("databases do not answer: %d %d", st, st2)
+			}
+		}
+		q := func(c *itClient, code int, id, sql, explain string, write bool) any {
+			t.Helper()
+			return c.must(code, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "explain": explain, "write": write})
+		}
+		q(root, 200, pg, "CREATE TABLE items (id int PRIMARY KEY, kind text); INSERT INTO items SELECT g, CASE WHEN g % 100 = 0 THEN 'rare' ELSE 'common' END FROM generate_series(1, 20000) g", "", true)
+
+		// A plan: costs, no actuals.
+		r := q(root, 200, pg, "SELECT * FROM items WHERE kind = 'rare';", "plan", false)
+		if get(r, "plan", "type") != "Seq Scan" || get(r, "plan", "relation") != "items" || get(r, "unit") != "cost" ||
+			get(r, "plan", "actual_rows") != nil || get(r, "raw", 0, "Plan", "Node Type") != "Seq Scan" || get(r, "write") != false {
+			t.Fatalf("plan: %v", r)
+		}
+		// Analyze: what it found, the 20000 rows read to filter them hinted.
+		r = q(root, 200, pg, "SELECT * FROM items WHERE kind = 'rare'", "analyze", false)
+		if get(r, "unit") != "ms" || get(r, "plan", "actual_rows") != 200.0 || get(r, "execution_ms") == nil || get(r, "plan", "hot") != true {
+			t.Fatalf("analyze: %v", r)
+		}
+		if !strings.Contains(fmt.Sprint(get(r, "hints")), "seq_scan") {
+			t.Fatalf("hints: %v", get(r, "hints"))
+		}
+		if r := q(root, 200, pg, "SELECT * FROM items WHERE id = 42", "plan", false); get(r, "plan", "index") != "items_pkey" {
+			t.Fatalf("index scan: %v", r)
+		}
+		// One statement, without EXPLAIN; a known mode.
+		q(root, 422, pg, "SELECT 1; DELETE FROM items", "plan", false)
+		q(root, 422, pg, "EXPLAIN SELECT 1", "plan", false)
+		q(root, 422, pg, "SELECT 1", "costs", false)
+
+		// Analyze executes: a write needs write mode (the project's admin)
+		// and is rolled back.
+		root.must(200, "PUT", "/api/users/itexplaindep", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itexplaindep", nil)
+		tok := root.must(200, "POST", "/api/users/itexplaindep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		q(dep, 200, pg, "SELECT count(*) FROM items", "analyze", false)
+		q(dep, 403, pg, "DELETE FROM items", "analyze", false)
+		q(dep, 403, pg, "DELETE FROM items", "analyze", true)
+		q(root, 403, pg, "DELETE FROM items", "analyze", false)
+		if r := q(root, 200, pg, "DELETE FROM items WHERE kind = 'common'", "analyze", true); get(r, "plan", "type") != "ModifyTable" || get(r, "write") != true {
+			t.Fatalf("analyze of a write: %v", r)
+		}
+		if r := q(root, 200, pg, "SELECT count(*) FROM items", "", false); get(r, "rows", 0, 0) != "20000" {
+			t.Fatalf("explain analyze kept its writes: %v", r)
+		}
+
+		// MariaDB: EXPLAIN FORMAT=JSON and ANALYZE FORMAT=JSON.
+		q(root, 200, my, "CREATE TABLE t (id int PRIMARY KEY, v varchar(20)); INSERT INTO t VALUES (1, 'a'), (2, 'b'), (3, 'c')", "", true)
+		r = q(root, 200, my, "SELECT * FROM t WHERE v = 'b' ORDER BY v", "plan", false)
+		if !strings.HasPrefix(fmt.Sprint(get(r, "plan", "type")), "Query block") || !strings.Contains(fmt.Sprint(r), "relation:t") || get(r, "raw", "query_block") == nil {
+			t.Fatalf("mariadb plan: %v", r)
+		}
+		r = q(root, 200, my, "SELECT * FROM t WHERE v = 'b'", "analyze", false)
+		if get(r, "unit") != "ms" || !strings.Contains(fmt.Sprint(r), "actual_rows") {
+			t.Fatalf("mariadb analyze: %v", r)
+		}
+		q(root, 200, my, "DELETE FROM t", "analyze", true)
+		if r := q(root, 200, my, "SELECT count(*) FROM t", "", false); get(r, "rows", 0, 0) != "3" {
+			t.Fatalf("mariadb analyze kept its writes: %v", r)
+		}
+
+		evs := root.must(200, "GET", "/api/events?type=audit&project="+p+"&limit=50", nil)
+		if !strings.Contains(fmt.Sprint(evs), "explain analyze (write): DELETE FROM items WHERE kind = 'common'") {
+			t.Fatalf("audit: %v", evs)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -343,6 +343,25 @@ var mcpTools = []*mcpTool{
 			q.Set("offset", fmt.Sprint(a.num("offset", 0, 0, 1<<20)))
 			return c.api("GET", base+"?"+q.Encode(), nil)
 		}},
+	{Name: "db_explain", Title: "Explain a query", ReadOnly: true, Role: auth.Deployer,
+		Description: "The plan of one SQL statement in a postgres, mysql or mariadb database as a tree (node type, table, index, estimated rows and cost; with mode analyze also actual rows and time), the most expensive nodes marked hot, and hints (sequential scans of large tables, estimates far off, filesorts, temporary tables). analyze (postgres, mariadb) runs the statement as the read-only console role in a transaction that is rolled back; it refuses statements that write.",
+		Props: map[string]any{"database": pStr("database ID: <project>--<environment>--<name> (list_databases shows them)"),
+			"sql": pStr("one statement, without EXPLAIN"), "mode": pStr("plan (default) or analyze")},
+		Required: []string{"database", "sql"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("database", "sql"); err != nil {
+				return nil, err
+			}
+			mode := a.str("mode")
+			if mode == "" {
+				mode = "plan"
+			}
+			v, err := c.api("POST", "/api/dbs/"+url.PathEscape(a.str("database"))+"/query", map[string]any{"sql": a.str("sql"), "explain": mode})
+			if m, ok := v.(map[string]any); ok {
+				delete(m, "raw") // the tree has it all; keep the answer short
+			}
+			return v, err
+		}},
 	{Name: "list_events", Title: "List events", ReadOnly: true, Role: auth.Viewer,
 		Description: "The event log, newest first: deploys, builds, rollouts, alerts and changes made through the API (type audit). With after: the events after that number, oldest first.",
 		Props: map[string]any{"project": pStr(""), "type": pStr("comma-separated types, e.g. deploy_failed,build_failed,audit"),

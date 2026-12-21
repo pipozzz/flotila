@@ -841,6 +841,60 @@ curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
   -d '{"sql":"SELECT id, email FROM users ORDER BY id DESC LIMIT 5"}'
 ```
 
+From the command line: `flotila db query shop/production/main "SELECT …"`
+([CLI](/guide/cli#sql-console-and-explain)).
+
+### Explain
+
+**Explain** in the console shows how the database would run the
+statement, without running it: Postgres `EXPLAIN (FORMAT JSON)`, MySQL
+and MariaDB `EXPLAIN FORMAT=JSON`. **Explain analyze** (Postgres and
+MariaDB; MySQL's `EXPLAIN ANALYZE` prints only text) runs it and
+measures each step: Postgres `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`,
+MariaDB `ANALYZE FORMAT=JSON`.
+
+The plan is a tree, the same for every engine: each node's type (Seq
+Scan, Hash Join, Index range scan…), table and index, the planner's
+estimated rows and cost, and after analyze the actual rows per loop,
+the loops and the time. **Share** is a node's own part of the whole (its
+time without its children's, or its cost without analyze); the most
+expensive nodes (up to three with at least 20%) are highlighted. A
+node's row opens the engine's other fields (filters, sort keys, buffers),
+and **Raw JSON** shows the engine's own output.
+
+Hints point at what usually helps:
+
+- a sequential (full table) scan that reads 10,000 rows or more to
+  filter them: an index on the filtered columns;
+- estimated rows 10× off the actual ones (analyze): stale statistics
+  (`ANALYZE` the table) or correlated conditions;
+- a filesort or a temporary table (MySQL, MariaDB), a sort that spilled
+  to disk (Postgres).
+
+Analyze **executes the statement**, always in a transaction that is
+rolled back. It runs as the console's read-only role, so a statement
+that writes (`INSERT`, `UPDATE`, `DELETE`, a data-changing `WITH`,
+`SELECT … FOR UPDATE`) is refused unless **Allow writes** is ticked
+(the project's admin); then it runs as the superuser and is rolled back
+too. Rolling back undoes table changes, not everything: sequences
+advance, and MariaDB tables that are not transactional (MyISAM) keep
+the changes. Explain takes exactly one statement, without `EXPLAIN`;
+it is in the audit log with its text like every query.
+
+```sh
+flotila db query shop/production/main -explain analyze \
+  "SELECT * FROM orders WHERE status = 'open' ORDER BY created_at DESC LIMIT 50"
+```
+
+```sh
+curl -X POST https://admin.example.com/api/dbs/shop--production--main/query \
+  -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  -d '{"sql":"SELECT * FROM orders WHERE status = '"'"'open'"'"'","explain":"plan"}'
+```
+
+AI agents get the same through the [MCP tool](/guide/mcp) `db_explain`
+(read-only).
+
 ## Schema browser
 
 A Postgres, MySQL or MariaDB database's **Schema** tab lists its tables

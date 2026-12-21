@@ -1791,6 +1791,25 @@ commands. Results come as CSV (psql) or TSV (mysql) and are parsed into
 columns and rows of strings, capped at 1000 rows and 4 MiB of output. A
 write runs as the superuser and needs the project's admin; the audit
 record carries the query text, so read access to data is visible too.
+
+EXPLAIN goes through the same route (`explain` in the body) and the
+same roles, so it needs no new permission model. The engines' JSON
+plans are normalized into one tree on the server (Postgres' `Plans`,
+MySQL/MariaDB's nested `query_block`/`table`/`nested_loop`/... keys
+walked by name, unknown containers looked into) so the UI, CLI and MCP
+render one shape; the raw JSON rides along. A node's `self` is its
+inclusive time (analyze) or cost minus its children's, which is what
+"most expensive" means for both engines' cumulative numbers. ANALYZE
+executes, so it always runs between BEGIN and ROLLBACK (psql with one
+`-c` per command, so the statement is alone in its request; mysql with
+`START TRANSACTION; ...; ROLLBACK`). Here the console does parse a
+little SQL, but only as a guard in front of the database's own: a
+scanner that knows quotes, comments and dollar quotes rejects more than
+one statement (and MySQL's executable `/*! */` comments), and a guess
+whether the statement writes answers a deployer's analyze of an
+`UPDATE` with a clear 403 instead of the read-only transaction's error;
+what keeps it from writing is still the read-only role. MySQL's
+`EXPLAIN ANALYZE` only prints a text tree, so MySQL gets plans only.
 ### S3 storage browser
 
 Unlike the SQL console, the browser talks to the service over the

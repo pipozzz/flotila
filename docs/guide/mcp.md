@@ -55,6 +55,7 @@ gets.
 | `app_metrics` | viewer | CPU and memory now, or a history range |
 | `list_databases` | viewer | databases |
 | `db_schema` | deployer | a postgres/mysql/mariadb database's tables (filter, pages) or one table's columns, indexes and foreign keys |
+| `db_explain` | deployer | [the plan of one statement](/guide/databases#explain) as a tree with the expensive nodes and hints; `analyze` runs it read-only and rolls back |
 | `list_events` | viewer | the [event log](/guide/events), with type, project and a cursor |
 | `env_keys` | viewer | env variable names and env groups; values are never returned |
 | `deploy` | deployer | an image app: a new image; a git app: build the branch or a ref and deploy |

@@ -4,13 +4,18 @@
   // as a table. Read-only by default (a role that can only read, redis
   // read commands); admins of the project can switch to write, which runs
   // as the superuser. Every query is in the audit log with its text.
+  // Explain / Explain analyze (not redis) show the statement's plan as a
+  // tree (ExplainPlan); analyze runs it, rolled back.
   import Icon from './Icon.svelte'
+  import ExplainPlan from './ExplainPlan.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let { id, kind } = $props()
   const redis = $derived(kind === 'redis')
+  // EXPLAIN ANALYZE: postgres and mariadb (mysql's prints only text).
+  const analyzable = $derived(kind === 'postgres' || kind === 'mariadb')
   let sql = $state('')
   let write = $state(false)
   let busy = $state(false)
@@ -21,13 +26,13 @@
 
   const placeholder = $derived(redis ? 'GET session:42' : 'SELECT id, email FROM users ORDER BY id DESC LIMIT 20;')
 
-  async function run() {
+  async function run(explain = '') {
     const q = sql.trim()
     if (!q || busy) return
-    busy = true
+    busy = explain || 'run'
     error = ''
     try {
-      res = await api.dbQuery(id, { sql: q, write })
+      res = await api.dbQuery(id, explain ? { sql: q, write, explain } : { sql: q, write })
       history = [q, ...history.filter((h) => h !== q)].slice(0, 10)
     } catch (e) {
       res = null
@@ -65,7 +70,16 @@
       <p class="text-[12.5px] text-muted">{redis ? 'Read-only: only commands that read keys (GET, HGETALL, SCAN, TTL, INFO…).' : 'Read-only: runs as a role that can only read, so writes fail.'}</p>
     {/if}
     <div class="flex flex-wrap items-center gap-2">
-      <button type="button" class="btn-primary h-8 px-3 text-[12.5px]" disabled={busy || !sql.trim()} onclick={run}><Icon name="play" class="size-3" />{busy ? 'Running…' : 'Run'}</button>
+      <button type="button" class="btn-primary h-8 px-3 text-[12.5px]" disabled={!!busy || !sql.trim()} onclick={() => run()}><Icon name="play" class="size-3" />{busy === 'run' ? 'Running…' : 'Run'}</button>
+      {#if !redis}
+        <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" disabled={!!busy || !sql.trim()} onclick={() => run('plan')} title="The planner's plan without running the statement">
+          <Icon name="branch" class="size-3" />{busy === 'plan' ? 'Explaining…' : 'Explain'}</button>
+        {#if analyzable}
+          <button type="button" class="btn-outline h-8 px-3 text-[12.5px]" disabled={!!busy || !sql.trim()} onclick={() => run('analyze')}
+            title={write ? 'Runs the statement as the superuser in a transaction that is rolled back' : 'Runs the statement read-only and measures each step; a statement that writes needs Allow writes'}>
+            <Icon name="clock" class="size-3" />{busy === 'analyze' ? 'Analyzing…' : 'Explain analyze'}</button>
+        {/if}
+      {/if}
       <span class="text-[12px] text-faint">Ctrl+Enter</span>
       {#if history.length}
         <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted">History
@@ -79,6 +93,8 @@
   </div>
   {#if error}
     <div role="alert" class="border-t border-line px-5 py-3 font-mono text-[12.5px] whitespace-pre-wrap text-bad">{error}</div>
+  {:else if res?.plan}
+    <ExplainPlan {res} />
   {:else if res}
     <div class="flex flex-wrap items-center gap-3 border-t border-line px-5 py-2 text-[12.5px] text-muted">
       {#if res.columns?.length}<span>{res.rows.length} {res.rows.length === 1 ? 'row' : 'rows'}{res.truncated ? ' (truncated)' : ''}</span>{/if}
