@@ -93,6 +93,8 @@ export const api = {
 
   projects: () => req('GET', '/api/projects'),
   apps: () => req('GET', '/api/apps'),
+  // Global search (command palette): typed results the caller can see.
+  search: (q, limit) => req('GET', `/api/search?q=${enc(q)}${limit ? `&limit=${limit}` : ''}`),
   dbs: () => req('GET', '/api/dbs'),
 
   app: (id) => req('GET', `/api/apps/${enc(id)}`),

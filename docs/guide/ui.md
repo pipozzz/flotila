@@ -21,6 +21,34 @@ Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
 client config (since Nomad 1.10.2 clients do not collect per-allocation usage
 without it); otherwise the numbers stay at 0.
 
+## Search and command palette
+
+**Ctrl+K** (**⌘K** on a Mac), **/** or the search box at the top of the
+sidebar opens the command palette. What you type is searched on the
+server (`GET /api/search`, debounced) across projects, environments,
+apps, services, domains (a domain opens its app), databases, status
+pages and uptime checks, plus users and teams for admins. Results are
+exactly what the list pages would show you: a user limited to projects
+or bound to some sees only theirs, a token limited to projects only those.
+Matches rank exact, then prefix, then the start of a word (after `-`,
+`.`, `/`, a space), then anywhere, case-insensitive; a query with `/`
+also matches `project/environment/name`. At most 8 results per type are
+listed.
+
+The palette also matches its pages (overview, rollouts, logs, uptime,
+users, …), creating apps and databases per environment, the theme and
+sign-out. For the best app results it offers quick actions: the logs,
+a shell and **Redeploy** (deployers; every instance replaced like a
+deploy of the same settings, after a confirmation, through
+`PATCH {"restarted": …}`), and for a postgres, mysql, mariadb or redis
+database its SQL console. Arrow keys move, Enter opens, Esc closes.
+Opened results are kept as **recent items** in the browser's local
+storage (8, shown when the box is empty; "Clear recent items" forgets
+them).
+
+The same search is `flotila open TERM` in the [CLI](/guide/cli#open-in-the-browser) and
+the `search` tool of the [MCP endpoint](/guide/mcp).
+
 ## Metrics history
 
 Charts over the last hour, 6 hours, day, 7 or 15 days (about 240 points

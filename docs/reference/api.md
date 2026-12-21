@@ -395,6 +395,14 @@ POST   /api/projects/{project}/log-drains/{name}/test  (deployer): one test line
 
 ```
 GET    /api/apps
+GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
+                                 domains (their app), databases, status pages, uptime checks,
+                                 users and teams (admins only), by name, scoped like the lists →
+                                 {"query","results":[{"type","id","title","subtitle","url" (the UI's
+                                 hash route),"project","environment","match":"exact"|"prefix"|
+                                 "word"|"substring"}],"truncated"}; q 1-100 characters, a "/" also
+                                 matches project/environment/name; limit 1-50 (default 20), at
+                                 most 8 per type; see [Search](/guide/ui#search-and-command-palette)
 GET    /api/apps/{id}            env values and backup source are never returned
 PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" keep
                                  their values (GET never returns them), {} / null clear.

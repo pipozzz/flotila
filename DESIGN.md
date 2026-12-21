@@ -2332,6 +2332,27 @@ route the UI uses (`#/apps/<id>/<tab>`, `web/src/lib/router.svelte.js`)
 from the configured server without an API call; only `-site` reads the
 app for its first non-wildcard domain.
 
+### Global search
+`GET /api/search` exists so the command palette, `flotila open TERM` and
+MCP find anything without every client loading every list. It walks the
+same records the list endpoints read (stale reads) and filters each with
+the same `identity.sees` the lists use, so a result never shows what the
+caller's lists would not; users and teams only when the global role is
+admin (what `GET /api/users`/`teams` require), so a token limited to
+projects never finds them. It reads only the records' specs: no Nomad job,
+allocation, env or file reads (`store.GetSpec`), and an ID
+`<project>--<env>--<name>` of a project the caller cannot see is skipped
+before its record is read. Records are read eight at a time. Ranking is
+deliberately simple and explainable (exact, prefix, word start, anywhere;
+then a fixed type order, shorter titles first) and returned as `match`,
+so the CLI can pick "the only exact match" without guessing scores. A cap
+per type (8) keeps a common name such as a service `web` from filling the
+answer. Results carry the UI's hash route, so clients do not rebuild it.
+Recent items stay in the browser (localStorage), not on the server: no
+new record to keep per user. The palette's quick "Redeploy" is the deploy
+hooks' redeploy (`PATCH {"restarted": …}`), so approvals, freezes and
+policies apply as for any change.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the
