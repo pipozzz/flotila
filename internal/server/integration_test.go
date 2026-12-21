@@ -15673,6 +15673,112 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("edge redirects", func(t *testing.T) {
+		// Path redirects and rewrites at the edge: validated against
+		// Caddyfile injection, carried in service meta, answered by the
+		// real edge (redirects) or seen by the app (rewrites).
+		root.t = t
+		const p = "itredir"
+		id := p + "--prod--web"
+		host := "redir.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{
+			{"redirects": []any{map[string]any{"from": "/a", "to": "/b\n}\nrespond 200"}}},
+			{"redirects": []any{map[string]any{"from": "/a b", "to": "/b"}}},
+			{"redirects": []any{map[string]any{"from": "/a", "to": "/{env.HOME}"}}},
+			{"redirects": []any{map[string]any{"from": "/a/*", "to": `/b/{path}"`}}},
+			{"redirects": []any{map[string]any{"from": "/a`", "to": "/b"}}},
+			{"redirects": []any{map[string]any{"from": "/a", "to": "/b", "code": 200}}},
+			{"redirects": []any{map[string]any{"from": "/a", "to": "/b/{path}"}}},
+			{"redirects": []any{map[string]any{"from": "/_flotila/auth/check", "to": "/b"}}},
+			{"rewrites": []any{map[string]any{"from": "/a", "to": "https://evil.example.com/"}}},
+			{"rewrites": []any{map[string]any{"from": "/a", "to": "/b?x={query}"}}},
+		} {
+			delete(web, "redirects")
+			delete(web, "rewrites")
+			for k, v := range bad {
+				web[k] = v
+			}
+			root.must(422, "PUT", "/api/apps/"+id, spec)
+		}
+		web["redirects"] = []any{map[string]any{"from": " /old ", "to": "/new"},
+			map[string]any{"from": "/blog/*", "to": "https://blog.example.com/{path}", "code": 302}}
+		web["rewrites"] = []any{map[string]any{"from": "/v1/*", "to": "/api/v1/{path}"}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if rd := get(a, "app", "services", 0, "redirects"); fmt.Sprint(rd) != "[map[code:301 from:/old to:/new] map[code:302 from:/blog/* to:https://blog.example.com/{path}]]" {
+			t.Fatalf("normalized: %v", rd)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if len(get(rt, "redirects").([]any)) != 2 || len(get(rt, "rewrites").([]any)) != 1 {
+			t.Fatalf("edge route: %v", rt)
+		}
+		want := map[string]string{
+			"flotila_redir_0": `0>301>(?i)^/old$>/new 1>302>(?i)^/blog/(.*)$>https://blog.example.com/{path}`,
+			"flotila_rw_0":    `0>(?i)^/v1/(.*)$>/api/v1/{path}`,
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := job.TaskGroups[0].Services[0].Meta; !maps.Equal(m, want) {
+			t.Fatalf("job service meta %v", m)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+
+		defer runEdge(t)()
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		defer tr.CloseIdleConnections()
+		do := func(path string) (*http.Response, string) {
+			resp, err := hc.Get("https://" + host + path)
+			if err != nil {
+				return nil, ""
+			}
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			return resp, string(b)
+		}
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if r, _ := do("/x"); r != nil && r.StatusCode == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the edge does not serve the app")
+			}
+		}
+		for path, w := range map[string][2]string{
+			"/old":            {"301", "/new"},
+			"/OLD":            {"301", "/new"},
+			"/blog/2024/post": {"302", "https://blog.example.com/2024/post"},
+			"/blog/":          {"302", "https://blog.example.com/"},
+		} {
+			if r, _ := do(path); r == nil || fmt.Sprint(r.StatusCode) != w[0] || r.Header.Get("Location") != w[1] {
+				t.Errorf("%s: %v, want %s to %s", path, r, w[0], w[1])
+			}
+		}
+		// whoami echoes the request line: the app sees the rewritten path
+		// with the query; other paths pass as they are.
+		for path, line := range map[string]string{"/v1/users?x=1": "GET /api/v1/users?x=1 ", "/blog": "GET /blog ", "/old/x": "GET /old/x "} {
+			if r, body := do(path); r == nil || r.StatusCode != 200 || !strings.Contains(body, line) {
+				t.Errorf("%s: %v %q, want %q", path, r, body, line)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

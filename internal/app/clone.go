@@ -48,6 +48,12 @@ func (sv *Service) DropDomainSettings() []string {
 	if drop("cors", sv.CORS != nil) {
 		sv.CORS = nil
 	}
+	if drop("redirects", len(sv.Redirects) > 0) {
+		sv.Redirects = nil
+	}
+	if drop("rewrites", len(sv.Rewrites) > 0) {
+		sv.Rewrites = nil
+	}
 	if drop("rate_limit", sv.RateLimit != nil) {
 		sv.RateLimit = nil
 	}

@@ -229,6 +229,10 @@ type edgeRoute struct {
 	Security bool `json:"security_headers,omitempty"`
 	// CORS: the origins the edge answers cross-origin requests for (cors).
 	CORS []string `json:"cors,omitempty"`
+	// Redirects and Rewrites: the path rules at the edge (redirects,
+	// rewrites), in the order they apply.
+	Redirects []app.EdgeRedirect `json:"redirects,omitempty"`
+	Rewrites  []app.EdgeRewrite  `json:"rewrites,omitempty"`
 }
 
 type tcpRoute struct {
@@ -295,6 +299,7 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				if c := sv.CORS; c != nil {
 					rt.CORS = c.Origins
 				}
+				rt.Redirects, rt.Rewrites = sv.Redirects, sv.Rewrites
 				routes = append(routes, rt)
 			}
 			if len(sv.Domains) > 0 {

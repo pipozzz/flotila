@@ -121,6 +121,11 @@
   // CORS (app/cors.go): an origin is a scheme and a host (an optional "*." first label) and port.
   const corsOriginRe = /^https?:\/\/(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[0-9]{1,5})?$/
   const corsDefaultMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
+  // Redirects and rewrites (app/redirects.go): from is a path or a prefix ending in *; to may use {path} once.
+  const ruleFromRe = /^\/[A-Za-z0-9._~!$&'()+,;=:@/-]*\*?$/
+  const redirToRe = /^(\/|https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/|$))[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]*$/
+  const rewriteToRe = /^\/[A-Za-z0-9._~!$&'()+,;=:@/-]*$/
+  const redirCodes = [301, 302, 307, 308]
   const referrerPolicies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url']
   const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
   const svc = (s = {}) => ({
@@ -143,6 +148,8 @@
         frame: s.headers?.security?.frame_options || 'SAMEORIGIN', ref: s.headers?.security?.referrer_policy || 'strict-origin-when-cross-origin' } },
     cors: { on: !!s.cors, origins: s.cors?.origins ?? [], methods: s.cors?.methods ?? [], headers: s.cors?.headers ?? [], expose: s.cors?.expose ?? [],
       credentials: !!s.cors?.credentials, max_age: s.cors?.max_age || 600 },
+    redirs: (s.redirects ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to, code: r.code || 301 })),
+    rewrites: (s.rewrites ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to })),
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     sched: (s.schedule ?? []).map((en) => ({ key: ++seq, cron: en.cron, off: en.count === 0, count: en.count ?? 1, min: en.min ?? 1, max: en.max ?? 2 })),
@@ -355,6 +362,27 @@
           else if (!(+c.max_age >= 1 && +c.max_age <= 86400)) e[`s${i}.cors`] = 'Max age: 1 to 86400 seconds.'
           else if ([...h.set.map((x) => x.name.trim()), ...h.remove].some((n) => /^(access-control-|vary$)/i.test(n))) e[`s${i}.cors`] = 'Access-Control-* and Vary are set by CORS: drop them from the response headers.'
         }
+        const ruleErr = (r, toRe, toHint, earlier) => {
+          const from = r.from.trim(), to = r.to.trim(), rest = to.replace('{path}', '')
+          if (!ruleFromRe.test(from)) return 'From: a path like /old or a prefix like /blog/* (no spaces, %, quotes or braces).'
+          if (/^\/_flotila(\/|\*|$)/i.test(from)) return '/_flotila is the edge\'s own.'
+          if (s.path.trim() && s.path.trim() !== '/' && !(from.toLowerCase().replace(/\*$/, '') + '/').startsWith(s.path.trim().toLowerCase() + '/')) return `The service gets only ${s.path.trim()} and below: start from with it.`
+          if (earlier.some((y) => y.from.trim().toLowerCase() === from.toLowerCase())) return 'An earlier rule has this from.'
+          if (!to || !toRe.test(rest)) return toHint
+          if (rest !== to && !from.endsWith('*')) return '{path} needs a from ending in * (it is what the * matched).'
+          return ''
+        }
+        s.redirs.forEach((r, j) => {
+          const m = ruleErr(r, redirToRe, 'To: a path like /new or an http(s):// URL; braces only as {path}.', s.redirs.slice(0, j))
+          if (m) e[`s${i}.rd${j}`] = m
+          else if (!r.from.trim().endsWith('*') && r.from.trim().toLowerCase() === r.to.trim().toLowerCase()) e[`s${i}.rd${j}`] = 'This redirects to itself.'
+        })
+        s.rewrites.forEach((r, j) => {
+          const m = ruleErr(r, rewriteToRe, 'To: a path like /new (no query, %, * or braces other than {path}).', s.rewrites.slice(0, j))
+          if (m) e[`s${i}.rw${j}`] = m
+        })
+        if (s.redirs.length + s.rewrites.length > 100) e[`s${i}.rules`] = 'At most 100 redirects and rewrites together.'
+        else if (!s.domains.length && (s.redirs.length || s.rewrites.length)) e[`s${i}.rules`] = 'Redirects and rewrites apply at the edge: add a domain.'
       }
       if (s.auto && !s.volumes.length) {
         const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
@@ -527,6 +555,8 @@
         const c = s.cors
         if (c.on) o.cors = { origins: c.origins, ...(c.methods.length ? { methods: c.methods } : {}), ...(c.headers.length ? { headers: c.headers } : {}),
           ...(c.expose.length ? { expose: c.expose } : {}), ...(c.credentials ? { credentials: true } : {}), ...(+c.max_age !== 600 ? { max_age: +c.max_age } : {}) }
+        if (s.redirs.length) o.redirects = s.redirs.map((r) => ({ from: r.from.trim(), to: r.to.trim(), ...(+r.code !== 301 ? { code: +r.code } : {}) }))
+        if (s.rewrites.length) o.rewrites = s.rewrites.map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
         const v = s.vf
         if (v.on) o.verify = { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
           for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) }
@@ -1070,6 +1100,42 @@
                           </div>
                           <label class="flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.cors.credentials} /> Allow credentials (cookies, <span class="mono">Authorization</span>); not with <span class="mono">*</span></label>
                         {/if}
+                      </div>
+                    </details>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.redirs.length || s.rewrites.length)}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Redirects and rewrites <span class="text-[12px] font-normal text-faint">path rules at the edge</span></summary>
+                      {#if err(`s${i}.rules`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.rules`)}</p>{/if}
+                      <p class="mt-2 text-[12px] text-muted">Paths as the visitor sends them{s.path.trim() ? `, starting with ${s.path.trim()}` : ''}, matched without regard to case; a prefix ends in <span class="mono">*</span> and <span class="mono">{'{path}'}</span> in the target is what it matched. They run after the access rules: redirects first (the first match answers), then the rewrites in order, then the request goes to the app.</p>
+                      <div class="mt-3 grid gap-4">
+                        <div>
+                          <div class="mb-1.5 flex items-center justify-between">
+                            <p class="text-[13px] font-medium">Redirects <span class="text-[11.5px] font-normal text-faint">answered by the edge</span></p>
+                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.redirs.push({ key: ++seq, from: '', to: '', code: 301 })}><Icon name="plus" class="size-3" />Redirect</button>
+                          </div>
+                          {#each s.redirs as r, j (r.key)}
+                            <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_auto] items-start gap-2">
+                              <input class="input mono" bind:value={r.from} placeholder="/blog/*" aria-label="Redirect from" autocomplete="off" maxlength="200" aria-invalid={!!err(`s${i}.rd${j}`)} />
+                              <input class="input mono" bind:value={r.to} placeholder="https://blog.example.com/{'{path}'}" aria-label="Redirect to" autocomplete="off" maxlength="300" />
+                              <select class="input" bind:value={r.code} aria-label="Status code">{#each redirCodes as c (c)}<option value={c}>{c}</option>{/each}</select>
+                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove redirect {r.from}" onclick={() => s.redirs.splice(j, 1)}><Icon name="x" /></button>
+                              {#if err(`s${i}.rd${j}`)}<p class="col-span-4 -mt-1 text-[12px] text-bad">{err(`s${i}.rd${j}`)}</p>{/if}
+                            </div>
+                          {/each}
+                        </div>
+                        <div>
+                          <div class="mb-1.5 flex items-center justify-between">
+                            <p class="text-[13px] font-medium">Rewrites <span class="text-[11.5px] font-normal text-faint">the app gets another path, the query stays</span></p>
+                            <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => s.rewrites.push({ key: ++seq, from: '', to: '' })}><Icon name="plus" class="size-3" />Rewrite</button>
+                          </div>
+                          {#each s.rewrites as r, j (r.key)}
+                            <div class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
+                              <input class="input mono" bind:value={r.from} placeholder="/v1/*" aria-label="Rewrite from" autocomplete="off" maxlength="200" aria-invalid={!!err(`s${i}.rw${j}`)} />
+                              <input class="input mono" bind:value={r.to} placeholder="/api/v1/{'{path}'}" aria-label="Rewrite to" autocomplete="off" maxlength="300" />
+                              <button type="button" class="btn-ghost size-10 px-0 hover:!text-bad" aria-label="Remove rewrite {r.from}" onclick={() => s.rewrites.splice(j, 1)}><Icon name="x" /></button>
+                              {#if err(`s${i}.rw${j}`)}<p class="col-span-3 -mt-1 text-[12px] text-bad">{err(`s${i}.rw${j}`)}</p>{/if}
+                            </div>
+                          {/each}
+                        </div>
                       </div>
                     </details>
                     <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">

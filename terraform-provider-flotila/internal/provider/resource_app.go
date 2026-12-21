@@ -82,6 +82,8 @@ type serviceModel struct {
 	WAF          *wafModel         `tfsdk:"waf"`
 	Headers      *headersModel     `tfsdk:"headers"`
 	CORS         *corsModel        `tfsdk:"cors"`
+	Redirects    []redirectModel   `tfsdk:"redirects"`
+	Rewrites     []rewriteModel    `tfsdk:"rewrites"`
 	SignIn       *signInModel      `tfsdk:"sign_in"`
 	Placement    *placementModel   `tfsdk:"placement"`
 	Verify       *verifyModel      `tfsdk:"verify"`
@@ -611,6 +613,8 @@ type apiApp struct {
 		WAF        *apiWAF       `json:"waf,omitempty"`
 		Headers    *apiHeaders   `json:"headers,omitempty"`
 		CORS       *apiCORS      `json:"cors,omitempty"`
+		Redirects  []apiRedirect `json:"redirects,omitempty"`
+		Rewrites   []apiRewrite  `json:"rewrites,omitempty"`
 		SignIn     *apiSignIn    `json:"sign_in,omitempty"`
 		RateLimit  *struct {
 			Requests int64    `json:"requests"`
@@ -761,8 +765,10 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"paranoia": schema.Int64Attribute{Optional: true, Description: "The CRS paranoia level, 1 (default) to 4."},
 					"exclude":  schema.ListAttribute{Optional: true, ElementType: types.Int64Type, Description: "Rule IDs to remove for this service, e.g. [942100]."},
 				}},
-			"headers": headersSchema(),
-			"cors":    corsSchema(),
+			"headers":   headersSchema(),
+			"cors":      corsSchema(),
+			"redirects": redirectsSchema(),
+			"rewrites":  rewritesSchema(),
 			"sign_in": schema.SingleNestedAttribute{Optional: true,
 				Description: "Only flotila users who can see the project get through the edge (flotila's sign-in, with 2FA and SSO); the app gets X-Flotila-User. An empty block lets every user of the project in. Not with basic_auth; needs domains (docs: Edge, Sign-in with flotila).",
 				Attributes: map[string]schema.Attribute{
@@ -955,6 +961,12 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.CORS != nil {
 			sm["cors"] = corsBody(ctx, s.CORS)
+		}
+		if len(s.Redirects) > 0 {
+			sm["redirects"] = redirectsBody(s.Redirects)
+		}
+		if len(s.Rewrites) > 0 {
+			sm["rewrites"] = rewritesBody(s.Rewrites)
 		}
 		if s.SignIn != nil {
 			sm["sign_in"] = signInBody(ctx, s.SignIn)
@@ -1210,6 +1222,8 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		sm.WAF = wafState(ctx, s.WAF, p.WAF)
 		sm.Headers = headersState(ctx, s.Headers, p.Headers)
 		sm.CORS = corsState(ctx, s.CORS, p.CORS)
+		sm.Redirects = redirectsState(s.Redirects, p.Redirects)
+		sm.Rewrites = rewritesState(s.Rewrites, p.Rewrites)
 		sm.SignIn = signInState(s.SignIn, p.SignIn)
 		sm.Placement = placementState(s.Placement, p.Placement)
 		sm.Verify = verifyState(s.Verify, p.Verify)

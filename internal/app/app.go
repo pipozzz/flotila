@@ -188,6 +188,9 @@ type Service struct {
 	Headers *Headers `json:"headers,omitempty"`
 	// CORS: cross-origin requests answered at the edge (cors.go).
 	CORS *CORS `json:"cors,omitempty"`
+	// Redirects and Rewrites: path rules at the edge (redirects.go).
+	Redirects []EdgeRedirect `json:"redirects,omitempty"`
+	Rewrites  []EdgeRewrite  `json:"rewrites,omitempty"`
 	// Placement: node pool and spread (placement.go).
 	Placement *Placement `json:"placement,omitempty"`
 	// Verify: HTTP checks after a deploy turns healthy, with a rollback
@@ -514,6 +517,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateWAF(pre)...)
 	errs = append(errs, sv.validateHeaders(pre)...)
 	errs = append(errs, sv.validateCORS(pre)...)
+	errs = append(errs, sv.validateRouteRules(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)
 	errs = append(errs, sv.validateStart(pre)...)

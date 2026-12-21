@@ -677,7 +677,15 @@ origins in meta `flotila_cors_origins_<n>`, a `header_regexp Origin`
 matcher gates the echo, preflights answered with 204 before auth, app's
 `Access-Control-*` replaced, `Vary: Origin`; inside each path handle;
 Edge page routes, Terraform `services.cors`; `app/cors.go`,
-`render/cors_test.go`, docs/guide/edge.md); global
+`render/cors_test.go`, docs/guide/edge.md); path redirects and
+rewrites per web service (`redirects` `{from,to,code}` like a static site's,
+`rewrites` `{from,to}`; `from` a path or `prefix*`, `{path}` the matched
+rest; a `(?i)` regexp built in Go, `path_regexp` + `redir`/`rewrite` inside
+the service's route after the access rules and before `strip_prefix`,
+redirects first-match, rewrites chained; at most 100, packed into
+`flotila_redir_<n>`/`flotila_rw_<n>` (6 keys of 500 bytes); Edge page
+routes, Terraform `services.redirects`/`rewrites`; `app/redirects.go`,
+`render/redirects_test.go`, docs/guide/edge.md); global
 search (`GET /api/search?q=&limit=`: projects, environments, apps, services,
 domains, databases, status pages, checks, users/teams for admins, filtered
 by `identity.sees` like the lists, specs only via `store.GetSpec`, ranked

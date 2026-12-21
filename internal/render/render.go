@@ -832,10 +832,12 @@ func cacheNote(flags string) string {
 // flotila_cors_any ("on": any origin) or flotila_cors_origins_<n> (a
 // regular expression's alternatives, joined with | by the edge),
 // flotila_cors_methods, flotila_cors_headers, flotila_cors_expose (", "
-// lists) and flotila_cors_credentials ("on"). Nil without rules.
+// lists) and flotila_cors_credentials ("on"), flotila_redir_<n> and
+// flotila_rw_<n> (path redirects and rewrites: space-separated tokens,
+// app.Service.RouteRuleChunks). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil && len(sv.Redirects) == 0 && len(sv.Rewrites) == 0 {
 		return nil
 	}
 	m := map[string]string{}
@@ -876,6 +878,13 @@ func edgeMeta(sv *app.Service) map[string]string {
 		if c.Credentials {
 			m["flotila_cors_credentials"] = "on"
 		}
+	}
+	rd, rw := sv.RouteRuleChunks()
+	for i, c := range rd {
+		m[fmt.Sprintf("flotila_redir_%d", i)] = c
+	}
+	for i, c := range rw {
+		m[fmt.Sprintf("flotila_rw_%d", i)] = c
 	}
 	if rl := sv.RateLimit; rl != nil {
 		m["flotila_rate"] = fmt.Sprintf("%d %s", rl.Requests, rl.Per)

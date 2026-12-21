@@ -18,7 +18,9 @@
 # flotila_cors (CORS: the preflight max age) with flotila_cors_any or
 # flotila_cors_origins_<n> (regular expression alternatives),
 # flotila_cors_methods, flotila_cors_headers, flotila_cors_expose and
-# flotila_cors_credentials (preflights answered at the edge);
+# flotila_cors_credentials (preflights answered at the edge),
+# flotila_redir_<n> and flotila_rw_<n> (path redirects and rewrites:
+# space-separated "<n>><code>><regexp>><to>" and "<n>><regexp>><to>");
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -406,7 +408,8 @@ job "flotila-edge" {
           handle {
         {{- end }}
             # In this order: response headers, CORS, maintenance, IP allowlist,
-            # rate limit, WAF, sign-in or basic auth, the proxy.
+            # rate limit, WAF, sign-in or basic auth, redirects, rewrites,
+            # the proxy.
             route {
               vars flotila_route r{{ $i }}
         {{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}
@@ -566,6 +569,19 @@ job "flotila-edge" {
         {{- end }}{{ end }}
               }
         {{- end }}
+        {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_redir_[0-9]+$" }}{{ range $v | split " " }}{{ $r := . | split ">" }}{{ $n := printf "rd%d_%s" $i (index $r 0) }}
+              # Redirect (app.EdgeRedirect; validated by the control plane: no
+              # quotes, backslashes, spaces, braces only as {path}). The first
+              # matching one answers; {path} is the rest its prefix matched.
+              @flotila_{{ $n }} path_regexp {{ $n }} `{{ index $r 2 }}`
+              redir @flotila_{{ $n }} "{{ index $r 3 | replaceAll "{path}" (printf "{re.%s.1}" $n) }}" {{ index $r 1 }}
+        {{- end }}{{ end }}{{ end }}
+        {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_rw_[0-9]+$" }}{{ range $v | split " " }}{{ $r := . | split ">" }}{{ $n := printf "rw%d_%s" $i (index $r 0) }}
+              # Rewrite (app.EdgeRewrite): in order, each on the path the ones
+              # before it left; the query string stays.
+              @flotila_{{ $n }} path_regexp {{ $n }} `{{ index $r 1 }}`
+              rewrite @flotila_{{ $n }} "{{ index $r 2 | replaceAll "{path}" (printf "{re.%s.1}" $n) }}"
+        {{- end }}{{ end }}{{ end }}
         {{- if and $strip $up }}
               # The service gets the path without its prefix (/ for the
               # prefix itself) and the prefix in X-Forwarded-Prefix.
