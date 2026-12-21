@@ -86,6 +86,93 @@
   "builtin": true
  },
  {
+  "name": "forgejo",
+  "title": "Forgejo",
+  "description": "Community-run self-hosted Git forge (repositories, issues, pull requests, packages, Actions) with a PostgreSQL database backed up daily and the repositories on a volume.",
+  "notes": "Open https://${domain} and register: the first account becomes the admin. Then set FORGEJO__service__DISABLE_REGISTRATION=true in the app's env if others should not sign up. Clone over HTTPS; SSH is off (the edge publishes HTTP only).",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. git.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the codeberg.org/forgejo/forgejo image",
+    "default": "17.0.4"
+   },
+   {
+    "name": "secret_key",
+    "title": "Secret key",
+    "description": "Encrypts stored secrets (2FA, tokens); generated if empty, keep it",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "FORGEJO__database__NAME",
+       "hostport": "FORGEJO__database__HOST",
+       "password": "FORGEJO__database__PASSWD",
+       "user": "FORGEJO__database__USER"
+      }
+     }
+    ],
+    "env": {
+     "FORGEJO__database__DB_TYPE": "postgres",
+     "FORGEJO__database__SSL_MODE": "disable",
+     "FORGEJO__security__INSTALL_LOCK": "true",
+     "FORGEJO__security__SECRET_KEY": "${secret_key}",
+     "FORGEJO__server__DISABLE_SSH": "true",
+     "FORGEJO__server__DOMAIN": "${domain}",
+     "FORGEJO__server__HTTP_PORT": "3000",
+     "FORGEJO__server__ROOT_URL": "https://${domain}/",
+     "FORGEJO__server__SSH_DOMAIN": "${domain}"
+    },
+    "image": "codeberg.org/forgejo/forgejo:${version}",
+    "labels": {
+     "template": "forgejo"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/healthz",
+      "memory_mb": 512,
+      "name": "web",
+      "port": 3000,
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/data"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "ghost",
   "title": "Ghost",
   "description": "Publishing platform (blog, newsletter) with a MySQL database backed up daily.",
@@ -244,6 +331,93 @@
   "builtin": true
  },
  {
+  "name": "grafana",
+  "title": "Grafana",
+  "description": "Dashboards and alerting over your metrics, logs and databases, with its own PostgreSQL database backed up daily and plugins on a volume.",
+  "notes": "Open https://${domain} right away and sign in as admin with the password admin: Grafana asks for a new password at once. Then add your data sources. The secret key encrypts their stored passwords: keep it.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. grafana.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the grafana/grafana image",
+    "default": "13.4.0"
+   },
+   {
+    "name": "secret_key",
+    "title": "Secret key",
+    "description": "Encrypts data source passwords; generated if empty, keep it",
+    "secret": true
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "GF_DATABASE_NAME",
+       "hostport": "GF_DATABASE_HOST",
+       "password": "GF_DATABASE_PASSWORD",
+       "user": "GF_DATABASE_USER"
+      }
+     }
+    ],
+    "env": {
+     "GF_ANALYTICS_REPORTING_ENABLED": "false",
+     "GF_DATABASE_SSL_MODE": "disable",
+     "GF_DATABASE_TYPE": "postgres",
+     "GF_SECURITY_COOKIE_SECURE": "true",
+     "GF_SECURITY_SECRET_KEY": "${secret_key}",
+     "GF_SERVER_DOMAIN": "${domain}",
+     "GF_SERVER_ROOT_URL": "https://${domain}/"
+    },
+    "image": "grafana/grafana:${version}",
+    "labels": {
+     "template": "grafana"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/health",
+      "memory_mb": 512,
+      "name": "web",
+      "port": 3000,
+      "start_timeout": "5m",
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/var/lib/grafana",
+        "uid": 472
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "listmonk",
   "title": "listmonk",
   "description": "Newsletter and mailing list manager with a PostgreSQL database backed up daily and uploads on a volume.",
@@ -317,6 +491,87 @@
        {
         "name": "uploads",
         "path": "/listmonk/uploads"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "mattermost",
+  "title": "Mattermost",
+  "description": "Team chat (channels, threads, calls, integrations) with a PostgreSQL database backed up daily and files, plugins and the config on volumes.",
+  "notes": "Open https://${domain} right away to create the first account: it becomes the system admin. Email notifications and invitations need SMTP settings in the System Console.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. chat.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the mattermost/mattermost-team-edition image",
+    "default": "12.2.1"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env": "MM_SQLSETTINGS_DATASOURCE"
+     }
+    ],
+    "env": {
+     "MM_FILESETTINGS_DIRECTORY": "/mattermost/data/",
+     "MM_LOGSETTINGS_ENABLEFILE": "false",
+     "MM_PLUGINSETTINGS_CLIENTDIRECTORY": "/mattermost/data/client-plugins",
+     "MM_PLUGINSETTINGS_DIRECTORY": "/mattermost/data/plugins",
+     "MM_SERVICESETTINGS_LISTENADDRESS": ":8065",
+     "MM_SERVICESETTINGS_SITEURL": "https://${domain}",
+     "MM_SQLSETTINGS_DRIVERNAME": "postgres"
+    },
+    "image": "mattermost/mattermost-team-edition:${version}",
+    "labels": {
+     "template": "mattermost"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/v4/system/ping",
+      "memory_mb": 1024,
+      "name": "web",
+      "port": 8065,
+      "start_timeout": "5m",
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/mattermost/data",
+        "uid": 2000
+       },
+       {
+        "name": "config",
+        "path": "/mattermost/config",
+        "uid": 2000
        }
       ]
      }
@@ -484,6 +739,107 @@
         "name": "data",
         "path": "/home/node/.n8n",
         "uid": 1000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "nextcloud",
+  "title": "Nextcloud",
+  "description": "Files, calendars, contacts and collaboration with a PostgreSQL database backed up daily, Redis for caching and locks, and the files on a volume.",
+  "notes": "Open https://${domain} right away and create the admin account (the first visitor does; the database is set already). The first start copies Nextcloud onto the volume and takes a few minutes. Back the files up with volume backups (backup.kind: volumes).",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. cloud.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the nextcloud image (an apache one)",
+    "default": "35.0.4-apache"
+   },
+   {
+    "name": "upload_limit",
+    "title": "Upload limit",
+    "description": "Largest file PHP accepts, e.g. 512M or 10G",
+    "default": "512M"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   },
+   "${name}-redis": {
+    "kind": "redis"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db",
+      "env_parts": {
+       "database": "POSTGRES_DB",
+       "hostport": "POSTGRES_HOST",
+       "password": "POSTGRES_PASSWORD",
+       "user": "POSTGRES_USER"
+      }
+     },
+     {
+      "db": "${name}-redis",
+      "env_parts": {
+       "host": "REDIS_HOST",
+       "password": "REDIS_HOST_PASSWORD",
+       "port": "REDIS_HOST_PORT"
+      }
+     }
+    ],
+    "env": {
+     "NEXTCLOUD_TRUSTED_DOMAINS": "${domain}",
+     "OVERWRITECLIURL": "https://${domain}",
+     "OVERWRITEHOST": "${domain}",
+     "OVERWRITEPROTOCOL": "https",
+     "PHP_MEMORY_LIMIT": "512M",
+     "PHP_UPLOAD_LIMIT": "${upload_limit}",
+     "TRUSTED_PROXIES": "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+    },
+    "image": "nextcloud:${version}",
+    "labels": {
+     "template": "nextcloud"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       },
+       {
+        "database": "${name}-redis"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/status.php",
+      "memory_mb": 1024,
+      "name": "web",
+      "port": 80,
+      "start_timeout": "10m",
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/var/www/html",
+        "uid": 33
        }
       ]
      }
@@ -667,6 +1023,52 @@
   "builtin": true
  },
  {
+  "name": "pocketbase",
+  "title": "PocketBase",
+  "description": "Backend in one file (SQLite database, auth, file storage, realtime API and an admin dashboard) with its data on a volume.",
+  "notes": "PocketBase prints an installer link in the app's logs on the first start: open it with https://${domain} as the host (instead of 0.0.0.0:8090) to create the first superuser, or run pocketbase superuser upsert EMAIL PASSWORD --dir=/pb_data in the app's terminal. The dashboard is at https://${domain}/_/. The SQLite database is on the volume: back it up with volume backups (backup.kind: volumes).",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. api.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the ghcr.io/muchobien/pocketbase image (community-built; PocketBase publishes none)",
+    "default": "0.43.3"
+   }
+  ],
+  "apps": {
+   "${name}": {
+    "image": "ghcr.io/muchobien/pocketbase:${version}",
+    "labels": {
+     "template": "pocketbase"
+    },
+    "services": [
+     {
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/api/health",
+      "memory_mb": 256,
+      "name": "web",
+      "port": 8090,
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/pb_data"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
   "name": "umami",
   "title": "Umami",
   "description": "Privacy-friendly web analytics with a PostgreSQL database backed up daily.",
@@ -765,6 +1167,82 @@
        {
         "name": "data",
         "path": "/app/data"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "builtin": true
+ },
+ {
+  "name": "vaultwarden",
+  "title": "Vaultwarden",
+  "description": "Password manager compatible with the Bitwarden apps and browser extensions, with a PostgreSQL database backed up daily and attachments on a volume.",
+  "notes": "Open https://${domain} and create your account. Sign-ups are open while signups is true: once everyone who needs one has an account, set SIGNUPS_ALLOWED=false in the app's env. The admin page (/admin) stays off until you set ADMIN_TOKEN; invitations and password hints by mail need SMTP_* env vars.",
+  "params": [
+   {
+    "name": "domain",
+    "title": "Domain",
+    "description": "Public domain, e.g. vault.example.com",
+    "required": true
+   },
+   {
+    "name": "version",
+    "title": "Version",
+    "description": "Tag of the vaultwarden/server image",
+    "default": "1.38.0"
+   },
+   {
+    "name": "signups",
+    "title": "Sign-ups allowed",
+    "description": "true lets anyone register an account; false closes registration",
+    "default": "true"
+   }
+  ],
+  "databases": {
+   "${name}-db": {
+    "backup": {
+     "schedule": "0 3 * * *"
+    },
+    "kind": "postgres"
+   }
+  },
+  "apps": {
+   "${name}": {
+    "databases": [
+     {
+      "db": "${name}-db"
+     }
+    ],
+    "env": {
+     "DATA_FOLDER": "/data",
+     "DOMAIN": "https://${domain}",
+     "ROCKET_PORT": "8080",
+     "SIGNUPS_ALLOWED": "${signups}"
+    },
+    "image": "vaultwarden/server:${version}",
+    "labels": {
+     "template": "vaultwarden"
+    },
+    "services": [
+     {
+      "depends_on": [
+       {
+        "database": "${name}-db"
+       }
+      ],
+      "domains": [
+       "${domain}"
+      ],
+      "health_path": "/alive",
+      "memory_mb": 256,
+      "name": "web",
+      "port": 8080,
+      "volumes": [
+       {
+        "name": "data",
+        "path": "/data"
        }
       ]
      }

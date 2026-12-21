@@ -1,0 +1,40 @@
+name: mattermost
+title: Mattermost
+version: "1.0.0"
+description: Team chat (channels, threads, calls, integrations) with a PostgreSQL database backed up daily and files, plugins and the config on volumes.
+notes: "Open https://${domain} right away to create the first account: it becomes the system admin. Email notifications and invitations need SMTP settings in the System Console."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. chat.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the mattermost/mattermost-team-edition image", default: "12.2.1"}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "mattermost/mattermost-team-edition:${version}"
+    labels: {template: mattermost}
+    # MM_<SECTION>_<KEY> overrides config.json (which lives on the config volume).
+    env:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SERVICESETTINGS_SITEURL: "https://${domain}"
+      MM_SERVICESETTINGS_LISTENADDRESS: ":8065"
+      MM_FILESETTINGS_DIRECTORY: /mattermost/data/
+      MM_PLUGINSETTINGS_DIRECTORY: /mattermost/data/plugins
+      MM_PLUGINSETTINGS_CLIENTDIRECTORY: /mattermost/data/client-plugins
+      MM_LOGSETTINGS_ENABLEFILE: "false"
+    databases:
+      - db: "${name}-db"
+        env: MM_SQLSETTINGS_DATASOURCE   # postgres://…?sslmode=disable
+    services:
+      - name: web
+        port: 8065
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /api/v4/system/ping
+        memory_mb: 1024
+        start_timeout: 5m   # the first start migrates the database
+        # The image runs as mattermost (2000).
+        volumes:
+          - {name: data, path: /mattermost/data, uid: 2000}
+          - {name: config, path: /mattermost/config, uid: 2000}

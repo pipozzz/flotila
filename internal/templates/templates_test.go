@@ -23,7 +23,7 @@ func TestBuiltin(t *testing.T) {
 			t.Fatalf("%s: notes %q apps %v", tp.Name, notes, apps)
 		}
 		for n := range dbs {
-			if n != "blog-db" && !(tp.Name == "plausible" && n == "blog-events") && !(tp.Name == "outline" && n == "blog-redis") {
+			if n != "blog-db" && !(tp.Name == "plausible" && n == "blog-events") && !((tp.Name == "outline" || tp.Name == "nextcloud") && n == "blog-redis") {
 				t.Fatalf("%s: database %s", tp.Name, n)
 			}
 		}
@@ -119,5 +119,44 @@ func TestBuiltinValid(t *testing.T) {
 		if !strings.Contains(tp.Notes, "${domain}") {
 			t.Errorf("%s: notes do not say where to sign in", tp.Name)
 		}
+	}
+}
+
+// TestNewerTemplates: the templates of #412 pin a tag, keep their data on a
+// volume and wire the param toggles into the env.
+func TestNewerTemplates(t *testing.T) {
+	byName := map[string]*Template{}
+	for _, tp := range Builtin() {
+		byName[tp.Name] = tp
+	}
+	for _, n := range []string{"grafana", "vaultwarden", "nextcloud", "mattermost", "pocketbase", "forgejo"} {
+		tp := byName[n]
+		if tp == nil {
+			t.Fatalf("%s: not built in", n)
+		}
+		var version string
+		for _, p := range tp.Params {
+			if p.Name == "version" {
+				version = p.Default
+			}
+		}
+		if version == "" || version == "latest" || !strings.Contains(version, ".") {
+			t.Errorf("%s: version %q is not a pinned tag", n, version)
+		}
+		_, apps, _, err := tp.Expand("x", map[string]string{"domain": "x.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := apps["x"]["services"].([]any)[0].(map[string]any)
+		if vols, _ := svc["volumes"].([]any); len(vols) == 0 {
+			t.Errorf("%s: no volume", n)
+		}
+	}
+	_, apps, _, err := byName["vaultwarden"].Expand("x", map[string]string{"domain": "v.example.com", "signups": "false"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env := apps["x"]["env"].(map[string]any); env["SIGNUPS_ALLOWED"] != "false" || env["DOMAIN"] != "https://v.example.com" {
+		t.Fatalf("vaultwarden env %v", env)
 	}
 }

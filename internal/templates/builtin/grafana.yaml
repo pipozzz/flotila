@@ -1,0 +1,43 @@
+name: grafana
+title: Grafana
+version: "1.0.0"
+description: Dashboards and alerting over your metrics, logs and databases, with its own PostgreSQL database backed up daily and plugins on a volume.
+notes: "Open https://${domain} right away and sign in as admin with the password admin: Grafana asks for a new password at once. Then add your data sources. The secret key encrypts their stored passwords: keep it."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. grafana.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the grafana/grafana image", default: "13.4.0"}
+  - {name: secret_key, title: Secret key, description: "Encrypts data source passwords; generated if empty, keep it", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "grafana/grafana:${version}"
+    labels: {template: grafana}
+    # GF_<SECTION>_<KEY> sets grafana.ini.
+    env:
+      GF_DATABASE_TYPE: postgres
+      GF_DATABASE_SSL_MODE: disable
+      GF_SERVER_DOMAIN: "${domain}"
+      GF_SERVER_ROOT_URL: "https://${domain}/"
+      GF_SECURITY_SECRET_KEY: "${secret_key}"
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          hostport: GF_DATABASE_HOST
+          user: GF_DATABASE_USER
+          password: GF_DATABASE_PASSWORD
+          database: GF_DATABASE_NAME
+    services:
+      - name: web
+        port: 3000
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /api/health
+        memory_mb: 512
+        start_timeout: 5m   # the first start migrates the database
+        # Plugins and the image's other state; the image runs as 472.
+        volumes: [{name: data, path: /var/lib/grafana, uid: 472}]

@@ -1,0 +1,44 @@
+name: forgejo
+title: Forgejo
+version: "1.0.0"
+description: Community-run self-hosted Git forge (repositories, issues, pull requests, packages, Actions) with a PostgreSQL database backed up daily and the repositories on a volume.
+notes: "Open https://${domain} and register: the first account becomes the admin. Then set FORGEJO__service__DISABLE_REGISTRATION=true in the app's env if others should not sign up. Clone over HTTPS; SSH is off (the edge publishes HTTP only)."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. git.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the codeberg.org/forgejo/forgejo image", default: "17.0.4"}
+  - {name: secret_key, title: Secret key, description: "Encrypts stored secrets (2FA, tokens); generated if empty, keep it", secret: true}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+apps:
+  "${name}":
+    image: "codeberg.org/forgejo/forgejo:${version}"
+    labels: {template: forgejo}
+    # FORGEJO__<section>__<KEY> sets app.ini (written on the volume).
+    env:
+      FORGEJO__database__DB_TYPE: postgres
+      FORGEJO__database__SSL_MODE: disable
+      FORGEJO__server__DOMAIN: "${domain}"
+      FORGEJO__server__SSH_DOMAIN: "${domain}"
+      FORGEJO__server__ROOT_URL: "https://${domain}/"
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__DISABLE_SSH: "true"
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY: "${secret_key}"
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          hostport: FORGEJO__database__HOST
+          user: FORGEJO__database__USER
+          password: FORGEJO__database__PASSWD
+          database: FORGEJO__database__NAME
+    services:
+      - name: web
+        port: 3000
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}]
+        health_path: /api/healthz
+        memory_mb: 512
+        # Repositories, LFS, attachments and app.ini; the image chowns it to git.
+        volumes: [{name: data, path: /data}]

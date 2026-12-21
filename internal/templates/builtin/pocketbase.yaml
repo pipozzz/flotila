@@ -1,0 +1,21 @@
+name: pocketbase
+title: PocketBase
+version: "1.0.0"
+description: Backend in one file (SQLite database, auth, file storage, realtime API and an admin dashboard) with its data on a volume.
+notes: "PocketBase prints an installer link in the app's logs on the first start: open it with https://${domain} as the host (instead of 0.0.0.0:8090) to create the first superuser, or run pocketbase superuser upsert EMAIL PASSWORD --dir=/pb_data in the app's terminal. The dashboard is at https://${domain}/_/. The SQLite database is on the volume: back it up with volume backups (backup.kind: volumes)."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. api.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the ghcr.io/muchobien/pocketbase image (community-built; PocketBase publishes none)", default: "0.43.3"}
+apps:
+  "${name}":
+    image: "ghcr.io/muchobien/pocketbase:${version}"
+    labels: {template: pocketbase}
+    # The image serves on 0.0.0.0:8090 with --dir=/pb_data.
+    services:
+      - name: web
+        port: 8090
+        domains: ["${domain}"]
+        health_path: /api/health
+        memory_mb: 256
+        # One instance: SQLite on a volume cannot be shared.
+        volumes: [{name: data, path: /pb_data}]

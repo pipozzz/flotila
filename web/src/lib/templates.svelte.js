@@ -63,8 +63,17 @@ export function takeNote(appId) {
 // Text → [{text}|{url}] so notes can link their URLs.
 export const linkify = (s) => (s ?? '').split(/(https?:\/\/[^\s"'<>]+[^\s"'<>.,;:!?)])/).map((x, i) => (i % 2 ? { url: x } : { text: x }))
 
+// Brand hues (oklch) of the built-in templates, so a monogram reads as the
+// product (Grafana orange, Nextcloud blue); other names hash to a hue.
+const brandHue = {
+  ghost: 265, wordpress: 240, n8n: 15, plausible: 280, umami: 300, 'uptime-kuma': 150,
+  metabase: 250, gitea: 140, listmonk: 230, outline: 275, directus: 295,
+  grafana: 55, vaultwarden: 255, nextcloud: 235, mattermost: 262, pocketbase: 200, forgejo: 45,
+}
+
 // Monogram colour per template name.
 export function tint(name) {
+  if (brandHue[name] != null) return `oklch(0.62 0.14 ${brandHue[name]})`
   let h = 0
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360
   return `oklch(0.62 0.14 ${h})`
