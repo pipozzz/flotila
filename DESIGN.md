@@ -1955,6 +1955,33 @@ is the app's. Per-target `sample_limit` and `label_limit` keep one app
 from filling the shared Prometheus. Saved charts are one variable per
 app, replaced whole on save (a list edited by a few people, rarely).
 
+### Config files per service
+A service's `files` live outside the app record, like env: one variable
+per service (`flotila/files/<app>/<service>`, control plane only), so the
+record (kept twice, as spec and previous) and the deploy records stay
+small; the record keeps each file's path, mode, `secret` and content
+hash. A secret file's content is never returned, exported or recorded
+(hashes only), and a PUT without it keeps it, as env values. Before a
+deploy the control plane resolves references with the env resolver and
+writes each file into the service's link variable
+(`nomad/jobs/<app>/<service>`, item `_file_<hash of the path>`, beside
+the link passwords;
+the leading `_` keeps it from clashing with a database ID). A template
+per file reads that item and the docker driver binds the rendered file
+read-only at its path (`volumes`, a path in the task's `secrets/`). The
+user's text is only ever data of the template, never its text, so no
+escaping is needed and `{{` in an nginx.conf stays. A `${{db.URL}}`
+cannot be resolved by the control plane (the address is the node's), so
+the text is split there into JSON segments and the template puts the
+database's address and password between them, with the link template's
+expressions. Plain files use `change_mode = noop`: a change is a new job
+version (meta `flotila.files`, a digest like `flotila.envref`) and rolls
+out one instance at a time, whereas `restart` would restart every
+running instance at once when the variable changes; a file with a
+database reference restarts (with splay) when the address moves, like
+`links.env`. Limits follow the variable size (64 KiB): 32 KiB per file,
+48 KiB per service, 56 KiB after resolving.
+
 ### flotila init and upload-only apps
 `flotila init` is a client-side helper: detection reads a handful of
 files (no code runs, nothing leaves the machine but the API calls), and

@@ -12088,6 +12088,68 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("config files", func(t *testing.T) {
+		// A service's files reach the container at their paths: a plain one
+		// with {{ }} kept and a reference to the app's own env resolved,
+		// and a secret one the API never shows again.
+		root.t = t
+		p := "itfiles"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		id := p + "--staging--cfg"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		svc := func(conf string, files ...map[string]any) map[string]any {
+			fs := []any{map[string]any{"path": "/etc/flotila-it/app.conf", "content": conf}}
+			for _, f := range files {
+				fs = append(fs, f)
+			}
+			return map[string]any{"image": "busybox:1.37", "env": map[string]any{"GREETING": "hello"},
+				"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32,
+					"command": []string{"sleep", "86400"}, "files": fs}}}
+		}
+		secret := map[string]any{"path": "/run/it/secret.txt", "content": "s3cret-value", "mode": "0600", "secret": true}
+		bad := svc("x", map[string]any{"path": "/secrets/x", "content": "y"})
+		root.must(422, "PUT", "/api/apps/"+id, bad)
+		root.must(200, "PUT", "/api/apps/"+id, svc("say={{ .Hello }} ${{cfg.GREETING}}\n", secret))
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitHealthy(t, root, "apps", id, *job.Version)
+		if got := groupExec(t, nc, id, "worker", "app", "cat", "/etc/flotila-it/app.conf"); got != "say={{ .Hello }} hello" {
+			t.Fatalf("plain file: %q", got)
+		}
+		if got := groupExec(t, nc, id, "worker", "app", "sh", "-c", "cat /run/it/secret.txt; echo; stat -c %a /run/it/secret.txt"); got != "s3cret-value\n600" {
+			t.Fatalf("secret file: %q", got)
+		}
+		v := root.must(200, "GET", "/api/apps/"+id, nil)
+		hash := get(v, "app", "services", 0, "files", 1, "content_sha256")
+		if strings.Contains(fmt.Sprint(v), "s3cret") || get(v, "app", "services", 0, "files", 0, "content") != "say={{ .Hello }} ${{cfg.GREETING}}\n" ||
+			hash != app.ContentHash("s3cret-value") {
+			t.Fatalf("GET: %v", v)
+		}
+		if doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil); strings.Contains(fmt.Sprint(doc), "s3cret") {
+			t.Fatalf("export shows the secret: %v", doc)
+		}
+		// The secret file sent without content keeps it; the plain one changes:
+		// a new version whose instance reads the new text.
+		root.must(200, "PUT", "/api/apps/"+id, svc("v2\n", map[string]any{"path": "/run/it/secret.txt", "mode": "0600", "secret": true}))
+		job, _, _ = nc.Jobs().Info(id, nil)
+		waitHealthy(t, root, "apps", id, *job.Version)
+		if got := groupExec(t, nc, id, "worker", "app", "sh", "-c", "cat /etc/flotila-it/app.conf /run/it/secret.txt"); got != "v2\ns3cret-value" {
+			t.Fatalf("after the change: %q", got)
+		}
+		rs := root.must(200, "GET", "/api/apps/"+id+"/deploys", nil).([]any)
+		if c := fmt.Sprint(get(rs[0], "changes")); !strings.Contains(c, "services[worker].files[/etc/flotila-it/app.conf].content_sha256") ||
+			strings.Contains(c, "secret.txt") || strings.Contains(fmt.Sprint(rs), "s3cret") {
+			t.Fatalf("deploy changes: %v", c)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if items, err := s.store.GetVar("default", app.FilesPath(id, "worker")); err != nil || items != nil {
+			t.Fatalf("files left after delete: %v %v", items, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

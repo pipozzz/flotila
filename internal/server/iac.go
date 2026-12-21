@@ -204,7 +204,7 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/yaml")
-	fmt.Fprintf(w, "# flotila project %s: flotila plan / flotila apply.\n# null env values (of apps and env groups) and backup sources keep the current (secret) value.\n", p.Name)
+	fmt.Fprintf(w, "# flotila project %s: flotila plan / flotila apply.\n# null env values (of apps and env groups), backup sources and secret files without content keep the current (secret) value.\n", p.Name)
 	w.Write(out)
 }
 
@@ -286,6 +286,21 @@ func canonApp(a *app.App, token string) map[string]any {
 	var svcs []any
 	b, _ := json.Marshal(a.Services)
 	json.Unmarshal(b, &svcs)
+	// Config files: a secret one by its content's hash only (never
+	// exported), the others by their content.
+	for _, sv := range svcs {
+		sm, _ := sv.(map[string]any)
+		files, _ := sm["files"].([]any)
+		for _, f := range files {
+			if fm, ok := f.(map[string]any); ok {
+				if fm["secret"] == true {
+					delete(fm, "content")
+				} else {
+					delete(fm, "content_sha256")
+				}
+			}
+		}
+	}
 	c["services"] = svcs
 	if len(a.Labels) > 0 {
 		c["labels"] = a.Labels
@@ -888,6 +903,16 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 	}
 	a.ID = id
 	a.Normalize()
+	// A secret config file without content keeps the current one.
+	for i := range a.Services {
+		var prev *app.Service
+		if cur != nil {
+			prev = cur.Service(a.Services[i].Name)
+		}
+		if err := a.Services[i].KeepFiles(prev); err != nil {
+			return nil, nil, err
+		}
+	}
 	if a.Source != nil {
 		if cur != nil && cur.Source != nil {
 			a.Image = cur.Image

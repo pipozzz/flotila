@@ -525,7 +525,15 @@ docs/guide/cli.md); personal notifications
 `via` email/contacts/contact-<n>; quiet hours held in `flotila/notify-held/<user>` and sent as
 one summary, on-call alerts bypass them; delivered by the notify loop after the claim with
 access checked at delivery; `flotila/notify-prefs/<user>`, `server/notifyprefs.go`,
-`store/notifyprefs.go`, Account page, docs/guide/notifications.md).
+`store/notifyprefs.go`, Account page, docs/guide/notifications.md); config
+files per service (a service's `files`: path, content, mode, `secret`;
+contents in `flotila/files/<app>/<svc>`, the record keeps hashes, secret
+content never returned, a PUT without it keeps it; references resolved
+into the link variable item `_file_<hash>`, a template per file bound
+read-only at the path, `${{db.URL}}` split into segments rendered on the
+node, meta `flotila.files`; export, plan, deploy diff by hash, Terraform
+`files`, UI service form; `app/files.go`, `store/files.go`,
+`render/files.go`, `server/files.go`, docs/guide/config-files.md).
 
 What is planned next: the open GitHub issues.
 

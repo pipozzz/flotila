@@ -3,6 +3,8 @@
 export const segRe = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 export const domainRe = /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/
 export const volNameRe = /^[a-z][a-z0-9-]{0,30}$/
+// A config file's path (app.filePathRe).
+export const filePathRe = /^(\/[A-Za-z0-9._@+=-]+)+$/
 export const envKeyRe = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 export const nameError = (n, what = 'Name') =>

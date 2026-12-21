@@ -85,6 +85,7 @@ Optional:
 - `depends_on` (Attributes List) Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
 - `domains` (List of String)
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
+- `files` (Attributes List) Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files). (see [below for nested schema](#nestedatt--services--files))
 - `health_path` (String) HTTP check path (default /).
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_mb` (Number)
@@ -141,6 +142,20 @@ Optional:
 - `condition` (String) healthy (default: an instance passes its checks) or started (an instance is registered).
 - `database` (String) A linked database, by its name in the environment (not the full ID).
 - `service` (String) A service of this app; set service or database.
+
+
+<a id="nestedatt--services--files"></a>
+### Nested Schema for `services.files`
+
+Required:
+
+- `path` (String) Absolute path in the container, e.g. /etc/nginx/nginx.conf.
+
+Optional:
+
+- `content` (String) The file's text. For a secret file write-only (the API never returns it): pass a sensitive value.
+- `mode` (String) Octal permissions (default 0644).
+- `secret` (Boolean) The content is never shown again (API, exports, deploy diffs).
 
 
 <a id="nestedatt--services--maintenance"></a>

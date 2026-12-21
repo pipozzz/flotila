@@ -126,6 +126,16 @@ function putApp(id, b) {
     noteEnv(id, before, envKeys[id], Object.keys(b.env))
   }
   delete def.env
+  // Config files: a hash of the content; a secret one's content is never returned.
+  const fakeHash = (t) => 'sha256:' + [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(16, '0').slice(-16)
+  def.services = (def.services ?? []).map((v) => {
+    if (!v.files) return v
+    const before = prev?.services?.find((x) => x.name === v.name)?.files ?? []
+    return { ...v, files: v.files.map((f) => {
+      const hash = f.content === undefined ? before.find((x) => x.path === f.path)?.content_sha256 : fakeHash(f.content)
+      return { ...f, content_sha256: hash, ...(f.secret ? { content: undefined } : {}) }
+    }) }
+  })
   if (b.source) def.image = prev?.image ?? ''
   defs[id] = def
   links[id] = def.databases.map((l) => [l.db, l.env, { pooled: l.pooled, replica: l.replica }])
@@ -567,6 +577,10 @@ function appDetail(id) {
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { slo: { availability: 99.9, latency: { percentile: 95, ms: 500 } } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'web' ? { metrics: {} } : {}),
+        ...(s.id === 'shop--production--web' && v.name === 'web' ? { files: [
+          { path: '/etc/nginx/conf.d/default.conf', content: 'server {\n  listen 8080;\n  location /api/ { proxy_pass ${{api.URL}}; }\n  location / { root /srv/www; try_files $uri /index.html; }\n}\n', content_sha256: 'sha256:3f1c9a0d2b7e4c51' },
+          { path: '/run/config/stripe.json', mode: '0600', secret: true, content_sha256: 'sha256:9b2e61f0c4d8a7e3' },
+        ] } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],

@@ -65,6 +65,7 @@ export default defineConfig({
           { text: 'Git builds', link: '/guide/builds' },
           { text: 'Databases', link: '/guide/databases' },
           { text: 'Env groups and references', link: '/guide/env' },
+          { text: 'Config files', link: '/guide/config-files' },
           { text: 'Cron jobs', link: '/guide/cron' },
           { text: 'GitHub', link: '/guide/github' },
           { text: 'GitLab and Gitea', link: '/guide/gitlab' },

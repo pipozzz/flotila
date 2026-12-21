@@ -53,6 +53,9 @@ type App struct {
 	EnvGroups []string `json:"env_groups,omitempty"`
 	// Resolved is the env as of this deploy, set by the control plane.
 	Resolved *ResolvedEnv `json:"-"`
+	// FilesResolved are the services' config files as of this deploy, set
+	// by the control plane (files.go).
+	FilesResolved *ResolvedFiles `json:"-"`
 	// Tracing: the cluster runs the trace collector, so the services get
 	// the OpenTelemetry env (set by the control plane for each deploy).
 	Tracing bool `json:"-"`
@@ -183,6 +186,8 @@ type Service struct {
 	// Metrics: a Prometheus endpoint the cluster's Prometheus scrapes
 	// (metrics.go).
 	Metrics *Metrics `json:"metrics,omitempty"`
+	// Files: config files written into the containers (files.go).
+	Files []File `json:"files,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP services: below
@@ -492,6 +497,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateVerify(pre)...)
 	errs = append(errs, sv.validateSLO(pre)...)
 	errs = append(errs, sv.validateMetrics(pre)...)
+	errs = append(errs, sv.validateFiles(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}

@@ -51,9 +51,7 @@ func (s *Server) resolveEnv(a *app.App) error {
 	if a.Project == "" || app.Legacy(a.ID) {
 		return errors.New("env groups and references need an app in a project")
 	}
-	r := &envResolver{s: s, top: a, groups: map[string]*app.EnvGroup{}, apps: map[string]*app.App{a.Name: a},
-		dbs: map[string]*app.Database{}, merged: map[string]map[string]string{},
-		stores: map[string]*app.SecretStore{}, sess: secretstore.NewSession()}
+	r := s.newEnvResolver(a)
 	m, err := r.mergedEnv(a)
 	if err != nil {
 		return err
@@ -98,6 +96,12 @@ func (s *Server) resolveEnv(a *app.App) error {
 	out.SetDigest()
 	a.Resolved = out
 	return nil
+}
+
+func (s *Server) newEnvResolver(a *app.App) *envResolver {
+	return &envResolver{s: s, top: a, groups: map[string]*app.EnvGroup{}, apps: map[string]*app.App{a.Name: a},
+		dbs: map[string]*app.Database{}, merged: map[string]map[string]string{},
+		stores: map[string]*app.SecretStore{}, sess: secretstore.NewSession()}
 }
 
 // dbRefLink turns KEY=${{db.PART}} into a link of the database.
@@ -290,6 +294,7 @@ func (s *Server) writeResolvedEnv(a *app.App) error {
 			b, _ := json.Marshal(a.Resolved.Env)
 			next[render.ResolvedEnvKey] = string(b)
 		}
+		next = withFiles(a, sv.Name, next)
 		if maps.Equal(cur, next) {
 			continue
 		}
@@ -320,7 +325,7 @@ func (s *Server) refreshEnv(id identity, project, reason, skip string) (string, 
 			continue
 		}
 		a, err := s.store.Get(aid)
-		if err != nil || a.Project != project || a.Image == "" || !a.DerivedEnv() {
+		if err != nil || a.Project != project || a.Image == "" || (!a.DerivedEnv() && !a.HasFileRefs()) {
 			continue
 		}
 		job, _, err := s.nomad.Jobs().Info(a.ID, store.Stale)
@@ -331,7 +336,12 @@ func (s *Server) refreshEnv(id identity, project, reason, skip string) (string, 
 			slog.Warn("env refresh: cannot resolve", "app", a.ID, "err", err)
 			continue
 		}
-		if job.Meta["flotila.envref"] != a.Resolved.Digest {
+		if err := s.resolveFiles(a); err != nil {
+			slog.Warn("env refresh: cannot resolve config files", "app", a.ID, "err", err)
+			continue
+		}
+		if (a.Resolved != nil && job.Meta["flotila.envref"] != a.Resolved.Digest) ||
+			(a.FilesResolved != nil && job.Meta["flotila.files"] != a.FilesResolved.Digest) {
 			targets = append(targets, a.ID)
 		}
 	}

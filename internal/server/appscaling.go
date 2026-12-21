@@ -23,6 +23,9 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 	if err := s.resolveEnv(a); err != nil {
 		return nil, err
 	}
+	if err := s.resolveFiles(a); err != nil {
+		return nil, err
+	}
 	if err := s.writeResolvedEnv(a); err != nil {
 		return nil, err
 	}
@@ -41,6 +44,19 @@ func (s *Server) deployApp(a *app.App) (*api.JobRegisterResponse, error) {
 
 // registerApp registers the app's job, keeping autoscaled counts.
 func (s *Server) registerApp(a *app.App) (*api.JobRegisterResponse, error) {
+	if a.HasFiles() && a.FilesResolved == nil {
+		// Registered without deployApp (volume restores): the config files'
+		// items must match what the job renders.
+		if err := s.resolveEnv(a); err != nil {
+			return nil, err
+		}
+		if err := s.resolveFiles(a); err != nil {
+			return nil, err
+		}
+		if err := s.writeResolvedEnv(a); err != nil {
+			return nil, err
+		}
+	}
 	if _, _, err := s.nomad.Jobs().Info(a.ID, nil); isNotFound(err) {
 		a.FirstVersion = true
 	} else if err != nil {
