@@ -10,6 +10,7 @@ package server
 // and reports checks that turn to fail (health_check_failed).
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -408,7 +409,36 @@ func (s *Server) checkNodeResources(ctx context.Context, cl clusterView, err err
 
 // ---------- edge ----------
 
+// checkEdge: the edge nodes, and the certificates of the edge's domains
+// and of the https uptime checks' targets.
 func (s *Server) checkEdge(ctx context.Context) []healthCheck {
+	out := s.checkEdgeDomains(ctx)
+	st, items, n := s.uptimeCertProblems(time.Now().UTC())
+	for i := range out {
+		if c := &out[i]; c.ID == "certificates" {
+			mergeUptimeCerts(c, st, items, n)
+		}
+	}
+	return out
+}
+
+// mergeUptimeCerts adds the uptime checks' certificates (n seen, items
+// that need attention) to the certificates health check.
+func mergeUptimeCerts(c *healthCheck, st string, items []string, n int) {
+	if n == 0 {
+		return
+	}
+	c.Status = worse(c.Status, st)
+	c.Items = append(c.Items, items...)
+	if len(items) > 0 {
+		c.Finding += fmt.Sprintf("; %d of %d uptime check certificates need attention", len(items), n)
+		c.Hint = cmp.Or(c.Hint, "renew the certificate of the checked site (see the uptime check)")
+	} else {
+		c.Finding += fmt.Sprintf("; %d uptime check certificates valid", n)
+	}
+}
+
+func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 	edge := healthCheck{ID: "edge", Category: "edge", Title: "Edge nodes", Status: "ok", Docs: "/guide/edge"}
 	certs := healthCheck{ID: "certificates", Category: "edge", Title: "Certificates", Status: "ok", Docs: "/guide/edge"}
 	nodes, job, err := s.edgeState(ctx)

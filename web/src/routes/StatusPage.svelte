@@ -326,6 +326,7 @@
                 <label class="sr-only" for="comp-{i}">Public name of {comp.check}</label>
                 <input id="comp-{i}" class="input h-8 w-56" bind:value={comp.name} maxlength="100" />
                 <span class="mono min-w-0 flex-1 truncate text-[12px] text-faint">{c?.name ?? comp.check}</span>
+                {#if c?.cert?.expiring}<span class="chip !border-warn/40 !text-warn" title="TLS certificate expires {new Date(c.cert.not_after).toLocaleDateString()}">{c.cert.days_left < 0 ? 'cert expired' : `cert ${c.cert.days_left} d`}</span>{:else if c?.cert && !c.cert.valid && !c.ignore_tls}<span class="chip !border-bad/40 !text-bad" title={c.cert.error}>cert invalid</span>{/if}
                 <button type="button" class="btn-ghost size-8 px-0" aria-label="Move up" disabled={i === 0} onclick={() => move(i, -1)}><Icon name="chevron" class="size-3.5 -rotate-90" /></button>
                 <button type="button" class="btn-ghost size-8 px-0" aria-label="Move down" disabled={i === f.components.length - 1} onclick={() => move(i, 1)}><Icon name="chevron" class="size-3.5 rotate-90" /></button>
                 <button type="button" class="btn-ghost size-8 px-0" aria-label="Remove {comp.name}" onclick={() => f.components.splice(i, 1)}><Icon name="x" class="size-3.5" /></button>

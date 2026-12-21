@@ -374,7 +374,8 @@ func (s *Server) probeAuth(w http.ResponseWriter, r *http.Request) (node string,
 }
 
 // probeChecks: GET /_flotila/probe/checks, the checks this edge node runs,
-// one per line: <id> <type> <interval> <timeout> <keyword base64 or -> <target>.
+// one per line: <id> <type> <interval> <timeout> <keyword base64 or -> <target>
+// (type http-insecure: an http check with ignore_tls).
 func (s *Server) probeChecks(w http.ResponseWriter, r *http.Request) {
 	node, ok := s.probeAuth(w, r)
 	if !ok {
@@ -400,7 +401,11 @@ func probeList(cs []*store.Check, node string, maint map[string]bool) string {
 		if c.Keyword != "" {
 			kw = base64.StdEncoding.EncodeToString([]byte(c.Keyword))
 		}
-		fmt.Fprintf(&b, "%s %s %d %d %s %s\n", c.ID, c.Type, c.Interval, c.Timeout, kw, c.Target)
+		typ := c.Type
+		if c.IgnoreTLS { // curl -k (older probes take it for http)
+			typ = "http-insecure"
+		}
+		fmt.Fprintf(&b, "%s %s %d %d %s %s\n", c.ID, typ, c.Interval, c.Timeout, kw, c.Target)
 	}
 	return b.String()
 }
@@ -442,6 +447,12 @@ func parseProbeLine(s string) (probeLine, error) {
 	return p, nil
 }
 
+// curl's exit codes for a server certificate that does not verify.
+const (
+	curlPeerFailed = 51 // the name does not match
+	curlCACert     = 60 // untrusted, expired
+)
+
 var curlErrPrefix = regexp.MustCompile(`^curl: \(\d+\) `)
 
 // edgeResult judges a run the probe reported with the check's settings.
@@ -452,6 +463,9 @@ func edgeResult(c *store.Check, p probeLine, at time.Time) store.CheckResult {
 		msg := curlErrPrefix.ReplaceAllString(strings.ToValidUTF8(p.err, "?"), "")
 		if msg == "" {
 			msg = fmt.Sprintf("curl exit code %d", p.exit)
+		}
+		if p.exit == curlPeerFailed || p.exit == curlCACert { // the certificate does not verify
+			msg = "certificate: " + msg
 		}
 		res.Error = truncate(msg, checkErrMax)
 		return res

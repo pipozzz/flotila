@@ -34,11 +34,11 @@
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
   // Alerts: conditions sent when they last (and again when they clear).
-  const alerts = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down']
+  const alerts = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring']
   const alertHint = {
     node_down: 'a node stops responding', service_down: 'fewer instances running than set',
     crash_loop: 'a service keeps crashing', memory_high: 'a service near its memory limit',
-    disk_high: 'a node disk filling up', error_rate: 'many 5xx answers at the edge', latency_high: 'slow responses at the edge', check_down: 'an uptime check keeps failing',
+    disk_high: 'a node disk filling up', error_rate: 'many 5xx answers at the edge', latency_high: 'slow responses at the edge', check_down: 'an uptime check keeps failing', cert_expiring: 'a checked site\'s TLS certificate expires soon',
   }
   const isBad = (e) => e.endsWith('failed') || alerts.includes(e)
   const evTone = (e) => (e.endsWith('failed') || e === 'vulnerabilities_found' ? 'text-bad bg-bad/10' : alerts.includes(e) ? 'text-warn bg-warn/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')

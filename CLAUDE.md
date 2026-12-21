@@ -382,7 +382,12 @@ password: a bcrypt hash in `flotila/uptime/page-access/<page>`, a form,
 throttled, a signed cookie; `sign_in`: the project's users, the session on
 `/status/<page>`, the edge's code dance on its own domain; feeds, JSON,
 widget by a rotatable `?token=`, badges `private`, responses `private,
-no-store` + `noindex`; `server/statusaccess.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+no-store` + `noindex`; `server/statusaccess.go`); TLS certificates of https checks
+(verified in `VerifyConnection` against the requested host, a failing one
+down with the reason unless `ignore_tls`, the latest leaf on the check's
+state as `cert`, `cert_expiry_days` default 14 raising `cert_expiring`
+once per fingerprint, in the `certificates` health check; edge probes
+only verify, type `http-insecure`; `server/uptimecerts.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page;
 hash chain `prev`/`hash` per event, `GET /api/events/verify` and

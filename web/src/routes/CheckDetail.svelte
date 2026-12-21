@@ -58,9 +58,9 @@
   }
   async function setPaused(paused) {
     busy = 'pause'
-    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, grace_seconds, locations, down_when } = c
+    const { type, target, interval_seconds, timeout_seconds, expect_status, keyword, grace_seconds, locations, down_when, ignore_tls, cert_expiry_days } = c
     try {
-      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, locations, down_when, paused })
+      await api.putCheck(id, type === 'heartbeat' ? { type, interval_seconds, grace_seconds, paused } : { type, target, interval_seconds, timeout_seconds, expect_status, keyword, locations, down_when, ignore_tls, cert_expiry_days, paused })
       toast(paused ? 'Paused' : 'Resumed')
       await load()
     } catch (e) { toast(e.message, 'bad') } finally { busy = '' }
@@ -73,6 +73,11 @@
     try { await api.putCheck(id, { type, interval_seconds, grace_seconds, paused }, true); toast('New ping URL: update your jobs'); rotateOpen = false; await load() }
     catch (e) { toast(e.message, 'bad') } finally { busy = '' }
   }
+  // https: the certificate the control plane's latest run saw.
+  const https = $derived(c?.type === 'http' && /^https:\/\//i.test(c?.target ?? ''))
+  const fromCP = $derived(!c?.locations?.length || c.locations.includes('control-plane'))
+  const cert = $derived(c?.cert)
+  const certTone = $derived(!cert ? '' : cert.days_left < 0 || (!cert.valid && !c.ignore_tls) ? 'text-bad' : cert.expiring ? 'text-warn' : 'text-ok')
   const pingURL = $derived(c?.ping_path ? location.origin + c.ping_path : '')
   let editOpen = $state(false)
   let delOpen = $state(false)
@@ -143,6 +148,35 @@
         </div>
       {/each}
     </div>
+
+    {#if https}
+      <section class="card mt-4 p-5" aria-labelledby="cert-h">
+        <h2 id="cert-h" class="flex flex-wrap items-center gap-2 text-[14px] font-semibold">
+          TLS certificate
+          {#if cert}
+            {#if cert.days_left < 0}<span class="chip !border-bad/40 !text-bad">expired</span>
+            {:else if cert.expiring}<span class="chip !border-warn/40 !text-warn">expiring</span>{/if}
+            {#if !cert.valid}<span class="chip {c.ignore_tls ? '' : '!border-bad/40 !text-bad'}">{c.ignore_tls ? 'not verified (ignored)' : 'invalid'}</span>{/if}
+          {/if}
+          <span class="ml-auto text-[12px] font-normal text-faint">{c.cert_expiry_days ? `warns ${c.cert_expiry_days} days before` : 'no expiry warning'}</span>
+        </h2>
+        {#if cert}
+          <dl class="mt-3 grid gap-x-6 gap-y-2 text-[12.5px] sm:grid-cols-[max-content_1fr]">
+            <dt class="text-faint">Expires</dt>
+            <dd><span class="font-medium {certTone}">{new Date(cert.not_after).toLocaleString()}</span> <span class="text-muted">· {cert.days_left < 0 ? `${-cert.days_left} days ago` : `in ${cert.days_left} days`}</span></dd>
+            <dt class="text-faint">Issuer</dt><dd>{cert.issuer}</dd>
+            <dt class="text-faint">Subject</dt><dd class="mono break-all">{cert.subject}</dd>
+            <dt class="text-faint">Names</dt>
+            <dd class="flex flex-wrap gap-1.5">{#each cert.names ?? [] as n (n)}<span class="chip mono">{n}</span>{:else}<span class="text-faint">none</span>{/each}</dd>
+            {#if cert.error}<dt class="text-faint">Problem</dt><dd class="text-bad">{cert.error}</dd>{/if}
+            <dt class="text-faint">Fingerprint</dt><dd class="mono break-all text-muted">SHA-256 {cert.fingerprint}</dd>
+            <dt class="text-faint">Seen</dt><dd class="text-muted">{ago(cert.checked)} · valid from {new Date(cert.not_before).toLocaleDateString()}</dd>
+          </dl>
+        {:else}
+          <p class="mt-2 text-[13px] text-faint">{fromCP ? 'Recorded by the next run from the control plane.' : 'Certificate details come from the control plane\'s runs: add the control plane to the locations. Edge nodes still fail the check when the certificate does not verify.'}</p>
+        {/if}
+      </section>
+    {/if}
 
     {#if multi}
       <section class="card mt-4 overflow-x-auto" aria-labelledby="locs-h">

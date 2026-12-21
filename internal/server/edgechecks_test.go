@@ -182,6 +182,8 @@ func TestProbeScript(t *testing.T) {
 		io.WriteString(w, "all is pong here")
 	}))
 	defer target.Close()
+	tlsTarget := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer tlsTarget.Close()
 	open, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer open.Close()
 	closedL, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -193,6 +195,8 @@ func TestProbeScript(t *testing.T) {
 		{ID: "p--down", Type: "http", Interval: 30, Timeout: 5, Target: target.URL + "/down", Expect: "200-399", Locations: []string{"edge"}},
 		{ID: "p--tcp", Type: "tcp", Interval: 30, Timeout: 2, Target: open.Addr().String(), Locations: []string{"edge"}},
 		{ID: "p--closed", Type: "tcp", Interval: 30, Timeout: 2, Target: closed, Locations: []string{"edge"}},
+		{ID: "p--tls", Type: "http", Interval: 30, Timeout: 5, Target: tlsTarget.URL, Expect: "200-399", Locations: []string{"edge"}},
+		{ID: "p--tlsk", Type: "http", Interval: 30, Timeout: 5, Target: tlsTarget.URL, Expect: "200-399", Locations: []string{"edge"}, IgnoreTLS: true},
 	}
 	go func() { // the open port accepts and keeps the connection
 		for {
@@ -245,11 +249,14 @@ func TestProbeScript(t *testing.T) {
 			}
 		}
 	}
-	for id, ok := range map[string]bool{"p--up": true, "p--kw": false, "p--down": false, "p--tcp": true, "p--closed": false} {
+	for id, ok := range map[string]bool{"p--up": true, "p--kw": false, "p--down": false, "p--tcp": true, "p--closed": false, "p--tls": false, "p--tlsk": true} {
 		r, seen := got[id]
 		if !seen || r.OK != ok {
 			t.Errorf("%s: %+v (seen %v), want ok=%v\n%s", id, r, seen, ok, body)
 		}
+	}
+	if r := got["p--tls"]; !strings.HasPrefix(r.Error, "certificate: ") {
+		t.Errorf("untrusted certificate: %+v", r)
 	}
 	if r := got["p--down"]; r.Code != 503 || got["p--up"].Code != 200 || got["p--closed"].Error == "" {
 		t.Errorf("results %+v", got)

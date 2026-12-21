@@ -1544,6 +1544,7 @@ const alertKinds = [
   { kind: 'error_rate', title: 'Error rate', unit: 'percent', default_threshold: 5, default_for_seconds: 300, scoped: true, metrics: true, help: "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)." },
   { kind: 'latency_high', title: 'Latency high', unit: 'ms', default_threshold: 2000, default_for_seconds: 300, scoped: true, metrics: true, help: '95th percentile response time of a service at the edge, over 5 minutes.' },
   { kind: 'check_down', title: 'Check down', unit: 'count', default_threshold: 2, default_for_seconds: 0, scoped: true, metrics: false, help: "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)." },
+  { kind: 'cert_expiring', title: 'Certificate expiring', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: "The TLS certificate of an https uptime check expires within the check's cert_expiry_days (14 by default) or has expired; once per certificate, resolved when a renewed one is seen (scope: its project; app is the check's name)." },
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
@@ -3611,7 +3612,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'vulnerabilities_found', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'vulnerabilities_found', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring'] }
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)
@@ -3928,9 +3929,12 @@ function upgradeLogs(d) {
 // ---- uptime checks and status pages ----
 const checkDefs = [
   { id: 'shop--storefront', project: 'shop', name: 'storefront', type: 'http', target: 'https://shop.example.com/', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', keyword: 'Add to cart', base: 180, flaky: 0.004,
-    locations: ['control-plane', 'edge'], down_when: 'majority', edge_down: 'edge:edge-sgp-1' },
-  { id: 'shop--api', project: 'shop', name: 'api', type: 'http', target: 'https://api.shop.example.com/health', interval_seconds: 30, timeout_seconds: 5, expect_status: '200', base: 45, flaky: 0.001 },
-  { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true },
+    locations: ['control-plane', 'edge'], down_when: 'majority', edge_down: 'edge:edge-sgp-1', cert_expiry_days: 14,
+    certInfo: { subject: 'shop.example.com', issuer: 'R11', names: ['shop.example.com', 'www.shop.example.com'], days: 71, fingerprint: '4f2a9c0d7e1b3a5c8d6e0f2a4b6c8d0e1f3a5b7c9d0e2f4a6b8c0d1e3f5a7b9c' } },
+  { id: 'shop--api', project: 'shop', name: 'api', type: 'http', target: 'https://api.shop.example.com/health', interval_seconds: 30, timeout_seconds: 5, expect_status: '200', base: 45, flaky: 0.001, cert_expiry_days: 14,
+    certInfo: { subject: 'api.shop.example.com', issuer: 'R10', names: ['api.shop.example.com'], days: 6, fingerprint: '9b1d3f5a7c9e0b2d4f6a8c0e1b3d5f7a9c0e2b4d6f8a0c1e3b5d7f9a1c3e5b7d' } },
+  { id: 'shop--payments', project: 'shop', name: 'payments', type: 'http', target: 'https://pay.example.com/status', interval_seconds: 60, timeout_seconds: 10, expect_status: '200-399', base: 320, flaky: 0.01, down: true, cert_expiry_days: 21,
+    certInfo: { subject: 'pay.example.com', issuer: 'Sectigo RSA Domain Validation Secure Server CA', names: ['pay.example.com', '*.pay.example.com'], days: 160, fingerprint: '0c2e4a6b8d0f1a3c5e7b9d1f3a5c7e9b0d2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c' } },
   { id: 'shop--postgres', project: 'shop', name: 'postgres', type: 'tcp', target: 'db.shop.internal:5432', interval_seconds: 60, timeout_seconds: 5, base: 2, flaky: 0 },
   { id: 'shop--nightly-export', project: 'shop', name: 'nightly-export', type: 'heartbeat', target: '', interval_seconds: 86400, grace_seconds: 1800, timeout_seconds: 0, base: 420000, flaky: 0.001, token: '3f9a1c7e5b2d40a8c6e1f7b9d3a5c8e2f014' },
 ]
@@ -3966,7 +3970,14 @@ function checkView(c, detail) {
   for (const [k, n] of [['7d', 7], ['30d', 30], ['90d', 90]]) { const x = sum(c.days, Date.now() - n * 864e5); if (x.total) uptime[k] = (100 * x.up) / x.total }
   const { recent, days, hours, token, ...rest } = c
   if (c.type === 'heartbeat') Object.assign(rest, { ping_path: '/ping/' + token, due: new Date(Date.parse(last?.time ?? c.created) + (c.interval_seconds + (c.grace_seconds ?? 300)) * 1000).toISOString() })
-  const { edge_down: edgeDown, ...shown } = rest
+  const { edge_down: edgeDown, certInfo, ...shown } = rest
+  // https: the certificate the control plane's latest run saw.
+  if (certInfo && /^https:/.test(c.target ?? '')) {
+    const { days, ...ci } = certInfo
+    const notAfter = Date.now() + days * 864e5 + 3 * 36e5
+    shown.cert = { ...ci, not_before: new Date(notAfter - 90 * 864e5).toISOString(), not_after: new Date(notAfter).toISOString(), checked: last?.time,
+      days_left: days, valid: true, expiring: (c.cert_expiry_days ?? 14) > 0 && days <= (c.cert_expiry_days ?? 14) }
+  }
   const v = { down_when: 'any', ...shown, status: c.paused ? 'paused' : last ? (last.ok ? 'up' : 'down') : 'pending', last, failures: fails,
     since: c.recent[c.recent.length - Math.max(fails, 1)]?.time, uptime, avg_ms: h.total ? h.ms / h.total : undefined }
   // Locations: the control plane and the edge nodes (one of them failing
@@ -4088,9 +4099,11 @@ function uptimeMock(method, p, body, url) {
       if (statusPagesMock.some((sp) => sp.components.some((x) => x.check === id))) fail(409, 'status page shop shows this check; remove it there first')
       checksMock.splice(checksMock.indexOf(c), 1); return null
     }
+    if (body?.cert_expiry_days !== undefined && !(body.cert_expiry_days >= 0 && body.cert_expiry_days <= 365)) fail(422, 'cert_expiry_days: 0 (off) to 365')
     const [project, name] = id.split('--')
     if (!c) { c = { id, project, name, created_by: 'admin', created: new Date().toISOString(), recent: [], days: [], hours: [] }; checksMock.push(c) }
     Object.assign(c, { type: 'http', ...body })
+    if (!/^https:/.test(c.target ?? '') || c.type !== 'http') { delete c.cert_expiry_days; delete c.ignore_tls } else c.cert_expiry_days ??= 14
     if (c.type === 'heartbeat' && (!c.token || url?.searchParams.get('rotate_token') === 'true')) c.token = Math.random().toString(16).slice(2).padEnd(36, '0')
     return checkView(c)
   }

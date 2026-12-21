@@ -21,6 +21,8 @@ Uptime → **New check** (deployer), or `PUT /api/checks/<project>--<name>`:
 | `timeout_seconds` | 1 to 30, at most the interval, default 10 |
 | `expect_status` | HTTP: accepted codes and ranges, default `200-399` (e.g. `200,204`) |
 | `keyword` | HTTP: the response body must contain this text (first MiB) |
+| `ignore_tls` | HTTPS: a certificate that does not verify (self-signed, expired, another name) is not a failure |
+| `cert_expiry_days` | HTTPS: `cert_expiring` fires this many days before the certificate expires, default 14, `0` off; see [TLS certificates](#tls-certificates) |
 | `paused` | not run, no alert |
 | `locations` | where it runs from: `control-plane` (the default), `edge` (every edge node) and/or `edge:<node>`; see [From the edge nodes](#from-the-edge-nodes) |
 | `down_when` | with several locations: `any` (default), `majority` or `all` of them failing |
@@ -91,6 +93,45 @@ the probes must reach the control plane another way. Results live in
 
 An edge job installed before this release has no probe group: update the
 edge on the Components page (or run `deploy/jobs/edge.nomad.hcl` again).
+
+### TLS certificates
+
+An `https://` check verifies the server's certificate like a browser
+would: a trusted chain, the URL's host among its names, not expired. A
+certificate that does not verify makes the run fail with the reason,
+e.g. *certificate expired on 2026-12-18*, *certificate is not valid for
+shop.example.com (it is for www.example.com)* or *certificate signed by
+an unknown authority (…)*; with `ignore_tls` the run passes anyway (an
+internal service with a self-signed certificate).
+
+The control plane's runs also record the certificate the server
+presented (the first one, of the target's host when redirects follow):
+subject, issuer, names (DNS names and IP addresses), validity, SHA-256
+fingerprint and why it does not verify. Only the latest is kept, on the
+check's state, not on every run. The check page shows it in a
+**TLS certificate** card (expiry, days left, issuer, names), and the
+Uptime list and a status page's components (admin) mark checks whose
+certificate expires soon or is invalid.
+The API's views carry it as `cert` with `days_left`, `expiring` and
+`valid`.
+
+`cert_expiring` fires when the certificate expires within the check's
+`cert_expiry_days` (14 by default, `0` turns it off) or has expired. It
+fires once per certificate: the alert's key holds the certificate's
+fingerprint, so it stays quiet until it resolves, which happens when a
+renewed certificate (another fingerprint) is seen that is far enough from
+its expiry; a renewed one that expires soon too fires again. Rules,
+channels and silences work like for any [alert](/guide/notifications#alerts).
+The platform health check *Certificates* lists the checks' certificates
+that expire within their window, have expired, or do not verify, next to
+the edge's own domains.
+
+Edge locations verify the certificate too (curl): a failing one reports
+the reason prefixed with *certificate:*, and `ignore_tls` makes the probe
+accept any certificate (an edge job from before this release ignores
+that until it is updated on the Components page). The certificate's
+details come from the control plane's runs only: an edge-only check has
+none; add `control-plane` to its locations to record them.
 
 ### Heartbeats
 

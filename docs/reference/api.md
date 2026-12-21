@@ -578,12 +578,17 @@ GET/PUT/DELETE /api/checks/{project}--{name}  PUT {"type":"http"|"tcp","target",
                                  control plane), "down_when": "any"|"majority"|"all"; views add
                                  "results" (per location: "location","status" up|down|stale|
                                  pending,"last","since","failures","uptime","avg_ms") and
-                                 "failing"; merged "recent" runs carry their "location"
+                                 "failing"; merged "recent" runs carry their "location".
+                                 https: "ignore_tls", "cert_expiry_days" (default 14, 0 off);
+                                 views add "cert" (the control plane's latest: "subject","issuer",
+                                 "names","not_before","not_after","fingerprint","error","checked",
+                                 "days_left","expiring","valid")
 POST   /api/checks/{id}/run      run now from the control plane and record the result (deployer;
                                  422 for a heartbeat or a check that runs from the edge only)
 GET    /_flotila/probe/checks    the edge probe (header X-Flotila-Probe-Token, X-Flotila-Node):
                                  the node's checks, one per line "<id> <type> <interval> <timeout>
-                                 <keyword base64|-> <target>"; 401 with a wrong token
+                                 <keyword base64|-> <target>" (type http-insecure: ignore_tls);
+                                 401 with a wrong token
 POST   /_flotila/probe/results   the same headers; body lines "<id> <curl exit> <status> <connect s>
                                  <total s> <keyword 1|0|-> <error>" → {"recorded","skipped"};
                                  503 in read-only mode

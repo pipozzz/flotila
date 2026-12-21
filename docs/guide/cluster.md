@@ -27,7 +27,7 @@ and says what to do about each:
 | Disk and memory | a disk at 85%, memory at 90% | a disk at 95% |
 | Clocks | a node's clock 2 s off the control plane's | 30 s off |
 | Edge nodes | one edge node only, or some unhealthy | no edge, or none healthy, while apps have domains |
-| Certificates | one expiring within 14 days | expired, untrusted or missing |
+| Certificates | an edge domain's expiring within 14 days; an [uptime check's](/guide/uptime#tls-certificates) expiring within its `cert_expiry_days` or not verifying | an edge domain's expired, untrusted or missing; an uptime check's expired |
 | Backups | a database without backups, or none succeeded in 48 h on a daily schedule | the last run failed |
 | Restore drills | none run, or the last older than 45 days | the last drill failed |
 | Volume disk space | a disk with volumes 85% full or full within 14 days at the volumes' growth, measuring failed on a node, or no measurement in 3 hours | 95% full, or full within 3 days ([volume usage](/guide/volumes)) |

@@ -15,12 +15,12 @@
   $effect(() => { if (open) { f = check ? fromCheck(check) : blank(); tried = false } })
 
   function blank() {
-    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any' }
+    return { project: fleet.projects[0]?.name ?? '', name: '', type: 'http', target: 'https://', interval: 60, timeout: 10, expect: '200-399', keyword: '', paused: false, grace: 300, cp: true, edge: false, nodes: [], downWhen: 'any', ignoreTLS: false, certDays: 14 }
   }
   function fromCheck(c) {
     return { project: c.project, name: c.name, type: c.type, target: c.target, interval: c.interval_seconds, timeout: c.timeout_seconds,
       expect: c.expect_status ?? '200-399', keyword: c.keyword ?? '', paused: !!c.paused, grace: c.grace_seconds ?? 300,
-      ...fromLocations(c.locations), downWhen: c.down_when || 'any' }
+      ...fromLocations(c.locations), downWhen: c.down_when || 'any', ignoreTLS: !!c.ignore_tls, certDays: c.cert_expiry_days ?? 14 }
   }
   // locations: control-plane (the default when empty), edge (every edge
   // node) or edge:<node> (kept as they are).
@@ -28,6 +28,7 @@
     ls = ls?.length ? ls : ['control-plane']
     return { cp: ls.includes('control-plane'), edge: ls.includes('edge'), nodes: ls.filter((l) => l.startsWith('edge:')) }
   }
+  const https = $derived(f.type === 'http' && /^https:\/\//i.test(f.target.trim()))
   const locations = $derived([...(f.cp ? ['control-plane'] : []), ...(f.edge ? ['edge'] : f.nodes)])
   const errs = $derived.by(() => {
     const e = {}
@@ -44,6 +45,7 @@
       if (!(f.timeout >= 1 && f.timeout <= 30 && f.timeout <= f.interval)) e.timeout = '1 to 30 seconds, at most the interval.'
     }
     if (f.type !== 'heartbeat' && !locations.length) e.locations = 'Pick at least one place.'
+    if (https && !(f.certDays >= 0 && f.certDays <= 365)) e.certDays = '0 (off) to 365 days.'
     if (f.type === 'http' && !/^\s*\d{3}(\s*-\s*\d{3})?(\s*,\s*\d{3}(\s*-\s*\d{3})?)*\s*$/.test(f.expect)) e.expect = 'Codes and ranges, e.g. 200-399 or 200,204.'
     return e
   })
@@ -59,6 +61,7 @@
       : { type: f.type, target: f.target.trim(), interval_seconds: +f.interval, timeout_seconds: +f.timeout, paused: f.paused }
     if (f.type !== 'heartbeat') Object.assign(body, { locations, down_when: f.downWhen })
     if (f.type === 'http') Object.assign(body, { expect_status: f.expect.replace(/\s+/g, ''), keyword: f.keyword })
+    if (https) Object.assign(body, { ignore_tls: f.ignoreTLS, cert_expiry_days: +f.certDays })
     try {
       const c = await api.putCheck(id, body)
       toast(check ? `Saved ${f.name}` : `Check ${f.name} added`)
@@ -153,6 +156,17 @@
           <Field label="Response contains" id="c-kw" optional hint="Fails when the body lacks this text.">
             <input id="c-kw" class="input" bind:value={f.keyword} maxlength="200" />
           </Field>
+        </div>
+      {/if}
+      {#if https}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <Field label="Certificate warning (days)" id="c-cert" error={tried ? errs.certDays : ''} hint="cert_expiring fires this many days before the certificate expires; 0 turns it off.">
+            <input id="c-cert" class="input mono" type="number" min="0" max="365" bind:value={f.certDays} aria-invalid={tried && !!errs.certDays} />
+          </Field>
+          <div class="flex items-center gap-3 sm:pt-6">
+            <Toggle id="c-tls" bind:checked={f.ignoreTLS} label="Ignore certificate errors" />
+            <label for="c-tls" class="text-[13px]">Ignore certificate errors <span class="text-faint">· self-signed, expired or another name is not a failure</span></label>
+          </div>
         </div>
       {/if}
       <div class="flex items-center gap-3">

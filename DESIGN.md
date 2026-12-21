@@ -214,6 +214,21 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   node leaving the edge does not hold a check down; the failures in a
   row are those of the location that tipped the verdict, so `check_down`
   thresholds keep their meaning with one location.
+- **Certificates of uptime checks** are verified by the check itself, not
+  by Go's handshake: the TLS config skips the built-in verification and a
+  `VerifyConnection` callback verifies the chain and the name of the host
+  being requested (an IP target has no SNI, so `ServerName` would be
+  empty), then fails the handshake unless the check has `ignore_tls`. That
+  way an expired or self-signed certificate is still seen and recorded,
+  and the reason reads like a person wrote it. Only the latest certificate
+  is kept, on the check's state (results stay small). `cert_expiring` puts
+  the certificate's fingerprint into the alert key, so the ordinary
+  pending/firing state does the "once per certificate" without a record
+  of its own: a renewal changes the key and resolves the old alert. The
+  edge probe keeps one curl line format; certificate details would need
+  curl's multi-line `%{certs}` per run, so the edge only verifies (and
+  `ignore_tls` reaches it as the list's type `http-insecure`, which older
+  probes treat as `http`).
 - **MCP for AI agents** (`POST /api/mcp`) is a thin layer over the API,
   not a second one: each tool sends a request through the API's own routes
   with the caller's Authorization header, so need(...) does the role,
