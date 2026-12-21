@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +54,8 @@ type checkView struct {
 	// that count.
 	Results []locationView `json:"results"`
 	Failing []string       `json:"failing,omitempty"`
+	// HTTPS: the certificate the control plane's latest run saw.
+	Cert *checkCert `json:"cert,omitempty"`
 	// Detail only.
 	Recent []store.CheckResult `json:"recent,omitempty"`
 	Hours  []store.CheckBucket `json:"hours,omitempty"`
@@ -64,6 +66,9 @@ type checkView struct {
 func newCheckView(c *store.Check, ls map[string]*store.CheckState, now time.Time, detail bool) *checkView {
 	vd := judge(c, ls, now)
 	v := &checkView{Check: c, Status: vd.status, Last: vd.last, Since: vd.since, Failures: vd.failures, Results: vd.locs, Failing: vd.failing}
+	if st := ls[locControlPlane]; st != nil && st.Cert != nil && checkHTTPS(c) {
+		v.Cert = newCheckCert(c, st.Cert, now)
+	}
 	if c.Paused {
 		v.Status = "paused"
 	}
@@ -133,6 +138,9 @@ func validCheck(c *store.Check) error {
 		c.Type = "http"
 	}
 	if err := validLocations(c); err != nil {
+		return err
+	}
+	if err := validCertFields(c); err != nil {
 		return err
 	}
 	if c.Type == "heartbeat" {
@@ -325,13 +333,18 @@ func (s *Server) runCheckNow(w http.ResponseWriter, r *http.Request) {
 
 // recordCheck runs the check and adds the result to its state.
 func (s *Server) recordCheck(ctx context.Context, c *store.Check) store.CheckResult {
-	res := probe(ctx, c)
+	res, cert := runCheck(ctx, c, checkRoots)
 	st, err := s.store.CheckState(c.ID)
 	if err != nil {
 		slog.Warn("uptime: state", "check", c.ID, "err", err)
 		return res
 	}
 	st.Add(res)
+	if cert != nil { // a run that got no certificate keeps the last one
+		st.Cert = cert
+	} else if !checkHTTPS(c) {
+		st.Cert = nil
+	}
 	if err := s.store.PutCheckState(c.ID, st); err != nil {
 		slog.Warn("uptime: store result", "check", c.ID, "err", err)
 	}
@@ -346,14 +359,28 @@ func (s *Server) recordCheck(ctx context.Context, c *store.Check) store.CheckRes
 
 // probe runs the check once.
 func probe(ctx context.Context, c *store.Check) store.CheckResult {
+	res, _ := runCheck(ctx, c, nil)
+	return res
+}
+
+// probeCert runs the check once and returns the certificate of an https
+// target's server (nil when there was none: http, tcp, no connection).
+// roots: the trusted roots, nil for the system's.
+func runCheck(ctx context.Context, c *store.Check, roots *x509.CertPool) (store.CheckResult, *store.CertInfo) {
 	start := time.Now().UTC()
 	res := store.CheckResult{Time: start}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.Timeout)*time.Second)
 	defer cancel()
-	fail := func(err error) store.CheckResult {
+	var cert *store.CertInfo
+	fail := func(err error) (store.CheckResult, *store.CertInfo) {
 		res.MS = int(time.Since(start).Milliseconds())
-		res.Error = truncate(err.Error(), checkErrMax)
-		return res
+		var ce *certError
+		if errors.As(err, &ce) {
+			res.Error = truncate(ce.Error(), checkErrMax)
+		} else {
+			res.Error = truncate(err.Error(), checkErrMax)
+		}
+		return res, cert
 	}
 	if c.Type == "tcp" {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", c.Target)
@@ -362,14 +389,18 @@ func probe(ctx context.Context, c *store.Check) store.CheckResult {
 		}
 		conn.Close()
 		res.MS, res.OK = int(time.Since(start).Milliseconds()), true
-		return res
+		return res, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", c.Target, nil)
 	if err != nil {
 		return fail(err)
 	}
 	req.Header.Set("User-Agent", checkUserAgent)
-	resp, err := checkHTTP.Do(req)
+	var seen *store.CertInfo
+	resp, err := checkClient(c, roots, &seen).Do(req)
+	if req.URL.Scheme == "https" {
+		cert = seen
+	}
 	if err != nil {
 		return fail(err)
 	}
@@ -383,7 +414,7 @@ func probe(ctx context.Context, c *store.Check) store.CheckResult {
 	}
 	res.MS = int(time.Since(start).Milliseconds())
 	res.OK, res.Error = judgeHTTP(c, res.Code, c.Keyword == "" || strings.Contains(string(body), c.Keyword))
-	return res
+	return res, cert
 }
 
 // judgeHTTP: whether the status is one the check expects and the body
@@ -406,13 +437,6 @@ func judgeHTTP(c *store.Check, code int, hasKeyword bool) (bool, string) {
 	}
 	return true, ""
 }
-
-// checkHTTP keeps no connections: each run measures a fresh request.
-var checkHTTP = &http.Client{Transport: &http.Transport{
-	Proxy:             http.ProxyFromEnvironment,
-	DisableKeepAlives: true,
-	TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
-}}
 
 type uptimeState struct {
 	uptimeMu   sync.Mutex
@@ -509,7 +533,7 @@ func (s *Server) uptimeOnce(ctx context.Context) {
 
 // checkObservations feeds the check_down alerts: checks down now (by
 // their down_when over the locations), with the number of consecutive
-// failures and the failing locations.
+// failures and the failing locations; and cert_expiring (uptimecerts.go).
 func (s *Server) checkObservations() ([]observation, error) {
 	cs, err := s.store.ListChecks()
 	if err != nil {
@@ -525,6 +549,9 @@ func (s *Server) checkObservations() ([]observation, error) {
 		ls, err := s.locStates(c)
 		if err != nil {
 			return nil, err
+		}
+		if o, ok := certObservation(c, ls[locControlPlane], now); ok {
+			out = append(out, o)
 		}
 		vd := judge(c, ls, now)
 		if vd.status != "down" || vd.failures == 0 || vd.last == nil {

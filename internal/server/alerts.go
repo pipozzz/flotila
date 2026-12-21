@@ -51,6 +51,7 @@ var alertKinds = []alertKind{
 	{"error_rate", "Error rate", "percent", 5, 300, true, true, "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)."},
 	{"latency_high", "Latency high", "ms", 2000, 300, true, true, "95th percentile response time of a service at the edge, over 5 minutes."},
 	{"check_down", "Check down", "count", 2, 0, true, false, "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)."},
+	{"cert_expiring", "Certificate expiring", "", 0, 0, true, false, "The TLS certificate of an https uptime check expires within the check's cert_expiry_days (14 by default) or has expired; once per certificate, resolved when a renewed one is seen (scope: its project; app is the check's name)."},
 	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
 	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
 	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
@@ -304,7 +305,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 
 	// Uptime checks failing now.
 	if cs, err := s.checkObservations(); err != nil {
-		unknown = append(unknown, "check_down/")
+		unknown = append(unknown, "check_down/", "cert_expiring/")
 	} else {
 		out = append(out, cs...)
 	}

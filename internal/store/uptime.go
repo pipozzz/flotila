@@ -55,10 +55,15 @@ type Check struct {
 	DownWhen  string   `json:"down_when,omitempty"`
 	// Heartbeat (type heartbeat): no request; something pings
 	// /ping/<Token> at least every Interval seconds, Grace more allowed.
-	Grace   int       `json:"grace_seconds,omitempty"`
-	Token   string    `json:"token,omitempty"` // secret; the API shows it as ping_path to deployers
-	By      string    `json:"created_by,omitempty"`
-	Created time.Time `json:"created,omitzero"`
+	Grace int    `json:"grace_seconds,omitempty"`
+	Token string `json:"token,omitempty"` // secret; the API shows it as ping_path to deployers
+	// HTTPS: IgnoreTLS accepts a certificate that does not verify (self
+	// signed, expired, another name); CertExpiryDays raises cert_expiring
+	// that many days before the certificate expires (nil: 14, 0: off).
+	IgnoreTLS      bool      `json:"ignore_tls,omitempty"`
+	CertExpiryDays *int      `json:"cert_expiry_days,omitempty"`
+	By             string    `json:"created_by,omitempty"`
+	Created        time.Time `json:"created,omitzero"`
 }
 
 // CheckResult is one run of a check.
@@ -95,6 +100,20 @@ type CheckState struct {
 	Started time.Time `json:"started,omitzero"`
 	// Edge results: the node that ran them.
 	Node string `json:"node,omitempty"`
+	// HTTPS: the server's certificate the latest run saw (control plane).
+	Cert *CertInfo `json:"cert,omitempty"`
+}
+
+// CertInfo is the leaf certificate an https check's server presented.
+type CertInfo struct {
+	Subject     string    `json:"subject"`
+	Issuer      string    `json:"issuer"`
+	Names       []string  `json:"names,omitempty"` // DNS names and IP addresses
+	NotBefore   time.Time `json:"not_before"`
+	NotAfter    time.Time `json:"not_after"`
+	Fingerprint string    `json:"fingerprint"`     // SHA-256 of the DER, hex
+	Error       string    `json:"error,omitempty"` // why it does not verify
+	Checked     time.Time `json:"checked"`
 }
 
 // Add records a result.

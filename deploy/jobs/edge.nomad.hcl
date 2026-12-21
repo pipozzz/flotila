@@ -769,7 +769,8 @@ job "flotila-edge" {
         change_mode = "restart"
         data        = <<-EOT
         # The checks of this node: every 60 s from the control plane, one
-        # line each: <id> <type> <interval> <timeout> <keyword base64|-> <target>.
+        # line each: <id> <type> <interval> <timeout> <keyword base64|-> <target>
+        # (type http-insecure: accept any certificate).
         # Each due check runs in the background; the results go back in one
         # request per round: <id> <curl exit> <status> <connect s> <total s>
         # <keyword 1|0|-> <error>. The control plane judges them.
@@ -803,7 +804,9 @@ job "flotila-edge" {
             w=$(curl -sS --max-time "$3" -o /dev/null -w "$fmt" "telnet://$5" </dev/null 2>"$e")
             rc=$?
           else
-            w=$(curl -sS -L --max-redirs 10 --max-time "$3" -A flotila-uptime -o "$b" -w "$fmt" "$5" 2>"$e")
+            ins=
+            [ "$2" != http-insecure ] || ins=-k
+            w=$(curl -sS $ins -L --max-redirs 10 --max-time "$3" -A flotila-uptime -o "$b" -w "$fmt" "$5" 2>"$e")
             rc=$?
             if [ "$4" != - ]; then
               if grep -qF -- "$(printf %s "$4" | base64 -d)" "$b" 2>/dev/null; then k=1; else k=0; fi

@@ -15,9 +15,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -25,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math/big"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -14050,6 +14056,85 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(400, "GET", "/api/search?q="+strings.Repeat("a", 101), nil)
 		root.must(400, "GET", "/api/search?q=a&limit=99", nil)
 		anon.must(401, "GET", "/api/search?q=find", nil)
+	})
+
+	run("uptime check certificates", func(t *testing.T) {
+		// An https check of a server with a self-signed certificate that
+		// expires in a few days: with ignore_tls it is up and the
+		// certificate is recorded and raises cert_expiring; without, it is
+		// down because of the certificate.
+		root.t = t
+		const p = "itcerts"
+		cid := p + "--site"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		now := time.Now()
+		key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		tmpl := &x509.Certificate{SerialNumber: big.NewInt(42), Subject: pkix.Name{CommonName: "it-certs"}, NotBefore: now.Add(-time.Hour),
+			NotAfter: now.Add(3*24*time.Hour + time.Hour), IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		site := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) }))
+		site.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+		site.StartTLS()
+		defer site.Close()
+
+		root.must(422, "PUT", "/api/checks/"+cid, map[string]any{"target": strings.Replace(site.URL, "https:", "http:", 1), "ignore_tls": true})
+		root.must(422, "PUT", "/api/checks/"+cid, map[string]any{"target": site.URL, "cert_expiry_days": 400})
+		c := root.must(200, "PUT", "/api/checks/"+cid, map[string]any{"target": site.URL, "ignore_tls": true, "interval_seconds": 30})
+		defer root.call("DELETE", "/api/checks/"+cid, nil)
+		if get(c, "cert_expiry_days") != float64(14) || get(c, "ignore_tls") != true {
+			t.Fatalf("defaults %v", c)
+		}
+		if r := root.must(200, "POST", "/api/checks/"+cid+"/run", nil); get(r, "ok") != true {
+			t.Fatalf("ignore_tls run %v", r)
+		}
+		d := root.must(200, "GET", "/api/checks/"+cid, nil)
+		if get(d, "status") != "up" || get(d, "cert", "subject") != "it-certs" || get(d, "cert", "expiring") != true || get(d, "cert", "valid") != false ||
+			get(d, "cert", "days_left") != float64(3) || !strings.Contains(fmt.Sprint(get(d, "cert", "names")), "127.0.0.1") {
+			t.Fatalf("check with its certificate %v", d)
+		}
+		obs, err := s.checkObservations()
+		var cert *observation
+		for i, o := range obs {
+			if o.kind == "cert_expiring" && strings.HasPrefix(o.target, cid+"/") {
+				cert = &obs[i]
+			}
+		}
+		if err != nil || cert == nil || cert.project != p {
+			t.Fatalf("no cert_expiring observation: %+v %v", obs, err)
+		}
+		conds := conditions(builtinRules(), []observation{*cert})
+		if len(conds) != 1 || !strings.HasPrefix(conds[0].Key, "cert_expiring/"+cid+"/") || !strings.Contains(conds[0].Detail, "in 3 days") {
+			t.Fatalf("conditions %+v", conds)
+		}
+		var found bool
+		for _, hc := range s.checkEdge(ctx) {
+			found = found || hc.ID == "certificates" && strings.Contains(strings.Join(hc.Items, "\n"), cid)
+		}
+		if !found {
+			t.Fatalf("the certificates health check lacks %s: %+v", cid, s.checkEdge(ctx))
+		}
+
+		// Without ignore_tls: down, because of the certificate.
+		root.must(200, "PUT", "/api/checks/"+cid, map[string]any{"target": site.URL, "interval_seconds": 30})
+		if r := root.must(200, "POST", "/api/checks/"+cid+"/run", nil); get(r, "ok") != false || !strings.HasPrefix(fmt.Sprint(get(r, "error")), "certificate") {
+			t.Fatalf("verified run %v", r)
+		}
+		if d := root.must(200, "GET", "/api/checks/"+cid, nil); get(d, "status") != "down" || get(d, "cert", "error") == nil {
+			t.Fatalf("down check %v", d)
+		}
+		// Off: no alert.
+		root.must(200, "PUT", "/api/checks/"+cid, map[string]any{"target": site.URL, "interval_seconds": 30, "cert_expiry_days": 0})
+		obs, _ = s.checkObservations()
+		for _, o := range obs {
+			if o.kind == "cert_expiring" && strings.HasPrefix(o.target, cid+"/") {
+				t.Fatalf("cert_expiry_days 0 observed %+v", o)
+			}
+		}
 	})
 
 	run("delete", func(t *testing.T) {
