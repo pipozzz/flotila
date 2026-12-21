@@ -44,6 +44,7 @@ gets.
 | Tool | Role | |
 |---|---|---|
 | `whoami` | viewer | the token's user, role and projects |
+| `search` | viewer | projects, environments, apps, services, domains, databases, status pages, checks (users and teams for admins) by name, best first |
 | `list_projects` | viewer | projects, environments, counts |
 | `list_apps` | viewer | apps (optionally of one project or environment) with image, domains, status, services |
 | `get_app` | viewer | an app's definition and env variable names |

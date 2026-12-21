@@ -3636,6 +3636,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     delete defs[id]; delete links[id]
     return null
   }
+  if (p === '/api/search') return mockSearch(url.searchParams.get('q') ?? '', +(url.searchParams.get('limit') || 20))
   if (p === '/api/apps') return structuredClone(apps)
   if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
@@ -4921,4 +4922,60 @@ function costReportCSV(r) {
   for (const [e, s] of Object.entries(r.environments).sort(([a], [b]) => a.localeCompare(b))) row(e, 'environment', '', '', '', '', '', s.reserved, s.used, s.budget)
   row('', 'project', '', '', '', '', '', r.total.reserved, r.total.used, r.total.budget)
   return rows.map((x) => x.join(',')).join('\n') + '\n'
+}
+
+// Global search over the mock's records, ranked like the server
+// (internal/server/search.go): exact > prefix > word start > anywhere.
+function mockSearch(q, limit) {
+  q = q.trim()
+  if (!q) fail(400, 'q: what to search for')
+  if (q.length > 100) fail(400, 'q: at most 100 characters')
+  const ql = q.toLowerCase(), paths = ql.includes('/')
+  const rank = (s) => {
+    s = (s ?? '').toLowerCase()
+    if (!s) return 0
+    if (s === ql) return 4
+    if (s.startsWith(ql)) return 3
+    let best = 0
+    for (let i = s.indexOf(ql); i >= 0; i = s.indexOf(ql, i + 1)) {
+      if (!/[\p{L}\p{N}]/u.test(s[i - 1])) return 2
+      best = 1
+    }
+    return best
+  }
+  const best = (...keys) => Math.max(0, ...keys.map(rank))
+  const names = ['', 'substring', 'word', 'prefix', 'exact']
+  const types = ['app', 'database', 'project', 'environment', 'service', 'domain', 'status_page', 'check', 'team', 'user']
+  const by = {}
+  const add = (r, x) => { if (r > 0) (by[x.type] ??= []).push({ ...x, match: names[r], rank: r }) }
+  const where = (p, e) => `${p} / ${e}`
+  const enc = encodeURIComponent
+  for (const p of projects) {
+    add(rank(p.name), { type: 'project', id: p.name, title: p.name, subtitle: p.description || `${p.environments.length} environments`, url: `#/p/${enc(p.name)}/${enc(p.environments[0])}`, project: p.name })
+    for (const e of p.environments)
+      add(best(e, paths ? `${p.name}/${e}` : ''), { type: 'environment', id: `${p.name}/${e}`, title: where(p.name, e), subtitle: 'environment', url: `#/p/${enc(p.name)}/${enc(e)}`, project: p.name, environment: e })
+  }
+  for (const a of apps) {
+    const u = `#/apps/${enc(a.id)}`, ctx = { project: a.project, environment: a.environment }
+    add(best(a.name, paths ? `${a.project}/${a.environment}/${a.name}` : ''), { type: 'app', id: a.id, title: a.name, subtitle: where(a.project, a.environment), url: u, ...ctx })
+    for (const sv of a.services) if (sv.name !== a.name)
+      add(rank(sv.name), { type: 'service', id: `${a.id}/${sv.name}`, title: sv.name, subtitle: `service of ${a.name} · ${where(a.project, a.environment)}`, url: u, ...ctx })
+    for (const d of new Set(a.domains)) add(rank(d), { type: 'domain', id: d, title: d, subtitle: `${a.name} · ${where(a.project, a.environment)}`, url: u, ...ctx })
+  }
+  for (const d of dbs)
+    add(best(d.name, paths ? `${d.project}/${d.environment}/${d.name}` : ''), { type: 'database', id: d.id, title: d.name, subtitle: `${d.kind} · ${where(d.project, d.environment)}`, url: `#/dbs/${enc(d.id)}`, project: d.project, environment: d.environment })
+  for (const p of statusPagesMock)
+    add(best(p.name, p.title, p.domain), { type: 'status_page', id: p.name, title: p.title || p.name, subtitle: `status page · ${p.project}`, url: `#/uptime/pages/${enc(p.name)}`, project: p.project })
+  for (const c of checksMock)
+    add(best(c.name, c.target), { type: 'check', id: c.id, title: c.name, subtitle: `${c.type} check · ${c.project}`, url: `#/uptime/checks/${enc(c.id)}`, project: c.project })
+  if (me.role === 'admin') {
+    for (const u of users) add(rank(u.name), { type: 'user', id: u.name, title: u.name, subtitle: u.role, url: '#/users' })
+    for (const t of teams) add(rank(t.name), { type: 'team', id: t.name, title: t.name, subtitle: t.description || 'team', url: '#/users' })
+  }
+  const order = (a, b) => b.rank - a.rank || types.indexOf(a.type) - types.indexOf(b.type) || a.title.length - b.title.length || a.title.localeCompare(b.title)
+  let out = [], truncated = false
+  for (const l of Object.values(by)) { l.sort(order); if (l.length > 8) truncated = true; out.push(...l.slice(0, 8)) }
+  out.sort(order)
+  if (out.length > limit) { truncated = true; out = out.slice(0, limit) }
+  return { query: q, results: out.map(({ rank: _, ...r }) => r), truncated }
 }

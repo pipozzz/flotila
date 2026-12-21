@@ -382,3 +382,62 @@ func TestOpen(t *testing.T) {
 		t.Fatalf("overview: %q", out)
 	}
 }
+
+func TestOpenSearchTerm(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/search": `{"results":[
+			{"type":"app","id":"shop--prod--web","title":"web","subtitle":"shop / prod","url":"#/apps/shop--prod--web","match":"exact"},
+			{"type":"app","id":"blog--prod--web","title":"web","subtitle":"blog / prod","url":"#/apps/blog--prod--web","match":"exact"},
+			{"type":"database","id":"shop--prod--main","title":"main","subtitle":"postgres · shop / prod","url":"#/dbs/shop--prod--main","match":"prefix"}]}`,
+	})
+	base := os.Getenv("FLOTILA_URL")
+	openPrint := func(args ...string) (string, error) {
+		var err error
+		out := captureStdout(t, func() { err = cmdOpen(append(args, "-print")) })
+		return out, err
+	}
+	// Two exact apps: ambiguous, both listed.
+	if _, err := openPrint("web"); err == nil || !strings.Contains(err.Error(), "shop/prod/web") || !strings.Contains(err.Error(), "blog/prod/web") {
+		t.Fatalf("ambiguous: %v", err)
+	}
+	if !slices.Contains(f.calls, "GET /api/search") {
+		t.Fatalf("calls %v", f.calls)
+	}
+	// An ID is not searched for.
+	n := len(f.calls)
+	if out, err := openPrint("shop/prod/web", "-logs"); err != nil || out != base+"/#/apps/shop--prod--web/logs\n" || len(f.calls) != n {
+		t.Fatalf("id: %q %v %v", out, err, f.calls[n:])
+	}
+}
+
+func TestResolveTerm(t *testing.T) {
+	newFakeAPI(t, map[string]string{
+		"GET /api/search": `{"results":[
+			{"type":"project","id":"shop","title":"shop","url":"#/p/shop/prod","match":"exact"},
+			{"type":"app","id":"shop--prod--shopfront","title":"shopfront","url":"#/apps/shop--prod--shopfront","match":"prefix"},
+			{"type":"database","id":"shop--prod--shopdb","title":"shopdb","url":"#/dbs/shop--prod--shopdb","match":"prefix"}]}`,
+	})
+	if h, err := resolveTerm("shop", false); err != nil || h.ID != "shop" {
+		t.Fatalf("the exact match: %v %v", h, err)
+	}
+	if h, err := resolveTerm("shop", true); err != nil || h.ID != "shop--prod--shopfront" {
+		t.Fatalf("the only app: %v %v", h, err)
+	}
+	base := os.Getenv("FLOTILA_URL")
+	out := captureStdout(t, func() {
+		if err := cmdOpen([]string{"shop", "-print"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if out != base+"/#/p/shop/prod\n" {
+		t.Fatalf("project page: %q", out)
+	}
+	out = captureStdout(t, func() {
+		if err := cmdOpen([]string{"shop", "-deploys", "-print"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if out != base+"/#/apps/shop--prod--shopfront/deploys\n" {
+		t.Fatalf("app tab: %q", out)
+	}
+}

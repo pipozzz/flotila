@@ -1,11 +1,17 @@
 <script>
   // ⌘K / Ctrl+K: jump anywhere, run quick actions. ARIA combobox + listbox.
+  // Typed text is searched on the server (GET /api/search: everything the
+  // caller can see, ranked); pages and actions are matched here. Opened
+  // results are kept as recent items in localStorage.
   import Icon from './Icon.svelte'
   import Health from './Health.svelte'
+  import Modal from './Modal.svelte'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { appHealth, dbHealth, dbKind } from '../lib/format.js'
   import { setTheme } from '../lib/theme.svelte.js'
+  import { api } from '../lib/api.js'
+  import { toast } from '../lib/toast.svelte.js'
 
   let { open = $bindable(false), onlogout } = $props()
   let q = $state('')
@@ -13,66 +19,186 @@
   let input = $state()
   let listEl = $state()
 
-  const items = $derived.by(() => {
+  // Server results of the last answered query; a newer query keeps them
+  // until its own answer (no flicker while typing).
+  let remote = $state({ q: '', results: [], failed: false })
+  let searching = $state(false)
+  let seq = 0
+  $effect(() => {
+    const query = q.trim()
+    if (!open || !query) { searching = false; return }
+    const n = ++seq
+    searching = true
+    const t = setTimeout(() => {
+      api.search(query.slice(0, 100), 30)
+        .then((r) => { if (n === seq) remote = { q: query, results: r?.results ?? [], failed: false } })
+        .catch(() => { if (n === seq) remote = { q: query, results: [], failed: true } })
+        .finally(() => { if (n === seq) searching = false })
+    }, 150)
+    return () => clearTimeout(t)
+  })
+
+  // Recent results (newest first), per browser.
+  const RECENT = 'flotila-recent'
+  const loadRecent = () => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]').slice(0, 8) } catch { return [] } }
+  let recent = $state(loadRecent())
+  function remember(r) {
+    const { type, id, title, subtitle, url } = r
+    recent = [{ type, id, title, subtitle, url }, ...recent.filter((x) => !(x.type === r.type && x.id === r.id))].slice(0, 8)
+    try { localStorage.setItem(RECENT, JSON.stringify(recent)) } catch {}
+  }
+  function forgetRecent() {
+    recent = []
+    try { localStorage.removeItem(RECENT) } catch {}
+  }
+
+  const types = {
+    app: { group: 'Apps', icon: 'box' },
+    database: { group: 'Databases', icon: 'db' },
+    project: { group: 'Projects', icon: 'grid' },
+    environment: { group: 'Environments', icon: 'layers' },
+    service: { group: 'Services', icon: 'cpu' },
+    domain: { group: 'Domains', icon: 'globe' },
+    status_page: { group: 'Status pages', icon: 'list' },
+    check: { group: 'Uptime checks', icon: 'clock' },
+    team: { group: 'Teams', icon: 'users' },
+    user: { group: 'Users', icon: 'users' },
+  }
+  const appOf = (id) => fleet.apps.find((a) => a.id === id)
+  const dbOf = (id) => fleet.dbs.find((d) => d.id === id)
+  // An entity (a search result or a recent one) as a palette item.
+  function entity(r, group) {
+    const t = types[r.type] ?? { group: 'Results', icon: 'search' }
+    const a = r.type === 'app' && appOf(r.id), d = r.type === 'database' && dbOf(r.id)
+    return { group: group ?? t.group, icon: t.icon, title: r.title, sub: r.subtitle, entity: r,
+      health: a ? appHealth(a) : d ? dbHealth(d) : undefined, run: () => { remember(r); go(r.url) } }
+  }
+
+  // Confirmation of a redeploy started from the palette.
+  let redeployApp = $state(null)
+  let redeployOpen = $state(false)
+  let busy = $state(false)
+  async function redeploy() {
+    const a = redeployApp
+    busy = true
+    try {
+      await api.patchApp(a.id, { restarted: new Date().toISOString() })
+      toast(`Redeploy of ${a.title} started`)
+      redeployOpen = false
+      go(href.app(a.id, 'deploys'))
+    } catch (e) {
+      if (!e.held) toast(e.message, 'bad')
+      redeployOpen = false
+    } finally { busy = false }
+  }
+  const consoleKinds = ['postgres', 'mysql', 'mariadb', 'redis']
+  // Quick actions for the best app and database results.
+  function actionsFor(results) {
+    const out = []
+    for (const r of results.filter((x) => x.type === 'app').slice(0, 2)) {
+      out.push({ group: 'Quick actions', icon: 'logs', title: `Logs: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.app(r.id, 'logs')) } })
+      if (can.deploy(r.id)) {
+        out.push({ group: 'Quick actions', icon: 'rotate', title: `Redeploy: ${r.title}`, sub: 'replace every instance, like a deploy', run: () => { redeployApp = r; redeployOpen = true } })
+        out.push({ group: 'Quick actions', icon: 'terminal', title: `Shell: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.app(r.id, 'shell')) } })
+      }
+    }
+    for (const r of results.filter((x) => x.type === 'database').slice(0, 2))
+      if (consoleKinds.includes(dbOf(r.id)?.kind) && can.deploy(r.id))
+        out.push({ group: 'Quick actions', icon: 'code', title: `SQL console: ${r.title}`, sub: r.subtitle, run: () => { remember(r); go(href.db(r.id, 'console')) } })
+    return out
+  }
+
+  // Pages and actions matched in the browser.
+  const pages = $derived.by(() => {
+    const nav = (icon, title, to) => ({ group: 'Go to', icon, title, run: () => go(to) })
     const out = [
-      { group: 'Navigation', icon: 'grid', title: 'Fleet overview', run: () => go(href.overview()) },
-      { group: 'Navigation', icon: 'rollout', title: 'Rollouts', run: () => go(href.rollouts()) },
-      ...(can.deployAny() ? [{ group: 'Navigation', icon: 'plus', title: 'New rollout', run: () => go(href.newRollout()) }] : []),
-      { group: 'Navigation', icon: 'code', title: 'Plan from file (flotila.yaml)', run: () => go(href.plan()) },
-      { group: 'Navigation', icon: 'upload', title: 'Import from docker-compose', run: () => go(href.importCompose()) },
-      { group: 'Navigation', icon: 'eye', title: 'Image watches', run: () => go(href.watches()) },
-      { group: 'Navigation', icon: 'globe', title: 'Uptime checks and status pages', run: () => go(href.uptime()) },
-      { group: 'Navigation', icon: 'bell', title: 'On-call schedules and incidents', run: () => go(href.oncall()) },
-      { group: 'Navigation', icon: 'list', title: 'Events: deploys, builds, alerts, changes', run: () => go(href.events()) },
-      { group: 'Navigation', icon: 'alert', title: 'Security: image vulnerabilities', run: () => go(href.security()) },
-      ...(can.deployAny() ? [{ group: 'Navigation', icon: 'plus', title: 'New watch', run: () => go(href.newWatch()) }] : []),
-      { group: 'Navigation', icon: 'template', title: 'Templates', run: () => go(href.templates()) },
-      ...(can.admin() ? [{ group: 'Navigation', icon: 'users', title: 'Users', run: () => go(href.users()) }, { group: 'Navigation', icon: 'bell', title: 'Notifications', run: () => go(href.notifications()) }, { group: 'Navigation', icon: 'shield', title: 'Edge: nodes, certificates, routes, CrowdSec', run: () => go(href.edge()) }, { group: 'Navigation', icon: 'box', title: 'Components: edge, logs, tracing, autoscaler, registry, snapshots', run: () => go(href.components()) }, { group: 'Navigation', icon: 'layers', title: 'System: release, schema, backups', run: () => go(href.system()) }] : []),
-      ...(fleet.projects.filter((p) => can.admin(p.name)).map((p) => ({ group: 'Navigation', icon: 'settings', title: `Project settings: ${p.name}`, run: () => go(href.project(p.name)) }))),
-      { group: 'Navigation', icon: 'key', title: 'Account and API tokens', run: () => go(href.account()) },
+      nav('grid', 'Fleet overview', href.overview()),
+      nav('rollout', 'Rollouts', href.rollouts()),
+      ...(can.deployAny() ? [nav('plus', 'New rollout', href.newRollout())] : []),
+      nav('code', 'Plan from file (flotila.yaml)', href.plan()),
+      nav('upload', 'Import from docker-compose', href.importCompose()),
+      nav('eye', 'Image watches', href.watches()),
+      ...(can.deployAny() ? [nav('plus', 'New watch', href.newWatch())] : []),
+      nav('globe', 'Uptime checks and status pages', href.uptime()),
+      nav('bell', 'On-call schedules and incidents', href.oncall()),
+      nav('alert', 'Incidents', href.incidents()),
+      nav('list', 'Events: deploys, builds, alerts, changes', href.events()),
+      nav('logs', 'Central logs', href.logs()),
+      nav('trace', 'Traces', href.traces()),
+      nav('check', 'Approvals', href.approvals()),
+      nav('lock', 'Access requests', href.access()),
+      nav('shield', 'Security: image vulnerabilities', href.security()),
+      nav('template', 'Templates', href.templates()),
+      ...(can.admin() ? [
+        nav('users', 'Users and teams', href.users()),
+        nav('bell', 'Notifications', href.notifications()),
+        nav('cpu', 'Cluster: nodes and servers', href.cluster()),
+        nav('shield', 'Edge: nodes, certificates, routes, CrowdSec', href.edge()),
+        nav('box', 'Components: edge, logs, tracing, autoscaler, registry, snapshots', href.components()),
+        nav('layers', 'Cluster autoscaling', href.groups()),
+        nav('layers', 'System: release, schema, backups', href.system()),
+      ] : []),
+      ...fleet.projects.filter((p) => can.admin(p.name)).map((p) => nav('settings', `Project settings: ${p.name}`, href.project(p.name))),
+      nav('key', 'Account and API tokens', href.account()),
     ]
     for (const p of fleet.projects)
       for (const e of p.environments)
-        out.push({ group: 'Environments', icon: 'layers', title: `${p.name} / ${e}`, hint: `${p.apps?.[e] ?? 0} apps`, run: () => go(href.env(p.name, e)) })
-    for (const a of fleet.apps)
-      out.push({ group: 'Apps', icon: 'box', title: a.name, sub: `${a.project} / ${a.environment}`, health: appHealth(a), run: () => go(href.app(a.id)) })
-    for (const d of fleet.dbs)
-      out.push({ group: 'Databases', icon: 'db', title: d.name, sub: `${dbKind[d.kind]?.label ?? d.kind} · ${d.project} / ${d.environment}`, health: dbHealth(d), run: () => go(href.db(d.id)) })
-    for (const p of fleet.projects)
-      for (const e of p.environments) {
-        out.push({ group: 'Create', icon: 'plus', title: `New app in ${p.name} / ${e}`, run: () => go(href.newApp(p.name, e)) })
-        out.push({ group: 'Create', icon: 'db', title: `New database in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
-        out.push({ group: 'Create', icon: 'upload', title: `Import docker-compose into ${p.name} / ${e}`, run: () => go(href.importCompose(p.name, e)) })
-      }
-    for (const a of fleet.apps)
-      out.push({ group: 'Logs', icon: 'logs', title: `Logs: ${a.name}`, sub: `${a.project} / ${a.environment}`, run: () => go(href.app(a.id, 'logs')) })
-      if (can.deploy(a.id)) out.push({ group: 'Logs', icon: 'terminal', title: `Shell: ${a.name}`, sub: `${a.project} / ${a.environment}`, run: () => go(href.app(a.id, 'shell')) })
+        if (can.deploy(p.name)) {
+          out.push({ group: 'Create', icon: 'plus', title: `New app in ${p.name} / ${e}`, run: () => go(href.newApp(p.name, e)) })
+          out.push({ group: 'Create', icon: 'db', title: `New database in ${p.name} / ${e}`, run: () => go(href.newDB(p.name, e)) })
+          out.push({ group: 'Create', icon: 'upload', title: `Import docker-compose into ${p.name} / ${e}`, run: () => go(href.importCompose(p.name, e)) })
+        }
     out.push(
       { group: 'Actions', icon: 'sun', title: 'Light theme', run: () => setTheme('light') },
       { group: 'Actions', icon: 'moon', title: 'Dark theme', run: () => setTheme('dark') },
       { group: 'Actions', icon: 'monitor', title: 'System theme', run: () => setTheme('system') },
+      ...(recent.length ? [{ group: 'Actions', icon: 'x', title: 'Clear recent items', run: forgetRecent }] : []),
       { group: 'Actions', icon: 'logout', title: 'Sign out', run: () => onlogout?.() },
     )
     return out
   })
 
+  // Until the server answers (or when it cannot), the fleet's own apps,
+  // databases and environments stand in.
+  function localEntities(query) {
+    const out = []
+    for (const p of fleet.projects)
+      for (const e of p.environments)
+        out.push({ type: 'environment', id: `${p.name}/${e}`, title: `${p.name} / ${e}`, subtitle: 'environment', url: href.env(p.name, e) })
+    for (const a of fleet.apps) out.push({ type: 'app', id: a.id, title: a.name, subtitle: `${a.project} / ${a.environment}`, url: href.app(a.id) })
+    for (const d of fleet.dbs) out.push({ type: 'database', id: d.id, title: d.name, subtitle: `${dbKind[d.kind]?.label ?? d.kind} · ${d.project} / ${d.environment}`, url: href.db(d.id) })
+    return out.map((r) => ({ r, s: score(r.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 20).map((x) => x.r)
+  }
+
   // Subsequence match, scored: prefix > word start > anywhere.
-  function score(item, query) {
-    const hay = `${item.title} ${item.sub ?? ''}`.toLowerCase()
+  function score(title, query) {
+    const hay = title.toLowerCase()
     if (!query) return 1
     if (hay.startsWith(query)) return 100
     const i = hay.indexOf(query)
-    if (i >= 0) return 60 - Math.min(i, 30) + (hay[i - 1] === ' ' || hay[i - 1] === '/' ? 20 : 0)
+    if (i >= 0) return 60 - Math.min(i, 30) + (/[\s/:(-]/.test(hay[i - 1]) ? 20 : 0)
     let j = 0
     for (const c of hay) if (c === query[j]) j++
     return j === query.length ? 10 : 0
   }
+
+  const tail = ['Quick actions', 'Go to', 'Create', 'Actions']
   const results = $derived.by(() => {
     const query = q.trim().toLowerCase()
-    const r = items.map((it) => ({ it, s: score(it, query) })).filter((x) => x.s > 0)
-    if (query) r.sort((a, b) => b.s - a.s)
-    else return r.filter((x) => x.it.group !== 'Logs' && x.it.group !== 'Create').slice(0, 40).map((x) => x.it)
-    return r.slice(0, 40).map((x) => x.it)
+    let list
+    if (!query) {
+      list = [...recent.map((r) => entity(r, 'Recent')), ...pages.filter((p) => p.group !== 'Create')]
+    } else {
+      const found = remote.q.toLowerCase() === query && !remote.failed ? remote.results : localEntities(query)
+      const local = pages.map((it) => ({ it, s: score(it.title, query) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s)
+      const perGroup = {}
+      list = [...found.map((r) => entity(r)), ...actionsFor(found),
+        ...local.filter(({ it }) => (perGroup[it.group] = (perGroup[it.group] ?? 0) + 1) <= 8).map((x) => x.it)]
+    }
+    // One block per group: result groups in the order of their best match
+    // (the server ranks), then actions and pages.
+    const rank = (g) => (tail.includes(g) ? 1000 + tail.indexOf(g) : list.findIndex((it) => it.group === g))
+    return list.map((it, i) => ({ it, i })).sort((a, b) => rank(a.it.group) - rank(b.it.group) || a.i - b.i).map((x) => x.it).slice(0, 60)
   })
   const grouped = $derived.by(() => {
     const g = []
@@ -85,7 +211,7 @@
 
   $effect(() => { q; active = 0 })
   $effect(() => {
-    if (open) { q = ''; queueMicrotask(() => input?.focus()) }
+    if (open) { q = ''; recent = loadRecent(); queueMicrotask(() => input?.focus()) }
   })
   $effect(() => {
     listEl?.querySelector(`[data-i="${active}"]`)?.scrollIntoView({ block: 'nearest' })
@@ -93,16 +219,20 @@
 
   function run(it) { open = false; it.run() }
   function key(e) {
+    if (!results.length) { if (e.key === 'Escape') open = false; return }
     if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % results.length }
     else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + results.length) % results.length }
+    else if (e.key === 'Home' && e.ctrlKey) { e.preventDefault(); active = 0 }
+    else if (e.key === 'End' && e.ctrlKey) { e.preventDefault(); active = results.length - 1 }
     else if (e.key === 'Enter' && results[active]) { e.preventDefault(); run(results[active]) }
     else if (e.key === 'Escape') { open = false }
   }
+  const typeLabel = (t) => t.replace('_', ' ')
 </script>
 
 <svelte:window onkeydown={(e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); open = !open }
-  else if (e.key === '/' && !open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) { e.preventDefault(); open = true }
+  else if (e.key === '/' && !open && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) { e.preventDefault(); open = true }
 }} />
 
 {#if open}
@@ -111,9 +241,10 @@
     <div class="animate-rise w-full max-w-xl overflow-hidden rounded-2xl border border-line bg-surface shadow-pop" role="dialog" aria-modal="true" aria-label="Command palette">
       <div class="flex items-center gap-3 border-b border-line px-4">
         <span class="text-faint"><Icon name="search" class="size-[18px]" /></span>
-        <input bind:this={input} bind:value={q} onkeydown={key} placeholder="Search apps, databases, environments or actions…"
+        <input bind:this={input} bind:value={q} onkeydown={key} placeholder="Search apps, databases, domains, projects, checks or actions…" maxlength="100"
           class="h-14 flex-1 bg-transparent text-[16px] text-ink placeholder:text-faint focus:outline-none"
-          role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant="cmdk-{active}" aria-autocomplete="list" />
+          role="combobox" aria-expanded="true" aria-controls="cmdk-list" aria-activedescendant={results.length ? `cmdk-${active}` : undefined} aria-autocomplete="list" />
+        {#if searching}<span class="text-[11px] text-faint" aria-live="polite">searching…</span>{/if}
         <kbd class="rounded border border-line px-1.5 py-0.5 text-[11px] text-faint">esc</kbd>
       </div>
       <div bind:this={listEl} id="cmdk-list" role="listbox" aria-label="Results" class="max-h-[50vh] overflow-y-auto p-2">
@@ -129,17 +260,25 @@
                 {#if it.sub}<span class="block truncate text-xs text-faint">{it.sub}</span>{/if}
               </span>
               {#if it.health}<Health health={it.health} label={false} />{/if}
-              {#if it.hint}<span class="text-xs text-faint">{it.hint}</span>{/if}
+              {#if it.entity && it.group === 'Recent'}<span class="text-xs text-faint">{typeLabel(it.entity.type)}</span>{/if}
               {#if i === active}<span class="text-faint"><Icon name="chevron" /></span>{/if}
             </div>
           {/each}
         {:else}
-          <p class="px-3 py-10 text-center text-sm text-muted">Nothing found for “{q}”.</p>
+          <p class="px-3 py-10 text-center text-sm text-muted">{searching ? 'Searching…' : `Nothing found for “${q}”.`}</p>
         {/each}
       </div>
       <div class="flex items-center gap-4 border-t border-line px-4 py-2 text-[11px] text-faint">
-        <span><kbd class="mono">↑↓</kbd> navigate</span><span><kbd class="mono">↵</kbd> open</span><span class="ml-auto">flotila</span>
+        <span><kbd class="mono">↑↓</kbd> navigate</span><span><kbd class="mono">↵</kbd> open</span><span><kbd class="mono">/</kbd> or <kbd class="mono">⌘K</kbd> anywhere</span><span class="ml-auto">flotila</span>
       </div>
     </div>
   </div>
 {/if}
+
+<Modal bind:open={redeployOpen} title="Redeploy {redeployApp?.title}?">
+  Every instance of <span class="mono">{redeployApp?.id}</span> is replaced, one by one, like a deploy of the same settings; an image tagged <span class="mono">latest</span> is pulled again.
+  {#snippet footer()}
+    <button type="button" class="btn-ghost" onclick={() => (redeployOpen = false)}>Cancel</button>
+    <button type="button" class="btn-primary" disabled={busy} onclick={redeploy}><Icon name="rotate" class="size-3.5" />{busy ? 'Redeploying…' : 'Redeploy'}</button>
+  {/snippet}
+</Modal>

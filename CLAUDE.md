@@ -653,7 +653,15 @@ origins in meta `flotila_cors_origins_<n>`, a `header_regexp Origin`
 matcher gates the echo, preflights answered with 204 before auth, app's
 `Access-Control-*` replaced, `Vary: Origin`; inside each path handle;
 Edge page routes, Terraform `services.cors`; `app/cors.go`,
-`render/cors_test.go`, docs/guide/edge.md).
+`render/cors_test.go`, docs/guide/edge.md); global
+search (`GET /api/search?q=&limit=`: projects, environments, apps, services,
+domains, databases, status pages, checks, users/teams for admins, filtered
+by `identity.sees` like the lists, specs only via `store.GetSpec`, ranked
+exact/prefix/word/substring with `match`, 8 per type; the command palette
+(Ctrl/⌘K) with debounced server search, recent items in localStorage, quick
+actions logs/shell/redeploy (`PATCH restarted`)/SQL console; `flotila open
+TERM`, MCP `search`; `server/search.go`, `CommandPalette.svelte`,
+docs/guide/ui.md).
 
 What is planned next: the open GitHub issues.
 

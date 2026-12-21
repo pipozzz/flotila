@@ -363,6 +363,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/notifications/{name}/test", s.need(A, s.testChannel))
 
 	mux.HandleFunc("GET /api/apps", s.need(V, s.listApps))
+	mux.HandleFunc("GET /api/search", s.need(V, s.search))
 	mux.HandleFunc("GET /api/apps/{name}", s.need(V, s.getApp))
 	mux.HandleFunc("GET /api/apps/{name}/slo", s.need(V, s.getAppSLO))
 	mux.HandleFunc("PUT /api/apps/{name}", s.need(D, s.gate("app.put", s.putApp)))

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/auth"
@@ -186,6 +187,17 @@ var mcpTools = []*mcpTool{
 	{Name: "whoami", Title: "Who am I", ReadOnly: true, Role: auth.Viewer,
 		Description: "The user this token belongs to, its role (viewer, deployer, admin) and the projects it is limited to.",
 		Run:         func(c *mcpCall, _ mcpArgs) (any, error) { return c.api("GET", "/api/me", nil) }},
+	{Name: "search", Title: "Search", ReadOnly: true, Role: auth.Viewer,
+		Description: "Find projects, environments, apps, services, domains, databases, status pages, uptime checks (and for admins users and teams) by name; best matches first (exact, prefix, word start, anywhere). Each result has its type, ID, project and the UI page.",
+		Props:       map[string]any{"query": pStr("text to look for, 1-100 characters, e.g. a name or a domain"), "limit": map[string]any{"type": "integer", "description": "at most this many results (default 20, at most 50)"}},
+		Required:    []string{"query"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("query"); err != nil {
+				return nil, err
+			}
+			q := url.Values{"q": {a.str("query")}, "limit": {strconv.Itoa(a.num("limit", searchDefaultLimit, 1, searchMaxLimit))}}
+			return c.api("GET", "/api/search?"+q.Encode(), nil)
+		}},
 	{Name: "list_projects", Title: "List projects", ReadOnly: true, Role: auth.Viewer,
 		Description: "Projects with their environments and the number of apps and databases in each.",
 		Run:         func(c *mcpCall, _ mcpArgs) (any, error) { return c.api("GET", "/api/projects", nil) }},

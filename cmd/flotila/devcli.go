@@ -182,10 +182,11 @@ const devUsage = `
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]
                                                ask for a higher role in a project
   flotila access approve|reject|revoke|cancel ID [-m NOTE]
-  flotila open [APP] [-logs|-metrics|-deploys|-site] [-print]
+  flotila open [APP|TERM] [-logs|-metrics|-deploys|-site] [-print]
                                                the app's page in the UI (no APP: the
                                                overview), or its first domain (-site),
-                                               in the browser; -print only prints it
+                                               in the browser; -print only prints it;
+                                               a TERM is searched for (any name)
   flotila completion bash|zsh|fish             the shell completion script (commands,
                                                flags, app/database/project names)
   flotila gitops PROJECT [sync [-apply]]      the project's sync from flotila.yaml in

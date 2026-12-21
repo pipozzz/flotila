@@ -70,6 +70,25 @@ func (s *Store) Get(id string) (*app.App, error) {
 	return &a, nil
 }
 
+// GetSpec is the app record alone, without env and config file contents
+// (one read; for listings that need names, services and domains only).
+func (s *Store) GetSpec(id string) (*app.App, error) {
+	v, _, err := s.c.Variables().Peek(appPrefix+id, Stale)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	var a app.App
+	if err := json.Unmarshal([]byte(v.Items["spec"]), &a); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", id, err)
+	}
+	a.ID = id
+	a.Normalize()
+	return &a, nil
+}
+
 // PreviousSpec is the app's spec before its last change (nil if none),
 // without env.
 func (s *Store) PreviousSpec(id string) (*app.App, error) {

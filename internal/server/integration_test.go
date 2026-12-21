@@ -13984,6 +13984,74 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("global search", func(t *testing.T) {
+		// An app (with a service and a domain) and a database found by a
+		// prefix; scoped like the lists: another project's viewer sees none
+		// of it, users only for admins.
+		root.t = t
+		const p = "itfind"
+		appID, dbID, host := p+"--prod--findweb", p+"--prod--finddb", "findshop.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+dbID+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/apps/"+appID, nil)
+		root.must(200, "PUT", "/api/apps/"+appID, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{
+			map[string]any{"name": "web", "port": 80, "count": 0, "domains": []string{host}},
+			map[string]any{"name": "findworker", "count": 0, "command": []string{"sleep", "1"}}}})
+		root.must(200, "PUT", "/api/dbs/"+dbID, map[string]any{"kind": "redis"})
+		for _, u := range []string{"itfindown", "itfindother"} {
+			defer root.call("DELETE", "/api/users/"+u, nil)
+		}
+		root.must(200, "PUT", "/api/users/itfindown", map[string]any{"role": "viewer", "projects": []string{p}})
+		root.must(200, "PUT", "/api/users/itfindother", map[string]any{"role": "viewer", "projects": []string{"itnone"}})
+		client := func(user string) *itClient {
+			tok := root.must(200, "POST", "/api/users/"+user+"/tokens", map[string]any{"name": "search"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		own, other := client("itfindown"), client("itfindother")
+		found := func(c *itClient, q string) map[string]string { // type:id -> match
+			out := map[string]string{}
+			for _, r := range get(c.must(200, "GET", "/api/search?limit=50&q="+url.QueryEscape(q), nil), "results").([]any) {
+				out[fmt.Sprint(get(r, "type"), ":", get(r, "id"))] = fmt.Sprint(get(r, "match"), " ", get(r, "url"))
+			}
+			return out
+		}
+		want := map[string]string{
+			"app:" + appID:                     "prefix #/apps/" + appID,
+			"database:" + dbID:                 "prefix #/dbs/" + dbID,
+			"service:" + appID + "/findworker": "prefix #/apps/" + appID,
+			"domain:" + host:                   "prefix #/apps/" + appID,
+		}
+		for _, c := range []*itClient{root, own} {
+			got := found(c, "FIND")
+			for k, v := range want {
+				if got[k] != v {
+					t.Fatalf("%s: %q, want %q (all: %v)", k, got[k], v, got)
+				}
+			}
+		}
+		if got := found(root, "itfind"); got["project:"+p] != "exact #/p/"+p+"/prod" || got["environment:"+p+"/prod"] != "" ||
+			got["user:itfindown"] != "prefix #/users" || got["user:itfindother"] != "prefix #/users" {
+			t.Fatalf("root: %v", got)
+		}
+		if got := found(root, p+"/prod/findw"); got["app:"+appID] != "prefix #/apps/"+appID {
+			t.Fatalf("path: %v", got)
+		}
+		// Another project's viewer: nothing of it; a viewer: no users.
+		for _, q := range []string{"find", "itfind", host} {
+			if got := found(other, q); len(got) != 0 {
+				t.Fatalf("other project's viewer finds %v for %q", got, q)
+			}
+		}
+		if got := found(own, "itfind"); got["project:"+p] == "" || got["user:itfindown"] != "" || got["user:itfindother"] != "" {
+			t.Fatalf("viewer: %v", got)
+		}
+		root.must(400, "GET", "/api/search?q=", nil)
+		root.must(400, "GET", "/api/search?q="+strings.Repeat("a", 101), nil)
+		root.must(400, "GET", "/api/search?q=a&limit=99", nil)
+		anon.must(401, "GET", "/api/search?q=find", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

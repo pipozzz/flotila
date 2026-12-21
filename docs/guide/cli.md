@@ -114,9 +114,17 @@ flotila open shop/prod/web         # the app's page (its performance charts)
 flotila open shop/prod/web -logs   # the Logs tab; -deploys: the Deploys tab
 flotila open -site                 # https:// and the app's first domain (FLOTILA_APP)
 flotila open shop/prod/web -print  # print the URL instead
+flotila open shop.example.com      # a search term: the page of what it names
+flotila open checkout -logs        # the Logs tab of the app the term names
 ```
 
-The app is the argument, `-a`, or `FLOTILA_APP`. The browser is started
+The app is the argument, `-a`, or `FLOTILA_APP`. An argument that is not
+an app ID (`project/environment/name`) is a search term
+([`GET /api/search`](/guide/ui#search-and-command-palette)): the only
+result, or the only exact match (an app before other types), is opened:
+a project, environment, database, domain (its app), status page, check
+and so on. With `-logs`, `-deploys`, `-metrics` or `-site` only apps
+count. When several match, the command lists them and opens nothing. The browser is started
 with `xdg-open` (Linux), `open` (macOS) or `rundll32` (Windows); when that
 fails the URL is printed. `-metrics` opens the overview tab, where the
 app's metrics are.
