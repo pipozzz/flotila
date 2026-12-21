@@ -100,6 +100,9 @@
   const hdrNameRe = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/
   const hdrValueRe = /^[ !#-[\]-z|~]*$/
   const hdrFixed = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'content-length', 'content-encoding', 'date']
+  // CORS (app/cors.go): an origin is a scheme and a host (an optional "*." first label) and port.
+  const corsOriginRe = /^https?:\/\/(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[0-9]{1,5})?$/
+  const corsDefaultMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
   const referrerPolicies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url']
   const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
   const svc = (s = {}) => ({
@@ -119,6 +122,8 @@
     hdr: { set: Object.entries(s.headers?.set ?? {}).map(([name, value]) => ({ key: ++seq, name, value })), remove: s.headers?.remove ?? [],
       sec: { on: !!s.headers?.security, hsts: s.headers?.security?.hsts_max_age || 31536000, sub: !!s.headers?.security?.include_subdomains,
         frame: s.headers?.security?.frame_options || 'SAMEORIGIN', ref: s.headers?.security?.referrer_policy || 'strict-origin-when-cross-origin' } },
+    cors: { on: !!s.cors, origins: s.cors?.origins ?? [], methods: s.cors?.methods ?? [], headers: s.cors?.headers ?? [], expose: s.cors?.expose ?? [],
+      credentials: !!s.cors?.credentials, max_age: s.cors?.max_age || 600 },
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
     auto: !!s.autoscale,
     sched: (s.schedule ?? []).map((en) => ({ key: ++seq, cron: en.cron, off: en.count === 0, count: en.count ?? 1, min: en.min ?? 1, max: en.max ?? 2 })),
@@ -318,6 +323,15 @@
         if (h.set.length + h.remove.length > 20) e[`s${i}.hdr`] = 'At most 20 headers set and removed together.'
         else if (!s.domains.length && (h.set.length || h.remove.length || h.sec.on)) e[`s${i}.hdr`] = 'Response headers apply at the edge: add a domain.'
         else if (h.sec.on && !(+h.sec.hsts >= 1 && +h.sec.hsts <= 63072000)) e[`s${i}.hdr`] = 'HSTS max-age: 1 to 63072000 seconds.'
+        const c = s.cors
+        if (c.on) {
+          if (!s.domains.length) e[`s${i}.cors`] = 'CORS applies at the edge: add a domain.'
+          else if (!c.origins.length) e[`s${i}.cors`] = 'Add at least one origin (* for any).'
+          else if (c.origins.includes('*') && c.origins.length > 1) e[`s${i}.cors`] = '* allows any origin and goes alone.'
+          else if (c.origins.includes('*') && c.credentials) e[`s${i}.cors`] = 'Credentials cannot be allowed for any origin: list the origins.'
+          else if (!(+c.max_age >= 1 && +c.max_age <= 86400)) e[`s${i}.cors`] = 'Max age: 1 to 86400 seconds.'
+          else if ([...h.set.map((x) => x.name.trim()), ...h.remove].some((n) => /^(access-control-|vary$)/i.test(n))) e[`s${i}.cors`] = 'Access-Control-* and Vary are set by CORS: drop them from the response headers.'
+        }
       }
       if (s.auto && !s.volumes.length) {
         const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
@@ -458,6 +472,9 @@
           if (h.sec.on) o.headers.security = { ...(+h.sec.hsts !== 31536000 ? { hsts_max_age: +h.sec.hsts } : {}), ...(h.sec.sub ? { include_subdomains: true } : {}),
             ...(h.sec.frame !== 'SAMEORIGIN' ? { frame_options: h.sec.frame } : {}), ...(h.sec.ref !== 'strict-origin-when-cross-origin' ? { referrer_policy: h.sec.ref } : {}) }
         }
+        const c = s.cors
+        if (c.on) o.cors = { origins: c.origins, ...(c.methods.length ? { methods: c.methods } : {}), ...(c.headers.length ? { headers: c.headers } : {}),
+          ...(c.expose.length ? { expose: c.expose } : {}), ...(c.credentials ? { credentials: true } : {}), ...(+c.max_age !== 600 ? { max_age: +c.max_age } : {}) }
         const v = s.vf
         if (v.on) o.verify = { path: v.path, ...(v.status !== '' ? { status: +v.status } : {}), ...(v.body.trim() ? { body: v.body.trim() } : {}),
           for: v.for, every: v.every, failures: +v.failures, ...(v.rollback ? {} : { on_failure: 'notify' }) }
@@ -947,6 +964,40 @@
                         <Field label="Remove" id="s{s.key}-hrm" optional hint="Headers dropped from every response, e.g. Server, X-Powered-By.">
                           <TagInput id="s{s.key}-hrm" bind:values={s.hdr.remove} placeholder="X-Powered-By" mono max={20} validate={(v) => (!hdrNameRe.test(v) ? 'Letters, digits and dashes.' : hdrFixed.includes(v.toLowerCase()) || v.toLowerCase().startsWith('x-flotila-') ? 'This header cannot be changed at the edge.' : '')} />
                         </Field>
+                      </div>
+                    </details>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.cors.on}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">CORS <span class="text-[12px] font-normal text-faint">cross-origin requests answered at the edge</span></summary>
+                      {#if err(`s${i}.cors`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.cors`)}</p>{/if}
+                      <div class="mt-3 grid gap-4">
+                        <div class="flex items-start gap-3">
+                          <Toggle id="s{s.key}-cors" bind:checked={s.cors.on} label="CORS" />
+                          <div class="min-w-0">
+                            <label for="s{s.key}-cors" class="text-[13px] font-medium">Allow cross-origin requests</label>
+                            <p class="mt-0.5 text-[12px] text-muted">The edge answers preflight <span class="mono">OPTIONS</span> requests itself (they never reach the app) and adds <span class="mono">Access-Control-Allow-Origin</span> for an allowed origin, replacing the app's own CORS headers. Responses vary by <span class="mono">Origin</span>.</p>
+                          </div>
+                        </div>
+                        {#if s.cors.on}
+                          <Field label="Allowed origins" id="s{s.key}-corso" hint="https://app.example.com, https://*.example.com (one label), http://localhost:3000, or * for any origin.">
+                            <TagInput id="s{s.key}-corso" bind:values={s.cors.origins} placeholder="https://app.example.com" mono max={20}
+                              validate={(v) => { const o = v.trim().toLowerCase().replace(/\/+$/, ''); return o === '*' || corsOriginRe.test(o) ? '' : 'A scheme and host, like https://app.example.com (no path).' }} />
+                          </Field>
+                          <div class="grid gap-4 sm:grid-cols-2">
+                            <Field label="Methods" id="s{s.key}-corsm" optional hint="Default: {corsDefaultMethods.join(', ')}.">
+                              <TagInput id="s{s.key}-corsm" bind:values={s.cors.methods} placeholder="GET" mono max={10} validate={(v) => (/^[A-Za-z]{1,20}$/.test(v.trim()) ? '' : 'A method name, like GET.')} />
+                            </Field>
+                            <Field label="Request headers" id="s{s.key}-corsh" optional hint="Headers a request may send; default: whatever the browser asks for.">
+                              <TagInput id="s{s.key}-corsh" bind:values={s.cors.headers} placeholder="Content-Type" mono max={20} validate={(v) => (hdrNameRe.test(v.trim()) ? '' : 'Letters, digits and dashes.')} />
+                            </Field>
+                            <Field label="Exposed headers" id="s{s.key}-corse" optional hint="Response headers scripts may read.">
+                              <TagInput id="s{s.key}-corse" bind:values={s.cors.expose} placeholder="X-Request-Id" mono max={20} validate={(v) => (hdrNameRe.test(v.trim()) ? '' : 'Letters, digits and dashes.')} />
+                            </Field>
+                            <Field label="Preflight max age" id="s{s.key}-corsa" hint="Seconds a browser caches the answer (at most 86400).">
+                              <input id="s{s.key}-corsa" class="input mono" type="number" min="1" max="86400" bind:value={s.cors.max_age} />
+                            </Field>
+                          </div>
+                          <label class="flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.cors.credentials} /> Allow credentials (cookies, <span class="mono">Authorization</span>); not with <span class="mono">*</span></label>
+                        {/if}
                       </div>
                     </details>
                     <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">

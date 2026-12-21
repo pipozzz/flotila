@@ -37,7 +37,7 @@ with a TXT record first: [Custom domains](/guide/domains).
   that failed, a DNS record that does not point at the edge, a rate limit).
 - **Routes**: every domain and where it goes: an app's service, a redirect
   (`redirect_from`), or a status page; with maintenance, IP rules, basic
-  auth, error pages, response headers and wildcard certificates marked, running instances,
+  auth, error pages, response headers, CORS origins and wildcard certificates marked, running instances,
   and the TCP ports. A service with a [path](#several-services-on-one-domain) shows it after the
   domain. Two services claiming one domain and path are marked as a conflict.
 - **Settings**: the ACME email, the trusted proxies and client IP headers
@@ -84,7 +84,7 @@ Edit → a service → **Path**):
   project; [domain verification](/guide/domains) applies per domain as
   always. A `redirect_from` domain cannot be anybody's domain.
 - The service's own rules apply to its paths only: IP allowlist, basic auth,
-  rate limit, firewall, response headers, maintenance and error pages,
+  rate limit, firewall, response headers, CORS, maintenance and error pages,
   canary weights. `rate_limit.paths` match the full path (before the prefix
   is stripped).
 - Per-domain features stay with the domain's service without a path and are
@@ -287,6 +287,65 @@ cannot easily send itself (a static site, a third-party image):
 Headers apply to every domain of the service. The Edge page's routes show
 how many headers each domain gets and whether the security preset is on.
 Any edge image works: Caddy's `header` directive is built in.
+
+## CORS
+
+A web service can have the edge handle cross-origin requests from
+browsers (app → Edit → a service → **CORS**), so a frontend on another
+domain can call the API without the app knowing about CORS:
+
+```json
+"cors": {
+  "origins": ["https://app.example.com", "https://*.example.com", "http://localhost:3000"],
+  "methods": ["GET", "POST", "PUT", "DELETE"],
+  "headers": ["Content-Type", "Authorization"],
+  "expose": ["X-Request-Id"],
+  "credentials": true,
+  "max_age": 600
+}
+```
+
+- `origins`: a scheme, a host and an optional port, no path
+  (`https://app.example.com`, `http://localhost:3000`). A wildcard is one
+  label below a domain: `https://*.example.com` allows
+  `https://shop.example.com` but neither `https://example.com` nor
+  `https://a.b.example.com`. `["*"]` alone allows any origin. Origins are
+  stored lowercase without a trailing `/`; at most 20.
+- `methods`: what a preflight allows (default `GET, HEAD, POST, PUT,
+  PATCH, DELETE`).
+- `headers`: request headers a script may send. Without them the edge
+  allows whatever the preflight asks for (`Access-Control-Request-Headers`).
+- `expose`: response headers a script may read
+  (`Access-Control-Expose-Headers`).
+- `credentials`: cookies and `Authorization` with the request
+  (`Access-Control-Allow-Credentials: true`). Not with `["*"]`: list the
+  origins instead.
+- `max_age`: seconds a browser caches a preflight's answer (default 600,
+  at most 86400).
+
+How the edge answers:
+
+- A preflight (`OPTIONS` with `Access-Control-Request-Method`) is answered
+  by the edge with `204` and never reaches the app: with
+  `Access-Control-Allow-Origin` (the request's origin), `-Methods`,
+  `-Headers`, `-Max-Age` for an allowed origin, without them for any other
+  (the browser then blocks the request). Preflights are answered before
+  maintenance, the IP allowlist, the rate limit, the WAF and sign-in or
+  basic auth (browsers send no credentials with them).
+- Other requests from an allowed origin get `Access-Control-Allow-Origin`
+  with that origin (`*` for `["*"]`), plus `-Credentials` and
+  `-Expose-Headers` when set. The app's own `Access-Control-*` headers are
+  replaced, and removed for an origin that is not allowed, so the edge's
+  list is the one that counts.
+- Every response of the service gets `Vary: Origin`, so caches keep the
+  answers to different origins apart.
+- With [several services on one domain](#several-services-on-one-domain) each service of a domain has its own
+  CORS (or none): `/api` can allow a frontend while `/` does not.
+
+The response headers of the service cannot set or remove
+`Access-Control-*` or `Vary` while CORS is on. The Edge page's routes show
+the allowed origins. Any edge image works: the edge uses only Caddy's
+built-in matchers and the `header` and `respond` directives.
 
 ## Maintenance and error pages
 

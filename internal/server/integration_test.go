@@ -13768,6 +13768,129 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("edge cors", func(t *testing.T) {
+		// CORS at the edge: preflights answered with 204 by the real edge,
+		// the origin echoed only when it is allowed, Vary: Origin.
+		root.t = t
+		const p = "itcors"
+		id := p + "--prod--api"
+		host := "cors.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{
+			{"origins": []string{"*"}, "credentials": true},
+			{"origins": []string{"https://a.example.com/path"}},
+			{"origins": []string{"https://a.*.example.com"}},
+			{"origins": []string{"https://*.com"}},
+			{"origins": []string{"https://a.example.com`\n}"}},
+			{"origins": []string{"https://(a|b).example.com"}},
+			{"origins": []string{"*", "https://a.example.com"}},
+			{"origins": []string{}},
+			{"origins": []string{"*"}, "methods": []string{"GET {env.X}"}},
+			{"origins": []string{"*"}, "headers": []string{`X-A"`}},
+			{"origins": []string{"*"}, "max_age": 86401},
+		} {
+			web["cors"] = bad
+			root.must(422, "PUT", "/api/apps/"+id, spec)
+		}
+		web["cors"] = map[string]any{"origins": []string{"HTTPS://App.Example.com/", "https://*.example.org"}, "methods": []string{"get", "put"},
+			"expose": []string{"x-request-id"}, "credentials": true, "max_age": 1200}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if c := get(a, "app", "services", 0, "cors"); fmt.Sprint(get(c, "origins")) != "[https://app.example.com https://*.example.org]" ||
+			fmt.Sprint(get(c, "methods")) != "[GET PUT]" || fmt.Sprint(get(c, "expose")) != "[X-Request-Id]" {
+			t.Fatalf("normalized: %v", c)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if fmt.Sprint(get(rt, "cors")) != "[https://app.example.com https://*.example.org]" {
+			t.Fatalf("edge route: %v", rt)
+		}
+		want := map[string]string{
+			"flotila_cors":             "1200",
+			"flotila_cors_origins_0":   `https://app\.example\.com|https://[a-z0-9-]+\.example\.org`,
+			"flotila_cors_methods":     "GET, PUT",
+			"flotila_cors_expose":      "X-Request-Id",
+			"flotila_cors_credentials": "on",
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := job.TaskGroups[0].Services[0].Meta; !maps.Equal(m, want) {
+			t.Fatalf("job service meta %v", m)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+
+		defer runEdge(t)()
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		do := func(method, origin string, hdr map[string]string) *http.Response {
+			req, _ := http.NewRequest(method, "https://"+host+"/x", nil)
+			if origin != "" {
+				req.Header.Set("Origin", origin)
+			}
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			resp, err := hc.Do(req)
+			if err != nil {
+				return nil
+			}
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			return resp
+		}
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if r := do("GET", "", nil); r != nil && r.StatusCode == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the edge does not serve the app")
+			}
+		}
+		check := func(what string, r *http.Response, status int, hdr map[string]string) {
+			t.Helper()
+			if r == nil || r.StatusCode != status {
+				t.Errorf("%s: %v, want %d", what, r, status)
+				return
+			}
+			for k, v := range hdr {
+				if got := strings.Join(r.Header.Values(k), ", "); got != v {
+					t.Errorf("%s: %s: %q, want %q", what, k, got, v)
+				}
+			}
+		}
+		// A preflight from an allowed origin: answered by the edge (whoami
+		// would answer 200 with its own body).
+		check("preflight", do("OPTIONS", "https://shop.example.org", map[string]string{"Access-Control-Request-Method": "PUT",
+			"Access-Control-Request-Headers": "content-type"}), 204, map[string]string{
+			"Access-Control-Allow-Origin": "https://shop.example.org", "Access-Control-Allow-Credentials": "true",
+			"Access-Control-Allow-Methods": "GET, PUT", "Access-Control-Allow-Headers": "content-type", "Access-Control-Max-Age": "1200"})
+		check("disallowed preflight", do("OPTIONS", "https://evil.example.com", map[string]string{"Access-Control-Request-Method": "PUT"}), 204,
+			map[string]string{"Access-Control-Allow-Origin": "", "Access-Control-Allow-Methods": ""})
+		check("allowed GET", do("GET", "https://app.example.com", nil), 200, map[string]string{
+			"Access-Control-Allow-Origin": "https://app.example.com", "Access-Control-Allow-Credentials": "true",
+			"Access-Control-Expose-Headers": "X-Request-Id"})
+		if r := do("GET", "https://app.example.com", nil); r == nil || !strings.Contains(strings.Join(r.Header.Values("Vary"), ","), "Origin") {
+			t.Errorf("Vary: %v", r)
+		}
+		for _, o := range []string{"https://evil.example.com", "https://a.b.example.org", "https://app.example.com.evil.com", "http://app.example.com"} {
+			check("GET from "+o, do("GET", o, nil), 200, map[string]string{"Access-Control-Allow-Origin": "", "Access-Control-Allow-Credentials": ""})
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

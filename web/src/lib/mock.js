@@ -904,7 +904,8 @@ function appDetail(id) {
         autoscale: v.autoscale, sleep_after: v.sleep_after,
         ...(!v.port && s.environment === 'staging' ? { schedule: [{ cron: '0 20 * * 1-5', count: 0 }, { cron: '0 7 * * 1-5', count: 1 }], schedule_time_zone: 'Europe/Bratislava' } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] }, waf: { mode: 'block', exclude: [920350] },
-          headers: { set: { 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': "default-src 'self'; img-src * data:" }, remove: ['Server', 'X-Powered-By'], security: { include_subdomains: true } } } : {}),
+          headers: { set: { 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': "default-src 'self'; img-src * data:" }, remove: ['Server', 'X-Powered-By'], security: { include_subdomains: true } },
+          cors: { origins: ['https://shop.example.com', 'https://*.partners.example.com'], headers: ['Content-Type', 'Authorization'], expose: ['X-Request-Id'], credentials: true, max_age: 3600 } } : {}),
         ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 }, slo: { window: '28d', availability: 99.95 } } : {}),
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
@@ -4325,7 +4326,7 @@ function edgeMock(method, p, body) {
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
-          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true } : {}) })
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'] } : {}) })
       }
       break
     }

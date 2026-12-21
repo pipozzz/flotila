@@ -140,6 +140,7 @@ func (sv *Service) normalizeEdge() {
 		sv.ErrorPages = nil
 	}
 	sv.normalizeHeaders()
+	sv.normalizeCORS()
 	if rl := sv.RateLimit; rl != nil {
 		rl.Per = strings.TrimSpace(rl.Per)
 		for i, p := range rl.Paths {

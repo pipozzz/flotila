@@ -795,10 +795,14 @@ func cacheNote(flags string) string {
 // "" sets, "?" sets when the app sent none) with flotila_hdr_remove
 // (names, space-separated; app.Headers), flotila_path (the service's
 // prefix of its domains) with flotila_strip ("on": the prefix removed
-// before the proxy). Nil without rules.
+// before the proxy), flotila_cors (the preflight max age; app.CORS) with
+// flotila_cors_any ("on": any origin) or flotila_cors_origins_<n> (a
+// regular expression's alternatives, joined with | by the edge),
+// flotila_cors_methods, flotila_cors_headers, flotila_cors_expose (", "
+// lists) and flotila_cors_credentials ("on"). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil && sv.Path == "" && sv.CORS == nil {
 		return nil
 	}
 	m := map[string]string{}
@@ -820,6 +824,25 @@ func edgeMeta(sv *app.Service) map[string]string {
 	}
 	if len(rm) > 0 {
 		m["flotila_hdr_remove"] = strings.Join(rm, " ")
+	}
+	if c := sv.CORS; c != nil {
+		m["flotila_cors"] = strconv.Itoa(c.Age())
+		if c.AnyOrigin() {
+			m["flotila_cors_any"] = "on"
+		}
+		for i, ch := range c.OriginChunks() {
+			m[fmt.Sprintf("flotila_cors_origins_%d", i)] = ch
+		}
+		m["flotila_cors_methods"] = strings.Join(c.AllowedMethods(), ", ")
+		if len(c.Headers) > 0 {
+			m["flotila_cors_headers"] = strings.Join(c.Headers, ", ")
+		}
+		if len(c.Expose) > 0 {
+			m["flotila_cors_expose"] = strings.Join(c.Expose, ", ")
+		}
+		if c.Credentials {
+			m["flotila_cors_credentials"] = "on"
+		}
 	}
 	if rl := sv.RateLimit; rl != nil {
 		m["flotila_rate"] = fmt.Sprintf("%d %s", rl.Requests, rl.Per)
