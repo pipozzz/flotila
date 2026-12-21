@@ -1215,6 +1215,22 @@ data, so only the project's admins get them.
   when a replica re-reads the record (every 10 s), the policy itself is
   cached 30 s, and a read error keeps the last policy (sessions go on
   without quorum, as sign-in does).
+- **Two-factor policy** (`server/twofapolicy.go`): the verdict is worked
+  out per request from the user record `authenticate` already reads and the
+  policy cached 30 s, so nothing is stored per user and enrolling lifts the
+  limit at the next request. Only browser sessions are limited: tokens are
+  made for automation that cannot answer a second factor, and their own
+  limits (expiry, allowlists) cover them. A limited session is still a
+  session (not a 401), so the user can enroll without signing in again;
+  `need()` lets through only `/api/me`, TOTP, passkey and session routes,
+  and the paths that authenticate on their own (MCP, the edge's sign-in,
+  private status pages) refuse it too, or a limited session could reach
+  apps behind `sign_in`. Token creation is refused while limited, or the
+  limit could be stepped around with a token. The grace period counts from
+  `since` (set when the policy is turned on, kept while it stays on) or the
+  account's creation, so a new hire gets the full period. A stored policy
+  that does not validate reads as off: a broken record must not lock every
+  user out, and the root token is never limited.
 - **Token expiry** (`server/tokens.go`): `expires_at` on the token record,
   checked in `authenticate` after the secret, so only the holder learns the
   token expired. The maximum lifetime (`flotila/token-policy`) is checked

@@ -12,6 +12,7 @@
   import TokenList from '../components/TokenList.svelte'
   import TokenPolicy from '../components/TokenPolicy.svelte'
   import SessionPolicy from '../components/SessionPolicy.svelte'
+  import TwoFactorPolicy from '../components/TwoFactorPolicy.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
@@ -160,7 +161,9 @@
             <div class="min-w-0 flex-1 basis-48 md:basis-auto">
               <p class="flex items-center gap-2 text-[14px] font-medium {u.disabled ? 'text-faint line-through' : ''}">{u.name}{#if self}<span class="chip !text-[10.5px] no-underline">you</span>{/if}
                 {#if u.disabled}<span class="chip !text-[10.5px] text-bad">disabled</span>{/if}
-                {#if u.scim}<span class="chip !text-[10.5px]" title="Managed by SCIM from {provOf(u.scim)?.title || u.scim}">SCIM</span>{/if}</p>
+                {#if u.scim}<span class="chip !text-[10.5px]" title="Managed by SCIM from {provOf(u.scim)?.title || u.scim}">SCIM</span>{/if}
+                {#if u.two_factor_policy?.status === 'blocked'}<span class="chip !text-[10.5px] text-bad" title="The two-factor policy limits their sessions to setting up a second factor">2FA required</span>
+                {:else if u.two_factor_policy?.status === 'grace'}<span class="chip !text-[10.5px] text-warn" title="No second factor; the two-factor policy's grace period ends {new Date(u.two_factor_policy.deadline).toLocaleString()}">2FA due {new Date(u.two_factor_policy.deadline).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</span>{/if}</p>
               <p class="mt-0.5 text-[12px] text-faint">
                 {[u.has_password ? (u.totp ? 'Password + 2FA' : 'Password') : Object.keys(u.sso ?? {}).length ? 'Single sign-on' : 'API tokens only',
                   ...Object.entries(u.sso ?? {}).map(([p, v]) => `${provOf(p)?.title || p}: ${v}`),
@@ -217,6 +220,8 @@
   <TokenPolicy onchange={load} />
 
   <SessionPolicy />
+
+  <TwoFactorPolicy users={users ?? []} onchange={load} />
 
   <SsoProviders bind:providers onchange={loadProviders} />
 </div>

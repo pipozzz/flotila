@@ -38,7 +38,7 @@ and says what to do about each:
 | Platform jobs | the backup, drill and WAL jobs not yet [re-rendered](/guide/upgrading#platform-jobs) for this version, or some could not be | |
 | Build registry | | `/v2/` not reachable or 5xx |
 | Control plane token | expires within 14 days, a management token, ACLs off | expired |
-| Two-factor sign-in | an admin with a password and no TOTP or passkey | |
+| Two-factor sign-in | an admin with a password and no TOTP or passkey (the finding says whether the [two-factor policy](/guide/sign-in#two-factor-policy) limits them or they are in its grace period) | |
 | Data schema | | the replica is read-only (schema mismatch, migration) |
 
 Databases in previews and in environment copies with a TTL need no

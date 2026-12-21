@@ -1,6 +1,6 @@
 // Fleet-wide state: who I am, projects, apps, databases. Refreshed every
 // 10 s while the tab is visible, so status dots stay live without a reload.
-import { api, setUnauthorizedHandler, setHeldHandler } from './api.js'
+import { api, setUnauthorizedHandler, setHeldHandler, setTwoFactorHandler } from './api.js'
 import { loadApprovals } from './approvals.svelte.js'
 import { toast } from './toast.svelte.js'
 
@@ -8,6 +8,9 @@ export const session = $state({ me: null, checked: false })
 export const fleet = $state({ projects: [], apps: [], dbs: [], loaded: false, error: null, updated: 0 })
 
 setUnauthorizedHandler(() => { session.me = null })
+// 403 2fa_required: the two-factor policy now limits this session; re-read
+// who I am so the UI shows the setup page (once, not per failed call).
+setTwoFactorHandler(() => { if (session.me && session.me.two_factor?.status !== 'blocked') checkSession() })
 // A change held in a protected environment: say so, and show it as pending.
 setHeldHandler((a) => { toast(`Waits for an approval: ${a.summary}`, 'info', 6000); loadApprovals() })
 

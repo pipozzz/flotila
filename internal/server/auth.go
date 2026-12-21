@@ -43,6 +43,9 @@ type identity struct {
 	Teams        []string             `json:"teams,omitempty"`
 	// Elevations: just-in-time access in force (server/access.go).
 	Elevations []elevation `json:"elevations,omitempty"`
+	// TwoFactor: where a session's user stands under the cluster's
+	// two-factor policy (nil: not covered; twofapolicy.go).
+	TwoFactor *twoFactorState `json:"two_factor,omitempty"`
 
 	base    auth.Role // the account's role (Role before need())
 	baseIn  []string  // projects base applies in (nil = all, see baseAll)
@@ -284,6 +287,12 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 			httpErr(w, code, err)
 			return
 		}
+		// A session past the two-factor policy's grace period may only
+		// enroll a second factor (twofapolicy.go).
+		if id.twoFactorBlocked() && !twoFactorAllowed(r) {
+			refuseTwoFactor(w, id.TwoFactor)
+			return
+		}
 		// The role in the project the request is about, else the global one.
 		eff := id.global()
 		if tp, known := s.targetProject(r); known {
@@ -392,6 +401,9 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		}
 		id := s.identityFor(u, "session", nil)
 		id.session = sess.ID
+		if st := s.twoFactorPolicy().state(u, id.identityTop(), time.Now()); st.Status != "" {
+			id.TwoFactor = &st
+		}
 		return id, nil
 	}
 	// Dev mode: no root token and no users yet.
@@ -665,6 +677,9 @@ type userView struct {
 	Disabled bool   `json:"disabled"`
 	SCIM     string `json:"scim,omitempty"`
 	Passkeys int    `json:"passkeys"`
+	// TwoFactorPolicy: where the user stands under the cluster's
+	// two-factor policy (omitted: not covered).
+	TwoFactorPolicy *twoFactorState `json:"two_factor_policy,omitempty"`
 }
 
 func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
@@ -672,7 +687,7 @@ func viewUser(u *auth.User, tokens int, teams []auth.Team) userView {
 	if sso == nil {
 		sso = map[string]string{}
 	}
-	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys)}
+	v := userView{u.Name, u.Role, u.Hash != "", tokens, u.Created, u.Projects, u.TOTP != "", sso, u.Bindings, []string{}, u.Disabled, u.SCIM, len(u.Passkeys), nil}
 	if v.Bindings == nil {
 		v.Bindings = []auth.Binding{}
 	}
@@ -713,10 +728,15 @@ func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	teams, _ := s.store.ListTeams()
+	pol, now := s.twoFactorPolicy(), time.Now()
 	out := []userView{}
 	for _, u := range us {
 		toks, _ := s.store.ListTokens(u.Name)
-		out = append(out, viewUser(u, len(toks), teams))
+		v := viewUser(u, len(toks), teams)
+		if st := pol.state(u, topRole(u, teams), now); st.Status != "" {
+			v.TwoFactorPolicy = &st
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, out)
 }

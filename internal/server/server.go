@@ -76,9 +76,10 @@ type Server struct {
 	metricsTok      string
 	metricsTokAt    time.Time
 
-	sched   schedulerCache     // Nomad's scheduler configuration (memorymax.go)
-	proxies proxyCache         // trusted proxies and IP refusals (clientaddr.go)
-	sessPol sessionPolicyCache // the session policy (sessionpolicy.go)
+	sched   schedulerCache       // Nomad's scheduler configuration (memorymax.go)
+	proxies proxyCache           // trusted proxies and IP refusals (clientaddr.go)
+	sessPol sessionPolicyCache   // the session policy (sessionpolicy.go)
+	tfPol   twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {
@@ -361,6 +362,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/users/{name}/tokens/{id}", s.need(A, s.patchToken))
 	mux.HandleFunc("GET /api/sessions/policy", s.need(V, s.getSessionPolicy))
 	mux.HandleFunc("PUT /api/sessions/policy", s.need(A, s.putSessionPolicy))
+	mux.HandleFunc("GET /api/two-factor/policy", s.need(V, s.getTwoFactorPolicy))
+	mux.HandleFunc("PUT /api/two-factor/policy", s.need(A, s.putTwoFactorPolicy))
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
 	mux.HandleFunc("PUT /api/tokens/settings", s.need(A, s.putTokenSettings))
 	mux.HandleFunc("GET /api/tokens/unused", s.need(A, s.unusedTokens))

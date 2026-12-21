@@ -6,6 +6,7 @@
   import ThemeToggle from './components/ThemeToggle.svelte'
   import CommandPalette from './components/CommandPalette.svelte'
   import Toasts from './components/Toasts.svelte'
+  import TwoFactorRequired from './components/TwoFactorRequired.svelte'
   import Login from './routes/Login.svelte'
   import Invite from './routes/Invite.svelte'
   import Overview from './routes/Overview.svelte'
@@ -80,8 +81,11 @@
     const t = setInterval(() => (now = Date.now()), 1000)
     return () => clearInterval(t)
   })
-  $effect(() => { if (session.me) startPolling(); else stopPolling() })
-  $effect(() => { if (session.me) loadSystem() })
+  // The two-factor policy: limited to enrolling (blocked), or a grace period.
+  const twoFactor = $derived(session.me?.two_factor)
+  const blocked = $derived(twoFactor?.status === 'blocked')
+  $effect(() => { if (session.me && !blocked) startPolling(); else stopPolling() })
+  $effect(() => { if (session.me && !blocked) loadSystem() })
   $effect(() => { route.current; navOpen = false })
 
   async function logout() {
@@ -298,8 +302,19 @@
           </p>
         </div>
       {/if}
+      {#if twoFactor?.status === 'grace'}
+        <div class="border-b border-warn/30 bg-warn/10 px-4 py-2 text-[13px] sm:px-6 lg:px-10">
+          <p class="flex flex-wrap items-center gap-2">
+            <b class="font-semibold">Set up two-factor sign-in by {new Date(twoFactor.deadline).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })}.</b>
+            <span class="text-muted">The cluster's policy requires it; after that this account can only set it up.</span>
+            <a href={href.account()} class="ml-auto text-accent hover:underline">Account</a>
+          </p>
+        </div>
+      {/if}
       <main id="main" class="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 sm:px-6 lg:px-10 lg:py-8">
-        {#if !fleet.loaded}
+        {#if blocked}
+          <TwoFactorRequired />
+        {:else if !fleet.loaded}
           <div class="space-y-6" aria-busy="true" aria-label="Loading">
             <div class="h-8 w-64 animate-pulse rounded-lg bg-surface-2"></div>
             <div class="grid gap-4 sm:grid-cols-4">{#each Array(4) as _}<div class="h-24 animate-pulse rounded-xl bg-surface-2"></div>{/each}</div>

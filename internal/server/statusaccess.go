@@ -240,7 +240,7 @@ func (s *Server) sessionIdentity(r *http.Request) (identity, error) {
 		return identity{}, errUnauth
 	}
 	id, err := s.authenticate(r)
-	if err == nil && id.Via != "session" {
+	if err == nil && (id.Via != "session" || id.twoFactorBlocked()) {
 		err = errUnauth
 	}
 	return id, err
