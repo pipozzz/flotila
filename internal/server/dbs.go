@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -122,7 +123,13 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	writeJSON(w, credentialsOf(d, pw, s.dbAddress(name, app.MemberGroup(d.Primary))))
+	out := credentialsOf(d, pw, s.dbAddress(name, app.MemberGroup(d.Primary)))
+	if d.Kind == "rabbitmq" {
+		if addr := s.dbPortAddress(name, app.MemberGroup(d.Primary), "management"); addr != "" {
+			out["management_url"] = fmt.Sprintf("http://%s:%s@%s", app.DBUser, pw, addr)
+		}
+	}
+	writeJSON(w, out)
 }
 
 // credentialsOf is what a client needs, per kind; addr (ip:port) may be "".
@@ -140,6 +147,8 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 		out = map[string]string{"token": pw}
 	case "meilisearch":
 		out = map[string]string{"master_key": pw}
+	case "rabbitmq":
+		out = map[string]string{"user": app.DBUser, "password": pw, "vhost": d.Name}
 	case "s3":
 		id, secret := app.S3Key(pw)
 		out = map[string]string{"access_key_id": id, "secret_access_key": secret, "bucket": d.Name, "region": app.S3Region}
@@ -153,6 +162,8 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 		out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
 	case "nats":
 		out["url"] = fmt.Sprintf("nats://%s:%s@%s", app.DBUser, pw, addr)
+	case "rabbitmq":
+		out["url"] = fmt.Sprintf("amqp://%s:%s@%s/%s", app.DBUser, pw, addr, url.PathEscape(d.Name))
 	case "libsql", "meilisearch", "s3":
 		out["url"] = "http://" + addr
 	default:
@@ -164,6 +175,11 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 // dbAddress is ip:port of the running instance (cluster-internal) of the
 // task group (the primary's, for a database with replicas).
 func (s *Server) dbAddress(name, group string) string {
+	return s.dbPortAddress(name, group, "db")
+}
+
+// dbPortAddress is ip:port of a port label of the running instance.
+func (s *Server) dbPortAddress(name, group, label string) string {
 	allocs, _, err := s.nomad.Jobs().Allocations(name, false, store.Stale)
 	if err != nil {
 		return ""
@@ -178,7 +194,7 @@ func (s *Server) dbAddress(name, group string) string {
 		}
 		for _, n := range al.AllocatedResources.Shared.Networks {
 			for _, p := range n.DynamicPorts {
-				if p.Label == "db" {
+				if p.Label == label {
 					return fmt.Sprintf("%s:%d", n.IP, p.Value)
 				}
 			}

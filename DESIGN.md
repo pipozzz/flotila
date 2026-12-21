@@ -2498,7 +2498,7 @@ still reads old records).
 
 ### Databases (one-click templates)
 - `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis |
-  clickhouse | s3 | meilisearch | nats
+  clickhouse | s3 | meilisearch | nats | rabbitmq
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
   move freely between the two; mongodb: `app` is a root user in `admin`,
@@ -2541,6 +2541,27 @@ still reads old records).
   bucket on every start. Links set companion variables next to the URL
   where the URL carries no secret (`app.DBLink.Companions`: libsql's token,
   Meilisearch's master key, the S3 keys, bucket and region).
+- **RabbitMQ** (`rabbitmq`, the `-management` images only: insights,
+  backups and the management URL all go through the management plugin).
+  The job publishes a second port, `management`, and registers it as its
+  own Consul service `<id>--management`, because a Consul service has one
+  port: the link template ranges over it for `RABBITMQ_MANAGEMENT_URL`
+  (a companion whose part is a whole service, not an expression), and the
+  backup and restore jobs read their `DBHOST`/`DBPORT` from it. The docker
+  hostname is fixed (`rabbitmq`): RabbitMQ keeps its data under the node
+  name `rabbit@<hostname>`, and a random container hostname would start
+  an empty broker on every restart. The memory alarm is set against
+  `memory_mb` through a conf.d file
+  (`total_memory_available_override_value`), since the broker would
+  otherwise read the node's memory. Backups are the **vhost's definitions**
+  (`/api/definitions/<vhost>`, curl image), not the whole broker's: the
+  full export carries the `app` user's password hash and the source's
+  vhost name, so a clone would overwrite the target's password and land
+  in the wrong vhost; the vhost export imports into any service's vhost.
+  Messages are not backed up (a queue's contents are in flight, and an
+  export of them would need a consumer). Insights run `wget` (busybox,
+  curl as a fallback) against `127.0.0.1:15672` through exec with the
+  task's own `RABBITMQ_DEFAULT_*` env, like the other kinds' insights.
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
   created once by the control plane; Nomad picks the node. Single writer: no
   canary, the old alloc stops before the new one starts.

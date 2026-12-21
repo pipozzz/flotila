@@ -45,10 +45,23 @@ var Kinds = map[string]Kind{
 	"meilisearch": {Image: "getmeili/meilisearch", Version: "v1.60", Port: 7700, DataDir: "/meili_data", Scheme: "http", EnvVar: "MEILI_URL", MemoryMB: 512, NoBackup: true, Service: true},
 	// NATS with JetStream (streams and key-value stored on the volume).
 	"nats": {Image: "nats", Version: "2.15-alpine", Port: 4222, DataDir: "/data", Scheme: "nats", EnvVar: "NATS_URL", MemoryMB: 256, NoBackup: true, Service: true},
+	// RabbitMQ with the management plugin (the -management images): one
+	// user and one vhost named like the service. Backups hold the vhost's
+	// definitions (queues, exchanges, bindings, policies), not messages.
+	"rabbitmq": {Image: "rabbitmq", Version: "4.4-management-alpine", Port: 5672, DataDir: "/var/lib/rabbitmq", Scheme: "amqp", EnvVar: "RABBITMQ_URL", MemoryMB: 512, Service: true},
 }
 
+// RabbitMQManagementPort is the management plugin's HTTP port (its API and
+// UI); the job publishes it as the port label "management" and registers
+// it in Consul as ManagementService.
+const RabbitMQManagementPort = 15672
+
+// ManagementService is the Consul service of a RabbitMQ service's
+// management API (links' RABBITMQ_MANAGEMENT_URL, backups, restores).
+func ManagementService(id string) string { return id + "--management" }
+
 // KindNames lists the kinds in the order the docs and errors give them.
-var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3", "meilisearch", "nats"}
+var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq"}
 
 // EngineDB is the name of the database inside the engine: the service's
 // name, except ClickHouse, whose entrypoint does not quote it (dashes
@@ -475,6 +488,8 @@ type DBLink struct {
 //   - meilisearch: MEILI_URL (or MEILI_HOST) → MEILI_MASTER_KEY
 //   - s3: S3_ENDPOINT (or AWS_ENDPOINT_URL) → S3_ACCESS_KEY_ID,
 //     S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_REGION
+//   - rabbitmq: RABBITMQ_URL → RABBITMQ_MANAGEMENT_URL (the management
+//     API with the credentials, part "management")
 func (l DBLink) Companions() [][2]string {
 	if l.Env == "" {
 		return nil
@@ -497,6 +512,8 @@ func (l DBLink) Companions() [][2]string {
 			}
 		}
 		return [][2]string{{p + "_ACCESS_KEY_ID", "user"}, {p + "_SECRET_ACCESS_KEY", "password"}, {p + "_BUCKET", "database"}, {p + "_REGION", "region"}}
+	case "rabbitmq":
+		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_MANAGEMENT_URL", "management"}}
 	}
 	return nil
 }
@@ -568,6 +585,9 @@ func (d *Database) Validate() error {
 	}
 	if ok && k.NoBackup && d.Backup != nil {
 		errs = append(errs, fmt.Errorf("backup: not available for %s", d.Kind))
+	}
+	if d.Kind == "rabbitmq" && !strings.Contains(d.Version, "management") {
+		errs = append(errs, fmt.Errorf("version %q: a -management tag (insights, backups and the management URL use the management plugin)", d.Version))
 	}
 	if d.Kind == "s3" && len(d.Name) < 3 {
 		errs = append(errs, fmt.Errorf("name %q: the bucket name needs at least 3 characters", d.Name))

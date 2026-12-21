@@ -31,7 +31,8 @@ import (
 var ProxyIdle = 30 * time.Minute
 
 // proxyTarget resolves the instance a tunnel goes to: a database's primary
-// (?member=N for another member, ?pool=true for its connection pooler) or
+// (?member=N for another member, ?pool=true for its connection pooler,
+// ?management=true for RabbitMQ's management API and UI) or
 // an app's service (?service=, default the first with a port).
 func (s *Server) proxyTarget(w http.ResponseWriter, r *http.Request) (job, group, label string, ok bool) {
 	name := r.PathValue("name")
@@ -56,6 +57,13 @@ func (s *Server) proxyTarget(w http.ResponseWriter, r *http.Request) (job, group
 				return "", "", "", false
 			}
 			group, label = "pool", "pool"
+		}
+		if q.Get("management") == "true" {
+			if d.Kind != "rabbitmq" {
+				httpErr(w, 422, errors.New("management: only for rabbitmq"))
+				return "", "", "", false
+			}
+			label = "management"
 		}
 		return name, group, label, true
 	}

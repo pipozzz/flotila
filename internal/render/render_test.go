@@ -355,7 +355,20 @@ func TestServiceKinds(t *testing.T) {
 		t.Fatalf("garage.toml %s", g)
 	}
 
+	rq := DBJob(db("rabbitmq", "queue")).TaskGroups[0]
+	rt := rq.Tasks[0]
+	if rt.Config["image"] != "rabbitmq:4.4-management-alpine" || rt.Env["RABBITMQ_DEFAULT_USER"] != "app" || rt.Env["RABBITMQ_DEFAULT_VHOST"] != "queue" ||
+		rt.Config["hostname"] != "rabbitmq" || !strings.Contains(*rt.Templates[0].EmbeddedTmpl, "RABBITMQ_DEFAULT_PASS=") ||
+		*rt.Templates[1].EmbeddedTmpl != "total_memory_available_override_value = 536870912\n" {
+		t.Fatalf("rabbitmq %v %v", rt.Config, rt.Env)
+	}
+	if p := rq.Networks[0].DynamicPorts; len(p) != 2 || p[1].Label != "management" || p[1].To != 15672 ||
+		len(rq.Services) != 2 || rq.Services[1].Name != "shop--prod--queue--management" || rq.Services[1].PortLabel != "management" {
+		t.Fatalf("rabbitmq management %+v %+v", p, rq.Services)
+	}
+
 	a := &app.App{ID: "shop--prod--web", Databases: []app.DBLink{
+		{DB: "shop--prod--queue", Name: "queue", Kind: "rabbitmq", Env: "RABBITMQ_URL"},
 		{DB: "shop--prod--olap", Name: "olap", Kind: "clickhouse", Env: "CLICKHOUSE_URL"},
 		{DB: "shop--prod--search", Name: "search", Kind: "meilisearch", Env: "MEILI_URL"},
 		{DB: "shop--prod--events", Name: "events", Kind: "nats", Env: "NATS_URL"},
@@ -372,6 +385,8 @@ func TestServiceKinds(t *testing.T) {
 		`AWS_BUCKET={{ "uploads" | toJSON }}`,
 		`AWS_REGION={{ "garage" | toJSON }}`,
 		`BUCKET={{ "uploads" | toJSON }}`,
+		`RABBITMQ_URL={{ printf "amqp://app:%s@%s:%d/queue" (index $v "shop--prod--queue").Value .Address .Port | toJSON }}`,
+		`{{ range service "shop--prod--queue--management" }}RABBITMQ_MANAGEMENT_URL={{ printf "http://app:%s@%s:%d" (index $v "shop--prod--queue").Value .Address .Port | toJSON }}`,
 	} {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("link template lacks %s\n%s", want, tmpl)

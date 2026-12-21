@@ -71,6 +71,7 @@ const dbs = [
   { id: 'shop--production--uploads', name: 'uploads', kind: 's3', version: 'v2.6.0', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--production--search', name: 'search', kind: 'meilisearch', version: 'v1.60', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--production--events', name: 'events', kind: 'nats', version: '2.15-alpine', status: 'running', running: 1, node: 'node-2', backup: false, project: 'shop', environment: 'production' },
+  { id: 'shop--production--jobs', name: 'jobs', kind: 'rabbitmq', version: '4.4-management-alpine', status: 'running', running: 1, node: 'node-3', backup: true, project: 'shop', environment: 'production' },
 ]
 
 const links = {
@@ -653,11 +654,33 @@ function mockMongoInsights(id) {
 }
 
 // Postgres insights: statistics on for shop--production--main only.
+// RabbitMQ insights: the management API's overview, node and queues.
+function mockRabbitInsights(id) {
+  const q = (name, type, ready, unacked, consumers, pub, del, extra = {}) => ({ name, type, durable: true, state: 'running', messages: ready + unacked, ready, unacked, consumers,
+    memory_bytes: 40960 + ready * 900, publish_rate: pub, deliver_rate: del, ack_rate: del, ...extra })
+  const queues = [
+    q('emails', 'quorum', 1240, 32, 0, 18.4, 0),
+    q('orders.created', 'quorum', 12, 8, 4, 42.7, 41.9),
+    q('invoices', 'classic', 3, 0, 2, 1.2, 1.2),
+    q('webhooks.retry', 'classic', 0, 0, 1, 0, 0, { idle_since: new Date(Date.now() - 3600e3).toISOString() }),
+    q('amq.gen-Xk2', 'classic', 0, 0, 1, 0, 0, { durable: false, auto_delete: true }),
+  ]
+  const sum = (k) => queues.reduce((a, x) => a + x[k], 0)
+  return { kind: 'rabbitmq', data: {
+    version: '4.4.2', erlang: '28.1', uptime_s: 412300, vhost: id.split('--').pop(),
+    totals: { messages: sum('messages'), ready: sum('ready'), unacked: sum('unacked'), queues: queues.length, exchanges: 9, consumers: sum('consumers'), connections: 6, channels: 11 },
+    rates: { publish: 62.3, deliver: 43.1, ack: 43.1 },
+    memory: { used: 148e6, limit: 214e6, alarm: false }, disk: { free: 31.4e9, limit: 50e6, alarm: false },
+    queues, queue_count: queues.length,
+  } }
+}
+
 function mockInsights(id) {
   const kind = dbs.find((x) => x.id === id)?.kind
   if (kind === 'redis') return mockRedisInsights(id)
   if (kind === 'mysql' || kind === 'mariadb') return mockMyInsights(id, kind)
   if (kind === 'mongodb') return mockMongoInsights(id)
+  if (kind === 'rabbitmq') return mockRabbitInsights(id)
   const on = id === 'shop--production--main'
   const q = (id, query, calls, mean, rows) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(2), rows })
   const qs = on ? [
@@ -728,7 +751,7 @@ function putDB(id, b) {
   }
   if ((primaries[id] ?? 0) > (b.replicas ?? 0)) fail(422, `primary: member ${primaries[id]} does not exist (replicas: ${b.replicas ?? 0}); promote another member before removing replicas`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
-    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine' }[b.kind], backup: !!b.backup,
+    version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
@@ -3653,11 +3676,12 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/credentials$/))) {
     const d = dbs.find((x) => x.id === decodeURIComponent(m[1]))
-    const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222 }[d.kind] ?? 5432}`
+    const address = `10.0.0.12:${{ redis: 6379, mysql: 3306, mariadb: 3306, mongodb: 27017, libsql: 8080, clickhouse: 8123, s3: 3900, meilisearch: 7700, nats: 4222, rabbitmq: 5672 }[d.kind] ?? 5432}`
     const scheme = { mariadb: 'mysql', clickhouse: 'http' }[d.kind] ?? d.kind
     if (d.kind === 's3') return { access_key_id: 'GK0123456789abcdef01234567', secret_access_key: 'demo-not-a-secret', bucket: d.name, region: 'garage', address, url: `http://${address}` }
     if (d.kind === 'meilisearch') return { master_key: 'demo-not-a-secret', address, url: `http://${address}` }
     if (d.kind === 'nats') return { user: 'app', password: 'demo-not-a-secret', address, url: `nats://app:demo-not-a-secret@${address}` }
+    if (d.kind === 'rabbitmq') return { user: 'app', password: 'demo-not-a-secret', vhost: d.name, address, url: `amqp://app:demo-not-a-secret@${address}/${d.name}`, management_url: 'http://app:demo-not-a-secret@10.0.0.12:25672' }
     if (d.kind === 'libsql') return { token: 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.e30.demo-not-a-secret', address, url: `http://${address}` }
     return d.kind === 'redis'
       ? { password: 'demo-not-a-secret', address, url: `redis://default:demo-not-a-secret@${address}/0` }

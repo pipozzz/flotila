@@ -85,10 +85,11 @@ docker-compose* in the UI return them too).
 
 - `postgres`/`postgis`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` and
   `clickhouse/clickhouse-server` services become databases, and
-  `minio/minio` or `dxflrs/garage`, `getmeili/meilisearch` and `nats`
-  become [services](/guide/databases#services-s3-storage-search-and-messaging)
-  of the kinds `s3`, `meilisearch` and `nats` (the official image's tag is
-  kept, other images take flotila's default; MinIO becomes Garage). Their
+  `minio/minio` or `dxflrs/garage`, `getmeili/meilisearch`, `nats` and
+  `rabbitmq` become [services](/guide/databases#services-s3-storage-search-and-messaging)
+  of the kinds `s3`, `meilisearch`, `nats` and `rabbitmq` (the official
+  image's tag is kept, other images take flotila's default; RabbitMQ only
+  keeps a `-management` tag; MinIO becomes Garage). Their
   data is not migrated. An `s3` service is the bucket's name, so a
   service called `s3` becomes `s3-bucket`.
 - App env values that point at a database become links: a URL with

@@ -10,7 +10,7 @@ import (
 
 // DumpFile is the file a database backup stores (under /alloc/data).
 // ClickHouse and s3 store a directory of files (dumpDir).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3"}
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3", "rabbitmq": "definitions.json"}
 
 // dumpDir: the kind's backup is a directory under /alloc/data.
 var dumpDir = map[string]bool{"clickhouse": true, "s3": true}
@@ -27,7 +27,7 @@ func fetchBackup(snapshot, kind string) string {
 // is not the database's own.
 func toolImage(d *app.Database) string {
 	switch d.Kind {
-	case "libsql", "clickhouse":
+	case "libsql", "clickhouse", "rabbitmq":
 		return curlImage
 	case "s3":
 		return rcloneImage
@@ -150,7 +150,7 @@ func RestoreJob(d *app.Database, restoreID, snapshot string) *api.Job {
 	restore.Templates = []*api.Template{{
 		EmbeddedTmpl: ptr(ownVar(RestoreJobID(d.ID)) + fmt.Sprintf(`{{ range service %q }}DBHOST={{ .Address }}
 DBPORT={{ .Port }}
-{{ end }}`, d.ID)),
+{{ end }}`, backupService(d))),
 		DestPath: ptr("secrets/db.env"),
 		Envvars:  ptr(true),
 	}}
@@ -162,6 +162,15 @@ DBPORT={{ .Port }}
 		restore.SetConfig("ports", []string{"src"})
 	}
 	return job
+}
+
+// backupService is the Consul service backups and restores talk to: the
+// database's, or RabbitMQ's management API.
+func backupService(d *app.Database) string {
+	if d.Kind == "rabbitmq" {
+		return app.ManagementService(d.ID)
+	}
+	return d.ID
 }
 
 // timescaleRestore wraps a pg_restore into a TimescaleDB database in
@@ -204,6 +213,12 @@ func restoreScript(d *app.Database) string {
 		script = redisRestore
 	case "clickhouse":
 		script = "DB=" + app.EngineDB(d.Kind, d.Name) + "\n" + strings.TrimSpace(clickhouseRestore)
+	case "rabbitmq":
+		// The import adds and updates what the file defines (into this
+		// service's vhost, also from another service's backup); what was
+		// declared since stays.
+		script = rabbitVhost(d) + `curl -fsS -u "` + app.DBUser + `:$PASSWORD" -H 'content-type: application/json' --data-binary @/alloc/data/` + file + ` "http://$DBHOST:$DBPORT/api/definitions/$VHOST"
+echo "vhost $VHOST holds $(curl -fsS -u "` + app.DBUser + `:$PASSWORD" "http://$DBHOST:$DBPORT/api/queues/$VHOST?columns=name" | grep -o '"name"' | wc -l) queues"`
 	case "s3":
 		// sync: the bucket ends up as in the backup (objects added since
 		// are deleted).

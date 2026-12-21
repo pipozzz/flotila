@@ -65,6 +65,15 @@ func TestServiceKindModel(t *testing.T) {
 	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "backup: not available for meilisearch") {
 		t.Fatalf("meilisearch validate: %v", err)
 	}
+	d = &Database{ID: "p--e--queue", Project: "p", Environment: "e", Name: "queue", Kind: "rabbitmq", Backup: &DBBackup{Schedule: "@daily"}}
+	d.Defaults()
+	if err := d.Validate(); err != nil || d.Version != "4.4-management-alpine" || d.MemoryMB != 512 {
+		t.Fatalf("rabbitmq validate: %v %+v", err, d)
+	}
+	d.Version = "4.4-alpine"
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "-management tag") {
+		t.Fatalf("rabbitmq without the management plugin: %v", err)
+	}
 	if id, secret := S3Key(strings.Repeat("a", 24) + strings.Repeat("b", 64)); id != "GK"+strings.Repeat("a", 24) || secret != strings.Repeat("b", 64) {
 		t.Fatalf("S3Key %s %s", id, secret)
 	}
@@ -78,6 +87,8 @@ func TestServiceKindModel(t *testing.T) {
 		{DBLink{Kind: "s3", Env: "AWS_ENDPOINT_URL"}, "AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_BUCKET AWS_REGION"},
 		{DBLink{Kind: "postgres", Env: "DATABASE_URL"}, ""},
 		{DBLink{Kind: "s3"}, ""},
+		{DBLink{Kind: "rabbitmq", Env: "RABBITMQ_URL"}, "RABBITMQ_MANAGEMENT_URL"},
+		{DBLink{Kind: "rabbitmq", Env: "AMQP_URL"}, "AMQP_MANAGEMENT_URL"},
 	} {
 		var got []string
 		for _, e := range c.l.Companions() {
