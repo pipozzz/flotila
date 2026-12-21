@@ -77,10 +77,11 @@ params:
   - {name: domain, required: true}
   - {name: version, default: v1.11}
   - {name: token, secret: true}          # generated when empty, never shown
+  - {name: app_key, secret: true, length: 32}  # hex characters (default 64)
 apps:
   "${name}":
     image: "traefik/whoami:${version}"
-    env: {TOKEN: "${token}"}
+    env: {TOKEN: "${token}", APP_KEY: "${app_key}"}
     services: [{name: web, port: 80, domains: ["${domain}"]}]
 ```
 

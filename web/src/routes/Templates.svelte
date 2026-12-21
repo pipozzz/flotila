@@ -158,7 +158,7 @@
     {#if ed.mode === 'view'}
       <p class="mb-2 text-[13px]">{ed.source === 'built-in' ? 'Built-in' : 'Registry'} templates are read-only. To change one, start a custom template from it.{#if ed.source !== 'built-in'} Deploy it as <span class="mono">{ed.ref}</span>.{/if}</p>
     {:else}
-      <p class="mb-2 text-[13px]">A fragment of a <span class="mono">flotila.yaml</span> environment with <span class="mono">${'{'}param{'}'}</span> placeholders; <span class="mono">${'{'}name{'}'}</span> is the instance name. Secret params get a random value when left empty. Built-in names are reserved.</p>
+      <p class="mb-2 text-[13px]">A fragment of a <span class="mono">flotila.yaml</span> environment with <span class="mono">${'{'}param{'}'}</span> placeholders; <span class="mono">${'{'}name{'}'}</span> is the instance name. Secret params get a random value when left empty (64 hex characters, or <span class="mono">length</span> of them). Built-in names are reserved.</p>
     {/if}
     <label for="tp-src" class="sr-only">Template source (YAML)</label>
     <textarea id="tp-src" class="input mono h-[min(52vh,460px)] w-full resize-y py-2.5 text-[12.5px] leading-relaxed" spellcheck="false"

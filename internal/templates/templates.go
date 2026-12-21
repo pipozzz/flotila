@@ -52,6 +52,9 @@ type Param struct {
 	Required    bool   `json:"required,omitempty"`
 	// Secret: generated (32 random bytes, hex) when empty; never returned.
 	Secret bool `json:"secret,omitempty"`
+	// Length of a generated secret in hex characters (default 64), for
+	// apps that need a key of an exact length (Laravel's 32-character APP_KEY).
+	Length int `json:"length,omitempty"`
 }
 
 var (
@@ -96,6 +99,9 @@ func Parse(b []byte) (*Template, error) {
 	for _, p := range t.Params {
 		if !paramRe.MatchString(p.Name) || p.Name == "name" {
 			return nil, fmt.Errorf("param %q: lowercase letters, digits and _ (\"name\" is the instance name)", p.Name)
+		}
+		if p.Length != 0 && (!p.Secret || p.Length < 16 || p.Length > 128) {
+			return nil, fmt.Errorf("param %q: length is for secret params, 16-128 characters", p.Name)
 		}
 		if known[p.Name] {
 			return nil, fmt.Errorf("param %q twice", p.Name)
@@ -163,9 +169,13 @@ func (t *Template) Expand(name string, values map[string]string) (dbs, apps map[
 		case p.Default != "":
 			v = p.Default
 		case p.Secret:
-			b := make([]byte, 32)
+			n := p.Length
+			if n == 0 {
+				n = 64
+			}
+			b := make([]byte, (n+1)/2)
 			rand.Read(b)
-			v = hex.EncodeToString(b)
+			v = hex.EncodeToString(b)[:n]
 		case p.Required:
 			return nil, nil, "", fmt.Errorf("param %s is required", p.Name)
 		}
