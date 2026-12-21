@@ -1070,7 +1070,9 @@ POST   /api/apps/{id}/restore  kind volumes: {"snapshot", "service"}: stops the 
                                  into the backup source; host path back onto that node (node: volume only)
 GET    /api/apps/{id}/restore  last restore: status + logs
 GET    /api/apps/{id}/builds   newest first: id, ref, image, status, deployed, error (a succeeded
-                                 build whose repository config was invalid: status failed)
+                                 build whose repository config was invalid: status failed);
+                                 pushes skipped by source.watch_paths: status "skipped",
+                                 reason, files (some of the changed paths; newest 20 kept)
 GET    /api/apps/{id}/builds/{id}/logs
 POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successful build
 GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
@@ -1463,10 +1465,14 @@ GET    /api/dbs/{id}/upgrade   on the new database: {"upgrade": {from, from_vers
                                  error, tables: [{name, source, target}], switched, created,
                                  finished}, "logs"}; {} for other databases
 POST   /hooks/{id}               push webhook; X-Hub-Signature-256 (GitHub)
-                                 or X-Gitlab-Token, secret from GET /api/apps/{id}
+                                 or X-Gitlab-Token, secret from GET /api/apps/{id}; → {"status":
+                                 "building","build_id"} or {"status":"skipped","reason"} (no
+                                 changed file matches source.watch_paths)
 POST   /hooks/github/{name}      a GitHub App connection's webhook (push, pull_request)
 POST   /hooks/git/{name}         a git connection's webhook (GitLab: push, tag push, merge
-                                 request; Gitea/Forgejo: push, pull_request)
+                                 request; Gitea/Forgejo: push, pull_request); a push answers
+                                 {"status":"ok","builds":{app: build ID | "skipped: <reason>" |
+                                 "error: ..."}}
 ```
 
 Git app: send `source` instead of `image`. The first PUT starts a build; the
@@ -1482,6 +1488,9 @@ GET shows what the last build's file did in `repo_config`
 (`build`, `path`, `managed`, `declared`, `missing`, `error`, `none`).
 `keep_images` (1-1000): the newest build images kept in the build registry
 (default: the cluster's, 20; [build images](../guide/builds.md#build-images)).
+`watch_paths` (up to 50 globs from the repository root, `**`, `!` excludes):
+a push builds only when one of its changed files matches; skipped pushes show
+in the builds list ([watch paths](../guide/builds.md#watch-paths)).
 
 ```json
 PUT /api/apps/api

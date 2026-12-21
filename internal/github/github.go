@@ -293,6 +293,10 @@ type Comparison struct {
 	Total   int             `json:"total"`            // may exceed len(Commits) (the API returns at most 250)
 	URL     string          `json:"url,omitempty"`    // the compare page
 	Behind  int             `json:"behind,omitempty"` // head is behind base by this many (a rollback)
+	// Files: the paths the comparison changes (both names of a rename);
+	// FilesPartial: the API cut the list short (watch paths then build).
+	Files        []string `json:"-"`
+	FilesPartial bool     `json:"-"`
 }
 
 // Compare lists the commits after base up to head (branches, tags or SHAs).
@@ -312,12 +316,24 @@ func Compare(ctx context.Context, c *http.Client, token, owner, repo, base, head
 				} `json:"author"`
 			} `json:"commit"`
 		} `json:"commits"`
+		Files []struct {
+			Filename string `json:"filename"`
+			Previous string `json:"previous_filename"`
+		} `json:"files"`
 	}
 	path := fmt.Sprintf("/repos/%s/%s/compare/%s...%s", url.PathEscape(owner), url.PathEscape(repo), url.PathEscape(base), url.PathEscape(head))
 	if err := call(ctx, c, "token "+token, "GET", path, nil, &res); err != nil {
 		return nil, err
 	}
 	out := &Comparison{Commits: []CompareCommit{}, Total: res.Total, URL: res.HTMLURL, Behind: res.Behind}
+	for _, f := range res.Files {
+		out.Files = append(out.Files, f.Filename)
+		if f.Previous != "" {
+			out.Files = append(out.Files, f.Previous)
+		}
+	}
+	// The compare API lists at most 300 files.
+	out.FilesPartial = len(res.Files) >= 300
 	for _, x := range res.Commits {
 		msg, _, _ := strings.Cut(strings.TrimSpace(x.Commit.Message), "\n")
 		out.Commits = append(out.Commits, CompareCommit{SHA: x.SHA, Message: strings.TrimSpace(msg),

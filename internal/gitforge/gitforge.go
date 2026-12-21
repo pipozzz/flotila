@@ -271,6 +271,10 @@ type Comparison struct {
 	Total   int             `json:"total"`            // may exceed len(Commits)
 	URL     string          `json:"url,omitempty"`    // the compare page
 	Behind  int             `json:"behind,omitempty"` // head is behind base by this many (not reported by GitLab or Gitea)
+	// Files: the paths the comparison changes (both names of a rename);
+	// FilesPartial: the API cut the list short.
+	Files        []string `json:"-"`
+	FilesPartial bool     `json:"-"`
 }
 
 // Compare lists the commits after base up to head (branches, tags or SHAs).
@@ -289,6 +293,11 @@ func (f *Forge) Compare(ctx context.Context, full, base, head string) (*Comparis
 				CommittedDate time.Time `json:"committed_date"`
 				WebURL        string    `json:"web_url"`
 			} `json:"commits"`
+			Diffs []struct {
+				New string `json:"new_path"`
+				Old string `json:"old_path"`
+			} `json:"diffs"`
+			Timeout bool `json:"compare_timeout"`
 		}
 		q := url.Values{"from": {base}, "to": {head}}
 		if err := f.call(ctx, "GET", f.repoPath(full)+"/repository/compare?"+q.Encode(), nil, &res); err != nil {
@@ -307,6 +316,10 @@ func (f *Forge) Compare(ctx context.Context, full, base, head string) (*Comparis
 			}
 			out.Commits = append(out.Commits, CompareCommit{SHA: c.ID, Message: firstLine(msg), Author: c.AuthorName, Time: when, URL: c.WebURL})
 		}
+		for _, d := range res.Diffs {
+			out.addFile(d.New, d.Old)
+		}
+		out.FilesPartial = res.Timeout
 		out.URL = res.WebURL
 		if out.URL == "" {
 			out.URL = f.URL + "/" + full + "/-/compare/" + base + "..." + head
@@ -324,15 +337,30 @@ func (f *Forge) Compare(ctx context.Context, full, base, head string) (*Comparis
 						Date time.Time `json:"date"`
 					} `json:"author"`
 				} `json:"commit"`
+				Files []struct {
+					Filename string `json:"filename"`
+				} `json:"files"`
 			} `json:"commits"`
+			Files []struct {
+				Filename string `json:"filename"`
+			} `json:"files"`
 		}
 		if err := f.call(ctx, "GET", f.repoPath(full)+"/compare/"+url.PathEscape(base)+"..."+url.PathEscape(head), nil, &res); err != nil {
 			return nil, err
 		}
 		for _, c := range res.Commits {
 			out.Commits = append(out.Commits, CompareCommit{SHA: c.SHA, Message: firstLine(c.Commit.Message), Author: c.Commit.Author.Name, Time: c.Commit.Author.Date, URL: c.HTMLURL})
+			for _, x := range c.Files {
+				out.addFile(x.Filename)
+			}
+		}
+		for _, x := range res.Files {
+			out.addFile(x.Filename)
 		}
 		out.Total = res.Total
+		// Gitea lists changed files per listed commit: fewer commits than
+		// the total and no files of the whole range leave some out.
+		out.FilesPartial = len(res.Files) == 0 && res.Total > len(res.Commits)
 		out.URL = f.URL + "/" + full + "/compare/" + base + "..." + head
 	}
 	if out.Total < len(out.Commits) {
@@ -340,6 +368,15 @@ func (f *Forge) Compare(ctx context.Context, full, base, head string) (*Comparis
 	}
 	oldestFirst(out.Commits, head)
 	return out, nil
+}
+
+// addFile adds changed paths once each.
+func (c *Comparison) addFile(paths ...string) {
+	for _, p := range paths {
+		if p != "" && !slices.Contains(c.Files, p) {
+			c.Files = append(c.Files, p)
+		}
+	}
 }
 
 // oldestFirst puts commits in order oldest first: head (included) is the

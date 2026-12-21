@@ -823,6 +823,21 @@ data, so only the project's admins get them.
   lose their build tags; their cache stays. Hourly under one lease; the
   settings and the last run sit in separate variables so a save never
   races the loop.
+- Watch paths (`source.watch_paths`, `server/watchpaths.go`): a push is
+  matched against the changed files of the push payload, which costs no API
+  call; only when the payload is truncated (fewer commits than its total,
+  GitHub's 2048 cap) or lists no files does the webhook ask the connection's
+  compare API, once per event for all apps of the repository. Unknown
+  changes fail open (the push builds): a skipped build that should have run
+  ships stale code silently, an extra build only costs time. The decision
+  is made in the webhook, before any job, so a skipped push leaves no job
+  version; it is recorded in `flotila/skipped-builds/<app>` (newest 20,
+  check-and-set since pushes reach any replica) and merged into the builds
+  list by ID, which sorts by time like build IDs. Manual builds, deploy
+  hooks and previews never look at the patterns: asking for a build means
+  wanting one. The glob matcher is our own (stdlib `path.Match` per segment
+  plus `**`) so the semantics are fixed and documented, with a directory
+  pattern covering what is under it as in `.gitignore`.
 - Builder `auto` (default): the Dockerfile when the context has one,
   Railpack otherwise. Railpack (CLI pinned by version and sha256, downloaded
   by the build; its BuildKit frontend image at the same version) writes a

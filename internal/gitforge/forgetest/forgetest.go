@@ -80,6 +80,7 @@ func (s *Server) Repo(full string, branches ...string) {
 type fakeCommit struct {
 	SHA, Parent, Message, Author string
 	Time                         time.Time
+	Files                        []string // the paths it changed
 }
 
 // Author is the author of the fake's commits.
@@ -99,6 +100,12 @@ func (s *Server) record(full, sha, parent, message string) {
 // added with Repo and returns its SHA, the branch's new head. Files of the
 // branch stay readable at the new SHA.
 func (s *Server) Commit(full, branch, message string) string {
+	return s.CommitFiles(full, branch, message)
+}
+
+// CommitFiles is Commit with the paths the commit changed (listed by the
+// compare APIs).
+func (s *Server) CommitFiles(full, branch, message string, files ...string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	parent := s.heads[full][branch]
@@ -113,6 +120,7 @@ func (s *Server) Commit(full, branch, message string) string {
 	}
 	s.heads[full][branch] = sha
 	s.record(full, sha, parent, message)
+	s.history[full][sha].Files = files
 	return sha
 }
 
@@ -260,16 +268,19 @@ func (s *Server) gitlab(w http.ResponseWriter, r *http.Request, path string) {
 			fail(w, 404, "404 Ref Not Found")
 			return
 		}
-		out := []map[string]any{}
+		out, diffs := []map[string]any{}, []map[string]any{}
 		for i := len(cs) - 1; i >= 0; i-- { // oldest first, like GitLab
 			c := cs[i]
+			for _, f := range c.Files {
+				diffs = append(diffs, map[string]any{"old_path": f, "new_path": f})
+			}
 			title, _, _ := strings.Cut(c.Message, "\n")
 			at := c.Time.Format(time.RFC3339)
 			out = append(out, map[string]any{"id": c.SHA, "short_id": c.SHA[:8], "title": title, "message": c.Message,
 				"author_name": c.Author, "authored_date": at, "created_at": at, "committed_date": at,
 				"web_url": "http://" + r.Host + "/" + full + "/-/commit/" + c.SHA})
 		}
-		reply(w, map[string]any{"commits": out, "diffs": []any{}, "compare_timeout": false, "compare_same_ref": q.Get("from") == q.Get("to"),
+		reply(w, map[string]any{"commits": out, "diffs": diffs, "compare_timeout": false, "compare_same_ref": q.Get("from") == q.Get("to"),
 			"web_url": "http://" + r.Host + "/" + full + "/-/compare/" + q.Get("from") + "..." + q.Get("to")})
 	case strings.HasPrefix(sub, "statuses/") && r.Method == "POST":
 		var b map[string]string
@@ -361,8 +372,13 @@ func (s *Server) gitea(w http.ResponseWriter, r *http.Request, path string) {
 		}
 		out := []map[string]any{}
 		for _, c := range cs { // newest first, like Gitea (git log base..head)
+			files := []map[string]string{}
+			for _, f := range c.Files {
+				files = append(files, map[string]string{"filename": f, "status": "modified"})
+			}
 			out = append(out, map[string]any{"sha": c.SHA, "html_url": "http://" + r.Host + "/" + full + "/commit/" + c.SHA,
-				"commit": map[string]any{"message": c.Message, "author": map[string]any{"name": c.Author, "email": "ann@example.com", "date": c.Time.Format(time.RFC3339)}}})
+				"commit": map[string]any{"message": c.Message, "author": map[string]any{"name": c.Author, "email": "ann@example.com", "date": c.Time.Format(time.RFC3339)}},
+				"files":  files})
 		}
 		reply(w, map[string]any{"total_commits": len(out), "commits": out, "files": []any{}})
 	case strings.HasPrefix(sub, "statuses/") && r.Method == "POST":

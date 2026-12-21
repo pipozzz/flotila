@@ -379,6 +379,7 @@ func (s *Server) repoEvent(w http.ResponseWriter, r *http.Request, body []byte, 
 			return
 		}
 		builds := map[string]string{}
+		ch := parsePush(body)
 		for _, a := range apps {
 			if previewEnvRe.MatchString(a.Environment) {
 				continue // previews rebuild on pull request events
@@ -389,6 +390,11 @@ func (s *Server) repoEvent(w http.ResponseWriter, r *http.Request, body []byte, 
 			bref := a.Source.Ref
 			if shaRe.MatchString(after) {
 				bref = after
+			}
+			if skip, reason := s.watchSkip(a, ch); skip {
+				s.skipBuild(a, bref, reason, ch)
+				builds[a.ID] = "skipped: " + reason
+				continue
 			}
 			if id, err := s.startBuild(a, bref); err != nil {
 				builds[a.ID] = "error: " + err.Error()

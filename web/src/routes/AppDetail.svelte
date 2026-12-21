@@ -112,10 +112,13 @@
   $effect(() => { if (tab === 'builds' && !openBuild && builds.length) openBuild = builds[0].id })
   // A queued build has no log yet: wait, and start streaming once it runs.
   const openQueued = $derived(builds.find((b) => b.id === openBuild)?.status === 'queued')
+  // A push skipped by the watch paths has no log: its reason and files instead.
+  const openSkipped = $derived(builds.find((b) => b.id === openBuild && b.status === 'skipped'))
   $effect(() => {
     const b = openBuild
     if (!b) return
     if (openQueued) { buildLog = ['Waiting for the build to start…']; return }
+    if (openSkipped) { buildLog = [`Push of ${openSkipped.ref} not built: ${openSkipped.reason}`, ...(openSkipped.files?.length ? ['', 'Changed files:', ...openSkipped.files.map((f) => '  ' + f)] : [])]; return }
     const c = new AbortController()
     buildLog = []
     api.buildLogs(id, b, c.signal).then((r) => streamLines(r, (ls) => buildLog.push(...ls))).catch((e) => { if (!c.signal.aborted) buildLog.push(e.message) })
@@ -176,6 +179,7 @@
   const bstat = {
     succeeded: ['text-ok', 'check', 'Succeeded'], failed: ['text-bad', 'x', 'Failed'],
     running: ['text-info', 'rotate', 'Running'], queued: ['text-faint', 'pause', 'Queued'],
+    skipped: ['text-faint', 'skip', 'Skipped'],
   }
 </script>
 
@@ -304,6 +308,7 @@
                     <span class="mono block truncate text-[11.5px] text-faint">{b.image || s[2]}</span>
                     {#if b.cache === 'fresh'}<span class="block text-[11.5px] text-faint">Rebuilt without the cache</span>{/if}
                     {#if b.error}<span class="block text-[11.5px] text-bad" title={b.error}>Not deployed: {b.error}</span>{/if}
+                    {#if b.status === 'skipped'}<span class="block text-[11.5px] text-faint" title={b.reason}>Skipped: no change under the watch paths</span>{/if}
                   </span>
                 </button>
                 {#if b.status === 'succeeded' && !b.deployed && can.deploy(id)}
@@ -317,7 +322,7 @@
           <li class="px-4 py-2.5 text-[12px] text-muted">Build what you have locally, without a push: <span class="mono">flotila deploy -dir .</span> (<a class="text-accent hover:underline" href="https://flotila.dev/guide/cli#deploy-and-roll-back" target="_blank" rel="noopener">CLI</a>)</li>
         </ol>
         <div class="card overflow-hidden">
-          <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? `Build #${openBuild} log` : 'Select a build to see its log'}</div>
+          <div class="border-b border-line px-4 py-2.5 text-[13px] font-medium">{openBuild ? (openSkipped ? `Push #${openBuild} (skipped)` : `Build #${openBuild} log`) : 'Select a build to see its log'}</div>
           <pre class="mono h-[55vh] overflow-auto bg-[#07090d] p-4 text-[12.5px] leading-[1.6] text-[#c9d3df]">{buildLog.join('\n')}</pre>
         </div>
       </div>
@@ -335,6 +340,9 @@
               {#if app.source}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Repository</dt><dd class="mono min-w-0 break-all">{app.source.repo}{#if app.source.github}<a class="ml-2 font-sans text-[12px] text-accent hover:underline" href="{app.source.repo}/deployments/{encodeURIComponent(app.environment)}" target="_blank" rel="noopener">deployments on GitHub<Icon name="external" class="ml-0.5 inline size-3" /></a>{/if}</dd></div>
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Branch</dt><dd class="mono">{app.source.ref || 'main'}</dd></div>
+                {#if app.source.watch_paths?.length}
+                  <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Watch paths</dt><dd class="mono min-w-0 break-all">{app.source.watch_paths.join(', ')} <span class="block font-sans text-[12px] text-faint">Pushes that change nothing here do not build.</span></dd></div>
+                {/if}
                 <div class="flex gap-3"><dt class="w-28 shrink-0 text-muted">Builder</dt><dd class="mono">{#if app.source.builder === 'railpack'}Railpack{:else}{app.source.builder === 'dockerfile' ? '' : 'auto: '}{app.source.dockerfile || 'Dockerfile'}{#if app.source.builder !== 'dockerfile'} <span class="text-faint">or</span> Railpack{/if}{/if}{#if app.source.context} <span class="text-faint">in</span> {app.source.context}{/if}</dd></div>
                 {#if app.source.config_path}
                   {@const rc = app.repo_config}
