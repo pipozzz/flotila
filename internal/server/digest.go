@@ -54,6 +54,10 @@ type digestReport struct {
 	Incidents struct {
 		Opened   int `json:"opened"`
 		Resolved int `json:"resolved"`
+		// Of the incidents opened in the period: mean seconds to the
+		// first acknowledgement and to the resolution (0: none).
+		MTTA int64 `json:"mtta_s,omitempty"`
+		MTTR int64 `json:"mttr_s,omitempty"`
 	} `json:"incidents"`
 	Uptime          []digestUptime `json:"uptime"`
 	SLOs            []digestSLO    `json:"slos"`
@@ -193,6 +197,11 @@ scan:
 		r.Alerts.Top = []digestCount{}
 	}
 	slices.Reverse(r.Vulnerabilities)
+	if ins, err := s.store.ListOncallIncidents(); err == nil {
+		for _, st := range incidentStats(ins, from, to, func(p string) bool { return p == project }) {
+			r.Incidents.MTTA, r.Incidents.MTTR = st.MTTA, st.MTTR
+		}
+	}
 
 	// Uptime checks over the period (24h or 7d of their sums).
 	window := map[string]string{"day": "24h", "week": "7d"}[r.Period]
@@ -352,7 +361,14 @@ func (r *digestReport) lines() []string {
 	}
 	l = append(l, al)
 	if r.Incidents.Opened+r.Incidents.Resolved > 0 {
-		l = append(l, fmt.Sprintf("Incidents: %d opened, %d resolved", r.Incidents.Opened, r.Incidents.Resolved))
+		il := fmt.Sprintf("Incidents: %d opened, %d resolved", r.Incidents.Opened, r.Incidents.Resolved)
+		if r.Incidents.MTTA > 0 {
+			il += ", acknowledged in " + human(r.Incidents.MTTA) + " on average (MTTA)"
+		}
+		if r.Incidents.MTTR > 0 {
+			il += ", resolved in " + human(r.Incidents.MTTR) + " on average (MTTR)"
+		}
+		l = append(l, il)
 	}
 	if d.RestoreMean > 0 {
 		l = append(l, "Time to restore: "+human(d.RestoreMean)+" on average")

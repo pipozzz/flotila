@@ -150,11 +150,12 @@
     <div class="flex flex-wrap items-center gap-3">
       <h2 id="inc-h" class="text-[15px] font-semibold">Incidents</h2>
       <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted"><input type="checkbox" bind:checked={showResolved} />Show resolved</label>
+      <a class="text-[12.5px] text-accent hover:underline" href={href.incidents()}>All incidents, MTTA/MTTR</a>
     </div>
     {#if !incidents}
       <div class="mt-3 h-20 animate-pulse rounded-xl bg-surface-2" aria-busy="true"></div>
     {:else if !incidents.length}
-      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">{showResolved ? 'No incidents in the last 30 days.' : 'Nothing open. Incidents start when an alert rule with an escalation policy fires, or an inbound alert arrives.'}</p>
+      <p class="card mt-3 px-5 py-4 text-[13px] text-muted">{showResolved ? 'No incidents in the last 90 days.' : 'Nothing open. Incidents start when an alert rule with an escalation policy fires, or an inbound alert arrives.'}</p>
     {:else}
       <ul class="card mt-3 divide-y divide-line">
         {#each incidents as inc (inc.id)}
@@ -173,6 +174,7 @@
               </div>
               <div class="flex shrink-0 gap-1.5">
                 <button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={!!open[inc.id]} onclick={() => (open[inc.id] = !open[inc.id])}><Icon name="list" class="size-3.5" />Log</button>
+                <a class="btn-ghost h-8 text-[12.5px]" href={href.incident(inc.id)}>Details</a>
                 {#if state !== 'resolved' && can.deploy(inc.project)}
                   {#if state === 'open'}<button type="button" class="btn-primary h-8 text-[12.5px]" disabled={busy === inc.id} onclick={() => act(inc, 'ack')}><Icon name="check" class="size-3.5" />Acknowledge</button>{/if}
                   <button type="button" class="btn-outline h-8 text-[12.5px]" disabled={busy === inc.id} onclick={() => act(inc, 'resolve')}>Resolve</button>

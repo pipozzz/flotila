@@ -17,6 +17,7 @@
 //   #/watches[/new|/<n>[/edit]]  image watches
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
 //   #/oncall                          on-call schedules, escalation, incidents
+//   #/incidents[?project=…&state=…&days=…|/<id>]  incidents with MTTA/MTTR; one with its timeline and postmortem
 //   #/events[?project=…&type=…]  the event log
 //   #/approvals              changes waiting in protected environments
 //   #/access                 just-in-time access requests
@@ -62,6 +63,7 @@ function parse(h) {
     case 'events': return { name: 'events', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'approvals': return { name: 'approvals' }
     case 'oncall': return { name: 'oncall' }
+    case 'incidents': return parts[1] ? { name: 'incident', id: parts[1] } : { name: 'incidents', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'access': return { name: 'access' }
     case 'uptime':
       if (parts[1] === 'checks' && parts[2]) return { name: 'check', id: parts[2] }
@@ -108,6 +110,8 @@ export const href = {
   editGroup: (n) => `#/autoscaling/${encodeURIComponent(n)}/edit`,
   uptime: () => '#/uptime',
   oncall: () => '#/oncall',
+  incidents: (params) => { const q = new URLSearchParams(params ?? {}).toString(); return '#/incidents' + (q ? '?' + q : '') },
+  incident: (id) => `#/incidents/${encodeURIComponent(id)}`,
   security: () => '#/security',
   approvals: () => '#/approvals',
   access: () => '#/access',

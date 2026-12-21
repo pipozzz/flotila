@@ -23,6 +23,8 @@
   import Watches from './routes/Watches.svelte'
   import Uptime from './routes/Uptime.svelte'
   import Oncall from './routes/Oncall.svelte'
+  import Incidents from './routes/Incidents.svelte'
+  import Incident from './routes/Incident.svelte'
   import Events from './routes/Events.svelte'
   import Approvals from './routes/Approvals.svelte'
   import Access from './routes/Access.svelte'
@@ -139,6 +141,10 @@
         <a href={href.oncall()} aria-current={cur.name === 'oncall' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'oncall' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="bell" /> On-call
+        </a>
+        <a href={href.incidents()} aria-current={cur.name === 'incidents' || cur.name === 'incident' ? 'page' : undefined}
+          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'incidents' || cur.name === 'incident' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+          <Icon name="alert" /> Incidents
         </a>
         <a href={href.approvals()} aria-current={cur.name === 'approvals' ? 'page' : undefined}
           class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'approvals' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
@@ -330,6 +336,10 @@
           <Uptime />
         {:else if cur.name === 'oncall'}
           <Oncall />
+        {:else if cur.name === 'incidents'}
+          {#key JSON.stringify(cur.query)}<Incidents query={cur.query} />{/key}
+        {:else if cur.name === 'incident'}
+          {#key cur.id}<Incident id={cur.id} />{/key}
         {:else if cur.name === 'security'}
           <Security />
         {:else if cur.name === 'approvals'}

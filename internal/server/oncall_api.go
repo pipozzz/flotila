@@ -309,23 +309,6 @@ func (s *Server) deletePolicy(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// listIncidents: open ones, and with ?all=true the resolved ones too.
-func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request) {
-	ins, err := s.store.ListOncallIncidents()
-	if err != nil {
-		httpErr(w, 500, err)
-		return
-	}
-	all := r.URL.Query().Get("all") == "true"
-	out := []*store.OncallIncident{}
-	for _, in := range ins {
-		if who(r).sees(in.Project) && (all || in.Open()) {
-			out = append(out, in)
-		}
-	}
-	writeJSON(w, out)
-}
-
 func (s *Server) loadIncident(w http.ResponseWriter, r *http.Request, want auth.Role) (*store.OncallIncident, bool) {
 	id, _, _, ok := s.oncallID(w, r, "incident", want)
 	if !ok {
@@ -361,7 +344,7 @@ func (s *Server) incidentAction(w http.ResponseWriter, r *http.Request) {
 	} else if !in.Open() {
 		err = errors.New("the incident is resolved")
 	} else {
-		err = s.closeIncident(in, "by "+who(r).Name, in.Detail, now)
+		err = s.closeIncident(in, "by "+who(r).Name, who(r).Name, in.Detail, now)
 	}
 	if err != nil {
 		httpErr(w, 409, err)
@@ -536,11 +519,12 @@ func (s *Server) putContacts(w http.ResponseWriter, r *http.Request) {
 // contact methods.
 func (s *Server) testContacts(w http.ResponseWriter, r *http.Request) {
 	user := s.contactsUser(r)
-	in := &store.OncallIncident{ID: "test"}
-	s.send(in, store.PageTarget{Type: "user", Name: user}, event{Event: "test", Detail: "A test page for " + user + " from flotila on-call.", Time: time.Now().UTC()}, time.Now().UTC())
+	t := store.PageTarget{Type: "user", Name: user}
 	errs := []string{}
-	for _, n := range in.Log {
-		errs = append(errs, n.Text)
+	for _, d := range s.send(&store.OncallIncident{ID: "test"}, t, event{Event: "test", Detail: "A test page for " + user + " from flotila on-call.", Time: time.Now().UTC()}) {
+		if d.Err != nil {
+			errs = append(errs, deliveryText(t, d))
+		}
 	}
 	writeJSON(w, map[string]any{"errors": errs})
 }

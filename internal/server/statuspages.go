@@ -304,18 +304,9 @@ func (s *Server) changeIncidents(w http.ResponseWriter, r *http.Request, f func(
 			httpErr(w, code, err)
 			return false
 		}
-		for len(p.Incidents) > store.IncidentsMax || pageSize(p) > statusPageMax {
-			oldest := -1 // newest first: the last resolved one
-			for i, in := range p.Incidents {
-				if in.Status == "resolved" {
-					oldest = i
-				}
-			}
-			if oldest < 0 {
-				httpErr(w, 422, errors.New("too many open incidents on this page; resolve some first"))
-				return false
-			}
-			p.Incidents = slices.Delete(p.Incidents, oldest, oldest+1)
+		if err := fitIncidents(p); err != nil {
+			httpErr(w, 422, err)
+			return false
 		}
 		if err := s.store.PutStatusPage(p); err == nil {
 			s.statusPages.forget()
@@ -325,6 +316,24 @@ func (s *Server) changeIncidents(w http.ResponseWriter, r *http.Request, f func(
 	}
 	httpErr(w, 409, errors.New("status page keeps changing; try again"))
 	return false
+}
+
+// fitIncidents drops the oldest resolved incidents until the page is in
+// size.
+func fitIncidents(p *store.StatusPage) error {
+	for len(p.Incidents) > store.IncidentsMax || pageSize(p) > statusPageMax {
+		oldest := -1 // newest first: the last resolved one
+		for i, in := range p.Incidents {
+			if in.Status == "resolved" {
+				oldest = i
+			}
+		}
+		if oldest < 0 {
+			return errors.New("too many open incidents on this page; resolve some first")
+		}
+		p.Incidents = slices.Delete(p.Incidents, oldest, oldest+1)
+	}
+	return nil
 }
 
 func pageSize(p *store.StatusPage) int {

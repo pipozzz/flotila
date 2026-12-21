@@ -511,6 +511,22 @@ export const api = {
   oncallIncident: (id) => req('GET', `/api/oncall/incidents/${enc(id)}`),
   ackIncident: (id) => req('POST', `/api/oncall/incidents/${enc(id)}/ack`),
   resolveIncident: (id) => req('POST', `/api/oncall/incidents/${enc(id)}/resolve`),
+  // Incidents with filters: {project, state (open|unacknowledged|acknowledged|resolved|all),
+  // days, limit, offset}; empty values are left out.
+  incidents: (q = {}) => {
+    const qs = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v != null)).toString()
+    return req('GET', `/api/oncall/incidents${qs ? '?' + qs : ''}`)
+  },
+  // {days, projects: [{project, incidents, acknowledged, resolved, open, mtta_s, mttr_s}]}
+  incidentStats: (days = 30, project = '') => req('GET', `/api/oncall/incidents/stats?days=${days}${project ? `&project=${enc(project)}` : ''}`),
+  addIncidentNote: (id, text) => req('POST', `/api/oncall/incidents/${enc(id)}/notes`, { text }),
+  // Postmortem: {summary, impact, root_cause (Markdown), action_items: [{text, owner, done}],
+  // status (draft|published), author, updated, published: {page, incident, update, by}}.
+  postmortem: (id) => req('GET', `/api/oncall/incidents/${enc(id)}/postmortem`),
+  putPostmortem: (id, body) => req('PUT', `/api/oncall/incidents/${enc(id)}/postmortem`, body),
+  deletePostmortem: (id) => req('DELETE', `/api/oncall/incidents/${enc(id)}/postmortem`),
+  // {page, incident ('' = new, with title, impact), message} → {postmortem, status_incident}
+  publishPostmortem: (id, body) => req('POST', `/api/oncall/incidents/${enc(id)}/postmortem/publish`, body),
   // Inbound alert endpoints: [{id, project, name, format, policy, last_used, last_status, recent}];
   // a PUT that creates one returns {endpoint, token, url} (the URL once).
   inboundEndpoints: () => req('GET', '/api/oncall/inbound'),

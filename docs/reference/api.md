@@ -864,12 +864,38 @@ GET    /api/oncall/policies    policies with the "rules" and inbound "endpoints"
 PUT    /api/oncall/policies/{project}--{name}   {"levels":[{"delay_minutes","targets":[{"type":
                                  "schedule|user|channel","name"}]}],"repeat":0-5} (admin)
 DELETE /api/oncall/policies/{id}   (admin) 409 while an alert rule or endpoint uses it
-GET    /api/oncall/incidents   open incidents (?all=true: resolved too, kept 30 days):
+GET    /api/oncall/incidents   newest first; ?state=open (default: not resolved)|unacknowledged|
+                                 acknowledged|resolved|all (?all=true = all), ?project=,
+                                 ?days= or ?since=&until= (RFC 3339, by start), ?limit=
+                                 (1-500)&offset= (header X-Total-Count: all that match):
                                  {id,project,policy,alert_key,rule,event,name,detail,started,
-                                 level,round,next_at,acked,acked_by,resolved,paged,log;
-                                 inbound alerts also source,severity,url,labels}
+                                 level,round,next_at,acked,acked_by,resolved,paged,postmortem
+                                 (draft|published),log,log_dropped; inbound alerts also
+                                 source,severity,url,labels}; log: the timeline [{time,kind
+                                 (opened|page|escalated|update|ack|resolved|note|postmortem|""),
+                                 text,by,level,target,method,result}]; resolved ones are
+                                 kept 90 days, with a postmortem until it is deleted
+GET    /api/oncall/incidents/stats   ?days=30 (1-90)&project=: {"days","projects":[{project,
+                                 incidents,acknowledged,resolved,open,mtta_s,mttr_s}]} of
+                                 the incidents started in the period
 GET    /api/oncall/incidents/{id}
 POST   /api/oncall/incidents/{id}/ack|resolve   (deployer) 409 when already done
+POST   /api/oncall/incidents/{id}/notes   {"text"} (deployer; 1-2000 characters) adds a note
+                                 to the timeline → the incident
+GET    /api/oncall/incidents/{id}/postmortem   (viewer) {incident,project,summary,impact,
+                                 root_cause (Markdown),action_items:[{text,owner,done}],
+                                 status (draft|published),author,updated,published:{page,
+                                 incident,update,by}}; 404 without one
+PUT    /api/oncall/incidents/{id}/postmortem   {"summary","impact","root_cause",
+                                 "action_items","status"} (the project's admin; texts up
+                                 to 8000 characters, 30 action items; published needs a
+                                 summary)
+DELETE /api/oncall/incidents/{id}/postmortem   (admin)
+POST   /api/oncall/incidents/{id}/postmortem/publish   {"page","incident" ("" = a new
+                                 resolved incident with "title","impact"),"message" (default:
+                                 the postmortem as plain text)} (admin; a status page of the
+                                 same project): marks it published; again to the same
+                                 incident rewrites the update → {"postmortem","status_incident"}
 GET    /api/oncall/settings    {"public_url","ack_base" (in use: FLOTILA_PUBLIC_URL wins)}
 PUT    /api/oncall/settings    {"public_url"} (admin): where acknowledge links point
 GET    /api/oncall/inbound     inbound alert endpoints in the caller's projects: {id,project,

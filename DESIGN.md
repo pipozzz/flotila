@@ -666,6 +666,25 @@ have no link and people acknowledge in the UI.
   webhooks; read-only mode answers 503 so the sender retries later.
   Sender-supplied links are kept only when http(s), since the UI renders
   them.
+- **Timelines and postmortems.** The timeline is the incident's own log
+  with typed entries (opened, page per target and channel with its
+  result, escalated, update, ack, resolved, note, postmortem), written
+  in the same check-and-set write that changes the incident, so it can
+  never disagree with the state. It lives in the incident variable, not
+  a variable of its own: a second variable would need its own CAS and
+  could lose entries on a crash between the writes. To stay inside the
+  64 KiB of a variable it keeps the first entry and the newest ones (200
+  entries and about 32 KiB) and counts what it dropped. Postmortems are a
+  separate variable (`flotila/postmortems/<incident>`), edited by
+  admins while the incident may still be escalating; the incident only
+  carries the postmortem's state, which also exempts it from the 90-day
+  cleanup so a postmortem never points at nothing. Postmortem text is
+  Markdown rendered by the UI into elements (never HTML); status pages
+  stay plain text, so publishing sends a plain-text digest and remembers
+  the update it wrote (by its time) to rewrite it on the next publish
+  instead of stacking updates. MTTA/MTTR are computed from the incident
+  records on request, not from the event log: incidents hold both the
+  ack and resolve times and are few.
 
 ### Deploy history and diffs
 

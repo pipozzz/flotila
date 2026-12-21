@@ -23,7 +23,11 @@ const (
 	oncallSettingsPath   = "flotila/oncall/settings"
 	oncallLeasePath      = "flotila/oncall/lease"
 
-	OncallLogMax = 50 // entries kept per incident
+	// An incident's timeline (Log) keeps the first entry (opened) and the
+	// newest ones: at most OncallLogMax entries and about OncallLogBytes,
+	// so the record stays well within a variable's 64 KiB.
+	OncallLogMax   = 200
+	OncallLogBytes = 32 << 10
 )
 
 // Schedule is who is on call when: layers of rotations, a later layer
@@ -116,21 +120,54 @@ type OncallIncident struct {
 	Resolved time.Time         `json:"resolved,omitzero"`
 	// Paged: users and channels paged so far (the resolution goes to them).
 	Paged []PageTarget `json:"paged,omitempty"`
-	Log   []OncallNote `json:"log"`
-	Token string       `json:"-"` // the acknowledge link's secret
-	Index uint64       `json:"-"`
+	// Log is the incident's timeline, oldest first; LogDropped counts the
+	// entries dropped after the first one to keep it in size.
+	Log        []OncallNote `json:"log"`
+	LogDropped int          `json:"log_dropped,omitempty"`
+	// Postmortem: the state of its postmortem (draft | published), ""
+	// without one. An incident with a postmortem is kept.
+	Postmortem string `json:"postmortem,omitempty"`
+	Token      string `json:"-"` // the acknowledge link's secret
+	Index      uint64 `json:"-"`
 }
 
+// OncallNote is an entry of an incident's timeline. Kind: opened, page,
+// escalated, ack, update, resolved, note, postmortem; "" (older records
+// and other remarks) is plain text.
 type OncallNote struct {
 	Time time.Time `json:"time"`
+	Kind string    `json:"kind,omitempty"`
 	Text string    `json:"text"`
+	By   string    `json:"by,omitempty"`
+	// Pages: the level, who (user or channel), how (the channel kind) and
+	// the result ("sent" or the error).
+	Level  int    `json:"level,omitempty"`
+	Target string `json:"target,omitempty"`
+	Method string `json:"method,omitempty"`
+	Result string `json:"result,omitempty"`
 }
 
-// Note adds a line to the incident's log.
+func (n OncallNote) size() int {
+	return len(n.Kind) + len(n.Text) + len(n.By) + len(n.Target) + len(n.Method) + len(n.Result) + 100
+}
+
+// Note adds a plain line to the incident's timeline.
 func (in *OncallIncident) Note(t time.Time, text string) {
-	in.Log = append(in.Log, OncallNote{Time: t, Text: text})
-	if n := len(in.Log) - OncallLogMax; n > 0 {
-		in.Log = in.Log[n:]
+	in.Add(OncallNote{Time: t, Text: text})
+}
+
+// Add adds an entry to the timeline, dropping the oldest after the first
+// past OncallLogMax entries or OncallLogBytes.
+func (in *OncallIncident) Add(n OncallNote) {
+	in.Log = append(in.Log, n)
+	size := 0
+	for _, e := range in.Log {
+		size += e.size()
+	}
+	for len(in.Log) > 2 && (len(in.Log) > OncallLogMax || size > OncallLogBytes) {
+		size -= in.Log[1].size()
+		in.Log = append(in.Log[:1], in.Log[2:]...)
+		in.LogDropped++
 	}
 }
 

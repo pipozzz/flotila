@@ -126,7 +126,8 @@ It covers the period that ends at the hour:
   ([delivery metrics](/guide/dora));
 - builds and failed builds;
 - alerts fired and resolved with the mean time to resolve, the most
-  frequent ones; on-call incidents opened and resolved;
+  frequent ones; on-call incidents opened and resolved, with
+  [MTTA and MTTR](#incident-timelines-and-postmortems);
 - [uptime](/guide/uptime) of the project's checks;
 - [SLO](/guide/slo) error budget left;
 - the [cost](/guide/costs) forecast for the month against the budget;
@@ -324,7 +325,55 @@ curl -X PUT $FLOTILA/api/oncall/inbound/shop--prometheus -H "Authorization: Bear
 
 Incidents, acknowledgements and resolutions are in the
 [event log](/guide/events) (`incident_opened`, `incident_acknowledged`,
-`incident_resolved`). Resolved incidents are kept for 30 days.
+`incident_resolved`).
+
+#### Incident timelines and postmortems
+
+Every incident keeps a **timeline**: when it opened and by what (a rule
+or an inbound alert endpoint), each page (the level, who, how: the
+contact method or channel kind, and whether it went out or the error),
+escalations to the next level, updates of the alert, the
+acknowledgement and who gave it, the resolution, and **notes** that
+responders add (deployers of the project, also after the incident is
+resolved). A timeline keeps its first entry and the newest ones, up to
+200 entries; when older ones were dropped, the page says how many.
+
+The **Incidents** page lists them with filters (project, state: open,
+unacknowledged, acknowledged, resolved or all, and the last 7, 30 or 90
+days or any time), 25 to a page, and shows per project **MTTA** (mean
+time from opened to the first acknowledgement, of the acknowledged ones)
+and **MTTR** (opened to resolved, of the resolved ones) over 30 or 90
+days. Project [digests](#digests) show the same two numbers for their
+period.
+
+An incident's page has its timeline, a box for notes and its
+**postmortem**: summary, impact, root cause (Markdown: headings, lists,
+bold, italics, code and links, shown as text, never as HTML) and action
+items with an owner and a done box, as a **draft** or **published**. The
+project's admins write it; everyone who sees the project reads it.
+
+**Publish to a status page** writes the postmortem in short (plain text,
+up to 2000 characters, editable before sending) to a
+[status page](/guide/uptime) of the same project: as a new incident,
+resolved, or as an update of one of the page's incidents. Publishing
+again to the same incident rewrites the update written before instead
+of adding another; a new update or incident reaches the page's
+subscribers like any other.
+
+```sh
+curl -X POST $FLOTILA/api/oncall/incidents/shop--inc-7f3a91c2/notes -H "Authorization: Bearer $TOKEN" \
+  -d '{"text":"Rolled back to v41; errors stopped."}'
+curl -X PUT $FLOTILA/api/oncall/incidents/shop--inc-7f3a91c2/postmortem -H "Authorization: Bearer $TOKEN" \
+  -d '{"summary":"Checkout returned 502 for 3 minutes.","impact":"About 40 failed orders.",
+       "root_cause":"A config map with a wrong upstream.","status":"draft",
+       "action_items":[{"text":"Validate config maps in CI","owner":"ana"}]}'
+curl -X POST $FLOTILA/api/oncall/incidents/shop--inc-7f3a91c2/postmortem/publish -H "Authorization: Bearer $TOKEN" \
+  -d '{"page":"shop-status","title":"Checkout errors"}'
+curl "$FLOTILA/api/oncall/incidents/stats?days=90&project=shop" -H "Authorization: Bearer $TOKEN"
+```
+
+Resolved incidents are kept for 90 days; an incident with a postmortem
+is kept until the postmortem is deleted.
 
 ### Muting
 
