@@ -64,7 +64,7 @@ const dbs = [
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
   { id: 'sites--staging--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'staging' },
   { id: 'sites--production--forum', name: 'forum', kind: 'mariadb', version: '11.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'production' },
-  { id: 'analytics--production--docs', name: 'docs', kind: 'mongodb', version: '8.2', status: 'running', running: 1, node: 'node-3', backup: true, project: 'analytics', environment: 'production' },
+  { id: 'analytics--production--docs', name: 'docs', kind: 'mongodb', version: '8.2', status: 'running', running: 1, node: 'node-3', backup: true, project: 'analytics', environment: 'production', profile: { slowms: 100 } },
   { id: 'shop--staging--edge', name: 'edge', kind: 'libsql', version: 'v0.24.33', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'staging' },
   { id: 'analytics--production--clickhouse', name: 'cache', kind: 'redis', version: '7', status: 'pending', running: 0, node: '', backup: false, project: 'analytics', environment: 'production' },
   { id: 'analytics--production--olap', name: 'olap', kind: 'clickhouse', version: '26.8-alpine', status: 'running', running: 1, node: 'node-2', backup: false, project: 'analytics', environment: 'production' },
@@ -428,11 +428,46 @@ function mockMyInsights(id, kind) {
   } }
 }
 
+// MongoDB insights: serverStatus, collections, a profiler with slow
+// operations (when the database has a profile) and two client operations.
+function mockMongoInsights(id) {
+  const d = dbs.find((x) => x.id === id)
+  const on = !!d?.profile
+  const ago = (s) => new Date(Date.now() - s * 1e3).toISOString()
+  const ix = (name, keys, bytes, ops) => ({ name, keys: JSON.stringify(keys), bytes, ops, since: ago(9 * 86400) })
+  return { kind: 'mongodb', enabled: on, ...(on ? { slowms: d.profile.slowms } : {}), data: {
+    version: '8.2.1', uptime_s: 9 * 86400 + 3600,
+    connections: { current: 14, available: 838846, total_created: 2211, active: 3 },
+    opcounters: { insert: 4810221, query: 9120334, update: 1203380, delete: 22011, getmore: 81022, command: 30440112 },
+    memory: { resident_mb: 612, virtual_mb: 3120 },
+    cache: { bytes: 3.1e8, max_bytes: 4.6e8, dirty_bytes: 2.2e6, read_bytes: 9.8e9, written_bytes: 4.1e9 },
+    profile_level: on ? 1 : 0, slowms: on ? d.profile.slowms : 100,
+    databases: [{ name: 'admin', size_bytes: 40960, empty: false, system: true }, { name: 'config', size_bytes: 73728, empty: false, system: true }, { name: 'docs', size_bytes: 1.21e9, empty: false, system: false }, { name: 'local', size_bytes: 73728, empty: false, system: true }],
+    collections: [
+      { database: 'docs', name: 'events', count: 8120330, size_bytes: 2.9e9, storage_bytes: 8.1e8, index_bytes: 2.6e8, avg_obj_bytes: 357, capped: false,
+        indexes: [ix('_id_', { _id: 1 }, 1.1e8, 1203), ix('site_1_ts_-1', { site: 1, ts: -1 }, 1.2e8, 9120211), ix('session_1', { session: 1 }, 3e7, 0)] },
+      { database: 'docs', name: 'sessions', count: 412003, size_bytes: 1.6e8, storage_bytes: 5.2e7, index_bytes: 1.9e7, avg_obj_bytes: 388, capped: false,
+        indexes: [ix('_id_', { _id: 1 }, 9e6, 401223), ix('expires_1', { expires: 1 }, 1e7, 81022)] },
+      { database: 'docs', name: 'sites', count: 42, size_bytes: 21000, storage_bytes: 36864, index_bytes: 36864, avg_obj_bytes: 500, capped: false, indexes: [ix('_id_', { _id: 1 }, 36864, 9120)] },
+    ],
+    operations: [
+      { opid: 81522, client: '10.0.3.21:51344', app: 'umami', user: 'app', ns: 'docs.events', op: 'command', secs_running: 4, micros_running: 4211000, waiting_for_lock: false, plan: 'COLLSCAN', command: '{"aggregate":"events","pipeline":[{"$match":{"referrer":{"$regex":"news"}}},{"$group":{"_id":"$path","n":{"$sum":1}}}]}' },
+      { opid: 81530, client: '10.0.3.22:40122', app: 'umami', user: 'app', ns: 'docs.sessions', op: 'update', secs_running: 0, micros_running: 1800, waiting_for_lock: true, command: '{"q":{"_id":"s_91c2"},"u":{"$set":{"seen":1}}}' },
+    ],
+    slow: on ? [
+      { ts: ago(120), database: 'docs', ns: 'docs.events', op: 'command', millis: 2840, docs_examined: 8120330, keys_examined: 0, returned: 12, plan: 'COLLSCAN', app: 'umami', client: '10.0.3.21', command: '{"aggregate":"events","pipeline":[{"$match":{"referrer":{"$regex":"news"}}}]}' },
+      { ts: ago(900), database: 'docs', ns: 'docs.events', op: 'query', millis: 412, docs_examined: 18022, keys_examined: 18022, returned: 500, plan: 'IXSCAN { site: 1, ts: -1 }', app: 'umami', client: '10.0.3.22', command: '{"find":"events","filter":{"site":"a1"},"sort":{"ts":-1},"limit":500}' },
+      { ts: ago(3600), database: 'docs', ns: 'docs.sessions', op: 'remove', millis: 180, docs_examined: 4022, keys_examined: 4022, returned: 0, plan: 'IXSCAN { expires: 1 }', command: '{"q":{"expires":{"$lt":{"$date":"2026-12-21T05:00:00Z"}}},"limit":0}' },
+    ] : [],
+  } }
+}
+
 // Postgres insights: statistics on for shop--production--main only.
 function mockInsights(id) {
   const kind = dbs.find((x) => x.id === id)?.kind
   if (kind === 'redis') return mockRedisInsights(id)
   if (kind === 'mysql' || kind === 'mariadb') return mockMyInsights(id, kind)
+  if (kind === 'mongodb') return mockMongoInsights(id)
   const on = id === 'shop--production--main'
   const q = (id, query, calls, mean, rows) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(2), rows })
   const qs = on ? [
@@ -504,7 +539,7 @@ function putDB(id, b) {
   if ((primaries[id] ?? 0) > (b.replicas ?? 0)) fail(422, `primary: member ${primaries[id]} does not exist (replicas: ${b.replicas ?? 0}); promote another member before removing replicas`)
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine' }[b.kind], backup: !!b.backup,
-    replicas: b.replicas || undefined, pooler: !!b.pooler || undefined,
+    replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)

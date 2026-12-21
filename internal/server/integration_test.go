@@ -12553,6 +12553,100 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		root.t = t
 	})
 
+	run("mongo insights", func(t *testing.T) {
+		// MongoDB insights: serverStatus, collections with index sizes, the
+		// profiler's slow operations (profile.slowms on mongod's command
+		// line), client operations killed with killOp, reset of the profiler.
+		root.t = t
+		const p = "itmongoins"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		id := p + "--prod--docs"
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mongodb", "profile": map[string]any{"slowms": 0}})
+		root.must(422, "PUT", "/api/dbs/"+p+"--prod--cache", map[string]any{"kind": "redis", "profile": map[string]any{"slowms": 50}})
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mongodb", "profile": map[string]any{"slowms": 50}})
+		waitHealthy(t, root, "dbs", id, 0)
+		mongo := func(js string) (string, error) {
+			return groupExecErr(nc, id, "db", "mongodb", "sh", "-c",
+				`exec mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin docs --eval "$0"`, js)
+		}
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			_, err := mongo(`db.runCommand({ping: 1})`)
+			if err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("mongosh: %v", err)
+			}
+		}
+		if out, err := mongo(`db.marker.insertMany([{k: 1}, {k: 2}]); db.marker.createIndex({k: 1}); db.marker.find({$where: "sleep(100) || true"}).toArray()`); err != nil {
+			t.Fatalf("mongosh: %v %s", err, out)
+		}
+		var v any
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(2 * time.Second) {
+			v = root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+			if strings.Contains(fmt.Sprint(get(v, "data", "slow")), "docs.marker") {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the slow find is not in the profiler: %v", v)
+			}
+		}
+		if get(v, "kind") != "mongodb" || get(v, "enabled") != true || get(v, "data", "profile_level") != float64(1) || get(v, "data", "slowms") != float64(50) {
+			t.Fatalf("insights %v", v)
+		}
+		if get(v, "data", "version") == "" || get(v, "data", "connections", "current") == float64(0) || get(v, "data", "cache", "max_bytes") == float64(0) {
+			t.Fatalf("server status %v", v)
+		}
+		var marker any
+		for _, c := range get(v, "data", "collections").([]any) {
+			if get(c, "database") == "docs" && get(c, "name") == "marker" {
+				marker = c
+			}
+		}
+		if marker == nil || get(marker, "count") != float64(2) || !strings.Contains(fmt.Sprint(get(marker, "indexes")), "k_1") {
+			t.Fatalf("collections %v", get(v, "data", "collections"))
+		}
+		// A long operation, killed by an admin.
+		done := make(chan error, 1)
+		go func() {
+			_, err := mongo(`db.marker.find({k: 1, $where: "sleep(60000) || true"}).toArray()`)
+			done <- err
+		}()
+		var opid int64
+		for deadline := time.Now().Add(30 * time.Second); opid == 0; time.Sleep(time.Second) {
+			for _, o := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "operations").([]any) {
+				if n, ok := get(o, "opid").(float64); ok && strings.Contains(fmt.Sprint(get(o, "command")), "sleep(60000)") {
+					opid = int64(n)
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the sleeping operation is not listed")
+			}
+		}
+		root.must(404, "POST", "/api/dbs/"+id+"/connections/999999999/kill", nil)
+		root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%d/terminate", id, opid), nil)
+		root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%d/kill", id, opid), nil)
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Fatal("the killed operation succeeded")
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatal("the killed operation still sleeps")
+		}
+		root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+		if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); strings.Contains(fmt.Sprint(get(v, "data", "slow")), "sleep(100)") {
+			t.Fatalf("after reset: %v", get(v, "data", "slow"))
+		}
+		// Without a profile the server runs as before: the profiler is off.
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "mongodb"})
+		if get(root.must(200, "GET", "/api/dbs/"+id, nil), "db", "profile") != nil {
+			t.Fatal("profile kept")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

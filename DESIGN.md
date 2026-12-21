@@ -1602,6 +1602,25 @@ only if true", rendered as a server option after the image's entrypoint
 and in the HA members' start script; without it the tab still shows
 what `information_schema` knows.
 
+### MongoDB insights
+
+The same routes and exec, with `mongosh` in the database's task. One
+script builds the whole answer and prints it once as EJSON after a marker
+line, so mongosh's own notices never get parsed; numbers MongoDB keeps as
+Long are turned into plain numbers in the script, which keeps the Go side
+to one typed `json.Unmarshal`. mongosh connects without credentials and
+authenticates inside the script from `process.env`, set by `env` in the
+exec, so the password is not on mongosh's command line (the stored one,
+not the task's environment). The profiler is a server option
+(`--profile=1 --slowms=N` on mongod's command line) rather than
+`setProfilingLevel` per database: it covers databases created later and
+survives restarts with nothing to reconcile, and without `profile` the
+job renders byte for byte as before. `$currentOp` is filtered to client
+operations (those with a `client`), minus mongosh's own connection and
+drivers' awaitable `hello` monitoring, and kill looks the opid up in that
+same filter before `killOp`, so an admin cannot stop MongoDB's internal
+operations.
+
 ### SQL console
 
 The console runs the statement with the database's own client in the

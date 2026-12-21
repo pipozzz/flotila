@@ -101,6 +101,8 @@
     if (!m) return null
     return +m[1] * ({ '': 1, b: 1, k: 1e3, kb: 1024, m: 1e6, mb: 2 ** 20, g: 1e9, gb: 2 ** 30 })[m[2] ?? '']
   }
+  let slowms = $state('') // mongodb: the profiler's threshold (profile.slowms; '' = off)
+  let slowms0 = $state('')
   let maintOn = $state(false) // postgres: scheduled VACUUM (ANALYZE) (maintenance)
   let maintSchedule = $state('0 3 * * 0')
   let rotateOn = $state(false) // password rotation (rotate)
@@ -134,6 +136,7 @@
       maxmemory = db.redis?.maxmemory ?? ''; maxPolicy = db.redis?.maxmemory_policy ?? ''; redis0 = `${maxmemory}|${maxPolicy}`
       masking = (db.masking ?? []).map((r) => ({ table: r.table, column: r.column ?? '', kind: r.rule.startsWith('fixed:') ? 'fixed' : r.rule, value: r.rule.startsWith('fixed:') ? r.rule.slice(6) : '' }))
       rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
+      slowms0 = slowms = db.profile?.slowms ? String(db.profile.slowms) : ''
       maintOn = !!db.maintenance; maintSchedule = db.maintenance?.schedule ?? '0 3 * * 0'
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
@@ -171,6 +174,7 @@
       else if (n < 2 ** 20) e.maxmemory = 'At least 1mb.'
       else if (+memory && n > +memory * 2 ** 20) e.maxmemory = `More than the memory (${memory} MB): redis would be killed before it evicts.`
     }
+    if (kind === 'mongodb' && slowms.trim() && !(/^[0-9]+$/.test(slowms.trim()) && +slowms >= 1 && +slowms <= 60000)) e.slowms = 'Milliseconds, 1 to 60000.'
     if (kind === 'postgres' && maintOn && !maintSchedule.trim()) e.maint = 'Enter a schedule.'
     else if (kind === 'postgres' && maintOn && maintSchedule.trim().split(/\s+/).length !== 5) e.maint = 'Five fields: minute hour day month weekday.'
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
@@ -191,6 +195,7 @@
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (insightKinds.includes(kind)) b.insights = insights
+    if (kind === 'mongodb' && slowms.trim()) b.profile = { slowms: +slowms }
     if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
     if (kind === 'redis' && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
@@ -345,6 +350,17 @@
               <option value="">default (noeviction)</option>
               {#each redisPolicies as [p] (p)}<option value={p}>{p}</option>{/each}
             </select>
+          </Field>
+        </div>
+      </div>
+    {/if}
+    {#if kind === 'mongodb'}
+      <div class="mt-6 border-t border-line pt-5">
+        <p class="text-[14px] font-medium">Profiler</p>
+        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Records operations slower than the threshold in each database's <span class="mono">system.profile</span> (1 MB per database) for the slow operations on the Insights tab. Costs a write per slow operation.{#if editing && slowms.trim() !== slowms0} <span class="text-warn">Saving restarts the database (a few seconds without connections).</span>{/if}</p>
+        <div class="mt-4 grid gap-5 sm:grid-cols-2">
+          <Field label="Slow operation threshold (ms)" id="d-slowms" error={err('slowms')} hint="Empty: the profiler is off. E.g. 100.">
+            <input id="d-slowms" class="input mono" inputmode="numeric" placeholder="off" bind:value={slowms} />
           </Field>
         </div>
       </div>

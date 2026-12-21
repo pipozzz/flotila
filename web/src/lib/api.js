@@ -206,7 +206,7 @@ export const api = {
     Object.assign(document.createElement('a'), { href, download: key.split('/').pop() }).click()
     if (href !== path) setTimeout(() => URL.revokeObjectURL(href), 30000)
   },
-  // Insights (postgres, mysql/mariadb, redis): query statistics, tables, indexes, connections.
+  // Insights (postgres, mysql/mariadb, redis, mongodb): query statistics, tables, indexes, connections.
   dbInsights: (id) => req('GET', `/api/dbs/${enc(id)}/insights`),
   resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),
   // Redis: the biggest keys of a database number, a sample within a time budget.

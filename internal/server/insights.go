@@ -58,7 +58,7 @@ func insightsQuery(statements bool) string {
 
 // insightsView is GET /api/dbs/{name}/insights.
 type insightsView struct {
-	Kind string `json:"kind"` // postgres (redis: redisInsightsView; mysql, mariadb: myInsightsView)
+	Kind string `json:"kind"` // postgres (redis: redisInsightsView; mysql, mariadb: myInsightsView; mongodb: mongoInsightsView)
 	// Statements: pg_stat_statements is loaded (insights on and postgres
 	// restarted since); Enabled: the database's setting.
 	Enabled    bool            `json:"enabled"`
@@ -66,7 +66,7 @@ type insightsView struct {
 	Data       json.RawMessage `json:"data"`
 }
 
-// insightsDB loads a postgres, mysql, mariadb or redis database and its primary's
+// insightsDB loads a postgres, mysql, mariadb, redis or mongodb database and its primary's
 // running allocation.
 func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Database, *api.Allocation) {
 	d, err := s.store.GetDB(r.PathValue("name"))
@@ -78,9 +78,9 @@ func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Databa
 		return nil, nil
 	}
 	switch d.Kind {
-	case "postgres", "mysql", "mariadb", "redis":
+	case "postgres", "mysql", "mariadb", "redis", "mongodb":
 	default:
-		httpErr(w, 422, errors.New("insights are for postgres, mysql, mariadb and redis databases"))
+		httpErr(w, 422, errors.New("insights are for postgres, mysql, mariadb, redis and mongodb databases"))
 		return nil, nil
 	}
 	allocs, _, err := s.nomad.Jobs().Allocations(d.ID, false, store.Stale)
@@ -124,6 +124,9 @@ func (s *Server) getInsights(w http.ResponseWriter, r *http.Request) {
 	case "mysql", "mariadb":
 		s.getMyInsights(w, r, d, al)
 		return
+	case "mongodb":
+		s.getMongoInsights(w, r, d, al)
+		return
 	}
 	v := insightsView{Kind: d.Kind, Enabled: d.InsightsOn()}
 	pre, err := s.psql(r.Context(), d, al, "SHOW shared_preload_libraries")
@@ -162,6 +165,9 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 	case "mysql", "mariadb":
 		s.resetMyInsights(w, r, d, al)
 		return
+	case "mongodb":
+		s.resetMongoInsights(w, r, d, al)
+		return
 	}
 	if !d.InsightsOn() {
 		httpErr(w, 409, errors.New("query statistics are off for this database"))
@@ -177,11 +183,12 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 // stopConnection cancels a connection's query or terminates it
 // (POST /api/dbs/{name}/connections/{pid}/cancel|terminate); redis: kills
 // a client (POST /api/dbs/{name}/connections/{client id}/kill); mysql and
-// mariadb: KILL QUERY (cancel) or KILL CONNECTION (terminate).
+// mariadb: KILL QUERY (cancel) or KILL CONNECTION (terminate); mongodb:
+// killOp of a client operation (POST .../connections/{opid}/kill).
 func (s *Server) stopConnection(w http.ResponseWriter, r *http.Request) {
 	pid, err := strconv.Atoi(r.PathValue("pid"))
 	if err != nil || pid <= 0 {
-		httpErr(w, 400, errors.New("pid: a process ID (redis: a client ID) from the connections list"))
+		httpErr(w, 400, errors.New("pid: a process ID (redis: a client ID, mongodb: an opid) from the connections list"))
 		return
 	}
 	d, al := s.insightsDB(w, r)
@@ -194,6 +201,9 @@ func (s *Server) stopConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	case "mysql", "mariadb":
 		s.killMyConnection(w, r, d, al, pid)
+		return
+	case "mongodb":
+		s.killMongoOp(w, r, d, al, pid)
 		return
 	}
 	fn := map[string]string{"cancel": "pg_cancel_backend", "terminate": "pg_terminate_backend"}[r.PathValue("action")]

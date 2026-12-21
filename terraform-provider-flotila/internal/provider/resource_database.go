@@ -47,6 +47,10 @@ type dbRedisModel struct {
 	MaxMemoryPolicy types.String `tfsdk:"maxmemory_policy"`
 }
 
+type dbProfileModel struct {
+	SlowMS types.Int64 `tfsdk:"slowms"`
+}
+
 type dbMaintenanceModel struct {
 	Schedule types.String `tfsdk:"schedule"`
 }
@@ -75,6 +79,7 @@ type databaseModel struct {
 	Failover       *dbFailoverModel    `tfsdk:"failover"`
 	Rotate         *dbRotateModel      `tfsdk:"rotate"`
 	Redis          *dbRedisModel       `tfsdk:"redis"`
+	Profile        *dbProfileModel     `tfsdk:"profile"`
 	Maintenance    *dbMaintenanceModel `tfsdk:"maintenance"`
 	PurgeOnDestroy types.Bool          `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool          `tfsdk:"wait_for_healthy"`
@@ -120,6 +125,9 @@ type apiDB struct {
 		MaxMemory       string `json:"maxmemory,omitempty"`
 		MaxMemoryPolicy string `json:"maxmemory_policy,omitempty"`
 	} `json:"redis,omitempty"`
+	Profile *struct {
+		SlowMS int64 `json:"slowms"`
+	} `json:"profile,omitempty"`
 	Maintenance *struct {
 		Schedule string `json:"schedule"`
 	} `json:"maintenance,omitempty"`
@@ -204,6 +212,12 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"maxmemory_policy": schema.StringAttribute{Optional: true,
 				Description: "noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl."},
 		}}
+	attrs["profile"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "MongoDB: the profiler at level 1 for every database of the server; operations slower than slowms are written to system.profile and listed as slow operations on the Insights tab (rendered onto mongod's command line; changing it restarts the database).",
+		Attributes: map[string]schema.Attribute{
+			"slowms": schema.Int64Attribute{Required: true,
+				Description: "The slow operation threshold in milliseconds, 1 to 60000."},
+		}}
 	attrs["maintenance"] = schema.SingleNestedAttribute{Optional: true,
 		Description: "Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/dbs/{id}/maintenance).",
 		Attributes: map[string]schema.Attribute{
@@ -273,6 +287,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 			rs["maxmemory_policy"] = *v
 		}
 		b["redis"] = rs
+	}
+	if pr := m.Profile; pr != nil {
+		b["profile"] = map[string]any{"slowms": pr.SlowMS.ValueInt64()}
 	}
 	if mt := m.Maintenance; mt != nil {
 		b["maintenance"] = map[string]any{"schedule": mt.Schedule.ValueString()}
@@ -375,6 +392,10 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 		if rd.MaxMemoryPolicy != "" {
 			m.Redis.MaxMemoryPolicy = types.StringValue(rd.MaxMemoryPolicy)
 		}
+	}
+	m.Profile = nil
+	if pr := d.Profile; pr != nil {
+		m.Profile = &dbProfileModel{SlowMS: types.Int64Value(pr.SlowMS)}
 	}
 	m.Maintenance = nil
 	if mt := d.Maintenance; mt != nil {

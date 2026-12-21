@@ -123,6 +123,9 @@ func dbTask(d *app.Database, varID string) *api.Task {
 		// in the URL); the database itself appears on the first write.
 		task.Env = map[string]string{"MONGO_INITDB_ROOT_USERNAME": app.DBUser, "MONGO_INITDB_DATABASE": d.Name}
 		env = "MONGO_INITDB_ROOT_PASSWORD"
+		if args := d.MongoArgs(); args != nil { // the profiler
+			task.SetConfig("args", args)
+		}
 	case "mariadb":
 		task.Env = map[string]string{"MARIADB_USER": app.DBUser, "MARIADB_DATABASE": d.Name}
 		env = "MARIADB_PASSWORD={{ $p }}\nMARIADB_ROOT_PASSWORD"

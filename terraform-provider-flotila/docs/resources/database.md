@@ -44,6 +44,7 @@ resource "flotila_database" "db" {
 - `memory_mb` (Number)
 - `placement` (Attributes) The node pool the database (its volume) lives in; it cannot change once the database has data. (see [below for nested schema](#nestedatt--placement))
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
+- `profile` (Attributes) MongoDB: the profiler at level 1 for every database of the server; operations slower than slowms are written to system.profile and listed as slow operations on the Insights tab (rendered onto mongod's command line; changing it restarts the database). (see [below for nested schema](#nestedatt--profile))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
 - `redis` (Attributes) Redis: the memory limit and what redis does when the data reaches it (rendered onto redis-server's command line; changing them restarts redis). (see [below for nested schema](#nestedatt--redis))
 - `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
@@ -107,6 +108,14 @@ Optional:
 - `max_clients` (Number) Client connections the pooler accepts (10-10000).
 - `mode` (String) transaction (a server connection per transaction) or session (per client connection).
 - `pool_size` (Number) Server connections per database and user (1-80).
+
+
+<a id="nestedatt--profile"></a>
+### Nested Schema for `profile`
+
+Required:
+
+- `slowms` (Number) The slow operation threshold in milliseconds, 1 to 60000.
 
 
 <a id="nestedatt--redis"></a>

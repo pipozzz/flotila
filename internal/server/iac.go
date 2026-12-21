@@ -343,6 +343,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Redis != nil {
 		c["redis"] = d.Redis
 	}
+	if d.Profile != nil {
+		c["profile"] = d.Profile
+	}
 	if d.Maintenance != nil {
 		c["maintenance"] = d.Maintenance
 	}
