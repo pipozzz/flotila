@@ -35,6 +35,10 @@ type Policy struct {
 	// MaxCPU (MHz) and MaxMemoryMB per instance, for apps and databases.
 	MaxCPU      int `json:"max_cpu,omitempty"`
 	MaxMemoryMB int `json:"max_memory_mb,omitempty"`
+	// MaxMemoryMaxMB caps what an app's instance may use: its
+	// memory_max_mb, or memory_mb when it has none (MaxMemoryMB caps the
+	// reservation alone).
+	MaxMemoryMaxMB int `json:"max_memory_max_mb,omitempty"`
 	// Backups: databases (that can be backed up) and apps with volumes
 	// have a backup schedule.
 	Backups bool `json:"backups,omitempty"`
@@ -81,10 +85,10 @@ func (p *Policy) Validate(envs []string) error {
 	if p.MinInstances < 0 || p.MinInstances > 100 {
 		errs = append(errs, errors.New(pre+"min_instances: 0-100"))
 	}
-	if p.MaxCPU < 0 || p.MaxMemoryMB < 0 {
-		errs = append(errs, errors.New(pre+"max_cpu and max_memory_mb: positive or 0 (no limit)"))
+	if p.MaxCPU < 0 || p.MaxMemoryMB < 0 || p.MaxMemoryMaxMB < 0 {
+		errs = append(errs, errors.New(pre+"max_cpu, max_memory_mb and max_memory_max_mb: positive or 0 (no limit)"))
 	}
-	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && !p.Backups {
+	if len(p.Registries) == 0 && !p.NoLatest && !p.Digest && p.MinInstances == 0 && !p.Verify && p.MaxCPU == 0 && p.MaxMemoryMB == 0 && p.MaxMemoryMaxMB == 0 && !p.Backups {
 		errs = append(errs, errors.New(pre+"no rule: set at least one"))
 	}
 	return errors.Join(errs...)
@@ -154,6 +158,9 @@ func (p *Policy) CheckApp(a *App) []string {
 		}
 		if p.MaxMemoryMB > 0 && sv.MemoryMB > p.MaxMemoryMB {
 			out = append(out, fmt.Sprintf(pre+"%d MB memory, at most %d", sv.MemoryMB, p.MaxMemoryMB))
+		}
+		if lim := sv.MemoryLimit(); p.MaxMemoryMaxMB > 0 && lim > p.MaxMemoryMaxMB {
+			out = append(out, fmt.Sprintf(pre+"may use %d MB memory (memory_max_mb), at most %d", lim, p.MaxMemoryMaxMB))
 		}
 		if p.Backups && len(sv.Volumes) > 0 && a.Backup == nil {
 			out = append(out, pre+"has volumes: set a backup schedule")

@@ -141,6 +141,11 @@ type Service struct {
 	Count    int          `json:"count"`
 	CPU      int          `json:"cpu,omitempty"`
 	MemoryMB int          `json:"memory_mb,omitempty"`
+	// MemoryMaxMB lets an instance use more memory than MemoryMB, which
+	// stays its reservation for scheduling, quotas and costs (Nomad's
+	// memory oversubscription, memory_max on the task; memory.go). 0 = the
+	// reservation is the limit.
+	MemoryMaxMB int `json:"memory_max_mb,omitempty"`
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
@@ -470,6 +475,9 @@ func (sv *Service) validate() []error {
 	}
 	if sv.MemoryMB < 16 || sv.CPU < 10 {
 		errs = append(errs, errors.New(pre+"memory_mb >= 16 and cpu >= 10"))
+	}
+	if err := sv.validateMemoryMax(); err != nil {
+		errs = append(errs, errors.New(pre+err.Error()))
 	}
 	if len(sv.Command) > 64 {
 		errs = append(errs, errors.New(pre+"command: at most 64 arguments"))

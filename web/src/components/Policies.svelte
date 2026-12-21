@@ -21,7 +21,7 @@
   let findings = $state(null)
 
   function blank() {
-    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', backups: false }
+    return { name: '', mode: 'deny', envs: [], envText: '', registries: '', no_latest: false, digest: false, min_instances: '', verify: false, max_cpu: '', max_memory_mb: '', max_memory_max_mb: '', backups: false }
   }
 
   async function loadFindings() {
@@ -35,8 +35,8 @@
     const e = {}
     if (!/^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/.test(f.name)) e.name = 'Lowercase letters, digits and dashes, at most 40.'
     else if (list.some((p, i) => p.name === f.name && i !== editing)) e.name = 'Another policy has this name.'
-    for (const k of ['min_instances', 'max_cpu', 'max_memory_mb']) if (!(Number.isInteger(num(f[k])) && num(f[k]) >= 0)) e[k] = 'A whole number.'
-    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || f.backups
+    for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (!(Number.isInteger(num(f[k])) && num(f[k]) >= 0)) e[k] = 'A whole number.'
+    const any = f.registries.trim() || f.no_latest || f.digest || num(f.min_instances) || f.verify || num(f.max_cpu) || num(f.max_memory_mb) || num(f.max_memory_max_mb) || f.backups
     if (!any) e.rules = 'Pick at least one rule.'
     return e
   })
@@ -49,14 +49,14 @@
     const regs = f.registries.split(/[\s,]+/).filter(Boolean)
     if (regs.length) p.registries = regs
     for (const k of ['no_latest', 'digest', 'verify', 'backups']) if (f[k]) p[k] = true
-    for (const k of ['min_instances', 'max_cpu', 'max_memory_mb']) if (num(f[k])) p[k] = num(f[k])
+    for (const k of ['min_instances', 'max_cpu', 'max_memory_mb', 'max_memory_max_mb']) if (num(f[k])) p[k] = num(f[k])
     return p
   }
 
   function edit(i) {
     const p = list[i]
     f = { ...blank(), ...p, mode: p.mode || 'deny', envs: [...(p.environments ?? [])], envText: (p.environments ?? []).join(', '), registries: (p.registries ?? []).join(', '),
-      min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '' }
+      min_instances: p.min_instances || '', max_cpu: p.max_cpu || '', max_memory_mb: p.max_memory_mb || '', max_memory_max_mb: p.max_memory_max_mb || '' }
     editing = i
     open = true
     tried = false
@@ -90,6 +90,7 @@
     if (p.verify) r.push('verified deploys')
     if (p.max_cpu) r.push(`at most ${p.max_cpu} MHz`)
     if (p.max_memory_mb) r.push(`at most ${p.max_memory_mb} MB`)
+    if (p.max_memory_max_mb) r.push(`limit at most ${p.max_memory_max_mb} MB`)
     if (p.backups) r.push('backups')
     return r.join(' · ')
   }
@@ -185,7 +186,7 @@
             </div>
           {/each}
         </div>
-        <div class="grid gap-4 sm:grid-cols-3">
+        <div class="grid gap-4 sm:grid-cols-2">
           <Field label="Minimum instances" id="pol-min-{project}" error={tried ? err.min_instances : ''} hint="Services with a port">
             <input id="pol-min-{project}" type="number" min="0" class="input" bind:value={f.min_instances} placeholder="none" />
           </Field>
@@ -194,6 +195,9 @@
           </Field>
           <Field label="Max memory per instance" id="pol-mem-{project}" error={tried ? err.max_memory_mb : ''} hint="MB">
             <input id="pol-mem-{project}" type="number" min="0" class="input" bind:value={f.max_memory_mb} placeholder="none" />
+          </Field>
+          <Field label="Max memory limit per instance" id="pol-mmx-{project}" error={tried ? err.max_memory_max_mb : ''} hint="MB an app may burst to (memory_max_mb, or its memory without one)">
+            <input id="pol-mmx-{project}" type="number" min="0" class="input" bind:value={f.max_memory_max_mb} placeholder="none" />
           </Field>
         </div>
         {#if tried && err.rules}<p role="alert" class="text-[12.5px] text-bad">{err.rules}</p>{/if}

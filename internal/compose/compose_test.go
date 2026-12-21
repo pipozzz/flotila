@@ -119,6 +119,17 @@ func TestConvert(t *testing.T) {
 		}, warn: []string{"build: . cannot be converted", "env_file .env not read", "entrypoint dropped", "Docker socket", "PostGIS",
 			"bind mount .:/code dropped", "bind mounts ./media became empty", "POSTGRES_PASSWORD_FILE"}},
 
+		{file: "memory.yml", want: map[string]any{
+			"apps.api.services.0.memory_mb":       256.0,
+			"apps.api.services.0.memory_max_mb":   1024.0,
+			"apps.api.services.0.cpu":             1000.0,
+			"apps.batch.services.0.memory_mb":     128.0,
+			"apps.batch.services.0.memory_max_mb": 512.0,
+			"apps.plain.services.0.memory_mb":     512.0,
+			"apps.plain.services.0.memory_max_mb": nil,
+			"databases.db.memory_mb":              1024.0, // a database reserves its limit
+		}, warn: []string{"api: memory reservation 256 MB with a limit of 1024 MB: memory_max_mb needs memory oversubscription"}},
+
 		{file: "mongo.yml", want: map[string]any{
 			"databases.mongo.kind":      "mongodb",
 			"databases.mongo.version":   "8.0",

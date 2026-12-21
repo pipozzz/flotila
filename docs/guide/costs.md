@@ -48,7 +48,10 @@ The project settings show, under **Quota and usage**:
 - **Reserved, per month**: the running instances of every app service
   (an autoscaled, scheduled or sleeping service as it is right now) and
   every database with its replicas and pooler, at their CPU and memory
-  reservations, plus their volumes. Split into CPU, memory and volumes.
+  reservations (`memory_mb`; a service's
+  [`memory_max_mb`](/guide/concepts#memory-above-the-reservation) is not
+  reserved and costs nothing here), plus their volumes. Split into CPU,
+  memory and volumes.
 - **Used, per month**: the same at the CPU and memory the instances use
   now (from the metrics Prometheus, see
   [metrics history](/guide/ui#metrics-history)); volumes as reserved. The

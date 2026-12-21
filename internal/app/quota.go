@@ -53,7 +53,8 @@ func (u Usage) Add(o Usage) Usage {
 }
 
 // AppUsage is what an app reserves (after Defaults). Cron jobs, release
-// commands and one-off runs are short and not counted.
+// commands and one-off runs are short and not counted; memory_max_mb is
+// not reserved (memory.go), so memory counts memory_mb.
 func AppUsage(a *App) Usage {
 	u := Usage{Apps: 1}
 	for _, s := range a.Services {

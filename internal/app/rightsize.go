@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"strings"
 )
 
 // Right-sizing: a service's reserved CPU and memory against what its
@@ -49,8 +50,12 @@ type Resource struct {
 	Busy      float64 `json:"busy"` // CPU: p95 MHz; memory: p95 MB
 	Peak      float64 `json:"peak"` // the window's maximum
 	Suggested int     `json:"suggested"`
-	Verdict   string  `json:"verdict"`
-	Reason    string  `json:"reason,omitempty"`
+	// Memory of a service with memory_max_mb: its limit and the suggested
+	// one (RightsizeMemoryMax); Reserved and Suggested stay the reservation.
+	ReservedMax  int    `json:"reserved_max,omitempty"`
+	SuggestedMax int    `json:"suggested_max,omitempty"`
+	Verdict      string `json:"verdict"`
+	Reason       string `json:"reason,omitempty"`
 }
 
 func roundUp(v float64, to int) int {
@@ -99,6 +104,56 @@ func Rightsize(cpu, memMB int, u SizeUsage) (c, m Resource) {
 		m.Reason = fmt.Sprintf("peaked at %.0f MB of %d reserved", u.MemPeak, memMB)
 	}
 	return
+}
+
+// RightsizeMemoryMax sizes the memory of a service that may burst above
+// its reservation (memory_max_mb): the reservation from its typical use
+// (the 95th percentile), the limit from its peak, each with headroom. The
+// reservation is what quotas and costs count, so a bursting service saves
+// most by reserving what it usually uses.
+func RightsizeMemoryMax(memMB, maxMB int, u SizeUsage) Resource {
+	m := Resource{Reserved: memMB, ReservedMax: maxMB, Busy: u.MemP95, Peak: u.MemPeak, Suggested: memMB, SuggestedMax: maxMB, Verdict: SizeOK}
+	if u.Hours < RightsizeMinHours {
+		m.Verdict, m.Reason = SizeUnknown, fmt.Sprintf("%.0f hours of metrics; at least %d are needed", u.Hours, RightsizeMinHours)
+		return m
+	}
+	wantRes := max(roundUp(u.MemP95*memHeadroom, 16), 16)
+	wantMax := max(roundUp(u.MemPeak*memHeadroom, 16), wantRes)
+	var under, over bool
+	var why []string
+	// The limit: from the peak; an OOM kill means the peak was cut short.
+	switch {
+	case u.OOMKills > 0:
+		under, m.SuggestedMax = true, max(wantMax, roundUp(float64(maxMB)*1.5, 16))
+		why = append(why, fmt.Sprintf("%d out-of-memory kills at the %d MB limit", u.OOMKills, maxMB))
+	case u.MemPeak > float64(maxMB)*0.9:
+		under, m.SuggestedMax = true, max(wantMax, roundUp(float64(maxMB)*1.25, 16))
+		why = append(why, fmt.Sprintf("peaked at %.0f MB of the %d MB limit", u.MemPeak, maxMB))
+	case float64(wantMax) < float64(maxMB)*overRatio && maxMB-wantMax >= minMemStep:
+		over, m.SuggestedMax = true, wantMax
+		why = append(why, fmt.Sprintf("peaked at %.0f MB of the %d MB limit", u.MemPeak, maxMB))
+	}
+	// The reservation: from typical use. Above it, the instance lives on
+	// memory its node has to spare, and is the first killed when the node
+	// runs short.
+	switch {
+	case u.MemP95 > float64(memMB):
+		under, m.Suggested = true, max(wantRes, roundUp(float64(memMB)*1.25, 16))
+		why = append(why, fmt.Sprintf("usually uses %.0f MB, above the %d MB reserved", u.MemP95, memMB))
+	case float64(wantRes) < float64(memMB)*overRatio && memMB-wantRes >= minMemStep:
+		over, m.Suggested = true, wantRes
+		why = append(why, fmt.Sprintf("usually uses %.0f MB (95th percentile) of %d MB reserved", u.MemP95, memMB))
+	}
+	m.SuggestedMax = min(m.SuggestedMax, MemoryMaxLimitMB)
+	m.Suggested = min(m.Suggested, m.SuggestedMax)
+	switch {
+	case under:
+		m.Verdict = SizeUnder
+	case over:
+		m.Verdict = SizeOver
+	}
+	m.Reason = strings.Join(why, "; ")
+	return m
 }
 
 // Verdict sums up a service: under wins over over (a too small

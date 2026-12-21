@@ -36,8 +36,11 @@
   async function apply() {
     busy = true
     try {
-      await api.patchApp(pick.app, { services: { [pick.service]: { cpu: pick.cpu.suggested, memory_mb: pick.memory.suggested } } })
-      toast(`${pick.service}: ${pick.cpu.suggested} MHz, ${mb(pick.memory.suggested)}; deploying`)
+      const sv = { cpu: pick.cpu.suggested, memory_mb: pick.memory.suggested }
+      // A bursting service (memory_max_mb) gets its limit from the peak too.
+      if (pick.memory.suggested_max) sv.memory_max_mb = pick.memory.suggested_max
+      await api.patchApp(pick.app, { services: { [pick.service]: sv } })
+      toast(`${pick.service}: ${pick.cpu.suggested} MHz, ${mb(pick.memory.suggested)}${pick.memory.suggested_max ? ` (limit ${mb(pick.memory.suggested_max)})` : ''}; deploying`)
       dlg = false
       await load()
       onchange()
@@ -53,7 +56,7 @@
     <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent/10 text-accent"><Icon name="memory" class="size-5" /></span>
     <div class="min-w-0 flex-1">
       <h2 id="h-rs-{id || project}" class="text-[15px] font-semibold">Right-sizing</h2>
-      <p class="mt-0.5 text-[13px] text-muted">What each service reserves against what its busiest instance used: CPU at the 95th percentile, memory at its peak, plus headroom. Suggestions need a day of metrics history and speak up only when the change is worth a redeploy.</p>
+      <p class="mt-0.5 text-[13px] text-muted">What each service reserves against what its busiest instance used: CPU at the 95th percentile, memory at its peak (a service with a memory limit: the reservation from typical use, the limit from the peak), plus headroom. Suggestions need a day of metrics history and speak up only when the change is worth a redeploy.</p>
     </div>
     <div class="flex rounded-lg border border-line p-0.5 text-[12.5px]" role="group" aria-label="Window">
       {#each ['7d', '14d'] as w (w)}
@@ -92,6 +95,9 @@
                   {#if x.suggested !== x.reserved}
                     <span class="text-faint line-through">{fmt(x.reserved, mem)}</span> → <span class={tone[x.verdict]}>{fmt(x.suggested, mem)}</span>
                   {:else}{fmt(x.reserved, mem)}{/if}
+                  {#if mem && x.reserved_max}
+                    <span class="block text-[11.5px] text-muted">limit {#if x.suggested_max !== x.reserved_max}<span class="text-faint line-through">{mb(x.reserved_max)}</span> → <span class={tone[x.verdict]}>{mb(x.suggested_max)}</span>{:else}{mb(x.reserved_max)}{/if}</span>
+                  {/if}
                   {#if s.verdict !== 'unknown'}<span class="block text-[11.5px] text-faint">busy {fmt(Math.round(x.busy), mem)} · peak {fmt(Math.round(x.peak), mem)}</span>{/if}
                 </td>
               {/each}
@@ -122,7 +128,7 @@
 
 <Modal bind:open={dlg} title="Resize {pick?.service}">
   {#if pick}
-    <p class="text-[13.5px] text-muted">The service's reservation becomes <strong class="text-ink">{pick.cpu.suggested} MHz</strong> CPU and <strong class="text-ink">{mb(pick.memory.suggested)}</strong> memory (now {pick.cpu.reserved} MHz and {mb(pick.memory.reserved)}). The app deploys like any change{#if pick.autoscaled}; autoscaling keeps its counts{/if}.</p>
+    <p class="text-[13.5px] text-muted">The service's reservation becomes <strong class="text-ink">{pick.cpu.suggested} MHz</strong> CPU and <strong class="text-ink">{mb(pick.memory.suggested)}</strong> memory (now {pick.cpu.reserved} MHz and {mb(pick.memory.reserved)}){#if pick.memory.suggested_max}; it may use up to <strong class="text-ink">{mb(pick.memory.suggested_max)}</strong> (now {mb(pick.memory.reserved_max)}){/if}. The app deploys like any change{#if pick.autoscaled}; autoscaling keeps its counts{/if}.</p>
     <div class="mt-5 flex justify-end gap-2">
       <button type="button" class="btn-ghost" onclick={() => (dlg = false)}>Cancel</button>
       <button type="button" class="btn-primary" disabled={busy} onclick={apply}>{busy ? 'Applying…' : 'Apply'}</button>

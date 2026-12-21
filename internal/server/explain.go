@@ -260,6 +260,11 @@ func oomFailure(e *explanation, job *api.Job, al *api.AllocationListStub) bool {
 			e.Kind, e.Service, e.alloc, e.task = "oom", al.TaskGroup, al.ID, task
 			e.Reason = fmt.Sprintf("service %s ran out of memory (%s) and was killed", al.TaskGroup, res.mem)
 			e.Hint = "raise the service's memory, or look for a leak or a too large cache or worker count in the app"
+			if res.memMax != "" {
+				e.Reason = fmt.Sprintf("service %s ran out of memory (%s reserved, up to %s with memory_max_mb) and was killed", al.TaskGroup, res.mem, res.memMax)
+				e.Hint = "raise memory_max_mb (the limit; memory_mb is only the reservation), or look for a leak or a too large cache or worker count in the app; " +
+					"above its reservation an instance uses memory its node has to spare, so a full node kills it first"
+			}
 			return true
 		}
 	}
@@ -389,7 +394,9 @@ func findGroup(job *api.Job, name string) *api.TaskGroup {
 	return nil
 }
 
-type groupRes struct{ cpu, mem string }
+// groupRes: a group's CPU and memory as text; memMax is its memory_max
+// ("" when it does not burst above mem).
+type groupRes struct{ cpu, mem, memMax string }
 
 func groupResources(job *api.Job, group string) groupRes {
 	r := groupRes{cpu: "its share", mem: "its limit"}
@@ -406,6 +413,9 @@ func groupResources(job *api.Job, group string) groupRes {
 		}
 		if t.Resources.MemoryMB != nil {
 			r.mem = fmt.Sprintf("%d MB", *t.Resources.MemoryMB)
+			if mx := t.Resources.MemoryMaxMB; mx != nil && *mx > *t.Resources.MemoryMB {
+				r.memMax = fmt.Sprintf("%d MB", *mx)
+			}
 		}
 		return r
 	}

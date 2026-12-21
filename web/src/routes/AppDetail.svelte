@@ -421,7 +421,7 @@
                 <div class="flex flex-wrap items-center gap-3 px-5 py-4">
                   <h3 class="text-[15px] font-semibold">{s.name}</h3>
                   <span class="chip mono">{s.port ? ':' + s.port : 'worker'}</span>
-                  {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'} MB</span>{/if}
+                  {#if s.cpu || s.memory_mb}<span class="chip"><Icon name="cpu" class="size-3" />{s.cpu ?? '—'} MHz · {s.memory_mb ?? '—'}{s.memory_max_mb ? `–${s.memory_max_mb}` : ''} MB</span>{/if}
                   {#if app.sleeping?.[s.name]}<span class="chip !border-info/40 !text-info" title="Asleep since {new Date(app.sleeping[s.name]).toLocaleString()}: the next request to its domains wakes it"><Icon name="pause" class="size-3" />asleep {ago(app.sleeping[s.name])}</span>
                   {:else if s.sleep_after}<span class="chip" title="Scales to 0 after {s.sleep_after} without requests"><Icon name="clock" class="size-3" />sleeps after {s.sleep_after}</span>{/if}
                   {#if app.scheduled?.[s.name]}

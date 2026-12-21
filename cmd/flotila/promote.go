@@ -179,7 +179,7 @@ func statusText(s, from, to string) string {
 func cmdPromote(args []string) error {
 	fs := flag.NewFlagSet("promote", flag.ContinueOnError)
 	project := projectFlag(fs)
-	resources := fs.Bool("resources", false, "also copy each service's cpu and memory_mb")
+	resources := fs.Bool("resources", false, "also copy each service's cpu, memory_mb and memory_max_mb")
 	env := fs.String("env", "", `"keys": add the env keys the target lacks (empty values); "values": with the source's values`)
 	noImage := fs.Bool("no-image", false, "keep the target's image (only -resources / -env)")
 	dry := fs.Bool("dry-run", false, "only show what would change")

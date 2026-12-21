@@ -28,6 +28,7 @@ There are two lists:
 | `min_instances` | services with a port run at least this many instances (with [autoscaling](/guide/app-autoscaling): the minimum) |
 | `verify` | services with domains [verify their deploys](/guide/verification) |
 | `max_cpu`, `max_memory_mb` | per instance, for app services and databases |
+| `max_memory_max_mb` | what an app service's instance may use: its [`memory_max_mb`](/guide/concepts#memory-above-the-reservation), or `memory_mb` without one (`max_memory_mb` caps the reservation alone) |
 | `backups` | databases that can be backed up, and services with volumes, have a backup schedule |
 
 A policy needs at least one rule. Apps and databases are checked as they

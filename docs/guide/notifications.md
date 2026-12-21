@@ -168,7 +168,7 @@ alerts.
 | `node_down` | a node stops responding (not a drained node: those are planned removals) | for 1 minute |
 | `service_down` | a service of an app or database runs fewer instances than it should | for 3 minutes |
 | `crash_loop` | crashes of a service in the last 15 minutes (restarts and failed instances together) | 3 or more, at once |
-| `memory_high` | memory use of a service's instance, of its reserved `memory_mb` (above 100% it is killed) | 90% for 5 minutes |
+| `memory_high` | memory use of a service's instance, of its reserved `memory_mb`, or of its limit `memory_max_mb` when it [bursts](/guide/concepts#memory-above-the-reservation) (above 100% it is killed) | 90% for 5 minutes |
 | `disk_high` | how full a disk of a node is | 90% for 5 minutes |
 | `error_rate` | share of requests to a service's domains answered with 5xx at the edge, over 5 minutes (only with at least a request a minute) | 5% for 5 minutes |
 | `latency_high` | 95th percentile response time of a service at the edge, over 5 minutes | 2000 ms for 5 minutes |

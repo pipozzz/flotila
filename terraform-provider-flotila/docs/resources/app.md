@@ -91,7 +91,8 @@ Optional:
 - `health` (Attributes) The service's own health check instead of an HTTP GET on health_path (docs: Health checks). health.path wins over health_path, which then only mirrors it. (see [below for nested schema](#nestedatt--services--health))
 - `health_path` (String) HTTP check path (default /); the short form of health. With health set it is ignored.
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
-- `memory_mb` (Number)
+- `memory_max_mb` (Number) MB an instance may use above memory_mb (at least memory_mb, up to 65536): Nomad's memory oversubscription, which must be on in the scheduler configuration (nomad operator scheduler set-config -memory-oversubscription=true).
+- `memory_mb` (Number) MB reserved per instance (scheduling, quotas, costs).
 - `metrics` (Attributes) A Prometheus endpoint of the service that the cluster's Prometheus scrapes, for charts and metric alert rules (docs: Custom app metrics). (see [below for nested schema](#nestedatt--services--metrics))
 - `path` (String) A path prefix (e.g. /api) the service gets of its domains, which other services of the app or other apps of the project share at other paths; the longest matching prefix wins, a service without a path gets the rest. Not with sign_in, sleep_after, slo, redirect_from or autoscale requests_per_second.
 - `placement` (Attributes) Where it runs (docs: Placement). (see [below for nested schema](#nestedatt--services--placement))

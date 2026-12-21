@@ -86,6 +86,50 @@ environment `from`, `created_by`, `created`, `expires`, `status`.
 To see how two environments differ and move a tested image from one to
 the other, see [Compare and promote](/guide/promote).
 
+## Memory above the reservation
+
+A service's `memory_mb` is what each instance reserves: Nomad places it on
+a node with that much free, and [quotas](#quotas-and-usage),
+[cost estimates](/guide/costs) and the Cluster page count it. Without more,
+it is also the limit: an instance that uses more is killed (out of memory).
+
+`memory_max_mb` lets an instance use more than it reserves, up to that
+limit, when its node has memory to spare (Nomad's *memory
+oversubscription*, `memory_max` on the task). A service that idles at
+200 MB and spikes to 1 GB a few times a day can reserve 256 MB and burst to
+1 GB instead of reserving 1 GB all the time:
+
+```json
+{"services":[{"name":"worker","count":2,"cpu":200,"memory_mb":256,"memory_max_mb":1024}]}
+```
+
+- It must be at least `memory_mb` and at most 65536 (64 GiB).
+- Nomad honours it only while its scheduler configuration has memory
+  oversubscription on, which is off by default. While it is off, a save
+  that sets or raises `memory_max_mb` is refused with 422 naming the
+  command an operator runs once:
+  `nomad operator scheduler set-config -memory-oversubscription=true`.
+  A value the app already had is kept on later saves (Nomad then limits
+  the service to its reservation again). The Cluster page shows the
+  setting next to the Nomad version, and the service form warns when it is
+  off.
+- Above its reservation an instance lives on memory its node has to spare:
+  when the node runs short, it is among the first killed. Reserve what the
+  service usually uses, and set the limit from its peaks;
+  [right-sizing](/guide/rightsizing) suggests both.
+- The `memory_high` [alert](/guide/notifications) compares a bursting
+  service's use with its limit (`memory_max_mb`), not with the
+  reservation; [why a deploy failed](#why-a-deploy-failed) names the limit
+  when an instance was killed for memory.
+- [Policies](/guide/policies) cap it with `max_memory_max_mb`.
+- A [docker-compose import](/guide/as-code) maps
+  `deploy.resources.reservations.memory` with a larger
+  `limits.memory` (or `mem_reservation` with `mem_limit`) to `memory_mb`
+  and `memory_max_mb`.
+
+In the UI: the service's **Burst above the reserved memory** switch under
+Memory. Terraform: `services.memory_max_mb` of `flotila_app`.
+
 ## Quotas and usage
 
 An admin can limit what a project's apps and databases reserve in Nomad
@@ -98,7 +142,7 @@ curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Beare
 
 | Limit | Counts |
 |---|---|
-| `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted |
+| `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted; a service's [`memory_max_mb`](#memory-above-the-reservation) is not reserved and not counted |
 | `apps`, `databases` | apps and databases in all environments, previews included |
 | `volumes` | service volumes and one per database, counted |
 | `volume_gb` | the sum of the project's volume sizes (apps' and databases'), as [measured every hour](/guide/volumes); see below |
@@ -240,7 +284,7 @@ placement and task events and picks the most specific cause:
 |------|---------------|------|
 | No room (`placement`) | no node can take an instance: memory or CPU exhausted, a constraint or node pool, the volume's node | the resources asked for, the placement to check |
 | Image (`image_pull`) | the image cannot be pulled | registry credentials, the name and tag, or the node's network |
-| Out of memory (`oom`) | an instance was killed for using more memory than reserved | raise the memory |
+| Out of memory (`oom`) | an instance was killed for using more memory than reserved (or than its `memory_max_mb`) | raise the memory (with `memory_max_mb`: the limit) |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |
 | Health check (`health_check`) | it runs but its [check](#health-checks) does not pass; `check` names its type (http, tcp, grpc, command) | for the type: the path and port, listening on 0.0.0.0, the gRPC health service, or the command's exit code |
 | Depends on (`depends_on`) | a service gave up waiting for its [start order](#start-order) | the service or database it waited for (its log names it) |

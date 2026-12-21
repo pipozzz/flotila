@@ -76,6 +76,10 @@ type clusterView struct {
 	ServersError     string   `json:"servers_error,omitempty"`
 	JoinAvailable    bool     `json:"join_available"` // flotila can print a client join command
 	Pools            []string `json:"pools"`
+	// Scheduler: Nomad's scheduler settings (memory oversubscription for
+	// memory_max_mb; memorymax.go).
+	Scheduler      *schedulerView `json:"scheduler,omitempty"`
+	SchedulerError string         `json:"scheduler_error,omitempty"`
 }
 
 func hostOf(addr string) string {
@@ -179,6 +183,9 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		v.Pools = append(v.Pools, p)
 	}
 	sort.Strings(v.Pools)
+	if v.Scheduler, err = s.schedulerView(); err != nil {
+		v.SchedulerError = err.Error()
+	}
 	writeJSON(w, v)
 }
 

@@ -537,7 +537,8 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 				c.warn(n, "%s: file secrets are not used; flotila generates the password", k)
 			}
 		}
-		cpu, mem := c.resources(n, s)
+		cpu, mem, memMax := c.resources(n, s)
+		mem = max(mem, memMax) // a database reserves its limit
 		if cpu > 0 {
 			entry["cpu"] = cpu
 		}
@@ -692,8 +693,8 @@ func splitWords(s string) (words []string, shell bool) {
 
 // resources reads deploy.resources (limits, else reservations) and the
 // older cpus / mem_limit: 1 CPU = 1000 MHz, memory in MiB.
-func (c *conv) resources(svc string, s map[string]any) (cpu, mem int) {
-	var cpus, memory string
+func (c *conv) resources(svc string, s map[string]any) (cpu, mem, memMax int) {
+	var cpus, memory, reserved string
 	if d, ok := s["deploy"].(map[string]any); ok {
 		if r, ok := d["resources"].(map[string]any); ok {
 			for _, k := range []string{"reservations", "limits"} {
@@ -702,6 +703,9 @@ func (c *conv) resources(svc string, s map[string]any) (cpu, mem int) {
 						cpus = v
 					}
 					if v := str(l["memory"]); v != "" {
+						if k == "reservations" {
+							reserved = v
+						}
 						memory = v
 					}
 				}
@@ -713,6 +717,12 @@ func (c *conv) resources(svc string, s map[string]any) (cpu, mem int) {
 	}
 	if v := str(s["mem_limit"]); v != "" && memory == "" {
 		memory = v
+	}
+	if v := str(s["mem_reservation"]); v != "" && reserved == "" {
+		reserved = v
+		if memory == "" {
+			memory = v
+		}
 	}
 	if cpus != "" {
 		if f, err := strconv.ParseFloat(cpus, 64); err == nil && f > 0 {
@@ -728,7 +738,14 @@ func (c *conv) resources(svc string, s map[string]any) (cpu, mem int) {
 			c.warn(svc, "memory %q not understood: default memory", memory)
 		}
 	}
-	return cpu, mem
+	// A reservation below the limit: the service reserves it and may use
+	// up to the limit (memory_max_mb, Nomad's memory oversubscription).
+	if reserved != "" && reserved != memory && mem > 0 {
+		if b, ok := parseBytes(reserved); ok && int(b/(1<<20)) < mem {
+			memMax, mem = min(mem, app.MemoryMaxLimitMB), max(16, int(b/(1<<20)))
+		}
+	}
+	return cpu, mem, memMax
 }
 
 var bytesRe = regexp.MustCompile(`^([0-9.]+)\s*([kmgt]?)i?b?$`)
@@ -974,7 +991,11 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 			a.svc.Count, a.countSet = v, true
 		}
 	}
-	a.svc.CPU, a.svc.MemoryMB = c.resources(n, s)
+	a.svc.CPU, a.svc.MemoryMB, a.svc.MemoryMaxMB = c.resources(n, s)
+	if a.svc.MemoryMaxMB > 0 {
+		c.warn(n, "memory reservation %d MB with a limit of %d MB: memory_max_mb needs memory oversubscription in Nomad (%s)",
+			a.svc.MemoryMB, a.svc.MemoryMaxMB, app.MemoryOversubscriptionHint)
+	}
 
 	// Volumes.
 	c.volumes(n, s, a)

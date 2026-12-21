@@ -1,0 +1,24 @@
+services:
+  api:
+    image: ghcr.io/acme/api:2
+    ports: ["8080:8080"]
+    deploy:
+      resources:
+        reservations: {memory: 256M}
+        limits: {cpus: "1", memory: 1G}
+  batch:
+    image: ghcr.io/acme/batch:2
+    mem_reservation: 128m
+    mem_limit: 512m
+  plain:
+    image: ghcr.io/acme/plain:2
+    deploy:
+      resources:
+        reservations: {memory: 512M}
+        limits: {memory: 512M}
+  db:
+    image: postgres:16
+    deploy:
+      resources:
+        reservations: {memory: 256M}
+        limits: {memory: 1G}
