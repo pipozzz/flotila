@@ -998,6 +998,26 @@ data, so only the project's admins get them.
   backup script instead (a flag in the job's variable) was rejected: a
   scheduled run starting at the same time would pick it up, and clearing
   the variable while the backup runs restarts its task.
+- **Restoring single tables**: no scratch database. Postgres dumps are
+  custom format, so a list file of the chosen `TABLE`/`TABLE DATA` entries
+  makes `pg_restore -L` write just them as SQL; awk renames the `CREATE
+  TABLE` and `COPY` lines (each on a line of its own, data lines skipped)
+  and fails unless it renamed both of every table, so a copy is never loaded
+  under the live name; `psql --single-transaction` makes a failure change
+  nothing. MySQL dumps are text, filtered by mysqldump's per-table
+  comments; foreign keys and check constraints are dropped from new
+  copies because their names are unique per database. Replace keeps the
+  live structure and swaps rows (DELETE + the backup's data, triggers and
+  FK actions off, one transaction): restoring a table's DDL would drop
+  indexes and grants pg_restore -t does not bring back. Its safety copy is
+  taken inside the same job (prestart dump, a restic task that writes a
+  marker the restore task waits for), not by forcing the scheduled backup:
+  no loop or record has to carry the restore over a wait, and it backs up
+  only what changes. It is tagged `pre-restore--<db>`, not with the
+  database's tag, so `forget --keep-daily` never takes it for the day's full
+  backup. Names are plain identifiers checked against the snapshot's list
+  (a job, cached per database in `flotila/backup-tables/<db>` so the
+  restore after the dialog needs none) and again by the script.
 - **Restore drills** (`backup.drill`, any kind): a periodic job per
   database in `flotila-system` (`flotila-drill-<id>`) restores the newest
   snapshot into a throwaway database inside its own allocation and runs a

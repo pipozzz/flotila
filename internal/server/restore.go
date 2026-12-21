@@ -31,9 +31,12 @@ type snapshot struct {
 	Original string `json:"original,omitempty"`
 	// Pinned: tagged flotila-pinned, kept by retention; Pin says who
 	// pinned it and why (server/backuppins.go).
-	Pinned bool             `json:"pinned,omitempty"`
-	Pin    *store.BackupPin `json:"pin,omitempty"`
-	Node   string           `json:"node,omitempty"` // where the backup ran
+	Pinned bool `json:"pinned,omitempty"`
+	// PreRestore: the tables a table restore replaced, backed up first
+	// (tag pre-restore--<db>, server/tablerestore.go).
+	PreRestore bool             `json:"pre_restore,omitempty"`
+	Pin        *store.BackupPin `json:"pin,omitempty"`
+	Node       string           `json:"node,omitempty"` // where the backup ran
 	// Service: whose volumes the snapshot holds (backup kind volumes).
 	Service string `json:"service,omitempty"`
 	// Size: the bytes backed up (restic 0.17+ records it in the summary).
@@ -69,7 +72,13 @@ func (s *Server) listBackups(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, fmt.Errorf("from: no %s database %q", d.Kind, from))
 		return
 	}
-	s.snapshots(w, from)
+	// With the pre-restore backups of table restores into it.
+	snaps, code, err := s.listSnapshots(from, from, render.PreRestoreTag(from))
+	if err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	writeJSON(w, s.withPins(from, "", snaps))
 }
 
 func (s *Server) listAppBackups(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +135,9 @@ func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]sn
 			if t == render.PinTag {
 				snaps[i].Pinned = true
 			}
+			if strings.HasPrefix(t, render.PreRestoreTag("")) {
+				snaps[i].PreRestore = true
+			}
 			if n, ok := strings.CutPrefix(t, render.NodeTag); ok {
 				snaps[i].Node = n
 			}
@@ -148,12 +160,17 @@ type restoreReq struct {
 	// place).
 	Mask bool   `json:"mask"`
 	From string `json:"from"`
+	// Tables (databases): restore only these (server/tablerestore.go);
+	// Target "rename" (default) or "original", Replace their rows.
+	Tables  []string `json:"tables"`
+	Target  string   `json:"target"`
+	Replace bool     `json:"replace"`
 }
 
 // restoreBody parses the request and refuses a second restore in flight.
 func (s *Server) restoreBody(w http.ResponseWriter, r *http.Request, name string) (restoreReq, bool) {
 	var body restoreReq
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil || !snapRe.MatchString(body.Snapshot) {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 16384)).Decode(&body); err != nil || !snapRe.MatchString(body.Snapshot) {
 		httpErr(w, 400, errors.New(`body must be {"snapshot": "<restic snapshot id>"}`))
 		return body, false
 	}
@@ -205,6 +222,10 @@ func (s *Server) restoreDB(w http.ResponseWriter, r *http.Request) {
 	}
 	body, ok := s.restoreBody(w, r, name)
 	if !ok {
+		return
+	}
+	if len(body.Tables) > 0 || body.Target != "" || body.Replace {
+		s.restoreTables(w, r, d, body)
 		return
 	}
 	// The restore finds the database through its passing service: a database
@@ -329,6 +350,8 @@ type restoreView struct {
 	Snapshot string `json:"snapshot"`
 	Status   string `json:"status"` // queued | running | succeeded | failed
 	Logs     string `json:"logs,omitempty"`
+	// Tables: a table restore's tables (as in the backup).
+	Tables []string `json:"tables,omitempty"`
 
 	submitted time.Time
 }
@@ -343,7 +366,7 @@ func (s *Server) getRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	if al != nil {
 		var b strings.Builder
-		for _, t := range []string{"fetch", "restore"} {
+		for _, t := range []string{"fetch", "predump", "presave", "restore"} {
 			for _, typ := range []string{"stdout", "stderr"} {
 				if txt, _ := s.allocLogs(al, t, typ); strings.TrimSpace(txt) != "" {
 					fmt.Fprintf(&b, "── %s %s\n%s\n", t, typ, strings.TrimRight(txt, "\n"))
@@ -362,6 +385,9 @@ func (s *Server) restoreState(name string) (*restoreView, *api.AllocationListStu
 		return nil, nil
 	}
 	v := &restoreView{ID: job.Meta["flotila.restore"], Snapshot: job.Meta["flotila.snapshot"], Status: "queued"}
+	if t := job.Meta["flotila.tables"]; t != "" {
+		v.Tables = strings.Split(t, ",")
+	}
 	if job.SubmitTime != nil {
 		v.submitted = time.Unix(0, *job.SubmitTime)
 	}

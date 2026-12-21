@@ -15964,6 +15964,157 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(204, "DELETE", "/api/git/connections/br", nil)
 	})
 
+	run("table restore", func(t *testing.T) {
+		// Restoring single tables: the refusals before any job, the jobs
+		// Nomad must accept (rename, replace with its pre-restore backup,
+		// mariadb). With FLOTILA_IT_RESTIC a postgres backup's table comes
+		// back next to the live one, a restore under its own name is
+		// refused by the script, and a replace brings the rows back after
+		// a pre-restore backup.
+		root.t = t
+		const p = "ittables"
+		pg, rd := p+"--prod--main", p+"--prod--cache"
+		repo := os.Getenv("FLOTILA_IT_RESTIC")
+		if repo != "" {
+			old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+			if err := s.store.PutVar(render.SystemNamespace, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": "it"}); err != nil {
+				t.Fatal(err)
+			}
+			defer s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+		}
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+pg+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/dbs/"+rd+"?purge_data=true", nil)
+		bk := map[string]any{"schedule": "0 3 * * *", "keep_daily": 3}
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": bk})
+		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis", "backup": bk})
+
+		root.must(422, "GET", "/api/dbs/"+rd+"/backups/abcd1234/tables", nil) // redis: no tables
+		root.must(400, "GET", "/api/dbs/"+pg+"/backups/not-an-id/tables", nil)
+		root.must(422, "GET", "/api/dbs/"+pg+"/backups/abcd1234/tables?repo=other", nil)
+		root.must(422, "GET", "/api/dbs/"+pg+"/backups/abcd1234/tables?from="+rd, nil) // another kind
+		many := make([]string, 51)
+		for i := range many {
+			many[i] = fmt.Sprintf("t%d", i)
+		}
+		for _, b := range []map[string]any{
+			{"tables": []string{"users"}, "target": "elsewhere"},
+			{"tables": []string{"users"}, "replace": true}, // replace needs target original
+			{"tables": []string{"users; DROP TABLE x"}},
+			{"tables": []string{`"users"`}},
+			{"tables": []string{"users"}, "mask": true},
+			{"target": "original"}, // no tables
+			{"tables": many},
+			{"tables": []string{"users"}, "from": rd},
+		} {
+			b["snapshot"] = "abcd1234"
+			root.must(422, "POST", "/api/dbs/"+pg+"/restore", b)
+		}
+		root.must(422, "POST", "/api/dbs/"+rd+"/restore", map[string]any{"snapshot": "abcd1234", "tables": []string{"k"}})
+
+		// The jobs as Nomad sees them.
+		d, err := s.store.GetDB(pg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		my := &app.Database{ID: p + "--prod--my", Name: "my", Kind: "mariadb", Version: "11"}
+		for _, j := range []*api.Job{
+			render.TableRestoreJob(d, "r1", "abcd1234", render.TableRestore{Tables: app.TableTargets("postgres", []string{"public.users"}, app.TablesRename, "1"), Target: app.TablesRename}),
+			render.TableRestoreJob(d, "r2", "abcd1234", render.TableRestore{Tables: app.TableTargets("postgres", []string{"public.users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
+			render.TableRestoreJob(my, "r3", "abcd1234", render.TableRestore{Tables: app.TableTargets("mariadb", []string{"users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
+			render.TablesJob(d, "q1", "abcd1234"),
+		} {
+			if j.Region == nil || *j.Region == "" { // Register fills it in; Validate does not
+				j.Region = new(string)
+				*j.Region = "global"
+			}
+			if res, _, err := nc.Jobs().Validate(j, sysW); err != nil || res.Error != "" || len(res.ValidationErrors) > 0 {
+				t.Fatalf("job %s: %v %+v", *j.ID, err, res)
+			}
+		}
+
+		if repo == "" {
+			// No repository: the snapshot is not found (or restic fails).
+			if code, out := root.call("GET", "/api/dbs/"+pg+"/backups/abcd1234/tables", nil); code != 404 && code != 502 {
+				t.Fatalf("tables without a repository: %d %v", code, out)
+			}
+			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
+			return
+		}
+		waitHealthy(t, root, "dbs", pg, 0)
+		psql := func(sql string) string {
+			t.Helper()
+			return allocExec(t, nc, pg, "postgres", "psql", "-U", "app", "-d", "main", "-tAc", sql)
+		}
+		psql("CREATE TABLE users (id int PRIMARY KEY, name text); CREATE TABLE orders (id int, user_id int REFERENCES users); " +
+			"INSERT INTO users VALUES (1, 'ana'), (2, 'bo'); INSERT INTO orders VALUES (10, 1)")
+		root.must(200, "POST", "/api/dbs/"+pg+"/backups", nil)
+		var snap string
+		for deadline := time.Now().Add(5 * time.Minute); snap == ""; time.Sleep(3 * time.Second) {
+			if list := root.must(200, "GET", "/api/dbs/"+pg+"/backups", nil).([]any); len(list) > 0 {
+				snap = fmt.Sprint(get(list, 0, "short_id"))
+			} else if time.Now().After(deadline) {
+				t.Fatal("no backup")
+			}
+		}
+		tl := root.must(200, "GET", "/api/dbs/"+pg+"/backups/"+snap+"/tables", nil)
+		if fmt.Sprint(get(tl, "tables")) != "[public.orders public.users]" {
+			t.Fatalf("tables: %v", tl)
+		}
+		root.must(422, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"nope"}})
+		psql("DELETE FROM orders; UPDATE users SET name = 'changed'")
+		wait := func(id string) map[string]any {
+			t.Helper()
+			for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(3 * time.Second) {
+				v := root.must(200, "GET", "/api/dbs/"+pg+"/restore", nil).(map[string]any)
+				if v["id"] == id && (v["status"] == "succeeded" || v["status"] == "failed") {
+					return v
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("restore %s: %v", id, v)
+				}
+			}
+		}
+		out := root.must(200, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"users"}})
+		as := fmt.Sprint(get(out, "tables", 0, "as"))
+		if !strings.HasPrefix(as, "public.users_restored_") {
+			t.Fatalf("rename: %v", out)
+		}
+		if v := wait(fmt.Sprint(get(out, "restore_id"))); v["status"] != "succeeded" || fmt.Sprint(v["tables"]) != "[public.users]" {
+			t.Fatalf("rename restore: %v", v)
+		}
+		if n := psql(`SELECT string_agg(name, ',' ORDER BY id) FROM "` + strings.TrimPrefix(as, "public.") + `"`); n != "ana,bo" {
+			t.Fatalf("restored copy: %q", n)
+		}
+		if n := psql("SELECT count(*) FROM users WHERE name = 'changed'"); n != "2" {
+			t.Fatalf("the live table changed: %q", n)
+		}
+		// Under its own name: refused by the restore (it exists).
+		out = root.must(200, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"public.users"}, "target": "original"})
+		if v := wait(fmt.Sprint(get(out, "restore_id"))); v["status"] != "failed" {
+			t.Fatalf("original over an existing table: %v", v)
+		}
+		// Replace: the rows come back, the live ones are backed up first.
+		out = root.must(200, "POST", "/api/dbs/"+pg+"/restore", map[string]any{"snapshot": snap, "tables": []string{"users", "orders"}, "target": "original", "replace": true})
+		if get(out, "pre_restore_tag") != render.PreRestoreTag(pg) {
+			t.Fatalf("replace: %v", out)
+		}
+		if v := wait(fmt.Sprint(get(out, "restore_id"))); v["status"] != "succeeded" {
+			t.Fatalf("replace restore: %v", v)
+		}
+		if n := psql("SELECT string_agg(name, ',' ORDER BY id) FROM users") + "/" + psql("SELECT count(*) FROM orders"); n != "ana,bo/1" {
+			t.Fatalf("after replace: %q", n)
+		}
+		pre := false
+		for _, sn := range root.must(200, "GET", "/api/dbs/"+pg+"/backups", nil).([]any) {
+			pre = pre || get(sn, "pre_restore") == true
+		}
+		if !pre {
+			t.Fatal("no pre-restore backup listed")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

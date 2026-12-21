@@ -4204,11 +4204,31 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const vol = def?.backup?.kind === 'volumes' ? def.services.find((v) => v.volumes?.length) : null
     return vol ? list.map((x) => ({ ...x, tags: [...x.tags, 'flotila-svc=' + vol.name], service: vol.name })) : list
   }
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/backups\/([^/]+)\/tables$/))) {
+    const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
+    if (me.role !== 'admin') fail(403, 'forbidden: needs the admin role')
+    if (!['postgres', 'mysql', 'mariadb'].includes(d?.kind)) fail(422, `${d?.kind} backups do not restore table by table (postgres, mysql and mariadb do)`)
+    await wait(1200) // a short job fetches the dump and lists it
+    return { snapshot: decodeURIComponent(m[2]), kind: d.kind, tables: mockBackupTables(d.kind) }
+  }
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/restore$/))) {
     const id = decodeURIComponent(m[2])
     const cur = restores[id]
     if (method === 'GET') return cur ? restoreView(cur) : {}
     if (cur && restoreView(cur).status !== 'succeeded') fail(409, `restore ${cur.id} is still running`)
+    if (body?.tables?.length) {
+      const d = dbs.find((x) => x.id === id), avail = mockBackupTables(d?.kind)
+      const target = body.target || 'rename'
+      if (body.replace && target !== 'original') fail(422, 'replace: only with target "original"')
+      const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
+      const tables = body.tables.map((t) => {
+        const n = d.kind === 'postgres' && !t.includes('.') ? 'public.' + t : t
+        if (!avail.includes(n)) fail(422, `tables: ${n} is not in the backup`)
+        return { table: n, as: target === 'original' ? n : `${n}_restored_${stamp}` }
+      })
+      restores[id] = { id: 'r' + Date.now().toString(36), snapshot: body.snapshot, started: Date.now(), kind: m[1], target: id, tables }
+      return { name: id, restore_id: restores[id].id, snapshot: body.snapshot, target, replace: !!body.replace, tables, ...(body.replace ? { pre_restore_tag: 'pre-restore--' + id } : {}) }
+    }
     if (body?.service && !(defs[id] ?? appDetail(id)?.app)?.services?.find((v) => v.name === body.service)?.volumes?.length) fail(422, 'service: the service whose volumes the snapshot holds')
     restores[id] = { id: 'r' + Date.now().toString(36), snapshot: body.snapshot, started: Date.now(), kind: m[1], target: body.service ? `${id} (service ${body.service})` : id }
     return { name: id, restore_id: restores[id].id }
@@ -4599,17 +4619,23 @@ function snapshotsOf(id, isApp) {
     return { id: sid, short_id: sid.slice(0, 8), time: t.toISOString(), tags: [id], node: isApp ? 'node-2' : undefined }
   })
 }
+function mockBackupTables(kind) {
+  const names = ['customers', 'order_items', 'orders', 'products', 'schema_migrations', 'sessions', 'users']
+  return kind === 'postgres' ? [...names.map((n) => 'public.' + n), 'billing.invoices', 'billing.payments'].sort() : names
+}
 function restoreView(r) {
   const s = (Date.now() - r.started) / 1000
   const steps = [
     [1, '── fetch stdout', 'restoring snapshot ' + r.snapshot.slice(0, 8) + ' of ' + r.target],
     [3, '', 'repository 7c1e2f opened (version 2, compression level auto)'],
     [5, '', r.kind === 'apps' ? 'restoring 1,284 files (212.6 MiB) to /srv/ghost/content' : 'downloading dump.sql.zst (48.3 MiB)'],
-    [8, '── restore stdout', r.kind === 'apps' ? 'removed 3 files not in the snapshot' : 'DROP TABLE … CREATE TABLE … COPY 184213'],
+    ...(r.tables ? [[8, '── restore stdout', `flotila: restoring tables ${r.tables.map((x) => x.table).join(', ')} of ${r.snapshot.slice(0, 8)}`],
+      ...r.tables.map((x, i) => [9 + i * 0.3, '', `flotila: table ${x.table} as ${x.as}: ${1200 + i * 317} rows`])]
+      : [[8, '── restore stdout', r.kind === 'apps' ? 'removed 3 files not in the snapshot' : 'DROP TABLE … CREATE TABLE … COPY 184213']]),
     [11, '', 'done in ' + (r.kind === 'apps' ? '9.4s' : '10.2s')],
   ]
   const logs = steps.filter(([t]) => s >= t).flatMap(([, h, l]) => (h ? [h, l] : [l])).join('\n')
-  return { id: r.id, snapshot: r.snapshot, status: s < 1 ? 'queued' : s < 12 ? 'running' : 'succeeded', logs }
+  return { id: r.id, snapshot: r.snapshot, status: s < 1 ? 'queued' : s < 12 ? 'running' : 'succeeded', logs, ...(r.tables ? { tables: r.tables.map((x) => x.table) } : {}) }
 }
 
 // ---- the event log and project webhooks ----

@@ -800,7 +800,15 @@ memory used now summed over the running allocations' metrics against the
 reservation (+ `memory_max_mb`), restarts of the current instances, status;
 one job list, one allocation list, two Prometheus queries; `flotila top`
 redraws it with ANSI (`-sort`, `-n`, `-once`, `-json`), Live usage card on
-the project page; `server/usage.go`, `cmd/flotila/top.go`, docs/guide/cli.md).
+the project page; `server/usage.go`, `cmd/flotila/top.go`, docs/guide/cli.md); restoring single tables (postgres, mysql, mariadb:
+`POST /api/dbs/{id}/restore` with `tables`, `target` rename
+(`<table>_restored_<time>`) or original, `replace` rows after a pre-restore
+dump backed up with tag `pre-restore--<db>` in the same job; postgres
+`pg_restore -L` of a list + awk rename + `psql -1`, mysql awk over the dump;
+`GET .../backups/{snapshot}/tables` by a short job, cached in
+`flotila/backup-tables/<db>`; admin, audited; restore dialog's "Only these
+tables", `flotila db restore -table`; `app/tablerestore.go`,
+`render/tablerestore.go`, `server/tablerestore.go`, docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

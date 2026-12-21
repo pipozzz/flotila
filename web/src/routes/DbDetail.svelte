@@ -248,7 +248,7 @@
       </div>
     {:else if tab === 'backups' && !k.noBackup}
       {#if detail}
-        <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
+        <Backups o={{ kind: 'dbs', id, name: detail.db.name, engine: detail.db.kind, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),
           target: `${detail.db.name} (${ids.project} / ${ids.environment})`,
           warn: redisLike(detail.db.kind) ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
             : detail.db.kind === 'libsql' ? 'All tables and views are replaced by the ones in the backup, in one transaction. Apps stay running.'
