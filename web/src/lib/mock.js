@@ -346,6 +346,64 @@ function mockRedisKeys(db) {
   return { db, keys, scanned: db === 1 ? 1204 : 20000, total: db === 1 ? 1204 : 412009, sampled: db !== 1, ms: db === 1 ? 84 : 2011 }
 }
 
+// Redis key browser: a small key space per database of each cache, a
+// glob pattern, pages of 25, previews and admin writes.
+const redisStores = {}
+function redisStore(id, db) {
+  const st = (redisStores[`${id}/${db}`] ??= new Map())
+  if (st.size || st.seeded) return st
+  st.seeded = true
+  const hex = (t) => [...new TextEncoder().encode(t)].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const put = (key, type, value, ttl_ms = -1, extra = {}) => st.set(extra.key_hex ?? hex(key), { key, key_hex: extra.key_hex ?? hex(key), type, value, ttl_ms, ...extra })
+  if (db === 1) { put('config:flags', 'hash', [['dark_mode', 'on'], ['beta_checkout', 'off']]); return st }
+  for (let i = 1; i <= 60; i++) put(`session:${(0x9f1c2a + i * 7919).toString(16)}`, 'string', JSON.stringify({ user: 1000 + i, cart: i % 4, csrf: 'b1946ac92492d2347c6235b4d2611184' }), 1630000 - i * 9000)
+  for (let i = 1; i <= 12; i++) put(`user:${i}:profile`, 'hash', [['name', ['Jana', 'Peter', 'Eva', 'Marek'][i % 4] + ' ' + i], ['plan', i % 3 ? 'free' : 'pro'], ['created', '2026-11-0' + (i % 9 + 1)]])
+  put('catalog:all', 'hash', Array.from({ length: 50 }, (_, i) => [`sku-${1000 + i}`, JSON.stringify({ price: 9.9 + i, stock: 40 - i })]), -1, { length: 18234 })
+  put('leaderboard', 'zset', Array.from({ length: 10 }, (_, i) => [`player-${i + 1}`, String(9800 - i * 431)]), -1, { length: 41210 })
+  put('queue:emails', 'list', ['{"to":"ann@example.com","template":"welcome"}', '{"to":"bob@example.com","template":"receipt"}', '{"to":"eva@example.com","template":"reset"}'], -1, { length: 2311 })
+  put('online', 'set', ['user:3', 'user:7', 'user:12'])
+  put('events', 'stream', [['1766300000000-0', [['type', 'signup'], ['user', '12']]], ['1766300004211-0', [['type', 'order'], ['user', '7'], ['total', '42.90']]]], -1, { length: 88120 })
+  put('rate:10.0.2.14', 'zset', [['1766300100', '1766300100'], ['1766300101', '1766300101']], 52000)
+  put('greeting', 'string', 'Ahoj, svet!')
+  put('report:latest', 'string', 'x'.repeat(1024), -1, { length: 48211 })
+  put('img\\xff\\xd8', 'string', '\\xff\\xd8\\xff\\xe0\\x00\\x10JFIF', -1, { key_hex: '696d67ffd8', binary: true, vbinary: true })
+  return st
+}
+function mockRedisBrowse(id, q) {
+  const db = +(q.get('db') ?? 0), pattern = q.get('pattern') || '*', from = +(q.get('cursor') ?? 0)
+  const re = new RegExp('^' + pattern.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$')
+  const all = [...redisStore(id, db).values()]
+  const page = []
+  let i = from
+  for (; i < all.length && page.length < 25; i++) if (re.test(all[i].key)) page.push(all[i])
+  const next = i >= all.length ? '0' : String(i)
+  const size = (k) => (k.type === 'string' ? (k.length ?? k.value.length) + 56 : (k.length ?? k.value.length) * 72 + 96)
+  return { db, pattern, cursor: next, ms: 6 + page.length,
+    keys: page.map((k) => ({ key: k.key, key_hex: k.key_hex, ...(k.binary ? { binary: true } : {}), type: k.type, ttl_ms: k.ttl_ms, bytes: size(k) })) }
+}
+function mockRedisKey(id, method, q, body) {
+  const db = method === 'GET' ? +(q.get('db') ?? 0) : body?.db ?? 0
+  const st = redisStore(id, db), kh = method === 'GET' ? q.get('key_hex') : body?.key_hex
+  const k = st.get(kh)
+  if (!k) fail(404, `no key in db ${db}`)
+  if (method === 'POST') {
+    if (body.action === 'expire') { if (!(body.ttl_s >= 1)) fail(422, 'ttl_s: 1-315360000 seconds'); k.ttl_ms = body.ttl_s * 1000 }
+    else if (body.action === 'persist') k.ttl_ms = -1
+    else if (body.action === 'delete') st.delete(kh)
+    else fail(422, 'action: expire, persist or delete')
+    return { db, key: k.key, key_hex: kh, action: body.action, changed: true }
+  }
+  const b = (t, bin) => ({ text: t.length > 1024 ? t.slice(0, 1024) : t, size: t.length, ...(t.length > 1024 ? { truncated: true } : {}), ...(bin ? { binary: true } : {}) })
+  const len = k.length ?? (k.type === 'string' ? k.value.length : k.value.length)
+  const base = { db, key: k.key, key_hex: kh, ...(k.binary ? { binary: true } : {}), type: k.type, ttl_ms: k.ttl_ms, length: len, items: [] }
+  if (k.type === 'string') return { ...base, bytes: len + 56, value: { ...b(k.value, k.vbinary), size: len, ...(len > k.value.length ? { truncated: true } : {}) }, more: false }
+  const items = k.value.slice(0, 50).map((v) => k.type === 'hash' ? { field: b(v[0]), value: b(v[1]) }
+    : k.type === 'zset' ? { value: b(v[0]), score: v[1] }
+    : k.type === 'stream' ? { id: v[0], fields: v[1].map(([f, x]) => ({ field: b(f), value: b(x) })) }
+    : { value: b(v) })
+  return { ...base, bytes: len * 72 + 96, items, more: len > items.length }
+}
+
 // Postgres maintenance: dead rows, bloat estimates, XID age and runs; a
 // started run finishes about 8 seconds later.
 const maintRuns = {}
@@ -3542,6 +3600,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/(cancel|terminate)$/))) return { pid: +m[2], action: m[3] }
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/connections\/(\d+)\/kill$/))) { redisKilled.add(`${decodeURIComponent(m[1])}/${m[2]}`); return { pid: +m[2], action: 'kill' } }
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys$/))) return mockRedisKeys(+(url.searchParams.get('db') ?? 0))
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/keys\/browse$/))) return mockRedisBrowse(decodeURIComponent(m[1]), url.searchParams)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/insights\/key$/))) return mockRedisKey(decodeURIComponent(m[1]), method, url.searchParams, body)
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/promote$/))) return promoteDB(decodeURIComponent(m[1]), body?.member)
   if (method === 'POST' && (m = p.match(/^\/api\/dbs\/([^/]+)\/resync$/))) {
     const id = decodeURIComponent(m[1])

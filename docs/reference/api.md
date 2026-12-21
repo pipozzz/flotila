@@ -1224,6 +1224,25 @@ GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys o
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,
                                  ttl_ms (-1: none)}] (top 50),"scanned","total","sampled"
                                  (stopped before the end),"ms"}
+GET    /api/dbs/{id}/insights/keys/browse[?db=0&pattern=*&cursor=0&count=100]   redis
+                                 (deployer): a page of keys matching a SCAN pattern, at least
+                                 count (1-500) unless the scan ends or 2 s pass (one SCAN step
+                                 may add more) → {"db","pattern","cursor" (the next page's;
+                                 "0": the end),"keys" [{key (text; escaped when not UTF-8),
+                                 key_hex (the exact bytes),binary,type,ttl_ms (-1: none),
+                                 bytes (MEMORY USAGE)}],"ms"}; 400 for a bad cursor or count
+GET    /api/dbs/{id}/insights/key?key=…|key_hex=…[&db=0]   redis (deployer): a key's preview
+                                 → {"db","key","key_hex","binary","type","ttl_ms","bytes",
+                                 "length" (string: bytes; collections: items; -1: unknown),
+                                 "value" (string: {text,binary,size,truncated}, the first 1
+                                 KiB),"items" (the first 50: list/set {value}, hash {field,
+                                 value}, zset {value,score}, stream {id,fields [{field,
+                                 value}]}; strings cut at 1 KiB),"more"}; 404 without the key
+POST   /api/dbs/{id}/insights/key   {"db","key"|"key_hex","action" expire|persist|delete,
+                                 "ttl_s" (expire: 1-315360000)} redis (admin): EXPIRE, PERSIST
+                                 or UNLINK → {"db","key","key_hex","action","changed","ttl_s"};
+                                 404 without the key; in the audit log with the key; see
+                                 [Key browser](/guide/databases#key-browser)
 POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's admin) a statement
                                  in the primary (postgres, mysql, mariadb; redis: a command):
                                  {"columns","rows" [[string]],"truncated" (over 1000 rows),

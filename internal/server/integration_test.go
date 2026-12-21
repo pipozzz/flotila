@@ -13066,6 +13066,109 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 	})
 
+	run("redis key browser", func(t *testing.T) {
+		// Keys by pattern a page at a time, a value preview, a binary key
+		// by its hex, and an admin's TTL, persist and delete (audited).
+		root.t = t
+		const p = "itrkeys"
+		id := p + "--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "redis", "memory_mb": 128})
+		waitHealthy(t, root, "dbs", id, 0)
+		cli := func(args ...string) string {
+			return allocExec(t, nc, id, "redis", append([]string{"sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, "redis-cli"}, args...)...)
+		}
+		cli("EVAL", "for i = 1, 150 do redis.call('SET', 'user:' .. i, 'name ' .. i) end", "0")
+		cli("RPUSH", "queue:mail", "a", "b", "c")
+		cli("HSET", "config", "mode", "dark", "lang", "sk")
+		cli("ZADD", "board", "10", "ann", "20", "bob")
+		cli("EVAL", "redis.call('SET', 'bin' .. string.char(255, 0, 10) .. 'key', 'x' .. string.char(254))", "0")
+		cli("SET", "user:big", strings.Repeat("y", 5000))
+
+		// Pages of a pattern: every user key once, and no other key.
+		seen := map[string]bool{}
+		cursor, pages := "0", 0
+		for {
+			pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern="+url.QueryEscape("user:*")+"&count=40&cursor="+cursor, nil)
+			for _, k := range get(pg, "keys").([]any) {
+				name := fmt.Sprint(get(k, "key"))
+				if !strings.HasPrefix(name, "user:") || get(k, "type") != "string" || get(k, "ttl_ms") != float64(-1) {
+					t.Fatalf("browse key %v", k)
+				}
+				seen[name] = true
+			}
+			cursor = fmt.Sprint(get(pg, "cursor"))
+			if pages++; cursor == "0" || pages > 50 {
+				break
+			}
+		}
+		if len(seen) != 151 || pages < 2 {
+			t.Fatalf("browse: %d keys in %d pages", len(seen), pages)
+		}
+		root.must(400, "GET", "/api/dbs/"+id+"/insights/keys/browse?cursor=x", nil)
+		root.must(400, "GET", "/api/dbs/"+id+"/insights/keys/browse?count=0", nil)
+		// The binary key: shown escaped, addressed by its hex.
+		pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern=bin*", nil)
+		if get(pg, "keys", 0, "key") != `bin\xff\x00\nkey` || get(pg, "keys", 0, "binary") != true {
+			t.Fatalf("binary key %v", pg)
+		}
+		binHex := fmt.Sprint(get(pg, "keys", 0, "key_hex"))
+		if binHex != "62696eff000a6b6579" {
+			t.Fatalf("binary key hex %v", pg)
+		}
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key_hex="+binHex, nil); get(k, "value", "text") != `x\xfe` || get(k, "value", "binary") != true {
+			t.Fatalf("binary value %v", k)
+		}
+		// Previews.
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=user:big", nil); get(k, "length") != float64(5000) || get(k, "value", "truncated") != true || len(fmt.Sprint(get(k, "value", "text"))) != 1024 {
+			t.Fatalf("string preview %v", get(k, "length"))
+		}
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=queue:mail", nil); get(k, "type") != "list" || get(k, "items", 2, "value", "text") != "c" || get(k, "more") != false {
+			t.Fatalf("list preview %v", k)
+		}
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=config", nil); get(k, "type") != "hash" || len(get(k, "items").([]any)) != 2 {
+			t.Fatalf("hash preview %v", k)
+		}
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=board", nil); get(k, "items", 1, "value", "text") != "bob" || get(k, "items", 1, "score") != "20" {
+			t.Fatalf("zset preview %v", k)
+		}
+		root.must(404, "GET", "/api/dbs/"+id+"/insights/key?key=nope", nil)
+		root.must(400, "GET", "/api/dbs/"+id+"/insights/key", nil)
+
+		// An admin's TTL, persist and delete.
+		w := func(code int, body map[string]any) any {
+			t.Helper()
+			return root.must(code, "POST", "/api/dbs/"+id+"/insights/key", body)
+		}
+		w(422, map[string]any{"key": "user:1", "action": "expire"})
+		w(422, map[string]any{"key": "user:1", "action": "rename"})
+		w(404, map[string]any{"key": "nope", "action": "delete"})
+		w(200, map[string]any{"key": "user:1", "action": "expire", "ttl_s": 3600})
+		if k := root.must(200, "GET", "/api/dbs/"+id+"/insights/key?key=user:1", nil); get(k, "ttl_ms").(float64) <= 3500e3 {
+			t.Fatalf("ttl %v", get(k, "ttl_ms"))
+		}
+		if r := w(200, map[string]any{"key": "user:1", "action": "persist"}); get(r, "changed") != true {
+			t.Fatalf("persist %v", r)
+		}
+		if out := cli("TTL", "user:1"); out != "-1" {
+			t.Fatalf("ttl after persist %q", out)
+		}
+		w(200, map[string]any{"key_hex": binHex, "action": "delete"})
+		w(200, map[string]any{"key": "queue:mail", "action": "delete"})
+		if out := cli("EXISTS", "queue:mail"); out != "0" {
+			t.Fatalf("deleted key exists: %q", out)
+		}
+		if pg := root.must(200, "GET", "/api/dbs/"+id+"/insights/keys/browse?pattern=bin*", nil); len(get(pg, "keys").([]any)) != 0 {
+			t.Fatalf("deleted binary key %v", pg)
+		}
+		evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project="+p+"&limit=50", nil))
+		if !strings.Contains(evs, `redis key \"user:1\" in db 0: expire 3600s`) && !strings.Contains(evs, `redis key "user:1" in db 0: expire 3600s`) {
+			t.Fatalf("audit: %v", evs)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -1617,6 +1617,19 @@ early (`sampled`), since a bigger key may be beyond the budget.
 `maxmemory` and the policy are command-line options, not `CONFIG SET`:
 the job spec stays the truth, and a restart is cheap with the AOF.
 
+The key browser (`server/rediskeys.go`) uses the same exec and the same
+batching: a page is `SCAN … MATCH` steps in one `EVAL` per batch, looped
+by the server until enough keys match or 2 s pass, with redis's own
+cursor handed to the client (no server-side state, any replica serves
+the next page). Redis keys are binary but the exec API carries argv as
+JSON strings, so keys and patterns go to the scripts hex-encoded (`ARGV`,
+decoded in Lua) and come back hex-encoded inside cjson's output; nothing
+of a key is ever on a shell line, and `key_hex` addresses a key whose
+name is not UTF-8. Previews are capped in the script (50 items, 1 KiB per
+string) so a huge value never crosses the exec. Writes are a fixed set
+(EXPIRE, PERSIST, UNLINK) for the project's admin, not the SQL console's
+write mode, so the audit record names the key and the action.
+
 ### Postgres maintenance
 
 Maintenance reuses the insights' exec: bloat is an estimate from

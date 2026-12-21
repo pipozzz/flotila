@@ -669,6 +669,34 @@ reads with `redis-cli` in the database's task, with the stored password
 (the current one after a [rotation](#password-rotation)), and needs the
 deployer role in the project.
 
+### Key browser
+
+The **Keys** card on the same tab browses one database number by a
+pattern (`user:*`, `session:??`, `[ab]*`: redis's glob syntax). Each page
+is a `SCAN … MATCH` in a Lua script that also reads every key's type, TTL
+and `MEMORY USAGE` (sampled for big collections), run in steps until
+about 100 keys match, the scan is through, or 2 seconds passed; **Load
+more** continues from the returned cursor. A sparse pattern on a big
+database can return a short or empty page before the end: the cursor
+tells whether more of the key space is left.
+
+Opening a key shows a preview: a string's first 1 KiB, or the first 50
+items of a list, set, hash (field and value), sorted set (member and
+score) or stream (entry ID and fields), each cut at 1 KiB, with the full
+size or item count. Other types (from modules) show only the type, TTL
+and memory.
+
+Key names and values are binary-safe in redis. Text that is not UTF-8 is
+shown with escapes (`img\xff\xd8`) and marked **binary**; the API also
+returns each key's exact bytes as `key_hex`, which the other key routes
+accept, so such a key can still be opened, changed or deleted.
+
+The project's admin can set a key's TTL (in seconds), **Persist** it
+(remove the TTL) or **Delete** it (`UNLINK`); each change is in the audit
+log with the key and the database number. Browsing and previews need the
+deployer role, like the rest of the tab, and show values: grant it with
+that in mind.
+
 ### Memory limit
 
 Without a limit redis grows until the container's memory (`memory_mb`)

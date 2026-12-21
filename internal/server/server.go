@@ -529,6 +529,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
 	mux.HandleFunc("POST /api/dbs/{name}/insights/reset", s.need(D, s.resetInsights))
 	mux.HandleFunc("GET /api/dbs/{name}/insights/keys", s.need(D, s.redisBigKeys))
+	mux.HandleFunc("GET /api/dbs/{name}/insights/keys/browse", s.need(D, s.redisBrowseKeys))
+	mux.HandleFunc("GET /api/dbs/{name}/insights/key", s.need(D, s.redisGetKey))
+	mux.HandleFunc("POST /api/dbs/{name}/insights/key", s.need(A, s.redisWriteKey)) // TTL, persist, delete
 	mux.HandleFunc("POST /api/dbs/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))
 	mux.HandleFunc("GET /api/dbs/{name}/maintenance", s.need(D, s.getMaintenance))
 	mux.HandleFunc("POST /api/dbs/{name}/maintenance", s.need(A, s.postMaintenance)) // VACUUM, ANALYZE, REINDEX in the background
