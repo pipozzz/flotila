@@ -6,6 +6,7 @@
   import Stepper from '../components/form/Stepper.svelte'
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
+  import DbParamsEditor from '../components/DbParamsEditor.svelte'
   import { api } from '../lib/api.js'
   import { refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -119,6 +120,12 @@
   }
   let slowms = $state('') // mongodb: the profiler's threshold (profile.slowms; '' = off)
   let slowms0 = $state('')
+  // Configuration parameters (params): rows of name and value.
+  const paramKinds = ['postgres', 'mysql', 'mariadb', 'mongodb', 'redis', 'valkey']
+  let params = $state([])
+  let params0 = $state('')
+  const paramsBody = () => Object.fromEntries(params.filter((p) => p.name && String(p.value).trim()).map((p) => [p.name, String(p.value).trim()]))
+  const paramsSig = () => JSON.stringify(Object.entries(paramsBody()).sort())
   let maintOn = $state(false) // postgres: scheduled VACUUM (ANALYZE) (maintenance)
   let maintSchedule = $state('0 3 * * 0')
   let rotateOn = $state(false) // password rotation (rotate)
@@ -154,6 +161,7 @@
       masking = (db.masking ?? []).map((r) => ({ table: r.table, column: r.column ?? '', kind: r.rule.startsWith('fixed:') ? 'fixed' : r.rule, value: r.rule.startsWith('fixed:') ? r.rule.slice(6) : '' }))
       rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
       slowms0 = slowms = db.profile?.slowms ? String(db.profile.slowms) : ''
+      params = Object.entries(db.params ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value })); params0 = paramsSig()
       maintOn = !!db.maintenance; maintSchedule = db.maintenance?.schedule ?? '0 3 * * 0'
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
@@ -194,6 +202,7 @@
     if (kind === 'mongodb' && slowms.trim() && !(/^[0-9]+$/.test(slowms.trim()) && +slowms >= 1 && +slowms <= 60000)) e.slowms = 'Milliseconds, 1 to 60000.'
     if (kind === 'postgres' && maintOn && !maintSchedule.trim()) e.maint = 'Enter a schedule.'
     else if (kind === 'postgres' && maintOn && maintSchedule.trim().split(/\s+/).length !== 5) e.maint = 'Five fields: minute hour day month weekday.'
+    if (paramKinds.includes(kind) && params.some((p) => !p.name && String(p.value).trim())) e.params = 'Choose a parameter for each value, or remove the row.'
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
   })
@@ -214,6 +223,7 @@
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (insightKinds.includes(kind)) b.insights = insights
     if (kind === 'mongodb' && slowms.trim()) b.profile = { slowms: +slowms }
+    if (paramKinds.includes(kind)) b.params = paramsBody()
     if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
     if (redisLike(kind) && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
@@ -395,6 +405,10 @@
           </Field>
         </div>
       </div>
+    {/if}
+    {#if paramKinds.includes(kind)}
+      <DbParamsEditor {kind} {editing} bind:rows={params} changed={paramsSig() !== params0} />
+      {#if err('params')}<p class="mt-2 text-[12px] text-bad">{err('params')}</p>{/if}
     {/if}
     {#if insightKinds.includes(kind)}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">

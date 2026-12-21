@@ -256,6 +256,9 @@ export const api = {
   dbMaintenance: (id) => req('GET', `/api/dbs/${enc(id)}/maintenance`),
   runMaintenance: (id, body) => req('POST', `/api/dbs/${enc(id)}/maintenance`, body),
   // Postgres extensions: the pg_extensions list, installed ones with versions; drop one left installed (admin).
+  // Configuration parameters: a kind's allow list; a database's values with the running server's.
+  dbParamDefs: (kind) => req('GET', `/api/db-params/${enc(kind)}`),
+  dbParams: (id) => req('GET', `/api/dbs/${enc(id)}/params`),
   dbExtensions: (id) => req('GET', `/api/dbs/${enc(id)}/extensions`),
   dropDbExtension: (id, name) => req('DELETE', `/api/dbs/${enc(id)}/extensions/${enc(name)}`),
   // Sleeping services: put one to sleep now, wake one (or all).

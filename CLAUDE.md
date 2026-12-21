@@ -863,7 +863,18 @@ request body limit and proxy timeouts per web service (`limits`: `max_body`
 `app.LargerThan` before the body is read, `reverse_proxy transport http`
 timeouts on the service's and its canary's proxy, inside the path handle;
 Edge page routes, Terraform `services.limits`; `app/limits.go`,
-`render/limits_test.go`, docs/guide/edge.md).
+`render/limits_test.go`, docs/guide/edge.md); database configuration parameters (a database's `params`: allow
+lists per kind in `app.ParamDefs` with types (int, float, bytes,
+duration, bool, enum, chars), stored canonical, JSON numbers/booleans
+accepted; managed ones (`app.ManagedParams`: preloads,
+performance_schema, maxmemory, replication, ports) refused with the
+field to use; rendered after the platform's options by `PGArgs`/`MyArgs`/
+`MongoArgs`/`RedisArgs` (HA members too), caches below `memory_mb`,
+`max_connections` bounds the pooler; `GET /api/dbs/{id}/params` with
+current values through exec, `GET /api/db-params/{kind}`; plan note on
+a change, export, Terraform `params`; `app/dbparams.go`,
+`server/dbparams.go`, `DbParams.svelte`, `DbParamsEditor.svelte`,
+docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

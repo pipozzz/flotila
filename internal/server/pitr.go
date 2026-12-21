@@ -123,7 +123,9 @@ func (s *Server) createPITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &app.Database{ID: id, Project: src.Project, Environment: src.Environment, Name: body.Name,
-		Kind: src.Kind, Version: src.Version, CPU: src.CPU, MemoryMB: src.MemoryMB, Extensions: slices.Clone(src.Extensions), PGExtensions: slices.Clone(src.PGExtensions)}
+		Kind: src.Kind, Version: src.Version, CPU: src.CPU, MemoryMB: src.MemoryMB, Extensions: slices.Clone(src.Extensions), PGExtensions: slices.Clone(src.PGExtensions),
+		// The server settings: a recovery with fewer connections or locks than the source stops.
+		Params: maps.Clone(src.Params)}
 	if v, err := s.findVolume(d.VolumeName()); err != nil {
 		httpErr(w, 502, err)
 		return

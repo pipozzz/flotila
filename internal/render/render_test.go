@@ -625,3 +625,36 @@ func TestAppJobMemoryMax(t *testing.T) {
 		}
 	}
 }
+
+func TestDBParamsRender(t *testing.T) {
+	cfg := func(d *app.Database, task int) []string {
+		a, _ := DBJob(d).TaskGroups[0].Tasks[task].Config["args"].([]string)
+		return a
+	}
+	on := true
+	pg := &app.Database{ID: "p--e--pg", Name: "pg", Kind: "postgres", Version: "17-alpine", CPU: 500, MemoryMB: 1024, Insights: &on,
+		Params: app.DBParams{"max_connections": "200", "work_mem": "8MB"}}
+	if a := strings.Join(cfg(pg, 0), " "); a != "postgres -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track=top -c track_io_timing=on -c max_connections=200 -c work_mem=8MB" {
+		t.Fatalf("postgres: %s", a)
+	}
+	// Replica members start from pg_ha_start.sh with FLOTILA_PG_ARGS.
+	pg.Replicas = 1
+	pg.Defaults()
+	for _, tg := range DBJob(pg).TaskGroups {
+		if e := tg.Tasks[0].Env["FLOTILA_PG_ARGS"]; !strings.HasSuffix(e, "-c max_connections=200 -c work_mem=8MB") {
+			t.Fatalf("member %s: %q", *tg.Name, e)
+		}
+	}
+	my := &app.Database{ID: "p--e--my", Name: "my", Kind: "mysql", Version: "8.4", CPU: 500, MemoryMB: 1024, Replicas: 1,
+		Params: app.DBParams{"max_connections": "300"}}
+	my.Defaults()
+	for _, tg := range DBJob(my).TaskGroups {
+		if a := tg.Tasks[0].Config["args"].([]string); !slices.Contains(a, "--max-connections=300") || !slices.Contains(a, "--gtid-mode=ON") {
+			t.Fatalf("mysql member %s: %v", *tg.Name, a)
+		}
+	}
+	rd := &app.Database{ID: "p--e--rd", Name: "rd", Kind: "redis", Version: "7.4-alpine", CPU: 500, MemoryMB: 256, Params: app.DBParams{"maxclients": "100"}}
+	if a := cfg(rd, 0)[0]; !strings.HasSuffix(a, `--requirepass "$REDIS_PASSWORD" --maxclients '100'`) {
+		t.Fatalf("redis: %s", a)
+	}
+}

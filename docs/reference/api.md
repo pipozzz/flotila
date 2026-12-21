@@ -1258,6 +1258,14 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  new databases default to true; mysql: performance_schema,
                                  on unless false; mariadb: performance_schema, off unless
                                  true; omitted keeps it, a change restarts the database),
+                                 "params":{"max_connections":"200","work_mem":"16MB",…}
+                                 (postgres, mysql, mariadb, mongodb, redis, valkey: engine
+                                 parameters from the kind's allow list, numbers and
+                                 booleans accepted as values, checked by type, stored
+                                 canonical; managed ones such as shared_preload_libraries,
+                                 performance_schema or maxmemory are 422 with the setting to
+                                 use; omitted removes them; a change restarts the database;
+                                 see [Configuration parameters](/guide/databases#configuration-parameters)),
                                  "masking":[{"table","column","rule"}] (postgres, mysql,
                                  mariadb: rules copies of this database run after their
                                  restore; null, fixed:<v>, email, hash, name, phone, truncate;
@@ -1646,6 +1654,16 @@ POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (d
                                  422 for a wrong kind or a system schema, 409 while another
                                  run of the database is in progress or it is not running; in
                                  the audit log with the statement
+GET    /api/dbs/{id}/params  postgres, mysql, mariadb, mongodb, redis, valkey (deployer):
+                                 {"db","kind","params" [{"name","type" (int|float|bytes|
+                                 duration|bool|enum|chars),"unit","min","max","values",
+                                 "help","memory","set_parameter","min_major","value" (the
+                                 database's),"current" (the running server's)}],"managed"
+                                 [{"name","reason","current"}],"live_error" (not running or
+                                 the read failed: no current values)}; 422 for other kinds
+GET    /api/db-params/{kind}    (viewer) a kind's allow list: {"kind","params" [{"name",
+                                 "type","unit","min","max","values","help",…}],"managed"
+                                 [{"name","reason"}]}; 404 for a kind without params
 GET    /api/dbs/{id}/extensions  postgres (deployer): {"db","wanted" (pg_extensions),"allowed"
                                  (the allow list plus the image's extension),"pending" (wanted,
                                  not created yet),"tried","error" (the last create),

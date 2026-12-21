@@ -101,12 +101,15 @@ func (d *Database) validateRedis() []error {
 	return errs
 }
 
-// RedisArgs are the redis-server options of the settings (shell-safe:
-// validated values only).
+// RedisArgs are the redis-server options of the settings and the params
+// (shell-safe: validated values only).
 func (d *Database) RedisArgs() string {
 	r := d.Redis
-	if !RedisLike(d.Kind) || r == nil {
+	if !RedisLike(d.Kind) {
 		return ""
+	}
+	if r == nil {
+		r = &RedisSettings{}
 	}
 	var out []string
 	if r.MaxMemory != "" {
@@ -115,5 +118,6 @@ func (d *Database) RedisArgs() string {
 	if r.MaxMemoryPolicy != "" {
 		out = append(out, "--maxmemory-policy "+r.MaxMemoryPolicy)
 	}
+	out = append(out, d.redisParamArgs()...)
 	return strings.Join(out, " ")
 }
