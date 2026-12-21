@@ -15789,8 +15789,8 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		defer root.call("DELETE", "/api/projects/"+pr, nil)
 		defer root.call("DELETE", "/api/apps/"+id, nil)
 		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": []any{
-			map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 60, "memory_mb": 40, "health_path": "/",
-				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/"}},
+			map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 60, "memory_mb": 40, "health_path": "/hostname",
+				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}},
 			map[string]any{"name": "worker", "count": 0, "cpu": 30, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
 		waitHealthy(t, root, "apps", id, 0)
 		var web, worker any
