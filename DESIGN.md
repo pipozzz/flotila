@@ -1026,6 +1026,24 @@ data, so only the project's admins get them.
   an SSO-linked email, through an existing email channel's SMTP: users have
   no email field of their own. CI token exchanges are not recorded: they
   have no account and are already `LOGIN` audit events.
+- **Token expiry** (`server/tokens.go`): `expires_at` on the token record,
+  checked in `authenticate` after the secret, so only the holder learns the
+  token expired. The maximum lifetime (`flotila/token-policy`) is checked
+  at creation only and never rewrites old records: a cluster that sets it
+  later must not cut off CI tokens made under the old rules without
+  warning; admins find them in the unused list instead. `last_used` is a
+  check-and-set write on the token's own record (a plain write could
+  re-create a token revoked a moment earlier), at most once an hour per
+  token and replica, in the background, skipped in read-only mode: a
+  request never waits on Raft for it, and a busy CI token costs one write
+  an hour, not one per request. Expiry events come from the notify loop
+  (`tokenEvents` over every token, a stale prefix list), keyed
+  `token/<id>/expiring-7d|expiring-1d|expired` and found only while the
+  moment is inside the loop's 24-hour window, so the claim's seen keys
+  (kept 25 hours) make each one fire once. The owner gets them even
+  without preferences (event field `owner`, `notifyUsers`), by their
+  subscribed `via` or else email; preferences of other users never carry
+  them, since they have no project to scope them by.
 - `FLOTILA_TOKEN` stays a break-glass admin ("root"). With no token and no
   users the API is open (dev only).
 - Every write is logged: `audit user=… via=session|token|root method path`.

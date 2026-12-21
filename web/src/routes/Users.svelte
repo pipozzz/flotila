@@ -9,6 +9,7 @@
   import Bindings from '../components/form/Bindings.svelte'
   import Teams from '../components/Teams.svelte'
   import TokenList from '../components/TokenList.svelte'
+  import TokenPolicy from '../components/TokenPolicy.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
@@ -208,6 +209,8 @@
   </ul>
 
   <Teams users={users ?? []} onchange={load} />
+
+  <TokenPolicy onchange={load} />
 
   <SsoProviders bind:providers onchange={loadProviders} />
 </div>

@@ -36,7 +36,7 @@ var devCommands = map[string]func(args []string) error{
 	"env": cmdEnv, "deploy": cmdDeploy, "rollback": cmdRollback, "release": cmdRelease,
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
-	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "doctor": cmdDoctor,
+	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "doctor": cmdDoctor,
 	"promote": cmdPromote, "open": cmdOpen, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
@@ -150,6 +150,13 @@ const devUsage = `
                                                deploy hooks: secret URLs that deploy
                                                the app (POST; ?tag= for an image
                                                tag, ?ref= for a git app's build)
+  flotila tokens [-u USER]                     API tokens: id, name, last used, expiry
+  flotila tokens create NAME [-expires 90d] [-projects P,Q] [-role R]
+                                               a new token (printed once; -expires is
+                                               required when the cluster sets a
+                                               maximum lifetime)
+  flotila tokens revoke ID [-u USER]           revoke a token (-u: a user's, admin)
+  flotila tokens unused [-days 30]             every user's tokens idle that long (admin)
   flotila access [-all]                        just-in-time access requests (yours
                                                and those you decide)
   flotila access request -p PROJECT [-role admin] -for 2h -reason TEXT [-break-glass]

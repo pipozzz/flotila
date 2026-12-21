@@ -533,7 +533,13 @@ into the link variable item `_file_<hash>`, a template per file bound
 read-only at the path, `${{db.URL}}` split into segments rendered on the
 node, meta `flotila.files`; export, plan, deploy diff by hash, Terraform
 `files`, UI service form; `app/files.go`, `store/files.go`,
-`render/files.go`, `server/files.go`, docs/guide/config-files.md).
+`render/files.go`, `server/files.go`, docs/guide/config-files.md); API token
+expiry (`expires_in`/`expires_at` at creation, 401 after it, a cluster maximum
+lifetime in `flotila/token-policy` for new tokens only, `last_used` written
+check-and-set at most hourly, `token_expiring` 7d/1d and `token_expired` from
+the notify loop to the owner and channels, unused tokens report
+`GET /api/tokens/unused` with revoke on the Users page, `flotila tokens`;
+`server/tokens.go`, `TokenPolicy.svelte`, docs/guide/sign-in.md).
 
 What is planned next: the open GitHub issues.
 

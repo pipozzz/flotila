@@ -1311,7 +1311,7 @@ function mockOncall(method, p, url, body) {
       if (body.quiet && body.quiet.from === body.quiet.to) fail(422, 'quiet: from and to as HH:MM, not equal')
       myNotify = { subscriptions: (body.subscriptions ?? []).map((s) => ({ ...s, via: s.via?.length ? s.via : ['email'] })), ...(body.quiet ? { quiet: body.quiet } : {}) }
     }
-    return { ...structuredClone(myNotify), events: ['alerts', 'deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_failed', 'update_available', 'vulnerabilities_found', 'approval_requested', 'approval_decided', 'deploy_verified', 'access_requested', 'access_decided', 'gitops_failed', 'env_expiring'],
+    return { ...structuredClone(myNotify), events: ['alerts', 'deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_failed', 'update_available', 'vulnerabilities_found', 'approval_requested', 'approval_decided', 'deploy_verified', 'access_requested', 'access_decided', 'gitops_failed', 'env_expiring', 'token_expiring', 'token_expired'],
       contacts: myContacts.map((c) => c.kind), email: myContacts.some((c) => c.kind === 'email') }
   }
   return undefined
@@ -1868,10 +1868,14 @@ const teams = [
   { name: 'platform-ops', description: 'Platform Ops', members: ['marek'], bindings: [], scim: 'okta' },
 ]
 const userView = (u) => ({ ...structuredClone(u), bindings: u.bindings ?? [], teams: teams.filter((t) => t.members.includes(u.name)).map((t) => t.name) })
+const daysAhead = (n) => new Date(Date.now() + n * 864e5).toISOString()
 const tokens = {
-  peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40) }],
-  'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150) }, { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3) }],
+  peter: [{ id: '3f9a1c2e', name: 'laptop scripts', created: daysAgo(40), last_used: daysAgo(36), expires_at: daysAhead(5) }],
+  'github-ci': [{ id: 'a71be004', name: 'GitHub Actions: shop', created: daysAgo(150), last_used: hoursAgo(2) },
+    { id: '0c55d9e1', name: 'GitHub Actions: storefront', created: daysAgo(3), expires_at: daysAhead(87) },
+    { id: '9d0e3b77', name: 'old deploy script', created: daysAgo(120), last_used: daysAgo(95), expires_at: daysAgo(4) }],
 }
+const tokenSettings = { max_days: 90 }
 // The demo signs in as whoever you type; that user becomes the admin you see.
 function renameMe(name) {
   if (!name || !/^[a-z][a-z0-9-]{1,30}$/.test(name) || name === me.name) return
@@ -2425,10 +2429,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (method === 'POST') {
       const name = (body?.name ?? '').trim()
       if (!name || name.length > 60) fail(422, 'name is required (what is this token for?), max 60 characters')
+      const life = /^(\d+)d$/.exec(body?.expires_in ?? '')
+      if (!life && tokenSettings.max_days) fail(422, `an expiry is required (expires_in, at most ${tokenSettings.max_days}d): the cluster limits tokens to ${tokenSettings.max_days} days`)
+      if (life && tokenSettings.max_days && +life[1] > tokenSettings.max_days) fail(422, `the expiry is past the cluster's maximum token lifetime of ${tokenSettings.max_days} days`)
       if (list.length >= 20) fail(422, 'token limit reached (20); revoke one first')
       if (body?.role && !['viewer', 'deployer', 'admin'].includes(body.role)) fail(422, `role "${body.role}": one of admin, deployer, viewer`)
       const rec = { id: Math.random().toString(16).slice(2, 10), name, created: new Date().toISOString(),
-        ...(body?.projects?.length ? { projects: [...new Set(body.projects)].sort() } : {}), ...(body?.role ? { role: body.role } : {}) }
+        ...(body?.projects?.length ? { projects: [...new Set(body.projects)].sort() } : {}), ...(body?.role ? { role: body.role } : {}),
+        ...(life ? { expires_at: daysAhead(+life[1]) } : {}) }
       list.push(rec); u.tokens = list.length
       return { ...rec, token: 'flt_' + Array.from({ length: 40 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('') }
     }
@@ -2438,6 +2446,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       list.splice(i, 1); u.tokens = list.length
       return null
     }
+  }
+  if (p === '/api/tokens/settings') {
+    if (method === 'PUT') {
+      const n = body?.max_days ?? 0
+      if (!Number.isInteger(n) || n < 0 || n > 3650) fail(422, 'max_days: 0 (no maximum) to 3650')
+      tokenSettings.max_days = n
+    }
+    return { ...tokenSettings }
+  }
+  if (p === '/api/tokens/unused') {
+    const days = +(url.searchParams.get('days') ?? 30)
+    return Object.entries(tokens).flatMap(([user, list]) => list.map((t) => ({ user, ...structuredClone(t) })))
+      .map((t) => ({ ...t, idle_days: Math.floor((Date.now() - new Date(t.last_used ?? t.created)) / 864e5), ...(t.expires_at && new Date(t.expires_at) <= Date.now() ? { expired: true } : {}) }))
+      .filter((t) => t.idle_days >= days)
   }
   if (p === '/api/users') return users.map(userView)
   if (p === '/api/teams') return structuredClone(teams)

@@ -1,11 +1,12 @@
 <script>
-  // API tokens of one user: list, create (secret shown once), revoke.
-  // base is /api/me/tokens or /api/users/<name>/tokens.
+  // API tokens of one user: list (last used, expiry), create (secret shown
+  // once, with an expiry; required when the cluster sets a maximum
+  // lifetime), revoke. base is /api/me/tokens or /api/users/<name>/tokens.
   import Icon from './Icon.svelte'
   import Copy from './Copy.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
-  import { since } from '../lib/format.js'
+  import { since, ago } from '../lib/format.js'
   import { roles, segRe } from '../lib/forms.js'
   import { fleet } from '../lib/data.svelte.js'
   import TagInput from './form/TagInput.svelte'
@@ -25,6 +26,19 @@
   let limProjects = $state([])
   let limRole = $state('')
   const projectErr = (p) => !segRe.test(p) ? 'Not a valid project name.' : ''
+  // Expiry: the cluster's maximum (0 = none) limits the choices.
+  let maxDays = $state(0)
+  let expires = $state('90d')
+  const lifetimes = [['7d', '7 days'], ['30d', '30 days'], ['90d', '90 days'], ['365d', '1 year']]
+  const choices = $derived([
+    ...(maxDays ? [] : [['', 'No expiry']]),
+    ...lifetimes.filter(([v]) => !maxDays || parseInt(v) <= maxDays),
+    ...(maxDays && !lifetimes.some(([v]) => parseInt(v) === maxDays) ? [[`${maxDays}d`, `${maxDays} days (the maximum)`]] : []),
+  ])
+  $effect(() => { if (!choices.some(([v]) => v === expires)) expires = choices.findLast(([v]) => v)?.[0] ?? '' })
+  api.tokenSettings().then((r) => { maxDays = r.max_days ?? 0 }).catch(() => {})
+  const daysLeft = (t) => Math.ceil((new Date(t) - Date.now()) / 864e5)
+  const expired = (t) => t.expires_at && new Date(t.expires_at) <= Date.now()
 
   async function load() {
     try { tokens = await api.tokens(base); error = '' } catch (e) { error = e.message; tokens ??= [] }
@@ -36,8 +50,9 @@
     if (!name.trim()) return
     creating = true
     try {
-      const r = await api.createToken(base, name.trim(), limit ? { projects: limProjects, role: limRole } : {})
-      fresh = { name: r.name, token: r.token, limited: !!(r.projects?.length || r.role) }
+      const opts = { ...(limit ? { projects: limProjects, role: limRole } : {}), ...(expires ? { expires_in: expires } : {}) }
+      const r = await api.createToken(base, name.trim(), opts)
+      fresh = { name: r.name, token: r.token, limited: !!(r.projects?.length || r.role), expires: r.expires_at }
       name = ''; limit = false; limProjects = []; limRole = ''
       await load(); onchange()
     } catch (e) { toast(e.message, 'bad') } finally { creating = false }
@@ -56,6 +71,10 @@
 <form onsubmit={create} class="flex flex-wrap gap-2">
   <label class="sr-only" for="tk-name-{base}">Token name</label>
   <input id="tk-name-{base}" class="input min-w-0 flex-1" bind:value={name} maxlength="60" placeholder="What is it for? e.g. GitHub Actions" autocomplete="off" />
+  <label class="sr-only" for="tk-exp-{base}">Expires</label>
+  <select id="tk-exp-{base}" class="input h-9 w-40" bind:value={expires} title={maxDays ? `Tokens live at most ${maxDays} days on this cluster` : 'When the token stops working'}>
+    {#each choices as [v, label] (v)}<option value={v}>{v ? `Expires in ${label}` : label}</option>{/each}
+  </select>
   <button class="btn-primary" disabled={creating || !name.trim()}><Icon name="plus" class="size-3.5" />{creating ? 'Creating…' : 'Create token'}</button>
   <label class="flex w-full items-center gap-2 text-[12.5px] text-muted">
     <input type="checkbox" bind:checked={limit} />Limit to projects or a lower role
@@ -85,7 +104,7 @@
       <code class="mono min-w-0 flex-1 break-all text-[12.5px]">{fresh.token}</code>
       <Copy text={fresh.token} label="Copy token" />
     </div>
-    <p class="mt-2 text-[12px] text-muted">Send it as <code class="mono">Authorization: Bearer …</code>. It acts with this user's role{#if fresh.limited}, within its limits{/if}.</p>
+    <p class="mt-2 text-[12px] text-muted">Send it as <code class="mono">Authorization: Bearer …</code>. It acts with this user's role{#if fresh.limited}, within its limits{/if}{#if fresh.expires}, until {new Date(fresh.expires).toLocaleString()}{/if}.</p>
   </div>
 {/if}
 
@@ -100,8 +119,16 @@
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13.5px] font-medium">{t.name}</span>
-          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}</span>
+          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}
+            · {#if t.last_used}<span title={new Date(t.last_used).toLocaleString()}>used {ago(t.last_used)}</span>{:else}not used yet{/if}</span>
         </span>
+        {#if expired(t)}
+          <span class="chip !text-[11px] text-bad" title="Expired {new Date(t.expires_at).toLocaleString()}; it is refused">expired</span>
+        {:else if t.expires_at}
+          <span class="chip !text-[11px] {daysLeft(t.expires_at) <= 7 ? 'text-warn' : ''}" title="Expires {new Date(t.expires_at).toLocaleString()}">expires in {daysLeft(t.expires_at)} {daysLeft(t.expires_at) === 1 ? 'day' : 'days'}</span>
+        {:else}
+          <span class="text-[12px] text-faint">no expiry</span>
+        {/if}
         <button type="button" class="btn-ghost h-8 text-[12.5px] text-bad hover:bg-bad/10" onclick={() => { revoke = t; confirmOpen = true }}>Revoke</button>
       </li>
     {:else}

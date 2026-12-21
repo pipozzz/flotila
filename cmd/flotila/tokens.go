@@ -1,0 +1,137 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+)
+
+// cliToken is a token as GET …/tokens and /api/tokens/unused return it.
+type cliToken struct {
+	User      string    `json:"user"`
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Created   time.Time `json:"created"`
+	LastUsed  time.Time `json:"last_used"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Projects  []string  `json:"projects"`
+	Role      string    `json:"role"`
+	IdleDays  int       `json:"idle_days"`
+	Expired   bool      `json:"expired"`
+}
+
+func dayOr(t time.Time, none string) string {
+	if t.IsZero() {
+		return none
+	}
+	return t.Local().Format("2006-01-02 15:04")
+}
+
+// cmdTokens: flotila tokens [create NAME | revoke ID | unused]: API tokens
+// (your own, or a user's with -u for admins).
+func cmdTokens(args []string) error {
+	fs := flag.NewFlagSet("tokens", flag.ContinueOnError)
+	user := fs.String("u", "", "another user's tokens (admin)")
+	expires := fs.String("expires", "", "create: lifetime, e.g. 90d or 12h (required when the cluster sets a maximum)")
+	projects := fs.String("projects", "", "create: limit to these projects (comma-separated)")
+	role := fs.String("role", "", "create: at most this role (viewer, deployer, admin)")
+	days := fs.Int("days", 30, "unused: idle for at least this many days")
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	base := "/api/me/tokens"
+	if *user != "" {
+		base = "/api/users/" + url.PathEscape(*user) + "/tokens"
+	}
+	now := time.Now()
+	switch {
+	case len(pos) == 0 || (len(pos) == 1 && pos[0] == "list"):
+		var list []cliToken
+		if err := c.getJSON(base, &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Println("no tokens: flotila tokens create NAME [-expires 90d]")
+			return nil
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tCREATED\tLAST USED\tEXPIRES\tLIMITS")
+		for _, t := range list {
+			exp := dayOr(t.ExpiresAt, "never")
+			if !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt) {
+				exp += " (expired)"
+			}
+			var lim []string
+			if len(t.Projects) > 0 {
+				lim = append(lim, "only "+strings.Join(t.Projects, ","))
+			}
+			if t.Role != "" {
+				lim = append(lim, "at most "+t.Role)
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Name, dayOr(t.Created, ""), dayOr(t.LastUsed, "never"), exp, strings.Join(lim, "; "))
+		}
+		return tw.Flush()
+	case len(pos) == 2 && pos[0] == "create":
+		body := map[string]any{"name": pos[1]}
+		if *expires != "" {
+			body["expires_in"] = *expires
+		}
+		if *projects != "" {
+			body["projects"] = strings.Split(*projects, ",")
+		}
+		if *role != "" {
+			body["role"] = *role
+		}
+		var out struct {
+			Token     string    `json:"token"`
+			ID        string    `json:"id"`
+			ExpiresAt time.Time `json:"expires_at"`
+		}
+		if err := c.doJSON("POST", base, body, &out); err != nil {
+			return err
+		}
+		fmt.Println(out.Token)
+		fmt.Fprintf(os.Stderr, "\nToken %s (%s), expires %s. Shown only now.\n", pos[1], out.ID, dayOr(out.ExpiresAt, "never"))
+		return nil
+	case len(pos) == 2 && pos[0] == "revoke":
+		if _, _, err := c.do("DELETE", base+"/"+url.PathEscape(pos[1]), nil); err != nil {
+			return err
+		}
+		fmt.Printf("revoked token %s\n", pos[1])
+		return nil
+	case len(pos) == 1 && pos[0] == "unused":
+		var list []cliToken
+		if err := c.getJSON(fmt.Sprintf("/api/tokens/unused?days=%d", *days), &list); err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			fmt.Printf("no token has been idle for %d days\n", *days)
+			return nil
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "USER\tID\tNAME\tLAST USED\tIDLE\tEXPIRES")
+		for _, t := range list {
+			exp := dayOr(t.ExpiresAt, "never")
+			if t.Expired {
+				exp += " (expired)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%dd\t%s\n", t.User, t.ID, t.Name, dayOr(t.LastUsed, "never"), t.IdleDays, exp)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		fmt.Println("\nrevoke with: flotila tokens -u USER revoke ID")
+		return nil
+	}
+	return errors.New("tokens: want nothing (list), create NAME, revoke ID or unused")
+}

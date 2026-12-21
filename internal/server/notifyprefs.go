@@ -242,7 +242,16 @@ func (s *Server) prefChannels(user string, via []string, chans []*store.Channel)
 // It runs after the notify state was claimed, on that replica only.
 func (s *Server) notifyUsers(fresh []event, chans []*store.Channel, now time.Time) {
 	users, err := s.store.NotifyPrefsUsers()
-	if err != nil || len(users) == 0 {
+	if err != nil {
+		users = nil
+	}
+	// Token events go to their owners, preferences or not.
+	for _, e := range fresh {
+		if e.owner != "" && !slices.Contains(users, e.owner) {
+			users = append(users, e.owner)
+		}
+	}
+	if len(users) == 0 {
 		return
 	}
 	pr := &prefRun{s: s, now: now, chans: chans, deployBy: map[string]string{}}
@@ -257,14 +266,15 @@ func (s *Server) notifyUser(pr *prefRun, name string, fresh []event) {
 		return
 	}
 	p, err := s.store.NotifyPrefsOf(name)
-	if err != nil || len(p.Subscriptions) == 0 {
+	owns := slices.ContainsFunc(fresh, func(e event) bool { return e.owner == name })
+	if err != nil || (len(p.Subscriptions) == 0 && !owns) {
 		return
 	}
 	id := s.identityFor(u, "notify", nil)
 	var held []store.HeldNotice
 	for _, e := range fresh {
-		if e.silenced || e.Event == "test" || e.Event == "digest" {
-			continue
+		if e.silenced || e.Event == "test" || e.Event == "digest" || (e.owner != "" && e.owner != name) {
+			continue // a token's events are its owner's only (channels aside)
 		}
 		var via []string
 		for _, sub := range p.Subscriptions {
@@ -276,7 +286,10 @@ func (s *Server) notifyUser(pr *prefRun, name string, fresh []event) {
 			}
 			via = append(via, sub.Via...)
 		}
-		if len(via) == 0 || !s.mayHear(id, e) {
+		if e.owner == name && len(via) == 0 {
+			via = []string{"email"} // the owner's own token: by email unless subscribed otherwise
+		}
+		if len(via) == 0 || (e.owner != name && !s.mayHear(id, e)) {
 			continue
 		}
 		slices.Sort(via)

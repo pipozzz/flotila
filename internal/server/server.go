@@ -37,6 +37,8 @@ type Server struct {
 	sourceURL string
 
 	keyMu sync.Mutex
+	// tokenUse: when this replica last recorded each token's use (tokens.go).
+	tokenUse sync.Map
 
 	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
 	// lookupTXT resolves TXT records for domain claims (domains.go; nil: DNS).
@@ -311,6 +313,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/users/{name}/tokens", s.need(A, s.listTokens))
 	mux.HandleFunc("POST /api/users/{name}/tokens", s.need(A, s.createToken))
 	mux.HandleFunc("DELETE /api/users/{name}/tokens/{id}", s.need(A, s.deleteToken))
+	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))
+	mux.HandleFunc("PUT /api/tokens/settings", s.need(A, s.putTokenSettings))
+	mux.HandleFunc("GET /api/tokens/unused", s.need(A, s.unusedTokens))
 
 	mux.HandleFunc("GET /api/notifications", s.need(A, s.listChannels))
 	mux.HandleFunc("GET /api/alerts", s.need(A, s.listAlerts))

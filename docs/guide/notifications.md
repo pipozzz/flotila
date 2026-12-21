@@ -15,7 +15,8 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,
 `access_decided` ([just-in-time access](/guide/access)), `gitops_applied`,
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
-([ephemeral environments](/guide/concepts#ephemeral-environments))) and [alerts](#alerts) (`node_down`, `service_down`,
+([ephemeral environments](/guide/concepts#ephemeral-environments)), `token_expiring`,
+`token_expired` ([token expiry](/guide/sign-in#token-expiry))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
 `check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `quota_exceeded`, `log_match`, `metric`), and
 optionally projects. The URL or
@@ -102,6 +103,11 @@ sends: a user gets events only of projects they can see now (events of no
 project, such as `health_check_failed`, only admins), and
 `approval_requested` and `access_requested` only when they may decide
 them. Removing a user removes their preferences.
+
+`token_expiring` and `token_expired` of a user's own [API tokens](/guide/sign-in#token-expiry)
+always reach that user, preferences or not: through the `via` of a
+subscription to them (project `*`), or else by `email`. Other users do not
+get them through preferences; channels that subscribe do.
 
 ## Digests
 
