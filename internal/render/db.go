@@ -115,6 +115,9 @@ func dbTask(d *app.Database, varID string) *api.Task {
 	case "mysql":
 		task.Env = map[string]string{"MYSQL_USER": app.DBUser, "MYSQL_DATABASE": d.Name}
 		env = "MYSQL_PASSWORD={{ $p }}\nMYSQL_ROOT_PASSWORD"
+		if args := d.MyArgs(); args != nil { // performance_schema
+			task.SetConfig("args", args)
+		}
 	case "mongodb":
 		// The app user is a root user in the admin database (authSource=admin
 		// in the URL); the database itself appears on the first write.
@@ -123,6 +126,9 @@ func dbTask(d *app.Database, varID string) *api.Task {
 	case "mariadb":
 		task.Env = map[string]string{"MARIADB_USER": app.DBUser, "MARIADB_DATABASE": d.Name}
 		env = "MARIADB_PASSWORD={{ $p }}\nMARIADB_ROOT_PASSWORD"
+		if args := d.MyArgs(); args != nil { // performance_schema
+			task.SetConfig("args", args)
+		}
 	case "redis":
 		env = "REDIS_PASSWORD"
 		task.SetConfig("entrypoint", []string{"/bin/sh", "-c"})

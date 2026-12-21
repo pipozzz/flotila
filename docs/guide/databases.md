@@ -581,6 +581,44 @@ replication slots.
 Everything runs as the platform's superuser through `psql` in the
 primary's task: nothing extra listens or runs next to the database.
 Records are kept in `flotila/db-maintenance/<db>`.
+## MySQL and MariaDB insights
+
+A MySQL or MariaDB database's **Insights** tab shows:
+
+- **Statements**: the slowest (mean time), the most frequent (calls) and
+  the ones that take the most time in total, from performance_schema's
+  statement digests (`events_statements_summary_by_digest`), with the rows
+  sent and the rows examined: far more rows examined than sent usually
+  means a missing index. Texts are normalized: literal values appear as
+  `?`. **Reset statistics** empties the digests (`TRUNCATE`).
+- **Largest tables** with their engine, estimated rows, data and index
+  size (`information_schema.TABLES`).
+- **Unused indexes**: not used since the server started, according to
+  performance_schema's index statistics (like the sys schema's
+  `schema_unused_indexes`); primary keys and unique indexes are left out.
+  Right after a restart every index looks unused: judge after a normal
+  day of traffic.
+- **Redundant indexes**: an index whose columns lead another index of the
+  same table (or the same columns twice), with the `ALTER TABLE … DROP
+  INDEX` to copy. A unique index is kept when the longer one is not
+  unique, since it enforces a constraint. Worked out from
+  `information_schema.STATISTICS`, so MySQL and MariaDB answer alike
+  without the sys schema.
+- **Connections** from the process list with their command, time and
+  statement. An admin can kill the statement (`KILL QUERY`) or the
+  connection (`KILL CONNECTION`); both are in the audit log.
+
+Statement statistics and unused indexes need performance_schema. MySQL
+has it on by default; `"insights": false` turns it off
+(`--performance-schema=OFF`). MariaDB has it off by default because it
+takes memory (plan about 100 MB more); turning on **Query insights**
+(`"insights": true`) starts MariaDB with `--performance-schema=ON`.
+Changing it restarts the database. Without it the tab still shows the
+tables, redundant indexes and connections.
+
+The data is read with the `mysql` or `mariadb` client as root in the
+primary's task, like the Postgres insights; seeing the tab needs the
+deployer role in the project.
 
 ## Redis insights
 

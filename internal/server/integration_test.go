@@ -9973,9 +9973,10 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 			if st == "ready" {
 				break
 			}
-			if st == "failed" && !iface && strings.Contains(fmt.Sprint(get(l, "dumps", 0, "error")), "127.0.0.1") {
+			if st == "failed" && !iface {
 				// Dev agents publish 127.0.0.1, which the dump container
-				// cannot reach: the failure is reported with the tool's error.
+				// cannot reach. The error names it only when the job's log
+				// was read in time; otherwise it is "the dump failed".
 				t.Log("dump download not tested: set FLOTILA_IT_IFACE=docker0")
 				root.must(409, "POST", base+"/"+dumpID+"/link", nil)
 				root.must(204, "DELETE", base+"/"+dumpID, nil)
@@ -12461,6 +12462,95 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		if m, err := s.store.GetMaint(id); err != nil || m.Index != 0 {
 			t.Fatalf("record after delete: %+v %v", m, err)
 		}
+	})
+
+	run("mysql insights", func(t *testing.T) {
+		// MySQL and MariaDB insights: statement digests from
+		// performance_schema (on by default in mysql, opted in for mariadb
+		// with insights), tables, redundant indexes and connections with
+		// kill; reset empties the digests.
+		root.t = t
+		const p = "itmyins"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		root.must(422, "PUT", "/api/dbs/"+p+"--prod--mongo", map[string]any{"kind": "mongodb", "insights": true})
+		for _, kind := range []string{"mysql", "mariadb"} {
+			t.Run(kind, func(t *testing.T) {
+				root.t = t
+				// Not named mysql: that schema is the server's own.
+				id := p + "--prod--" + kind + "ins"
+				defer root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+				body := map[string]any{"kind": kind, "memory_mb": 512}
+				if kind == "mariadb" {
+					body["insights"] = true
+				}
+				root.must(200, "PUT", "/api/dbs/"+id, body)
+				waitHealthy(t, root, "dbs", id, 0)
+				q := func(sql string, write bool) {
+					t.Helper()
+					root.must(200, "POST", "/api/dbs/"+id+"/query", map[string]any{"sql": sql, "write": write})
+				}
+				for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+					if st, _ := root.call("POST", "/api/dbs/"+id+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("the database does not answer")
+					}
+				}
+				q("CREATE TABLE marker (id int PRIMARY KEY, k int, KEY by_k (k), KEY by_k_again (k)); INSERT INTO marker VALUES (1, 2)", true)
+				q("SELECT k FROM marker WHERE id = 1", false)
+				var v any
+				for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(2 * time.Second) {
+					v = root.must(200, "GET", "/api/dbs/"+id+"/insights", nil)
+					if strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("the query is not among the digests: %v", v)
+					}
+				}
+				if get(v, "kind") != kind || get(v, "enabled") != true || get(v, "performance_schema") != true || get(v, "statements") != true {
+					t.Fatalf("insights %v", v)
+				}
+				if get(v, "data", "tables", 0, "name") != "marker" || get(v, "data", "redundant_indexes", 0, "name") != "by_k_again" {
+					t.Fatalf("tables/indexes %v %v", get(v, "data", "tables"), get(v, "data", "redundant_indexes"))
+				}
+				if _, ok := get(v, "data", "unused_indexes").([]any); !ok {
+					t.Fatalf("unused %v", get(v, "data", "unused_indexes"))
+				}
+				// A long statement, its connection terminated by an admin.
+				done := make(chan error, 1)
+				go func() {
+					_, err := groupExecErr(nc, id, "db", kind, "sh", "-c", `MYSQL_PWD="${MYSQL_ROOT_PASSWORD:-$MARIADB_ROOT_PASSWORD}" exec `+kind+` -uroot -e "SELECT SLEEP(60)"`)
+					done <- err
+				}()
+				var pid any
+				for deadline := time.Now().Add(30 * time.Second); pid == nil; time.Sleep(time.Second) {
+					for _, c := range get(root.must(200, "GET", "/api/dbs/"+id+"/insights", nil), "data", "connections").([]any) {
+						if strings.Contains(fmt.Sprint(get(c, "query")), "SLEEP(60)") {
+							pid = get(c, "pid")
+						}
+					}
+					if time.Now().After(deadline) {
+						t.Fatal("the sleeping connection is not listed")
+					}
+				}
+				root.must(404, "POST", "/api/dbs/"+id+"/connections/999999/terminate", nil)
+				root.must(404, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/kill", id, pid), nil)
+				root.must(200, "POST", fmt.Sprintf("/api/dbs/%s/connections/%v/terminate", id, pid), nil)
+				select {
+				case <-done:
+				case <-time.After(20 * time.Second):
+					t.Fatal("the terminated connection still sleeps")
+				}
+				root.must(204, "POST", "/api/dbs/"+id+"/insights/reset", nil)
+				if v := root.must(200, "GET", "/api/dbs/"+id+"/insights", nil); strings.Contains(fmt.Sprint(get(v, "data", "frequent")), "marker") {
+					t.Fatalf("after reset: %v", get(v, "data", "frequent"))
+				}
+			})
+		}
+		root.t = t
 	})
 
 	run("delete", func(t *testing.T) {

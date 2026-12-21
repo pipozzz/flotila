@@ -152,7 +152,7 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 	placement.Description = "The node pool the database (its volume) lives in; it cannot change once the database has data."
 	attrs["placement"] = placement
 	attrs["insights"] = schema.BoolAttribute{Optional: true, Computed: true,
-		Description: "Postgres: preload pg_stat_statements for query insights (on by default for new databases); changing it restarts postgres."}
+		Description: "Query insights. Postgres: preload pg_stat_statements (on by default for new databases). MySQL: performance_schema (on unless false). MariaDB: performance_schema (off unless true). Changing it restarts the database."}
 	attrs["extensions"] = schema.ListAttribute{Optional: true, ElementType: types.StringType,
 		Description: "Postgres: one of \"vector\" (pgvector, Postgres 13-18), \"postgis\" (13-18) or \"timescaledb\" (15-18). The database runs an image of the same major that carries it; it cannot be removed once set."}
 	attrs["replicas"] = schema.Int64Attribute{Optional: true, Computed: true, Default: int64default.StaticInt64(0),

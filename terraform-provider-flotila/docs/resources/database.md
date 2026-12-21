@@ -39,7 +39,7 @@ resource "flotila_database" "db" {
 - `cpu` (Number) MHz.
 - `extensions` (List of String) Postgres: one of "vector" (pgvector, Postgres 13-18), "postgis" (13-18) or "timescaledb" (15-18). The database runs an image of the same major that carries it; it cannot be removed once set.
 - `failover` (Attributes) Postgres with replicas: automatic failover. When Nomad's servers have had the primary's node down for after_seconds, the replica with the most WAL is promoted; the old primary stops on its own after 20 s without the servers. (see [below for nested schema](#nestedatt--failover))
-- `insights` (Boolean) Postgres: preload pg_stat_statements for query insights (on by default for new databases); changing it restarts postgres.
+- `insights` (Boolean) Query insights. Postgres: preload pg_stat_statements (on by default for new databases). MySQL: performance_schema (on unless false). MariaDB: performance_schema (off unless true). Changing it restarts the database.
 - `maintenance` (Attributes) Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/dbs/{id}/maintenance). (see [below for nested schema](#nestedatt--maintenance))
 - `memory_mb` (Number)
 - `placement` (Attributes) The node pool the database (its volume) lives in; it cannot change once the database has data. (see [below for nested schema](#nestedatt--placement))

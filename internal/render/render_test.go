@@ -539,3 +539,28 @@ func TestRedisSettings(t *testing.T) {
 		t.Fatalf("with settings: %s", a)
 	}
 }
+
+func TestMyPerformanceSchema(t *testing.T) {
+	on, off := true, false
+	for _, c := range []struct {
+		kind     string
+		insights *bool
+		want     string
+	}{
+		{"mysql", nil, ""}, {"mysql", &on, ""}, {"mysql", &off, "--performance-schema=OFF"},
+		{"mariadb", nil, ""}, {"mariadb", &off, ""}, {"mariadb", &on, "--performance-schema=ON"},
+	} {
+		d := &app.Database{ID: "p--e--db", Name: "db", Kind: c.kind, Version: "11.4", CPU: 500, MemoryMB: 512, Insights: c.insights}
+		a, _ := DBJob(d).TaskGroups[0].Tasks[0].Config["args"].([]string)
+		if strings.Join(a, " ") != c.want {
+			t.Errorf("%s %v: args %q", c.kind, c.insights, a)
+		}
+		// Replica members run the server from their start script.
+		d.Replicas = 1
+		d.Defaults()
+		a, _ = DBJob(d).TaskGroups[0].Tasks[0].Config["args"].([]string)
+		if has := slices.Contains(a, c.want); c.want != "" && !has {
+			t.Errorf("%s %v member: args %q", c.kind, c.insights, a)
+		}
+	}
+}

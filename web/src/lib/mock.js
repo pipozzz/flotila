@@ -398,9 +398,41 @@ function mockMaintenance(id, method, body) {
     running: structuredClone(st.running), runs: structuredClone(st.runs), warn_percent: 50, fail_percent: 75, data, ...(data ? {} : { error: 'the database is not running' }) }
 }
 
+// MySQL/MariaDB insights: performance_schema on for mysql, off for the
+// mariadb (forum) database (tables, redundant indexes and connections only).
+function mockMyInsights(id, kind) {
+  const on = kind === 'mysql'
+  const ago = (s) => new Date(Date.now() - s * 1e3).toISOString()
+  const q = (id, query, calls, mean, rows, examined, errors = 0) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(3), rows, rows_examined: examined, errors, last_seen: ago(30) })
+  const qs = on ? [
+    q('6f1c0a', 'SELECT `p` . * FROM `wp_posts` `p` WHERE `p` . `post_status` = ? ORDER BY `p` . `post_date` DESC LIMIT ?', 48211, 3.8, 482110, 9200000),
+    q('a91e22', 'SELECT `option_value` FROM `wp_options` WHERE `option_name` = ? LIMIT ?', 1204411, 0.06, 1204411, 1204411),
+    q('c03b7d', 'SELECT COUNT ( * ) FROM `wp_comments` WHERE `comment_content` LIKE ?', 312, 911.2, 312, 41000000),
+    q('d47f90', 'UPDATE `wp_options` SET `option_value` = ? WHERE `option_name` = ?', 9122, 1.2, 0, 9122, 3),
+  ] : []
+  const by = (k) => [...qs].sort((a, b) => b[k] - a[k])
+  return { kind, enabled: on, performance_schema: on, statements: on, data: {
+    version: on ? '8.4.3' : '11.4.4-MariaDB-ubu2404',
+    ...(on ? { slowest: by('mean_ms'), frequent: by('calls'), heaviest: by('total_ms'), stats_since: ago(2 * 86400) } : { slowest: null, frequent: null, heaviest: null }),
+    tables: [
+      { name: 'wp_comments', engine: 'InnoDB', rows: 410000, table_bytes: 2.9e8, index_bytes: 6.1e7, total_bytes: 3.51e8 },
+      { name: 'wp_posts', engine: 'InnoDB', rows: 92000, table_bytes: 1.4e8, index_bytes: 2.2e7, total_bytes: 1.62e8 },
+      { name: 'wp_options', engine: 'InnoDB', rows: 1800, table_bytes: 4.2e6, index_bytes: 2e5, total_bytes: 4.4e6 },
+    ],
+    unused_indexes: on ? [{ table: 'wp_comments', name: 'comment_author_email', columns: ['comment_author_email(10)'] }] : null,
+    redundant_indexes: [{ table: 'wp_posts', name: 'post_name_idx', columns: ['post_name(191)'], by: 'post_name', by_columns: ['post_name(191)', 'post_type'], drop: 'ALTER TABLE `wp_posts` DROP INDEX `post_name_idx`' }],
+    connections: [
+      { pid: 8812, user: 'app', client: '10.0.2.14:41822', database: 'db', command: 'Query', time_s: 4, state: 'Sending data', query: "SELECT COUNT(*) FROM wp_comments WHERE comment_content LIKE '%casino%'" },
+      { pid: 8820, user: 'app', client: '10.0.2.15:39110', database: 'db', command: 'Sleep', time_s: 312 },
+    ],
+  } }
+}
+
 // Postgres insights: statistics on for shop--production--main only.
 function mockInsights(id) {
-  if (dbs.find((x) => x.id === id)?.kind === 'redis') return mockRedisInsights(id)
+  const kind = dbs.find((x) => x.id === id)?.kind
+  if (kind === 'redis') return mockRedisInsights(id)
+  if (kind === 'mysql' || kind === 'mariadb') return mockMyInsights(id, kind)
   const on = id === 'shop--production--main'
   const q = (id, query, calls, mean, rows) => ({ id, query, calls, mean_ms: mean, total_ms: +(calls * mean).toFixed(2), rows })
   const qs = on ? [

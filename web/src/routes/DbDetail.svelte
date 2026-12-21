@@ -20,6 +20,7 @@
   import Insights from '../components/Insights.svelte'
   import RedisInsights from '../components/RedisInsights.svelte'
   import PgMaintenance from '../components/PgMaintenance.svelte'
+  import MySQLInsights from '../components/MySQLInsights.svelte'
   import PreviewData from '../components/PreviewData.svelte'
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
@@ -61,7 +62,7 @@
   const tabs = $derived([
     { key: 'overview', label: 'Overview', icon: 'grid', href: href.db(id) },
     { key: 'logs', label: 'Logs', icon: 'logs', href: href.db(id, 'logs') },
-    ...(['postgres', 'redis'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
+    ...(['postgres', 'mysql', 'mariadb', 'redis'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'insights', label: 'Insights', icon: 'chart', href: href.db(id, 'insights') }] : []),
     ...(consoleKinds.includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id) ? [{ key: 'console', label: 'Console', icon: 'code', href: href.db(id, 'console') }] : []),
     ...((sum?.kind ?? detail?.db?.kind) === 's3' && can.deploy(id) ? [{ key: 'browser', label: 'Browser', icon: 'layers', href: href.db(id, 'browser') }] : []),
     ...(k.noBackup ? [] : [{ key: 'backups', label: 'Backups', icon: 'shield', href: href.db(id, 'backups') }]),
@@ -227,6 +228,8 @@
       <S3Browser {id} />
     {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'redis'}
       <RedisInsights {id} />
+    {:else if tab === 'insights' && ['mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind)}
+      <MySQLInsights {id} />
     {:else if tab === 'insights'}
       <div class="grid gap-4">
         <Insights {id} enabled={!!detail?.db?.insights} />
