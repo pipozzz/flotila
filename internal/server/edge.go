@@ -218,6 +218,10 @@ type edgeRoute struct {
 	Count     int    `json:"count"`
 	Wildcard  string `json:"wildcard,omitempty"` // served with this wildcard certificate
 	Conflict  bool   `json:"conflict,omitempty"` // another route claims the domain
+	// Headers counts the response headers the edge sets or removes
+	// (headers, the security preset's included); Security: the preset.
+	Headers  int  `json:"headers,omitempty"`
+	Security bool `json:"security_headers,omitempty"`
 }
 
 type tcpRoute struct {
@@ -277,6 +281,9 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				}
 				if wf := sv.WAF; wf != nil {
 					rt.WAF = fmt.Sprintf("%s/%d", wf.Mode, wf.Level())
+				}
+				if h := sv.Headers; h != nil {
+					rt.Headers, rt.Security = len(h.Ops()), h.Security != nil
 				}
 				routes = append(routes, rt)
 			}

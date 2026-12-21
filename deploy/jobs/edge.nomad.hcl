@@ -10,7 +10,9 @@
 # client IP, 429 over it) with flotila_rate_paths, flotila_waf ("<detect|block>
 # <paranoia>": the OWASP Core Rule Set in coraza_waf) with flotila_waf_exclude
 # (rule IDs to remove), flotila_sso (flotila's sign-in: forward_auth to the
-# control plane, which answers with the user or a sign-in redirect);
+# control plane, which answers with the user or a sign-in redirect),
+# flotila_hdr_<n> ("<op><name> <value>": response headers to set, op "?"
+# only when the app sent none) with flotila_hdr_remove (names to remove);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -351,9 +353,23 @@ job "flotila-edge" {
             respond "{{ template "flotila_error_page" . }}" {{ $code }}
           }
         {{- end }}{{ end }}
-          # In this order: maintenance, IP allowlist, rate limit, WAF, sign-in
-          # or basic auth, the proxy.
+          # In this order: response headers, maintenance, IP allowlist, rate
+          # limit, WAF, sign-in or basic auth, the proxy.
           route {
+        {{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}
+            # Response headers (app.Headers; names and values validated by
+            # the control plane: no quotes, backslashes or braces). Applied
+            # as the response is written, so they replace the app's own.
+            header {
+              defer
+        {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_hdr_[0-9]+$" }}
+              {{ $v | regexReplaceAll " .*$" "" }} "{{ $v | regexReplaceAll "^[^ ]+ " "" }}"
+        {{- end }}{{ end }}
+        {{- with $m.flotila_hdr_remove }}{{ range . | split " " }}
+              -{{ . }}
+        {{- end }}{{ end }}
+            }
+        {{- end }}
         {{- with $m.flotila_maint }}
         {{- with $m.flotila_maint_allow }}
             @flotila_maint not client_ip {{ . }}

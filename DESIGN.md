@@ -1553,6 +1553,25 @@ transaction. Detect mode shows what block mode would stop (the CRS
 blocking evaluation rule 949110 still matches), which is the point of
 starting there.
 
+### Response headers at the edge
+
+A service's `headers` is one deferred Caddy `header` block at the top of
+the site's route, so it also covers the edge's own answers (maintenance,
+403, 429) and replaces what the app sent instead of adding a second value.
+The meta is one value per set header (`flotila_hdr_<n>`, the operation,
+name and value) and one for all removed names: a CSP alone can fill most of a
+512-byte value, and 20 headers plus the other rules stay under Consul's 64
+keys. The security preset is expanded by the control plane into `?name`
+entries (set only when the app sent none), so the template has no
+defaults of its own and Set/Remove overriding it is decided in Go
+(`Headers.Ops`). Header values go into a quoted Caddyfile token; Caddy
+expands `{placeholders}` (`{env.*}` would leak the edge's DNS
+credentials) and the token ends at `"`, so values are restricted to
+printable ASCII without `"`, `\`, `{`, `}` rather than escaped, and names
+to letters, digits and dashes. The template's block is unit-tested by
+rendering it with Go's text/template and consul-template's function names.
+It needs nothing new in the edge image.
+
 ### Static sites
 
 `source.static` (builder `static`) is a generated Dockerfile, not a new

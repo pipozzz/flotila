@@ -139,6 +139,7 @@ func (sv *Service) normalizeEdge() {
 	if len(sv.ErrorPages) == 0 {
 		sv.ErrorPages = nil
 	}
+	sv.normalizeHeaders()
 	if rl := sv.RateLimit; rl != nil {
 		rl.Per = strings.TrimSpace(rl.Per)
 		for i, p := range rl.Paths {

@@ -791,13 +791,26 @@ func cacheNote(flags string) string {
 // flotila_sleep (the service sleeps when idle), flotila_rate ("<requests>
 // <window>") with flotila_rate_paths, flotila_waf ("<mode> <paranoia>")
 // with flotila_waf_exclude (rule IDs), flotila_sso (flotila's sign-in
-// in front, app.SignIn). Nil without rules.
+// in front, app.SignIn), flotila_hdr_<n> ("<op><name> <value>", op
+// "" sets, "?" sets when the app sent none) with flotila_hdr_remove
+// (names, space-separated; app.Headers). Nil without rules.
 func edgeMeta(sv *app.Service) map[string]string {
 	maint := sv.Maintenance != nil && sv.Maintenance.Enabled
-	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil {
+	if len(sv.AllowIPs) == 0 && len(sv.BasicAuth) == 0 && !maint && len(sv.ErrorPages) == 0 && sv.SleepAfter == "" && sv.RateLimit == nil && sv.WAF == nil && sv.SignIn == nil && sv.Headers == nil {
 		return nil
 	}
 	m := map[string]string{}
+	var rm []string
+	for _, op := range sv.Headers.Ops() {
+		if op.Op == "-" {
+			rm = append(rm, op.Name)
+		} else {
+			m[fmt.Sprintf("flotila_hdr_%d", len(m))] = op.Op + op.Name + " " + op.Value
+		}
+	}
+	if len(rm) > 0 {
+		m["flotila_hdr_remove"] = strings.Join(rm, " ")
+	}
 	if rl := sv.RateLimit; rl != nil {
 		m["flotila_rate"] = fmt.Sprintf("%d %s", rl.Requests, rl.Per)
 		if len(rl.Paths) > 0 {

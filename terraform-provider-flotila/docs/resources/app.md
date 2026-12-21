@@ -86,6 +86,7 @@ Optional:
 - `domains` (List of String)
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
 - `files` (Attributes List) Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files). (see [below for nested schema](#nestedatt--services--files))
+- `headers` (Attributes) Response headers the edge sets or removes on the service's responses (docs: Edge, Response headers). Needs domains; at most 20 set and removed together. (see [below for nested schema](#nestedatt--services--headers))
 - `health` (Attributes) The service's own health check instead of an HTTP GET on health_path (docs: Health checks). health.path wins over health_path, which then only mirrors it. (see [below for nested schema](#nestedatt--services--health))
 - `health_path` (String) HTTP check path (default /); the short form of health. With health set it is ignored.
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
@@ -157,6 +158,27 @@ Optional:
 - `content` (String) The file's text. For a secret file write-only (the API never returns it): pass a sensitive value.
 - `mode` (String) Octal permissions (default 0644).
 - `secret` (Boolean) The content is never shown again (API, exports, deploy diffs).
+
+
+<a id="nestedatt--services--headers"></a>
+### Nested Schema for `services.headers`
+
+Optional:
+
+- `remove` (List of String) Headers removed from every response, e.g. Server, X-Powered-By.
+- `security` (Attributes) The security preset: Strict-Transport-Security, X-Content-Type-Options: nosniff, Referrer-Policy and X-Frame-Options, each set only when the app sent none; set and remove override it. An empty block takes the defaults. (see [below for nested schema](#nestedatt--services--headers--security))
+- `set` (Map of String) Headers set on every response, replacing the app's own, e.g. Cache-Control. Values: printable ASCII without " \ { }, up to 400 bytes.
+
+<a id="nestedatt--services--headers--security"></a>
+### Nested Schema for `services.headers.security`
+
+Optional:
+
+- `frame_options` (String) X-Frame-Options: SAMEORIGIN (default) or DENY.
+- `hsts_max_age` (Number) Strict-Transport-Security max-age in seconds (default 31536000, a year).
+- `include_subdomains` (Boolean) Add includeSubDomains to Strict-Transport-Security.
+- `referrer_policy` (String) Referrer-Policy (default strict-origin-when-cross-origin).
+
 
 
 <a id="nestedatt--services--health"></a>

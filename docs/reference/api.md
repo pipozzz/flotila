@@ -74,8 +74,8 @@ GET|PUT|DELETE /api/registries[/{host}]                  (admin), see [Private r
 GET    /api/edge                 edge nodes (health, Caddy allocation), image, https port and
                                  settings (credentials by name only) (admin); see
                                  [The Edge page](/guide/edge#the-edge-page)
-GET    /api/edge/routes          {"routes":[{domain,kind:app|redirect|status,app,service,…,conflict}],
-                                 "tcp":[…]} (admin)
+GET    /api/edge/routes          {"routes":[{domain,kind:app|redirect|status,app,service,…,conflict,
+                                 headers (count set/removed),security_headers}],"tcp":[…]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing,
                                  issuer, not_after, acme_error); cached 2 min (admin)
@@ -400,6 +400,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  client IP, 429 over it; see [Edge](/guide/edge#rate-limiting)),
                                  "waf":{"mode":"detect"|"block","paranoia":1-4,"exclude":[942100]}
                                  (OWASP CRS at the edge; see [Edge](/guide/edge#web-application-firewall)),
+                                 "headers":{"set":{"Cache-Control":"no-store"},"remove":["Server"],
+                                 "security":{"hsts_max_age","include_subdomains","frame_options",
+                                 "referrer_policy"}} (response headers at the edge; see
+                                 [Edge](/guide/edge#response-headers)),
                                  "placement":{"pool","prefer","spread"} (node pool, required or
                                  preferred; spread over nodes, "none" or a node meta key; see
                                  [Placement](/guide/placement)),

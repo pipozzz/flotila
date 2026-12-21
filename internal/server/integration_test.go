@@ -12957,6 +12957,115 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 	})
 
+	run("edge headers", func(t *testing.T) {
+		root.t = t
+		id := proj + "--staging--headed"
+		host := "headed.it.localhost"
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host},
+			"headers": map[string]any{"set": map[string]any{"X-Robots-Tag": "noindex"}, "remove": []string{"Server"}}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{
+			{"set": map[string]any{"X-A": `x" }`}},
+			{"set": map[string]any{"X-A": "{env.CF_API_TOKEN}"}},
+			{"set": map[string]any{"X-A": "a\r\nSet-Cookie: x=1"}},
+			{"set": map[string]any{"Transfer-Encoding": "chunked"}},
+			{"remove": []string{"X-Flotila-User"}},
+			{"set": map[string]any{"Server": "x"}, "remove": []string{"server"}},
+			{"security": map[string]any{"frame_options": "ALLOWALL"}},
+		} {
+			web["headers"] = bad
+			root.must(422, "PUT", "/api/apps/"+id, spec)
+		}
+		web["headers"] = map[string]any{"set": map[string]any{"cache-control": "no-store", "referrer-policy": "no-referrer"},
+			"remove": []string{"server", "X-Powered-By"}, "security": map[string]any{"frame_options": "deny"}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if h := get(a, "app", "services", 0, "headers"); get(h, "set", "Cache-Control") != "no-store" || fmt.Sprint(get(h, "remove")) != "[Server X-Powered-By]" ||
+			get(h, "security", "frame_options") != "DENY" {
+			t.Fatalf("normalized: %v", h)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		// Cache-Control, Referrer-Policy; the preset's HSTS, nosniff, frame
+		// options (its Referrer-Policy is overridden); two removed.
+		if get(rt, "headers") != float64(7) || get(rt, "security_headers") != true {
+			t.Fatalf("edge route: %v", rt)
+		}
+		want := map[string]string{
+			"flotila_hdr_0":      "Cache-Control no-store",
+			"flotila_hdr_1":      "Referrer-Policy no-referrer",
+			"flotila_hdr_2":      "?Strict-Transport-Security max-age=31536000",
+			"flotila_hdr_3":      "?X-Content-Type-Options nosniff",
+			"flotila_hdr_4":      "?X-Frame-Options DENY",
+			"flotila_hdr_remove": "Server X-Powered-By",
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := job.TaskGroups[0].Services[0].Meta; !maps.Equal(m, want) {
+			t.Fatalf("job service meta %v", m)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		var regs []struct{ ServiceMeta map[string]string }
+		for i := 0; i < 30; i++ {
+			if resp, err := http.Get("http://127.0.0.1:18500/v1/catalog/service/" + id + "-web"); err == nil {
+				json.NewDecoder(resp.Body).Decode(&regs)
+				resp.Body.Close()
+				if len(regs) > 0 {
+					break
+				}
+			}
+			time.Sleep(time.Second)
+		}
+		got := map[string]string{}
+		if len(regs) == 1 {
+			for k, v := range regs[0].ServiceMeta {
+				if strings.HasPrefix(k, "flotila_hdr_") {
+					got[k] = v
+				}
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("consul registration %+v", regs)
+		}
+
+		// The real edge (Caddy's header directive is built in, any edge
+		// image has it) answers with the headers.
+		defer runEdge(t)()
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		var hdr http.Header
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if resp, err := hc.Get("https://" + host + "/"); err == nil {
+				io.Copy(io.Discard, resp.Body)
+				resp.Body.Close()
+				if resp.StatusCode == 200 {
+					hdr = resp.Header
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the edge does not serve the app")
+			}
+		}
+		for k, v := range map[string]string{"Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Strict-Transport-Security": "max-age=31536000",
+			"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Server": ""} {
+			if got := strings.Join(hdr.Values(k), ", "); got != v {
+				t.Errorf("%s: %q, want %q", k, got, v)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
