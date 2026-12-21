@@ -347,7 +347,7 @@ func (s *Server) compare(ctx context.Context, a *app.App, base, head string) (*g
 	if err != nil {
 		return nil, err
 	}
-	out := &github.Comparison{Total: c.Total, URL: c.URL}
+	out := &github.Comparison{Total: c.Total, URL: c.URL, Files: c.Files, FilesPartial: c.FilesPartial}
 	for _, x := range c.Commits {
 		out.Commits = append(out.Commits, github.CompareCommit(x))
 	}

@@ -125,7 +125,7 @@ func TestCompare(t *testing.T) {
 	base := ghtest.SHA("acme/web@main")
 	one := fake.PutFile("acme/web", "main", "a.txt", "a")
 	two := fake.Commit("acme/web", "main", "Fix the login\n\nLonger body.")
-	three := fake.Commit("acme/web", "main", "Add a page")
+	three := fake.CommitFiles("acme/web", "main", "Add a page", "web/page.html", "a.txt")
 
 	cmp, err := github.Compare(ctx, c, tok.Token, "acme", "web", base, three)
 	if err != nil {
@@ -144,6 +144,9 @@ func TestCompare(t *testing.T) {
 	}
 	if cmp.Total != 3 || cmp.Behind != 0 || cmp.URL != "https://github.com/acme/web/compare/"+base+"..."+three {
 		t.Fatalf("comparison %+v", cmp)
+	}
+	if !slices.Equal(cmp.Files, []string{"a.txt", "web/page.html"}) || cmp.FilesPartial {
+		t.Fatalf("files %q partial %v", cmp.Files, cmp.FilesPartial)
 	}
 	if !cmp.Commits[0].Time.Before(cmp.Commits[2].Time) {
 		t.Fatalf("not oldest first: %+v", cmp.Commits)

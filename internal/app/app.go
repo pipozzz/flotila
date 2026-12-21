@@ -563,6 +563,10 @@ type GitSource struct {
 	// retention keeps (images in use are kept too). 0: the cluster default
 	// (DefaultKeepImages unless set in the registry settings).
 	KeepImages int `json:"keep_images,omitempty"`
+	// WatchPaths: glob patterns ("!" excludes) a push's changed files must
+	// match to start a build (monorepos); empty: every push builds. Manual
+	// builds and deploy hooks always build (watchpaths.go).
+	WatchPaths []string `json:"watch_paths,omitempty"`
 }
 
 // Build image retention: the default and the bounds of keep_images.
@@ -796,6 +800,10 @@ func (a *App) Validate() error {
 			if p != "" && (!pathRe.MatchString(p) || strings.Contains(p, "..")) {
 				errs = append(errs, fmt.Errorf("invalid path %q", p))
 			}
+		}
+		errs = append(errs, validateWatchPaths(g.WatchPaths)...)
+		if g.Upload && len(g.WatchPaths) > 0 {
+			errs = append(errs, errors.New("source.watch_paths: an app built from uploads has no pushes"))
 		}
 		if g.KeepImages < 0 || g.KeepImages > MaxKeepImages {
 			errs = append(errs, fmt.Errorf("source.keep_images: 1 to %d (0 or omitted: the cluster default)", MaxKeepImages))

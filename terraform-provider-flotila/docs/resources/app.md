@@ -388,6 +388,7 @@ Optional:
 - `repo` (String) https URL (required unless upload).
 - `token` (String, Sensitive) For private repositories; write-only. Not with github.
 - `upload` (Boolean) No repository: the app is built only from directories uploaded with flotila deploy -dir.
+- `watch_paths` (List of String) Glob patterns relative to the repository root (`**` for any directories, `!` in front excludes, e.g. ["services/api/**", "!**/*.md"]): a push builds only when one of its changed files matches. Empty: every push builds. Manual builds and deploy hooks always build.
 
 ## Import
 

@@ -93,6 +93,7 @@ func (s *Server) removeBuilds(name string) error {
 	}
 	s.store.DeleteGitHubReported(name)
 	s.store.DeleteGitHubDeployment(name)
+	s.store.DeleteSkippedBuilds(name)
 	s.nomad.Variables().Delete(render.BuildPushAuthPath(name), sysW)
 	_, err := s.nomad.Variables().Delete(store.EnvPath(id), sysW)
 	return err
@@ -142,7 +143,11 @@ type buildView struct {
 	Cache string `json:"cache,omitempty"`
 	// Error: why a succeeded build was not deployed (its repository
 	// config file was invalid); Status is then "failed".
-	Error   string `json:"error,omitempty"`
+	Error string `json:"error,omitempty"`
+	// Reason and Files: why a push was skipped (status "skipped": no
+	// changed file matched source.watch_paths) and some of its files.
+	Reason  string   `json:"reason,omitempty"`
+	Files   []string `json:"files,omitempty"`
 	allocID string
 	config  string // the repository config file the build printed
 	version uint64 // of the build job: the order builds were started in
@@ -220,6 +225,11 @@ func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	skipped, err := s.store.SkippedBuilds(r.PathValue("name"))
+	if err != nil {
+		slog.Warn("builds: skipped", "app", r.PathValue("name"), "err", err)
+	}
+	bs = withSkipped(bs, skipped)
 	if bs == nil {
 		bs = []buildView{}
 	}
@@ -415,6 +425,12 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	ref := a.Source.Ref
 	if shaRe.MatchString(push.After) && strings.Trim(push.After, "0") != "" {
 		ref = push.After // build exactly the pushed commit
+	}
+	ch := parsePush(body)
+	if skip, reason := s.watchSkip(a, ch); skip {
+		s.skipBuild(a, ref, reason, ch)
+		writeJSON(w, map[string]string{"status": "skipped", "reason": reason})
+		return
 	}
 	id, err := s.startBuild(a, ref)
 	if errors.Is(err, errUploadOnly) {

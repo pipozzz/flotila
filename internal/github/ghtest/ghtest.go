@@ -121,6 +121,7 @@ func (s *Server) Repo(fullName string, branches ...string) {
 type fakeCommit struct {
 	SHA, Parent, Message, Author string
 	Time                         time.Time
+	Files                        []string // the paths it changed
 }
 
 // Author is the author of the fake's commits.
@@ -143,6 +144,12 @@ func (s *Server) record(fullName, sha, parent, message string) {
 // added with Repo and returns its SHA, the branch's new head. Files of the
 // branch stay readable at the new SHA.
 func (s *Server) Commit(fullName, branch, message string) string {
+	return s.CommitFiles(fullName, branch, message)
+}
+
+// CommitFiles is Commit with the paths the commit changed (listed by the
+// compare API).
+func (s *Server) CommitFiles(fullName, branch, message string, files ...string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	parent := s.commits[fullName][branch]
@@ -155,6 +162,7 @@ func (s *Server) Commit(fullName, branch, message string) string {
 	}
 	s.commits[fullName][branch] = sha
 	s.record(fullName, sha, parent, message)
+	s.history[fullName][sha].Files = files
 	return sha
 }
 
@@ -167,6 +175,7 @@ func (s *Server) PutFile(fullName, branch, path, content string) string {
 	sum := sha256.Sum256([]byte(fullName + "@" + branch + ":" + path + "\x00" + content))
 	sha := hex.EncodeToString(sum[:20])
 	s.record(fullName, sha, s.commits[fullName][branch], "Update "+path)
+	s.history[fullName][sha].Files = []string{path}
 	s.commits[fullName][branch] = sha
 	s.files[fullName+"@"+branch+":"+path] = content
 	s.files[fullName+"@"+sha+":"+path] = content
@@ -419,9 +428,15 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request, t token) {
 			behind = len(back)
 		}
 	}
-	commits := []map[string]any{}
+	commits, files, seen := []map[string]any{}, []map[string]any{}, map[string]bool{}
 	for i := len(ahead) - 1; i >= 0; i-- {
 		c := ahead[i]
+		for _, f := range c.Files {
+			if !seen[f] {
+				seen[f] = true
+				files = append(files, map[string]any{"filename": f, "status": "modified"})
+			}
+		}
 		commits = append(commits, map[string]any{"sha": c.SHA, "html_url": "https://github.com/" + full + "/commit/" + c.SHA,
 			"commit": map[string]any{"message": c.Message, "author": map[string]any{"name": c.Author, "email": "ann@example.com", "date": c.Time.Format(time.RFC3339)}}})
 	}
@@ -433,7 +448,7 @@ func (s *Server) compare(w http.ResponseWriter, r *http.Request, t token) {
 		status = "behind"
 	}
 	reply(w, 200, map[string]any{"status": status, "ahead_by": len(ahead), "behind_by": behind, "total_commits": len(ahead),
-		"html_url": "https://github.com/" + full + "/compare/" + b + "..." + h, "commits": commits})
+		"html_url": "https://github.com/" + full + "/compare/" + b + "..." + h, "commits": commits, "files": files})
 }
 
 func (s *Server) contents(w http.ResponseWriter, r *http.Request, t token) {

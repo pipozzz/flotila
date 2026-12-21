@@ -112,8 +112,8 @@ func TestCompare(t *testing.T) {
 
 			base := forgetest.SHA(full + "@main")
 			one := fake.Commit(full, "main", "Fix the login\n\nLonger body.")
-			two := fake.Commit(full, "main", "Add a page")
-			three := fake.Commit(full, "main", "Bump deps")
+			two := fake.CommitFiles(full, "main", "Add a page", "web/page.html")
+			three := fake.CommitFiles(full, "main", "Bump deps", "go.mod", "web/page.html")
 			if h, err := f.Commit(ctx, full, "main"); err != nil || h != three {
 				t.Fatalf("head %s %v", h, err)
 			}
@@ -139,6 +139,9 @@ func TestCompare(t *testing.T) {
 			wantURL := hs.URL + "/" + full + "/compare/" + base + "..." + three
 			if kind == gitforge.GitLab {
 				wantURL = hs.URL + "/" + full + "/-/compare/" + base + "..." + three
+			}
+			if slices.Sort(cmp.Files); !slices.Equal(cmp.Files, []string{"go.mod", "web/page.html"}) || cmp.FilesPartial {
+				t.Fatalf("files %q partial %v", cmp.Files, cmp.FilesPartial)
 			}
 			if cmp.Total != 3 || cmp.URL != wantURL {
 				t.Fatalf("comparison total %d url %s, want %s", cmp.Total, cmp.URL, wantURL)

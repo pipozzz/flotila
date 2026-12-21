@@ -14641,6 +14641,132 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("watch paths", func(t *testing.T) {
+		root.t = t
+		gt := forgetest.New("gitea", "gitea-good", "bob")
+		gt.Repo("acme/mono", "main")
+		gts := httptest.NewTLSServer(gt)
+		defer gts.Close()
+		oldClient := gitforge.Client
+		gitforge.Client = gts.Client()
+		defer func() { gitforge.Client = oldClient }()
+		const proj, id = "itwp", "itwp--staging--api"
+		root.call("DELETE", "/api/apps/"+id, nil)
+		root.call("DELETE", "/api/projects/"+proj, nil)
+		root.call("DELETE", "/api/git/connections/wp", nil)
+		root.must(200, "PUT", "/api/git/connections/wp", map[string]any{"kind": "gitea", "url": gts.URL, "token": "gitea-good"})
+		root.must(200, "PUT", "/api/projects/"+proj, map[string]any{"environments": []string{"staging"}})
+		body := func(watch ...string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": gts.URL + "/acme/mono", "git": "wp", "context": "services/api", "watch_paths": watch},
+				"services": []any{map[string]any{"name": "web", "port": 80}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body("../x"))
+		root.must(422, "PUT", "/api/apps/"+id, body("a**/b"))
+		root.must(200, "PUT", "/api/apps/"+id, body("services/api/**", "libs/**", "!**/*.md"))
+		if w := fmt.Sprint(get(root.must(200, "GET", "/api/apps/"+id, nil), "app", "source", "watch_paths")); w != "[services/api/** libs/** !**/*.md]" {
+			t.Fatalf("watch_paths: %s", w)
+		}
+		gtc, _ := s.store.GetGitConn("wp")
+		hook := func(payload map[string]any) map[string]any {
+			payload["ref"] = "refs/heads/main"
+			payload["repository"] = map[string]any{"full_name": "acme/mono"}
+			b, _ := json.Marshal(payload)
+			req, _ := http.NewRequest("POST", hs.URL+"/hooks/git/wp", bytes.NewReader(b))
+			req.Header.Set("X-Gitea-Event", "push")
+			m := hmac.New(sha256.New, []byte(gtc.WebhookSecret))
+			m.Write(b)
+			req.Header.Set("X-Gitea-Signature", hex.EncodeToString(m.Sum(nil)))
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var out map[string]any
+			json.NewDecoder(resp.Body).Decode(&out)
+			if resp.StatusCode != 200 {
+				t.Fatalf("push: %d %v", resp.StatusCode, out)
+			}
+			return out
+		}
+		files := func(fs ...string) []any {
+			return []any{map[string]any{"added": []string{}, "modified": fs, "removed": []string{}}}
+		}
+		result := func(out map[string]any) string {
+			r, _ := get(out, "builds", id).(string)
+			return r
+		}
+
+		// Only docs and another service changed: skipped, listed with the reason.
+		head := forgetest.SHA("acme/mono@main")
+		docs := gt.CommitFiles("acme/mono", "main", "Docs", "docs/intro.md", "services/api/README.md", "services/web/main.go")
+		if r := result(hook(map[string]any{"before": head, "after": docs, "commits": files("docs/intro.md", "services/api/README.md", "services/web/main.go"), "total_commits": 1})); !strings.HasPrefix(r, "skipped: no changed file matches") {
+			t.Fatalf("docs push: %q", r)
+		}
+		b := root.must(200, "GET", "/api/apps/"+id+"/builds", nil)
+		if get(b, 0, "status") != "skipped" || get(b, 0, "ref") != docs || !strings.Contains(fmt.Sprint(get(b, 0, "reason")), "3 files changed") ||
+			fmt.Sprint(get(b, 0, "files")) != "[docs/intro.md services/api/README.md services/web/main.go]" {
+			t.Fatalf("skipped build: %v", b)
+		}
+		s.flushEvents()
+		if ev := fmt.Sprint(root.must(200, "GET", "/api/events?type=build_skipped&project="+proj, nil)); !strings.Contains(ev, docs[:12]) {
+			t.Fatalf("build_skipped event: %s", ev)
+		}
+
+		// A file under the watch paths builds.
+		code := gt.CommitFiles("acme/mono", "main", "Handler", "libs/auth/token.go")
+		if r := result(hook(map[string]any{"before": docs, "after": code, "commits": files("libs/auth/token.go"), "total_commits": 1})); r == "" || strings.HasPrefix(r, "skipped") || strings.HasPrefix(r, "error") {
+			t.Fatalf("code push: %q", r)
+		}
+
+		// A truncated payload: the compare API decides, both ways.
+		gt.CommitFiles("acme/mono", "main", "Docs 1", "README.md")
+		gt.CommitFiles("acme/mono", "main", "API", "services/api/main.go")
+		c3 := gt.CommitFiles("acme/mono", "main", "Docs 2", "docs/more.md")
+		if r := result(hook(map[string]any{"before": code, "after": c3, "commits": files("docs/more.md"), "total_commits": 3})); r == "" || strings.HasPrefix(r, "skipped") {
+			t.Fatalf("truncated push with an API change: %q", r)
+		}
+		gt.CommitFiles("acme/mono", "main", "Docs 3", "docs/a.md")
+		c5 := gt.CommitFiles("acme/mono", "main", "Docs 4", "services/api/CHANGES.md")
+		if r := result(hook(map[string]any{"before": c3, "after": c5, "commits": files("services/api/CHANGES.md"), "total_commits": 2})); !strings.HasPrefix(r, "skipped") {
+			t.Fatalf("truncated docs push: %q", r)
+		}
+		// No files in the payload and an unknown before: builds.
+		if r := result(hook(map[string]any{"before": forgetest.SHA("nope"), "after": c5, "commits": []any{}})); r == "" || strings.HasPrefix(r, "skipped") {
+			t.Fatalf("unknown changes: %q", r)
+		}
+
+		// The app's own webhook skips too; a manual build always builds.
+		secret, _ := s.store.WebhookSecret(id)
+		pb, _ := json.Marshal(map[string]any{"ref": "refs/heads/main", "after": c5, "commits": files("docs/x.md")})
+		req, _ := http.NewRequest("POST", hs.URL+"/hooks/"+id, bytes.NewReader(pb))
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write(pb)
+		req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(m.Sum(nil)))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out map[string]any
+		json.NewDecoder(resp.Body).Decode(&out)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || out["status"] != "skipped" {
+			t.Fatalf("app webhook: %d %v", resp.StatusCode, out)
+		}
+		if get(root.must(200, "POST", "/api/apps/"+id+"/build", map[string]any{}), "build_id") == nil {
+			t.Fatal("manual build")
+		}
+		if sk, _ := s.store.SkippedBuilds(id); len(sk) != 3 {
+			t.Fatalf("skipped records: %+v", sk)
+		}
+
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if sk, _ := s.store.SkippedBuilds(id); len(sk) != 0 {
+			t.Fatalf("skipped records left: %+v", sk)
+		}
+		root.must(204, "DELETE", "/api/projects/"+proj, nil)
+		root.must(204, "DELETE", "/api/git/connections/wp", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

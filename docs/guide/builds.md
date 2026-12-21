@@ -277,3 +277,47 @@ then deploys. Run it from the repository's root.
 
 `source.context` is the directory inside the repository to build (for both
 builders); `source.dockerfile` is relative to it.
+
+### Watch paths
+
+In a monorepo every push reaches every app built from it. `source.watch_paths`
+lists glob patterns, relative to the repository root, that a push's changed
+files must match to start a build:
+
+```yaml
+source:
+  repo: https://github.com/acme/monorepo
+  context: services/api
+  watch_paths:
+    - services/api/**
+    - libs/**
+    - "!**/*.md"
+```
+
+- `*`, `?` and `[...]` match within one path segment; `**` matches any
+  number of directories (none included), so `**/*.go` also matches `main.go`
+  at the root.
+- A pattern that matches a directory covers everything under it:
+  `services/api` is the same as `services/api/**`.
+- `!` in front excludes. A file counts when it matches an include pattern and
+  no exclude pattern; with only excludes, every other file counts.
+- Up to 50 patterns. Empty (the default): every push builds.
+
+The changed files come from the push payload (GitHub, GitLab and Gitea list
+added, modified and removed files per commit). When the payload is cut short
+(GitLab and Gitea list only the newest commits of a large push) or lists no
+files, flotila asks the repository's [GitHub App](/guide/github) or
+[GitLab/Gitea connection](/guide/gitlab) for the comparison between the
+push's `before` and `after` commits. When the changed files stay unknown
+(a new branch, a plain webhook without a connection, the API failing or
+cutting the list short), the push builds: a missed build is worse than an
+extra one.
+
+A push whose files match none of the patterns starts no build. It shows on
+the **Builds** tab as *skipped* with the reason and some of its files (the
+newest 20 skipped pushes per app are kept), the event log gets a
+`build_skipped` event, and the webhook answers `{"status": "skipped",
+"reason": ...}` (connection webhooks: `"skipped: <reason>"` per app).
+Manual builds (**New build**, `POST /api/apps/{id}/build`), [deploy
+hooks](/guide/ci#deploy-hooks), uploads and pull request previews
+always build.

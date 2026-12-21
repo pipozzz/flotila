@@ -940,7 +940,7 @@ function appDetail(id) {
   return {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
-      source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto' } : undefined,
+      source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { watch_paths: ['services/api/**', 'libs/**', '!**/*.md'] } : {}) } : undefined,
       databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
@@ -1128,6 +1128,8 @@ function volumesMock(method, p) {
 const builds = {}
 function buildsFor(id) {
   return (builds[id] ??= [
+    { id: '8', ref: '4e1f0c9a2b7d5e3f6a8c1b0d9e2f4a6c8b1d3e5f', image: '', status: 'skipped', deployed: false,
+      reason: 'no changed file matches source.watch_paths (2 files changed)', files: ['docs/deploy.md', 'services/web/src/app.ts'] },
     { id: '7', ref: 'main', image: 'ghcr.io/acme/shop:1.14.2', status: 'succeeded', deployed: true, cache: 'registry' },
     { id: '6', ref: 'upload:9f2c41e07ab3', image: 'ghcr.io/acme/shop:1.14.1', status: 'failed', deployed: false },
     { id: '5', ref: 'v1.14.0', image: 'ghcr.io/acme/shop:1.14.0', status: 'succeeded', deployed: false, cache: 'fresh' },

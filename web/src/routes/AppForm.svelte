@@ -36,7 +36,7 @@
   let mode = $state('image')
   let image = $state('')
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', watch_paths: '' })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
@@ -216,7 +216,7 @@
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -405,6 +405,8 @@
         : { repo: src.repo.trim(), ref: src.ref.trim(), builder: src.builder, dockerfile: src.dockerfile.trim(), context: src.context.trim(), config_path: src.config_path.trim() }
       if (!src.cache) b.source.cache = false
       if (+src.keep_images > 0) b.source.keep_images = +src.keep_images
+      const wp = mode === 'git' ? src.watch_paths.split('\n').map((l) => l.trim()).filter(Boolean) : []
+      if (wp.length) b.source.watch_paths = wp
       if (src.builder === 'static') {
         b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
         if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
@@ -705,6 +707,11 @@
               <Field label="Config file in the repository" id="f-cfg" optional hint="Services, cron, release and env from this file are applied with each build (flotila.yaml format, app part). Domains stay here.">
                 <input id="f-cfg" class="input mono" bind:value={src.config_path} placeholder="flotila.yaml" />
               </Field>
+              <div class="sm:col-span-2">
+                <Field label="Watch paths" id="f-watch" optional hint="One glob per line from the repository root; ** spans directories, ! excludes. A push builds only when a changed file matches. Empty: every push builds. Manual builds always build.">
+                  <textarea id="f-watch" class="input mono min-h-16 py-2" rows="3" bind:value={src.watch_paths} placeholder={'services/api/**\nlibs/shared/**\n!**/*.md'}></textarea>
+                </Field>
+              </div>
               {/if}
               <Field label="Build images to keep" id="f-keep" optional hint="The newest kept in the build registry; images in use (the live one, deploys you can roll back to, previews) always stay. Empty: the cluster default.">
                 <input id="f-keep" class="input mono" type="number" min="1" max="1000" bind:value={src.keep_images} placeholder="20" />

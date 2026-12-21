@@ -697,7 +697,14 @@ the limit, explain's OOM names it, policy `max_memory_max_mb`, right-sizing
 reservation from p95 + limit from the peak (`suggested_max`), compose
 reservations + limits, `GET /api/system` `memory_oversubscription`,
 `/api/cluster` `scheduler`; `app/memory.go`, `server/memorymax.go`,
-docs/guide/concepts.md).
+docs/guide/concepts.md); build watch paths (a git app's
+`source.watch_paths`: globs with `**` and `!` excludes, `app/watchpaths.go`;
+pushes whose changed files (payload, or the connection's compare API when
+truncated) match none start no build, recorded in
+`flotila/skipped-builds/<app>` and listed as status `skipped` with the
+reason on the Builds tab, `build_skipped` event; unknown files build;
+manual builds and deploy hooks always build; Terraform `source.watch_paths`;
+`server/watchpaths.go`, `store/skippedbuilds.go`, docs/guide/builds.md).
 
 What is planned next: the open GitHub issues.
 
