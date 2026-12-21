@@ -409,7 +409,12 @@ A/AAAA/CNAME/MX/TXT/NS record through the system's or a `dns.resolver`
 (`net.Resolver`, injectable `dnsLookup`), `values` any/all, the answer in
 the reason; JSON assertions of http checks: `json` up to 5 path +
 equals/not_equals/exists; both control plane only, edge locations refused;
-`server/uptimedns.go`, `server/uptimejson.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+`server/uptimedns.go`, `server/uptimejson.go`; multi-step checks: type
+`http-steps`, up to 10 `steps` (method, URL, headers, body, expect/keyword/json
+per step through the shared `doHTTP`) with one cookie jar, `captures` (json
+path or header) as `{{name}}` in later steps only, the result names the failing
+step, secret headers/`body_secret` write-only and kept by position on PUT,
+control plane only, `server/uptimesteps.go`, `CheckSteps.svelte`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page;
 hash chain `prev`/`hash` per event, `GET /api/events/verify` and

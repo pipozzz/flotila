@@ -64,6 +64,7 @@ func newPingToken() string {
 func checkOut(r *http.Request, c *store.Check, ls map[string]*store.CheckState, now time.Time, detail bool) any {
 	cp := *c
 	cp.Token = ""
+	cp.Steps = redactSteps(c.Steps)
 	v := newCheckView(&cp, ls, now, detail)
 	if c.Type != "heartbeat" {
 		return v

@@ -15,13 +15,14 @@ Uptime → **New check** (deployer), or `PUT /api/checks/<project>--<name>`:
 
 | Field | |
 |---|---|
-| `type` | `http` (default), `tcp`, `dns` or `heartbeat` |
-| `target` | an `http://` or `https://` URL (GET, redirects followed), `host:port` for `tcp`, or the name for `dns` |
+| `type` | `http` (default), `http-steps`, `tcp`, `dns` or `heartbeat` |
+| `target` | an `http://` or `https://` URL (GET, redirects followed), `host:port` for `tcp`, or the name for `dns`; `http-steps`: set to the first step's URL |
 | `interval_seconds` | 30 to 86400, default 60 |
-| `timeout_seconds` | 1 to 30, at most the interval, default 10 |
+| `timeout_seconds` | 1 to 30, at most the interval, default 10; `http-steps`: 1 to 60 for all the steps, default 30 |
 | `expect_status` | HTTP: accepted codes and ranges, default `200-399` (e.g. `200,204`) |
 | `keyword` | HTTP: the response body must contain this text (first MiB) |
 | `json` | HTTP: up to 5 assertions on the JSON body, see [JSON assertions](#json-assertions) |
+| `steps` | `http-steps`: up to 10 requests in order, see [Multi-step checks](#multi-step-checks) |
 | `dns` | DNS: `record`, `resolver`, `values`, `match`, see [DNS checks](#dns-checks) |
 | `ignore_tls` | HTTPS: a certificate that does not verify (self-signed, expired, another name) is not a failure |
 | `cert_expiry_days` | HTTPS: `cert_expiring` fires this many days before the certificate expires, default 14, `0` off; see [TLS certificates](#tls-certificates) |
@@ -80,6 +81,64 @@ code is judged first: a 503 fails as *status 503* whatever the body says.
 JSON assertions run on the control plane only: a check with `json`
 cannot use edge `locations` (the edge probe is curl and does not parse
 the body).
+
+### Multi-step checks
+
+An `http-steps` check makes up to 10 requests in order, e.g. signs in and
+then fetches a page only a signed-in user sees. Each step is judged like
+an HTTP check, and a value of one response can be used by the steps after
+it. In the UI: **New check** → *Multi-step HTTP*, the step editor.
+
+| Step field | |
+|---|---|
+| `name` | optional, used in the result (else the method and the URL's path) |
+| `method` | `GET` (default), `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` or `OPTIONS` |
+| `url` | an `http://` or `https://` URL |
+| `headers` | up to 20 `{"name","value","secret"}`; a `Host` header sets the request's host |
+| `body` | up to 8 KiB, sent as written (set `Content-Type` in `headers`) |
+| `body_secret` | the body is write-only (it holds a password) |
+| `expect_status`, `keyword`, `json` | as for an HTTP check, per step (default `200-399`) |
+| `captures` | up to 10 `{"name","from","path"}`: `from` `json` takes the value at `path` in the JSON body (like [JSON assertions](#json-assertions); a string as it is, other values as JSON), `header` the response header named by `path` |
+
+A captured value is used as <code v-pre>{{name}}</code> in the URL, header values and
+body of the steps after the one that captured it (names: a letter or
+`_`, then letters, digits or `_`; each captured once). That is the only
+templating: nothing else in the text is interpreted, and the value is
+put in as it is (no escaping). A reference to a name no earlier step
+captures is refused when the check is saved. All steps share one
+cookie jar, so a session cookie a sign-in sets goes with the next
+requests; redirects are followed.
+
+```sh
+curl -X PUT $FLOTILA/api/checks/shop--checkout -H "Authorization: Bearer $TOKEN" \
+  -d '{"type":"http-steps","interval_seconds":300,"steps":[
+        {"name":"sign in","method":"POST","url":"https://shop.example.com/api/login",
+         "headers":[{"name":"Content-Type","value":"application/json"}],
+         "body":"{\"email\":\"monitor@example.com\",\"password\":\"…\"}","body_secret":true,
+         "captures":[{"name":"token","from":"json","path":"data.token"}]},
+        {"url":"https://shop.example.com/api/account","keyword":"monitor@example.com",
+         "headers":[{"name":"Authorization","value":"Bearer {{token}}"}]}]}'
+```
+
+The first step that fails ends the run, and the result names it:
+*step 2 (GET /api/account): status 500, expected 200-399*, *step 1 (sign
+in): capture token: json data.token missing*, *step 3 (cart): timed out*.
+Connection errors leave out the URL (it may hold a captured value). The
+recorded status is the failing step's (or the last one's), the response
+time the whole run's; `timeout_seconds` covers all the steps.
+
+**Secrets.** Header values marked `secret` and bodies marked
+`body_secret` are write-only, like a notification channel's token: the
+API never returns them, and a `PUT` that leaves them empty keeps the
+stored ones (matched by the step's position and the header's name). The
+values of `Authorization`, `Proxy-Authorization`, `Cookie`, `X-Api-Key`
+and `X-Auth-Token` are always secret. Use an account made for the
+check, with as little access as it needs.
+
+Multi-step checks run on the control plane only (the edge probe is
+curl). An `https://` first step's certificate is tracked like an HTTP
+check's ([TLS certificates](#tls-certificates)); `ignore_tls` applies to
+every step.
 
 ### DNS checks
 
@@ -143,8 +202,8 @@ curl -X PUT $FLOTILA/api/checks/shop--storefront -H "Authorization: Bearer $TOKE
   show the check's state by `down_when`.
 - Edge-only checks have no **Run now**: the nodes run them at their
   interval.
-- DNS checks and checks with [JSON assertions](#json-assertions) run on
-  the control plane only.
+- DNS checks, [multi-step checks](#multi-step-checks) and checks with
+  [JSON assertions](#json-assertions) run on the control plane only.
 
 The edge job runs them in a group of its own, `probe` (a shell loop
 with curl, image `probe_image`, default `curlimages/curl:8.11.1`), next to

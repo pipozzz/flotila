@@ -39,8 +39,8 @@ type Check struct {
 	ID       string `json:"id"` // <project>--<name>
 	Project  string `json:"project"`
 	Name     string `json:"name"`
-	Type     string `json:"type"`   // http | tcp | heartbeat | dns
-	Target   string `json:"target"` // URL, host:port for tcp, the name for dns
+	Type     string `json:"type"`   // http | http-steps | tcp | heartbeat | dns
+	Target   string `json:"target"` // URL, host:port for tcp, the name for dns; http-steps: the first step's URL
 	Interval int    `json:"interval_seconds"`
 	Timeout  int    `json:"timeout_seconds"`
 	// HTTP: the accepted status codes ("200-399", "200,204") and a text the
@@ -51,8 +51,12 @@ type Check struct {
 	JSON []JSONAssertion `json:"json,omitempty"`
 	// DNS (type dns): the record type, resolver and expected answer;
 	// control plane only.
-	DNS    *DNSCheck `json:"dns,omitempty"`
-	Paused bool      `json:"paused,omitempty"`
+	DNS *DNSCheck `json:"dns,omitempty"`
+	// HTTP steps (type http-steps): requests made in order with one
+	// cookie jar, values captured from one usable as {{name}} in the
+	// next; control plane only.
+	Steps  []CheckStep `json:"steps,omitempty"`
+	Paused bool        `json:"paused,omitempty"`
 	// Where the check runs from: "control-plane", "edge" (every edge node)
 	// or "edge:<node>"; empty: the control plane. DownWhen says how many of
 	// the reporting locations must fail: any (empty), majority or all.
@@ -78,6 +82,39 @@ type JSONAssertion struct {
 	Path  string `json:"path"`
 	Op    string `json:"op"`
 	Value any    `json:"value,omitempty"`
+}
+
+// CheckStep is one request of an http-steps check. URL, header values
+// and Body may use {{name}} for a value an earlier step captured. A
+// header marked Secret (Authorization, Cookie and the like always are)
+// and a BodySecret body are write-only: the API never returns them and a
+// PUT that leaves them empty keeps the stored ones.
+type CheckStep struct {
+	Name       string          `json:"name,omitempty"`
+	Method     string          `json:"method"`
+	URL        string          `json:"url"`
+	Headers    []CheckHeader   `json:"headers,omitempty"`
+	Body       string          `json:"body,omitempty"`
+	BodySecret bool            `json:"body_secret,omitempty"`
+	Expect     string          `json:"expect_status,omitempty"`
+	Keyword    string          `json:"keyword,omitempty"`
+	JSON       []JSONAssertion `json:"json,omitempty"`
+	Captures   []CheckCapture  `json:"captures,omitempty"`
+}
+
+// CheckHeader is a request header of a step.
+type CheckHeader struct {
+	Name   string `json:"name"`
+	Value  string `json:"value,omitempty"`
+	Secret bool   `json:"secret,omitempty"`
+}
+
+// CheckCapture takes a value of a step's response: From "json" (Path in
+// the body, like JSON assertions) or "header" (Path is the header's name).
+type CheckCapture struct {
+	Name string `json:"name"`
+	From string `json:"from"`
+	Path string `json:"path"`
 }
 
 // DNSCheck is what a dns check looks up and expects: Record A, AAAA,

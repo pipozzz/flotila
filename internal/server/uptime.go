@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -141,11 +142,18 @@ func validCheck(c *store.Check) error {
 	if err := validLocations(c); err != nil {
 		return err
 	}
+	if c.Type == "http-steps" {
+		if err := validSteps(c); err != nil {
+			return err
+		}
+	} else if len(c.Steps) > 0 {
+		return errors.New("steps is for http-steps checks")
+	}
 	if err := validCertFields(c); err != nil {
 		return err
 	}
-	if checkUsesEdge(c) && (c.Type == "dns" || len(c.JSON) > 0) {
-		return errors.New("locations: dns checks and json assertions run from the control plane only")
+	if checkUsesEdge(c) && (c.Type == "dns" || c.Type == "http-steps" || len(c.JSON) > 0) {
+		return errors.New("locations: dns and http-steps checks and json assertions run from the control plane only")
 	}
 	if c.DNS != nil && c.Type != "dns" {
 		return errors.New("dns is for dns checks")
@@ -159,8 +167,15 @@ func validCheck(c *store.Check) error {
 	if c.Interval == 0 {
 		c.Interval = checkDefaultEvery
 	}
+	timeoutMax := checkTimeoutMax
+	if c.Type == "http-steps" { // for all the steps
+		timeoutMax = stepsTimeoutMax
+	}
 	if c.Timeout == 0 {
 		c.Timeout = min(checkDefaultLimit, c.Interval)
+		if c.Type == "http-steps" {
+			c.Timeout = min(checkTimeoutMax, c.Interval)
+		}
 	}
 	c.Target = strings.TrimSpace(c.Target)
 	switch c.Type {
@@ -181,6 +196,7 @@ func validCheck(c *store.Check) error {
 		if err := validJSONAssertions(c.JSON); err != nil {
 			return err
 		}
+	case "http-steps": // validSteps
 	case "tcp":
 		host, port, err := net.SplitHostPort(c.Target)
 		if p, perr := strconv.Atoi(port); err != nil || host == "" || perr != nil || p < 1 || p > 65535 {
@@ -194,7 +210,7 @@ func validCheck(c *store.Check) error {
 			return err
 		}
 	default:
-		return errors.New("type: http, tcp, dns or heartbeat")
+		return errors.New("type: http, http-steps, tcp, dns or heartbeat")
 	}
 	if c.Grace != 0 {
 		return errors.New("grace_seconds is for heartbeat checks")
@@ -205,8 +221,8 @@ func validCheck(c *store.Check) error {
 	if c.Interval < checkIntervalMin || c.Interval > checkIntervalMax {
 		return fmt.Errorf("interval_seconds: %d to %d", checkIntervalMin, checkIntervalMax)
 	}
-	if c.Timeout < 1 || c.Timeout > checkTimeoutMax || c.Timeout > c.Interval {
-		return fmt.Errorf("timeout_seconds: 1 to %d, at most the interval", checkTimeoutMax)
+	if c.Timeout < 1 || c.Timeout > timeoutMax || c.Timeout > c.Interval {
+		return fmt.Errorf("timeout_seconds: 1 to %d, at most the interval", timeoutMax)
 	}
 	return nil
 }
@@ -239,7 +255,7 @@ func parseExpect(s string) ([][2]int, error) {
 // existing check are kept.
 func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 	var c store.Check
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&c); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&c); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
@@ -267,13 +283,19 @@ func (s *Server) putCheck(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	old, err := s.store.GetCheck(cid)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 500, err)
+		return
+	}
+	keepStepSecrets(&c, old) // write-only values a PUT left empty
 	if err := validCheck(&c); err != nil {
 		httpErr(w, 422, err)
 		return
 	}
 	c.ID, c.Project, c.Name, c.By, c.Created = cid, project, name, id.Name, time.Now().UTC()
 	c.Token = ""
-	if old, err := s.store.GetCheck(cid); err == nil {
+	if old != nil {
 		c.By, c.Created = old.By, old.Created
 		if c.Type == "heartbeat" && r.URL.Query().Get("rotate_token") != "true" {
 			c.Token = old.Token
@@ -411,39 +433,87 @@ func runCheck(ctx context.Context, c *store.Check, roots *x509.CertPool) (store.
 	if c.Type == "dns" {
 		return runDNS(ctx, c, start), nil
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", c.Target, nil)
-	if err != nil {
-		return fail(err)
-	}
-	req.Header.Set("User-Agent", checkUserAgent)
 	var seen *store.CertInfo
-	resp, err := checkClient(c, roots, &seen).Do(req)
-	if req.URL.Scheme == "https" {
+	client := checkClient(c, roots, &seen)
+	if c.Type == "http-steps" {
+		runSteps(ctx, c, client, &res)
+		res.MS = int(time.Since(start).Milliseconds())
+		if checkHTTPS(c) {
+			cert = seen
+		}
+		return res, cert
+	}
+	code, _, _, why, err := doHTTP(ctx, client, httpReq{method: "GET", url: c.Target, expect: c.Expect, keyword: c.Keyword, json: c.JSON})
+	if checkHTTPS(c) {
 		cert = seen
 	}
 	if err != nil {
 		return fail(err)
 	}
-	defer resp.Body.Close()
-	res.Code = resp.StatusCode
-	var body []byte
-	if c.Keyword != "" || len(c.JSON) > 0 {
-		if body, err = io.ReadAll(io.LimitReader(resp.Body, checkBodyMax)); err != nil {
-			return fail(err)
+	res.Code = code
+	res.MS = int(time.Since(start).Milliseconds())
+	res.OK, res.Error = why == "", truncate(why, checkErrMax)
+	return res, cert
+}
+
+// httpReq is one request of an http check or of a step, with what its
+// response must be.
+type httpReq struct {
+	method, url string
+	header      [][2]string // the name Host sets the request's host
+	body        string
+	expect      string
+	keyword     string
+	json        []store.JSONAssertion
+	readBody    bool // also without keyword and json (captures)
+}
+
+// doHTTP makes the request and judges the response: its status, headers,
+// body (read when needed, at most checkBodyMax) and why it is not what the
+// request expects ("" when it is); err: no response.
+func doHTTP(ctx context.Context, client *http.Client, q httpReq) (code int, hdr http.Header, body []byte, why string, err error) {
+	var rb io.Reader
+	if q.body != "" {
+		rb = strings.NewReader(q.body)
+	}
+	req, err := http.NewRequestWithContext(ctx, cmp.Or(q.method, "GET"), q.url, rb)
+	if err != nil {
+		return 0, nil, nil, "", err
+	}
+	req.Header.Set("User-Agent", checkUserAgent)
+	set := map[string]bool{}
+	for _, h := range q.header {
+		k := http.CanonicalHeaderKey(h[0])
+		switch {
+		case k == "Host":
+			req.Host = h[1]
+		case set[k]:
+			req.Header.Add(k, h[1])
+		default:
+			req.Header.Set(k, h[1])
+			set[k] = true
 		}
 	}
-	res.MS = int(time.Since(start).Milliseconds())
-	res.OK, res.Error = judgeHTTP(c, res.Code, c.Keyword == "" || strings.Contains(string(body), c.Keyword))
-	if why := judgeJSON(c.JSON, body); res.OK && why != "" {
-		res.OK, res.Error = false, truncate(why, checkErrMax)
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, nil, nil, "", err
 	}
-	return res, cert
+	defer resp.Body.Close()
+	if q.keyword != "" || len(q.json) > 0 || q.readBody {
+		if body, err = io.ReadAll(io.LimitReader(resp.Body, checkBodyMax)); err != nil {
+			return resp.StatusCode, resp.Header, nil, "", err
+		}
+	}
+	ok, why := judgeHTTP(q.expect, q.keyword, resp.StatusCode, q.keyword == "" || strings.Contains(string(body), q.keyword))
+	if ok {
+		why = judgeJSON(q.json, body)
+	}
+	return resp.StatusCode, resp.Header, body, why, nil
 }
 
 // judgeHTTP: whether the status is one the check expects and the body
 // had its keyword, else why not.
-func judgeHTTP(c *store.Check, code int, hasKeyword bool) (bool, string) {
-	expect := c.Expect
+func judgeHTTP(expect, keyword string, code int, hasKeyword bool) (bool, string) {
 	if expect == "" {
 		expect = defaultExpect
 	}
@@ -456,7 +526,7 @@ func judgeHTTP(c *store.Check, code int, hasKeyword bool) (bool, string) {
 	case !ok:
 		return false, fmt.Sprintf("status %d, expected %s", code, expect)
 	case !hasKeyword:
-		return false, fmt.Sprintf("response does not contain %q", truncate(c.Keyword, 60))
+		return false, fmt.Sprintf("response does not contain %q", truncate(keyword, 60))
 	}
 	return true, ""
 }
@@ -586,6 +656,8 @@ func (s *Server) checkObservations() ([]observation, error) {
 			what = "heartbeat"
 		} else if c.Type == "dns" && c.DNS != nil {
 			what = c.DNS.Record + " " + c.Target
+		} else if c.Type == "http-steps" {
+			what = fmt.Sprintf("%d steps from %s", len(c.Steps), c.Target)
 		}
 		where := ""
 		if len(c.Locations) > 0 {

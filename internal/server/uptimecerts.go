@@ -40,7 +40,7 @@ var checkRoots *x509.CertPool
 
 // checkHTTPS: an http check of an https URL.
 func checkHTTPS(c *store.Check) bool {
-	return c.Type == "http" && strings.HasPrefix(strings.ToLower(c.Target), "https://")
+	return (c.Type == "http" || c.Type == "http-steps") && strings.HasPrefix(strings.ToLower(c.Target), "https://")
 }
 
 // certExpiryDays is the check's cert_expiry_days (old records: the default).
@@ -61,7 +61,7 @@ func validCertFields(c *store.Check) error {
 		return fmt.Errorf("cert_expiry_days: 0 (off) to %d", certExpiryMax)
 	}
 	https := false
-	if c.Type == "http" {
+	if c.Type == "http" || c.Type == "http-steps" { // http-steps: the first step's URL
 		u, err := url.Parse(strings.TrimSpace(c.Target))
 		https = err == nil && u.Scheme == "https"
 	}
