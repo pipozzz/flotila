@@ -14,7 +14,11 @@
 # (rule IDs to remove), flotila_sso (flotila's sign-in: forward_auth to the
 # control plane, which answers with the user or a sign-in redirect),
 # flotila_hdr_<n> ("<op><name> <value>": response headers to set, op "?"
-# only when the app sent none) with flotila_hdr_remove (names to remove);
+# only when the app sent none) with flotila_hdr_remove (names to remove),
+# flotila_cors (CORS: the preflight max age) with flotila_cors_any or
+# flotila_cors_origins_<n> (regular expression alternatives),
+# flotila_cors_methods, flotila_cors_headers, flotila_cors_expose and
+# flotila_cors_credentials (preflights answered at the edge);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -386,7 +390,7 @@ job "flotila-edge" {
           # {{ $svc }}: the rest of the domain.
           handle {
         {{- end }}
-            # In this order: response headers, maintenance, IP allowlist,
+            # In this order: response headers, CORS, maintenance, IP allowlist,
             # rate limit, WAF, sign-in or basic auth, the proxy.
             route {
               vars flotila_route r{{ $i }}
@@ -403,6 +407,56 @@ job "flotila-edge" {
                 -{{ . }}
         {{- end }}{{ end }}
               }
+        {{- end }}
+        {{- if $m.flotila_cors }}
+        {{- $re := "" }}{{ range $k, $v := $m }}{{ if $k | regexMatch "^flotila_cors_origins_[0-9]+$" }}{{ if $re }}{{ $re = printf "%s|%s" $re $v }}{{ else }}{{ $re = $v }}{{ end }}{{ end }}{{ end }}
+        {{- $om := printf "header_regexp Origin `^(?:%s)$`" $re }}{{ if $m.flotila_cors_any }}{{ $om = "header Origin *" }}{{ end }}
+              # CORS (app.CORS). The origins are a regular expression the
+              # control plane builds from validated names (dots escaped, *.
+              # one label): the request's Origin is echoed only when it
+              # matches, and the app's own Access-Control-* headers give way.
+              # Preflights are answered here and never reach the app.
+              @flotila_cors{{ $i }} {{ $om }}
+              @flotila_corsx{{ $i }} not {{ $om }}
+              header {
+                defer
+                +Vary Origin
+              }
+              header @flotila_corsx{{ $i }} {
+                defer
+                -Access-Control-Allow-Origin
+                -Access-Control-Allow-Credentials
+                -Access-Control-Expose-Headers
+              }
+              header @flotila_cors{{ $i }} {
+                defer
+                Access-Control-Allow-Origin "{{ if $m.flotila_cors_any }}*{{ else }}{http.request.header.Origin}{{ end }}"
+        {{- if $m.flotila_cors_credentials }}
+                Access-Control-Allow-Credentials "true"
+        {{- else }}
+                -Access-Control-Allow-Credentials
+        {{- end }}
+        {{- with $m.flotila_cors_expose }}
+                Access-Control-Expose-Headers "{{ . }}"
+        {{- else }}
+                -Access-Control-Expose-Headers
+        {{- end }}
+              }
+              @flotila_corspf{{ $i }} {
+                method OPTIONS
+                header Access-Control-Request-Method *
+              }
+              @flotila_corsok{{ $i }} {
+                method OPTIONS
+                header Access-Control-Request-Method *
+                {{ $om }}
+              }
+              header @flotila_corsok{{ $i }} {
+                Access-Control-Allow-Methods "{{ $m.flotila_cors_methods }}"
+                Access-Control-Allow-Headers "{{ with $m.flotila_cors_headers }}{{ . }}{{ else }}{http.request.header.Access-Control-Request-Headers}{{ end }}"
+                Access-Control-Max-Age "{{ $m.flotila_cors }}"
+              }
+              respond @flotila_corspf{{ $i }} 204
         {{- end }}
         {{- with $m.flotila_maint }}
         {{- with $m.flotila_maint_allow }}

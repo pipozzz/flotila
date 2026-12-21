@@ -1589,6 +1589,31 @@ to letters, digits and dashes. The template's block is unit-tested by
 rendering it with Go's text/template and consul-template's function names.
 It needs nothing new in the edge image.
 
+### CORS at the edge
+
+A service's `cors` is answered by Caddy's built-in directives only, so the
+edge image does not change: a `header_regexp Origin` matcher gates the
+echo of `{http.request.header.Origin}` (a bare placeholder would echo
+whatever the client sent), a `not` of the same matcher removes the app's
+own `Access-Control-*` headers, and a matcher of `OPTIONS` +
+`Access-Control-Request-Method` answers every preflight with `respond 204`
+before maintenance, the allowlist, the WAF and auth (browsers send no
+credentials with a preflight, so basic auth or sign-in would fail it).
+The regular expression is built in Go (`CORS.OriginPatterns`): origins are
+validated to a scheme, a lowercase host and a port, `regexp.QuoteMeta`
+escapes the dots, and the one wildcard form `*.` becomes the single label
+`[a-z0-9-]+\.`; the template only joins the alternatives, so nothing a
+user typed is regexp or Caddyfile syntax. The pattern sits in backticks
+and can contain neither a backtick, a brace nor a space. The alternatives
+are split over at most two meta values (`flotila_cors_origins_<n>`, 500
+bytes each) and CORS takes at most seven keys, which with every other rule
+at its limit keeps a service under Consul's 64 (`TestEdgeMetaBudget`).
+`*` answers a literal `*` rather than echoing, and is refused with
+credentials as browsers would reject it anyway. Because the edge owns the
+headers, `headers` may not set or remove `Access-Control-*` or `Vary`
+while `cors` is on. Everything sits inside the service's `route`, so path
+routing gives each prefix its own policy.
+
 ### Path routing: several services on one domain
 
 A service's `path` is Consul service meta (`flotila_path`, `flotila_strip`),

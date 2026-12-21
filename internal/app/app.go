@@ -181,6 +181,8 @@ type Service struct {
 	WAF *WAF `json:"waf,omitempty"`
 	// Headers: response headers the edge sets or removes (headers.go).
 	Headers *Headers `json:"headers,omitempty"`
+	// CORS: cross-origin requests answered at the edge (cors.go).
+	CORS *CORS `json:"cors,omitempty"`
 	// Placement: node pool and spread (placement.go).
 	Placement *Placement `json:"placement,omitempty"`
 	// Verify: HTTP checks after a deploy turns healthy, with a rollback
@@ -500,6 +502,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateRateLimit(pre)...)
 	errs = append(errs, sv.validateWAF(pre)...)
 	errs = append(errs, sv.validateHeaders(pre)...)
+	errs = append(errs, sv.validateCORS(pre)...)
 	errs = append(errs, sv.validateDeploy(pre)...)
 	errs = append(errs, sv.validateSleep(pre)...)
 	errs = append(errs, sv.validateStart(pre)...)

@@ -75,7 +75,7 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  settings (credentials by name only) (admin); see
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
-                                 headers (count set/removed),security_headers}],"tcp":[…]} (admin)
+                                 headers (count set/removed),security_headers,cors (origins)}],"tcp":[…]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing,
                                  issuer, not_after, acme_error); cached 2 min (admin)
@@ -429,6 +429,9 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  "security":{"hsts_max_age","include_subdomains","frame_options",
                                  "referrer_policy"}} (response headers at the edge; see
                                  [Edge](/guide/edge#response-headers)),
+                                 "cors":{"origins":["https://app.example.com","https://*.example.com"]
+                                 or ["*"],"methods","headers","expose","credentials","max_age"}
+                                 (preflights answered at the edge; see [Edge](/guide/edge#cors)),
                                  "placement":{"pool","prefer","spread"} (node pool, required or
                                  preferred; spread over nodes, "none" or a node meta key; see
                                  [Placement](/guide/placement)),

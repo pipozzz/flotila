@@ -80,6 +80,7 @@ Optional:
 - `autoscale` (Attributes) The Nomad Autoscaler keeps the instances between min and max; targets are per instance, the busiest wins. (see [below for nested schema](#nestedatt--services--autoscale))
 - `basic_auth` (Attributes List) HTTP basic auth at the edge. (see [below for nested schema](#nestedatt--services--basic_auth))
 - `command` (List of String) Overrides the image's command.
+- `cors` (Attributes) CORS at the edge (docs: Edge, CORS): preflight OPTIONS requests are answered by the edge with 204, responses to an allowed origin get Access-Control-Allow-Origin (the app's own Access-Control-* headers are replaced) and every response Vary: Origin. Needs domains. (see [below for nested schema](#nestedatt--services--cors))
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
 - `cpu` (Number) MHz per instance.
 - `depends_on` (Attributes List) Services of this app (with a port) and linked databases this service waits for before it starts: a prestart task waits for their Consul service, up to the service's start_timeout (docs: Start order). (see [below for nested schema](#nestedatt--services--depends_on))
@@ -136,6 +137,22 @@ Optional:
 
 - `password` (String, Sensitive) 8 to 72 characters; or set password_hash.
 - `password_hash` (String) bcrypt hash of the password.
+
+
+<a id="nestedatt--services--cors"></a>
+### Nested Schema for `services.cors`
+
+Required:
+
+- `origins` (List of String) Allowed origins: https://app.example.com, https://*.example.com (one label below the domain), http://localhost:3000, or ["*"] alone for any origin. At most 20.
+
+Optional:
+
+- `credentials` (Boolean) Allow cookies and Authorization (Access-Control-Allow-Credentials: true); not with "*".
+- `expose` (List of String) Response headers scripts may read (Access-Control-Expose-Headers).
+- `headers` (List of String) Request headers allowed (default: whatever the preflight asks for).
+- `max_age` (Number) Seconds a browser caches a preflight (default 600, at most 86400).
+- `methods` (List of String) Methods a preflight allows (default GET, HEAD, POST, PUT, PATCH, DELETE).
 
 
 <a id="nestedatt--services--depends_on"></a>

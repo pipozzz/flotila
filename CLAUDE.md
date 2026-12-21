@@ -640,7 +640,15 @@ scrape job `flotila`; requests by ServeMux pattern and code with latency,
 loops through `loopRun` (runs, logged errors, duration), leases via
 `store.OnLease`, events, webhooks, schema/read-only; `internal/metrics`,
 `server/cpmetrics.go`; Control plane card on the Cluster page from
-`GET /api/cluster/control-plane`, per replica; docs/guide/cluster.md).
+`GET /api/cluster/control-plane`, per replica; docs/guide/cluster.md); CORS
+per service at the edge (a web service's `cors`: origins exact or
+`https://*.<domain>` (one label) or `*` alone, methods, headers, expose,
+credentials (not with `*`), max_age; a regexp built in Go from validated
+origins in meta `flotila_cors_origins_<n>`, a `header_regexp Origin`
+matcher gates the echo, preflights answered with 204 before auth, app's
+`Access-Control-*` replaced, `Vary: Origin`; inside each path handle;
+Edge page routes, Terraform `services.cors`; `app/cors.go`,
+`render/cors_test.go`, docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 

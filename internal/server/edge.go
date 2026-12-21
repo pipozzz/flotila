@@ -225,6 +225,8 @@ type edgeRoute struct {
 	// (headers, the security preset's included); Security: the preset.
 	Headers  int  `json:"headers,omitempty"`
 	Security bool `json:"security_headers,omitempty"`
+	// CORS: the origins the edge answers cross-origin requests for (cors).
+	CORS []string `json:"cors,omitempty"`
 }
 
 type tcpRoute struct {
@@ -287,6 +289,9 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				}
 				if h := sv.Headers; h != nil {
 					rt.Headers, rt.Security = len(h.Ops()), h.Security != nil
+				}
+				if c := sv.CORS; c != nil {
+					rt.CORS = c.Origins
 				}
 				routes = append(routes, rt)
 			}
