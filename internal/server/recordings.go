@@ -333,7 +333,7 @@ func (s *Server) listRecordings(w http.ResponseWriter, r *http.Request) {
 				done = true
 				break
 			}
-			if e.Type != "terminal_session" || (project != "" && e.Project != project) || (user != "" && e.User != user) {
+			if (e.Type != "terminal_session" && e.Type != "file_copy") || (project != "" && e.Project != project) || (user != "" && e.User != user) {
 				continue
 			}
 			out = append(out, recordingView{ID: e.Recording, Time: e.Time, User: e.User, Project: e.Project, Target: e.Name, Duration: e.Duration, Detail: e.Detail})

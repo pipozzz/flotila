@@ -883,7 +883,24 @@ GET    /api/apps/{id}/exec?alloc=<id>   websocket: interactive shell (deployer; 
                                  A recorded session first gets {"recording":"<id>"} down; 412
                                  when the project requires recording and it cannot be recorded
                                  ([Terminal recording](/guide/terminal-recording))
-GET    /api/recordings?project=&user=  terminal sessions of the retention, newest first
+GET    /api/apps/{id}/files?path=/abs[&service=&alloc=&max=]   the path (file or directory)
+                                 as a tar stream (application/x-tar) whose top entry is its
+                                 base name, through exec without a terminal (deployer; dbs:
+                                 admin, the primary). Headers X-Flotila-Type (dir|file),
+                                 X-Flotila-Size (an estimate), X-Flotila-Alloc; errors after
+                                 the stream began in the trailer X-Flotila-Error (+
+                                 X-Flotila-Bytes). max: bytes, default 1 GiB (413 above it);
+                                 404 no such path, 422 tar not found in the container, 412
+                                 when recording is required and not possible
+PUT    /api/apps/{id}/files?path=/dir[&service=&alloc=&max=]   body: a tar stream, extracted
+                                 into the directory (created when missing): {"path","alloc",
+                                 "entries","bytes"}. Files, directories, symlinks and hard
+                                 links only; absolute names, "..", entries through a symlink
+                                 of the archive: 422 (the copy stops there). A file_copy event
+                                 records who, where, the path and the bytes ([flotila cp](/guide/cli#copying-files))
+GET    /api/apps/{id}/files/stat?path=[&service=&alloc=]   {"path","exists","type","size","alloc"}
+                                 (the same under /api/dbs/{id}/files…)
+GET    /api/recordings?project=&user=  terminal sessions and file copies of the retention, newest first
                                  (admin): {"recordings":[{id,time,user,project,target,
                                  duration_s,detail}],"retention_days"}; id "" = not recorded
 GET    /api/recordings/{id}      the recording as asciicast v2 (application/x-asciicast;

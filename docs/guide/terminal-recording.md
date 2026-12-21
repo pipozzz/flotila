@@ -6,6 +6,10 @@ and interactive [one-off runs](/guide/concepts#one-off-runs). Admins list and pl
 recordings on the **Security** page, and every session leaves a
 `terminal_session` entry in the [event log](/guide/events): who, which
 app or database, when, for how long, and whether it was recorded.
+File copies ([`flotila cp`](/guide/cli#copying-files) and the terminal's
+**Files** button) are recorded too, as one line saying who copied which
+path in which direction and how many bytes (never the content), with a
+`file_copy` event; they are listed with the sessions.
 
 ## Where recordings go
 
@@ -56,7 +60,7 @@ project's PUT:
 { "terminal": { "require_recording": true } }
 ```
 
-With it, a terminal is refused (412) while the central logs are not
+With it, a terminal or a file copy is refused (412) while the central logs are not
 running, and a session ends when writing its recording fails. In the UI
 a refused terminal shows as a lost connection; `flotila exec` prints the
 reason.

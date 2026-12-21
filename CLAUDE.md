@@ -679,7 +679,16 @@ use; stored in the edge's caddy group variable `nomad/jobs/flotila-edge/caddy`
 `secrets/certs/<n>.pem` and reload Caddy with `--force`, a site uses `tls <file>
 <file>` for its name or its parent's wildcard; Edge page `source: acme|uploaded`,
 `cert_expiring` alert, Certificates card in project settings; `app/certs.go`,
-`store/certs.go`, `server/certs.go`, `render/edgecerts_test.go`, docs/guide/edge.md).
+`store/certs.go`, `server/certs.go`, `render/edgecerts_test.go`, docs/guide/edge.md); file copy (`flotila cp [db:]p/e/name[/svc][:alloc]:/path`
+both ways: `GET/PUT /api/{apps,dbs}/{id}/files?path=` a tar stream through
+exec without a TTY (`tar -cf -`/`tar -xf -` in the container, an `sh` probe
+`…/files/stat` first: 404/422 "tar not found"), uploads re-encoded entry by
+entry with `internal/tarsafe` (no absolute, `..`, through-symlink, devices),
+the CLI extracts under the same rules, `max` 1 GiB default, errors after
+the stream in the trailer `X-Flotila-Error`; deployer (dbs admin), a
+one-line recording + `file_copy` event, 412 like exec; the terminal's Files
+dialog, `web/src/lib/tar.js`; `server/filecopy.go`, `cmd/flotila/cp.go`,
+docs/guide/cli.md).
 
 What is planned next: the open GitHub issues.
 
