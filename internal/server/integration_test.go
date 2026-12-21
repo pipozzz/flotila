@@ -16025,6 +16025,10 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			render.TableRestoreJob(my, "r3", "abcd1234", render.TableRestore{Tables: app.TableTargets("mariadb", []string{"users"}, app.TablesOriginal, ""), Target: app.TablesOriginal, Replace: true}),
 			render.TablesJob(d, "q1", "abcd1234"),
 		} {
+			if j.Region == nil || *j.Region == "" { // Register fills it in; Validate does not
+				j.Region = new(string)
+				*j.Region = "global"
+			}
 			if res, _, err := nc.Jobs().Validate(j, sysW); err != nil || res.Error != "" || len(res.ValidationErrors) > 0 {
 				t.Fatalf("job %s: %v %+v", *j.ID, err, res)
 			}
