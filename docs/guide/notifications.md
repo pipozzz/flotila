@@ -173,7 +173,7 @@ alerts.
 | `error_rate` | share of requests to a service's domains answered with 5xx at the edge, over 5 minutes (only with at least a request a minute) | 5% for 5 minutes |
 | `latency_high` | 95th percentile response time of a service at the edge, over 5 minutes | 2000 ms for 5 minutes |
 | `check_down` | consecutive failed runs of an [uptime check](/guide/uptime) (scope: its project, the check's name as app) | 2 or more, at once |
-| `cert_expiring` | the TLS certificate of an https [uptime check](/guide/uptime#tls-certificates) expires within the check's `cert_expiry_days` (14 by default) or has expired; once per certificate, resolved when a renewed one is seen (no threshold in the rule) | at once |
+| `cert_expiring` | the TLS certificate of an https [uptime check](/guide/uptime#tls-certificates) expires within the check's `cert_expiry_days` (14 by default; once per certificate, resolved when a renewed one is seen), or an [uploaded certificate](/guide/edge#own-certificates) within 14 days (ACME certificates renew themselves); also once expired | no threshold, at once |
 | `slo_fast_burn` | how fast a service burns the error budget of its [objectives](/guide/slo), over 1 hour and 5 minutes (the lower of the two) | 14.4, at once |
 | `slo_slow_burn` | the same over 6 hours and 30 minutes | 6, at once |
 | `budget` | a project's or environment's monthly cost forecast reaches a threshold of its [budget](/guide/costs#budgets) (each threshold is its own alert; no threshold in the rule) | for 15 minutes |

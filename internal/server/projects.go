@@ -456,6 +456,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.deleteBadgesOf(name, "", "")
+	if err := s.deleteProjectCertificates(name); err != nil {
+		httpErr(w, 500, err)
+		return
+	}
 	if err := s.store.DeleteProject(name); err != nil {
 		httpErr(w, 500, err)
 		return

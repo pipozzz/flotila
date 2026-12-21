@@ -51,8 +51,8 @@
   const shownRoutes = $derived((routes?.routes ?? []).filter((r) => !filter || [r.domain + (r.path ?? ''), r.app, r.target, r.project].some((x) => x?.toLowerCase().includes(filter.toLowerCase()))))
   const wafRoutes = $derived((routes?.routes ?? []).filter((r) => r.waf))
   const short = (id) => id?.split('--').slice(1).join('/') || id
-  const certTone = { ok: 'bg-ok/10 text-ok', expiring: 'bg-warn/10 text-warn', expired: 'bg-bad/10 text-bad', untrusted: 'bg-warn/10 text-warn', mismatch: 'bg-bad/10 text-bad', missing: 'bg-bad/10 text-bad' }
-  const certLabel = { ok: 'Valid', expiring: 'Expires soon', expired: 'Expired', untrusted: 'Not trusted', mismatch: 'Wrong name', missing: 'No certificate' }
+  const certTone = { ok: 'bg-ok/10 text-ok', expiring: 'bg-warn/10 text-warn', expired: 'bg-bad/10 text-bad', untrusted: 'bg-warn/10 text-warn', mismatch: 'bg-bad/10 text-bad', missing: 'bg-bad/10 text-bad', pending: 'bg-info/10 text-info' }
+  const certLabel = { ok: 'Valid', expiring: 'Expires soon', expired: 'Expired', untrusted: 'Not trusted', mismatch: 'Wrong name', missing: 'No certificate', pending: 'Pending' }
   const certCounts = $derived(Object.entries((certs?.certificates ?? []).reduce((m, c) => ({ ...m, [c.status]: (m[c.status] ?? 0) + 1 }), {})))
   const date = (t) => new Date(t).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' })
 </script>
@@ -112,7 +112,7 @@
       <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3.5">
         <div class="mr-auto min-w-0 flex-1 basis-72">
           <h2 id="h-ec" class="text-[15px] font-semibold">Certificates</h2>
-          <p class="text-[12.5px] text-muted">What a browser gets for each domain{certs?.node ? ` from ${certs.node}` : ''}{certs?.checked ? `, checked ${ago(certs.checked)}` : ''}. Caddy gets and renews them by itself; they live in Consul, shared by all edge nodes.</p>
+          <p class="text-[12.5px] text-muted">What a browser gets for each domain{certs?.node ? ` from ${certs.node}` : ''}{certs?.checked ? `, checked ${ago(certs.checked)}` : ''}. Caddy gets and renews them by itself; they live in Consul, shared by all edge nodes. Uploaded ones come from a project's Certificates card and do not renew.</p>
         </div>
         <button type="button" class="btn-outline" onclick={() => loadCerts(true)} disabled={certsLoading}><Icon name="rotate" class="size-3.5 {certsLoading ? 'animate-spin' : ''}" />{certsLoading ? 'Checking…' : 'Check again'}</button>
       </div>
@@ -128,7 +128,7 @@
             {:else}
               {#each certs.certificates as c (c.domain)}
                 <tr>
-                  <td class="mono px-5 py-2.5 text-[12.5px]">{c.domain}</td>
+                  <td class="mono px-5 py-2.5 text-[12.5px]">{c.domain}{#if c.source === 'uploaded'} <span class="rounded bg-accent/10 px-1.5 py-0.5 font-sans text-[11px] text-accent" title="Uploaded certificate {c.certificate_id}: not renewed by the edge">uploaded</span>{:else if c.source} <span class="rounded bg-surface-2 px-1.5 py-0.5 font-sans text-[11px] text-faint">ACME</span>{/if}</td>
                   <td class="px-3 py-2.5"><span class="whitespace-nowrap rounded-md px-1.5 py-0.5 text-[12px] font-semibold {certTone[c.status]}">{certLabel[c.status] ?? c.status}</span></td>
                   <td class="px-3 py-2.5 text-[12.5px] text-muted">{c.issuer || '—'}</td>
                   <td class="whitespace-nowrap px-3 py-2.5 text-[12.5px] {c.days_left < 14 && c.not_after ? 'text-warn' : 'text-muted'}">{#if c.not_after}{date(c.not_after)} <span class="text-faint">({c.days_left} d)</span>{:else}—{/if}</td>

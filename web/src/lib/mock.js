@@ -1545,7 +1545,7 @@ const alertKinds = [
   { kind: 'error_rate', title: 'Error rate', unit: 'percent', default_threshold: 5, default_for_seconds: 300, scoped: true, metrics: true, help: "Share of the requests to a service's domains answered with 5xx at the edge, over 5 minutes (at least one request a minute)." },
   { kind: 'latency_high', title: 'Latency high', unit: 'ms', default_threshold: 2000, default_for_seconds: 300, scoped: true, metrics: true, help: '95th percentile response time of a service at the edge, over 5 minutes.' },
   { kind: 'check_down', title: 'Check down', unit: 'count', default_threshold: 2, default_for_seconds: 0, scoped: true, metrics: false, help: "Consecutive failed runs of an uptime check (scope: its project; app is the check's name)." },
-  { kind: 'cert_expiring', title: 'Certificate expiring', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: "The TLS certificate of an https uptime check expires within the check's cert_expiry_days (14 by default) or has expired; once per certificate, resolved when a renewed one is seen (scope: its project; app is the check's name)." },
+  { kind: 'cert_expiring', title: 'Certificate expiring', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: "A TLS certificate runs out: an https uptime check's within the check's cert_expiry_days (14 by default; once per certificate, resolved when a renewed one is seen; app is the check's name), or an uploaded certificate (the project's Certificates card) within 14 days, which does not renew like the edge's ACME certificates; also once expired." },
   { kind: 'slo_fast_burn', title: 'SLO fast burn', unit: 'burn', default_threshold: 14.4, default_for_seconds: 0, scoped: true, metrics: true, help: 'A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour.' },
   { kind: 'slo_slow_burn', title: 'SLO slow burn', unit: 'burn', default_threshold: 6, default_for_seconds: 0, scoped: true, metrics: true, help: 'Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours.' },
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
@@ -3163,6 +3163,21 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     domainClaims[pj] = list.filter((x) => x !== c)
     return null
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/certificates(?:\/([^/]+))?$/))) {
+    const pj = decodeURIComponent(m[1]), list = (certsMock[pj] ??= [])
+    if (method === 'GET') return list.map(certView)
+    if (method === 'DELETE') { certsMock[pj] = list.filter((c) => c.id !== decodeURIComponent(m[2])); return null }
+    const blocks = (body.certificate ?? '').match(/-----BEGIN CERTIFICATE-----/g)?.length ?? 0
+    if (!blocks) fail(422, 'certificate: no PEM certificate (-----BEGIN CERTIFICATE-----)')
+    if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(body.key ?? '')) fail(422, 'key: no PEM private key (-----BEGIN PRIVATE KEY-----)')
+    if (/mismatch/i.test(body.key)) fail(422, 'key: does not match the certificate (the first certificate must be the one for the key)')
+    const domains = body.domains?.length ? body.domains.map((d) => d.trim().toLowerCase()) : ['www.example.com']
+    const c = { id: Math.random().toString(16).slice(2, 14), project: pj, domains, subject: domains[0], issuer: 'Acme Corp Issuing CA', sans: domains, not_before: new Date().toISOString(),
+      not_after: new Date(Date.now() + 365 * 864e5).toISOString(), fingerprint: [...Array(64)].map(() => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join(''), key_type: 'ecdsa-p256', chain: blocks,
+      self_signed: blocks === 1, trusted: false, slot: list.length, size: (body.certificate.length + body.key.length), created: new Date().toISOString(), by: me.name }
+    list.push(c)
+    return certView(c)
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/ci-trust(?:\/([^/]+))?$/))) {
     const pj = decodeURIComponent(m[1]), list = (ciTrust[pj] ??= [])
     if (!m[2]) return structuredClone(list)
@@ -4397,8 +4412,10 @@ function edgeMock(method, p, body) {
     const day = 864e5
     return { checked: new Date().toISOString(), node: 'edge-1', certificates: [...new Set(r.routes.map((x) => x.domain))].map((d, i) => {
       if (d === 'pr-412.shop.example.com') return { domain: d, status: 'missing', days_left: 0, error: 'remote error: tls: internal error', acme_error: 'could not get certificate from issuer: HTTP 400 urn:ietf:params:acme:error:dns - DNS problem: NXDOMAIN looking up A for pr-412.shop.example.com', acme_error_at: new Date(now - 12 * 6e4).toISOString() }
+      const up = Object.values(certsMock).flat().find((c) => c.domains.includes(d))
+      if (up) { const v = certView(up); return { domain: d, status: v.status, source: 'uploaded', certificate_id: up.id, fingerprint: up.fingerprint, issuer: up.issuer, subject: up.subject, not_after: up.not_after, days_left: v.days_left } }
       const left = d === 'stats.example.com' ? 9 : 30 + ((i * 17) % 55)
-      return { domain: d, status: left < 14 ? 'expiring' : 'ok', issuer: d.endsWith('apps.example.com') ? 'E6' : 'R11', subject: d, not_after: new Date(now + left * day).toISOString(), days_left: left }
+      return { domain: d, status: left < 14 ? 'expiring' : 'ok', source: 'acme', issuer: d.endsWith('apps.example.com') ? 'E6' : 'R11', subject: d, not_after: new Date(now + left * day).toISOString(), days_left: left }
     }) }
   }
   if (p === '/api/edge/settings' && method === 'PUT') {
@@ -4638,6 +4655,22 @@ function freezeView(pr) {
 // ---- CI trust rules ----
 // Domain verification (Edge page) and each project's claims.
 let domainSettings = { require: true, free_suffixes: ['apps.example.com'], since: new Date(Date.now() - 40 * 86400e3).toISOString(), by: 'admin' }
+// Uploaded TLS certificates per project (never the key).
+const certsMock = {
+  shop: [
+    { id: 'c3a91f04b2e7', project: 'shop', domains: ['shop.example.com'], subject: 'shop.example.com', issuer: 'Acme Corp CA', sans: ['shop.example.com', 'www.shop.example.com'],
+      not_before: new Date(Date.now() - 60 * 864e5).toISOString(), not_after: new Date(Date.now() + 305 * 864e5).toISOString(), fingerprint: '5f1d0c9a7be2443e1c8f63a09d2b7e51c4a8f09e3b6d2c71a50e9f84b3c6d2a1',
+      key_type: 'rsa-2048', chain: 2, trusted: false, slot: 0, size: 4120, created: new Date(Date.now() - 30 * 864e5).toISOString(), by: 'admin' },
+    { id: '9e02b7c1d4f8', project: 'shop', domains: ['*.internal.example.com'], subject: '*.internal.example.com', issuer: '*.internal.example.com', sans: ['*.internal.example.com'],
+      not_before: new Date(Date.now() - 356 * 864e5).toISOString(), not_after: new Date(Date.now() + 9 * 864e5).toISOString(), fingerprint: 'a07c3e5512d98b46f0e2c91b7a3d58e64f1b2c09d8e7a6f53c4b2a1908f7e6d5',
+      key_type: 'ecdsa-p256', chain: 1, self_signed: true, trusted: false, slot: 1, size: 1240, created: new Date(Date.now() - 356 * 864e5).toISOString(), by: 'admin' },
+  ],
+}
+function certView(c) {
+  const left = Math.floor((new Date(c.not_after) - Date.now()) / 864e5)
+  return { ...structuredClone(c), days_left: left, status: left < 0 ? 'expired' : left < 14 ? 'expiring' : 'ok', serves: c.domains.includes('shop.example.com') ? ['shop.example.com'] : [] }
+}
+
 const domainClaims = {
   shop: [
     { domain: 'shop.example.com', status: 'verified', grandfathered: true, created: new Date(Date.now() - 40 * 86400e3).toISOString(), verified: new Date(Date.now() - 40 * 86400e3).toISOString() },

@@ -27,7 +27,7 @@
 # change and Caddy reloads gracefully; the flotila control plane is not involved.
 #
 # TLS: certificates live in Consul KV (shared by all edge nodes, so only one
-# node obtains each cert). Image: deploy/caddy/Dockerfile.
+# node obtains each cert), or are uploaded (below). Image: deploy/caddy/Dockerfile.
 #
 # Optional variable nomad/jobs/flotila-edge (namespace default):
 #   ACME_EMAIL   contact for Let's Encrypt
@@ -68,6 +68,13 @@
 #   Shortcut: CF_API_TOKEN without ACME_DNS means Cloudflare.
 #
 # Providers in the image: deploy/caddy/Dockerfile (DNS_MODULES build arg).
+#
+# Uploaded certificates (server/certs.go): the variable
+# nomad/jobs/flotila-edge/caddy, written by the control plane, which only
+# the caddy group reads: cert_<slot> (PEM chain and key, rendered to
+# secrets/certs/<slot>.pem), meta_<slot> (facts), sites ("<domain>=<slot>
+# ..."). A site whose name (or, failing that, the wildcard of its parent)
+# has one is served with it instead of ACME.
 #
 # Uptime checks from the edge (group "probe", server/edgechecks.go): curl in
 # a shell loop asks the control plane which checks this node runs, runs the
@@ -181,6 +188,24 @@ job "flotila-edge" {
         {{- define "flotila_style" }}<style>body{font-family:system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f6f7f9;color:#1f2328}main{max-width:32rem;padding:2rem;text-align:center}h1{font-size:1.4rem;margin:0 0 .75rem}p{line-height:1.5;margin:0;color:#57606a}@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}p{color:#9198a1}}</style>{{ end }}
         {{- define "flotila_maint_page" }}<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Down for maintenance</title>{{ template "flotila_style" }}<main><h1>Down for maintenance</h1><p>{{ . }}</p></main></html>{{ end }}
         {{- define "flotila_error_page" }}<!doctype html><html lang='en'><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Service unavailable</title>{{ template "flotila_style" }}<main><h1>Service unavailable</h1><p>{{ . }}</p></main></html>{{ end }}
+        {{- /* A site's certificate: an uploaded one for its name or, failing
+               that, for the wildcard of its parent (server/certs.go: the
+               files secrets/certs/<slot>.pem, chain and key), else ACME,
+               with the DNS-01 provider of its zone (DNS_ZONES). */}}
+        {{- define "flotila_tls" }}{{ $d := . }}
+        {{- $c := scratch.Get (printf "crt_%s" $d) }}{{ if not $c }}{{ $c = scratch.Get (printf "crt_%s" ($d | regexReplaceAll "^[^.]+\\." "*.")) }}{{ end }}
+        {{- if $c }}
+          tls /secrets/certs/{{ $c }}.pem /secrets/certs/{{ $c }}.pem
+        {{- else }}
+        {{- $p := "" }}{{ range scratch.Get "zones" | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
+        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
+        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
+        {{- end }}{{ end }}
+        {{- with $p }}
+          tls {
+            dns {{ . }}
+          }
+        {{- end }}{{ end }}{{ end }}
         {
           # The admin API on a socket inside the container: with host
           # networking, localhost:2019 may belong to another Caddy on the node.
@@ -226,6 +251,12 @@ job "flotila-edge" {
         {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}{{ $sleeping = .SLEEPING.Value }}
         {{- $access = eq .ACCESS_LOG.Value "true" }}
         {{- end }}{{ end }}
+        {{- scratch.Set "zones" $zones }}
+        {{- /* Uploaded certificates: sites = "<domain>=<slot> ...". */}}
+        {{- if nomadVarExists "nomad/jobs/flotila-edge/caddy" }}{{ with nomadVar "nomad/jobs/flotila-edge/caddy" }}
+        {{- range .sites.Value | split " " }}{{ if . | regexMatch "^[^=]+=[0-9]+$" }}
+        {{- scratch.Set (printf "crt_%s" (. | regexReplaceAll "=.*$" "")) (. | regexReplaceAll "^.*=" "") }}
+        {{- end }}{{ end }}{{ end }}{{ end }}
         {{- /* The control plane: status pages with their own domain, and the
                waking page of sleeping services (server/sleep.go). */}}
         {{- $cpw := "" }}{{ $cpd := "" }}{{ range service "flotila" }}{{ $cpw = printf "%s%s:%d " $cpw .Address .Port }}
@@ -304,15 +335,7 @@ job "flotila-edge" {
         # Wildcard site: one cert (DNS-01) for every app below it. Unknown
         # subdomains get a 404 instead of a TLS error.
         {{ $d := . }}{{ $d }} {
-        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
-        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
-        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
-        {{- end }}{{ end }}
-        {{- with $p }}
-          tls {
-            dns {{ . }}
-          }
-        {{- end }}
+        {{- template "flotila_tls" $d }}
           import flotila_guard
           import flotila_unknown
         }
@@ -330,15 +353,7 @@ job "flotila-edge" {
         {{- range $d := scratch.MapValues "sites" }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $routes := scratch.MapValues (printf "routes_%s" $d) }}{{ $root := false }}
 
         {{ $d }} {
-        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
-        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
-        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
-        {{- end }}{{ end }}
-        {{- with $p }}
-          tls {
-            dns {{ . }}
-          }
-        {{- end }}
+        {{- template "flotila_tls" $d }}
           import flotila_guard
           encode zstd gzip
         {{- /* Error pages: each route sets the variable flotila_route first,
@@ -637,15 +652,7 @@ job "flotila-edge" {
         {{- $r := . | regexReplaceAll "^flotila\\.redirect=" "" | split " " }}{{ $d := index $r 0 }}{{ if not (scratch.Key (printf "site_%s" $d)) }}{{ scratch.Set (printf "site_%s" $d) true }}
 
         {{ $d }} {
-        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
-        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
-        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
-        {{- end }}{{ end }}
-        {{- with $p }}
-          tls {
-            dns {{ . }}
-          }
-        {{- end }}
+        {{- template "flotila_tls" $d }}
           import flotila_guard
           redir https://{{ index $r 1 }}{uri} 308
         }
@@ -658,15 +665,7 @@ job "flotila-edge" {
         {{- range $sleeping | split " " }}{{ $d := . | regexReplaceAll "=.*$" "" | trimSpace }}{{ if and $d (not (scratch.Key (printf "site_%s" $d))) }}{{ scratch.Set (printf "site_%s" $d) true }}
 
         {{ $d }} {
-        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
-        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
-        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
-        {{- end }}{{ end }}
-        {{- with $p }}
-          tls {
-            dns {{ . }}
-          }
-        {{- end }}
+        {{- template "flotila_tls" $d }}
           import flotila_guard
         {{- if $cpw }}
           rewrite * /wake/_domain{path}
@@ -688,15 +687,7 @@ job "flotila-edge" {
         {{- range $status | split " " }}{{ $d := . | trimSpace }}{{ if and $d (not (scratch.Key (printf "site_%s" $d))) }}{{ scratch.Set (printf "site_%s" $d) true }}
 
         {{ $d }} {
-        {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
-        {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
-        {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
-        {{- end }}{{ end }}
-        {{- with $p }}
-          tls {
-            dns {{ . }}
-          }
-        {{- end }}
+        {{- template "flotila_tls" $d }}
           import flotila_guard
           encode zstd gzip
         {{- $cp := "" }}{{ range service "flotila" }}{{ $cp = printf "%s%s:%d " $cp .Address .Port }}{{ end }}
@@ -717,6 +708,30 @@ job "flotila-edge" {
         }
         {{- end }}{{ end }}
         EOT
+      }
+
+      # Uploaded certificates (server/certs.go): slot <n> of the variable
+      # nomad/jobs/flotila-edge/caddy, only this group's tasks read it (not
+      # even the probe), chain and key in one file the Caddyfile's sites
+      # load with "tls <file> <file>". The Caddyfile may stay the same when
+      # a certificate is replaced, so a change reloads Caddy with --force.
+      # The number of slots is store.EdgeCertSlots.
+      dynamic "template" {
+        for_each = range(16)
+        content {
+          destination = "secrets/certs/${template.value}.pem"
+          perms       = "0600"
+          change_mode = "script"
+          change_script {
+            command       = "/usr/bin/caddy"
+            args          = ["reload", "--force", "--config", "/local/Caddyfile", "--adapter", "caddyfile"]
+            timeout       = "20s"
+            fail_on_error = false
+          }
+          data = <<-EOT
+          {{- if nomadVarExists "nomad/jobs/flotila-edge/caddy" }}{{ with nomadVar "nomad/jobs/flotila-edge/caddy" }}{{ .cert_${template.value}.Value }}{{ end }}{{ end }}
+          EOT
+        }
       }
 
       resources {

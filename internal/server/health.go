@@ -506,7 +506,10 @@ func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 			}
 		case "expiring":
 			certs.Status = worse(certs.Status, "warn")
-			problems = append(problems, fmt.Sprintf("%s: expires in %d days", c.Domain, c.DaysLeft))
+			problems = append(problems, fmt.Sprintf("%s: expires in %d days%s", c.Domain, c.DaysLeft, cond(c.Source == "uploaded", " (uploaded: renew it by hand)", "")))
+		case "pending":
+			certs.Status = worse(certs.Status, "warn")
+			problems = append(problems, c.Domain+": the uploaded certificate is not served yet")
 		default:
 			certs.Status = "fail"
 			problems = append(problems, c.Domain+": "+c.Status+cond(c.ACMEError != "", " ("+firstLine(c.ACMEError)+")", ""))
@@ -518,7 +521,7 @@ func (s *Server) checkEdgeDomains(ctx context.Context) []healthCheck {
 	if len(problems) > 0 {
 		certs.Items = problems
 		certs.Finding = fmt.Sprintf("%d of %d certificates need attention", len(problems), len(out.Certificates))
-		certs.Hint = "check the domain's DNS points at the edge; the Edge page shows the ACME error"
+		certs.Hint = "check the domain's DNS points at the edge; the Edge page shows the ACME error (uploaded certificates: upload a renewed one on the project's Certificates card)"
 	} else {
 		certs.Finding = fmt.Sprintf("%d certificates valid", len(out.Certificates))
 		if minDays >= 0 {

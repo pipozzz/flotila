@@ -4,8 +4,10 @@ import (
 	"bufio"
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -353,15 +355,18 @@ func (s *Server) getEdgeRoutes(w http.ResponseWriter, r *http.Request) {
 // ---------- certificates ----------
 
 type certView struct {
-	Domain    string    `json:"domain"`
-	Status    string    `json:"status"` // ok | expiring | expired | untrusted | mismatch | missing
-	Issuer    string    `json:"issuer,omitempty"`
-	Subject   string    `json:"subject,omitempty"`
-	NotAfter  time.Time `json:"not_after,omitzero"`
-	DaysLeft  int       `json:"days_left"`
-	Error     string    `json:"error,omitempty"`
-	ACMEError string    `json:"acme_error,omitempty"` // the edge's last certificate error for the domain
-	ACMEAt    time.Time `json:"acme_error_at,omitzero"`
+	Domain      string    `json:"domain"`
+	Status      string    `json:"status"`                   // ok | expiring | expired | untrusted | mismatch | missing | pending (an upload not served yet)
+	Source      string    `json:"source"`                   // acme | uploaded (server/certs.go)
+	CertID      string    `json:"certificate_id,omitempty"` // uploaded: which one
+	Fingerprint string    `json:"fingerprint,omitempty"`    // SHA-256 of the served leaf, hex
+	Issuer      string    `json:"issuer,omitempty"`
+	Subject     string    `json:"subject,omitempty"`
+	NotAfter    time.Time `json:"not_after,omitzero"`
+	DaysLeft    int       `json:"days_left"`
+	Error       string    `json:"error,omitempty"`
+	ACMEError   string    `json:"acme_error,omitempty"` // the edge's last certificate error for the domain
+	ACMEAt      time.Time `json:"acme_error_at,omitzero"`
 }
 
 const certExpiringDays = 14
@@ -385,6 +390,8 @@ func probeCert(ctx context.Context, addr, domain string, roots *x509.CertPool, n
 		return v
 	}
 	leaf := certs[0]
+	sum := sha256.Sum256(leaf.Raw)
+	v.Fingerprint = hex.EncodeToString(sum[:])
 	v.Issuer = cmp.Or(leaf.Issuer.CommonName, strings.Join(leaf.Issuer.Organization, ", "))
 	v.Subject, v.NotAfter = leaf.Subject.CommonName, leaf.NotAfter.UTC()
 	v.DaysLeft = int(leaf.NotAfter.Sub(now).Hours() / 24)
@@ -405,6 +412,24 @@ func probeCert(ctx context.Context, addr, domain string, roots *x509.CertPool, n
 		v.Status = "ok"
 	}
 	return v
+}
+
+// judgeUploaded judges a domain served with an uploaded certificate:
+// trust is its uploader's business (a company CA), so only whether the
+// edge serves it yet, and its expiry.
+func judgeUploaded(v *certView, c *app.Certificate, now time.Time) {
+	v.Source, v.CertID = "uploaded", c.ID
+	switch {
+	case v.Status == "missing":
+	case v.Fingerprint != c.Fingerprint:
+		v.Status, v.Error = "pending", "the edge does not serve the uploaded certificate yet (it reloads in moments; an edge job from before uploaded certificates needs an update on the Components page)"
+	case now.After(c.NotAfter):
+		v.Status, v.Error = "expired", ""
+	case c.DaysLeft(now) < certExpiringDays:
+		v.Status, v.Error = "expiring", ""
+	default:
+		v.Status, v.Error = "ok", ""
+	}
 }
 
 type acmeErr struct {
@@ -520,6 +545,8 @@ func (s *Server) getEdgeCertificates(w http.ResponseWriter, r *http.Request) {
 	addr := net.JoinHostPort(node.Address, strconv.Itoa(edgeHTTPSPort(job)))
 	out["node"] = node.Name
 	errs := caddyCertErrors(s.edgeLog(ctx, node.Alloc, 512<<10))
+	uploaded, _ := s.store.Certificates("")
+	sites := app.CertSites(uploaded)
 	certs := make([]certView, len(domains))
 	sem := make(chan struct{}, 8)
 	var wg sync.WaitGroup
@@ -530,7 +557,11 @@ func (s *Server) getEdgeCertificates(w http.ResponseWriter, r *http.Request) {
 		go func() {
 			defer func() { <-sem; wg.Done() }()
 			v := probeCert(ctx, addr, d, nil, now)
-			if e, ok := errs[d]; ok && v.Status != "ok" {
+			v.Source = "acme"
+			if c := app.CertFor(sites, d); c != nil {
+				judgeUploaded(&v, c, now)
+			}
+			if e, ok := errs[d]; ok && v.Status != "ok" && v.Source == "acme" {
 				v.ACMEError, v.ACMEAt = e.Msg, e.At
 			}
 			certs[i] = v

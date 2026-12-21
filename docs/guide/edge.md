@@ -35,6 +35,7 @@ with a TXT record first: [Custom domains](/guide/domains).
   **Check again**. For a domain without a good certificate it also shows
   Caddy's last certificate error from that node's log (an ACME challenge
   that failed, a DNS record that does not point at the edge, a rate limit).
+  Each says where it comes from: ACME, or [uploaded](#own-certificates).
 - **Routes**: every domain and where it goes: an app's service, a redirect
   (`redirect_from`), or a status page; with maintenance, IP rules, basic
   auth, error pages, response headers, CORS origins and wildcard certificates marked, running instances,
@@ -404,6 +405,59 @@ meta); an older edge ignores them and keeps proxying.
 
 **Status pages** on their own domain are edge sites too: see
 [Uptime and status pages](/guide/uptime#status-pages).
+
+## Own certificates
+
+Some domains need a certificate from a company CA or a purchased one
+instead of Let's Encrypt. A project's admin uploads it on the project's
+**Certificates** card (paste the PEM or pick the files), or through the API:
+
+```sh
+curl -X POST https://admin.example.com/api/projects/shop/certificates \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "$(jq -n --rawfile c fullchain.pem --rawfile k key.pem \
+        '{certificate: $c, key: $k, domains: ["shop.example.com"]}')"
+```
+
+- **certificate**: the PEM chain, the server's certificate first, then
+  each intermediate (each signed by the next); the root may be left out.
+- **key**: its private key, unencrypted PEM (RSA of at least 2048 bits,
+  ECDSA or Ed25519). Decrypt one with `openssl pkey -in key.pem -out plain.pem`.
+- **domains**: the names it is for, each covered by the certificate's DNS
+  names; `*.example.com` is a wildcard. Without it: the certificate's own names.
+
+flotila checks it before storing it: the key matches the certificate, the
+chain is in order, the names are covered, and it has not expired; it shows
+the subject, issuer, names, expiry and SHA-256 fingerprint. A project may
+only upload certificates for names it may use: with
+[domain verification](/guide/domains) on, a verified claim of the project
+(or a name it already serves) for each; and never for a site another
+project serves, or a name another project's certificate has.
+
+The edge serves a site with the uploaded certificate for its name or,
+failing that, for the wildcard of its parent (`a.example.com` →
+`*.example.com`, one label only); everything else keeps ACME. Of two
+certificates for one name (a renewal uploaded before the old one is
+removed) the one that expires last wins. Removing one gives its sites back
+to ACME.
+
+- **Storage**: the chain and key are in the Nomad variable
+  `nomad/jobs/flotila-edge/caddy`, which only the edge's Caddy tasks can
+  read (Nomad encrypts variables at rest); the API never returns the key.
+  The edge renders each into its secrets directory and reloads Caddy
+  within moments of a change, without a restart.
+- **Limits**: 16 KiB per certificate with its key, 16 certificates and
+  56 KiB for the whole cluster (one Nomad variable holds them all).
+- **Expiry**: uploaded certificates do not renew. The `cert_expiring`
+  [alert](/guide/notifications#alerts) fires 14 days before the end (and
+  once expired), the Edge page and the certificates
+  [health check](/guide/cluster#health-checks) mark them, and project digests list them.
+  Upload the renewed one, then remove the old one.
+- The edge job must be the one of this release (an older one ignores
+  uploads; the Edge page shows them as *pending*): update it on the
+  **Components** page.
+- A wildcard certificate also covers a name below it that another project
+  starts to serve later, unless that name has a certificate of its own.
 
 ## TCP services
 

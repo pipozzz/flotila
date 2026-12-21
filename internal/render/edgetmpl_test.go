@@ -105,14 +105,34 @@ func edgeCaddyfile(t *testing.T) string {
 // renderEdge renders the Caddyfile over the catalog and the edge variable.
 func renderEdge(t *testing.T, cat *edgeCatalog, vars map[string]string) string {
 	t.Helper()
+	return renderEdgeCerts(t, cat, vars, nil)
+}
+
+// renderEdgeCerts renders it with the uploaded certificates' variable
+// (nomad/jobs/flotila-edge/caddy) too.
+func renderEdgeCerts(t *testing.T, cat *edgeCatalog, vars, certs map[string]string) string {
+	t.Helper()
+	const certsPath = "nomad/jobs/flotila-edge/caddy"
 	sc := &edgeScratch{keys: map[string]any{}, maps: map[string]map[string]any{}}
 	type item struct{ Value string }
 	fns := template.FuncMap{
 		"env": func(k string) string {
 			return map[string]string{"NOMAD_PORT_http": "80", "NOMAD_PORT_https": "443", "NOMAD_IP_metrics": "10.0.0.1", "NOMAD_PORT_metrics": "9180"}[k]
 		},
-		"nomadVarExists": func(string) bool { return vars != nil },
-		"nomadVar": func(string) map[string]item {
+		"nomadVarExists": func(p string) bool {
+			if p == certsPath {
+				return certs != nil
+			}
+			return vars != nil
+		},
+		"nomadVar": func(p string) map[string]item {
+			if p == certsPath {
+				m := map[string]item{}
+				for k, v := range certs {
+					m[k] = item{v}
+				}
+				return m
+			}
 			// Every item the template reads (consul-template's nomadVar
 			// answers an empty value for a missing one).
 			m := map[string]item{}

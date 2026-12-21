@@ -1629,6 +1629,41 @@ headers, `headers` may not set or remove `Access-Control-*` or `Vary`
 while `cors` is on. Everything sits inside the service's `route`, so path
 routing gives each prefix its own policy.
 
+### Own TLS certificates
+
+Uploaded certificates (`server/certs.go`, `app/certs.go`) are served with
+Caddy's built-in `tls <file> <file>` (chain and key in one PEM file, which
+`tls.X509KeyPair` reads twice), so the edge image does not change. The
+files come from the edge job's own variable at the caddy group's path,
+`nomad/jobs/flotila-edge/caddy`: workload identity lets a task read only
+`nomad/jobs/<job>[/<group>[/<task>]]`, so this is the narrowest place the
+edge can read without an extra ACL policy, and neither the probe group nor
+any other job sees the keys (Nomad encrypts variables at rest; flotila adds
+no crypto of its own). A template's destination is fixed, and
+`writeToFile` is denied by default, so the job has a fixed set of
+templates (an HCL `dynamic` block over `range(16)`, `store.EdgeCertSlots`),
+each rendering slot `cert_<n>` into `secrets/certs/<n>.pem`; a certificate
+takes a free slot. Replacing a certificate can leave the Caddyfile
+unchanged, so the slot templates reload Caddy with `--force`; when the
+Caddyfile and a slot change together, whichever reload comes first may
+fail (fail_on_error off) and the other one succeeds. The facts
+(`meta_<n>`) and the name → slot map (`sites`) live in the same variable
+and every change is one check-and-set write of all of it, so the map can
+never point at a slot another write freed; the template reads only
+`sites`. The control plane decides which certificate serves a name (the
+one that expires last) and the template only falls back from a name to
+`*.<parent>`, the same rule as `app.CertFor` that the Edge page and the
+alerts use. The one variable caps everything at 56 KiB (Nomad's limit is
+64 KiB), plenty for 16 typical chains. Ownership is checked at upload
+(domain verification's claims, no other project's sites); a wildcard is
+not re-checked when another project later serves a name below it, which
+gets the wildcard's certificate unless it has its own: refusing that app
+would couple every app save to certificates. Trust is the uploader's
+business (company CAs): the Edge page and the health check judge an
+uploaded certificate by the served fingerprint and expiry, not by system
+roots, and `cert_expiring` is a threshold-less alert because uploads do
+not renew.
+
 ### Path routing: several services on one domain
 
 A service's `path` is Consul service meta (`flotila_path`, `flotila_strip`),

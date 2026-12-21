@@ -670,7 +670,16 @@ exact/prefix/word/substring with `match`, 8 per type; the command palette
 (Ctrl/⌘K) with debounced server search, recent items in localStorage, quick
 actions logs/shell/redeploy (`PATCH restarted`)/SQL console; `flotila open
 TERM`, MCP `search`; `server/search.go`, `CommandPalette.svelte`,
-docs/guide/ui.md).
+docs/guide/ui.md); own TLS certificates per domain
+(`GET/POST/DELETE /api/projects/{p}/certificates`, project admin, `GET
+/api/certificates` admin: PEM chain + key checked with crypto/x509 (key match,
+chain order, SANs cover the domains, not expired), only names the project may
+use; stored in the edge's caddy group variable `nomad/jobs/flotila-edge/caddy`
+(`cert_<slot>`, `meta_<slot>`, `sites`, one CAS write), 16 template slots render
+`secrets/certs/<n>.pem` and reload Caddy with `--force`, a site uses `tls <file>
+<file>` for its name or its parent's wildcard; Edge page `source: acme|uploaded`,
+`cert_expiring` alert, Certificates card in project settings; `app/certs.go`,
+`store/certs.go`, `server/certs.go`, `render/edgecerts_test.go`, docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 
