@@ -669,6 +669,54 @@ a cache, an `allkeys-` policy. Both go onto `redis-server`'s command line,
 so a change restarts redis (it reloads its data from the append-only
 file).
 
+## MongoDB insights
+
+A MongoDB database's **Insights** tab shows:
+
+- **Server**: from `serverStatus`, the connections (current, active,
+  free, created since the start), the operations since the start
+  (insert, query, update, delete, getmore, command) and the resident and
+  virtual memory.
+- **WiredTiger cache**: how much of the cache is used and dirty, and the
+  bytes read into it and written from it since the start. A fast-growing
+  "read in" means the working set does not fit in the cache: more
+  `memory_mb` helps.
+- **Slow operations** from the profiler: the slowest operations recorded
+  in each database's `system.profile` (the 30 slowest over all
+  databases), with the documents examined against returned and the plan.
+  `COLLSCAN` and far more documents examined than returned usually mean a
+  missing index. **Clear profiler** empties `system.profile`.
+- **Collections** of every database but `admin`, `config` and `local`
+  (up to 200), with their documents, data size (uncompressed), size on
+  disk and index size (`$collStats`). Click a collection for its indexes
+  with their size and how often each was used since the server started
+  (`$indexStats`); an index never used is marked (judge after a normal
+  day of traffic).
+- **Current operations**: the client operations in progress
+  (`$currentOp`, without MongoDB's own and drivers' monitoring), with
+  their client, app name, namespace, command and running time. An admin
+  can kill one (`killOp`); the client gets an error and its connection
+  stays open. Kills are in the audit log.
+
+The profiler is off by default. Turn it on with a slow operation
+threshold in the database's settings, or in the API:
+
+```json
+{"kind": "mongodb", "profile": {"slowms": 100}}
+```
+
+`slowms` is 1 to 60000 milliseconds. flotila starts `mongod` with
+`--profile=1 --slowms=<n>`, which applies to every database of the
+server; each database keeps the latest profiled operations in a 1 MB
+capped `system.profile` collection. Profiling costs a write per slow
+operation, so keep the threshold above what normal operations take.
+Changing it restarts the database; without `profile` the database runs
+exactly as before.
+
+The data is read with `mongosh` in the database's task as the platform's
+root user (the password from the environment, not the command line);
+seeing the tab needs the deployer role in the project.
+
 ## SQL console
 
 A Postgres, MySQL, MariaDB or Redis database's **Console** tab runs a

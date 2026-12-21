@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -562,5 +563,26 @@ func TestMyPerformanceSchema(t *testing.T) {
 		if has := slices.Contains(a, c.want); c.want != "" && !has {
 			t.Errorf("%s %v member: args %q", c.kind, c.insights, a)
 		}
+	}
+}
+
+func TestMongoProfile(t *testing.T) {
+	d := &app.Database{ID: "shop--prod--docs", Name: "docs", Kind: "mongodb", Version: "8.2", CPU: 500, MemoryMB: 1024}
+	plain, err := json.Marshal(DBJob(d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without a profile the task is the image's own command, as before.
+	if _, ok := DBJob(d).TaskGroups[0].Tasks[0].Config["args"]; ok {
+		t.Fatal("args without a profile")
+	}
+	d.Profile = &app.MongoProfile{SlowMS: 150}
+	a, _ := DBJob(d).TaskGroups[0].Tasks[0].Config["args"].([]string)
+	if strings.Join(a, " ") != "mongod --profile=1 --slowms=150" {
+		t.Fatalf("with a profile: %q", a)
+	}
+	d.Profile = nil
+	if again, _ := json.Marshal(DBJob(d)); string(again) != string(plain) {
+		t.Fatal("rendering changed without a profile")
 	}
 }

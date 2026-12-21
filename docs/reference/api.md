@@ -961,6 +961,9 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "allkeys-lru"} (redis: the limit in redis's notation,
                                  at most memory_mb, and the eviction policy, on the
                                  command line; a change restarts redis),
+                                 "profile":{"slowms":100} (mongodb: the profiler at level
+                                 1 for operations slower than slowms, 1-60000, on mongod's
+                                 command line; a change restarts the database),
                                  "rotate":{"every":"30d"} (postgres, mysql 8+, mariadb,
                                  redis without replicas: password rotation, {} = on
                                  demand only, every 1d-365d; turning it on restarts the
@@ -1143,11 +1146,29 @@ GET    /api/dbs/{id}/insights  postgres (deployer): {"enabled","statements" (pg_
                                  columns,by,by_columns,drop}],"connections" [{pid,user,
                                  client,database,command,time_s,state,query}],
                                  "stats_since"}}; see
-                                 [MySQL and MariaDB insights](/guide/databases#mysql-and-mariadb-insights)
+                                 [MySQL and MariaDB insights](/guide/databases#mysql-and-mariadb-insights);
+                                 mongodb: {"kind","enabled" (profile set),"slowms" (its
+                                 threshold),"data":{"version","uptime_s","connections"
+                                 {current,available,total_created,active},"opcounters"
+                                 {insert,query,update,delete,getmore,command},"memory"
+                                 {resident_mb,virtual_mb},"cache" {bytes,max_bytes,
+                                 dirty_bytes,read_bytes,written_bytes},"profile_level",
+                                 "slowms" (the running server's),"databases" [{name,
+                                 size_bytes,empty,system}],"collections" [{database,name,
+                                 count,size_bytes,storage_bytes,index_bytes,avg_obj_bytes,
+                                 capped,indexes [{name,keys,bytes,ops (uses, null when
+                                 unknown),since}],error}] (up to 200; "truncated" beyond),
+                                 "operations" [{opid,client,app,user,ns,op,secs_running,
+                                 micros_running,waiting_for_lock,plan,command}],"slow"
+                                 [{ts,database,ns,op,millis,docs_examined,keys_examined,
+                                 returned,plan,app,client,command}] (the 30 slowest from
+                                 system.profile)}}; see
+                                 [MongoDB insights](/guide/databases#mongodb-insights)
 POST   /api/dbs/{id}/insights/reset   start the query statistics over (deployer); redis:
                                  CONFIG RESETSTAT and SLOWLOG RESET; mysql, mariadb:
                                  TRUNCATE the statement digests (409 without
-                                 performance_schema)
+                                 performance_schema); mongodb: empty every database's
+                                 system.profile (409 without profile)
 GET    /api/dbs/{id}/insights/keys[?db=0]   redis (deployer): the biggest keys of a
                                  database number by MEMORY USAGE, a sample: the scan stops
                                  after 2 s or 20000 keys → {"db","keys" [{key,type,bytes,
@@ -1162,7 +1183,11 @@ POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's a
                                  [SQL console](/guide/databases#sql-console)
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes;
-                                 redis: /connections/{client id}/kill (CLIENT KILL ID)
+                                 redis: /connections/{client id}/kill (CLIENT KILL ID);
+                                 mysql, mariadb: KILL QUERY (cancel) or KILL CONNECTION
+                                 (terminate) of a PROCESSLIST ID, in the audit log;
+                                 mongodb: /connections/{opid}/kill (killOp of a client
+                                 operation, 404 for others), in the audit log
 GET    /api/dbs/{id}/maintenance  postgres (deployer): {"schedule","next","running" (the run
                                  in progress or null),"runs" (the last 20, newest first:
                                  {"id","action","target","by","status","started","finished",
@@ -1187,9 +1212,6 @@ POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (d
                                  422 for a wrong kind or a system schema, 409 while another
                                  run of the database is in progress or it is not running; in
                                  the audit log with the statement
-                                 redis: /connections/{client id}/kill (CLIENT KILL ID);
-                                 mysql, mariadb: KILL QUERY (cancel) or KILL CONNECTION
-                                 (terminate) of a PROCESSLIST ID, in the audit log
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
                                  "access_key_id","region","databases" (that copy to it)}; the
                                  password and secret key are never returned

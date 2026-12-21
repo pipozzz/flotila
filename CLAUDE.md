@@ -170,6 +170,13 @@ out from `information_schema.STATISTICS`, PROCESSLIST with KILL QUERY or
 CONNECTION, one `mysql -N -B` exec with section markers; `Insights` = MySQL
 `--performance-schema=OFF` when false, MariaDB `=ON` when true,
 `Database.MyArgs`; `server/myinsights.go`, `MySQLInsights.svelte`);
+mongodb insights (the same routes: serverStatus, WiredTiger cache,
+collections with `$collStats`/`$indexStats` sizes and uses, client
+`$currentOp` operations killed with `killOp`, slow operations from each
+database's `system.profile`; a database's `profile.slowms` puts
+`--profile=1 --slowms=N` on mongod's command line, `Database.MongoArgs`;
+one mongosh script printing EJSON after a marker, the password from its
+env; `app/mongo.go`, `server/mongoinsights.go`, `MongoInsights.svelte`);
 SQL console (`POST /api/dbs/{id}/query`: postgres, mysql, mariadb, redis
 in the primary through exec, read-only as role `flotila_console` or redis
 read commands, writes for the project's admin, text in the audit log;

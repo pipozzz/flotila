@@ -134,6 +134,9 @@ type Database struct {
 	Rotate *Rotation `json:"rotate,omitempty"`
 	// Redis: maxmemory and maxmemory-policy (app/redis.go).
 	Redis *RedisSettings `json:"redis,omitempty"`
+	// Profile (mongodb): the profiler's slow operation threshold
+	// (app/mongo.go); unset: the profiler is off.
+	Profile *MongoProfile `json:"profile,omitempty"`
 	// Maintenance (postgres): a scheduled VACUUM (ANALYZE) of the whole
 	// database (app/pgmaint.go).
 	Maintenance *DBMaintenance `json:"maintenance,omitempty"`
@@ -591,6 +594,7 @@ func (d *Database) Validate() error {
 	}
 	errs = append(errs, d.validateRotation()...)
 	errs = append(errs, d.validateRedis()...)
+	errs = append(errs, d.validateMongoProfile()...)
 	errs = append(errs, d.validateMaintenance()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {
