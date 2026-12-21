@@ -480,6 +480,7 @@ func (s *Server) maintStep(ctx context.Context, d *app.Database, now time.Time) 
 	if now.Sub(m.Checked) >= maintMeasureEvery {
 		s.measureXID(ctx, d, now)
 	}
+	s.pgExtStep(ctx, d, m, now)
 }
 
 // measureXID records the oldest unfrozen transaction ID's age.

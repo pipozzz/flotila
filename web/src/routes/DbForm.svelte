@@ -76,6 +76,19 @@
     { id: 'timescaledb', label: 'TimescaleDB', image: 'timescale/timescaledb', min: 15, max: 18, help: 'Time series: hypertables partitioned by time, compression, continuous aggregates.' },
   ]
   const extOf = (id) => extensions.find((x) => x.id === id)
+  // Extensions created in the database (pg_extensions): the allow list,
+  // plus the image's own extension; one taken off stays installed.
+  let pgExt = $state([])
+  let pgExt0 = $state([])
+  const contrib = [
+    ['pg_trgm', 'trigram similarity, fast LIKE/ILIKE indexes'], ['uuid-ossp', 'UUID generators'], ['citext', 'case-insensitive text'],
+    ['hstore', 'key/value pairs in a column'], ['unaccent', 'text search without accents'], ['pgcrypto', 'hashing and encryption functions'],
+    ['btree_gin', 'GIN indexes on scalar types'], ['btree_gist', 'GiST indexes on scalar types, exclusion constraints'], ['tablefunc', 'crosstab and other table functions'],
+    ['fuzzystrmatch', 'soundex, levenshtein'], ['intarray', 'integer array operators and indexes'], ['ltree', 'hierarchical labels (tree paths)'],
+    ['pg_stat_statements', 'query statistics (the Insights tab creates it too)'],
+  ]
+  const pgExtChoices = $derived(ext ? [[ext, `${extOf(ext)?.label ?? ext}, from the image`], ...contrib] : contrib)
+  const pgExtDropped = $derived(pgExt0.filter((e) => !pgExt.includes(e)))
   let replicas = $state(0)
   let replicas0 = $state(0)
   let primary = $state(0) // the member that is the primary (a promote sets it)
@@ -133,6 +146,7 @@
     api.db(id).then(({ db }) => {
       name = db.name; kind = db.kind; version = db.version ?? ''; memory = db.memory_mb || defaults[db.kind]?.mem || 512; cpu = db.cpu ?? 0
       ext0 = ext = db.extensions?.[0] ?? ''
+      pgExt = [...(db.pg_extensions ?? [])]; pgExt0 = [...pgExt]
       replicas0 = replicas = db.replicas ?? 0; primary = db.primary ?? 0
       failoverOn = !!db.failover; failoverAfter = db.failover?.after_seconds ?? 60
       insights0 = insights = db.insights ?? db.kind === 'mysql'
@@ -195,6 +209,7 @@
     if (+memory) b.memory_mb = +memory
     if (cpu) b.cpu = cpu
     if (kind === 'postgres' && ext) b.extensions = [ext]
+    if (kind === 'postgres') b.pg_extensions = pgExt.filter((e) => !['vector', 'postgis', 'timescaledb'].includes(e) || e === ext)
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (insightKinds.includes(kind)) b.insights = insights
@@ -287,6 +302,19 @@
         </div>
         {#if ext0}<p class="mt-2 text-[12px] text-faint">{extOf(ext0)?.label ?? ext0} cannot be switched off or changed: tables may use it.</p>
         {:else if editing && ext}<p class="mt-2 flex items-center gap-1.5 text-[12px] text-warn"><Icon name="alert" class="size-3" />Saving restarts the database on the new image; text indexes are rebuilt once.</p>{/if}
+      </fieldset>
+      <fieldset class="mt-6 border-t border-line pt-5">
+        <legend class="text-[14px] font-medium">Extensions in the database</legend>
+        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Created with <span class="mono">CREATE EXTENSION IF NOT EXISTS</span> when the database runs; no restart. Taking one off the list leaves it installed: drop it on the database page.</p>
+        <div class="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">
+          {#each pgExtChoices as [n, help] (n)}
+            <label class="flex cursor-pointer items-start gap-2 text-[13px]">
+              <input type="checkbox" class="mt-0.5" value={n} bind:group={pgExt} />
+              <span><span class="mono">{n}</span><span class="block text-[12px] text-faint">{help}</span></span>
+            </label>
+          {/each}
+        </div>
+        {#if pgExtDropped.length}<p class="mt-2 text-[12px] text-faint">{pgExtDropped.join(', ')} stay{pgExtDropped.length === 1 ? 's' : ''} installed until dropped on the database page.</p>{/if}
       </fieldset>
     {/if}
     {#if replicaKind}

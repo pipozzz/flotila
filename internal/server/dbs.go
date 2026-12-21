@@ -270,6 +270,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Omitted keeps them; [] takes them off the list (never dropped).
+		if d.PGExtensions == nil {
+			d.PGExtensions = old.PGExtensions
+		}
 	case errors.Is(err, store.ErrNotFound):
 		if d.Project, d.Environment, d.Name, err = s.newID(d.ID, d.Project, d.Environment, d.Name); err != nil {
 			httpErr(w, 422, err)
@@ -375,6 +379,12 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"db": d.ID, "eval_id": resp.EvalID}
 	if warning != "" {
 		out["warning"] = warning
+	}
+	if st, why := s.pgExtOnSave(r.Context(), &d); st != "" {
+		out["pg_extensions"] = st
+		if why != "" {
+			out["pg_extensions_note"] = why
+		}
 	}
 	writeJSON(w, withWarnings(out, viol))
 }

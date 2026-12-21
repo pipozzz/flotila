@@ -719,7 +719,15 @@ variable `nomad/jobs/flotila-build-<app>/build`, a template file per name
 under `/secrets/build` as `--secret id=NAME,src=`, missing names 422 at
 save and build; UI source form, Terraform `source.build_args`/
 `build_secrets`; `app/buildargs.go`, `render/buildargs.go`,
-`server/buildargs.go`, docs/guide/builds.md).
+`server/buildargs.go`, docs/guide/builds.md); postgres extensions per database (a database's
+`pg_extensions`: the contrib allow list `app.PGContrib` plus the image's
+extension, `CREATE EXTENSION IF NOT EXISTS` through exec on save when the
+primary runs, else retried by the maintenance loop until in
+`ext_applied` of `flotila/db-maintenance/<db>`; never dropped on removal,
+`DELETE /api/dbs/{id}/extensions/{name}` for the project's admin without
+CASCADE; `GET /api/dbs/{id}/extensions` available/installed with versions,
+Extensions card, form checkboxes, export, Terraform `pg_extensions`;
+`app/pgext.go`, `server/pgext.go`, docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

@@ -2534,6 +2534,25 @@ databases). Right-sizing a bursting service sizes the reservation from the
 bursting. Compose maps a reservation below the limit the same way, with a
 warning that the cluster needs oversubscription on.
 
+### Postgres extensions per database
+A database's `pg_extensions` is a second field next to `extensions`
+rather than more names in it: `extensions` picks the image (and is
+created by the poststart setup task, so changing it changes the job and
+restarts postgres), while contrib extensions need no image or restart, so
+they are created through exec like the users per link. Names come only
+from an allow list (the official image's contrib plus the image's own
+extension), so the SQL is `CREATE EXTENSION IF NOT EXISTS "<constant>"`
+and nothing a user typed reaches psql; extensions that need a preload or
+another image are left out on purpose. A save creates them when the
+primary runs; otherwise the maintenance loop, which already visits every
+postgres database under its lease, retries while a wanted name is missing
+from the record's `ext_applied` (kept in the same
+`flotila/db-maintenance/<db>` variable, so no extra read per tick and the
+record is cleaned up with the others). Removal never drops: an extension
+can carry columns and indexes, and losing them by unticking a box is
+the wrong default, so the list only says what must exist, and dropping
+one left installed is an explicit admin action without CASCADE.
+
 ### Previews and PATCH
 Pull request events arrive on the app's existing webhook (same HMAC
 secret); `previews.from` must be the app's environment. Opening copies the

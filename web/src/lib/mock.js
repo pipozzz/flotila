@@ -55,13 +55,13 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', pg_extensions: ['pg_trgm', 'uuid-ossp', 'citext'], status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
   { id: 'blog--production--sessions', name: 'sessions', kind: 'valkey', version: '9.2-alpine', status: 'running', running: 1, node: 'node-2', backup: true, project: 'blog', environment: 'production', redis: { maxmemory: '200mb', maxmemory_policy: 'allkeys-lru' } },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
-  { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
+  { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], pg_extensions: ['vector', 'pg_trgm'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
   { id: 'sites--staging--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'staging' },
   { id: 'sites--production--forum', name: 'forum', kind: 'mariadb', version: '11.4', status: 'running', running: 1, node: 'node-2', backup: true, project: 'sites', environment: 'production' },
@@ -789,6 +789,12 @@ function putDB(id, b) {
   if (gone) fail(422, `extension "${gone}" cannot be removed (tables may use it)`)
   if (ext.length > 1) fail(422, `extensions: ${ext.join(' and ')} cannot be combined yet (each runs its own image); pick one`)
   for (const e of ext) if (!['vector', 'postgis', 'timescaledb'].includes(e)) fail(422, `extension "${e}": not available for postgres (available: vector, postgis, timescaledb)`)
+  for (const e of b.pg_extensions ?? []) {
+    if (b.kind !== 'postgres') fail(422, 'pg_extensions: only for postgres')
+    if (!pgContrib.includes(e) && !ext.includes(e)) fail(422, `pg_extensions: "${e}" is not available (available: ${[...pgContrib, ...ext].sort().join(', ')})`)
+  }
+  // Taken off the list: left installed (never dropped on a save).
+  for (const e of prev?.pg_extensions ?? []) if (b.pg_extensions && !b.pg_extensions.includes(e) && pgContrib.includes(e)) (pgExtLeft[id] ??= []).includes(e) || pgExtLeft[id].push(e)
   if (b.replicas && !['postgres', 'mysql', 'mariadb'].includes(b.kind)) fail(422, 'replicas: only for postgres, mysql, mariadb')
   if (b.failover && (!b.replicas || b.kind !== 'postgres')) fail(422, 'failover: needs replicas (a postgres database with replicas >= 1)')
   if (b.pooler && b.kind !== 'postgres') fail(422, 'pooler: only for postgres')
@@ -800,10 +806,48 @@ function putDB(id, b) {
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
+    pg_extensions: b.pg_extensions ?? prev?.pg_extensions,
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
   return null
+}
+
+// Postgres extensions (pg_extensions): the list, what is installed (the
+// list plus a few left over), drops of ones off the list.
+const pgContrib = ['btree_gin', 'btree_gist', 'citext', 'fuzzystrmatch', 'hstore', 'intarray', 'ltree', 'pg_stat_statements', 'pg_trgm', 'pgcrypto', 'tablefunc', 'unaccent', 'uuid-ossp']
+const pgExtInfo = { btree_gin: ['1.3', 'support for indexing common datatypes in GIN'], btree_gist: ['1.7', 'support for indexing common datatypes in GiST'], citext: ['1.6', 'data type for case-insensitive character strings'],
+  fuzzystrmatch: ['1.2', 'determine similarities and distance between strings'], hstore: ['1.8', 'data type for storing sets of (key, value) pairs'], intarray: ['1.5', 'functions, operators, and index support for 1-D arrays of integers'],
+  ltree: ['1.3', 'data type for hierarchical tree-like structures'], pg_stat_statements: ['1.11', 'track planning and execution statistics of all SQL statements executed'], pg_trgm: ['1.6', 'text similarity measurement and index searching based on trigrams'],
+  pgcrypto: ['1.3', 'cryptographic functions'], tablefunc: ['1.0', 'functions that manipulate whole tables, including crosstab'], unaccent: ['1.1', 'text search dictionary that removes accents'],
+  'uuid-ossp': ['1.1', 'generate universally unique identifiers (UUIDs)'], vector: ['0.8.1', 'vector data type and ivfflat and hnsw access methods'], plpgsql: ['1.0', 'PL/pgSQL procedural language'] }
+const pgExtLeft = { 'shop--production--main': ['hstore'] } // installed earlier, taken off the list
+function mockPgExtensions(id, method, name) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'not found')
+  if (d.kind !== 'postgres') fail(422, 'extensions are for postgres databases')
+  const wanted = d.pg_extensions ?? []
+  const image = d._def?.extensions ?? d.extensions ?? []
+  const allowed = [...pgContrib, ...image.filter((e) => !pgContrib.includes(e))].sort()
+  const insights = d.insights || id === 'shop--production--main'
+  const left = (pgExtLeft[id] ??= [])
+  if (method === 'DELETE') {
+    if (!pgContrib.includes(name)) fail(422, `extension "${name}": only extensions of the allow list (${pgContrib.join(', ')}) can be dropped here`)
+    if (wanted.includes(name)) fail(409, `extension "${name}" is in the database's pg_extensions: take it off the list first`)
+    if (name === 'citext' && id === 'shop--production--main') fail(409, 'objects use citext: ERROR:  cannot drop extension citext because other objects depend on it\nDETAIL:  column email of table customers depends on type citext')
+    pgExtLeft[id] = left.filter((e) => e !== name)
+    return { db: id, dropped: name }
+  }
+  const pending = d.status === 'running' ? [] : wanted
+  const installed = new Set(d.status === 'running' ? ['plpgsql', ...wanted, ...left, ...image, ...(insights ? ['pg_stat_statements'] : [])] : [])
+  const names = [...new Set([...allowed, ...installed])].sort()
+  const extensions = d.status === 'running' ? names.map((n) => {
+    const [ver, comment] = pgExtInfo[n] ?? ['1.0', '']
+    const inst = installed.has(n)
+    const droppable = inst && pgContrib.includes(n) && !wanted.includes(n) && !(n === 'pg_stat_statements' && insights)
+    return { name: n, default_version: ver, ...(inst ? { installed_version: ver } : {}), comment, available: true, allowed: allowed.includes(n), wanted: wanted.includes(n), ...(droppable ? { left: true, droppable: true } : {}) }
+  }) : null
+  return { db: id, wanted, allowed, pending, ...(d.status === 'running' ? { tried: hoursAgo(30) } : {}), extensions, ...(extensions ? {} : { live_error: 'the database is not running' }) }
 }
 
 // Point-in-time recovery: the window of a database with backup.pitr, and a
@@ -3894,6 +3938,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/extensions(?:\/([^/]+))?$/))) return mockPgExtensions(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(buckets|objects|objects\/usage|object)$/))) {
     const q = url.searchParams
     const { d, bucket, objs } = mockS3(decodeURIComponent(m[1]), q)

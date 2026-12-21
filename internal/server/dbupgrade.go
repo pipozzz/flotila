@@ -84,7 +84,7 @@ func (s *Server) upgradeDB(w http.ResponseWriter, r *http.Request) {
 	}
 	// Same settings, the new version.
 	d := &app.Database{ID: id, Project: src.Project, Environment: src.Environment, Name: body.Name, Kind: src.Kind, Version: body.Version,
-		CPU: src.CPU, MemoryMB: src.MemoryMB, Extensions: slices.Clone(src.Extensions), Replicas: src.Replicas, Insights: src.Insights}
+		CPU: src.CPU, MemoryMB: src.MemoryMB, Extensions: slices.Clone(src.Extensions), PGExtensions: slices.Clone(src.PGExtensions), Replicas: src.Replicas, Insights: src.Insights}
 	if src.Backup != nil {
 		b := *src.Backup
 		d.Backup = &b

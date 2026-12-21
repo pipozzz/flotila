@@ -13,8 +13,9 @@ import (
 // Postgres maintenance, flotila/db-maintenance/<database id>: the run in
 // progress (VACUUM, ANALYZE or REINDEX through exec in the primary, one
 // at a time per database), the last MaintKeep finished runs, when the
-// schedule last started one, and the latest transaction ID age measured
-// (read by the db_wraparound alert and health check).
+// schedule last started one, the latest transaction ID age measured
+// (read by the db_wraparound alert and health check) and which
+// pg_extensions were created.
 const maintPrefix = "flotila/db-maintenance/"
 
 // MaintKeep is how many finished runs a record keeps.
@@ -36,6 +37,12 @@ type DBMaint struct {
 	Measured     time.Time `json:"measured,omitzero"`
 	Checked      time.Time `json:"checked,omitzero"`
 	MeasureError string    `json:"measure_error,omitempty"`
+	// The database's pg_extensions (server/pgext.go): ExtApplied are the
+	// names last created (sorted), ExtTried the last try, ExtError its
+	// error. The loop retries while a wanted one is not applied.
+	ExtApplied []string  `json:"ext_applied,omitempty"`
+	ExtTried   time.Time `json:"ext_tried,omitzero"`
+	ExtError   string    `json:"ext_error,omitempty"`
 
 	Index uint64 `json:"-"`
 }

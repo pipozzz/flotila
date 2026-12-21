@@ -568,6 +568,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/connections/{pid}/{action}", s.need(A, s.stopConnection))
 	mux.HandleFunc("GET /api/dbs/{name}/maintenance", s.need(D, s.getMaintenance))
 	mux.HandleFunc("POST /api/dbs/{name}/maintenance", s.need(A, s.postMaintenance)) // VACUUM, ANALYZE, REINDEX in the background
+	mux.HandleFunc("GET /api/dbs/{name}/extensions", s.need(D, s.getPGExtensions))
+	mux.HandleFunc("DELETE /api/dbs/{name}/extensions/{ext}", s.need(A, s.dropPGExtension))
 	mux.HandleFunc("POST /api/dbs/{name}/promote", s.need(A, s.promoteDB))
 	mux.HandleFunc("POST /api/dbs/{name}/resync", s.need(A, s.resyncDB))
 	// Webhooks authenticate with the per-app secret (HMAC), not the API token.

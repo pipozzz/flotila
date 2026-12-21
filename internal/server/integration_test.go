@@ -14702,9 +14702,16 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		if r := result(hook(map[string]any{"before": head, "after": docs, "commits": files("docs/intro.md", "services/api/README.md", "services/web/main.go"), "total_commits": 1})); !strings.HasPrefix(r, "skipped: no changed file matches") {
 			t.Fatalf("docs push: %q", r)
 		}
+		// Not necessarily first: the app's initial build may share the second.
 		b := root.must(200, "GET", "/api/apps/"+id+"/builds", nil)
-		if get(b, 0, "status") != "skipped" || get(b, 0, "ref") != docs || !strings.Contains(fmt.Sprint(get(b, 0, "reason")), "3 files changed") ||
-			fmt.Sprint(get(b, 0, "files")) != "[docs/intro.md services/api/README.md services/web/main.go]" {
+		var sk any
+		for _, x := range b.([]any) {
+			if get(x, "status") == "skipped" && get(x, "ref") == docs {
+				sk = x
+			}
+		}
+		if sk == nil || !strings.Contains(fmt.Sprint(get(sk, "reason")), "3 files changed") ||
+			fmt.Sprint(get(sk, "files")) != "[docs/intro.md services/api/README.md services/web/main.go]" {
 			t.Fatalf("skipped build: %v", b)
 		}
 		s.flushEvents()
@@ -14970,6 +14977,103 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 				strings.Contains(string(b), "GotifySecret") || strings.Contains(string(b), "posecret") {
 				t.Fatalf("secret in the list: %s", b)
 			}
+		}
+	})
+
+	run("postgres extensions", func(t *testing.T) {
+		// pg_extensions: names from the allow list created in the database
+		// (by the maintenance loop while it starts, on save once it runs),
+		// never dropped automatically; the project's admin drops one left
+		// installed, refused while objects use it.
+		root.t = t
+		const p = "itpgext"
+		id := p + "--prod--pg"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+id, nil)
+		spec := func(exts ...string) map[string]any {
+			return map[string]any{"kind": "postgres", "memory_mb": 256, "pg_extensions": exts}
+		}
+		root.must(422, "PUT", "/api/dbs/"+id, spec("pg_cron"))
+		root.must(422, "PUT", "/api/dbs/"+id, spec("vector")) // needs the pgvector image
+		root.must(422, "PUT", "/api/dbs/"+id, spec(`citext"; DROP TABLE x; --`))
+		root.must(422, "PUT", "/api/dbs/"+p+"--prod--my", map[string]any{"kind": "mysql", "pg_extensions": []string{"citext"}})
+		root.must(200, "PUT", "/api/dbs/"+id, spec("pg_trgm", "citext", "uuid-ossp"))
+		waitHealthy(t, root, "dbs", id, 0)
+		psql := func(sql string) (string, error) {
+			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
+		}
+		installed := func() string {
+			t.Helper()
+			out, err := psql("SELECT string_agg(extname, ',' ORDER BY extname) FROM pg_extension WHERE extname <> 'plpgsql' AND extname <> 'pg_stat_statements'")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return strings.TrimSpace(out)
+		}
+		// The loop creates them once the database runs.
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.maintOnce(context.Background(), time.Now().UTC())
+			if v := root.must(200, "GET", "/api/dbs/"+id+"/extensions", nil); len(get(v, "pending").([]any)) == 0 {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("still pending: %v", v)
+			}
+		}
+		if got := installed(); got != "citext,pg_trgm,uuid-ossp" {
+			t.Fatalf("installed %q", got)
+		}
+		row := func(v any, name string) any {
+			for _, x := range get(v, "extensions").([]any) {
+				if get(x, "name") == name {
+					return x
+				}
+			}
+			return nil
+		}
+		v := root.must(200, "GET", "/api/dbs/"+id+"/extensions", nil)
+		if r := row(v, "citext"); get(r, "wanted") != true || get(r, "installed_version") == "" || get(r, "droppable") == true {
+			t.Fatalf("citext %v", r)
+		}
+		if r := row(v, "hstore"); r == nil || (get(r, "installed_version") != nil && get(r, "installed_version") != "") || get(r, "allowed") != true {
+			t.Fatalf("hstore %v", r)
+		}
+		// Omitted keeps the list; a save of a running database creates them.
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256})
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); fmt.Sprint(get(d, "db", "pg_extensions")) != "[pg_trgm citext uuid-ossp]" {
+			t.Fatalf("kept %v", get(d, "db", "pg_extensions"))
+		}
+		if out := root.must(200, "PUT", "/api/dbs/"+id, spec("citext", "hstore")); get(out, "pg_extensions") != "created" {
+			t.Fatalf("save %v", out)
+		}
+		if got := installed(); got != "citext,hstore,pg_trgm,uuid-ossp" {
+			t.Fatalf("after the save %q (nothing dropped)", got)
+		}
+		v = root.must(200, "GET", "/api/dbs/"+id+"/extensions", nil)
+		if r := row(v, "pg_trgm"); get(r, "left") != true || get(r, "droppable") != true {
+			t.Fatalf("pg_trgm off the list %v", r)
+		}
+		// The export has them.
+		if doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil); fmt.Sprint(get(doc, "environments", "prod", "databases", "pg", "pg_extensions")) != "[citext hstore]" {
+			t.Fatalf("export %v", get(doc, "environments", "prod", "databases", "pg"))
+		}
+		// Drops: not one on the list, not one off the allow list, not one
+		// that objects use.
+		root.must(409, "DELETE", "/api/dbs/"+id+"/extensions/citext", nil)
+		root.must(422, "DELETE", "/api/dbs/"+id+"/extensions/plpgsql", nil)
+		root.must(200, "DELETE", "/api/dbs/"+id+"/extensions/pg_trgm", nil)
+		if _, err := psql("CREATE TABLE people (id uuid PRIMARY KEY DEFAULT uuid_generate_v4(), email citext)"); err != nil {
+			t.Fatal(err)
+		}
+		root.must(200, "PUT", "/api/dbs/"+id, spec("hstore"))
+		if code, out := root.call("DELETE", "/api/dbs/"+id+"/extensions/citext", nil); code != 409 || !strings.Contains(fmt.Sprint(out), "depend") {
+			t.Fatalf("drop of a used extension: %d %v", code, out)
+		}
+		if got := installed(); got != "citext,hstore,uuid-ossp" {
+			t.Fatalf("after the drops %q", got)
+		}
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project="+p+"&limit=20", nil)), "extensions/pg_trgm") {
+			t.Fatal("drop not in the audit log")
 		}
 	})
 

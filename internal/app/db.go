@@ -133,6 +133,11 @@ type Database struct {
 	// image of the same major version that carries it (ExtensionImages)
 	// and create the extension. Extensions cannot be removed.
 	Extensions []string `json:"extensions,omitempty"`
+	// PGExtensions (postgres): extensions created in the database with
+	// CREATE EXTENSION IF NOT EXISTS (app/pgext.go), from PGContrib or
+	// the one the image carries. Never dropped automatically: one taken
+	// off the list stays installed until the project's admin drops it.
+	PGExtensions []string `json:"pg_extensions,omitempty"`
 	// Origin: the database was created by a point-in-time restore of
 	// another one (set by the platform, never by a PUT).
 	Origin *DBOrigin `json:"origin,omitempty"`
@@ -670,6 +675,7 @@ func (d *Database) Validate() error {
 	if d.Kind == "postgres" {
 		errs = append(errs, d.validateExtensions()...)
 	}
+	errs = append(errs, d.validatePGExtensions()...)
 	return errors.Join(errs...)
 }
 
