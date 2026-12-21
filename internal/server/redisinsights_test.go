@@ -75,3 +75,23 @@ func TestTopRedisKeys(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Valkey answers INFO with redis_version (the protocol it speaks) and its
+// own valkey_version; its client is valkey-cli.
+func TestValkeyInsights(t *testing.T) {
+	v, err := parseRedisInsights("redis_version:7.2.4\r\nvalkey_version:9.2.2\r\nserver_name:valkey\r\n" + redisInsightsSep + "\n\n" + redisInsightsSep + "\nnull\n")
+	if err != nil || v.Version != "9.2.2" {
+		t.Fatalf("valkey version: %+v %v", v, err)
+	}
+	args := redisCLIArgs("valkey", []string{"redis-cli", "--no-auth-warning", "-n", "0", "--raw", "EVAL", "redis.call('PING') -- redis-cli", "0", "redis-cli"})
+	if args[0] != "valkey-cli" || args[6] != "redis.call('PING') -- redis-cli" || args[8] != "redis-cli" {
+		t.Fatalf("command: %q", args)
+	}
+	sh := redisCLIArgs("valkey", redisInsightsScript())
+	if strings.Contains(sh[2], "redis-cli") || !strings.Contains(sh[2], "valkey-cli --no-auth-warning --json SLOWLOG") {
+		t.Fatalf("script: %s", sh[2])
+	}
+	if got := redisCLIArgs("redis", redisInsightsScript()); got[2] != redisInsightsScript()[2] {
+		t.Fatal("redis changed")
+	}
+}

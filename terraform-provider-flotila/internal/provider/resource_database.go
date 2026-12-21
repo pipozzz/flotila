@@ -152,7 +152,7 @@ func idAttrs(what string) map[string]schema.Attribute {
 func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	attrs := idAttrs("Database")
 	keepInt := []planmodifier.Int64{int64planmodifier.UseStateForUnknown()}
-	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql, mariadb, mongodb, libsql, redis or clickhouse; services: s3, meilisearch, nats or rabbitmq (meilisearch and nats without backups; rabbitmq backs up its definitions).", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
+	attrs["kind"] = schema.StringAttribute{Required: true, Description: "postgres, mysql, mariadb, mongodb, libsql, redis, valkey or clickhouse; services: s3, meilisearch, nats or rabbitmq (meilisearch and nats without backups; rabbitmq backs up its definitions).", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}}
 	attrs["version"] = schema.StringAttribute{Optional: true, Computed: true, Description: "Image tag (default per kind).", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}}
 	attrs["cpu"] = schema.Int64Attribute{Optional: true, Computed: true, Description: "MHz.", PlanModifiers: keepInt}
 	attrs["memory_mb"] = schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt}
@@ -199,13 +199,13 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Description: "Seconds with the primary's node down before a replica is promoted (30-3600)."},
 		}}
 	attrs["rotate"] = schema.SingleNestedAttribute{Optional: true,
-		Description: "Postgres, MySQL 8+, MariaDB and Redis without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL and Redis keep the old password for 5 minutes. Turning it on restarts the database once.",
+		Description: "Postgres, MySQL 8+, MariaDB, Redis and Valkey without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL, Redis and Valkey keep the old password for 5 minutes. Turning it on restarts the database once.",
 		Attributes: map[string]schema.Attribute{
 			"every": schema.StringAttribute{Optional: true,
 				Description: "Rotate on this schedule: days (\"30d\") or a duration (\"720h\"), 1 to 365 days. Unset: on demand only."},
 		}}
 	attrs["redis"] = schema.SingleNestedAttribute{Optional: true,
-		Description: "Redis: the memory limit and what redis does when the data reaches it (rendered onto redis-server's command line; changing them restarts redis).",
+		Description: "Redis and Valkey: the memory limit and what the server does when the data reaches it (rendered onto redis-server's or valkey-server's command line; changing them restarts it).",
 		Attributes: map[string]schema.Attribute{
 			"maxmemory": schema.StringAttribute{Optional: true,
 				Description: "Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb (\"200mb\"); at most memory_mb. Unset: no limit."},

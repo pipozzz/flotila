@@ -10,7 +10,7 @@ import (
 
 // DumpFile is the file a database backup stores (under /alloc/data).
 // ClickHouse and s3 store a directory of files (dumpDir).
-var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3", "rabbitmq": "definitions.json"}
+var DumpFile = map[string]string{"postgres": "dump.pgc", "mysql": "dump.sql", "mariadb": "dump.sql", "mongodb": "dump.archive", "libsql": "dump.libsql", "redis": "dump.rdb", "valkey": "dump.rdb", "clickhouse": "clickhouse", "s3": "s3", "rabbitmq": "definitions.json"}
 
 // dumpDir: the kind's backup is a directory under /alloc/data.
 var dumpDir = map[string]bool{"clickhouse": true, "s3": true}
@@ -156,12 +156,19 @@ DBPORT={{ .Port }}
 	}}
 	consulReader(restore)
 	job, tg := restoreJob(d.ID, restoreID, snapshot, fetchBackup(snapshot, d.Kind), restore)
-	if d.Kind == "redis" {
+	if app.RedisLike(d.Kind) {
 		// The database connects back to the throwaway redis on this port.
 		tg.Networks = []*api.NetworkResource{{DynamicPorts: []api.Port{{Label: "src", To: 6379}}}}
 		restore.SetConfig("ports", []string{"src"})
 	}
 	return job
+}
+
+// redisBins names a RedisLike kind's own binaries in a script written
+// with redis-cli and redis-server.
+func redisBins(kind, script string) string {
+	script = strings.ReplaceAll(script, "redis-cli", app.RedisCLI(kind))
+	return strings.ReplaceAll(script, "redis-server", app.RedisServer(kind))
 }
 
 // backupService is the Consul service backups and restores talk to: the
@@ -209,8 +216,8 @@ func restoreScript(d *app.Database) string {
 		script = mongoAuth + fmt.Sprintf(`mongorestore "$@" --host "$DBHOST" --port "$DBPORT" --drop --nsInclude='*' --nsFrom='$db$.$coll$' --nsTo='%s.$coll$' --archive=/alloc/data/%s`, d.Name, file)
 	case "mariadb":
 		script = fmt.Sprintf(`MYSQL_PWD="$PASSWORD" mariadb -h "$DBHOST" -P "$DBPORT" -u %s %s < /alloc/data/%s`, app.DBUser, d.Name, file)
-	case "redis":
-		script = redisRestore
+	case "redis", "valkey":
+		script = redisBins(d.Kind, redisRestore)
 	case "clickhouse":
 		script = "DB=" + app.EngineDB(d.Kind, d.Name) + "\n" + strings.TrimSpace(clickhouseRestore)
 	case "rabbitmq":

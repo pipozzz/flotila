@@ -29,7 +29,7 @@ resource "flotila_database" "db" {
 ### Required
 
 - `environment` (String)
-- `kind` (String) postgres, mysql, mariadb, mongodb, libsql, redis or clickhouse; services: s3, meilisearch, nats or rabbitmq (meilisearch and nats without backups; rabbitmq backs up its definitions).
+- `kind` (String) postgres, mysql, mariadb, mongodb, libsql, redis, valkey or clickhouse; services: s3, meilisearch, nats or rabbitmq (meilisearch and nats without backups; rabbitmq backs up its definitions).
 - `name` (String) Database name, unique in the environment.
 - `project` (String)
 
@@ -46,9 +46,9 @@ resource "flotila_database" "db" {
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `profile` (Attributes) MongoDB: the profiler at level 1 for every database of the server; operations slower than slowms are written to system.profile and listed as slow operations on the Insights tab (rendered onto mongod's command line; changing it restarts the database). (see [below for nested schema](#nestedatt--profile))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
-- `redis` (Attributes) Redis: the memory limit and what redis does when the data reaches it (rendered onto redis-server's command line; changing them restarts redis). (see [below for nested schema](#nestedatt--redis))
+- `redis` (Attributes) Redis and Valkey: the memory limit and what the server does when the data reaches it (rendered onto redis-server's or valkey-server's command line; changing them restarts it). (see [below for nested schema](#nestedatt--redis))
 - `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
-- `rotate` (Attributes) Postgres, MySQL 8+, MariaDB and Redis without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL and Redis keep the old password for 5 minutes. Turning it on restarts the database once. (see [below for nested schema](#nestedatt--rotate))
+- `rotate` (Attributes) Postgres, MySQL 8+, MariaDB, Redis and Valkey without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL, Redis and Valkey keep the old password for 5 minutes. Turning it on restarts the database once. (see [below for nested schema](#nestedatt--rotate))
 - `version` (String) Image tag (default per kind).
 - `wait_for_healthy` (Boolean) Wait until the deployment of a change is healthy (up to 15 min).
 

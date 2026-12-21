@@ -10,7 +10,7 @@
   import { refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
-  import { dbKind, splitId } from '../lib/format.js'
+  import { dbKind, splitId, redisLike } from '../lib/format.js'
   import { nameError, schedules } from '../lib/forms.js'
 
   let { id: idProp = null, project: newProject = null, env: newEnv = null } = $props()
@@ -22,9 +22,9 @@
   }))
   const editing = !!id
   // Mirrors app.Kinds (internal/app/db.go).
-  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 },
+  const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 }, valkey: { version: '9.2-alpine', mem: 256 },
     clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 } }
-  const subs = { redis: 'Cache and queues', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
+  const subs = { redis: 'Cache and queues', valkey: 'Cache and queues (Redis fork)', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
     s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)', rabbitmq: 'Message broker (AMQP)' }
   const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.', rabbitmq: 'Also the vhost name.' }
   // Mirrors app.ReservedDBNames: the server's own databases (ClickHouse turns dashes into underscores).
@@ -61,10 +61,11 @@
     libsql: 'SQL, e.g. SELECT count(*) FROM orders',
     mongodb: 'mongosh, e.g. db.orders.countDocuments()',
     redis: 'A command, e.g. EXISTS config',
+    valkey: 'A command, e.g. EXISTS config',
     clickhouse: 'SQL, e.g. SELECT 1/count() FROM events',
     s3: 'A prefix in the bucket, e.g. uploads/',
   }
-  const checkEmpty = { s3: 'Empty: count all objects.', redis: 'Empty: count the keys.', mongodb: 'Empty: count the collections.' }
+  const checkEmpty = { s3: 'Empty: count all objects.', redis: 'Empty: count the keys.', valkey: 'Empty: count the keys.', mongodb: 'Empty: count the collections.' }
   // One extension per database (each runs its own image); a stored one
   // cannot be switched off or changed.
   let ext = $state('')
@@ -110,7 +111,7 @@
   let rotateOn = $state(false) // password rotation (rotate)
   let rotateOn0 = $state(false)
   let rotateEvery = $state('') // '' = on demand
-  const rotateKinds = ['postgres', 'mysql', 'mariadb', 'redis']
+  const rotateKinds = ['postgres', 'mysql', 'mariadb', 'redis', 'valkey']
   // Masking rules: run on this database's copies (previews, environment
   // copies, restores with mask).
   let masking = $state([])
@@ -170,11 +171,11 @@
     }
     if (kind === 'postgres' && backupOn && pitr && (parseInt(version.trim() || defaults.postgres.version) || 0) < 13) e.version = 'Point-in-time recovery needs a tag starting with the Postgres major, 13 or newer.'
     if (replicas > 0) { const v = replicaVersionError(kind, version.trim() || defaults[kind].version); if (v) e.version = v }
-    if (kind === 'redis' && maxmemory.trim()) {
+    if (redisLike(kind) && maxmemory.trim()) {
       const n = redisBytes(maxmemory)
       if (n == null) e.maxmemory = 'Bytes or a number with k, kb, m, mb, g or gb, e.g. 200mb.'
       else if (n < 2 ** 20) e.maxmemory = 'At least 1mb.'
-      else if (+memory && n > +memory * 2 ** 20) e.maxmemory = `More than the memory (${memory} MB): redis would be killed before it evicts.`
+      else if (+memory && n > +memory * 2 ** 20) e.maxmemory = `More than the memory (${memory} MB): ${kind} would be killed before it evicts.`
     }
     if (kind === 'mongodb' && slowms.trim() && !(/^[0-9]+$/.test(slowms.trim()) && +slowms >= 1 && +slowms <= 60000)) e.slowms = 'Milliseconds, 1 to 60000.'
     if (kind === 'postgres' && maintOn && !maintSchedule.trim()) e.maint = 'Enter a schedule.'
@@ -199,7 +200,7 @@
     if (insightKinds.includes(kind)) b.insights = insights
     if (kind === 'mongodb' && slowms.trim()) b.profile = { slowms: +slowms }
     if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
-    if (kind === 'redis' && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
+    if (redisLike(kind) && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
     if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
@@ -321,7 +322,7 @@
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Password rotation</p>
-          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || kind === 'redis'} The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0} <span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">flotila sets a new password in the running database and restarts the linked apps with it, from the database page or on a schedule.{#if kind === 'mysql' || redisLike(kind)} The old one keeps working for 5 minutes.{/if}{#if editing && rotateOn !== rotateOn0} <span class="text-warn">Saving restarts the database once (a few seconds without connections).</span>{/if}</p>
         </div>
         <Toggle bind:checked={rotateOn} label="Password rotation" />
       </div>
@@ -339,12 +340,12 @@
         </div>
       {/if}
     {/if}
-    {#if kind === 'redis'}
+    {#if redisLike(kind)}
       <div class="mt-6 border-t border-line pt-5">
         <p class="text-[14px] font-medium">Memory limit</p>
-        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">Redis's own limit and what it does when the data reaches it. Without a limit redis grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0} <span class="text-warn">Saving restarts redis (it reloads its data from the append-only file).</span>{/if}</p>
+        <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">{dbKind[kind].label}'s own limit and what it does when the data reaches it. Without a limit {kind} grows until the container's memory is used up and is killed. For a cache, a limit below the memory with an <span class="mono">allkeys-</span> policy evicts old keys instead.{#if editing && `${maxmemory.trim().toLowerCase()}|${maxPolicy}` !== redis0} <span class="text-warn">Saving restarts {kind} (it reloads its data from the append-only file).</span>{/if}</p>
         <div class="mt-4 grid gap-5 sm:grid-cols-2">
-          <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for redis itself.">
+          <Field label="maxmemory" id="d-maxmem" error={err('maxmemory')} hint="Empty: no limit. E.g. 200mb, leaving room for {kind} itself.">
             <input id="d-maxmem" class="input mono" placeholder={`${Math.floor((+memory || 256) * 0.8)}mb`} bind:value={maxmemory} />
           </Field>
           <Field label="maxmemory-policy" id="d-maxpol" hint={redisPolicies.find(([p]) => p === (maxPolicy || 'noeviction'))?.[1]}>

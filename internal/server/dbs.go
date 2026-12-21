@@ -138,7 +138,7 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 	dbName := app.EngineDB(d.Kind, d.Name)
 	out := map[string]string{"user": app.DBUser, "password": pw, "database": dbName}
 	switch d.Kind {
-	case "redis", "nats":
+	case "redis", "valkey", "nats":
 		out = map[string]string{"password": pw}
 		if d.Kind == "nats" {
 			out["user"] = app.DBUser
@@ -158,7 +158,7 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 	}
 	out["address"] = addr
 	switch d.Kind {
-	case "redis":
+	case "redis", "valkey":
 		out["url"] = fmt.Sprintf("redis://default:%s@%s/0", pw, addr)
 	case "nats":
 		out["url"] = fmt.Sprintf("nats://%s:%s@%s", app.DBUser, pw, addr)

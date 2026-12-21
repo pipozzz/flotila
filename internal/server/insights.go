@@ -66,7 +66,7 @@ type insightsView struct {
 	Data       json.RawMessage `json:"data"`
 }
 
-// insightsDB loads a postgres, mysql, mariadb, redis, mongodb or rabbitmq database and its primary's
+// insightsDB loads a postgres, mysql, mariadb, redis, valkey, mongodb or rabbitmq database and its primary's
 // running allocation.
 func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Database, *api.Allocation) {
 	d, err := s.store.GetDB(r.PathValue("name"))
@@ -78,9 +78,9 @@ func (s *Server) insightsDB(w http.ResponseWriter, r *http.Request) (*app.Databa
 		return nil, nil
 	}
 	switch d.Kind {
-	case "postgres", "mysql", "mariadb", "redis", "mongodb", "rabbitmq":
+	case "postgres", "mysql", "mariadb", "redis", "valkey", "mongodb", "rabbitmq":
 	default:
-		httpErr(w, 422, errors.New("insights are for postgres, mysql, mariadb, redis, mongodb and rabbitmq"))
+		httpErr(w, 422, errors.New("insights are for postgres, mysql, mariadb, redis, valkey, mongodb and rabbitmq"))
 		return nil, nil
 	}
 	allocs, _, err := s.nomad.Jobs().Allocations(d.ID, false, store.Stale)
@@ -118,7 +118,7 @@ func (s *Server) getInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch d.Kind {
-	case "redis":
+	case "redis", "valkey":
 		s.getRedisInsights(w, r, d, al)
 		return
 	case "mysql", "mariadb":
@@ -162,7 +162,7 @@ func (s *Server) resetInsights(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch d.Kind {
-	case "redis":
+	case "redis", "valkey":
 		s.resetRedisInsights(w, r, d, al)
 		return
 	case "mysql", "mariadb":
@@ -202,7 +202,7 @@ func (s *Server) stopConnection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch d.Kind {
-	case "redis":
+	case "redis", "valkey":
 		s.killRedisClient(w, r, d, al, pid)
 		return
 	case "mysql", "mariadb":

@@ -6,7 +6,7 @@
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
-  import { since } from '../lib/format.js'
+  import { since, redisLike } from '../lib/format.js'
   import { toast } from '../lib/toast.svelte.js'
 
   let { id, kind, linked = 0, onrotated } = $props()
@@ -35,7 +35,7 @@
     } catch (e) { toast(e.message, 'bad') } finally { busy = false; confirming = false }
   }
   const when = (t) => new Date(t).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
-  const grace = kind === 'mysql' || kind === 'redis'
+  const grace = kind === 'mysql' || redisLike(kind)
 </script>
 
 <section class="card p-5 lg:col-span-2" aria-labelledby="h-rot">

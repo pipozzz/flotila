@@ -96,9 +96,9 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 	}
 	addAuditNote(r, "query ("+mode+"): "+truncate(strings.Join(strings.Fields(req.SQL), " "), consoleAuditMax))
 	switch d.Kind {
-	case "postgres", "mysql", "mariadb", "redis":
+	case "postgres", "mysql", "mariadb", "redis", "valkey":
 	default:
-		httpErr(w, 422, fmt.Errorf("the console is for postgres, mysql, mariadb and redis, not %s", d.Kind))
+		httpErr(w, 422, fmt.Errorf("the console is for postgres, mysql, mariadb, redis and valkey, not %s", d.Kind))
 		return
 	}
 	al, err := s.primaryAlloc(d)
@@ -115,7 +115,7 @@ func (s *Server) queryDB(w http.ResponseWriter, r *http.Request) {
 		res, err = s.queryPostgres(ctx, d, al, req)
 	case "mysql", "mariadb":
 		res, err = s.queryMySQL(ctx, d, al, req)
-	case "redis":
+	case "redis", "valkey":
 		res, err = s.queryRedis(ctx, d, al, req)
 	}
 	if err != nil {
@@ -344,8 +344,9 @@ func (s *Server) queryRedis(ctx context.Context, d *app.Database, al *api.Alloca
 		return nil, queryError{fmt.Sprintf("%s may change data: the read-only console allows reading commands (GET, HGETALL, SCAN, INFO, ...); an admin can run it as a write", name)}
 	}
 	// The password from the task's environment, not on the command line.
-	cmd := append([]string{"sh", "-c", `exec redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, "redis-cli"}, args...)
-	out, cut, err := s.consoleExec(ctx, al, "redis", cmd)
+	cli := app.RedisCLI(d.Kind)
+	cmd := append([]string{"sh", "-c", `exec ` + cli + ` -a "$REDIS_PASSWORD" --no-auth-warning "$@"`, cli}, args...)
+	out, cut, err := s.consoleExec(ctx, al, d.Kind, cmd)
 	if err != nil {
 		return nil, err
 	}

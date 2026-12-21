@@ -132,7 +132,7 @@ func detectDB(dir string) (kind, why string) {
 		if j, err := yamlx.ToJSON(b); err != nil || json.Unmarshal(j, &doc) != nil {
 			continue
 		}
-		for _, kind := range []string{"postgres", "mysql", "mariadb", "mongo", "redis"} {
+		for _, kind := range []string{"postgres", "mysql", "mariadb", "mongo", "redis", "valkey"} {
 			for name, sv := range doc.Services {
 				img := sv.Image[strings.LastIndex(sv.Image, "/")+1:]
 				if strings.HasPrefix(img, kind) {

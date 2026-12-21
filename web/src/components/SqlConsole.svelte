@@ -11,9 +11,10 @@
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { redisLike } from '../lib/format.js'
 
   let { id, kind } = $props()
-  const redis = $derived(kind === 'redis')
+  const redis = $derived(redisLike(kind))
   // EXPLAIN ANALYZE: postgres and mariadb (mysql's prints only text).
   const analyzable = $derived(kind === 'postgres' || kind === 'mariadb')
   let sql = $state('')
@@ -51,7 +52,7 @@
 
 <section class="card overflow-hidden" aria-labelledby="h-console">
   <div class="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3">
-    <h2 id="h-console" class="text-[14px] font-semibold">{redis ? 'Redis console' : 'SQL console'}</h2>
+    <h2 id="h-console" class="text-[14px] font-semibold">{redis ? (kind === 'valkey' ? 'Valkey console' : 'Redis console') : 'SQL console'}</h2>
     <span class="text-[12px] text-faint">Runs in the primary; at most 1000 rows, 30 s. Every query is in the audit log.</span>
     {#if can.admin(id)}
       <label class="ml-auto flex items-center gap-2 text-[12.5px]">

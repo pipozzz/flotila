@@ -1713,6 +1713,21 @@ string) so a huge value never crosses the exec. Writes are a fixed set
 (EXPIRE, PERSIST, UNLINK) for the project's admin, not the SQL console's
 write mode, so the audit record names the key and the action.
 
+- **Valkey is redis with another image, not a copy.** `kind: valkey`
+  shares every redis code path through `app.RedisLike(kind)`: the render,
+  backups (RDB), restore, drills, dumps, insights, key browser, console,
+  rotation and the `redis` settings. The only differences come from one
+  place: the image in `app.Kinds` and the binaries `app.RedisCLI` /
+  `app.RedisServer`. The image links `redis-cli`, but flotila calls
+  `valkey-cli` by its name, and the server must be `valkey-server`
+  because the entrypoint drops root only for that name. Scripts written
+  with `redis-cli` are rewritten for the kind (`render.redisBins`,
+  `server.redisCLIArgs`, the first argument or an `sh -c` script only,
+  never a Lua script or a key). Links keep `REDIS_URL` and `redis://` so
+  apps and client libraries do not notice; it stays its own kind (not a
+  redis version) so a restore or clone never mixes the two, and a
+  `db.system` of `redis` in traces matches a valkey link.
+
 ### Postgres maintenance
 
 Maintenance reuses the insights' exec: bloat is an estimate from
@@ -2604,7 +2619,7 @@ still reads old records).
 - Verified by `test/ha` (see its README for numbers).
 
 ### Databases (one-click templates)
-- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis |
+- `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
   clickhouse | s3 | meilisearch | nats | rabbitmq
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not

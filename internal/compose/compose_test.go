@@ -99,9 +99,9 @@ func TestConvert(t *testing.T) {
 			"apps.api.databases.0.env_parts.password": "PGPASSWORD",
 			"apps.api.env":                            nil,
 			"databases.postgres.version":              "16-alpine",
-			"databases.cache.kind":                    "redis",
-			"databases.cache.version":                 nil,
-		}, warn: []string{"Valkey", "?sslmode=disable are lost", "init scripts", "3000 is used, 9229 dropped",
+			"databases.cache.kind":                    "valkey",
+			"databases.cache.version":                 "8",
+		}, warn: []string{"?sslmode=disable are lost", "init scripts", "3000 is used, 9229 dropped",
 			"one app web with services web, migrate, worker", "count 0", "${PG_PASSWORD}, ${SESSION_SECRET}", "now goes to https://api.shop.example.com"}},
 
 		{file: "build.yml", want: map[string]any{

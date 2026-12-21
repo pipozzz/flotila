@@ -367,7 +367,7 @@ func dbKind(repo string) (dbInfo, bool) {
 	case "redis":
 		return dbInfo{"redis", repo == "redis", ""}, true
 	case "valkey":
-		return dbInfo{"redis", false, "flotila runs Redis instead of Valkey (same protocol)"}, true
+		return dbInfo{"valkey", repo == "valkey/valkey", ""}, true
 	case "clickhouse-server":
 		return dbInfo{"clickhouse", repo == "clickhouse/clickhouse-server", ""}, true
 	case "meilisearch":
@@ -430,8 +430,8 @@ func (d *dbSvc) creds() map[string][]string {
 	case "mongodb":
 		return map[string][]string{"user": get("MONGO_INITDB_ROOT_USERNAME"), "database": get("MONGO_INITDB_DATABASE"),
 			"password": get("MONGO_INITDB_ROOT_PASSWORD", "MONGO_INITDB_ROOT_PASSWORD_FILE")}
-	case "redis":
-		return map[string][]string{"password": get("REDIS_PASSWORD", "requirepass")}
+	case "redis", "valkey":
+		return map[string][]string{"password": get("REDIS_PASSWORD", "VALKEY_PASSWORD", "requirepass")}
 	case "clickhouse":
 		return map[string][]string{"user": get("CLICKHOUSE_USER"), "database": get("CLICKHOUSE_DB"), "password": get("CLICKHOUSE_PASSWORD")}
 	case "meilisearch":
@@ -514,7 +514,7 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 		default:
 			c.warn(n, "image %s: version %q does not apply to flotila's %s image; it uses its default (%s)", str(s["image"]), tag, app.Kinds[info.kind].Image, app.Kinds[info.kind].Version)
 		}
-		if cmd := c.command(n, s["command"]); info.kind == "redis" {
+		if cmd := c.command(n, s["command"]); app.RedisLike(info.kind) {
 			if i := slices.Index(cmd, "--requirepass"); i >= 0 && i+1 < len(cmd) {
 				d.env["requirepass"] = cmd[i+1] // apps repeating it get the link's password
 			}
@@ -1338,8 +1338,8 @@ func (c *conv) dbLinks(a *appSvc, dbs map[string]*dbSvc) {
 	}
 	for _, dn := range order {
 		d := dbs[dn]
-		if l := links[d.name]; l != nil && d.kind == "redis" && !hasURL[d.name] && l.EnvParts != nil && l.EnvParts["password"] == "" {
-			c.warn(n, "flotila's Redis needs a password: the app gets it from %s or from env_parts.password, not from the host/port it used", app.Kinds["redis"].EnvVar)
+		if l := links[d.name]; l != nil && app.RedisLike(d.kind) && !hasURL[d.name] && l.EnvParts != nil && l.EnvParts["password"] == "" {
+			c.warn(n, "flotila's %s needs a password: the app gets it from %s or from env_parts.password, not from the host/port it used", d.kind, app.Kinds[d.kind].EnvVar)
 		}
 	}
 
@@ -1422,7 +1422,7 @@ func (c *conv) checkURL(svc, key, v string, d *dbSvc) {
 	if _, q, ok := strings.Cut(rest, "?"); ok && "?"+q != app.Kinds[d.kind].URLQuery {
 		c.warn(svc, "%s: URL options ?%s are lost (flotila sets the whole URL); add them in the app if needed", key, q)
 	}
-	if d.kind == "redis" {
+	if app.RedisLike(d.kind) {
 		if _, path, ok := strings.Cut(rest, "/"); ok && path != "" && path != "0" {
 			c.warn(svc, "%s: Redis database %s became 0", key, path)
 		}

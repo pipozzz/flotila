@@ -603,7 +603,7 @@ async function formView(id, p, e) {
   }
   const dbs = (await api('/api/dbs').catch(() => [])).filter(x => x.project === p && x.environment === e);
   const linked = Object.fromEntries((a?.databases || []).map(l => [l.db, l.env]));
-  const defEnv = k => k === 'redis' ? 'REDIS_URL' : 'DATABASE_URL';
+  const defEnv = k => k === 'redis' || k === 'valkey' ? 'REDIS_URL' : 'DATABASE_URL';
   const git = a ? !!a.source : false;
   const s = a?.source || {};
   const back = id ? '#/apps/' + id : envHref(p, e);
@@ -966,7 +966,7 @@ async function dbView(name) {
   terminalCard($('#terminal'), `/api/dbs/${name}`, 'admin');
   backupsCard($('#backups'), { base: `/api/dbs/${name}`, name, peers: info.peers || [name],
     idle: d.backup ? 'Listing asks the backup repository and takes a few seconds.' : 'Backups are off for this database (Edit → Backup schedule).',
-    warn: d.kind === 'redis' ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
+    warn: (d.kind === 'redis' || d.kind === 'valkey') ? 'All keys are replaced by the ones in the backup. Apps stay connected.'
       : 'Tables in the backup are dropped and re-created; current data in them is replaced. Apps stay running.' });
   const load = async () => {
     try { const allocs = await api(`/api/dbs/${name}/status`); const live = allocs.filter(x => x.status !== 'complete');

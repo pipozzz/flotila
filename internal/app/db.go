@@ -37,6 +37,9 @@ var Kinds = map[string]Kind{
 	"mongodb":  {Image: "mongo", Version: "8.2", Port: 27017, DataDir: "/data/db", Scheme: "mongodb", EnvVar: "MONGODB_URL", MemoryMB: 1024, URLQuery: "?authSource=admin"},
 	"libsql":   {Image: "ghcr.io/tursodatabase/libsql-server", Version: "v0.24.33", Port: 8080, DataDir: "/var/lib/sqld", Scheme: "http", EnvVar: "LIBSQL_URL", MemoryMB: 256},
 	"redis":    {Image: "redis", Version: "7.4-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
+	// Valkey (the Redis fork): the same protocol, so the same redis://
+	// URL in REDIS_URL and redis's code paths (RedisLike).
+	"valkey": {Image: "valkey/valkey", Version: "9.2-alpine", Port: 6379, DataDir: "/data", Scheme: "redis", EnvVar: "REDIS_URL", MemoryMB: 256},
 	// ClickHouse over its HTTP interface: http://app:<password>@host:port/<name>.
 	"clickhouse": {Image: "clickhouse/clickhouse-server", Version: "26.8-alpine", Port: 8123, DataDir: "/var/lib/clickhouse", Scheme: "http", EnvVar: "CLICKHOUSE_URL", MemoryMB: 1536},
 	// S3-compatible object storage (Garage, one node): one bucket named like
@@ -61,7 +64,7 @@ const RabbitMQManagementPort = 15672
 func ManagementService(id string) string { return id + "--management" }
 
 // KindNames lists the kinds in the order the docs and errors give them.
-var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq"}
+var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "valkey", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq"}
 
 // EngineDB is the name of the database inside the engine: the service's
 // name, except ClickHouse, whose entrypoint does not quote it (dashes
