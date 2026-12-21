@@ -155,7 +155,13 @@ key space, clients with kill, slow log via `redis-cli --json`, a sampled
 biggest-keys scan `GET /api/dbs/{id}/insights/keys` with a Lua batch of
 `SCAN` + `MEMORY USAGE` under a 2 s budget; a database's `redis`
 `maxmemory`/`maxmemory_policy` on the command line; `app/redis.go`,
-`server/redisinsights.go`, `RedisInsights.svelte`);
+`server/redisinsights.go`, `RedisInsights.svelte`; a key browser:
+`GET /api/dbs/{id}/insights/keys/browse` pages of a `SCAN` pattern with
+type/TTL/memory under the same 2 s budget, `GET .../insights/key` a
+preview (50 items, 1 KiB strings), `POST .../insights/key` expire/persist/
+delete for the project's admin, audited; keys hex-encoded to and from the
+Lua scripts (`key_hex`, binary-safe); `server/rediskeys.go`,
+`RedisKeys.svelte`);
 postgres maintenance (dead rows, (auto)vacuum/analyze times, estimated
 table/btree bloat from `pg_stats`, XID age; `GET/POST /api/dbs/{id}/maintenance`:
 VACUUM (ANALYZE)/ANALYZE/REINDEX CONCURRENTLY by the project's admin in the

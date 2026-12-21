@@ -211,6 +211,12 @@ export const api = {
   resetInsights: (id) => req('POST', `/api/dbs/${enc(id)}/insights/reset`),
   // Redis: the biggest keys of a database number, a sample within a time budget.
   redisKeys: (id, db = 0) => req('GET', `/api/dbs/${enc(id)}/insights/keys?db=${db}`),
+  // Redis key browser: a page of keys by a SCAN pattern, one key's preview,
+  // and (admins) expire / persist / delete; keys by key_hex (exact bytes).
+  redisBrowse: (id, { db = 0, pattern = '', cursor = '0', count = 100 } = {}) =>
+    req('GET', `/api/dbs/${enc(id)}/insights/keys/browse?${new URLSearchParams({ db, pattern, cursor, count })}`),
+  redisKey: (id, db, keyHex) => req('GET', `/api/dbs/${enc(id)}/insights/key?${new URLSearchParams({ db, key_hex: keyHex })}`),
+  redisKeyAction: (id, body) => req('POST', `/api/dbs/${enc(id)}/insights/key`, body),
   // SQL console: a read-only query (or a write, admins) in the primary.
   dbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/query`, body),
   stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),

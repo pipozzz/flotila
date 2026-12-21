@@ -2,9 +2,11 @@
   // Redis insights (GET /api/dbs/{id}/insights for a redis database):
   // memory against maxmemory, hit rate, evictions, persistence, key space
   // per database, the clients (an admin can kill one), the slow log and a
-  // sampled scan for the biggest keys (GET .../insights/keys).
+  // sampled scan for the biggest keys (GET .../insights/keys); the key
+  // browser is RedisKeys.
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
+  import RedisKeys from './RedisKeys.svelte'
   import { api } from '../lib/api.js'
   import { can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -147,6 +149,8 @@
         {/if}
       {/if}
     </section>
+
+    <RedisKeys {id} keyspace={d.keyspace} />
 
     <section class="card overflow-hidden" aria-labelledby="h-sl">
       <div class="border-b border-line px-5 py-3"><h2 id="h-sl" class="text-[14px] font-semibold">Slow log</h2><p class="text-[12px] text-muted">Commands that took longer than <span class="mono">slowlog-log-slower-than</span> (10 ms by default), newest first.</p></div>
