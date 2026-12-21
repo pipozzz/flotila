@@ -530,6 +530,26 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("POST", "/api/projects/"+url.PathEscape(a.str("project"))+"/promote", body)
 		}},
+	{Name: "clone_app", Title: "Clone an app", Role: auth.Deployer,
+		Description: "Clone an app into another environment or project as a new app: services, resources, health, cron jobs, config files, labels and the git source. Domains are left out unless given per service; env keys come with empty values unless the caller is the source project's admin; links follow databases of the same name in the target environment and are dropped otherwise (the answer lists them). Created like any new app, so quotas, policies and approvals apply.",
+		Props: map[string]any{"app": pApp, "project": pStr("target project (default: the source's)"), "environment": pStr("target environment (default: the source's)"),
+			"name":         pStr("the clone's name (default: the source's)"),
+			"domains":      map[string]any{"type": "object", "description": `domains per service name, e.g. {"web": ["staging.example.com"]}`, "additionalProperties": map[string]any{"type": "array", "items": map[string]any{"type": "string"}}},
+			"env_values":   map[string]any{"type": "boolean", "description": "copy env values and secret files (default: when you are the source project's admin)"},
+			"suspend_cron": map[string]any{"type": "boolean", "description": "the clone's cron entries start suspended"}},
+		Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			body := map[string]any{"project": a.str("project"), "environment": a.str("environment"), "name": a.str("name")}
+			for _, k := range []string{"domains", "env_values", "suspend_cron"} {
+				if v, ok := a[k]; ok {
+					body[k] = v
+				}
+			}
+			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/clone", body)
+		}},
 }
 
 func mcpToolByName(name string) *mcpTool {

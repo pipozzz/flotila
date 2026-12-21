@@ -316,3 +316,35 @@ func TestWaitDeploymentExplains(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestAppsClone(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{"POST /api/apps/shop--prod--web/clone": `{"app":"shop--staging--web2","status":"created","env_keys":["A"],"env_values":false,"links":[{"from":"shop--prod--pg","status":"dropped"}],"dropped":["backup"]}`})
+	out := captureStdout(t, func() {
+		if err := cmdApps([]string{"clone", "shop/prod/web", "shop/staging/web2", "-domain", "web=a.example.com", "-domain", "web=b.example.com", "-no-values", "-suspend-cron"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var got map[string]any
+	json.Unmarshal([]byte(f.body["POST /api/apps/shop--prod--web/clone"]), &got)
+	if got["project"] != "shop" || got["environment"] != "staging" || got["name"] != "web2" || got["env_values"] != false || got["suspend_cron"] != true ||
+		fmt.Sprint(got["domains"]) != "map[web:[a.example.com b.example.com]]" {
+		t.Fatalf("body %v", got)
+	}
+	if !strings.Contains(out, "created shop/staging/web2") || !strings.Contains(out, "shop/prod/pg dropped") || !strings.Contains(out, "env keys without values") || !strings.Contains(out, "not copied: backup") {
+		t.Fatalf("output %q", out)
+	}
+	// Without a name the source's is kept (the server's default).
+	if err := cmdApps([]string{"clone", "-a", "shop/prod/web", "shop/staging"}); err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	json.Unmarshal([]byte(f.body["POST /api/apps/shop--prod--web/clone"]), &got)
+	if _, ok := got["name"]; ok {
+		t.Fatalf("body %v", got)
+	}
+	for _, bad := range [][]string{{"clone", "shop/prod/web"}, {"clone", "shop/prod/web", "shop"}, {"clone", "shop/prod/web", "a/b", "-values", "-no-values"}, {"clone", "x", "a/b", "-domain", "nodomain"}} {
+		if err := cmdApps(bad); err == nil {
+			t.Fatalf("%v accepted", bad)
+		}
+	}
+}

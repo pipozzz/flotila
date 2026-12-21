@@ -15204,6 +15204,76 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("clone app", func(t *testing.T) {
+		// POST /api/apps/{id}/clone: the spec into another environment as a
+		// new app through the normal PUT; env values and secret files only
+		// for the source project's admin, links by database name.
+		root.t = t
+		const pr, other = "itclone", "itclone2"
+		src, db := pr+"--staging--web", pr+"--staging--cache"
+		toProd, toStg := pr+"--prod--web", pr+"--staging--web2"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(200, "PUT", "/api/projects/"+other, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+other, nil)
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		for _, id := range []string{src, toProd, toStg} {
+			defer root.call("DELETE", "/api/apps/"+id, nil)
+		}
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		root.must(200, "PUT", "/api/apps/"+src, map[string]any{"image": "busybox:1.37",
+			"env":       map[string]string{"A": "clone-secret-a", "B": "b"},
+			"labels":    map[string]string{"tier": "it"},
+			"databases": []any{map[string]any{"db": db, "env": "CACHE_URL"}},
+			"cron":      []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "command": []string{"true"}}},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"},
+				"files": []any{map[string]any{"path": "/run/it/a.txt", "content": "plain"},
+					map[string]any{"path": "/run/it/s.txt", "content": "clone-secret-file", "secret": true}}}}})
+
+		root.must(200, "PUT", "/api/users/itclonedep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itclonedep", nil)
+		tok := root.must(200, "POST", "/api/users/itclonedep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "POST", "/api/apps/"+src+"/clone", map[string]any{"project": other, "environment": "prod"})
+		dep.must(403, "POST", "/api/apps/"+src+"/clone", map[string]any{"environment": "prod", "env_values": true})
+		dep.must(422, "POST", "/api/apps/"+src+"/clone", map[string]any{})                      // the same ID
+		dep.must(422, "POST", "/api/apps/"+src+"/clone", map[string]any{"environment": "nope"}) // no such environment
+
+		// A deployer: keys without values, no secret file, the link dropped.
+		c := dep.must(200, "POST", "/api/apps/"+src+"/clone", map[string]any{"environment": "prod", "suspend_cron": true})
+		if get(c, "app") != toProd || get(c, "status") != "created" || get(c, "env_values") != false || fmt.Sprint(get(c, "env_keys")) != "[A B]" ||
+			get(c, "links", 0, "status") != "dropped" || !strings.Contains(fmt.Sprint(get(c, "dropped")), "/run/it/s.txt") {
+			t.Fatalf("deployer clone: %v", c)
+		}
+		if strings.Contains(fmt.Sprint(c), "clone-secret") {
+			t.Fatalf("values in the answer: %v", c)
+		}
+		got, err := s.store.Get(toProd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Env["A"] != "" || len(got.Env) != 2 || len(got.Databases) != 0 || len(got.Services[0].Files) != 1 || got.Services[0].Files[0].Content != "plain" ||
+			got.Labels["tier"] != "it" || len(got.Cron) != 1 || !got.Cron[0].Suspended {
+			t.Fatalf("deployer's clone stored: %+v", got)
+		}
+		dep.must(409, "POST", "/api/apps/"+src+"/clone", map[string]any{"environment": "prod"}) // exists now
+
+		// The project's admin (root): values, secret files, the link kept.
+		c = root.must(200, "POST", "/api/apps/"+src+"/clone", map[string]any{"name": "web2"})
+		if get(c, "app") != toStg || get(c, "env_values") != true || get(c, "links", 0, "status") != "linked" || get(c, "links", 0, "to") != db {
+			t.Fatalf("admin clone: %v", c)
+		}
+		if got, err = s.store.Get(toStg); err != nil {
+			t.Fatal(err)
+		}
+		if got.Env["A"] != "clone-secret-a" || len(got.Databases) != 1 || got.Databases[0].DB != db || len(got.Services[0].Files) != 2 || got.Cron[0].Suspended {
+			t.Fatalf("admin's clone stored: %+v", got)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+toStg, nil); get(a, "app", "services", 0, "name") != "worker" {
+			t.Fatalf("GET clone: %v", a)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

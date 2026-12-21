@@ -254,6 +254,15 @@ flotila promote -p shop staging production web -dry-run
 flotila promote -p shop staging production [APP...] [-resources] [-env keys|values] [-no-image]
 ```
 
+Clone one app into another environment or project
+([Clone an app](/guide/promote#clone-an-app)): domains only with
+`-domain`, env values only for the source project's admin (`-no-values`
+for keys only), links to databases of the same name in the target:
+
+```sh
+flotila apps clone [-a] shop/production/web shop/staging[/NAME] [-domain web=x.example.com]... [-values|-no-values] [-suspend-cron]
+```
+
 `-g` works on an [env group](/guide/env) instead of an app:
 `project/name` for a project-wide group, `project/environment/name` for an
 environment's own. `set` creates the group when there is none; the apps

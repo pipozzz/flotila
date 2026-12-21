@@ -64,6 +64,7 @@ gets.
 | `set_env` | deployer | set or remove env variables and redeploy |
 | `compare_environments` | viewer | two environments side by side: images, settings, env keys (values only equal or not) |
 | `promote` | deployer | the source environment's images (optionally cpu/memory, missing env keys) to the same apps of another; `dry_run` |
+| `clone_app` | deployer | an app into another environment or project as a new app (domains, env values, links: as the API) |
 
 `tools/list` only lists what the token's role may use. Each tool is a
 request to the normal API with the agent's token, so the
