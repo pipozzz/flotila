@@ -14447,6 +14447,115 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("file copy", func(t *testing.T) {
+		// flotila cp: a tar stream into and out of a running instance
+		// through exec without a terminal.
+		root.t = t
+		p, id := "itcp", "itcp--staging--box"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37",
+			"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}})
+		waitHealthy(t, root, "apps", id, 0)
+		mkTar := func(entries ...[2]string) []byte {
+			var b bytes.Buffer
+			tw := tar.NewWriter(&b)
+			for _, e := range entries {
+				tw.WriteHeader(&tar.Header{Name: e[0], Typeflag: tar.TypeReg, Mode: 0o640, Size: int64(len(e[1])), ModTime: time.Now()})
+				io.WriteString(tw, e[1])
+			}
+			tw.Close()
+			return b.Bytes()
+		}
+		send := func(token, method, path string, body []byte) (*http.Response, []byte) {
+			t.Helper()
+			req, _ := http.NewRequest(method, hs.URL+path, bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatalf("%s %s: %v", method, path, err)
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res, b
+		}
+		base := "/api/apps/" + id + "/files"
+		// Upload two files into /tmp/x (created).
+		res, b := send(itToken, "PUT", base+"?path=/tmp/x", mkTar([2]string{"a.txt", "alpha"}, [2]string{"sub/b.txt", "beta"}))
+		if res.StatusCode != 200 || !strings.Contains(string(b), `"entries":2`) {
+			t.Fatalf("upload: %d %s", res.StatusCode, b)
+		}
+		if out := groupExec(t, nc, id, "worker", "app", "cat", "/tmp/x/a.txt", "/tmp/x/sub/b.txt"); out != "alphabeta" {
+			t.Fatalf("in the container: %q", out)
+		}
+		if v := root.must(200, "GET", base+"/stat?path=/tmp/x", nil); get(v, "type") != "dir" || get(v, "exists") != true {
+			t.Fatalf("stat: %v", v)
+		}
+		if v := root.must(200, "GET", base+"/stat?path=/tmp/nope", nil); get(v, "exists") != false {
+			t.Fatalf("stat missing: %v", v)
+		}
+		// Download it back.
+		res, b = send(itToken, "GET", base+"?path=/tmp/x", nil)
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/x-tar" || res.Trailer.Get("X-Flotila-Error") != "" {
+			t.Fatalf("download: %d %v %s", res.StatusCode, res.Trailer, b)
+		}
+		got := map[string]string{}
+		tr := tar.NewReader(bytes.NewReader(b))
+		for {
+			h, err := tr.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, _ := io.ReadAll(tr)
+			got[strings.TrimPrefix(h.Name, "./")] = string(c)
+		}
+		if got["x/a.txt"] != "alpha" || got["x/sub/b.txt"] != "beta" {
+			t.Fatalf("downloaded: %v", got)
+		}
+		root.must(404, "GET", base+"?path=/tmp/nope", nil)
+		root.must(422, "GET", base+"?path=tmp/x", nil)
+		root.must(413, "GET", base+"?path=/bin&max=1024", nil)
+		// Path traversal is refused before anything is written.
+		res, b = send(itToken, "PUT", base+"?path=/tmp/x", mkTar([2]string{"../escape.txt", "evil"}))
+		if res.StatusCode != 422 {
+			t.Fatalf("traversal: %d %s", res.StatusCode, b)
+		}
+		if _, err := groupExecErr(nc, id, "worker", "app", "test", "-e", "/tmp/escape.txt"); err == nil {
+			t.Fatal("the traversal entry was written outside /tmp/x")
+		}
+		// Another project's deployer: 403.
+		root.must(200, "PUT", "/api/users/itcpdep", map[string]any{"role": "deployer", "projects": []string{"itnone"}})
+		defer root.call("DELETE", "/api/users/itcpdep", nil)
+		tok := fmt.Sprint(get(root.must(200, "POST", "/api/users/itcpdep/tokens", map[string]any{"name": "cp"}), "token"))
+		if res, _ := send(tok, "GET", base+"?path=/tmp/x", nil); res.StatusCode != 403 {
+			t.Fatalf("other deployer download: %d", res.StatusCode)
+		}
+		if res, _ := send(tok, "PUT", base+"?path=/tmp/x", mkTar([2]string{"c.txt", "c"})); res.StatusCode != 403 {
+			t.Fatalf("other deployer upload: %d", res.StatusCode)
+		}
+		// Recorded as file_copy events, without the content.
+		var evs string
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(time.Second) {
+			s.flushEvents()
+			evs = fmt.Sprint(root.must(200, "GET", "/api/events?type=file_copy&project="+p, nil))
+			if strings.Contains(evs, "upload /tmp/x") && strings.Contains(evs, "download /tmp/x") {
+				break
+			}
+		}
+		if !strings.Contains(evs, "upload /tmp/x") || !strings.Contains(evs, "download /tmp/x") || strings.Contains(evs, "alpha") {
+			t.Fatalf("events: %s", evs)
+		}
+		// A project that requires recording refuses copies without central logs.
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"staging"}, "terminal": map[string]any{"require_recording": true}})
+		LogsAddr = "127.0.0.1:1"
+		defer func() { LogsAddr = "" }()
+		root.must(412, "GET", base+"?path=/tmp/x", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

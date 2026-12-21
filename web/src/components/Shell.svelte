@@ -9,11 +9,13 @@
   // the server removes the run when the session ends.
   import { tick } from 'svelte'
   import Icon from './Icon.svelte'
+  import FileCopy from './FileCopy.svelte'
   import { isMock, apiToken } from '../lib/api.js'
 
   let { kind, id, allocs = [], run = null, onended } = $props()
   const running = $derived(run ? [{ id: run.alloc, status: 'running' }] : allocs.filter((a) => a.status === 'running'))
   let alloc = $state('')
+  let filesOpen = $state(false)
   $effect(() => { if (!running.some((a) => a.id === alloc)) alloc = running[0]?.id ?? '' })
   const what = $derived(run ? 'command' : 'shell')
 
@@ -112,6 +114,9 @@
     {/if}
     <span class="flex items-center gap-1.5 text-[12px] text-muted"><span class="size-1.5 rounded-full {dot}"></span>{label}</span>
     <div class="ml-auto flex items-center gap-1">
+      {#if !run}
+        <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => (filesOpen = true)} disabled={!alloc} title="Download or upload files of this instance"><Icon name="download" class="size-3.5" />Files</button>
+      {/if}
       {#if live}
         <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={close}><Icon name="x" class="size-3.5" />Close</button>
       {:else if phase === 'closed' && !run}
@@ -142,3 +147,5 @@
     {/if}
   </div>
 </div>
+
+{#if !run && alloc}<FileCopy {kind} {id} {alloc} bind:open={filesOpen} />{/if}

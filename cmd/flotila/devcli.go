@@ -37,7 +37,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "invites": cmdInvites, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "cp": cmdCp, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -84,6 +84,12 @@ const devUsage = `
                                                app's service (…/app[/service]) through
                                                the control plane, for psql, a GUI
                                                client or a debugger
+  flotila cp SRC DST [-max 1G] [-q]           copy files to or from a running instance:
+                                               one side [db:]project/environment/name
+                                               [/service][:instance]:/path, the other a
+                                               local file or directory (- : a tar stream
+                                               on stdin/stdout); directories, modes and
+                                               links kept, progress on stderr
   flotila env     -a APP                       variable names (values are write-only)
   flotila env set   -a APP KEY=VALUE...        set variables and deploy
   flotila env unset -a APP KEY...              remove variables and deploy

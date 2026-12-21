@@ -3320,6 +3320,17 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const pr = url.searchParams.get('project')
     return { recordings: mockRecordings().filter((r) => !pr || r.project === pr), retention_days: recordingDays }
   }
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/files(\/stat)?$/))) {
+    const path = url.searchParams.get('path') || ''
+    if (!path.startsWith('/')) fail(422, 'path: must be absolute')
+    const alloc = (url.searchParams.get('alloc') || 'a1b2c3d4').slice(0, 8)
+    if (m[3]) return /nope|missing/.test(path) ? { path, exists: false, size: 0, alloc } : { path, exists: true, type: /\.\w+$/.test(path) ? 'file' : 'dir', size: 20480, alloc }
+    if (method === 'PUT') return { path, alloc, entries: 1, bytes: 1024 }
+    const { tarFiles } = await import('./tar.js')
+    const base = path.split('/').filter(Boolean).pop() || 'root'
+    const blob = tarFiles([{ name: base.includes('.') ? base : `${base}/README.txt`, data: new TextEncoder().encode(`A demo file from ${decodeURIComponent(m[2])} (${path}).\n`) }])
+    return raw ? new Response(blob) : blob
+  }
   if ((m = p.match(/^\/api\/recordings\/([^/]+)$/))) {
     const r = mockRecordings().find((x) => x.id === decodeURIComponent(m[1]))
     if (!r?.id) fail(404, 'no such recording')
@@ -4175,6 +4186,7 @@ function mockRecordings() {
   return [
     { id: id(0.4, 'a1'), time: at(0.4), user: 'admin', project: 'shop', target: 'shop--production--api', duration_s: 74, detail: 'terminal in allocation 4f2a91c0 for 1m14s, 3.2 KB out, 41 B in; recorded; exit code 0' },
     { id: id(5, 'b2'), time: at(5), user: 'jana', project: 'shop', target: 'shop--staging--web', duration_s: 312, detail: 'terminal in allocation 9c03e1aa for 5m12s, 18.4 KB out, 220 B in; recorded; exit code 0' },
+    { id: id(8, 'c3'), time: at(8), user: 'jana', project: 'shop', target: 'shop--production--api', duration_s: 2, detail: 'download /app/logs from allocation 4f2a91c0: 1.8 MB; recorded' },
     { id: '', time: at(30), user: 'marek', project: 'blog', target: 'blog--production--ghost', duration_s: 41, detail: 'terminal in allocation 77d0b2f1 for 41s; not recorded (central logs are not running); exit code 0' },
   ]
 }

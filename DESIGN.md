@@ -2080,6 +2080,27 @@ recording is a project setting checked before the websocket upgrade (a
 health check of the logs, so a 412 is an answer the CLI can print) and
 enforced during the session: when a write fails, a required session ends.
 
+### Copying files (flotila cp)
+
+Files move as a tar stream through Nomad exec **without a terminal**: the
+websocket terminal is a TTY, which rewrites line endings and control bytes,
+so a dedicated HTTP endpoint (GET streams `tar -cf -` stdout, PUT pipes the
+body into `tar -xf -`) carries the bytes unchanged and lets plain HTTP
+tools use it. tar runs inside the container because the files live in its
+mount namespace and the control plane has no access to the node's disk; a
+quick `sh` probe first turns a missing tar (distroless) into a clear 422
+and a missing path into a 404 before the 200 is sent, and errors after the
+stream began go into an HTTP trailer. The server re-encodes an upload entry
+by entry (`internal/tarsafe`): absolute names, `..`, entries through a
+symlink of the same archive and devices are refused, so an archive cannot
+write outside the target directory by itself (a deployer can still exec a
+shell, so this guards against bad archives, not against the user). The
+CLI applies the same rules when extracting what a container sends. The
+role and the recording rule mirror exec: a copy is a short recording (one
+line: who, path, direction, bytes, never the content) and a `file_copy`
+event, and a project requiring recording refuses copies while the logs
+are down.
+
 ### Deploy freezes
 Freeze windows are part of the project record (recurring: cron + duration
 in a time zone, matched on the wall clock like scheduled scaling; or a

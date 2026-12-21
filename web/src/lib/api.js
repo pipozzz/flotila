@@ -202,6 +202,17 @@ export const api = {
   s3Usage: (id, bucket, prefix = '') => req('GET', `/api/dbs/${enc(id)}/objects/usage?bucket=${enc(bucket)}&prefix=${enc(prefix)}`),
   s3Put: (id, bucket, key, file) => req('PUT', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&key=${enc(key)}`, file, { blob: true }),
   s3Delete: (id, bucket, { key, prefix }) => req('DELETE', `/api/dbs/${enc(id)}/object?bucket=${enc(bucket)}&${key ? `key=${enc(key)}` : `prefix=${enc(prefix)}`}`),
+  // Files of a running instance (flotila cp): what a path is, the path as a
+  // tar download, a tar (lib/tar.js) extracted into a directory.
+  fileStat: (kind, id, alloc, path) => req('GET', `/api/${kind}/${enc(id)}/files/stat?alloc=${enc(alloc)}&path=${enc(path)}`),
+  downloadFiles: async (kind, id, alloc, path) => {
+    const url = `/api/${kind}/${enc(id)}/files?alloc=${enc(alloc)}&path=${enc(path)}`
+    let href = url
+    if (token || isMock) href = URL.createObjectURL(await (await req('GET', url, undefined, { raw: true })).blob())
+    Object.assign(document.createElement('a'), { href, download: `${path.split('/').filter(Boolean).pop() || 'root'}.tar` }).click()
+    if (href !== url) setTimeout(() => URL.revokeObjectURL(href), 30000)
+  },
+  uploadFiles: (kind, id, alloc, dir, tar) => req('PUT', `/api/${kind}/${enc(id)}/files?alloc=${enc(alloc)}&path=${enc(dir)}`, tar, { blob: true }),
   // A download: a plain link with the session cookie; with a bearer token
   // (or the mock) fetched into a blob first.
   s3Download: async (id, bucket, key) => {

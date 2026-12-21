@@ -83,6 +83,50 @@ flotila exec -s worker -i 3f2a9c1d         # a given service or instance (from s
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+### Copying files
+
+`flotila cp SRC DST` copies files to or from a running instance. One side
+is in the container, the other is local:
+
+```sh
+flotila cp shop/production/web:/app/logs ./logs        # a directory out
+flotila cp ./config.json shop/production/web:/app/     # a file into /app/
+flotila cp ./seed shop/production/web/worker:/tmp/seed # another service, a new name
+flotila cp shop/production/web:3f2a9c1d:/tmp/dump.sql . # one instance (from status)
+flotila cp db:shop/production/pg:/var/log/pg.log .     # a database (admins)
+flotila cp shop/production/web:/etc - | tar -tv        # the tar stream on stdout
+tar -c data | flotila cp - shop/production/web:/srv    # a tar stream from stdin
+```
+
+The container side is `[db:]project/environment/name[/service][:instance]:/path`:
+`db:` for a database (its primary), `/service` for a service other than the
+first, `:instance` for one instance (at least 8 characters of its ID; by
+default any running one). The path is absolute.
+
+- **Out of the container**: when the local destination is an existing
+  directory, the file or directory goes into it under its own name;
+  otherwise it is created with the destination's name.
+- **Into the container**: when the remote path is an existing directory or
+  ends with `/`, the local file or directory goes into it (the directory is
+  created when missing); otherwise it lands under the remote path's name.
+  Files belong to the user the container runs as.
+- Directories, file modes, modification times and symlinks are kept.
+  Nothing from the container is written outside the local destination:
+  absolute names, `..` and entries through a symlink of the archive are
+  refused (the same rules apply on the server to what you upload).
+- `-max` (default `1G`) stops a copy that gets larger; `-q` hides the
+  progress line on stderr.
+- The image needs a shell and `tar` (busybox, alpine and debian based ones
+  have them; a distroless image answers "tar not found in the container").
+
+Copies need the same role as `exec` (deployer for apps, admin for
+databases). Each one is [recorded](/guide/terminal-recording): a
+`file_copy` event with who, where, which path and how many bytes (never the
+content), and in a project that requires recording, copies are refused
+while recording is not possible. The terminal in the UI has a **Files**
+button for the same: download a path as a `.tar`, upload files into a
+directory.
+
 ## Shell completion
 
 `flotila completion bash|zsh|fish` prints a completion script for the
