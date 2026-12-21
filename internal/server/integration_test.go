@@ -13294,6 +13294,78 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(404, "GET", "/api/dbs/"+my+"/schema/table?name=nope", nil)
 	})
 
+	run("dotenv import", func(t *testing.T) {
+		// Parse and compare without saving (names only), then one PATCH
+		// env_import: one env history version; groups the same way.
+		root.t = t
+		const p = "itdotenv"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/projects/"+p+"/env-groups/shared", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]string{"KEEP": "same", "CHANGE": "old-secret", "EXTRA": "x"},
+			"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}})
+
+		bad := "# sample\nKEEP=same\nCHANGE=\"new-secret\\nline\"\nnot a variable\nNEW='lit-secret'\n"
+		pv := root.must(200, "POST", "/api/import/dotenv?app="+id, bad)
+		if s := fmt.Sprint(pv); strings.Contains(s, "secret") || strings.Contains(s, "same") {
+			t.Fatalf("preview echoes values: %v", pv)
+		}
+		if fmt.Sprint(get(pv, "errors")) != "[map[error:expected KEY=value line:4]]" ||
+			fmt.Sprint(get(pv, "keys")) != "[map[key:KEEP line:2 status:unchanged] map[key:CHANGE line:3 status:changed] map[key:NEW line:5 status:added]]" ||
+			fmt.Sprint(get(pv, "missing")) != "[EXTRA]" {
+			t.Fatalf("preview: %v", pv)
+		}
+		if pv := root.must(200, "POST", "/api/import/dotenv", "A=1\n"); get(pv, "missing") != nil || get(pv, "keys", 0, "status") != nil {
+			t.Fatalf("preview without a target: %v", pv)
+		}
+		root.must(404, "POST", "/api/import/dotenv?app="+p+"--prod--nope", "A=1\n")
+		// A file with errors is refused and changes nothing.
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_import": map[string]any{"dotenv": bad}})
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_import": map[string]any{"dotenv": "A=1"}, "env": map[string]any{"B": "2"}})
+		before := len(root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any))
+
+		good := strings.Replace(bad, "not a variable\n", "", 1)
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env_import": map[string]any{"dotenv": good}})
+		a, err := s.store.Get(id)
+		if err != nil || fmt.Sprint(a.Env) != "map[CHANGE:new-secret\nline EXTRA:x KEEP:same NEW:lit-secret]" {
+			t.Fatalf("merged env: %q %v", a.Env, err)
+		}
+		if keys := get(root.must(200, "GET", "/api/apps/"+id, nil), "env_keys"); fmt.Sprint(keys) != "[CHANGE EXTRA KEEP NEW]" {
+			t.Fatalf("env_keys %v", keys)
+		}
+		h := root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
+		if len(h) != before+1 || fmt.Sprint(get(h[0], "added"), get(h[0], "changed"), get(h[0], "removed")) != "[NEW] [CHANGE] <nil>" {
+			t.Fatalf("history: %v", h)
+		}
+		// remove_missing drops what the file lacks, still one version.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env_import": map[string]any{"dotenv": good, "remove_missing": true}})
+		h = root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
+		if len(h) != before+2 || fmt.Sprint(get(h[0], "removed")) != "[EXTRA]" {
+			t.Fatalf("history after replace: %v", h)
+		}
+
+		// An env group: compared against its values, created by the import.
+		gq := "/api/import/dotenv?project=" + p + "&group=shared"
+		if pv := root.must(200, "POST", gq, "MAIL=smtp://a\n"); get(pv, "keys", 0, "status") != "added" {
+			t.Fatalf("group preview: %v", pv)
+		}
+		root.must(200, "PATCH", "/api/projects/"+p+"/env-groups/shared", map[string]any{"env_import": map[string]any{"dotenv": "MAIL=smtp://a\nFROM=x@y\n"}})
+		if pv := root.must(200, "POST", gq, "MAIL=smtp://b\nFROM=x@y\n"); fmt.Sprint(get(pv, "keys")) != "[map[key:MAIL line:1 status:changed] map[key:FROM line:2 status:unchanged]]" {
+			t.Fatalf("group preview after import: %v", pv)
+		}
+		root.must(404, "POST", "/api/import/dotenv?project=itnone&group=shared", "A=1\n")
+
+		// Comparing reveals whether a value is the stored one: deployers only.
+		root.must(200, "PUT", "/api/users/itdotenv", map[string]any{"role": "viewer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itdotenv", nil)
+		tok := root.must(200, "POST", "/api/users/itdotenv/tokens", map[string]any{"name": "ro"})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		viewer.must(403, "POST", "/api/import/dotenv?app="+id, "KEEP=same\n")
+		viewer.must(200, "POST", "/api/import/dotenv", "KEEP=same\n")
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

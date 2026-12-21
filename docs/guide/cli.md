@@ -170,6 +170,17 @@ Every change of an app's variables is a version in its
 [env history](/guide/env#history): who, when, which keys (never values).
 `rollback` puts a version back as one more change.
 
+Import a `.env` file (or `-` for stdin) as one change: it prints each key
+with `+` (new), `~` (changed) or `=` (unchanged) and its line, errors by
+line (nothing is changed while there are any), then sets the variables.
+Keys the file lacks are kept unless `-replace`:
+
+```sh
+flotila env import .env -dry-run           # + NEW_KEY  line 4 / ~ SECRET_KEY_BASE  line 2
+flotila env import .env [-replace]
+cat prod.env | flotila env import -g shop/mail -
+```
+
 Environments of a project (admin): copy one, with a lifetime for demos and
 QA ([ephemeral environments](/guide/concepts#ephemeral-environments)):
 

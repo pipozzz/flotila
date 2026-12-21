@@ -143,6 +143,47 @@ Give flotila a read-only identity: in Vault a policy with `read` on the
 paths apps use (`path "secret/data/myapp/*" { capabilities = ["read"] }`)
 and `lookup-self` (part of the default policy).
 
+## Import a .env file
+
+An app's variables or an env group can be set from a `.env` file in one
+change (one [history](#history) version, one deploy):
+
+- **UI**: the app's Settings tab → Environment variables → **Import .env**,
+  or **Import .env** on an env group; paste the file or choose it, then
+  **Preview** and **Import**.
+- **CLI**: `flotila env import .env` (`-g project/name` for a group,
+  `-dry-run` to only look, `-replace` to also remove what the file lacks).
+- **API**: `POST /api/import/dotenv?app=ID` (or
+  `?project=P&environment=E&group=G`) previews,
+  `PATCH /api/apps/{id} {"env_import": {"dotenv": "…"}}` imports.
+
+The preview lists each key with its line and whether it is new, changed
+or unchanged against the stored value; values never come back. It needs
+the deployer role in the project, because telling changed from unchanged
+says whether a guess is the stored value. Variables the file does not set
+are kept, unless you choose to remove them (`remove_missing`). A file with
+errors is not imported: the preview names the lines.
+
+The syntax:
+
+```sh
+# comments and blank lines are skipped
+export PLAIN=value          # `export` is allowed; an unquoted value ends at " #"
+EMPTY=
+HASH=a#b                    # a # inside a value is kept
+SINGLE='kept as written: $HOME \n'
+DOUBLE="escapes: \n \t \" \\ \$"
+CERT="-----BEGIN CERTIFICATE-----
+MIIB...
+-----END CERTIFICATE-----"
+URL=${{db.DATABASE_URL}}    # references pass through as written
+```
+
+Names follow the usual rule (letters, digits and `_`, not starting with a
+digit, at most 64 characters); a line with another name or without `=` is
+an error. `$VAR` is not expanded. A key set twice takes the last value
+(the preview warns). A byte order mark and Windows line ends are fine.
+
 ## History
 
 Every change of an app's own variables is kept as a version (the last

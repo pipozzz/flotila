@@ -25,6 +25,7 @@
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
+  import EnvImport from '../components/EnvImport.svelte'
   import DeployHooks from '../components/DeployHooks.svelte'
   import Deploys from '../components/Deploys.svelte'
   import Traffic from '../components/Traffic.svelte'
@@ -43,6 +44,7 @@
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
+  let envImportOpen = $state(false)
   let note = $state(takeNote(id)) // after a template deploy: what to do next
   // A watch that found a newer image for this app.
   let updates = $state([]) // [{ watch, newest, image, rollout, status }]
@@ -355,7 +357,10 @@
             </dl>
           </section>
           <section class="card p-5">
-            <h2 class="text-[14px] font-semibold">Environment variables</h2>
+            <div class="flex items-start gap-2">
+              <h2 class="mr-auto text-[14px] font-semibold">Environment variables</h2>
+              {#if can.deploy(id)}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => (envImportOpen = true)}><Icon name="upload" class="size-3" />Import .env</button>{/if}
+            </div>
             <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.</p>
             <div class="mt-3 flex flex-wrap gap-1.5">
               {#each detail.env_keys as k}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{:else}<span class="text-[13px] text-faint">None</span>{/each}
@@ -530,6 +535,7 @@
   </div>
 {/if}
 
+{#if app}<EnvImport bind:open={envImportOpen} target={{ app: id }} label={app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
 
 <Modal bind:open={buildOpen} title="New build">

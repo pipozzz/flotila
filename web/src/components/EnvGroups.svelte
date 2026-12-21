@@ -5,6 +5,7 @@
   import Icon from './Icon.svelte'
   import Modal from './Modal.svelte'
   import Field from './form/Field.svelte'
+  import EnvImport from './EnvImport.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { envKeyRe, parseEnv } from '../lib/forms.js'
@@ -69,6 +70,9 @@
     } catch (e) { toast(e.message, 'bad') } finally { saving = false }
   }
 
+  let impOpen = $state(false)
+  let imp = $state(null)
+
   let delOpen = $state(false)
   let del = $state(null)
   async function doDelete() {
@@ -100,6 +104,7 @@
         </div>
         <div class="ml-auto flex items-center gap-1">
           <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => openEdit(g)}><Icon name="key" class="size-3.5" />Edit</button>
+          <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { imp = g; impOpen = true }}><Icon name="upload" class="size-3.5" />Import .env</button>
           <button type="button" class="btn-ghost size-8 px-0 text-faint hover:bg-bad/10 hover:text-bad disabled:hover:bg-transparent disabled:hover:text-faint" disabled={g.apps.length > 0}
             aria-label="Delete {g.name}" title={g.apps.length ? 'Apps take this group' : 'Delete'} onclick={() => { del = g; delOpen = true }}><Icon name="x" class="size-4" /></button>
         </div>
@@ -138,6 +143,7 @@
                 <button type="button" role="radio" aria-checked={ed.mode === m} onclick={() => (ed.mode = m)}
                   class="h-8 rounded-lg border px-3 text-[13px] font-medium {ed.mode === m ? (m === 'clear' ? 'border-bad bg-bad/10 text-bad' : 'border-accent bg-accent/10 text-accent') : 'border-line text-muted hover:text-ink'}">{l}</button>
               {/each}
+              <button type="button" class="ml-auto h-8 rounded-lg px-2 text-[12.5px] text-muted hover:text-ink" onclick={() => { imp = groups.find((g) => g.name === ed.name && (g.environment ?? '') === ed.environment); open = false; impOpen = !!imp }}><Icon name="upload" class="mr-1 inline size-3.5" />Import .env…</button>
             </div>
             {#if ed.mode === 'keep'}<p class="mt-2 text-[12.5px] text-muted">{ed.keys.length ? `Keeps ${ed.keys.join(', ')}.` : 'No variables yet.'}</p>{/if}
           {/if}
@@ -169,6 +175,8 @@
     <button type="submit" form="eg-form" class="btn-primary" disabled={saving}>{saving ? 'Saving…' : ed?.isNew ? 'Create' : 'Save'}</button>
   {/snippet}
 </Modal>
+
+{#if imp}<EnvImport bind:open={impOpen} target={{ project, environment: imp.environment ?? '', group: imp.name }} label={imp.name} onapplied={load} />{/if}
 
 <Modal bind:open={delOpen} title="Delete {del?.name}?">
   <p>The group and its values are gone. No app takes it now.</p>

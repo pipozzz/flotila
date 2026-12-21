@@ -2026,6 +2026,20 @@ most 48 KiB, appended with check-and-set. Restoring is a PATCH field
 (`env_restore`) rather than its own route, so approvals, freezes, audit
 and rollbacks need nothing new; a failure to record history never fails
 the change itself.
+### .env import
+The file is parsed on the server (`internal/dotenv`, one parser for the
+UI, the CLI and the import), and the import is a PATCH field
+(`env_import`) like `env_restore`: the handler turns the file into an env
+patch of only the keys that differ, so it is one env change with one
+history version, and approvals, freezes and audit need nothing new. The
+preview never returns values and its error messages never quote a line (a
+malformed line may be part of a secret, a base64 blob with `=`). Telling
+"changed" from "unchanged" is an oracle for guessing a stored value, so
+comparing with a target needs the deployer role there (who can exec into
+the app anyway); without a target any viewer may parse. Merge by default:
+an import adds and changes, and removing keys the file lacks is an explicit
+`remove_missing`. A file with errors is refused whole rather than imported
+in part.
 ### Keyless CI deploys
 A CI job's OIDC ID token is exchanged for a flotila token instead of
 being accepted on every request: the API keeps one kind of bearer token
