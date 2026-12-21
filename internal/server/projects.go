@@ -613,7 +613,7 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 			out = append(out, cloneResult{"db", id, err.Error()})
 			continue
 		}
-		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB}
+		c := app.Database{Name: d.Name, Kind: d.Kind, Version: d.Version, CPU: d.CPU, MemoryMB: d.MemoryMB, PGExtensions: d.PGExtensions}
 		out = append(out, cloneResult{"db", newID(d.Name), s.internal(r, http.MethodPut, s.putDB, "/api/dbs/", newID(d.Name), "", c)})
 	}
 	var tcpUsed map[int]string // loaded when a TCP service is copied

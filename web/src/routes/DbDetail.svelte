@@ -20,6 +20,7 @@
   import Insights from '../components/Insights.svelte'
   import RedisInsights from '../components/RedisInsights.svelte'
   import PgMaintenance from '../components/PgMaintenance.svelte'
+  import PgExtensions from '../components/PgExtensions.svelte'
   import MySQLInsights from '../components/MySQLInsights.svelte'
   import MongoInsights from '../components/MongoInsights.svelte'
   import RabbitInsights from '../components/RabbitInsights.svelte'
@@ -334,6 +335,7 @@
           {/if}
         </section>
         <DbUsers db={id} />
+        {#if (sum?.kind ?? detail?.db?.kind) === 'postgres' && can.deploy(id)}<PgExtensions {id} />{/if}
         {#if ['postgres', 'mysql', 'mariadb'].includes(sum?.kind ?? detail?.db?.kind) && can.deploy(id)}<TempCredentials db={id} />{/if}
         <section class="card p-5" aria-labelledby="h-bk">
           <h2 id="h-bk" class="text-[14px] font-semibold">Backups</h2>

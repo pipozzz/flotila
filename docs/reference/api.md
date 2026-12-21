@@ -1107,7 +1107,12 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  information-schema is 422, see [Names](/guide/databases#names))
                                  postgres: "extensions":["vector"|"postgis"|"timescaledb"] (one;
                                  cannot be removed,
-                                 omitted keeps), "backup":{…,"pitr":true} (point-in-time
+                                 omitted keeps), "pg_extensions":["pg_trgm","citext",…]
+                                 (created in the database with CREATE EXTENSION IF NOT
+                                 EXISTS, from the allow list or the image's extension;
+                                 omitted keeps, one taken off stays installed; the
+                                 response has "pg_extensions":"created|pending" and a
+                                 "pg_extensions_note"), "backup":{…,"pitr":true} (point-in-time
                                  recovery); any kind: "backup":{…,"drill":{"schedule":
                                  "0 5 * * 0","check":"<optional>"}} (restore drills),
                                  "replicas":1 (0-2 replicas: Postgres 13+ streaming,
@@ -1446,6 +1451,20 @@ POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (d
                                  422 for a wrong kind or a system schema, 409 while another
                                  run of the database is in progress or it is not running; in
                                  the audit log with the statement
+GET    /api/dbs/{id}/extensions  postgres (deployer): {"db","wanted" (pg_extensions),"allowed"
+                                 (the allow list plus the image's extension),"pending" (wanted,
+                                 not created yet),"tried","error" (the last create),
+                                 "extensions" [{"name","default_version","installed_version"
+                                 (empty: not installed),"comment","available" (in the image),
+                                 "allowed","wanted","left" (installed, off the list),
+                                 "droppable"}] (the allowed and the installed ones) or null
+                                 with "live_error" when the database is not running; 422 for
+                                 other kinds; see [Extensions in the database](/guide/databases#extensions-in-the-database)
+DELETE /api/dbs/{id}/extensions/{name}  (admin) DROP EXTENSION without CASCADE of one left
+                                 installed → {"db","dropped"}; 422 off the allow list, 409
+                                 while it is in pg_extensions, pg_stat_statements while
+                                 insights are on, objects depend on it or the database is
+                                 not running; in the audit log
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
                                  "access_key_id","region","databases" (that copy to it)}; the
                                  password and secret key are never returned

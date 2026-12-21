@@ -328,6 +328,9 @@ func canonDB(d *app.Database) map[string]any {
 	if len(d.Extensions) > 0 {
 		c["extensions"] = d.Extensions
 	}
+	if len(d.PGExtensions) > 0 {
+		c["pg_extensions"] = d.PGExtensions
+	}
 	if d.Replicas > 0 {
 		c["replicas"] = d.Replicas
 	}

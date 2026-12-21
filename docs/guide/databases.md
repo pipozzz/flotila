@@ -361,6 +361,49 @@ SELECT create_hypertable('metrics', 'time');
 - To restore a backup into another database, turn the same extension on
   there first.
 
+## Extensions in the database
+
+Besides the image's extension, a postgres database lists the extensions
+created in it (UI: the database form; API, `flotila.yaml` and Terraform:
+`pg_extensions`). Names come from an allow list of contrib extensions
+every postgres image carries, plus the image's own extension (`vector`,
+`postgis` or `timescaledb` when `extensions` has it):
+
+`btree_gin`, `btree_gist`, `citext`, `fuzzystrmatch`, `hstore`,
+`intarray`, `ltree`, `pg_stat_statements`, `pg_trgm`, `pgcrypto`,
+`tablefunc`, `unaccent`, `uuid-ossp`
+
+```yaml
+# flotila.yaml
+environments:
+  production:
+    databases:
+      main: {kind: postgres, version: 17-alpine, pg_extensions: [pg_trgm, citext, uuid-ossp]}
+```
+
+- They are created with `CREATE EXTENSION IF NOT EXISTS` in the
+  database, as its superuser, through exec in the primary; nothing
+  restarts. A save of a running database creates them right away (the
+  response says `"pg_extensions": "created"`); a database that is still
+  starting gets them from the maintenance loop once it runs (`pending`;
+  a failed try is retried every minute and shown on the database page).
+- **Never dropped automatically.** Tables may use an extension, so one
+  taken off the list stays installed and the database page shows it as
+  *left installed*. The project's admin drops it there (or
+  `DELETE /api/dbs/{id}/extensions/{name}`): `DROP EXTENSION` without
+  `CASCADE`, refused with what depends on it while a column, index or
+  function uses it, and recorded in the audit log.
+- The Extensions card on the database page lists the extensions on the
+  list and the installed ones with their versions (and the image's
+  newer version when there is one), from `GET /api/dbs/{id}/extensions`.
+- A `PUT` without `pg_extensions` keeps the list; `[]` empties it (and
+  drops nothing). Clones, point-in-time restores, upgrades and
+  environment copies take the list along; backups carry the extensions
+  anyway (`pg_dump` records `CREATE EXTENSION`).
+- Only names from the allow list are accepted, so a name is never more
+  than a constant identifier in SQL. Extensions that need a preloaded
+  library or another image (pg_cron, …) are not on it.
+
 ## Postgres replicas
 
 A database's volume lives on one node: if that node is gone, the data is

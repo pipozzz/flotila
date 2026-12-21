@@ -244,6 +244,9 @@ export const api = {
   // Postgres maintenance: dead rows, bloat estimates, XID age, runs; VACUUM/ANALYZE/REINDEX in the background.
   dbMaintenance: (id) => req('GET', `/api/dbs/${enc(id)}/maintenance`),
   runMaintenance: (id, body) => req('POST', `/api/dbs/${enc(id)}/maintenance`, body),
+  // Postgres extensions: the pg_extensions list, installed ones with versions; drop one left installed (admin).
+  dbExtensions: (id) => req('GET', `/api/dbs/${enc(id)}/extensions`),
+  dropDbExtension: (id, name) => req('DELETE', `/api/dbs/${enc(id)}/extensions/${enc(name)}`),
   // Sleeping services: put one to sleep now, wake one (or all).
   sleepApp: (id, service) => req('POST', `/api/apps/${enc(id)}/sleep`, { service }),
   wakeApp: (id, service) => req('POST', `/api/apps/${enc(id)}/wake`, service ? { service } : {}),

@@ -14,12 +14,13 @@ A PostgreSQL, MySQL or Redis database.
 
 ```terraform
 resource "flotila_database" "db" {
-  project     = flotila_project.shop.name
-  environment = "production"
-  name        = "db"
-  kind        = "postgres"
-  backup      = { schedule = "0 3 * * *" }
-  rotate      = { every = "90d" } # password rotation
+  project       = flotila_project.shop.name
+  environment   = "production"
+  name          = "db"
+  kind          = "postgres"
+  backup        = { schedule = "0 3 * * *" }
+  rotate        = { every = "90d" } # password rotation
+  pg_extensions = ["pg_trgm", "citext"]
 }
 ```
 
@@ -42,6 +43,7 @@ resource "flotila_database" "db" {
 - `insights` (Boolean) Query insights. Postgres: preload pg_stat_statements (on by default for new databases). MySQL: performance_schema (on unless false). MariaDB: performance_schema (off unless true). Changing it restarts the database.
 - `maintenance` (Attributes) Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/dbs/{id}/maintenance). (see [below for nested schema](#nestedatt--maintenance))
 - `memory_mb` (Number)
+- `pg_extensions` (List of String) Postgres: extensions created in the database with CREATE EXTENSION IF NOT EXISTS, from the allow list btree_gin, btree_gist, citext, fuzzystrmatch, hstore, intarray, ltree, pg_stat_statements, pg_trgm, pgcrypto, tablefunc, unaccent, uuid-ossp (plus the image's extension: vector, postgis or timescaledb). Removing one leaves it installed; the project's admin drops it in the UI or with DELETE /api/dbs/{id}/extensions/{name}.
 - `placement` (Attributes) The node pool the database (its volume) lives in; it cannot change once the database has data. (see [below for nested schema](#nestedatt--placement))
 - `pooler` (Attributes) Postgres: a connection pooler (PgBouncer) in front of the primary; links with pooled = true connect through it. (see [below for nested schema](#nestedatt--pooler))
 - `profile` (Attributes) MongoDB: the profiler at level 1 for every database of the server; operations slower than slowms are written to system.profile and listed as slow operations on the Insights tab (rendered onto mongod's command line; changing it restarts the database). (see [below for nested schema](#nestedatt--profile))

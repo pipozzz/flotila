@@ -321,6 +321,9 @@ func dbBody(db *app.Database) map[string]any {
 	if len(db.Extensions) > 0 {
 		c["extensions"] = db.Extensions
 	}
+	if len(db.PGExtensions) > 0 {
+		c["pg_extensions"] = db.PGExtensions
+	}
 	if db.Replicas > 0 {
 		c["replicas"] = db.Replicas
 	}
