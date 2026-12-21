@@ -973,7 +973,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  kind: postgres | mysql | mariadb | mongodb | libsql | redis
                                  | clickhouse | s3 | meilisearch | nats (meilisearch and
                                  nats have no backups: "backup" is 422; s3: name ≥ 3
-                                 characters, it is the bucket)
+                                 characters, it is the bucket; a new database named like
+                                 its server's own: postgres, template0, template1 |
+                                 mysql, sys | admin, config, local | system,
+                                 information-schema is 422, see [Names](/guide/databases#names))
                                  postgres: "extensions":["vector"|"postgis"|"timescaledb"] (one;
                                  cannot be removed,
                                  omitted keeps), "backup":{…,"pitr":true} (point-in-time

@@ -12939,6 +12939,24 @@ INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZ
 		}
 	})
 
+	run("reserved database names", func(t *testing.T) {
+		// A new database named after one of its server's own databases is
+		// refused (its apps would land in the system schema); the same name
+		// is fine for a kind that does not reserve it.
+		root.t = t
+		const p = "itreserved"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		for _, c := range [][2]string{{"postgres", "postgres"}, {"postgres", "template1"}, {"mysql", "mysql"}, {"mariadb", "sys"},
+			{"mongodb", "admin"}, {"mongodb", "local"}, {"clickhouse", "system"}, {"clickhouse", "information-schema"}} {
+			id := p + "--prod--" + c[1]
+			if e := fmt.Sprint(root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": c[0]})); !strings.Contains(e, "reserved") {
+				t.Fatalf("%s %s: %s", c[0], c[1], e)
+			}
+			root.must(404, "GET", "/api/dbs/"+id, nil)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
