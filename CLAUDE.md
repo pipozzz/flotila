@@ -332,7 +332,12 @@ docs/guide/uptime.md) and branding (logo and favicon uploaded into
 scripts, `server/statusbrand.go`) and feeds (`feed.atom`/`feed.rss` of
 incidents and maintenance with `tag:` ids, `status.json` `version: 1`, a
 script-free `/embed` widget framed only by the page's `embed_origins`,
-`badge.svg`; `server/statusfeeds.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
+`badge.svg`; `server/statusfeeds.go`) and private pages (`access`
+password: a bcrypt hash in `flotila/uptime/page-access/<page>`, a form,
+throttled, a signed cookie; `sign_in`: the project's users, the session on
+`/status/<page>`, the edge's code dance on its own domain; feeds, JSON,
+widget by a rotatable `?token=`, badges `private`, responses `private,
+no-store` + `noindex`; `server/statusaccess.go`); MCP endpoint for AI agents (`POST /api/mcp`, tools that call the API
 with the caller's token, `server/mcp.go`, docs/guide/mcp.md); event log (deploys, builds, rollouts, alerts and
 API writes as `audit`, `GET /api/events` with a cursor, Events page;
 hash chain `prev`/`hash` per event, `GET /api/events/verify` and

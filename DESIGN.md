@@ -165,6 +165,26 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   `'none'`), while the full page stays `frame-ancestors 'none'` so it
   cannot be clickjacked (its subscribe form). Feeds and `badge.svg` show
   nothing the page does not.
+- **Private status pages** keep their secrets (bcrypt hash, a
+  generation, the feed token) in a variable of their own
+  (`flotila/uptime/page-access/<page>`), not in the page's record, so no
+  API response that returns the page (PUT, incidents, maintenance, list)
+  can carry them; the record holds only `access` and the sign-in lists,
+  and the secrets are written before a record names a private access
+  (a missing secret fails closed). The cached view is shared, but the gate
+  runs on every request before anything of it is written, and every
+  response of a private page is `private, no-store` + `noindex` so nothing
+  on the way keeps a copy (another replica may still serve the old
+  public view for up to the cache's 15 s after a page turns private).
+  Cookies are the edge sign-in's signed tickets with their own kinds and
+  the page's name as the scope, so neither can stand in for the other;
+  the password ticket carries the password's generation (a new password
+  ends them), the user ticket the user's. A sign_in page on its own
+  domain borrows the edge's one-minute code dance; on `/status/<page>`
+  the session itself is enough. Feed readers and widgets cannot carry a
+  cookie, hence one rotatable feed token per page, accepted only on the
+  machine routes. Badge tokens of a private page show `private`: a
+  badge's whole point is being shown to anyone.
 - **Heartbeat checks** are the same records with `type: heartbeat`: the
   job pings `/ping/<token>` on any replica, so pings update the check's
   state with check-and-set (`UpdateCheckState`), and the lease holder of

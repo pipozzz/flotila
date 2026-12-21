@@ -164,7 +164,7 @@ having problems** (an open minor incident or a component down), **Major
 outage** (an open major incident or every component down) or
 **Maintenance in progress**.
 
-The public page needs no sign-in and shows only titles, states, uptime and
+The page needs no sign-in (unless it is [private](#private-pages)) and shows only titles, states, uptime and
 incident text: no check targets, errors or who wrote an update. It is also
 JSON at `/status/<name>/status.json` (CORS open, for your own widgets).
 Public views are cached for 15 seconds; the page reloads itself every
@@ -180,7 +180,8 @@ curl -X POST $FLOTILA/api/status-pages/shop/incidents -H "Authorization: Bearer 
 
 ### Feeds, JSON and embedding
 
-Every page has, without sign-in and on its own domain too (`/feed.atom`
+Every page has, without sign-in (a [private page](#private-pages) needs
+its feed token) and on its own domain too (`/feed.atom`
 and so on there), cached like the page for 15 seconds:
 
 - **Atom** at `/status/<name>/feed.atom` and **RSS** at
@@ -245,6 +246,61 @@ and so on there), cached like the page for 15 seconds:
 
 The page's settings → **Feeds and embedding** lists these addresses ready
 to copy and takes the embed origins.
+
+### Private pages
+
+A page is public unless you pick otherwise under **Who can see it** in its
+settings (`access` in the API):
+
+- **Public** (`public`, the default): anyone with the address.
+- **Password** (`password`): one shared password, for a customer under NDA
+  or a partner. Visitors get a small form; the right password sets a cookie
+  for 7 days (on `/status/<name>` and on the page's own domain alike). The
+  password (8 to 72 characters) is stored as a bcrypt hash in its own
+  variable and never shown again; leave the field empty to keep it. A new
+  password signs everyone out. Wrong passwords are throttled like
+  sign-ins: 10 per address and 50 per page in 5 minutes, then the form
+  answers 429 for a while.
+- **Project sign-in** (`sign_in`): flotila users who may view the page's
+  project, like an app's [sign-in at the edge](/guide/edge#sign-in-with-flotila). Optional
+  **teams** and **users** lists narrow it (`sign_in: {"teams": [...],
+  "users": [...]}`); admins always pass. On `/status/<name>` the flotila
+  session lets them in (without one they sign in first and come back). On
+  the page's own domain they are sent to flotila's domain
+  (`FLOTILA_PUBLIC_URL` or the control plane's domain the edge passes
+  along), and a one-minute code brings back a cookie of that domain for 12
+  hours. A disabled user, a new password or role ends it.
+
+Everything of a private page follows the gate: the page, `status.json`,
+the feeds, the widget and its `badge.svg` answer 401 to anyone not let in
+(the page itself shows the form or sends to sign in). Its responses are
+`Cache-Control: private, no-store` and `X-Robots-Tag: noindex`, so no
+proxy or search engine keeps them. Only the uploaded logo and favicon stay
+public.
+
+Feed readers and widgets carry no cookie: a private page has a **feed
+token**. The feeds, `status.json`, `/embed` and `/badge.svg` accept it as
+`?token=<token>` (the page itself does not), and the page links its feeds
+with it for those let in. Settings → **Feeds and embedding** lists the
+addresses with the token; **Rotate token** makes a new one and the old
+links stop working. Anyone who has such a link can read the page's state,
+so treat it like the password (a widget's token is visible to whoever sees
+the embedding page).
+
+[Badge tokens](/guide/badges) of a private page show `private` (grey), and
+new ones are refused: a badge would show the state to anyone.
+
+Email subscribers keep getting updates (the form on the page works once a
+visitor is let in); confirmation and unsubscribe links work without the
+password, as they show no status.
+
+```sh
+curl -X PUT $FLOTILA/api/status-pages/partners -H "Authorization: Bearer $TOKEN" \
+  -d '{"project":"shop","title":"Partner API","access":"password","password":"correct horse battery",
+       "components":[{"name":"Partner API","check":"shop--api"}]}'
+curl $FLOTILA/api/status-pages/partners/feed-token -H "Authorization: Bearer $TOKEN"
+# → {"token":"5f3c…","urls":{"feed.atom":"https://…/status/partners/feed.atom?token=5f3c…",…}}
+```
 
 ### Branding
 

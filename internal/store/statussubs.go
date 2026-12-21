@@ -98,6 +98,7 @@ func (s *Store) DeleteStatusPageData(page string) {
 		}
 	}
 	s.c.Variables().Delete(statusSeenPrefix+page, nil)
+	s.DeleteStatusAccess(page)
 }
 
 func (s *Store) QueueStatusMessage(page string, m *StatusMessage) error {

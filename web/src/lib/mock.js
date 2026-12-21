@@ -3360,7 +3360,12 @@ const statusPagesMock = [{
     { id: 'f6e5d4c3b2a1', title: 'Scheduled database upgrade', impact: 'maintenance', components: ['API'], status: 'resolved', created: mins(60 * 24 * 3), resolved: mins(60 * 24 * 3 - 25),
       updates: [{ time: mins(60 * 24 * 3 - 25), status: 'resolved', message: 'Postgres 17 is live.', by: 'admin' }, { time: mins(60 * 24 * 3), status: 'monitoring', message: 'Upgrading Postgres; the API may answer slowly for a few minutes.', by: 'admin' }] },
   ],
+}, {
+  name: 'shop-partners', project: 'shop', title: 'Shop partner API', description: 'For partners under NDA: the partner API and its webhooks.', access: 'password',
+  components: [{ name: 'Partner API', check: 'shop--api' }], incidents: [],
 }]
+// Feed tokens of private pages (statusaccess.go).
+const statusFeedTokens = { 'shop-partners': '5f3c9a0e7b1d4c2a8e6f0b9d3a7c1e5f2b8d4a6c0e9f7b3d' }
 const statusSubsMock = {
   shop: [
     { id: 's1', kind: 'email', email: 'ana@example.com', confirmed: true, created: mins(60 * 24 * 12) },
@@ -3407,6 +3412,14 @@ function uptimeMock(method, p, body, url) {
     const sub = list.find((x) => x.email === body.email.toLowerCase()) ?? { id, kind: 'email', email: body.email.toLowerCase(), confirmed: false, created: now, by: 'admin' }
     if (!list.includes(sub)) list.push(sub)
     return { subscriber: sub }
+  }
+  if ((m = p.match(/^\/api\/status-pages\/([^/]+)\/feed-token$/))) {
+    const sp = statusPagesMock.find((x) => x.name === decodeURIComponent(m[1]))
+    if (!sp) fail(404, 'not found')
+    if (!sp.access || sp.access === 'public') fail(409, 'a public page needs no feed token')
+    if (method === 'POST' || !statusFeedTokens[sp.name]) statusFeedTokens[sp.name] = Array.from({ length: 48 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
+    const t = statusFeedTokens[sp.name], base = sp.domain ? `https://${sp.domain}` : `${location.origin}/status/${sp.name}`
+    return { token: t, urls: Object.fromEntries(['feed.atom', 'feed.rss', 'status.json', 'embed', 'badge.svg'].map((k) => [k, `${base}/${k}?token=${t}`])) }
   }
   if ((m = p.match(/^\/api\/status-pages\/([^/]+)\/maintenance(?:\/([^/]+))?$/))) {
     const sp = statusPagesMock.find((x) => x.name === decodeURIComponent(m[1]))
@@ -3467,8 +3480,17 @@ function uptimeMock(method, p, body, url) {
     for (const [i, o] of (body.embed_origins ?? []).entries()) if (!/^https:\/\/(\*\.)?[a-z0-9.-]+(:\d+)?\/?$/i.test(o)) fail(422, `embed_origins[${i}] "${o}": an https origin like https://example.com`)
     if (body.embed_origins) body.embed_origins = [...new Set(body.embed_origins.map((o) => o.replace(/\/$/, '').toLowerCase()))].sort()
     if (!body.embed_origins?.length) delete body.embed_origins
+    body.access ||= 'public'
+    if (!['public', 'password', 'sign_in'].includes(body.access)) fail(422, 'access: one of public, password, sign_in')
+    if (body.password && body.access !== 'password') fail(422, 'password: only with access password')
+    if (body.password && (body.password.length < 8 || body.password.length > 72)) fail(422, 'password: 8 to 72 bytes')
+    if (body.access === 'password' && !body.password && sp?.access !== 'password') fail(422, 'password: set one for access password')
+    delete body.password // never stored nor returned
+    if (body.access !== 'sign_in' || !(body.sign_in?.teams?.length || body.sign_in?.users?.length)) delete body.sign_in
+    if (body.access === 'public') delete statusFeedTokens[name]
+    else statusFeedTokens[name] ??= Math.random().toString(16).slice(2).repeat(4).slice(0, 48)
     if (!sp) { sp = { name, incidents: [] }; statusPagesMock.push(sp) }
-    Object.assign(sp, { branding: undefined, embed_origins: undefined }, body)
+    Object.assign(sp, { branding: undefined, embed_origins: undefined, sign_in: undefined }, body)
     return structuredClone(sp)
   }
   fail(404, 'not found')
@@ -3991,6 +4013,7 @@ function badgeValue(b) {
   }
   const sp = statusPagesMock.find((x) => x.name === b.target)
   if (!sp) return { value: 'unknown', color: '#9f9f9f' }
+  if (sp.access && sp.access !== 'public') return { value: 'private', color: '#9f9f9f' }
   const down = sp.components.filter((c) => checkView(checksMock.find((x) => x.id === c.check)).status === 'down').length
   return down ? { value: 'degraded', color: '#dfb317' } : { value: 'operational', color: '#4c1' }
 }
@@ -4009,6 +4032,7 @@ function badgesMock(method, project, id, body) {
   const known = body.kind === 'app' ? apps.some((a) => a.id === body.target && a.project === project)
     : body.kind === 'check' ? checksMock.some((c) => c.id === body.target && c.project === project) : statusPagesMock.some((x) => x.name === body.target && x.project === project)
   if (!known) fail(422, `target: no ${body.kind} "${body.target ?? ''}" in project ${project}`)
+  if (body.kind === 'page' && !['public', undefined].includes(statusPagesMock.find((x) => x.name === body.target).access)) fail(422, `target: status page ${body.target} is private; a badge would show its state to anyone`)
   const label = (body.label ?? '').trim() || (body.kind === 'app' ? (metric === 'version' ? 'version' : 'deploy') : body.kind === 'check' ? (metric === 'status' ? 'check' : 'uptime ' + metric) : 'status')
   if (label.length > 40) fail(422, 'label: 1-40 characters')
   const badge = { id: Math.random().toString(16).slice(2, 14), project, kind: body.kind, target: body.target, metric, label, created: new Date().toISOString(), by: 'admin' }

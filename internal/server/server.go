@@ -370,6 +370,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/status-pages/{name}/subscribers/{id}", s.needAny(D, s.deleteStatusSubscriber))
 	mux.HandleFunc("POST /api/status-pages/{name}/maintenance", s.needAny(D, s.createMaintenance))
 	mux.HandleFunc("DELETE /api/status-pages/{name}/maintenance/{id}", s.needAny(D, s.deleteMaintenance))
+	mux.HandleFunc("GET /api/status-pages/{name}/feed-token", s.needAny(D, s.statusFeedToken))
+	mux.HandleFunc("POST /api/status-pages/{name}/feed-token", s.needAny(D, s.statusFeedToken))
 	// Public status pages (no authentication).
 	mux.HandleFunc("GET /ack/{token}", s.ackPage)
 	mux.HandleFunc("POST /ack/{token}", s.ackPage)

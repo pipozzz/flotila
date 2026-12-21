@@ -566,6 +566,9 @@ job "flotila-edge" {
         {{- if $cp }}
           rewrite * /status/_domain{path}
           reverse_proxy {{ $cp }}{
+        {{- with $cpd }}
+            header_up X-Flotila-Admin {{ . }}
+        {{- end }}
             lb_try_duration 5s
             transport http {
               dial_timeout 1s

@@ -9,7 +9,7 @@ in the style of shields.io: a grey label and a colored value.
 | An app's version | the image tag (or a short digest), colored like the deploy state |
 | An [uptime check](/guide/uptime)'s uptime | over 24 hours, 7, 30 or 90 days, rounded down to two decimals: green from 99.9%, light green from 99%, yellow from 95%, orange from 90%, red below; `no data`, `paused` |
 | An uptime check's state | `up` (green), `down` (red), `pending`, `paused` (grey) |
-| A [status page](/guide/uptime#status-pages)'s overall state | `operational` (green), `degraded` (yellow), `outage` (red), `maintenance` (blue) |
+| A [status page](/guide/uptime#status-pages)'s overall state | `operational` (green), `degraded` (yellow), `outage` (red), `maintenance` (blue); `private` (grey) for a [private page](/guide/uptime#private-pages), which takes no new badges |
 
 ## Creating a badge
 

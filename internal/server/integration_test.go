@@ -11920,6 +11920,176 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("private status pages", func(t *testing.T) {
+		// A password page: the form, a signed cookie (on the page path and
+		// its own domain), 401 for everything else, the feed token, a new
+		// password ending cookies; then sign_in by the project's users with
+		// the session and the own domain's code; badges refused; public
+		// again drops the secrets.
+		root.t = t
+		const pr = "itprivsp"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		page, dom := "itprivsp-status", "private.it.localhost"
+		body := map[string]any{"project": pr, "title": "Partners", "domain": dom, "components": []any{}, "access": "password"}
+		root.must(422, "PUT", "/api/status-pages/"+page, body) // no password yet
+		body["password"] = "short"
+		root.must(422, "PUT", "/api/status-pages/"+page, body)
+		body["password"] = "correct horse battery"
+		p := root.must(200, "PUT", "/api/status-pages/"+page, body)
+		defer root.call("DELETE", "/api/status-pages/"+page, nil)
+		if get(p, "access") != "password" || get(p, "password") != nil {
+			t.Fatalf("page %v", p)
+		}
+		if js, _ := json.Marshal(root.must(200, "GET", "/api/status-pages/"+page, nil)); strings.Contains(string(js), "correct horse") || strings.Contains(string(js), "$2a$") {
+			t.Fatalf("secret returned: %s", js)
+		}
+		if a, err := s.store.GetStatusAccess(page); err != nil || !strings.HasPrefix(a.Hash, "$2a$") || a.FeedToken == "" {
+			t.Fatalf("access %+v %v", a, err)
+		}
+		root.must(200, "POST", "/api/status-pages/"+page+"/incidents", map[string]any{"title": "Partner API down", "impact": "major", "message": "Looking"})
+		root.must(422, "POST", "/api/projects/"+pr+"/badges", map[string]any{"kind": "page", "target": page})
+		s.statusPages.forget()
+
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		fetch := func(c *http.Client, method, path, host string, form url.Values, cookies ...*http.Cookie) (*http.Response, string) {
+			var rd io.Reader
+			if form != nil {
+				rd = strings.NewReader(form.Encode())
+			}
+			req, _ := http.NewRequest(method, hs.URL+path, rd)
+			if form != nil {
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			}
+			req.Host = host
+			for _, ck := range cookies {
+				req.AddCookie(ck)
+			}
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp, string(b)
+		}
+		base := "/status/" + page
+		resp, html := fetch(noFollow, "GET", base, "", nil)
+		if resp.StatusCode != 401 || !strings.Contains(html, `name="password"`) || strings.Contains(html, "Partner API down") ||
+			resp.Header.Get("Cache-Control") != "private, no-store" || resp.Header.Get("X-Robots-Tag") != "noindex" {
+			t.Fatalf("form %d %v:\n%s", resp.StatusCode, resp.Header, html)
+		}
+		for _, rest := range []string{"/status.json", "/feed.atom", "/embed", "/badge.svg"} {
+			if resp, b := fetch(noFollow, "GET", base+rest, "", nil); resp.StatusCode != 401 || strings.Contains(b, "Partner API down") {
+				t.Fatalf("%s: %d", rest, resp.StatusCode)
+			}
+		}
+		tok := root.must(200, "GET", "/api/status-pages/"+page+"/feed-token", nil)
+		token := get(tok, "token").(string)
+		if u, _ := get(tok, "urls", "feed.atom").(string); u != "https://"+dom+"/feed.atom?token="+token {
+			t.Fatalf("token urls %v", tok)
+		}
+		if resp, b := fetch(noFollow, "GET", base+"/feed.atom?token="+token, "", nil); resp.StatusCode != 200 || !strings.Contains(b, "Partner API down") {
+			t.Fatalf("feed by token %d", resp.StatusCode)
+		}
+		if resp, _ := fetch(noFollow, "GET", base+"?token="+token, "", nil); resp.StatusCode != 401 {
+			t.Fatalf("page by token %d", resp.StatusCode)
+		}
+		if resp, _ := fetch(noFollow, "POST", base+"/_auth/password", "", url.Values{"password": {"wrong one!"}}); resp.StatusCode != 401 {
+			t.Fatalf("wrong password %d", resp.StatusCode)
+		}
+		resp, _ = fetch(noFollow, "POST", base+"/_auth/password", "", url.Values{"password": {"correct horse battery"}})
+		if resp.StatusCode != 303 || len(resp.Cookies()) != 1 || resp.Cookies()[0].Path != base {
+			t.Fatalf("right password %d %v", resp.StatusCode, resp.Cookies())
+		}
+		ck := resp.Cookies()[0]
+		if resp, b := fetch(noFollow, "GET", base, "", nil, ck); resp.StatusCode != 200 || !strings.Contains(b, "Partner API down") ||
+			!strings.Contains(b, "feed.atom?token="+token) || resp.Header.Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("let in %d %v", resp.StatusCode, resp.Header)
+		}
+		// The own domain: its own cookie, path /.
+		resp, _ = fetch(noFollow, "POST", "/status/_domain/_auth/password", dom, url.Values{"password": {"correct horse battery"}})
+		if resp.StatusCode != 303 || resp.Header.Get("Location") != "/" || len(resp.Cookies()) != 1 || resp.Cookies()[0].Path != "/" {
+			t.Fatalf("own domain password %d %v", resp.StatusCode, resp.Cookies())
+		}
+		if resp, _ := fetch(noFollow, "GET", "/status/_domain/status.json", dom, nil, resp.Cookies()[0]); resp.StatusCode != 200 {
+			t.Fatalf("own domain json %d", resp.StatusCode)
+		}
+		// A new password ends the cookies; a new token ends the old links.
+		body["password"] = "another horse battery"
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		root.must(200, "POST", "/api/status-pages/"+page+"/feed-token", nil)
+		if resp, _ := fetch(noFollow, "GET", base, "", nil, ck); resp.StatusCode != 401 {
+			t.Fatalf("old cookie %d", resp.StatusCode)
+		}
+		if resp, _ := fetch(noFollow, "GET", base+"/status.json?token="+token, "", nil); resp.StatusCode != 401 {
+			t.Fatalf("old token %d", resp.StatusCode)
+		}
+		// Empty password keeps it.
+		delete(body, "password")
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		if resp, _ := fetch(noFollow, "POST", base+"/_auth/password", "", url.Values{"password": {"another horse battery"}}); resp.StatusCode != 303 {
+			t.Fatalf("kept password %d", resp.StatusCode)
+		}
+
+		// sign_in: a viewer of the project passes with the session; a user
+		// of another project does not; the own domain trades a code.
+		body["access"] = "sign_in"
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		if a, err := s.store.GetStatusAccess(page); err != nil || a.Hash != "" {
+			t.Fatalf("password kept for sign_in: %+v %v", a, err)
+		}
+		const pw = "it-password-123"
+		root.must(200, "PUT", "/api/users/itprivsp", map[string]any{"role": "viewer", "password": pw, "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itprivsp", nil)
+		root.must(200, "PUT", "/api/projects/"+pr+"-o", map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr+"-o", nil)
+		root.must(200, "PUT", "/api/users/itprivsp-out", map[string]any{"role": "viewer", "password": pw, "projects": []string{pr + "-o"}})
+		defer root.call("DELETE", "/api/users/itprivsp-out", nil)
+		in, out := sessionClient(t, hs.URL), sessionClient(t, hs.URL)
+		in.must(200, "POST", "/api/login", map[string]any{"username": "itprivsp", "password": pw})
+		out.must(200, "POST", "/api/login", map[string]any{"username": "itprivsp-out", "password": pw})
+		inNF := &http.Client{Jar: in.http.Jar, CheckRedirect: noFollow.CheckRedirect}
+		outNF := &http.Client{Jar: out.http.Jar, CheckRedirect: noFollow.CheckRedirect}
+		s.statusPages.forget()
+		if resp, b := fetch(inNF, "GET", base, "", nil); resp.StatusCode != 200 || !strings.Contains(b, "Partner API down") {
+			t.Fatalf("viewer with a session %d", resp.StatusCode)
+		}
+		if resp, _ := fetch(outNF, "GET", base, "", nil); resp.StatusCode != 302 || !strings.HasPrefix(resp.Header.Get("Location"), "/?next=") {
+			t.Fatalf("other project's user %d %v", resp.StatusCode, resp.Header)
+		}
+		if resp, _ := fetch(noFollow, "GET", base, "", nil); resp.StatusCode != 302 {
+			t.Fatalf("no session %d", resp.StatusCode)
+		}
+		resp, _ = fetch(inNF, "GET", base+"/_auth/start?domain=1", "", nil)
+		loc, _ := url.Parse(resp.Header.Get("Location"))
+		if resp.StatusCode != 302 || loc == nil || loc.Host != dom || loc.Path != "/_auth/callback" {
+			t.Fatalf("start %d %v", resp.StatusCode, resp.Header)
+		}
+		if resp, _ := fetch(outNF, "GET", base+"/_auth/start?domain=1", "", nil); resp.StatusCode != 403 {
+			t.Fatalf("start for another project's user %d", resp.StatusCode)
+		}
+		resp, _ = fetch(noFollow, "GET", "/status/_domain/_auth/callback?"+loc.RawQuery, dom, nil)
+		if resp.StatusCode != 302 || len(resp.Cookies()) != 1 {
+			t.Fatalf("callback %d", resp.StatusCode)
+		}
+		if resp, _ := fetch(noFollow, "GET", "/status/_domain/", dom, nil, resp.Cookies()[0]); resp.StatusCode != 200 {
+			t.Fatalf("own domain with the sign-in cookie %d", resp.StatusCode)
+		}
+
+		// Public again: the secrets go, the page is public and cached.
+		body["access"] = "public"
+		root.must(200, "PUT", "/api/status-pages/"+page, body)
+		if _, err := s.store.GetStatusAccess(page); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("access kept: %v", err)
+		}
+		root.must(409, "GET", "/api/status-pages/"+page+"/feed-token", nil)
+		s.statusPages.forget()
+		if resp, _ := fetch(noFollow, "GET", base, "", nil); resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "public, max-age=15" {
+			t.Fatalf("public again %d %v", resp.StatusCode, resp.Header)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

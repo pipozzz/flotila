@@ -130,7 +130,7 @@
     <div class="flex items-end gap-3">
       <div class="flex-1">
         <h2 id="pages-h" class="text-[15px] font-semibold">Status pages</h2>
-        <p class="mt-0.5 text-[13px] text-muted">Public pages with the checks you pick, 90 days of uptime and the incidents you write. Optionally on their own domain.</p>
+        <p class="mt-0.5 text-[13px] text-muted">Pages with the checks you pick, 90 days of uptime and the incidents you write. Public, behind a password or only for your project's users; optionally on their own domain.</p>
       </div>
       {#if can.deployAny()}<button type="button" class="btn-outline" onclick={newPage}><Icon name="plus" class="size-3.5" />New status page</button>{/if}
     </div>
@@ -140,7 +140,7 @@
           {@const open = p.incidents.filter((i) => i.status !== 'resolved').length}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3.5">
             <a href={href.statusPage(p.name)} class="min-w-0 flex-1">
-              <span class="block font-medium hover:text-accent">{p.title} <span class="font-normal text-faint">· {p.project}</span></span>
+              <span class="block font-medium hover:text-accent">{p.title} <span class="font-normal text-faint">· {p.project}</span>{#if p.access && p.access !== 'public'}<span class="ml-2 inline-flex items-center gap-1 rounded-full bg-surface-2 px-2 py-0.5 align-middle text-[11px] font-normal text-muted"><Icon name="lock" class="size-3" />{p.access === 'password' ? 'Password' : 'Sign-in'}</span>{/if}</span>
               <span class="text-[12px] text-faint">{p.components.length} component{p.components.length === 1 ? '' : 's'}{open ? ` · ${open} open incident${open === 1 ? '' : 's'}` : ''}</span>
             </a>
             <a href={publicURL(p)} target="_blank" rel="noopener" class="mono inline-flex items-center gap-1 text-[12px] text-muted hover:text-accent">{publicURL(p).replace(/^https?:\/\//, '')}<Icon name="external" class="size-3" /></a>
