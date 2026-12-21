@@ -469,6 +469,21 @@ starts `psql` (Postgres) or `mysql`/`mariadb` with it; when the client
 exits (or Ctrl-C with `-print`) the user is revoked (`-keep`: left to
 expire). See [temporary credentials](/guide/databases#temporary-credentials).
 
+## Database users
+
+```sh
+flotila db users shop/production/main                       # users per app and made by hand
+flotila db users create shop/production/main metabase -role readonly -schema reporting
+flotila db users rotate shop/production/main metabase       # a new password, printed once
+flotila db users delete shop/production/main metabase       # drop it, end its sessions
+```
+
+`create`, `rotate` and `delete` are the project's admins'. `create` and
+`rotate` print the user, its password and an in-cluster URL once
+(`-json`: the API's answer); `-rotate-with-db` lets the database's
+password rotation renew it too. See [users made by
+hand](/guide/databases#users-made-by-hand).
+
 ## Approvals
 
 In a [protected environment](/guide/approvals) a deployer's `deploy`,

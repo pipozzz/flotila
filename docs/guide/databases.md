@@ -1368,6 +1368,8 @@ the database page (Show credentials).
 Rotating also gives every [user of a link](#users-per-app) a new password
 (MySQL keeps the old one through the same grace period); a failure there
 is shown on the rotation and leaves the shared password rotated.
+[Users made by hand](#users-made-by-hand) get one only with
+`rotate_with_db`.
 
 ## Users per app
 
@@ -1414,6 +1416,53 @@ it is the link's `role`.
 - Removing the role or the link, or deleting the app, drops its user.
   Postgres hands what an owner owned back to the shared user first.
 - [Password rotation](#password-rotation) renews these passwords too.
+
+### Users made by hand
+
+A tool or a person that is not an app of the cluster (a BI tool, a
+migration runner, an analyst) can get a named user of its own, with the
+same roles. The project's admin makes it; the password is in the answer
+once and never again:
+
+```
+POST /api/dbs/shop--production--main/users
+{"user": "metabase", "role": "readonly", "schema": "reporting", "rotate_with_db": false}
+→ {"user": {"user": "metabase", "role": "readonly", "schema": "reporting", "manual": true,
+            "by": "ana", "created": "…"},
+   "password": "…", "connection": {"user": "metabase", "url": "postgres://metabase:…@10.0.1.12:5432/main", …}}
+
+POST   /api/dbs/shop--production--main/users/metabase/rotate   → a new password (once)
+DELETE /api/dbs/shop--production--main/users/metabase          drop it, end its sessions
+```
+
+They are listed with the users per app in `GET …/users` (`"manual": true`,
+`app` empty), on the database page's **Database users** card (create,
+rotate, delete for admins), with `flotila db users DB` and managed with
+`flotila db users create|rotate|delete DB NAME`, and in Terraform as
+`flotila_database_user`.
+
+- Names: a lowercase letter, then lowercase letters, digits or `_` (at most
+  31). Refused: the shared user `app`, `root`, `postgres` and other
+  built-in names, `flotila_*`, `tmp_*` (temporary credentials), `pg_*`,
+  `mysql_*` and the link users' pattern `u_<name>_<6 hex>`.
+- The rights are a link role's (the table above), granted with the same
+  statements: Postgres default privileges cover tables made later. One
+  `owner` per database, links and hand-made users together.
+- `schema` (Postgres only) limits the user to one schema instead of
+  `public`; the schema is made when missing, owned by the shared user (so
+  its new tables get the grants). Not with `owner`. A MySQL/MariaDB user
+  gets the database.
+- The password is stored next to the link users' in
+  `flotila/db-users/<db>` with a record of who made it; every sync of the
+  database's users (saving a linked app with a role, creating another
+  user) makes the user again if it is missing and grants its rights again.
+- Rotating sets a new password at once (no grace period: the old one
+  stops working; sessions already open stay). With `rotate_with_db` the
+  database's [password rotation](#password-rotation) renews it too; since
+  nobody else holds it, get the new one by rotating the user.
+- Deleting ends the user's sessions and drops it; Postgres hands what it
+  owned to the shared user. Creating, rotating and deleting are
+  `db_user` events and in the audit log.
 
 ## Data masking
 

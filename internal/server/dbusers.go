@@ -34,11 +34,18 @@ func dbUsersPath(db string) string { return "flotila/db-users/" + db }
 // starting (an apply creates the database and the app together).
 const linkUserWait = 3 * time.Minute
 
-// roleLink is one link with a role: the app and its link.
+// roleLink is one link with a role: the app and its link; or, with
+// Manual, a user the project's admin made by hand (no app; dbuser.go).
 type roleLink struct {
-	App  string `json:"app"`
-	User string `json:"user"`
-	Role string `json:"role"`
+	App          string     `json:"app"`
+	User         string     `json:"user"`
+	Role         string     `json:"role"`
+	Schema       string     `json:"schema,omitempty"` // postgres; "" = public
+	Manual       bool       `json:"manual,omitempty"`
+	RotateWithDB bool       `json:"rotate_with_db,omitempty"`
+	By           string     `json:"by,omitempty"`
+	Created      *time.Time `json:"created,omitempty"`
+	Rotated      *time.Time `json:"rotated,omitempty"`
 }
 
 // roleLinks lists the links with a role to database db over every app,
@@ -115,6 +122,15 @@ func (s *Server) checkOwners(a *app.App) error {
 				return fmt.Errorf("database %q: app %s is its owner already (one owner per database; this link can be readwrite)", l.DB, o.App)
 			}
 		}
+		users, err := s.store.GetVar("default", dbUsersPath(l.DB))
+		if err != nil {
+			return err
+		}
+		for _, m := range manualUsers(users) {
+			if m.Role == "owner" {
+				return fmt.Errorf("database %q: its user %s is the owner already (one owner per database; this link can be readwrite)", l.DB, m.User)
+			}
+		}
 	}
 	return nil
 }
@@ -176,13 +192,16 @@ func (s *Server) syncDBUsers(ctx context.Context, db string, a *app.App, id stri
 	if err != nil {
 		return err
 	}
+	// The users made by hand stay and get their rights again too.
+	links = append(links, manualUsers(users)...)
+	slices.SortFunc(links, func(x, y roleLink) int { return strings.Compare(x.User, y.User) })
 	var drop []string
 	keep := map[string]bool{}
 	for _, l := range links {
 		keep[l.User] = true
 	}
 	for u := range users {
-		if !keep[u] {
+		if !keep[u] && app.ManualDBUserOf(u) == "" {
 			drop = append(drop, u)
 		}
 	}
@@ -270,17 +289,25 @@ func linkUsersSQL(d *app.Database, links []roleLink, pw map[string]string, drop 
 			out = append(out, fmt.Sprintf(`DO $$BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '%[1]s') THEN CREATE ROLE %[1]s LOGIN PASSWORD '%[2]s'; ELSE ALTER ROLE %[1]s LOGIN PASSWORD '%[2]s'; END IF; END$$`, l.User, p))
 		}
 		for _, l := range links {
+			// A user limited to a schema (made by hand) gets that one,
+			// made when missing and owned by the shared user, so its
+			// tables follow the default privileges below. Names are
+			// validated [a-z0-9_] (app.ValidateManualDBUser).
+			sch := cmpOr(l.Schema, "public")
 			out = append(out, fmt.Sprintf(`GRANT CONNECT, TEMP ON DATABASE %q TO %s`, db, l.User))
+			if sch != "public" {
+				out = append(out, fmt.Sprintf(`CREATE SCHEMA IF NOT EXISTS %s AUTHORIZATION %s`, sch, app.DBUser))
+			}
 			if l.Role != "owner" {
 				// A former owner hands its tables back; then only what
 				// the role grants below.
 				out = append(out,
 					fmt.Sprintf(`REASSIGN OWNED BY %s TO %s`, l.User, app.DBUser),
-					fmt.Sprintf(`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %s`, l.User),
-					fmt.Sprintf(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %s`, l.User),
-					fmt.Sprintf(`REVOKE CREATE ON SCHEMA public FROM %s`, l.User))
+					fmt.Sprintf(`REVOKE ALL ON ALL TABLES IN SCHEMA %s FROM %s`, sch, l.User),
+					fmt.Sprintf(`REVOKE ALL ON ALL SEQUENCES IN SCHEMA %s FROM %s`, sch, l.User),
+					fmt.Sprintf(`REVOKE CREATE ON SCHEMA %s FROM %s`, sch, l.User))
 			}
-			out = append(out, fmt.Sprintf(`GRANT USAGE ON SCHEMA public TO %s`, l.User))
+			out = append(out, fmt.Sprintf(`GRANT USAGE ON SCHEMA %s TO %s`, sch, l.User))
 			var tables, seqs string
 			switch l.Role {
 			case "owner":
@@ -296,17 +323,17 @@ func linkUsersSQL(d *app.Database, links []roleLink, pw map[string]string, drop 
 				tables, seqs = "SELECT", "SELECT"
 			}
 			out = append(out,
-				fmt.Sprintf(`GRANT %s ON ALL TABLES IN SCHEMA public TO %s`, tables, l.User),
-				fmt.Sprintf(`GRANT %s ON ALL SEQUENCES IN SCHEMA public TO %s`, seqs, l.User))
+				fmt.Sprintf(`GRANT %s ON ALL TABLES IN SCHEMA %s TO %s`, tables, sch, l.User),
+				fmt.Sprintf(`GRANT %s ON ALL SEQUENCES IN SCHEMA %s TO %s`, seqs, sch, l.User))
 			for _, c := range creators {
 				if c == l.User {
 					continue
 				}
 				out = append(out,
-					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public REVOKE ALL ON TABLES FROM %s`, c, l.User),
-					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %s`, c, l.User),
-					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public GRANT %s ON TABLES TO %s`, c, tables, l.User),
-					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA public GRANT %s ON SEQUENCES TO %s`, c, seqs, l.User))
+					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA %s REVOKE ALL ON TABLES FROM %s`, c, sch, l.User),
+					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA %s REVOKE ALL ON SEQUENCES FROM %s`, c, sch, l.User),
+					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA %s GRANT %s ON TABLES TO %s`, c, sch, tables, l.User),
+					fmt.Sprintf(`ALTER DEFAULT PRIVILEGES FOR ROLE %s IN SCHEMA %s GRANT %s ON SEQUENCES TO %s`, c, sch, seqs, l.User))
 			}
 		}
 		for _, u := range drop {
@@ -352,6 +379,14 @@ func (s *Server) rotateLinkUsers(ctx context.Context, d *app.Database) error {
 	for _, l := range links {
 		next[l.User] = store.NewPassword()
 	}
+	// Users made by hand only when they asked for it (rotate_with_db).
+	now := time.Now().UTC()
+	for _, m := range manualUsers(users) {
+		if m.RotateWithDB {
+			next[m.User] = store.NewPassword()
+			setManualRotated(users, m.User, now)
+		}
+	}
 	if len(next) == 0 {
 		return nil
 	}
@@ -383,7 +418,9 @@ func (s *Server) rotateLinkUsers(ctx context.Context, d *app.Database) error {
 func (s *Server) putLinkUserPasswords(db string, links []roleLink, users map[string]string) error {
 	byApp := map[string]string{}
 	for _, l := range links {
-		byApp[l.App] = users[l.User]
+		if !l.Manual {
+			byApp[l.App] = users[l.User]
+		}
 	}
 	metas, _, err := s.nomad.Variables().PrefixList("nomad/jobs/", &api.QueryOptions{Namespace: "default"})
 	if err != nil {
@@ -425,13 +462,16 @@ func (s *Server) dropOldLinkPasswords(ctx context.Context, d *app.Database, al *
 	}
 	var sql []string
 	for _, u := range slices.Sorted(maps.Keys(users)) {
-		sql = append(sql, fmt.Sprintf("ALTER USER IF EXISTS '%s'@'%%' DISCARD OLD PASSWORD", u))
+		if app.ManualDBUserOf(u) == "" {
+			sql = append(sql, fmt.Sprintf("ALTER USER IF EXISTS '%s'@'%%' DISCARD OLD PASSWORD", u))
+		}
 	}
 	return s.dbExec(ctx, d, al, sql)
 }
 
 // getDBUsers: GET /api/dbs/{name}/users: the links with users of their
-// own ({"users":[{"app","user","role"}]}; no passwords).
+// own and the users made by hand ({"users":[{"app","user","role",
+// "manual",…}]}; no passwords).
 func (s *Server) getDBUsers(w http.ResponseWriter, r *http.Request) {
 	d, ok := s.loadDB(w, r.PathValue("name"))
 	if !ok {
@@ -442,10 +482,17 @@ func (s *Server) getDBUsers(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
+	users, err := s.store.GetVar("default", dbUsersPath(d.ID))
+	if err != nil {
+		httpErr(w, 502, err)
+		return
+	}
+	links = append(links, manualUsers(users)...)
+	slices.SortFunc(links, func(x, y roleLink) int { return strings.Compare(x.User, y.User) })
 	if links == nil {
 		links = []roleLink{}
 	}
-	writeJSON(w, map[string]any{"db": d.ID, "supported": slices.Contains(app.LinkRoleKinds, d.Kind), "shared_user": app.DBUser, "users": links})
+	writeJSON(w, map[string]any{"db": d.ID, "kind": d.Kind, "supported": slices.Contains(app.LinkRoleKinds, d.Kind), "shared_user": app.DBUser, "users": links})
 }
 
 // logLinkUsers logs a failed best-effort sync (an app deleted).

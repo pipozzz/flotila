@@ -3947,10 +3947,34 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return { app: decodeURIComponent(m[1]), build_id: b.id }
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)$/))) return appDetail(decodeURIComponent(m[1]))
-  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/users$/))) {
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/users(?:\/([^/]+)(\/rotate)?)?$/))) {
     const id = decodeURIComponent(m[1]), d = dbs.find((x) => x.id === id)
-    const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role })))
-    return { db: id, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users }
+    const manual = (dbUsersMock[id] ??= d?.kind === 'postgres' ? [
+      { app: '', user: 'metabase', role: 'readonly', schema: 'reporting', manual: true, by: 'ana', created: mins(60 * 24 * 12) },
+    ] : [])
+    const conn = (user, pw) => ({ user, password: pw, database: d?.name ?? 'app', url: `${d?.kind === 'postgres' ? 'postgres' : 'mysql'}://${user}:${pw}@10.0.1.12:5432/${d?.name ?? 'app'}` })
+    const newPw = () => Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
+    if (method === 'GET' && !m[2]) {
+      const users = Object.entries(links).flatMap(([a, ls]) => ls.filter(([db, , o]) => db === id && o?.role).map(([, , o]) => ({ app: a, user: `u_${a.split('--').pop()}_${(a.length * 2654435761 >>> 0).toString(16).slice(0, 6)}`, role: o.role })))
+      return { db: id, kind: d?.kind, supported: ['postgres', 'mysql', 'mariadb'].includes(d?.kind), shared_user: 'app', users: [...users, ...structuredClone(manual)].sort((x, y) => x.user.localeCompare(y.user)) }
+    }
+    if (me.role !== 'admin') fail(403, 'needs the project\'s admin')
+    const u = manual.find((x) => x.user === decodeURIComponent(m[2] ?? ''))
+    if (method === 'DELETE') { if (!u) fail(404, 'not found'); manual.splice(manual.indexOf(u), 1); return null }
+    if (m[3]) {
+      if (!u) fail(404, 'not found')
+      u.rotated = new Date().toISOString()
+      const pw = newPw()
+      return { user: structuredClone(u), password: pw, connection: conn(u.user, pw) }
+    }
+    const name = body?.user ?? ''
+    if (!/^[a-z][a-z0-9_]{0,30}$/.test(name)) fail(422, 'user: a lowercase letter, then lowercase letters, digits or _ (at most 31)')
+    if (/^(flotila_|tmp_|pg_)/.test(name) || ['app', 'root', 'postgres'].includes(name)) fail(422, `user: ${name} is reserved`)
+    if (manual.some((x) => x.user === name)) fail(409, `the database has a user ${name} already`)
+    const nu = { app: '', user: name, role: body?.role || 'readonly', schema: body?.schema || undefined, manual: true, rotate_with_db: body?.rotate_with_db || undefined, by: me.name, created: new Date().toISOString() }
+    manual.push(nu)
+    const pw = newPw()
+    return { user: structuredClone(nu), password: pw, connection: conn(name, pw) }
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/temp-credentials(?:\/([^/]+))?$/))) {
     const db = decodeURIComponent(m[1])
@@ -4262,6 +4286,7 @@ function checkView(c, detail) {
   return detail ? structuredClone({ ...v, recent: tagged, days, hours }) : structuredClone(v)
 }
 const tempCredsMock = {}
+const dbUsersMock = {}
 const deployHooksMock = {}
 const statusPagesMock = [{
   name: 'shop', project: 'shop', title: 'Shop status', description: 'Live state of the storefront, API and payments.', domain: 'status.shop.example.com',

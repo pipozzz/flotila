@@ -15582,6 +15582,94 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("database users made by hand", func(t *testing.T) {
+		// A readonly user made by the project's admin: SELECT works,
+		// INSERT not; rotating changes its password at once; deleting
+		// drops it. Link users stay apart, the password is never listed.
+		root.t = t
+		const p = "itdbu"
+		pg := p + "--prod--pg"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+pg+"?purge_data=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+pg, map[string]any{"kind": "postgres", "memory_mb": 256})
+		waitHealthy(t, root, "dbs", pg, 0)
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if st, _ := root.call("POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "SELECT 1"}); st == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the database does not answer")
+			}
+		}
+		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", "write": true})
+		base := "/api/dbs/" + pg + "/users"
+		root.must(422, "POST", base, map[string]any{"user": "flotila_x"})
+		root.must(422, "POST", base, map[string]any{"user": "app"})
+		root.must(422, "POST", base, map[string]any{"user": "Bad-Name"})
+		root.must(422, "POST", base, map[string]any{"user": "bi", "role": "superuser"})
+		// Deployers may not.
+		root.must(200, "PUT", "/api/users/itdbudep", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itdbudep", nil)
+		tok := root.must(200, "POST", "/api/users/itdbudep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "POST", base, map[string]any{"user": "bi"})
+
+		made := root.must(200, "POST", base, map[string]any{"user": "bi", "role": "readonly"})
+		pw := fmt.Sprint(get(made, "password"))
+		if get(made, "user", "user") != "bi" || get(made, "user", "manual") != true || len(pw) < 20 || !strings.Contains(fmt.Sprint(get(made, "connection", "url")), "bi:"+pw+"@") {
+			t.Fatalf("created: %v", made)
+		}
+		root.must(409, "POST", base, map[string]any{"user": "bi"})
+		psql := func(pw, sql string) (string, error) {
+			return groupExecErr(nc, pg, "db", "postgres", "env", "PGPASSWORD="+pw, "psql", "-h", "127.0.0.1", "-U", "bi", "-d", "pg", "-qAtc", sql)
+		}
+		if out, err := psql(pw, "SELECT count(*) FROM notes"); err != nil || strings.TrimSpace(out) != "1" {
+			t.Fatalf("readonly select: %q %v", out, err)
+		}
+		if _, err := psql(pw, "INSERT INTO notes VALUES (2)"); err == nil {
+			t.Fatal("readonly user inserted")
+		}
+		// A table made later is readable too (default privileges).
+		root.must(200, "POST", "/api/dbs/"+pg+"/query", map[string]any{"sql": "CREATE TABLE later (id int); INSERT INTO later VALUES (7)", "write": true})
+		if out, err := psql(pw, "SELECT id FROM later"); err != nil || strings.TrimSpace(out) != "7" {
+			t.Fatalf("a later table: %q %v", out, err)
+		}
+		list := root.must(200, "GET", base, nil)
+		if strings.Contains(fmt.Sprint(list), pw) || get(list, "users", 0, "user") != "bi" || get(list, "users", 0, "role") != "readonly" || get(list, "users", 0, "by") != "root" {
+			t.Fatalf("list: %v", list)
+		}
+		if l := dep.must(200, "GET", base, nil); get(l, "users", 0, "user") != "bi" {
+			t.Fatalf("list for a deployer: %v", l)
+		}
+
+		rot := root.must(200, "POST", base+"/bi/rotate", nil)
+		pw2 := fmt.Sprint(get(rot, "password"))
+		if pw2 == pw || get(rot, "user", "rotated") == nil {
+			t.Fatalf("rotated: %v", rot)
+		}
+		if _, err := psql(pw, "SELECT 1"); err == nil {
+			t.Fatal("the old password still works")
+		}
+		if _, err := psql(pw2, "SELECT count(*) FROM notes"); err != nil {
+			t.Fatalf("the new password: %v", err)
+		}
+		root.must(404, "POST", base+"/nobody/rotate", nil)
+
+		root.must(204, "DELETE", base+"/bi", nil)
+		if _, err := psql(pw2, "SELECT 1"); err == nil {
+			t.Fatal("a deleted user still signs in")
+		}
+		root.must(404, "DELETE", base+"/bi", nil)
+		if l := root.must(200, "GET", base, nil); len(get(l, "users").([]any)) != 0 {
+			t.Fatalf("after delete: %v", l)
+		}
+		evs := fmt.Sprint(root.must(200, "GET", "/api/events?type=db_user&project="+p+"&limit=20", nil))
+		if !strings.Contains(evs, "made the user bi") || !strings.Contains(evs, "rotated the password of bi") || !strings.Contains(evs, "dropped the user bi") {
+			t.Fatalf("events: %v", evs)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

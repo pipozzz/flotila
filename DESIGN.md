@@ -1029,6 +1029,19 @@ data, so only the project's admins get them.
   shared user's tables reassigned; the others get default privileges for
   the tables the shared user and the owner create. Membership in the
   superuser role was not used: it would allow `SET ROLE` to the superuser.
+- **Database users made by hand** are link users without an app: their
+  password sits in the same `flotila/db-users/<db>` under the name, and a
+  record under `_manual_<name>` (names start with a letter, so the two
+  never clash) marks them, so the sync that drops users no link wants
+  keeps them and grants them with the same SQL (one code path for rights,
+  owner uniqueness across both). Their names are refused when they look
+  like a link user's (`u_<x>_<6 hex>`) or another flotila-made user's
+  (`flotila_*`, `tmp_*`), so a later link can never collide. The record
+  is written before the SQL runs, so a crash leaves a user the next sync
+  makes; a failed create removes it again. Rotation has no grace period:
+  the person asked for the old password to stop. Following the database's
+  rotation is opt-in (`rotate_with_db`), since nobody but the rotating
+  caller learns the new password.
 - **Data masking** (`Database.Masking`): the rules belong to the source
   database and run in each copy made from it (preview data, environment
   copies, clones with `mask`), as one more step of the preview-data loop
