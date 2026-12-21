@@ -1630,6 +1630,27 @@ at the start, since the cluster may have changed; `force` skips both. A
 rolling upgrade working on the node goes first (the window waits) since
 its step checks that the node is ready and Nomad restarts there.
 
+### Scheduled deploys
+`server/scheduleddeploys.go`, `store/scheduleddeploys.go`. A scheduled
+deploy stores the PATCH body itself, not the app it would produce: it
+merges into whatever the app is when it runs, so edits made meanwhile
+survive (env keys one by one, services by name), and validation, quotas,
+policies and signatures are checked against that app. It runs through
+`asHook` (the deploy hooks' in-process call of `need()` → `gate()` →
+`patchApp`) as an identity named after its creator, limited to the app's
+project, with the lower of the role recorded at creation and the user's
+role now: scheduling is not a way to keep a role you lose, and an API
+token's lower role or project limit carries over. The root token, CI
+tokens and hooks have no user record to re-check, so their recorded role
+is used. Freezes are never overridden: a 423 (or a read-only 503) leaves
+it pending and the loop retries it every minute for a week after its
+time; a protected environment holds it as an approval and it counts as
+done. One record per change (`flotila/scheduled-deploys/<app>/<id>`,
+the patch in its own item so lists never carry env values); the loop
+takes a global lease and each run is also a check-and-set claim with a
+lease, so a cancel and a run cannot both win and a replica that dies
+mid-run is taken over.
+
 ### App autoscaling
 Services scale with the Nomad Autoscaler rather than a loop of flotila's
 own: it is the standard way on Nomad, keeps scaling going while the

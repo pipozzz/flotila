@@ -19,7 +19,9 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
 ([ephemeral environments](/guide/concepts#ephemeral-environments)), `token_expiring`,
 `token_expired` ([token expiry](/guide/sign-in#token-expiry)), `node_maintenance`
-([node maintenance](/guide/cluster#scheduled-maintenance): a window started, ended or did not start)) and [alerts](#alerts) (`node_down`, `service_down`,
+([node maintenance](/guide/cluster#scheduled-maintenance): a window started, ended or did not start),
+`deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed`
+([scheduled deploys](/guide/scheduled-deploys))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
 `check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `quota_exceeded`, `db_wraparound`, `log_match`, `metric`), and
 optionally projects. The URL or

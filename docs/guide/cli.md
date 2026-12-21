@@ -348,6 +348,18 @@ prints [why](/guide/concepts#why-a-deploy-failed), a hint and the last log
 lines of the failing instance. `rollback` is for git
 apps; an image app rolls back with `deploy -image` of the earlier tag.
 
+Later, at a time ([scheduled deploys](/guide/scheduled-deploys)):
+
+```sh
+flotila deploy -image ghcr.io/acme/web:1.5.0 -at 2026-12-24T02:00:00Z -note "after the sale"
+flotila deploy -at 2h                                # a redeploy two hours from now
+flotila deploy -scheduled                            # the app's scheduled deploys
+flotila deploy -cancel 3fa9c1e2                      # cancel one
+```
+
+`-at` takes an RFC 3339 time, a local `2026-12-24 02:00` or a duration
+from now.
+
 With a [canary or blue-green](/guide/canary) service, `-wait` returns
 once the new instances are healthy and wait for promotion:
 

@@ -10,6 +10,8 @@ weekend, during a launch, over the holidays. While a window lasts:
 - [rollouts](/guide/rollouts) started by people and
   [image watches](/guide/rollouts#image-watches) wait before their next
   batch ("waiting: … is frozen until …") and go on when it ends;
+- a [scheduled deploy](/guide/scheduled-deploys) that comes due waits
+  and is tried again every minute until the window ends;
 - a **git push** still builds; the build is deployed when the window
   ends (or waits for an approval in a protected environment);
 - **admins of the project** override it explicitly, per request, and
