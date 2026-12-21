@@ -5,7 +5,7 @@ Slack, Discord or Microsoft Teams webhook, Telegram bot (`token` + `chat`),
 email over SMTP, ntfy, PagerDuty, or a generic webhook that receives the
 event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed` with [why it failed](/guide/concepts#why-a-deploy-failed), `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
-`drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `deploy_succeeded`, `build_succeeded`,
+`drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/databases#maintenance)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
 `health_check_failed` ([health checks](/guide/cluster#health-checks)),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
@@ -18,7 +18,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 ([ephemeral environments](/guide/concepts#ephemeral-environments)), `token_expiring`,
 `token_expired` ([token expiry](/guide/sign-in#token-expiry))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `quota_exceeded`, `log_match`, `metric`), and
+`check_down`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `volume_high`, `quota_exceeded`, `db_wraparound`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -174,6 +174,7 @@ alerts.
 | `budget` | a project's or environment's monthly cost forecast reaches a threshold of its [budget](/guide/costs#budgets) (each threshold is its own alert; no threshold in the rule) | for 15 minutes |
 | `volume_high` | size of an app's or database's volume, [measured every hour](/guide/volumes); a rule with `"growth": true` looks at what it grows by a day | 50 GB, at once |
 | `quota_exceeded` | how full a project's `volume_gb` [quota](/guide/concepts#volume-size) is, in percent of the volumes' measured sizes; at 100% new volumes are refused | 100%, at once |
+| `db_wraparound` | how far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31), [measured every 10 minutes](/guide/databases#maintenance); postgres stops accepting writes near 100% | 50%, at once |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 | `metric` | a value of an app's own Prometheus metrics: a metric, a function and a window, at or above the threshold or below it ([metric rules](/guide/app-metrics#alert-rules); no built-in rule) | the rule's threshold, for 5 minutes |
 

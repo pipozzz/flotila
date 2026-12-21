@@ -1563,6 +1563,30 @@ early (`sampled`), since a bigger key may be beyond the budget.
 `maxmemory` and the policy are command-line options, not `CONFIG SET`:
 the job spec stays the truth, and a restart is cheap with the AOF.
 
+### Postgres maintenance
+
+Maintenance reuses the insights' exec: bloat is an estimate from
+`pg_stats` widths (the ioguix approach, simplified: 8-byte alignment,
+heap pages only, current size and live tuples instead of the stale
+`relpages`/`reltuples`) because `pgstattuple` reads every page and needs
+an extension the images do not all carry; a relation without statistics
+shows no estimate rather than a wrong one. VACUUM and REINDEX
+CONCURRENTLY cannot run in a transaction, so each statement is its own
+`psql -c`, after a `SET statement_timeout` that bounds the run in postgres
+itself (a dropped exec stream does not stop a docker exec process). Runs
+are background goroutines on the replica that took the request, not
+batch jobs: exec needs no network path to the database (CI containers
+cannot reach its address), and a job would need the password. The
+claim is a check-and-set on `flotila/db-maintenance/<db>` (one run per
+database); the runner renews a 3-minute lease every minute, and the loop
+records a run whose lease ran out as interrupted, since nobody is left to
+record it. The schedule is a cron in the record's terms
+(`LastScheduled`, reset when the schedule text changes so a new schedule
+never catches up on the past). The transaction ID age is measured by the
+same loop every 10 minutes into the record, so the alert loop (every 20 s)
+and the health check read a variable instead of exec'ing into every
+database.
+
 ### SQL console
 
 The console runs the statement with the database's own client in the

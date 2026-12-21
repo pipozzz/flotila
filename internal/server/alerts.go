@@ -56,6 +56,7 @@ var alertKinds = []alertKind{
 	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
 	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"quota_exceeded", "Quota exceeded", "percent", 100, 0, true, false, "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before."},
+	{"db_wraparound", "Transaction ID wraparound", "percent", 50, 0, true, false, "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
 	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
@@ -325,6 +326,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "quota_exceeded/")
 	} else {
 		out = append(out, qs...)
+	}
+
+	// Postgres transaction ID age (measured by the maintenance loop).
+	if recs, err := s.store.ListMaint(); err != nil {
+		unknown = append(unknown, "db_wraparound/")
+	} else {
+		out = append(out, wraparoundObservations(recs, refs, now)...)
 	}
 
 	// Memory, disk and the edge from the Prometheus of the autoscaler job.

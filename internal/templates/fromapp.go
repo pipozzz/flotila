@@ -336,6 +336,9 @@ func dbBody(db *app.Database) map[string]any {
 	if db.Insights != nil {
 		c["insights"] = db.Insights
 	}
+	if db.Maintenance != nil {
+		c["maintenance"] = db.Maintenance
+	}
 	if len(db.Masking) > 0 {
 		c["masking"] = db.Masking
 	}

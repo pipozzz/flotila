@@ -19,6 +19,7 @@
   import FreezeBanner from '../components/FreezeBanner.svelte'
   import Insights from '../components/Insights.svelte'
   import RedisInsights from '../components/RedisInsights.svelte'
+  import PgMaintenance from '../components/PgMaintenance.svelte'
   import PreviewData from '../components/PreviewData.svelte'
   import PasswordRotation from '../components/PasswordRotation.svelte'
   import { api } from '../lib/api.js'
@@ -227,7 +228,10 @@
     {:else if tab === 'insights' && (sum?.kind ?? detail?.db?.kind) === 'redis'}
       <RedisInsights {id} />
     {:else if tab === 'insights'}
-      <Insights {id} enabled={!!detail?.db?.insights} />
+      <div class="grid gap-4">
+        <Insights {id} enabled={!!detail?.db?.insights} />
+        <PgMaintenance {id} />
+      </div>
     {:else if tab === 'backups' && !k.noBackup}
       {#if detail}
         <Backups o={{ kind: 'dbs', id, name: detail.db.name, backup: detail.db.backup, peers: detail.peers ?? [id], editHref: href.editDB(id),

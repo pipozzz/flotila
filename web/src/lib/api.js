@@ -214,6 +214,9 @@ export const api = {
   // SQL console: a read-only query (or a write, admins) in the primary.
   dbQuery: (id, body) => req('POST', `/api/dbs/${enc(id)}/query`, body),
   stopConnection: (id, pid, action) => req('POST', `/api/dbs/${enc(id)}/connections/${pid}/${action}`),
+  // Postgres maintenance: dead rows, bloat estimates, XID age, runs; VACUUM/ANALYZE/REINDEX in the background.
+  dbMaintenance: (id) => req('GET', `/api/dbs/${enc(id)}/maintenance`),
+  runMaintenance: (id, body) => req('POST', `/api/dbs/${enc(id)}/maintenance`, body),
   // Sleeping services: put one to sleep now, wake one (or all).
   sleepApp: (id, service) => req('POST', `/api/apps/${enc(id)}/sleep`, { service }),
   wakeApp: (id, service) => req('POST', `/api/apps/${enc(id)}/wake`, service ? { service } : {}),

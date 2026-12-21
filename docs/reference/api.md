@@ -963,7 +963,10 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  "rotate":{"every":"30d"} (postgres, mysql 8+, mariadb,
                                  redis without replicas: password rotation, {} = on
                                  demand only, every 1d-365d; turning it on restarts the
-                                 database once), see
+                                 database once),
+                                 "maintenance":{"schedule":"0 3 * * 0"} (postgres: a
+                                 VACUUM (ANALYZE) of the whole database on this cron
+                                 schedule in UTC, at most once an hour), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -1144,6 +1147,30 @@ POST   /api/dbs/{id}/query     {"sql","write"} (deployer; write: the project's a
 POST   /api/dbs/{id}/connections/{pid}/cancel|terminate   (admin) cancel a client
                                  connection's query or close it; 404 for other processes;
                                  redis: /connections/{client id}/kill (CLIENT KILL ID)
+GET    /api/dbs/{id}/maintenance  postgres (deployer): {"schedule","next","running" (the run
+                                 in progress or null),"runs" (the last 20, newest first:
+                                 {"id","action","target","by","status","started","finished",
+                                 "seconds","error"}),"warn_percent","fail_percent","data"
+                                 {"xid_age","xid_percent" (of 2^31),"mxid_age","freeze_max_age",
+                                 "autovacuum","tables" [{"schema","name","live_tuples",
+                                 "dead_tuples","dead_pct","modified_since_analyze","last_vacuum",
+                                 "last_autovacuum","last_analyze","last_autoanalyze",
+                                 "vacuum_count","autovacuum_count","analyze_count",
+                                 "autoanalyze_count","xid_age","autovacuum","bytes",
+                                 "bloat_bytes","bloat_pct" (estimates; null without
+                                 statistics)}],"indexes" [{"schema","table","name","method",
+                                 "unique","primary","valid","scans","bytes","bloat_bytes",
+                                 "bloat_pct"}],"running" (VACUUM and CREATE INDEX progress)}
+                                 or null with "error" when the database is not running; 422
+                                 for other kinds; see [Maintenance](/guide/databases#maintenance)
+POST   /api/dbs/{id}/maintenance  {"action":"vacuum|analyze|reindex","schema" (default
+                                 public),"table" (vacuum, analyze; none: the whole
+                                 database),"index" (reindex)} (admin): VACUUM (ANALYZE),
+                                 ANALYZE or REINDEX INDEX CONCURRENTLY in the background, up
+                                 to 2 hours → 202 with the run; 404 for a missing relation,
+                                 422 for a wrong kind or a system schema, 409 while another
+                                 run of the database is in progress or it is not running; in
+                                 the audit log with the statement
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
                                  "access_key_id","region","databases" (that copy to it)}; the
                                  password and secret key are never returned

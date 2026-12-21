@@ -55,7 +55,7 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true , masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
@@ -344,6 +344,58 @@ function mockRedisKeys(db) {
       { key: 'rate:10.0.2.14', type: 'zset', bytes: 40960, ttl_ms: 52000 },
     ]
   return { db, keys, scanned: db === 1 ? 1204 : 20000, total: db === 1 ? 1204 : 412009, sampled: db !== 1, ms: db === 1 ? 84 : 2011 }
+}
+
+// Postgres maintenance: dead rows, bloat estimates, XID age and runs; a
+// started run finishes about 8 seconds later.
+const maintRuns = {}
+function mockMaintenance(id, method, body) {
+  const st = (maintRuns[id] ??= { running: null, runs: id === 'shop--production--main' ? [
+    { id: 'a1', action: 'vacuum', by: 'schedule', status: 'succeeded', started: hoursAgo(80), finished: hoursAgo(79.9), seconds: 312.4 },
+    { id: 'a2', action: 'reindex', target: 'public.orders_created_at_idx', by: 'admin', status: 'failed', started: hoursAgo(120), finished: hoursAgo(119.99), seconds: 14.2,
+      error: 'ERROR:  could not create unique index "orders_created_at_idx_ccnew"\nDETAIL:  Key (created_at)=(2026-12-01 10:00:00+00) is duplicated.' },
+    { id: 'a3', action: 'vacuum', by: 'schedule', status: 'succeeded', started: hoursAgo(248), finished: hoursAgo(247.9), seconds: 288.0 },
+  ] : [] })
+  const d = dbs.find((x) => x.id === id)
+  if (method === 'POST') {
+    if (st.running) fail(409, 'a maintenance run of this database is in progress; wait for it to finish')
+    const target = body.table || body.index ? `${body.schema || 'public'}.${body.table || body.index}` : ''
+    st.running = { id: Math.random().toString(16).slice(2, 14), action: body.action, ...(target ? { target } : {}), by: 'admin', status: 'running', started: new Date().toISOString() }
+    return structuredClone(st.running)
+  }
+  if (st.running && Date.now() - Date.parse(st.running.started) > 8000) {
+    const finished = new Date().toISOString()
+    st.runs.unshift({ ...st.running, status: 'succeeded', finished, seconds: (Date.parse(finished) - Date.parse(st.running.started)) / 1000 })
+    st.running = null
+  }
+  const ts = (h) => (h == null ? null : hoursAgo(h))
+  const tbl = (name, live, dead, vac, avac, an, aan, bytes, bloat, xid, extra = {}) => ({ schema: 'public', name, live_tuples: live, dead_tuples: dead,
+    dead_pct: live + dead ? +((100 * dead) / (live + dead)).toFixed(1) : null, modified_since_analyze: Math.round(dead * 0.6),
+    last_vacuum: ts(vac), last_autovacuum: ts(avac), last_analyze: ts(an), last_autoanalyze: ts(aan), vacuum_count: vac == null ? 0 : 2, autovacuum_count: avac == null ? 0 : 41,
+    analyze_count: an == null ? 0 : 1, autoanalyze_count: aan == null ? 0 : 37, xid_age: xid, autovacuum: true, bytes,
+    bloat_bytes: bloat == null ? null : Math.round(bytes * bloat / 100), bloat_pct: bloat, ...extra })
+  const big = id === 'shop--production--main'
+  const data = d?.status === 'stopped' ? null : {
+    xid_age: big ? 612_000_000 : 48_000_000, xid_percent: big ? 28.5 : 2.24, mxid_age: 1200, freeze_max_age: 200_000_000, autovacuum: true,
+    tables: big ? [
+      tbl('events', 8_210_000, 2_940_000, null, 30, null, 6, 2_400_000_000, 31.4, 598_000_000),
+      tbl('carts', 120_455, 61_200, 70, 2, null, 2, 96_000_000, 44.8, 41_000_000),
+      tbl('orders', 911_700, 12_800, 80, 9, 80, 9, 412_000_000, 8.2, 120_000_000),
+      tbl('products', 4_212, 3, 80, 200, 80, 200, 2_400_000, 1.1, 77_000_000),
+      tbl('audit_log', 1_400_000, 0, null, null, null, null, 380_000_000, null, 612_000_000, { autovacuum: false }),
+    ] : [tbl('items', 1200, 40, null, 5, null, 5, 245_760, 4.2, 48_000_000)],
+    indexes: big ? [
+      { schema: 'public', table: 'events', name: 'events_kind_at_idx', method: 'btree', unique: false, primary: false, valid: true, scans: 2210, bytes: 820_000_000, bloat_bytes: 431_000_000, bloat_pct: 52.6 },
+      { schema: 'public', table: 'carts', name: 'carts_pkey', method: 'btree', unique: true, primary: true, valid: true, scans: 120455, bytes: 6_100_000, bloat_bytes: 2_200_000, bloat_pct: 36.1 },
+      { schema: 'public', table: 'orders', name: 'orders_created_at_idx', method: 'btree', unique: false, primary: false, valid: true, scans: 18234, bytes: 42_000_000, bloat_bytes: 3_100_000, bloat_pct: 7.4 },
+      { schema: 'public', table: 'orders', name: 'orders_created_at_idx_ccnew', method: 'btree', unique: false, primary: false, valid: false, scans: 0, bytes: 39_000_000, bloat_bytes: 0, bloat_pct: 0 },
+      { schema: 'public', table: 'products', name: 'products_search_idx', method: 'gin', unique: false, primary: false, valid: true, scans: 912, bytes: 18_000_000, bloat_bytes: null, bloat_pct: null },
+    ] : [{ schema: 'public', table: 'items', name: 'items_pkey', method: 'btree', unique: true, primary: true, valid: true, scans: 400, bytes: 49_152, bloat_bytes: 0, bloat_pct: 0 }],
+    running: st.running ? [{ pid: 4242, command: st.running.action === 'reindex' ? 'reindex concurrently' : 'vacuum', relation: st.running.target || 'events', phase: st.running.action === 'reindex' ? 'building index' : 'scanning heap',
+      blocks_total: 292_000, blocks_done: Math.min(292_000, Math.round((Date.now() - Date.parse(st.running.started)) / 8000 * 292_000)), started: st.running.started }] : [],
+  }
+  return { kind: 'postgres', ...(d?.maintenance ? { schedule: d.maintenance.schedule, next: new Date(Date.now() + 3 * 864e5).toISOString() } : {}),
+    running: structuredClone(st.running), runs: structuredClone(st.runs), warn_percent: 50, fail_percent: 75, data, ...(data ? {} : { error: 'the database is not running' }) }
 }
 
 // Postgres insights: statistics on for shop--production--main only.
@@ -1138,6 +1190,7 @@ const alertKinds = [
   { kind: 'budget', title: 'Cost budget', unit: '', default_threshold: 0, default_for_seconds: 900, scoped: true, metrics: false, help: "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)." },
   { kind: 'quota_exceeded', title: 'Quota exceeded', unit: 'percent', default_threshold: 100, default_for_seconds: 0, scoped: true, metrics: false, help: "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before." },
   { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
+  { kind: 'db_wraparound', title: 'Transaction ID wraparound', unit: 'percent', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down." },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
@@ -3233,6 +3286,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(buckets|objects|objects\/usage|object)$/))) {
     const q = url.searchParams
     const { d, bucket, objs } = mockS3(decodeURIComponent(m[1]), q)

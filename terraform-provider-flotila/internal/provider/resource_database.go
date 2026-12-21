@@ -47,6 +47,10 @@ type dbRedisModel struct {
 	MaxMemoryPolicy types.String `tfsdk:"maxmemory_policy"`
 }
 
+type dbMaintenanceModel struct {
+	Schedule types.String `tfsdk:"schedule"`
+}
+
 type dbPoolerModel struct {
 	Mode       types.String `tfsdk:"mode"`
 	PoolSize   types.Int64  `tfsdk:"pool_size"`
@@ -54,25 +58,26 @@ type dbPoolerModel struct {
 }
 
 type databaseModel struct {
-	ID             types.String     `tfsdk:"id"`
-	Project        types.String     `tfsdk:"project"`
-	Environment    types.String     `tfsdk:"environment"`
-	Name           types.String     `tfsdk:"name"`
-	Kind           types.String     `tfsdk:"kind"`
-	Version        types.String     `tfsdk:"version"`
-	CPU            types.Int64      `tfsdk:"cpu"`
-	MemoryMB       types.Int64      `tfsdk:"memory_mb"`
-	Replicas       types.Int64      `tfsdk:"replicas"`
-	Insights       types.Bool       `tfsdk:"insights"`
-	Extensions     types.List       `tfsdk:"extensions"`
-	Placement      *placementModel  `tfsdk:"placement"`
-	Backup         *dbBackupModel   `tfsdk:"backup"`
-	Pooler         *dbPoolerModel   `tfsdk:"pooler"`
-	Failover       *dbFailoverModel `tfsdk:"failover"`
-	Rotate         *dbRotateModel   `tfsdk:"rotate"`
-	Redis          *dbRedisModel    `tfsdk:"redis"`
-	PurgeOnDestroy types.Bool       `tfsdk:"purge_data_on_destroy"`
-	WaitForHealthy types.Bool       `tfsdk:"wait_for_healthy"`
+	ID             types.String        `tfsdk:"id"`
+	Project        types.String        `tfsdk:"project"`
+	Environment    types.String        `tfsdk:"environment"`
+	Name           types.String        `tfsdk:"name"`
+	Kind           types.String        `tfsdk:"kind"`
+	Version        types.String        `tfsdk:"version"`
+	CPU            types.Int64         `tfsdk:"cpu"`
+	MemoryMB       types.Int64         `tfsdk:"memory_mb"`
+	Replicas       types.Int64         `tfsdk:"replicas"`
+	Insights       types.Bool          `tfsdk:"insights"`
+	Extensions     types.List          `tfsdk:"extensions"`
+	Placement      *placementModel     `tfsdk:"placement"`
+	Backup         *dbBackupModel      `tfsdk:"backup"`
+	Pooler         *dbPoolerModel      `tfsdk:"pooler"`
+	Failover       *dbFailoverModel    `tfsdk:"failover"`
+	Rotate         *dbRotateModel      `tfsdk:"rotate"`
+	Redis          *dbRedisModel       `tfsdk:"redis"`
+	Maintenance    *dbMaintenanceModel `tfsdk:"maintenance"`
+	PurgeOnDestroy types.Bool          `tfsdk:"purge_data_on_destroy"`
+	WaitForHealthy types.Bool          `tfsdk:"wait_for_healthy"`
 }
 
 type apiDB struct {
@@ -115,6 +120,9 @@ type apiDB struct {
 		MaxMemory       string `json:"maxmemory,omitempty"`
 		MaxMemoryPolicy string `json:"maxmemory_policy,omitempty"`
 	} `json:"redis,omitempty"`
+	Maintenance *struct {
+		Schedule string `json:"schedule"`
+	} `json:"maintenance,omitempty"`
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -196,6 +204,12 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"maxmemory_policy": schema.StringAttribute{Optional: true,
 				Description: "noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl."},
 		}}
+	attrs["maintenance"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/dbs/{id}/maintenance).",
+		Attributes: map[string]schema.Attribute{
+			"schedule": schema.StringAttribute{Required: true,
+				Description: "A cron expression in UTC, at most once an hour (\"0 3 * * 0\": Sundays at 03:00)."},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -259,6 +273,9 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 			rs["maxmemory_policy"] = *v
 		}
 		b["redis"] = rs
+	}
+	if mt := m.Maintenance; mt != nil {
+		b["maintenance"] = map[string]any{"schedule": mt.Schedule.ValueString()}
 	}
 	if p := m.Pooler; p != nil {
 		pl := map[string]any{}
@@ -358,6 +375,10 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 		if rd.MaxMemoryPolicy != "" {
 			m.Redis.MaxMemoryPolicy = types.StringValue(rd.MaxMemoryPolicy)
 		}
+	}
+	m.Maintenance = nil
+	if mt := d.Maintenance; mt != nil {
+		m.Maintenance = &dbMaintenanceModel{Schedule: types.StringValue(mt.Schedule)}
 	}
 	m.Rotate = nil
 	if ro := d.Rotate; ro != nil {
