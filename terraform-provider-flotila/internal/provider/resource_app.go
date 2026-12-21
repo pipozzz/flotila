@@ -37,6 +37,7 @@ type sourceModel struct {
 	BuildArgs    types.Map    `tfsdk:"build_args"`
 	BuildSecrets types.List   `tfsdk:"build_secrets"`
 	WatchPaths   types.List   `tfsdk:"watch_paths"`
+	FromApp      types.String `tfsdk:"from_app"`
 }
 
 type linkModel struct {
@@ -554,6 +555,7 @@ type apiApp struct {
 		BuildArgs    map[string]string `json:"build_args,omitempty"`
 		BuildSecrets []string          `json:"build_secrets,omitempty"`
 		WatchPaths   []string          `json:"watch_paths,omitempty"`
+		FromApp      string            `json:"from_app,omitempty"`
 	} `json:"source,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
 	EnvGroups []string          `json:"env_groups,omitempty"`
@@ -652,8 +654,9 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 		Description: "Image to run, e.g. ghost:5.120-alpine. With source, flotila builds it and this is the last build."}
 	attrs["source"] = schema.SingleNestedAttribute{Optional: true, Description: "Build from a git repository (needs FLOTILA_REGISTRY).",
 		Attributes: map[string]schema.Attribute{
-			"repo":        schema.StringAttribute{Optional: true, Description: "https URL (required unless upload)."},
+			"repo":        schema.StringAttribute{Optional: true, Description: "https URL (required unless upload or from_app)."},
 			"upload":      schema.BoolAttribute{Optional: true, Description: "No repository: the app is built only from directories uploaded with flotila deploy -dir."},
+			"from_app":    schema.StringAttribute{Optional: true, Description: "The ID of a git app of the same project (<project>--<environment>--<name>) whose builds this app deploys: no repository and no builds of its own, every other source attribute left out. Each successful build of that app is deployed here too (freezes and approvals apply)."},
 			"ref":         schema.StringAttribute{Optional: true, Description: "Branch, tag or commit (default main)."},
 			"cache":       schema.BoolAttribute{Optional: true, Description: "Builds reuse the BuildKit cache stored in the build registry (default true); false builds every layer each time."},
 			"keep_images": schema.Int64Attribute{Optional: true, Description: "Newest build images kept in the build registry (1-1000; default: the cluster's, 20). Images in use (the current one, deploys of the rollback window, running allocations) are always kept."},
@@ -871,7 +874,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if v := strList(ctx, m.Source.BuildSecrets); len(v) > 0 {
 			src["build_secrets"] = v
 		}
-		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git} {
+		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp} {
 			if p := strPtr(v); p != nil && *p != "" {
 				src[k] = *p
 			}
@@ -1109,7 +1112,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			m.Source.Token = prior.Token
 		} else {
 			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
-				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType)}
+				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull()}
 		}
 		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
 		m.Source.Upload = pr.Upload
@@ -1133,6 +1136,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		m.Source.BuildSecrets = listOf(a.Source.BuildSecrets, pr.BuildSecrets)
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
 		m.Source.Git = optString(a.Source.Git, pr.Git)
+		m.Source.FromApp = optString(a.Source.FromApp, pr.FromApp)
 		m.Source.Ref = optString(a.Source.Ref, pr.Ref)
 		m.Source.Dockerfile = optString(a.Source.Dockerfile, pr.Dockerfile)
 		m.Source.Context = optString(a.Source.Context, pr.Context)

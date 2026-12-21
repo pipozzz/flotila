@@ -327,6 +327,54 @@ then deploys. Run it from the repository's root.
   (`{"waiting": "upload"}`); each `flotila deploy -dir` builds and
   deploys. Builds from a ref, pushes and previews do not apply to it.
 
+## Apps that deploy another app's builds
+
+A worker that runs the web app's image with another command, or a
+production app that should run exactly what staging built: build once and
+let other apps deploy the result. An app whose source is only `from_app`
+follows a git app of the same project (any environment):
+
+```yaml
+# flotila.yaml
+environments:
+  production:
+    apps:
+      web:
+        source: {from_app: shop--staging--web}
+        services:
+          - {name: web, port: 3000, domains: [shop.example.com]}
+```
+
+- Each successful build of the source app is deployed to its followers
+  too, through the path a pushed build takes in the follower's own
+  environment: a [deploy freeze](/guide/freezes) holds it until the
+  window ends, a [protected environment](/guide/approvals) makes it wait
+  for an approval (requested by `build of <app>`), image signatures and
+  the scan policy apply. A source with a
+  [config file in the repository](#config-in-the-repository) applies the
+  file first: a build whose file was refused is deployed nowhere.
+- A new follower starts from the source's current image (when it has none
+  yet, the save answers `{"waiting": "build"}` and the first build
+  deploys there too).
+- A follower has no repository, builds, webhook or previews of its own:
+  *New build* and `POST /api/apps/{id}/build` answer 409. Its **Builds**
+  tab lists the source's builds; deploying an older one rolls the follower
+  back (or forward) without touching the source. Its deploy hooks only
+  redeploy. The source's Builds tab names its followers.
+- No chains: a follower's source builds its own image, and an app that
+  others follow stays a git app (saving it as an image app or a follower
+  answers 422).
+- Deleting the source detaches its followers: they become image apps that
+  keep the image they run (and `PORT` in their env when their services
+  share one port, which flotila sets only for git apps); the delete
+  answers 200 with a warning naming them. Image retention keeps the
+  images followers run or can roll back to.
+- [Environment copies](/guide/concepts#ephemeral-environments) and [previews](/guide/previews) re-point a follower
+  to the copy of its source when that is copied too.
+
+In the UI: *Deploy from* → *Another app's builds*. Terraform:
+`source { from_app = "shop--staging--web" }`.
+
 ## Monorepos
 
 `source.context` is the directory inside the repository to build (for both

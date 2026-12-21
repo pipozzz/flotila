@@ -144,7 +144,7 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request, a *app.App, pr 
 	case p.Previews == nil:
 		ignore("previews are off for project " + p.Name)
 		return
-	case a.Source == nil || a.Source.Upload:
+	case !a.Builds() || a.Source.Upload:
 		ignore("the app has no repository to build a branch from")
 		return
 	case a.Environment != p.Previews.From:

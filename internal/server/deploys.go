@@ -295,6 +295,11 @@ func (s *Server) deployDiff(w http.ResponseWriter, r *http.Request) {
 // commitsBetween asks the app's repository connection for the commits
 // from one deploy's commit to another's (back: to is older).
 func (s *Server) commitsBetween(ctx context.Context, a *app.App, from, to string, back bool) commitRange {
+	if f := a.FollowsApp(); f != "" { // its source's repository
+		if src, err := s.store.Get(f); err == nil {
+			a = src
+		}
+	}
 	switch {
 	case a.Source == nil || a.Source.Repo == "":
 		return commitRange{Reason: "the app is not built from a repository"}

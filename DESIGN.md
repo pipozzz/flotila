@@ -920,6 +920,28 @@ data, so only the project's admins get them.
   file are as public as the code; secrets stay in flotila (declared keys). An
   invalid file fails the deploy, not the build, and is kept in
   `App.RepoConfig` (overlaid on the builds list as failed).
+- Apps that deploy another app's builds (`source.from_app`,
+  `app/fromapp.go`, `server/fromapp.go`): a follower is a git app without
+  a repository whose build job is its source's. The reconciler treats it
+  like any git app, reading the source's build job instead of its own, so a
+  build reaches the follower through the follower's own freeze, approval
+  (`holdBuild`), signature and scan checks, and the follower's `Build`
+  marks what it acted on independently of the source; rollback is the
+  ordinary deploy of a build from the (shared) builds list. No new loop and
+  no fan-out at the source: that would have been a second deploy path with
+  its own gating. The field lives in `source` (the image is the platform's,
+  like a git app's, and putApp keeps it), with every other source field
+  empty, and `App.Builds()` separates the apps that build from followers
+  wherever "has a source" meant "builds" (webhooks, previews, uploads,
+  build notifications, retention's repositories). Chains are refused
+  rather than resolved: one level keeps the gating and the builds list
+  unambiguous and rules out cycles. A source with a config file in the
+  repository must have acted on a build before followers take it, so a
+  build its file refused is deployed nowhere. Deleting the source detaches
+  followers into image apps (keeping `PORT`, which only git apps get from
+  the renderer) instead of refusing the delete or deleting them too; image
+  retention keeps what any app whose image comes from a repository still
+  runs or can roll back to.
 - Release command (`app.release`, `server/release.go`): `deployApp` of an
   image other than `app.released` registers `<app>--release` (batch, no
   restarts, image + attempt in meta, env and link copies in its own

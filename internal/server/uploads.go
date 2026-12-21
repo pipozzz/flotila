@@ -55,6 +55,9 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 	case a.Source == nil:
 		httpErr(w, 409, errors.New("the app deploys an image: give it a git source (its builder settings) to build uploads"))
 		return
+	case a.FollowsApp() != "":
+		httpErr(w, 409, followerError(a.FollowsApp()))
+		return
 	case s.buildOpts().Registry == "":
 		httpErr(w, 409, errors.New("builds are off: no build registry (FLOTILA_REGISTRY or the managed registry)"))
 		return

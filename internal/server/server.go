@@ -645,6 +645,10 @@ type appSummary struct {
 	VolumeBackups bool `json:"volume_backups,omitempty"`
 	// Paused: since when the app is paused (pause.go).
 	Paused *time.Time `json:"paused,omitempty"`
+	// Builds: a git app (builds its own image); FromApp: the app whose
+	// builds it deploys (source.from_app).
+	Builds  bool   `json:"builds,omitempty"`
+	FromApp string `json:"from_app,omitempty"`
 }
 
 type svcSummary struct {
@@ -670,7 +674,7 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		}
 		sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
 			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels,
-			VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes}
+			VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes, Builds: a.Builds(), FromApp: a.FollowsApp()}
 		if a.Paused != nil {
 			sum.Paused = &a.Paused.At
 		}
@@ -743,7 +747,7 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	if next := a.NextScheduled(time.Now().UTC()); next != nil {
 		out["schedule_next"] = next
 	}
-	if a.Source != nil {
+	if a.Builds() {
 		out["webhook_url_path"] = "/hooks/" + a.ID
 		if who(r).Role.Allows(auth.Deployer) { // a secret: not for viewers
 			out["webhook_secret"], _ = s.store.WebhookSecret(a.ID)
@@ -832,6 +836,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	follow, err := s.checkFromApp(&a, old)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if a.Source != nil {
 		if s.buildOpts().Registry == "" {
 			httpErr(w, 422, errors.New("builds disabled: no build registry (FLOTILA_REGISTRY or the managed registry)"))
@@ -850,8 +859,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		// For git apps the image is owned by the platform: keep the last
-		// build, unless a promotion brings another app's (promote.go).
-		if old != nil && old.Source != nil {
+		// build, unless a promotion brings another app's (promote.go). A
+		// new follower starts from its source's image; the reconciler
+		// brings newer builds (fromapp.go).
+		switch {
+		case old != nil && old.Source != nil && old.FollowsApp() == a.FollowsApp():
 			promoted, err := s.promotedImage(r, &a, old)
 			if err != nil {
 				httpErr(w, 422, err)
@@ -861,7 +873,9 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 				a.Image = old.Image
 			}
 			a.Build = old.Build
-		} else {
+		case follow != nil:
+			a.Image, a.Build = follow.Image, ""
+		default:
 			a.Image = ""
 		}
 	}
@@ -1051,7 +1065,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	if a.Source != nil {
+	if a.Builds() {
 		if err := s.store.PutGitToken(render.SystemNamespace, render.BuildJobID(a.ID), a.Source.Token); err != nil {
 			httpErr(w, 500, err)
 			return
@@ -1067,6 +1081,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.syncBackup(&a); err != nil { // after the volumes: kind volumes backs them up
 		httpErr(w, 502, err)
+		return
+	}
+	if a.Image == "" && follow != nil {
+		// The source has no image yet: its first build deploys here too.
+		writeJSON(w, withWarnings(map[string]any{"app": a.ID, "waiting": "build", "from_app": follow.ID}, viol))
 		return
 	}
 	if a.Image == "" && a.Source.Upload {
@@ -1201,8 +1220,16 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var warn []string
+	if rec.Builds() {
+		warn = s.detachFollowers(name) // source.from_app (fromapp.go)
+	}
 	if err := s.store.Delete(name); err != nil {
 		httpErr(w, 500, err)
+		return
+	}
+	if len(warn) > 0 {
+		writeJSON(w, map[string]any{"app": name, "warnings": warn})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

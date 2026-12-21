@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -163,6 +164,23 @@ func (s *Server) ownUses(a *app.App, u imageUses) error {
 					}
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// sharedUses adds what the other apps running images of repository repo
+// (app owner's) still need: followers of owner (source.from_app) and apps
+// whose image is from it (a detached follower, a promotion) keep their
+// deploy records' and running images too.
+func (s *Server) sharedUses(repo, owner string, apps map[string]*app.App, u imageUses) error {
+	for _, id := range slices.Sorted(maps.Keys(apps)) {
+		o := apps[id]
+		if id == owner || (o.FollowsApp() != owner && imageRepo(o.Image) != repo) {
+			continue
+		}
+		if err := s.ownUses(o, u); err != nil {
+			return fmt.Errorf("%s: %w", id, err)
 		}
 	}
 	return nil
@@ -419,7 +437,7 @@ func (s *Server) pruneAll(ctx context.Context, reg string, set *store.ImageReten
 	host, prefix, _ := strings.Cut(reg, "/")
 	repos := map[string]string{} // repository → app ID
 	for id, a := range apps {
-		if a.Source != nil {
+		if a.Builds() { // a follower pushes nothing
 			repos[reg+"/"+id] = id
 		}
 	}
@@ -454,6 +472,10 @@ func (s *Server) pruneAll(ctx context.Context, reg string, set *store.ImageReten
 		u := imageUses{}
 		for k, v := range uses {
 			u[k] = v
+		}
+		if err := s.sharedUses(repo, id, apps, u); err != nil {
+			errs = append(errs, err)
+			continue
 		}
 		if a != nil {
 			if err := s.ownUses(a, u); err != nil {
@@ -524,11 +546,14 @@ func (s *Server) listAppImages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) appPlan(ctx context.Context, a *app.App, keep int) (repoPlan, error) {
-	uses, _, err := s.recordUses()
+	uses, apps, err := s.recordUses()
 	if err != nil {
 		return repoPlan{}, err
 	}
 	if err := s.ownUses(a, uses); err != nil {
+		return repoPlan{}, err
+	}
+	if err := s.sharedUses(s.buildRepo(a.ID), a.ID, apps, uses); err != nil {
 		return repoPlan{}, err
 	}
 	return readRepo(ctx, s.registryClient(), s.buildRepo(a.ID), keep, uses)

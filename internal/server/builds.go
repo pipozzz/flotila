@@ -57,6 +57,9 @@ func (s *Server) startBuildWith(a *app.App, ref string, noCache bool) (string, e
 	if a.Source.Upload {
 		return "", errUploadOnly
 	}
+	if f := a.FollowsApp(); f != "" {
+		return "", followerError(f)
+	}
 	if !refRe.MatchString(ref) || strings.Contains(ref, "..") {
 		return "", fmt.Errorf("invalid ref %q", ref)
 	}
@@ -127,7 +130,8 @@ func (s *Server) triggerBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.startBuildWith(a, ref, body.NoCache)
 	var bse buildSecretsError
-	if errors.Is(err, errUploadOnly) {
+	var fe followerError
+	if errors.Is(err, errUploadOnly) || errors.As(err, &fe) {
 		httpErr(w, 409, err)
 		return
 	} else if errors.As(err, &bse) {
@@ -162,8 +166,22 @@ type buildView struct {
 }
 
 // builds lists builds newest first, from the build job's version history.
+// A follower's are its source app's builds, deployed or not by the
+// follower, without the source's repository config file.
 func (s *Server) builds(name string) ([]buildView, error) {
-	id := render.BuildJobID(name)
+	var current string
+	var rc *app.RepoConfigState
+	from := name
+	if a, err := s.store.Get(name); err == nil {
+		current, rc = a.Image, a.RepoConfig
+		if f := a.FollowsApp(); f != "" {
+			from, rc = f, nil
+			if src, err := s.store.Get(f); err == nil {
+				rc = src.RepoConfig // a build its file refused failed
+			}
+		}
+	}
+	id := render.BuildJobID(from)
 	versions, _, _, err := s.nomad.Jobs().Versions(id, false, sysQ)
 	if err != nil {
 		if isNotFound(err) {
@@ -181,17 +199,15 @@ func (s *Server) builds(name string) ([]buildView, error) {
 			byVersion[al.JobVersion] = al
 		}
 	}
-	var current string
-	var rc *app.RepoConfigState
-	if a, err := s.store.Get(name); err == nil {
-		current, rc = a.Image, a.RepoConfig
-	}
 	out := []buildView{}
 	for _, v := range versions {
 		b := buildView{ID: v.Meta["flotila.build"], Ref: v.Meta["flotila.ref"], Image: v.Meta["flotila.image"], Status: "queued", version: *v.Version,
 			config: v.Meta["flotila.config"], Cache: v.Meta["flotila.cache"]}
 		if b.ID == "" {
 			continue
+		}
+		if from != name {
+			b.config = ""
 		}
 		b.Deployed = b.Image != "" && b.Image == current
 		if al := byVersion[*v.Version]; al != nil {
@@ -233,7 +249,11 @@ func (s *Server) listBuilds(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 502, err)
 		return
 	}
-	skipped, err := s.store.SkippedBuilds(r.PathValue("name"))
+	from := r.PathValue("name")
+	if a, err := s.store.Get(from); err == nil && a.FollowsApp() != "" {
+		from = a.FollowsApp() // the source's skipped pushes
+	}
+	skipped, err := s.store.SkippedBuilds(from)
 	if err != nil {
 		slog.Warn("builds: skipped", "app", r.PathValue("name"), "err", err)
 	}
@@ -405,7 +425,7 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, err := s.store.Get(name)
-	if err != nil || a.Source == nil {
+	if err != nil || !a.Builds() {
 		httpErr(w, 404, errors.New("app not found or has no git source"))
 		return
 	}
@@ -521,8 +541,15 @@ func (s *Server) reconcileOnce() {
 		if err != nil || a.Source == nil {
 			continue
 		}
-		s.reportGitHub(a)
-		job, _, err := s.nomad.Jobs().Info(render.BuildJobID(n), sysQ)
+		// A follower (source.from_app) deploys the builds of its source
+		// app through the same path: freezes, approvals, signatures.
+		from := a.ID
+		if f := a.FollowsApp(); f != "" {
+			from = f
+		} else {
+			s.reportGitHub(a)
+		}
+		job, _, err := s.nomad.Jobs().Info(render.BuildJobID(from), sysQ)
 		if err != nil || job.Version == nil {
 			continue
 		}
@@ -530,7 +557,10 @@ func (s *Server) reconcileOnce() {
 		if image == "" || buildID == a.Build || image == a.Image {
 			continue
 		}
-		allocs, _, err := s.nomad.Jobs().Allocations(render.BuildJobID(n), false, sysQ)
+		if from != a.ID && !s.sourceAccepted(from, buildID) {
+			continue
+		}
+		allocs, _, err := s.nomad.Jobs().Allocations(render.BuildJobID(from), false, sysQ)
 		if err != nil {
 			continue
 		}
@@ -567,7 +597,7 @@ func (s *Server) reconcileOnce() {
 			}
 			continue
 		}
-		if cp := job.Meta["flotila.config"]; cp != "" {
+		if cp := job.Meta["flotila.config"]; cp != "" && from == a.ID { // the source's file is its own
 			b := buildView{ID: buildID, Ref: job.Meta["flotila.ref"], Image: image, allocID: built.ID, config: cp}
 			if err := s.deployWithConfig(buildRequest(a, buildID), a, b, buildID); err != nil {
 				slog.Warn("reconcile: deploy", "app", n, "build", buildID, "err", err)

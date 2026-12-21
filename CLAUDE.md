@@ -886,7 +886,16 @@ edge alerts ignore it, quotas/costs count its volumes only, the resume
 checks the quota; `app_paused`/`app_resumed` events; Pause/Resume on the
 app page, Paused badge, `flotila apps pause|resume`, MCP
 `pause_app`/`resume_app`; `app/pause.go`, `server/pause.go`,
-docs/guide/pausing.md).
+docs/guide/pausing.md);
+apps that deploy another app's builds (`source.from_app`: a git app of the
+same project, any environment; the reconciler reads the source's build job
+for a follower and deploys through its own freezes/approvals/signatures,
+`App.Builds()` vs `FollowsApp()`, its Builds tab = the source's, builds and
+uploads 409, hooks only redeploy, no chains, a source with followers stays
+a git app, deleting it detaches them into image apps with `warnings`,
+retention keeps followers' images, env copies re-point, apply orders
+followers last; Terraform `source.from_app`; `app/fromapp.go`,
+`server/fromapp.go`, docs/guide/builds.md).
 
 What is planned next: the open GitHub issues.
 

@@ -428,9 +428,13 @@ func (s *Server) holdBuild(a *app.App, buildID string) bool {
 		return false
 	}
 	h := sha256.Sum256([]byte(a.ID + "/" + buildID))
+	by := "git push"
+	if f := a.FollowsApp(); f != "" {
+		by = "build of " + f // source.from_app
+	}
 	ap := &store.Approval{ID: "ap-" + hex.EncodeToString(h[:6]), Project: a.Project, Environment: a.Environment,
 		Kind: "build", Target: a.ID, Action: "deploy", Method: "POST", Path: "/api/apps/" + a.ID + "/builds/" + buildID + "/deploy",
-		PathValues: map[string]string{"name": a.ID, "id": buildID}, RequestedBy: "git push", Via: "git",
+		PathValues: map[string]string{"name": a.ID, "id": buildID}, RequestedBy: by, Via: "git",
 		Requested: time.Now().UTC(), Status: store.ApprovalPending}
 	if _, _, err := s.store.GetApproval(ap.ID); err == nil {
 		return true
