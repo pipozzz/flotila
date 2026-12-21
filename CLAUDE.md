@@ -253,7 +253,9 @@ volume backups restored into the copy while its services are held,
 viewer/deployer/admin, project limits, API tokens, audit log; terminal
 (websocket exec); logs and metrics; notifications (slack, discord, telegram,
 webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that
-resolve; `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
+resolve, Mattermost, Google Chat, Gotify (http only on a private
+address), Pushover (emergency for critical alerts, cancelled by tag when
+they clear); `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, Metabase,
 Gitea, listmonk, Outline, Directus, custom; `internal/templates/builtin/`,

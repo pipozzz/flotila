@@ -27,9 +27,17 @@
     { value: 'email', title: 'Email', sub: 'Over your SMTP server', swatch: '#0f766e', short: '@' },
     { value: 'ntfy', title: 'ntfy', sub: 'Push to a topic', swatch: '#338574', short: 'n' },
     { value: 'pagerduty', title: 'PagerDuty', sub: 'Incidents from alerts', swatch: '#06ac38', short: 'PD' },
+    { value: 'mattermost', title: 'Mattermost', sub: 'Incoming webhook', swatch: '#1e325c', short: 'M' },
+    { value: 'googlechat', title: 'Google Chat', sub: 'Space webhook', swatch: '#00832d', short: 'G' },
+    { value: 'gotify', title: 'Gotify', sub: 'Your push server', swatch: '#3b82c4', short: 'Go' },
+    { value: 'pushover', title: 'Pushover', sub: 'Push to phones', swatch: '#249df1', short: 'P' },
     { value: 'webhook', title: 'Webhook', sub: 'JSON POST to any URL', swatch: '#475569', short: '{}' },
   ]
-  const urlKinds = ['slack', 'discord', 'teams', 'webhook']
+  const urlKinds = ['slack', 'discord', 'teams', 'mattermost', 'googlechat', 'webhook']
+  // Gotify may be plain http on a private address (as the server checks).
+  const privateHost = (h) => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|\[f[cd]|\[::1\])/i.test(h) || !h.includes('.') || /\.(localhost|local|lan|internal|home\.arpa|consul)(:\d+)?$/i.test(h)
+  const gotifyURLok = (u) => { const m = /^(https?):\/\/([^\s/?#@]+)(\/[^\s?#]*)?$/.exec(u); return !!m && (m[1] === 'https' || privateHost(m[2])) }
+  const poKeyRe = /^[A-Za-z0-9]{30}$/
   const emailRe = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/
   const kindOf = (k) => kinds.find((x) => x.value === k) ?? { title: k, swatch: '#64748b', short: '?' }
   const evLabel = (e) => e.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
@@ -55,6 +63,12 @@
     ...(urlKinds.includes(ed.kind) && (ed.isNew || ed.url) && !/^https:\/\/\S+$/.test(ed.url) ? { url: 'An https:// URL.' } : {}),
     ...(ed.kind === 'ntfy' && ed.url && !/^https?:\/\/[^\s/?]+\/?$/.test(ed.url) ? { url: 'The server, e.g. https://ntfy.sh.' } : {}),
     ...(ed.kind === 'ntfy' && !/^[A-Za-z0-9_-]{1,64}$/.test(ed.topic) ? { topic: 'Letters, digits, _ and -.' } : {}),
+    ...(ed.kind === 'gotify' && !gotifyURLok(ed.url.trim()) ? { url: 'The server: https, or http on a private address.' } : {}),
+    ...(ed.kind === 'gotify' && (ed.isNew || ed.token) && !/^[A-Za-z0-9._-]{8,128}$/.test(ed.token.trim()) ? { token: 'The token of a Gotify application.' } : {}),
+    ...(ed.kind === 'pushover' && (ed.isNew || ed.token) && !poKeyRe.test(ed.token.trim()) ? { token: 'The 30-character API token of an application.' } : {}),
+    ...(ed.kind === 'pushover' && !poKeyRe.test(ed.user.trim()) ? { user: 'The 30-character user or group key.' } : {}),
+    ...(ed.kind === 'pushover' && ed.retry && !(ed.retry >= 30 && ed.retry <= 10800) ? { retry: '30-10800 seconds.' } : {}),
+    ...(ed.kind === 'pushover' && ed.expire && !(ed.expire >= (Number(ed.retry) || 60) && ed.expire <= 10800) ? { expire: 'Retry-10800 seconds.' } : {}),
     ...(ed.kind === 'pagerduty' && (ed.isNew || ed.token) && !/^[A-Za-z0-9]{32}$/.test(ed.token.trim()) ? { token: 'The 32-character integration key.' } : {}),
     ...(ed.kind === 'email' && !/^[A-Za-z0-9.-]+$/.test(ed.host) ? { host: 'The SMTP server, e.g. smtp.example.com.' } : {}),
     ...(ed.kind === 'email' && ed.port && !(ed.port >= 1 && ed.port <= 65535) ? { port: '1-65535.' } : {}),
@@ -66,13 +80,13 @@
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
   })
   function openNew() {
-    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], projects: [], events: (data?.events ?? []).filter(isBad) }
+    ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', projects: [], events: (data?.events ?? []).filter(isBad) }
     tried = false; open = true
   }
   function openEdit(c) {
-    ed = { isNew: false, name: c.name, kind: c.kind, url: c.kind === 'ntfy' ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
+    ed = { isNew: false, name: c.name, kind: c.kind, url: ['ntfy', 'gotify'].includes(c.kind) ? c.url : '', token: '', chat: c.chat ?? (c.kind === 'telegram' ? c.target.replace(/^chat /, '') : ''),
       topic: c.topic ?? '', host: c.host ?? '', port: c.port ?? '', tls: c.tls ?? 'starttls', user: c.user ?? '', oldUser: c.user ?? '', password: '', from: c.from ?? '', to: [...(c.to ?? [])],
-      hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
+      retry: c.retry ?? '', expire: c.expire ?? '', hasToken: !!c.has_token, projects: [...(c.projects ?? [])], events: [...c.events], target: c.target }
     tried = false; open = true
   }
   const toggle = (e) => (ed.events = ed.events.includes(e) ? ed.events.filter((x) => x !== e) : [...ed.events, e])
@@ -89,6 +103,12 @@
       if (ed.password) body.password = ed.password
     } else if (ed.kind === 'ntfy') {
       body.topic = ed.topic.trim(); if (ed.url) body.url = ed.url.trim(); if (ed.token) body.token = ed.token.trim()
+    } else if (ed.kind === 'gotify') {
+      body.url = ed.url.trim(); if (ed.token) body.token = ed.token.trim()
+    } else if (ed.kind === 'pushover') {
+      body.user = ed.user.trim(); if (ed.token) body.token = ed.token.trim()
+      if (ed.retry) body.retry = Number(ed.retry)
+      if (ed.expire) body.expire = Number(ed.expire)
     } else if (ed.kind === 'pagerduty') { if (ed.token) body.token = ed.token.trim() }
     else if (ed.url) body.url = ed.url.trim()
     try {
@@ -154,7 +174,7 @@
         <li class="card flex flex-col items-center gap-2 px-6 py-12 text-center">
           <span class="flex size-11 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="bell" class="size-5" /></span>
           <p class="text-[15px] font-medium">Nobody hears about failures yet</p>
-          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord, Teams or Telegram channel, email, ntfy, PagerDuty or a webhook, and failed deploys, builds and backups show up there.</p>
+          <p class="max-w-sm text-[13px] text-muted">Add a Slack, Discord, Teams, Mattermost, Google Chat or Telegram channel, email, ntfy, Gotify, Pushover, PagerDuty or a webhook, and failed deploys, builds and backups show up there.</p>
           <button type="button" class="btn-primary mt-2" onclick={openNew}><Icon name="plus" class="size-3.5" />Add channel</button>
         </li>
       {/each}
@@ -230,6 +250,34 @@
             <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder="tk_…" />
           </Field>
           <p class="-mt-2 text-[12px] text-faint">Priority follows the event: node and service down are urgent, other alerts and failures high, successes low.</p>
+        {:else if ed.kind === 'gotify'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Server" id="ch-url" error={tried ? errs.url : ''} hint="https, or http on a private address.">
+              <input id="ch-url" class="input mono" bind:value={ed.url} placeholder="https://gotify.example.com" autocomplete="off" aria-invalid={tried && !!errs.url} />
+            </Field>
+            <Field label="App token" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'Of a Gotify application. Write-only.' : 'Empty = keep the current one.'}>
+              <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? 'AbCdEf.123456' : 'unchanged'} aria-invalid={tried && !!errs.token} />
+            </Field>
+          </div>
+          <p class="-mt-2 text-[12px] text-faint">Priority follows the event: node and service down 9, other failures 7, other alerts 5, successes 2.</p>
+        {:else if ed.kind === 'pushover'}
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="User or group key" id="ch-user" error={tried ? errs.user : ''}>
+              <input id="ch-user" class="input mono" bind:value={ed.user} placeholder="uQiRzpo4DXghDmr9QzzfQu27cmVRsG" autocomplete="off" aria-invalid={tried && !!errs.user} />
+            </Field>
+            <Field label="App API token" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'Of an application you created. Write-only.' : 'Empty = keep the current one.'}>
+              <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? '30 characters' : 'unchanged'} aria-invalid={tried && !!errs.token} />
+            </Field>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <Field label="Emergency retry" id="ch-retry" optional error={tried ? errs.retry : ''} hint="Seconds between repeats; empty = 60.">
+              <input id="ch-retry" class="input mono" inputmode="numeric" bind:value={ed.retry} placeholder="60" aria-invalid={tried && !!errs.retry} />
+            </Field>
+            <Field label="Emergency expire" id="ch-expire" optional error={tried ? errs.expire : ''} hint="Seconds of repeats; empty = 3600.">
+              <input id="ch-expire" class="input mono" inputmode="numeric" bind:value={ed.expire} placeholder="3600" aria-invalid={tried && !!errs.expire} />
+            </Field>
+          </div>
+          <p class="-mt-2 text-[12px] text-faint">Node, service and check down page with emergency priority, repeated until acknowledged in the app, and stop when the alert clears; failures are high, successes quiet.</p>
         {:else if ed.kind === 'pagerduty'}
           <Field label="Integration key" id="ch-token" error={tried ? errs.token : ''} hint={ed.isNew ? 'From a service\'s Events API v2 integration. Write-only.' : 'Empty = keep the current one.'}>
             <input id="ch-token" class="input mono" type="password" autocomplete="off" bind:value={ed.token} placeholder={ed.isNew ? '32 characters' : 'unchanged'} aria-invalid={tried && !!errs.token} />
@@ -238,8 +286,10 @@
         {:else}
           <Field label="Webhook URL" id="ch-url" error={tried ? errs.url : ''} hint={ed.isNew ? 'Write-only: stored in Nomad Variables, never shown again.' : `Now: ${ed.target}. Empty = keep it.`}>
             <input id="ch-url" class="input mono" type="password" autocomplete="off" bind:value={ed.url} aria-invalid={tried && !!errs.url}
-              placeholder={ed.isNew ? { slack: 'https://hooks.slack.com/services/…', discord: 'https://discord.com/api/webhooks/…', teams: 'https://….logic.azure.com/workflows/…', webhook: 'https://example.com/hooks/flotila' }[ed.kind] : 'unchanged'} />
+              placeholder={ed.isNew ? { slack: 'https://hooks.slack.com/services/…', discord: 'https://discord.com/api/webhooks/…', teams: 'https://….logic.azure.com/workflows/…', mattermost: 'https://chat.example.com/hooks/…', googlechat: 'https://chat.googleapis.com/v1/spaces/…/messages?key=…', webhook: 'https://example.com/hooks/flotila' }[ed.kind] : 'unchanged'} />
           </Field>
+          {#if ed.kind === 'mattermost'}<p class="-mt-2 text-[12px] text-faint">In Mattermost: Integrations → Incoming Webhooks → Add, pick the channel, then copy its URL. Messages use Markdown.</p>{/if}
+          {#if ed.kind === 'googlechat'}<p class="-mt-2 text-[12px] text-faint">In Google Chat: the space's Apps &amp; integrations → Webhooks → Add, then copy its URL.</p>{/if}
           {#if ed.kind === 'teams'}<p class="-mt-2 text-[12px] text-faint">In Teams: Workflows → "Send webhook alerts to a channel" (or "to a chat"), then copy its URL. Messages are Adaptive Cards.</p>{/if}
         {/if}
         <div>

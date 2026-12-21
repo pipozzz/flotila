@@ -14908,6 +14908,71 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("more notification channels", func(t *testing.T) {
+		root.t = t
+		var mu sync.Mutex
+		var got []string // path + gotify key + body
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			got = append(got, r.URL.Path+" "+r.Header.Get("X-Gotify-Key")+" "+string(b))
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		old := pushoverURL
+		pushoverURL = hook.URL
+		defer func() { pushoverURL = old }()
+		received := func() []string { mu.Lock(); defer mu.Unlock(); return slices.Clone(got) }
+		https := strings.Replace(hook.URL, "http://", "https://", 1)
+
+		// Validation: https webhooks, gotify http only on a private address, pushover keys.
+		root.must(422, "PUT", "/api/notifications/it-mm", map[string]any{"kind": "mattermost", "url": "http://chat.example.com/hooks/x"})
+		root.must(422, "PUT", "/api/notifications/it-gchat", map[string]any{"kind": "googlechat", "url": "ftp://chat.googleapis.com/x"})
+		root.must(422, "PUT", "/api/notifications/it-gotify", map[string]any{"kind": "gotify", "url": "http://gotify.example.com", "token": "AbcDef.12345"})
+		root.must(422, "PUT", "/api/notifications/it-gotify", map[string]any{"kind": "gotify", "url": hook.URL})
+		root.must(422, "PUT", "/api/notifications/it-po", map[string]any{"kind": "pushover", "token": strings.Repeat("a", 30), "user": "short"})
+		root.must(422, "PUT", "/api/notifications/it-po", map[string]any{"kind": "pushover", "token": strings.Repeat("a", 30), "user": strings.Repeat("u", 30), "retry": 5})
+
+		root.must(200, "PUT", "/api/notifications/it-mm", map[string]any{"kind": "mattermost", "url": https + "/hooks/mmsecret"})
+		defer root.must(204, "DELETE", "/api/notifications/it-mm", nil)
+		root.must(200, "PUT", "/api/notifications/it-gchat", map[string]any{"kind": "googlechat", "url": https + "/v1/spaces/gcsecret/messages"})
+		defer root.must(204, "DELETE", "/api/notifications/it-gchat", nil)
+		v := root.must(200, "PUT", "/api/notifications/it-gotify", map[string]any{"kind": "gotify", "url": hook.URL + "/", "token": "GotifySecret.1"})
+		defer root.must(204, "DELETE", "/api/notifications/it-gotify", nil)
+		if get(v, "url") != hook.URL || get(v, "has_token") != true || get(v, "token") != nil {
+			t.Fatalf("gotify channel: %v", v)
+		}
+		po := map[string]any{"kind": "pushover", "token": "posecret" + strings.Repeat("a", 22), "user": strings.Repeat("u", 30), "retry": 120}
+		v = root.must(200, "PUT", "/api/notifications/it-po", po)
+		defer root.must(204, "DELETE", "/api/notifications/it-po", nil)
+		if get(v, "user") != strings.Repeat("u", 30) || get(v, "retry") != 120.0 || get(v, "expire") != 3600.0 || get(v, "token") != nil {
+			t.Fatalf("pushover channel: %v", v)
+		}
+		// The tokens are write-only and kept when omitted.
+		delete(po, "token")
+		root.must(200, "PUT", "/api/notifications/it-po", po)
+		root.must(200, "PUT", "/api/notifications/it-gotify", map[string]any{"kind": "gotify", "url": hook.URL})
+
+		root.must(200, "POST", "/api/notifications/it-gotify/test", nil)
+		root.must(200, "POST", "/api/notifications/it-po/test", nil)
+		// Mattermost and Google Chat need https: the fake is plain http, so
+		// their tests fail with a delivery error (502), not a validation error.
+		root.must(502, "POST", "/api/notifications/it-mm/test", nil)
+		root.must(502, "POST", "/api/notifications/it-gchat/test", nil)
+		rs := received()
+		if len(rs) != 2 || !strings.HasPrefix(rs[0], "/message GotifySecret.1 ") || !strings.Contains(rs[0], "this channel works") ||
+			!strings.HasPrefix(rs[1], "/1/messages.json  ") || !strings.Contains(rs[1], `"token":"posecret`) || !strings.Contains(rs[1], `"priority":0`) {
+			t.Fatalf("deliveries: %q", rs)
+		}
+		l := root.must(200, "GET", "/api/notifications", nil)
+		for _, c := range get(l, "channels").([]any) {
+			if b, _ := json.Marshal(c); strings.Contains(string(b), "mmsecret") || strings.Contains(string(b), "gcsecret") ||
+				strings.Contains(string(b), "GotifySecret") || strings.Contains(string(b), "posecret") {
+				t.Fatalf("secret in the list: %s", b)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

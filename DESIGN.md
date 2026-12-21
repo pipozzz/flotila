@@ -605,7 +605,16 @@ Adaptive Card for a workflow webhook (the old Office 365 connectors are
 retired), PagerDuty the Events API v2: an alert's condition key is the
 dedup key, so its resolution closes the incident it opened, and events
 that are not failures go to the change events endpoint instead of paging
-someone. A PagerDuty test triggers and resolves at once.
+someone. A PagerDuty test triggers and resolves at once. Mattermost and
+Google Chat are plain webhook posts like Slack (the URL is the secret,
+https only). Gotify may be plain http on a private address only (a
+self-hosted server on the LAN or a tailnet often has no certificate; on a
+public address the token would cross the internet in clear); the check is
+on the literal address or an internal-looking name, not a DNS lookup.
+Pushover maps the severity to its priorities and gives firing critical
+alerts the emergency priority with a tag derived from the alert's
+condition key, so the alert's resolution cancels the repeats
+(`receipts/cancel_by_tag`) instead of leaving phones ringing until expire.
 
 Personal notifications (`flotila/notify-prefs/<user>`,
 `server/notifyprefs.go`) ride on the same claim: the replica whose write

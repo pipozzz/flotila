@@ -113,6 +113,15 @@ func deliver(c *store.Channel, e event) error {
 		}
 	case "teams":
 		target, payload = c.URL, teamsCard(e)
+	case "mattermost":
+		target, payload = c.URL, mattermostMessage(e)
+	case "googlechat":
+		target, payload = c.URL, googleChatMessage(e)
+	case "gotify":
+		target, payload = c.URL+"/message", gotifyMessage(e)
+		hdr.Set("X-Gotify-Key", c.Token)
+	case "pushover":
+		return sendPushover(c, e)
 	case "pagerduty":
 		target, payload = pagerDutyEvent(c, e, "")
 		if e.Event == "test" {
@@ -470,7 +479,7 @@ type channelView struct {
 	Projects []string `json:"projects"`
 	// Settings that are not secrets, for the edit form.
 	Chat  string   `json:"chat,omitempty"`
-	URL   string   `json:"url,omitempty"` // ntfy's server only
+	URL   string   `json:"url,omitempty"` // ntfy's and gotify's server only
 	Topic string   `json:"topic,omitempty"`
 	Host  string   `json:"host,omitempty"`
 	Port  int      `json:"port,omitempty"`
@@ -478,7 +487,10 @@ type channelView struct {
 	User  string   `json:"user,omitempty"`
 	From  string   `json:"from,omitempty"`
 	To    []string `json:"to,omitempty"`
-	// HasToken: ntfy has an access token set.
+	// pushover (User: the user or group key)
+	Retry  int `json:"retry,omitempty"`
+	Expire int `json:"expire,omitempty"`
+	// HasToken: ntfy has an access token set (gotify and pushover always).
 	HasToken bool `json:"has_token,omitempty"`
 }
 
@@ -495,6 +507,12 @@ func viewChannel(c *store.Channel) channelView {
 		v.Target = strings.TrimPrefix(strings.TrimPrefix(c.URL, "https://"), "http://") + "/" + c.Topic
 	case "pagerduty":
 		v.Target = "PagerDuty Events API"
+	case "gotify":
+		v.URL, v.HasToken = c.URL, c.Token != ""
+		v.Target = strings.TrimPrefix(strings.TrimPrefix(c.URL, "https://"), "http://")
+	case "pushover":
+		v.User, v.Retry, v.Expire, v.HasToken = c.User, c.Retry, c.Expire, c.Token != ""
+		v.Target = "Pushover user " + trunc(c.User, 6) + "…"
 	default:
 		if u, err := url.Parse(c.URL); err == nil {
 			v.Target = u.Host
@@ -566,13 +584,13 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		c.URL, c.Topic = "", ""
 		clearMail(&c)
-	case "email", "ntfy", "teams", "pagerduty":
+	case "email", "ntfy", "teams", "pagerduty", "mattermost", "googlechat", "gotify", "pushover":
 		if err := checkChannel(&c); err != nil {
 			httpErr(w, 422, err)
 			return
 		}
 	default:
-		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty"))
+		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty, mattermost, googlechat, gotify, pushover"))
 		return
 	}
 	if err := s.store.PutChannel(&c); err != nil {

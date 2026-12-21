@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pipozzz/flotila/internal/store"
 )
@@ -174,13 +175,34 @@ func TestCheckChannel(t *testing.T) {
 		{Kind: "ntfy", URL: "ftp://x", Topic: "alerts"},
 		{Kind: "teams", URL: "http://example.com/hook"},
 		{Kind: "pagerduty", Token: "short"},
+		{Kind: "mattermost", URL: "http://chat.example.com/hooks/x"},
+		{Kind: "googlechat", URL: "https://user:pw@chat.googleapis.com/v1/spaces/x/messages"},
+		{Kind: "gotify", URL: "http://gotify.example.com", Token: "Abc.def123456"},
+		{Kind: "gotify", URL: "http://8.8.8.8", Token: "Abc.def123456"},
+		{Kind: "gotify", URL: "https://gotify.example.com?x=1", Token: "Abc.def123456"},
+		{Kind: "gotify", URL: "https://gotify.example.com", Token: "x y"},
+		{Kind: "pushover", Token: strings.Repeat("a", 30), User: "short"},
+		{Kind: "pushover", Token: "short", User: strings.Repeat("u", 30)},
+		{Kind: "pushover", Token: strings.Repeat("a", 30), User: strings.Repeat("u", 30), Retry: 10},
+		{Kind: "pushover", Token: strings.Repeat("a", 30), User: strings.Repeat("u", 30), Retry: 600, Expire: 300},
 	} {
 		if err := checkChannel(&c); err == nil {
 			t.Errorf("accepted %+v", c)
 		}
 	}
-	n := &store.Channel{Kind: "ntfy", Topic: "flotila-ops", Host: "x", To: []string{"y"}}
-	if err := checkChannel(n); err != nil || n.URL != "https://ntfy.sh" || n.Host != "" || n.To != nil {
+	for _, u := range []string{"http://10.0.0.5:8080/", "http://192.168.1.2", "http://127.0.0.1:9", "http://[fd00::1]", "http://100.101.102.103",
+		"http://gotify", "http://gotify.lan", "http://gotify.service.consul", "https://gotify.example.com/sub/"} {
+		g := &store.Channel{Kind: "gotify", URL: u, Token: "AbC.dEf-12_345", Chat: "x"}
+		if err := checkChannel(g); err != nil || strings.HasSuffix(g.URL, "/") || g.Chat != "" {
+			t.Errorf("gotify %s: %v %+v", u, err, g)
+		}
+	}
+	po := &store.Channel{Kind: "pushover", Token: strings.Repeat("a", 30), User: strings.Repeat("u", 30), Host: "x", URL: "y"}
+	if err := checkChannel(po); err != nil || po.Retry != 60 || po.Expire != 3600 || po.User == "" || po.Host != "" || po.URL != "" {
+		t.Fatalf("pushover: %v %+v", err, po)
+	}
+	n := &store.Channel{Kind: "ntfy", Topic: "flotila-ops", Host: "x", To: []string{"y"}, Retry: 60}
+	if err := checkChannel(n); err != nil || n.URL != "https://ntfy.sh" || n.Host != "" || n.To != nil || n.Retry != 0 {
 		t.Fatalf("ntfy: %v %+v", err, n)
 	}
 }
@@ -252,5 +274,123 @@ func TestHTTPChannels(t *testing.T) {
 	}
 	if pds[3].Body["event_action"] != "trigger" || pds[4].Body["event_action"] != "resolve" || pds[3].Body["dedup_key"] != pds[4].Body["dedup_key"] {
 		t.Fatalf("test: %+v %+v", pds[3], pds[4])
+	}
+}
+
+func TestMoreChannels(t *testing.T) {
+	type req struct {
+		Path string
+		Hdr  http.Header
+		Body map[string]any
+	}
+	var mu sync.Mutex
+	var got []req
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		got = append(got, req{r.URL.Path, r.Header, b})
+		mu.Unlock()
+		w.WriteHeader(200)
+	}))
+	defer srv.Close()
+	old := pushoverURL
+	pushoverURL = srv.URL
+	defer func() { pushoverURL = old }()
+	now := time.Now()
+	last := func() req { mu.Lock(); defer mu.Unlock(); return got[len(got)-1] }
+	fail := event{Event: "deploy_failed", Name: "shop--production--web", Project: "shop", Detail: "health check failed", Time: now}
+
+	mm := &store.Channel{Kind: "mattermost", URL: srv.URL + "/hooks/abc"}
+	if err := deliver(mm, fail); err != nil {
+		t.Fatal(err)
+	}
+	if g := last(); g.Path != "/hooks/abc" || g.Body["username"] != "flotila" ||
+		!strings.HasPrefix(g.Body["text"].(string), "**❌ flotila: deploy failed: shop/production/web**\nhealth check failed\n_deploy_failed · shop · ") {
+		t.Fatalf("mattermost: %+v", g)
+	}
+
+	gc := &store.Channel{Kind: "googlechat", URL: srv.URL + "/v1/spaces/AAA/messages"}
+	if err := deliver(gc, fail); err != nil {
+		t.Fatal(err)
+	}
+	if g := last(); g.Path != "/v1/spaces/AAA/messages" || g.Body["text"] != "*❌ flotila: deploy failed: shop/production/web*\nhealth check failed\nProject: shop" {
+		t.Fatalf("googlechat: %+v", g)
+	}
+
+	gf := &store.Channel{Kind: "gotify", URL: srv.URL + "/", Token: "AbcDef.12345"}
+	if err := checkChannel(gf); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliver(gf, event{Event: "node_down", Name: "n1", Detail: "no heartbeat", Time: now}); err != nil {
+		t.Fatal(err)
+	}
+	if g := last(); g.Path != "/message" || g.Hdr.Get("X-Gotify-Key") != "AbcDef.12345" || g.Body["priority"] != 9.0 || g.Body["message"] != "no heartbeat" {
+		t.Fatalf("gotify: %+v", g)
+	}
+	if err := deliver(gf, event{Event: "test", Detail: "works", Time: now}); err != nil {
+		t.Fatal(err)
+	}
+	if g := last(); g.Body["priority"] != 5.0 {
+		t.Fatalf("gotify test: %+v", g)
+	}
+
+	po := &store.Channel{Kind: "pushover", Token: strings.Repeat("a", 30), User: strings.Repeat("u", 30)}
+	if err := checkChannel(po); err != nil {
+		t.Fatal(err)
+	}
+	fire := event{Event: "service_down", Name: "shop--production--web", Project: "shop", alertKey: "service_down/shop--production--web/web",
+		AckURL: "https://flotila.example.com/ack/x", Time: now}
+	if err := deliver(po, fire); err != nil {
+		t.Fatal(err)
+	}
+	g := last()
+	tag := pushoverTag(fire)
+	if g.Path != "/1/messages.json" || g.Body["priority"] != 2.0 || g.Body["retry"] != 60.0 || g.Body["expire"] != 3600.0 ||
+		g.Body["tags"] != tag || g.Body["user"] != po.User || g.Body["token"] != po.Token || g.Body["url"] != fire.AckURL {
+		t.Fatalf("pushover emergency: %+v", g)
+	}
+	n := len(got)
+	clear := fire
+	clear.Resolved, clear.AckURL = true, ""
+	if err := deliver(po, clear); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	cancel, resolved := got[n], got[n+1]
+	mu.Unlock()
+	if cancel.Path != "/1/receipts/cancel_by_tag/"+tag+".json" || cancel.Body["token"] != po.Token {
+		t.Fatalf("pushover cancel: %+v", cancel)
+	}
+	if resolved.Body["priority"] != -1.0 || resolved.Body["tags"] != nil || resolved.Body["retry"] != nil {
+		t.Fatalf("pushover resolved: %+v", resolved)
+	}
+	for _, c := range []struct {
+		e    event
+		prio float64
+	}{{fail, 1}, {event{Event: "db_failover", Name: "x", Time: now}, 1}, {event{Event: "memory_high", Name: "x", Time: now}, 0},
+		{event{Event: "deploy_succeeded", Name: "x", Time: now}, -1}, {event{Event: "test", Time: now}, 0}} {
+		if err := deliver(po, c.e); err != nil {
+			t.Fatal(err)
+		}
+		if g := last(); g.Body["priority"] != c.prio || g.Body["tags"] != nil {
+			t.Errorf("pushover %s: %+v", c.e.Event, g.Body)
+		}
+	}
+	long := event{Event: "digest", Name: "weekly", Detail: strings.Repeat("é", 2000), Time: now}
+	if err := deliver(po, long); err != nil {
+		t.Fatal(err)
+	}
+	if m := last().Body["message"].(string); utf8.RuneCountInString(m) != 1024 || !strings.HasSuffix(m, "…") {
+		t.Fatalf("pushover message length %d", utf8.RuneCountInString(m))
+	}
+	for _, c := range []*store.Channel{mm, gc, gf, po} {
+		b, _ := json.Marshal(viewChannel(c))
+		if strings.Contains(string(b), "hooks/abc") || strings.Contains(string(b), "spaces/AAA") || strings.Contains(string(b), "AbcDef") || strings.Contains(string(b), "aaaaaaaaaa") {
+			t.Errorf("secret in the view: %s", b)
+		}
+	}
+	if v := viewChannel(gf); v.URL != srv.URL || !v.HasToken {
+		t.Errorf("gotify view: %+v", v)
 	}
 }

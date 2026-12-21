@@ -1,8 +1,9 @@
 # Notifications
 
 Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
-Slack, Discord or Microsoft Teams webhook, Telegram bot (`token` + `chat`),
-email over SMTP, ntfy, PagerDuty, or a generic webhook that receives the
+Slack, Discord, Microsoft Teams, Mattermost or Google Chat webhook, Telegram
+bot (`token` + `chat`), email over SMTP, ntfy, Gotify, Pushover, PagerDuty,
+or a generic webhook that receives the
 event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed` with [why it failed](/guide/concepts#why-a-deploy-failed), `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/databases#maintenance)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `deploy_succeeded`, `build_succeeded`,
@@ -34,6 +35,10 @@ sent once per channel (and is not retried after three failed attempts).
 | `telegram` | `token` (from @BotFather), `chat` | text message |
 | `email` | `host`, `port`, `tls`, `user`, `password`, `from`, `to` | plain text; the subject is the first line |
 | `ntfy` | `url` (the server, default `https://ntfy.sh`), `topic`, optional `token` | priority from the event |
+| `mattermost` | `url`: an incoming webhook (https) | Markdown message |
+| `googlechat` | `url`: a space's webhook (https) | text message |
+| `gotify` | `url` (the server: https, or http on a private address), `token` (an application's) | priority from the event |
+| `pushover` | `token` (an application's API token), `user` (user or group key), optional `retry`, `expire` | priority from the event; emergency for critical alerts |
 | `pagerduty` | `token`: an Events API v2 integration key | alerts open and resolve incidents |
 | `webhook` | `url` | the event as JSON with a `text` |
 
@@ -54,6 +59,42 @@ access token for protected topics. On ntfy.sh anyone who knows a topic can
 read it: pick a long, random name. Priority: `node_down`, `service_down`,
 `check_down` and `db_failover` are urgent (5); other alerts, failures and
 `vulnerabilities_found` high (4); successes, sleep and wake low (2).
+
+**Mattermost** posts to an incoming webhook (Integrations → Incoming
+Webhooks) as user `flotila`: the title in bold, the detail, then the event,
+project and time. **Google Chat** posts to a space's webhook (the space's
+Apps & integrations → Webhooks). Both URLs carry the secret and must be
+https.
+
+**Gotify** sends to your Gotify server (`POST /message` with the
+application's token in `X-Gotify-Key`). The server must be https, or plain
+http on a private address: a private, loopback, link-local or CGNAT
+(Tailscale) IP, or a name such as `gotify`, `gotify.lan`, `*.internal`,
+`*.local` or `*.consul`. Priority: `node_down`, `service_down`, `check_down`
+and `db_failover` 9, failures 7, other alerts, `update_available` and
+`vulnerabilities_found` 5,
+successes, sleep and wake 2; a test 5.
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/homelab -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"gotify","url":"http://10.0.0.20:8080","token":"AbCdEf.123456"}'
+```
+
+**Pushover** sends with an application's API token to a user or group key.
+`node_down`, `service_down` and `check_down` page with emergency priority
+(2): Pushover repeats them every `retry` seconds (default 60, at least 30)
+until someone acknowledges them in the app or `expire` seconds pass
+(default 3600, at most 10800); when the alert clears, flotila cancels the
+repeats (by a tag per alert) and sends the resolution quietly. Other
+failures are high priority (1), other alerts, `update_available` and `vulnerabilities_found`
+normal (0), successes, sleep and wake quiet (-1). An on-call page's
+acknowledge link comes as the message's URL. Messages are cut at 1024
+characters.
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/ops-phone -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"pushover","token":"azGDORePK8gMaC0QOYAMyEEuzJnyUi","user":"uQiRzpo4DXghDmr9QzzfQu27cmVRsG","retry":120}'
+```
 
 **PagerDuty** sends to the Events API v2 with the integration key of a
 service. An alert opens an incident (severity critical for nodes, services
