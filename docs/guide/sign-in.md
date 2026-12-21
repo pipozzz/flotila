@@ -213,3 +213,36 @@ any project it can only read); `role` caps it below the user's role in
 every project. Neither can give more than the user has, and a limited token
 cannot create tokens. In the UI: **Limit to projects or a lower role** under
 the token name (Account, or a user's Tokens).
+
+## Token expiry
+
+A token can expire: `expires_in` (`90d`, `2w`, `12h`, or a duration like
+`36h30m`) or `expires_at` (RFC 3339), at least an hour away. After it the
+token is refused with 401 (`token "…" expired at …; create a new one`),
+like a revoked one; it stays in the list, marked expired, until revoked.
+
+```sh
+curl -X POST $FLOTILA/api/me/tokens -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"CI: shop","expires_in":"90d"}'
+flotila tokens create "CI: shop" -expires 90d
+```
+
+An admin can set a **maximum lifetime** for the cluster (Users → API
+tokens, or `PUT /api/tokens/settings {"max_days": 90}`; 0 removes it).
+With one, every new token needs an expiry within it. It applies only to
+tokens created after it was set: tokens without an expiry, including all
+made before flotila had expiry, keep working until revoked. To enforce it
+on them too, revoke them (the unused token list below helps find them).
+
+The notify loop sends `token_expiring` 7 days and a day before the expiry
+and `token_expired` when it passes, each once, to the token's owner (their
+[personal notifications](/guide/notifications#personal-notifications), or
+else their email) and to channels that subscribe to them. A token made with
+less than 7 days to live gets only the 1-day notice.
+
+Each token records when it was last used (at most once an hour; the token
+lists show it). **Unused tokens** on the Users page (`GET
+/api/tokens/unused?days=30`, `flotila tokens unused`) lists every user's
+tokens idle for that many days, counted from creation for a token never
+used (and for tokens older than this record, from their creation), with
+Revoke.

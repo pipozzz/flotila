@@ -154,6 +154,49 @@ type Token struct {
 	// has); Role caps what it may do (empty: the user's roles).
 	Projects []string `json:"projects,omitempty"`
 	Role     Role     `json:"role,omitempty"`
+	// ExpiresAt: after it the token is refused (zero: never; tokens made
+	// before expiry existed have none). LastUsed is recorded at most once
+	// an hour per token (zero: not used since it was recorded).
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	LastUsed  time.Time `json:"last_used,omitzero"`
+}
+
+// Expired: the token has an expiry and it has passed.
+func (t Token) Expired(now time.Time) bool {
+	return !t.ExpiresAt.IsZero() && !now.Before(t.ExpiresAt)
+}
+
+// IdleSince is when the token was last used, or created if never.
+func (t Token) IdleSince() time.Time {
+	if t.LastUsed.After(t.Created) {
+		return t.LastUsed
+	}
+	return t.Created
+}
+
+// ParseLifetime reads a token lifetime: "90d", "12h", "2w" or a Go
+// duration ("36h30m").
+func ParseLifetime(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		d, err := strconv.Atoi(n)
+		if err != nil || d < 0 {
+			return 0, fmt.Errorf("%q: a number of days like 90d, or a duration like 12h", s)
+		}
+		return time.Duration(d) * 24 * time.Hour, nil
+	}
+	if n, ok := strings.CutSuffix(s, "w"); ok {
+		w, err := strconv.Atoi(n)
+		if err != nil || w < 0 {
+			return 0, fmt.Errorf("%q: a number of weeks like 2w", s)
+		}
+		return time.Duration(w) * 7 * 24 * time.Hour, nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return 0, fmt.Errorf("%q: a number of days like 90d, or a duration like 12h", s)
+	}
+	return d, nil
 }
 
 func ValidUsername(n string) error {

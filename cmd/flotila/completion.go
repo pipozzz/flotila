@@ -73,6 +73,7 @@ var completions = map[string]*compSpec{
 	"init":   {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
 	"gitops": {flags: "apply runs=", args: []string{"project", "sync"}},
 	"hooks":  {flags: "a=app", args: []string{"create|delete"}},
+	"tokens": {flags: "u= expires= projects= role=viewer|deployer|admin days=", args: []string{"list|create|revoke|unused"}},
 	"export": {flags: "o=file", args: []string{"project"}},
 	"plan":   {flags: "f=file prune"},
 	"apply":  {flags: "f=file prune yes"},

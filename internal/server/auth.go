@@ -346,10 +346,15 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		if err != nil || !rec.Check(secret) {
 			return identity{}, errUnauth
 		}
+		now := time.Now()
+		if rec.Expired(now) {
+			return identity{}, fmt.Errorf("token %q expired at %s; create a new one", rec.Name, rec.ExpiresAt.UTC().Format(time.RFC3339))
+		}
 		u, err := s.store.GetUser(user)
 		if err != nil || u.Disabled {
 			return identity{}, errUnauth
 		}
+		s.touchToken(user, rec, now)
 		return s.identityFor(u, "token", rec), nil
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
@@ -909,6 +914,10 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		Projects []string `json:"projects"`
 		// Role caps the token's role; empty = the user's role.
 		Role auth.Role `json:"role"`
+		// ExpiresIn ("90d", "12h") or ExpiresAt: when it stops working;
+		// neither = never (unless the cluster sets a maximum lifetime).
+		ExpiresIn string    `json:"expires_in"`
+		ExpiresAt time.Time `json:"expires_at"`
 	}
 	json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body)
 	body.Name = strings.TrimSpace(body.Name)
@@ -932,18 +941,31 @@ func (s *Server) createToken(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("name is required (what is this token for?), max 60 characters"))
 		return
 	}
-	if toks, _ := s.store.ListTokens(user); len(toks) >= 20 {
+	now := time.Now().UTC()
+	exp, err := tokenExpiry(body.ExpiresIn, body.ExpiresAt, s.tokenMaxDays(), now)
+	if err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	toks, _ := s.store.ListTokens(user)
+	live := 0
+	for _, t := range toks {
+		if !t.Expired(now) {
+			live++
+		}
+	}
+	if live >= 20 {
 		httpErr(w, 422, errors.New("token limit reached (20); revoke one first"))
 		return
 	}
 	secret, rec := auth.NewToken(user, body.Name)
-	rec.Projects, rec.Role = body.Projects, body.Role
+	rec.Projects, rec.Role, rec.ExpiresAt = body.Projects, body.Role, exp
 	if err := s.store.PutToken(user, rec); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
 	// The only time the token is ever returned.
-	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role})
+	writeJSON(w, map[string]any{"token": secret, "id": rec.ID, "name": rec.Name, "created": rec.Created, "projects": rec.Projects, "role": rec.Role, "expires_at": nilTime(rec.ExpiresAt)})
 }
 
 func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) {

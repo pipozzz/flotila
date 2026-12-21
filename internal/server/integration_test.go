@@ -12152,6 +12152,110 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		}
 	})
 
+	run("token expiry", func(t *testing.T) {
+		// A maximum lifetime makes an expiry required and caps it; an
+		// expired token is refused with 401; tokens without an expiry (made
+		// before the maximum) keep working; the owner hears token_expired
+		// through the notify loop; admins list idle tokens.
+		root.t = t
+		root.must(200, "PUT", "/api/users/ittokens", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/ittokens", nil)
+		if v := root.must(200, "PUT", "/api/tokens/settings", map[string]any{"max_days": 30}); get(v, "max_days") != 30.0 {
+			t.Fatalf("settings %v", v)
+		}
+		defer root.call("PUT", "/api/tokens/settings", map[string]any{"max_days": 0})
+		root.must(422, "PUT", "/api/tokens/settings", map[string]any{"max_days": -1})
+		tokens := "/api/users/ittokens/tokens"
+		root.must(422, "POST", tokens, map[string]any{"name": "forever"})
+		root.must(422, "POST", tokens, map[string]any{"name": "long", "expires_in": "31d"})
+		root.must(422, "POST", tokens, map[string]any{"name": "short", "expires_in": "10m"})
+		tk := root.must(200, "POST", tokens, map[string]any{"name": "ci", "expires_in": "2h"})
+		if exp, err := time.Parse(time.RFC3339, fmt.Sprint(get(tk, "expires_at"))); err != nil || exp.Sub(time.Now()) > 2*time.Hour || exp.Sub(time.Now()) < 119*time.Minute {
+			t.Fatalf("expires_at %v", get(tk, "expires_at"))
+		}
+		u := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		u.must(200, "GET", "/api/apps", nil)
+		u.must(403, "PUT", "/api/tokens/settings", map[string]any{"max_days": 0})
+		u.must(403, "GET", "/api/tokens/unused", nil)
+		if v := u.must(200, "GET", "/api/tokens/settings", nil); get(v, "max_days") != 30.0 {
+			t.Fatalf("settings as a deployer %v", v)
+		}
+		// The use is recorded in the background.
+		used := false
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline) && !used; time.Sleep(200 * time.Millisecond) {
+			for _, x := range root.must(200, "GET", tokens, nil).([]any) {
+				used = used || (get(x, "id") == get(tk, "id") && get(x, "last_used") != nil)
+			}
+		}
+		if !used {
+			t.Fatal("last_used not recorded")
+		}
+
+		// A token from before the maximum (no expiry), never used: listed
+		// as idle, and it still works.
+		oldSecret, old := auth.NewToken("ittokens", "old")
+		old.Created = time.Now().Add(-60 * 24 * time.Hour).UTC()
+		if err := s.store.PutToken("ittokens", old); err != nil {
+			t.Fatal(err)
+		}
+
+		// The owner subscribes to its token events through a contact method.
+		var mu sync.Mutex
+		var got []event
+		hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var e event
+			json.NewDecoder(r.Body).Decode(&e)
+			mu.Lock()
+			got = append(got, e)
+			mu.Unlock()
+		}))
+		defer hook.Close()
+		u.must(200, "PUT", "/api/me/contacts", []any{map[string]any{"kind": "webhook", "url": hook.URL + "/me"}})
+		u.must(200, "PUT", "/api/me/notifications", map[string]any{"subscriptions": []any{map[string]any{"project": "*",
+			"events": []string{"token_expiring", "token_expired"}, "via": []string{"contact-1"}}}})
+
+		// A token that expires in two seconds.
+		shortSecret, short := auth.NewToken("ittokens", "short-lived")
+		short.ExpiresAt = time.Now().Add(2 * time.Second).UTC()
+		if err := s.store.PutToken("ittokens", short); err != nil {
+			t.Fatal(err)
+		}
+		sc := &itClient{t: t, base: hs.URL, token: shortSecret}
+		sc.must(200, "GET", "/api/apps", nil)
+		time.Sleep(3 * time.Second)
+		if code, out := sc.call("GET", "/api/apps", nil); code != 401 || !strings.Contains(fmt.Sprint(out), "expired") {
+			t.Fatalf("expired token: %d %v", code, out)
+		}
+		var e event
+		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline) && e.Event == ""; time.Sleep(time.Second) {
+			s.notifyOnce()
+			mu.Lock()
+			for _, x := range got {
+				if x.Event == "token_expired" && strings.Contains(x.Detail, "short-lived") {
+					e = x
+				}
+			}
+			mu.Unlock()
+		}
+		if e.Name != "ittokens" {
+			t.Fatalf("token_expired not delivered to the owner: %+v (got %+v)", e, got)
+		}
+
+		// Idle tokens: the old one (60 days, never used), not the fresh ones.
+		var idle []string
+		for _, x := range root.must(200, "GET", "/api/tokens/unused?days=30", nil).([]any) {
+			if get(x, "user") == "ittokens" {
+				idle = append(idle, fmt.Sprint(get(x, "name")))
+			}
+		}
+		if !slices.Equal(idle, []string{"old"}) {
+			t.Fatalf("unused: %v", idle)
+		}
+		(&itClient{t: t, base: hs.URL, token: oldSecret}).must(200, "GET", "/api/apps", nil)
+		root.must(204, "DELETE", tokens+"/"+old.ID, nil)
+		(&itClient{t: t, base: hs.URL, token: oldSecret}).must(401, "GET", "/api/apps", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -263,6 +263,20 @@ flotila hooks -a shop/prod/web delete ci
 A deploy hook is a secret URL that deploys the app when POSTed to; see
 [deploys from CI](/guide/ci#deploy-hooks).
 
+## API tokens
+
+```sh
+flotila tokens                                  # your tokens: last used, expiry, limits
+flotila tokens create "CI: shop" -expires 90d -projects shop -role deployer
+                                                # prints the token once (stdout)
+flotila tokens revoke 3f9a1c2e04
+flotila tokens -u github-ci                     # a user's tokens (admin; also create/revoke)
+flotila tokens unused -days 60                  # every user's tokens idle 60 days (admin)
+```
+
+`-expires` is required when the cluster sets a maximum lifetime; see
+[token expiry](/guide/sign-in#token-expiry).
+
 ## Maintenance
 
 ```sh

@@ -131,6 +131,67 @@ func (s *Store) ListTokens(user string) ([]auth.Token, error) {
 	return out, nil
 }
 
+// TouchToken records the token's last use. Check-and-set on the record
+// read, so a token revoked meanwhile is not written back.
+func (s *Store) TouchToken(user, id string, at time.Time) error {
+	v, _, err := s.c.Variables().Peek(tokenPath(user, id), nil)
+	if err != nil || v == nil {
+		return err
+	}
+	var t auth.Token
+	if err := json.Unmarshal([]byte(v.Items["token"]), &t); err != nil {
+		return err
+	}
+	if !at.After(t.LastUsed) {
+		return nil
+	}
+	t.LastUsed = at
+	b, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	v.Items = api.VariableItems{"token": string(b)}
+	return s.checkedPut(v)
+}
+
+// UserToken is a token with its owner (AllTokens).
+type UserToken struct {
+	User string `json:"user"`
+	auth.Token
+}
+
+// AllTokens lists every user's tokens (stale reads: reports and events).
+func (s *Store) AllTokens() ([]UserToken, error) {
+	metas, _, err := s.c.Variables().PrefixList(tokenPrefix, &api.QueryOptions{AllowStale: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []UserToken{}
+	for _, m := range metas {
+		user, id, ok := strings.Cut(strings.TrimPrefix(m.Path, tokenPrefix), "/")
+		if !ok {
+			continue
+		}
+		v, _, err := s.c.Variables().Peek(m.Path, Stale)
+		if err != nil || v == nil {
+			continue
+		}
+		var t auth.Token
+		if json.Unmarshal([]byte(v.Items["token"]), &t) != nil || t.ID != id {
+			continue
+		}
+		t.Hash = ""
+		out = append(out, UserToken{User: user, Token: t})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].User != out[j].User {
+			return out[i].User < out[j].User
+		}
+		return out[i].Created.Before(out[j].Created)
+	})
+	return out, nil
+}
+
 // SessionKey returns the cluster-wide cookie signing key, creating it on
 // first use. Check-and-set, so two replicas starting together agree on one.
 func (s *Store) SessionKey() ([]byte, error) {

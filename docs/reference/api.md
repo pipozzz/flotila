@@ -26,8 +26,11 @@ GET    /api/me                   name, role (account-wide), projects (visible; n
                                  project_roles (the role per project where it differs), teams
 PUT    /api/me/password          {"current","new"}; signs out other sessions
 GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: optional limits,
-                                 see [limited tokens](/guide/sign-in#limited-api-tokens)); the
-                                 token is shown once
+                                 see [limited tokens](/guide/sign-in#limited-api-tokens);
+                                 "expires_in" ("90d", "12h") or "expires_at": its
+                                 [expiry](/guide/sign-in#token-expiry), required within the
+                                 cluster's maximum when one is set); the token is shown once;
+                                 GET lists "last_used" and "expires_at"
 DELETE /api/me/tokens/{id}
 GET    /api/me/totp              {"enabled","recovery_left"}
 POST   /api/me/totp              start 2FA setup → {"secret","url"} (otpauth:// for a QR code)
@@ -164,6 +167,11 @@ PUT    /api/teams/{team}         {"description","members","bindings"} (admin)
 DELETE /api/teams/{team}         (admin)
 DELETE /api/users/{name}         also revokes their tokens
 GET|POST|DELETE /api/users/{name}/tokens[/{id}]           (admin)
+GET    /api/tokens/settings      {"max_days"}: the cluster's maximum token lifetime (0: none)
+PUT    /api/tokens/settings      {"max_days"} 0-3650; applies to new tokens only (admin)
+GET    /api/tokens/unused        ?days=30: every user's tokens idle that long (from creation
+                                 when never used) [{"user","id","name","created","last_used",
+                                 "expires_at","idle_days","expired"}] (admin)
 ```
 
 ```

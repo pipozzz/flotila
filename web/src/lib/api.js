@@ -484,9 +484,15 @@ export const api = {
   // Accounts. Tokens live under /api/me/tokens (own) or /api/users/<name>/tokens (admin).
   changePassword: (current, next) => req('PUT', '/api/me/password', { current, new: next }),
   tokens: (base) => req('GET', base),
-  // opts: { projects, role } limit the token (empty = the user's access).
+  // opts: { projects, role } limit the token (empty = the user's access);
+  // expires_in ("90d", "12h") or expires_at set its expiry.
   createToken: (base, name, opts = {}) => req('POST', base, { name, ...opts }),
   revokeToken: (base, id) => req('DELETE', `${base}/${enc(id)}`),
+  // The cluster's maximum token lifetime ({ max_days }, 0 = none; admin to
+  // change) and every user's tokens idle for days (admin).
+  tokenSettings: () => req('GET', '/api/tokens/settings'),
+  putTokenSettings: (maxDays) => req('PUT', '/api/tokens/settings', { max_days: maxDays }),
+  unusedTokens: (days = 30) => req('GET', `/api/tokens/unused?days=${days}`),
   users: () => req('GET', '/api/users'),
   // On-call: schedules, escalation policies, incidents, settings, and
   // the caller's own contact methods.
