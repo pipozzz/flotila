@@ -1,5 +1,5 @@
 // Event types of the event log (GET /api/events) and how they look.
-export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'slo_fast_burn', 'slo_slow_burn', 'budget', 'volume_high', 'quota_exceeded', 'log_match', 'metric']
+export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'slo_fast_burn', 'slo_slow_burn', 'budget', 'volume_high', 'quota_exceeded', 'db_wraparound', 'log_match', 'metric']
 
 export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
@@ -8,7 +8,7 @@ export const eventGroups = [
   { label: 'Approvals', types: ['approval_requested', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'terminal_session'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
-  { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed'] },
+  { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'db_failover'] },
   { label: 'Alerts', types: alertTypes },
 ]

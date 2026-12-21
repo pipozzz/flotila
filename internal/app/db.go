@@ -131,6 +131,9 @@ type Database struct {
 	Rotate *Rotation `json:"rotate,omitempty"`
 	// Redis: maxmemory and maxmemory-policy (app/redis.go).
 	Redis *RedisSettings `json:"redis,omitempty"`
+	// Maintenance (postgres): a scheduled VACUUM (ANALYZE) of the whole
+	// database (app/pgmaint.go).
+	Maintenance *DBMaintenance `json:"maintenance,omitempty"`
 }
 
 // InsightsOn reports whether postgres runs with pg_stat_statements.
@@ -484,6 +487,7 @@ func (d *Database) Defaults() {
 		d.Backup.KeepDaily = 14
 	}
 	d.normalizeRedis()
+	d.normalizeMaintenance()
 	if f := d.Failover; f != nil && f.AfterSeconds == 0 {
 		f.AfterSeconds = 60
 	}
@@ -565,6 +569,7 @@ func (d *Database) Validate() error {
 	}
 	errs = append(errs, d.validateRotation()...)
 	errs = append(errs, d.validateRedis()...)
+	errs = append(errs, d.validateMaintenance()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {
 			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))

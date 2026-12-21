@@ -98,6 +98,8 @@
     if (!m) return null
     return +m[1] * ({ '': 1, b: 1, k: 1e3, kb: 1024, m: 1e6, mb: 2 ** 20, g: 1e9, gb: 2 ** 30 })[m[2] ?? '']
   }
+  let maintOn = $state(false) // postgres: scheduled VACUUM (ANALYZE) (maintenance)
+  let maintSchedule = $state('0 3 * * 0')
   let rotateOn = $state(false) // password rotation (rotate)
   let rotateOn0 = $state(false)
   let rotateEvery = $state('') // '' = on demand
@@ -128,6 +130,7 @@
       maxmemory = db.redis?.maxmemory ?? ''; maxPolicy = db.redis?.maxmemory_policy ?? ''; redis0 = `${maxmemory}|${maxPolicy}`
       masking = (db.masking ?? []).map((r) => ({ table: r.table, column: r.column ?? '', kind: r.rule.startsWith('fixed:') ? 'fixed' : r.rule, value: r.rule.startsWith('fixed:') ? r.rule.slice(6) : '' }))
       rotateOn0 = rotateOn = !!db.rotate; rotateEvery = db.rotate?.every ?? ''
+      maintOn = !!db.maintenance; maintSchedule = db.maintenance?.schedule ?? '0 3 * * 0'
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
@@ -164,6 +167,8 @@
       else if (n < 2 ** 20) e.maxmemory = 'At least 1mb.'
       else if (+memory && n > +memory * 2 ** 20) e.maxmemory = `More than the memory (${memory} MB): redis would be killed before it evicts.`
     }
+    if (kind === 'postgres' && maintOn && !maintSchedule.trim()) e.maint = 'Enter a schedule.'
+    else if (kind === 'postgres' && maintOn && maintSchedule.trim().split(/\s+/).length !== 5) e.maint = 'Five fields: minute hour day month weekday.'
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
   })
@@ -182,6 +187,7 @@
     if (replicaKind && replicas) b.replicas = replicas
     if (kind === 'postgres' && replicas && failoverOn) b.failover = { after_seconds: failoverAfter }
     if (kind === 'postgres') b.insights = insights
+    if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
     if (kind === 'redis' && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
@@ -347,6 +353,20 @@
         </div>
         <Toggle bind:checked={insights} label="Query insights" />
       </div>
+      <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
+        <div>
+          <p class="text-[14px] font-medium">Scheduled maintenance</p>
+          <p class="mt-0.5 max-w-xl text-[12.5px] text-muted">A <span class="mono">VACUUM (ANALYZE)</span> of the whole database on a schedule, besides autovacuum: it frees dead rows for reuse, freezes old transaction IDs and refreshes the planner's statistics. Runs are listed on the Insights tab. Does not lock out reads or writes.</p>
+        </div>
+        <Toggle bind:checked={maintOn} label="Scheduled maintenance" />
+      </div>
+      {#if maintOn}
+        <div class="mt-4 max-w-xs">
+          <Field label="Schedule (cron, UTC)" id="d-maint" error={err('maint')} hint="At most once an hour. 0 3 * * 0: Sundays at 03:00.">
+            <input id="d-maint" class="input mono" bind:value={maintSchedule} />
+          </Field>
+        </div>
+      {/if}
       <div class="mt-6 flex items-start justify-between gap-4 border-t border-line pt-5">
         <div>
           <p class="text-[14px] font-medium">Connection pooler</p>

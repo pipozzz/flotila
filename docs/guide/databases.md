@@ -496,6 +496,92 @@ The data is read with `psql` in the primary's task (the platform's
 superuser), so nothing extra listens or runs next to the database. Seeing
 the tab needs the deployer role in the project.
 
+## Maintenance
+
+Below the query insights, a Postgres database's **Insights** tab shows
+whether autovacuum keeps up:
+
+- **Transaction ID age**: how old the oldest unfrozen transaction ID of
+  the postgres server is, against the 2^31 at which postgres stops
+  accepting writes (wraparound). Autovacuum freezes old rows long before
+  (at `autovacuum_freeze_max_age`, 200 million by default); an age that
+  keeps growing means something holds it back: autovacuum turned off for a
+  table, a transaction left open for days, or a vacuum that never finishes.
+- **Tables**, by dead rows: live and dead rows, when they were last
+  vacuumed and analyzed (manually or by autovacuum), the rows changed since
+  the last analyze, each table's transaction ID age, and whether autovacuum
+  is turned off for it.
+- **Bloat**, of tables and btree indexes. It is an **estimate**: the size
+  the live rows would take at the relation's fill factor, computed from the
+  columns' average widths in the planner's statistics (in the style of the
+  [pgsql-bloat-estimation](https://github.com/ioguix/pgsql-bloat-estimation)
+  queries; no extension is needed), against the size on disk. A table
+  never analyzed, an expression index or a non-btree index has none (`—`).
+  VACUUM makes the space reusable by new rows; only `VACUUM FULL` or a
+  rewrite returns it to the disk, and REINDEX does for an index.
+- **Runs**: the last 20 maintenance runs with who started them, how long
+  they took and the error of a failed one.
+
+A project's admin can start, from the same tab or the API:
+
+| Action | Runs | Locks |
+| --- | --- | --- |
+| Vacuum (a table, or the whole database) | `VACUUM (ANALYZE)` | none that blocks reads or writes |
+| Analyze (a table, or the whole database) | `ANALYZE` | none that blocks reads or writes |
+| Reindex (an index) | `REINDEX INDEX CONCURRENTLY` | none that blocks reads or writes; needs room for a copy of the index |
+
+```sh
+curl -X POST https://admin.example.com/api/dbs/shop--production--main/maintenance \
+  -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  -d '{"action":"vacuum","table":"orders"}'      # "schema" defaults to public
+curl -X POST https://admin.example.com/api/dbs/shop--production--main/maintenance \
+  -H "Authorization: Bearer $FLOTILA_TOKEN" \
+  -d '{"action":"reindex","index":"orders_created_at_idx"}'
+```
+
+A run goes on in the background (the request answers 202 at once) for up
+to 2 hours (`statement_timeout`); the tab shows its progress from
+`pg_stat_progress_vacuum` and `pg_stat_progress_create_index`. One run at
+a time per database: another one is refused with 409 until it ends. The
+statement is in the audit log. A `REINDEX CONCURRENTLY` that fails can
+leave an invalid index named `…_ccnew`; the indexes list marks it
+**invalid**, drop it (in the [SQL console](#sql-console) as an admin) or
+reindex again.
+
+### Scheduled maintenance
+
+Autovacuum is usually enough. For tables it cannot keep up with (bulk
+deletes, a large table whose autovacuum is throttled), a database can run
+a `VACUUM (ANALYZE)` of the whole database on a schedule:
+
+```json
+{"kind": "postgres", "maintenance": {"schedule": "0 3 * * 0"}}
+```
+
+The schedule is a cron expression in UTC, at most once an hour. It runs
+like the manual runs, recorded in the same list as `scheduled`; a failed
+one sends `db_maintenance_failed` to [notifications](/guide/notifications)
+(on by default). A run still going at the next scheduled time makes that
+one wait. A schedule set or changed starts from that moment: its first run
+is the next time it names. In `flotila.yaml` and Terraform
+(`flotila_database.maintenance`) as well.
+
+### Wraparound alert
+
+The control plane measures each Postgres database's transaction ID age
+every 10 minutes (through exec, like the rest). The `db_wraparound`
+[alert](/guide/notifications#alerts) fires at 50% of the way to
+wraparound by default (a rule can change the threshold or the scope), and
+the [health check](/guide/cluster#health-checks) *Transaction ID
+wraparound* warns at 50% and fails at 75%. Vacuum the tables with the
+largest XID age; when it does not go down, look for long-running
+transactions in the [connections](#query-insights) and for abandoned
+replication slots.
+
+Everything runs as the platform's superuser through `psql` in the
+primary's task: nothing extra listens or runs next to the database.
+Records are kept in `flotila/db-maintenance/<db>`.
+
 ## Redis insights
 
 A Redis database's **Insights** tab shows how it is doing:

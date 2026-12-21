@@ -22,9 +22,9 @@ import (
 )
 
 // Events a channel can subscribe to.
-var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed", "auth_new_device", "auth_failures", "token_expiring", "token_expired"}, alertEvents...)
+var notifyEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "deploy_succeeded", "build_succeeded", "drill_succeeded", "rollout_failed", "rollout_succeeded", "update_available", "vulnerabilities_found", "db_failover", "app_sleep", "app_wake", "approval_requested", "approval_decided", "deploy_verified", "db_rotated", "db_rotation_failed", "db_maintenance_failed", "access_requested", "access_decided", "access_break_glass", "gitops_applied", "gitops_failed", "gitops_drift", "env_expiring", "env_expired", "health_check_failed", "auth_new_device", "auth_failures", "token_expiring", "token_expired"}, alertEvents...)
 
-var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover", "db_rotation_failed", "access_break_glass", "gitops_failed", "auth_failures"}, alertEvents...)
+var defaultEvents = append([]string{"deploy_failed", "build_failed", "backup_failed", "cron_failed", "release_failed", "drill_failed", "vulnerabilities_found", "db_failover", "db_rotation_failed", "db_maintenance_failed", "access_break_glass", "gitops_failed", "auth_failures"}, alertEvents...)
 
 var chanNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
@@ -422,6 +422,7 @@ func (s *Server) findEvents(from time.Time) []event {
 	out = append(out, s.accessEvents(from)...)
 	out = append(out, s.verifyEvents(from)...)
 	out = append(out, s.rotationEvents(from, project)...)
+	out = append(out, s.maintEvents(from, project)...)
 	out = append(out, s.gitopsEvents(from)...)
 	out = append(out, s.ephemeralEvents(from)...)
 	out = append(out, s.healthEvents(from)...)

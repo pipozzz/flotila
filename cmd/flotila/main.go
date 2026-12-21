@@ -111,6 +111,7 @@ func main() {
 	go srv.Canary(ctx, 10*time.Second)
 	go srv.DBFailover(ctx, 10*time.Second)
 	go srv.Rotations(ctx, 30*time.Second)
+	go srv.DBMaintenance(ctx, 30*time.Second)
 	go srv.GitOps(ctx, 30*time.Second)
 	go srv.Ephemeral(ctx, 30*time.Second)
 	go srv.Digests(ctx, time.Minute)

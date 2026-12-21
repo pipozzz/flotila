@@ -12321,6 +12321,148 @@ if [ -f /tmp/flotila-my.cnf ]; then c=--defaults-extra-file=/tmp/flotila-my.cnf;
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	run("postgres maintenance", func(t *testing.T) {
+		// Dead rows, estimated bloat and the transaction ID age; VACUUM and
+		// REINDEX CONCURRENTLY by an admin in the background, one at a time;
+		// a scheduled VACUUM (ANALYZE) of the whole database; the
+		// db_wraparound alert and health check from the measured age.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itmaint", map[string]any{"environments": []string{"prod"}})
+		id, cache := "itmaint--prod--pg", "itmaint--prod--cache"
+		defer root.call("DELETE", "/api/projects/itmaint", nil)
+		defer root.call("DELETE", "/api/dbs/"+id, nil)
+		root.must(422, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "maintenance": map[string]any{"schedule": "* * * * *"}})
+		root.must(422, "PUT", "/api/dbs/"+cache, map[string]any{"kind": "redis", "maintenance": map[string]any{"schedule": "0 3 * * 0"}})
+		root.must(200, "PUT", "/api/dbs/"+id, map[string]any{"kind": "postgres", "memory_mb": 256, "maintenance": map[string]any{"schedule": "0  3 * * 0"}})
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "maintenance", "schedule") != "0 3 * * 0" {
+			t.Fatalf("stored schedule: %v", get(d, "db", "maintenance"))
+		}
+		waitHealthy(t, root, "dbs", id, 0)
+		psql := func(sql string) (string, error) {
+			return groupExecErr(nc, id, "db", "postgres", "psql", "-h", "/var/run/postgresql", "-U", app.DBUser, "-d", "pg", "-qAtc", sql)
+		}
+		if _, err := psql(`CREATE TABLE items (id int PRIMARY KEY, note text) WITH (autovacuum_enabled = false); CREATE INDEX items_note ON items (note);
+INSERT INTO items SELECT g, 'note ' || g FROM generate_series(1, 5000) g; ANALYZE items; DELETE FROM items WHERE id % 2 = 0`); err != nil {
+			t.Fatal(err)
+		}
+		find := func(list any, name string) any {
+			for _, x := range list.([]any) {
+				if get(x, "name") == name {
+					return x
+				}
+			}
+			return nil
+		}
+		v := root.must(200, "GET", "/api/dbs/"+id+"/maintenance", nil)
+		items := find(get(v, "data", "tables"), "items")
+		if get(v, "schedule") != "0 3 * * 0" || get(v, "next") == nil || items == nil || get(items, "autovacuum") != false || get(items, "bloat_bytes") == nil {
+			t.Fatalf("maintenance %v", v)
+		}
+		if n, _ := get(items, "dead_tuples").(float64); n < 2000 {
+			t.Fatalf("dead rows: %v", items)
+		}
+		if p, ok := get(v, "data", "xid_percent").(float64); !ok || p >= 1 {
+			t.Fatalf("xid: %v", get(v, "data"))
+		}
+		if find(get(v, "data", "indexes"), "items_note") == nil {
+			t.Fatalf("indexes: %v", get(v, "data", "indexes"))
+		}
+		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "drop", "table": "items"})
+		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "reindex", "table": "items"})
+		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "items_note"})
+		root.must(422, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "schema": "pg_catalog", "table": "pg_class"})
+		root.must(404, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "nope"})
+		finished := func(what string) map[string]any {
+			t.Helper()
+			for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(time.Second) {
+				v := root.must(200, "GET", "/api/dbs/"+id+"/maintenance", nil)
+				if get(v, "running") == nil {
+					if get(v, "runs", 0, "status") != "succeeded" {
+						t.Fatalf("%s: %v", what, get(v, "runs", 0))
+					}
+					return v.(map[string]any)
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("%s still running: %v", what, get(v, "running"))
+				}
+			}
+		}
+
+		// A VACUUM waiting for a lock: running, a second run refused.
+		locked := make(chan error, 1)
+		go func() {
+			_, err := psql("BEGIN; LOCK TABLE items IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(10); COMMIT")
+			locked <- err
+		}()
+		time.Sleep(2 * time.Second)
+		run := root.must(202, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "vacuum", "table": "items"})
+		if get(run, "status") != "running" || get(run, "target") != "public.items" || get(run, "by") != "root" {
+			t.Fatalf("run %v", run)
+		}
+		// (Not GET: its sizes wait for the lock like any reader.)
+		if m, err := s.store.GetMaint(id); err != nil || m.Running == nil || m.Running.ID != get(run, "id") {
+			t.Fatalf("not running: %+v %v", m, err)
+		}
+		root.must(409, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "analyze"})
+		if err := <-locked; err != nil {
+			t.Fatal(err)
+		}
+		v = finished("vacuum")
+		if r := get(v, "runs", 0); get(r, "action") != "vacuum" || get(r, "target") != "public.items" {
+			t.Fatalf("recorded %v", r)
+		}
+		if get(find(get(v, "data", "tables"), "items"), "last_vacuum") == nil {
+			t.Fatalf("last_vacuum: %v", find(get(v, "data", "tables"), "items"))
+		}
+		root.must(202, "POST", "/api/dbs/"+id+"/maintenance", map[string]any{"action": "reindex", "index": "items_note"})
+		finished("reindex")
+		if out, err := psql("SELECT indisvalid FROM pg_index WHERE indexrelid = 'items_note'::regclass"); err != nil || strings.TrimSpace(out) != "t" {
+			t.Fatalf("index after reindex: %q %v", out, err)
+		}
+		// The audit log has the statement.
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&project=itmaint&limit=20", nil)), "REINDEX INDEX CONCURRENTLY") {
+			t.Fatal("reindex not in the audit log")
+		}
+
+		// The schedule: the first pass starts it from now and measures the
+		// age; a scheduled time passed since runs the whole database.
+		now := time.Now().UTC()
+		s.maintOnce(context.Background(), now)
+		m, err := s.store.GetMaint(id)
+		if err != nil || m.Schedule != "0 3 * * 0" || m.LastScheduled.IsZero() || m.Measured.IsZero() || m.XIDAge <= 0 || m.Running != nil {
+			t.Fatalf("after the first pass: %+v %v", m, err)
+		}
+		if _, err := s.store.UpdateMaint(id, func(m *store.DBMaint) error { m.LastScheduled = now.Add(-8 * 24 * time.Hour); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		s.maintOnce(context.Background(), now.Add(time.Minute))
+		v = finished("scheduled vacuum")
+		if r := get(v, "runs", 0); get(r, "by") != "schedule" || get(r, "target") != nil {
+			t.Fatalf("scheduled run %v", r)
+		}
+		if es := s.maintEvents(now.Add(-time.Hour), nil); len(es) != 0 {
+			t.Fatalf("events of a succeeded run: %v", es)
+		}
+		// The alert and the health check read the measured age.
+		if c := s.checkWraparound(); c.Status != "ok" || !strings.Contains(c.Finding, "measured") {
+			t.Fatalf("health %+v", c)
+		}
+		if _, err := s.store.UpdateMaint(id, func(m *store.DBMaint) error { m.XIDAge = 1_200_000_000; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		conds, _ := s.alertConditions(time.Now())
+		if !slices.ContainsFunc(conds, func(c condition) bool { return c.Key == "db_wraparound/"+id && c.Project == "itmaint" }) {
+			t.Fatalf("no db_wraparound condition: %+v", conds)
+		}
+		if c := s.checkWraparound(); c.Status != "warn" || !slices.ContainsFunc(c.Items, func(i string) bool { return strings.HasPrefix(i, id) }) {
+			t.Fatalf("health %+v", c)
+		}
+		root.must(204, "DELETE", "/api/dbs/"+id, nil)
+		if m, err := s.store.GetMaint(id); err != nil || m.Index != 0 {
+			t.Fatalf("record after delete: %+v %v", m, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
