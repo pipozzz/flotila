@@ -13,7 +13,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `deploy_verified` ([deploy verification](/guide/verification)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,
 `app_wake` ([sleeping apps](/guide/sleeping)), `approval_requested`,
-`approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,
+`approval_partial`, `approval_decided` ([deploy approvals](/guide/approvals)), `access_requested`,
 `access_decided` ([just-in-time access](/guide/access)), `gitops_applied`,
 `gitops_drift` ([GitOps](/guide/gitops)), `env_expiring`, `env_expired`
 ([ephemeral environments](/guide/concepts#ephemeral-environments)), `token_expiring`,
@@ -102,8 +102,9 @@ The notify loop sends them right after the channels, from the same claimed
 list of events, so each is sent once per user. Access is checked when it
 sends: a user gets events only of projects they can see now (events of no
 project, such as `health_check_failed`, only admins), and
-`approval_requested` and `access_requested` only when they may decide
-them. Removing a user removes their preferences.
+`approval_requested`, `approval_partial` and `access_requested` only when
+they may decide them (`approval_partial`: may still approve, not having
+approved already). Removing a user removes their preferences.
 
 `token_expiring` and `token_expired` of a user's own [API tokens](/guide/sign-in#token-expiry)
 always reach that user, preferences or not: through the `via` of a
@@ -134,7 +135,8 @@ It covers the period that ends at the hour:
 - the [cost](/guide/costs) forecast for the month against the budget;
 - new [vulnerabilities](/guide/scanning);
 - environment copies and certificates of the project's domains that expire
-  within 7 days; [approvals](/guide/approvals) waiting.
+  within 7 days; [approvals](/guide/approvals) waiting, and those partly
+  approved with who approved them (`2 of 3`).
 
 With `"cost_report": true` the channels also get each finished month's
 [cost report](/guide/costs#monthly-reports) on the 1st (UTC): email with

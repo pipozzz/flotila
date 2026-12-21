@@ -14202,6 +14202,79 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("required approvals", func(t *testing.T) {
+		// A protected environment that requires two approvals (the
+		// two-person rule): distinct users, never the requester; the second
+		// applies the change; a rejection ends it.
+		root.t = t
+		const pr = "itappr2"
+		w := pr + "--prod--w"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+w, nil)
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "protected": []any{map[string]any{"environment": "prod", "required": 4}}})
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "protected": []any{map[string]any{"environment": "prod", "required": 2}}})
+		if p := root.must(200, "GET", "/api/projects", nil); !strings.Contains(fmt.Sprint(p), "required:2") {
+			t.Fatalf("project: %v", p)
+		}
+		users := map[string]map[string]any{
+			"itap2dep": {"role": "deployer", "projects": []string{pr}},
+			"itap2a":   {"role": "viewer", "bindings": []any{map[string]any{"project": pr, "role": "admin"}}},
+			"itap2b":   {"role": "viewer", "bindings": []any{map[string]any{"project": pr, "role": "admin"}}},
+		}
+		cl := map[string]*itClient{}
+		for u, body := range users {
+			root.must(200, "PUT", "/api/users/"+u, body)
+			defer root.call("DELETE", "/api/users/"+u, nil)
+			tok := root.must(200, "POST", "/api/users/"+u+"/tokens", map[string]any{"name": "it"})
+			cl[u] = &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		dep, a, b := cl["itap2dep"], cl["itap2a"], cl["itap2b"]
+		spec := map[string]any{"image": "busybox:1.37", "services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1"}}}}
+		held := dep.must(202, "PUT", "/api/apps/"+w, spec)
+		id := fmt.Sprint(get(held, "approval", "id"))
+		if fmt.Sprint(get(held, "approval", "required")) != "2" || fmt.Sprint(get(held, "approval", "missing")) != "2" {
+			t.Fatalf("held: %v", held)
+		}
+		dep.must(403, "POST", "/api/approvals/"+id+"/approve", nil) // not their own
+		r := a.must(200, "POST", "/api/approvals/"+id+"/approve", map[string]any{"comment": "first"})
+		if get(r, "status") != "partially approved" || fmt.Sprint(get(r, "missing")) != "1" || get(r, "approval", "status") != "pending" {
+			t.Fatalf("first approval: %v", r)
+		}
+		root.must(404, "GET", "/api/apps/"+w, nil) // still waiting
+		v := b.must(200, "GET", "/api/approvals/"+id, nil)
+		if fmt.Sprint(names(get(v, "approvals"), "user")) != "[itap2a]" || fmt.Sprint(get(v, "missing")) != "1" {
+			t.Fatalf("view: %v", v)
+		}
+		a.must(409, "POST", "/api/approvals/"+id+"/approve", nil) // the same user once
+		r = b.must(200, "POST", "/api/approvals/"+id+"/approve", map[string]any{"comment": "second"})
+		if get(r, "approval", "status") != "approved" || get(r, "approval", "decided_by") != "itap2b" {
+			t.Fatalf("second approval: %v", r)
+		}
+		root.must(200, "GET", "/api/apps/"+w, nil)
+		if ap, _, err := s.store.GetApproval(id); err != nil || fmt.Sprint(ap.ApproverNames()) != "[itap2a itap2b]" || ap.Body != "" {
+			t.Fatalf("decided: %+v %v", ap, err)
+		}
+		if evs := s.approvalEvents(time.Now().Add(-time.Hour)); !slices.ContainsFunc(evs, func(e event) bool {
+			return e.Event == "approval_partial" && e.Key == "approval/"+id+"/approved/itap2a"
+		}) || !slices.ContainsFunc(evs, func(e event) bool {
+			return e.Event == "approval_decided" && strings.Contains(e.Detail, "itap2a, itap2b")
+		}) {
+			t.Fatalf("events: %v", evs)
+		}
+		// One approval, then a rejection by the other approver: not applied.
+		held = dep.must(202, "PATCH", "/api/apps/"+w, map[string]any{"image": "busybox:1.36"})
+		id = fmt.Sprint(get(held, "approval", "id"))
+		b.must(200, "POST", "/api/approvals/"+id+"/approve", nil)
+		if r := a.must(200, "POST", "/api/approvals/"+id+"/reject", map[string]any{"comment": "no"}); get(r, "status") != "rejected" {
+			t.Fatalf("reject: %v", r)
+		}
+		b.must(409, "POST", "/api/approvals/"+id+"/approve", nil)
+		if app := root.must(200, "GET", "/api/apps/"+w, nil); fmt.Sprint(get(app, "app", "image")) != "busybox:1.37" {
+			t.Fatalf("rejected change applied: %v", get(app, "app", "image"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

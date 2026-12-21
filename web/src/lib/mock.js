@@ -8,7 +8,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }] }, protected: [{ environment: 'production', approvers: 'release' }],
+  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }] }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
     access: { max_hours: 8, approvers: 'release', break_glass: true },
@@ -1826,7 +1826,7 @@ function mockOncall(method, p, url, body) {
       if (body.quiet && body.quiet.from === body.quiet.to) fail(422, 'quiet: from and to as HH:MM, not equal')
       myNotify = { subscriptions: (body.subscriptions ?? []).map((s) => ({ ...s, via: s.via?.length ? s.via : ['email'] })), ...(body.quiet ? { quiet: body.quiet } : {}) }
     }
-    return { ...structuredClone(myNotify), events: ['alerts', 'deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_failed', 'update_available', 'vulnerabilities_found', 'approval_requested', 'approval_decided', 'deploy_verified', 'access_requested', 'access_decided', 'gitops_failed', 'env_expiring', 'token_expiring', 'token_expired'],
+    return { ...structuredClone(myNotify), events: ['alerts', 'deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'deploy_succeeded', 'build_succeeded', 'rollout_failed', 'update_available', 'vulnerabilities_found', 'approval_requested', 'approval_partial', 'approval_decided', 'deploy_verified', 'access_requested', 'access_decided', 'gitops_failed', 'env_expiring', 'token_expiring', 'token_expired'],
       contacts: myContacts.map((c) => c.kind), email: myContacts.some((c) => c.kind === 'email') }
   }
   return undefined
@@ -3420,7 +3420,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     const lines = [`Deploys: ${day ? 3 : 18}, 1 failed (change failure rate ${day ? '33.33' : '5.56'}%)`, `Builds: ${day ? 4 : 21}, 2 failed`,
       'Alerts: 3 fired, 3 resolved in 12 min on average (service_down shop/production/api ×2, error_rate shop/production/web ×1)',
       'Incidents: 1 opened, 1 resolved', 'Uptime: api 99.98%, home 100%', 'SLOs: shop/production/web availability 99.9%: 71% budget left',
-      'Cost: 184.20 EUR a month (92.1% of the 200.00 budget)', 'Expires: environment qa-42 on ' + new Date(Date.now() + 2 * 86400e3).toUTCString().slice(0, 22), 'Approvals waiting: 1']
+      'Cost: 184.20 EUR a month (92.1% of the 200.00 budget)', 'Expires: environment qa-42 on ' + new Date(Date.now() + 2 * 86400e3).toUTCString().slice(0, 22), 'Approvals waiting: 3',
+      'Partly approved: deploy build 20261219-101500-4f2a of shop/production/web in production, 1 of 2 (jana)']
     const title = `${day ? 'Daily' : 'Weekly'} digest: ${pr.name} (${fmt(from)} – ${fmt(to)})`
     const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
     const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;color:#1f2328;padding:16px"><h2 style="font-size:18px">${esc(title)}</h2><table style="border-collapse:collapse;width:100%;font-size:14px">` +
@@ -4702,16 +4703,18 @@ function badgesMock(method, project, id, body) {
 const approvals = [
   { id: 'ap-3f9c21a0b7d4', project: 'shop', environment: 'production', kind: 'app', target: 'shop--production--api', action: 'update',
     summary: 'update app shop/production/api', fields: ['image', 'env.STRIPE_KEY'], method: 'PUT', path: '/api/apps/shop--production--api',
-    requested_by: 'dana', via: 'token', requested: hoursAgo(0.4), status: 'pending', approvers: 'release', stale: true },
+    requested_by: 'dana', via: 'token', requested: hoursAgo(0.4), status: 'pending', approvers: 'release', stale: true, required: 2, missing: 2 },
   { id: 'ap-5b20e7c1d9aa', project: 'shop', environment: 'production', kind: 'build', target: 'shop--production--web', action: 'deploy',
     summary: 'deploy build 20261219-101500-4f2a of shop/production/web', method: 'POST', path: '/api/apps/shop--production--web/builds/20261219-101500-4f2a/deploy',
-    requested_by: 'git push', via: 'git', requested: hoursAgo(0.1), status: 'pending', approvers: 'release' },
+    requested_by: 'git push', via: 'git', requested: hoursAgo(0.1), status: 'pending', approvers: 'release', required: 2, missing: 1,
+    approvals: [{ user: 'jana', at: hoursAgo(0.05), comment: 'commits look fine' }] },
   { id: 'ap-81be0c5521fa', project: 'shop', environment: 'production', kind: 'rollout', target: 'tier=web', action: 'rollout',
     summary: 'rollout to apps labeled tier=web', fields: ['image'], method: 'POST', path: '/api/rollouts',
-    requested_by: 'marek', via: 'session', requested: hoursAgo(3), status: 'pending', approvers: 'release' },
+    requested_by: 'marek', via: 'session', requested: hoursAgo(3), status: 'pending', approvers: 'release', required: 2, missing: 2 },
   { id: 'ap-0d77e2c94b13', project: 'shop', environment: 'production', kind: 'app', target: 'shop--production--worker', action: 'update',
     summary: 'change app shop/production/worker', fields: ['services'], method: 'PATCH', path: '/api/apps/shop--production--worker',
-    requested_by: 'dana', via: 'token', requested: hoursAgo(26), status: 'approved', decided_by: 'admin', decided: hoursAgo(25), comment: 'after the sale', approvers: 'release' },
+    requested_by: 'dana', via: 'token', requested: hoursAgo(26), status: 'approved', decided_by: 'admin', decided: hoursAgo(25), comment: 'after the sale', approvers: 'release',
+    required: 2, approvals: [{ user: 'jana', at: hoursAgo(25.5) }, { user: 'admin', at: hoursAgo(25), comment: 'after the sale' }] },
   { id: 'ap-c4a1f93e07b2', project: 'shop', environment: 'production', kind: 'database', target: 'shop--production--db', action: 'update',
     summary: 'update database shop/production/db', fields: ['memory_mb'], method: 'PUT', path: '/api/dbs/shop--production--db',
     requested_by: 'marek', via: 'session', requested: hoursAgo(50), status: 'rejected', decided_by: 'admin', decided: hoursAgo(49), comment: 'needs a maintenance window', approvers: 'release' },
@@ -4736,8 +4739,17 @@ function approvalsMock(method, p, body, url) {
   const a = approvals.find((x) => x.id === m?.[1]) ?? fail(404, 'no such approval')
   if (!m[2]) return view(a)
   if (a.status !== 'pending') fail(409, `the change is ${a.status}`)
-  if (m[2] === 'approve' && a.stale && !body?.force) fail(409, `${a.target.replaceAll('--', '/')} changed since ${a.requested_by} asked for this change: review it again and approve with force to apply it anyway`, { stale: true })
+  if (m[2] === 'approve' && a.stale && !body?.force && (a.approvals?.length ?? 0) + 1 >= (a.required ?? 1)) fail(409, `${a.target.replaceAll('--', '/')} changed since ${a.requested_by} asked for this change: review it again and approve with force to apply it anyway`, { stale: true })
+  if (m[2] === 'approve') {
+    // Required approvals: each user once; the last one applies the change.
+    if ((a.approvals ?? []).some((v) => v.user === 'admin')) fail(409, `you approved this change already (${a.approvals.length} of ${a.required ?? 1}): ${a.missing} more approval(s) needed`)
+    a.approvals = [...(a.approvals ?? []), { user: 'admin', at: new Date().toISOString(), ...(body?.comment ? { comment: body.comment } : {}) }]
+    a.missing = Math.max(0, (a.required ?? 1) - a.approvals.length)
+    if (a.missing > 0) return { approval: view(a), status: 'partially approved', approvals: a.approvals.length, required: a.required, missing: a.missing,
+      message: `approved ${a.approvals.length} of ${a.required}: ${a.missing} more approval(s) needed` }
+  }
   delete a.stale
+  delete a.missing
   Object.assign(a, { status: m[2] === 'approve' ? 'approved' : 'rejected', decided_by: 'admin', decided: new Date().toISOString(), comment: body?.comment ?? '' })
   return m[2] === 'approve' ? { approval: view(a), result: {} } : view(a)
 }

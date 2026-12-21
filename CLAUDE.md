@@ -509,7 +509,10 @@ in `flotila/approvals/` and answered 202, approving replays the request
 through the same handler as the approver, a stale one (target changed,
 spec fingerprint) needs `force`, pushed builds there wait as approvals,
 `flotila approvals`, apply lists waiting changes; `server/approvals.go`, `store/approvals.go`,
-docs/guide/approvals.md); deploy freezes (a project's `freezes`: recurring cron +
+docs/guide/approvals.md; required approvals: a protected environment's `required` 1-3, votes
+`approvals [{user,at}]` added check-and-set per distinct user (never the requester, teams
+count per member), the last one replays as that approver, any rejection ends it, stale/force
+checked on the last, `approval_partial` events, partly approved ones in the digest); deploy freezes (a project's `freezes`: recurring cron +
 duration or from/until windows per environment, 423 for deployers in the
 approvals gate, held in protected environments, `?override_freeze=true`
 for admins in the audit log, rollout batches and pushed builds wait;

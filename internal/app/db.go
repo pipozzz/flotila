@@ -807,6 +807,20 @@ type TerminalPolicy struct {
 type ProtectedEnv struct {
 	Environment string `json:"environment"`
 	Approvers   string `json:"approvers,omitempty"`
+	// Required: how many distinct users approve a change (1-3; 0, as in
+	// records from before it, is 1). The two-person rule is 2.
+	Required int `json:"required,omitempty"`
+}
+
+// MaxRequiredApprovals: the most approvals an environment can require.
+const MaxRequiredApprovals = 3
+
+// RequiredApprovals is how many approvals a change there needs (at least 1).
+func (pe *ProtectedEnv) RequiredApprovals() int {
+	if pe == nil || pe.Required < 1 {
+		return 1
+	}
+	return pe.Required
 }
 
 // teamNameRe: like auth.ValidTeamName (app does not import auth).
@@ -882,6 +896,9 @@ func (p *Project) Validate() error {
 		}
 		if pe.Approvers != "" && !teamNameRe.MatchString(pe.Approvers) {
 			errs = append(errs, fmt.Errorf("protected: approvers %q is not a team name", pe.Approvers))
+		}
+		if pe.Required < 0 || pe.Required > MaxRequiredApprovals {
+			errs = append(errs, fmt.Errorf("protected: %s: required approvals must be 1-%d", pe.Environment, MaxRequiredApprovals))
 		}
 	}
 	errs = append(errs, p.validateFreezes()...)

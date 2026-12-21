@@ -221,7 +221,8 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "mode":"empty"|"backup"|"seed","max_age","app","command"} or
                                  {"app","mode":"volumes","max_age","skip_services"}]}: see
                                  [Pull request previews](/guide/previews)
-                                 "protected":[{"environment","approvers"}]: deploy approvals
+                                 "protected":[{"environment","approvers","required"}]: deploy
+                                 approvals, required 1-3 approvals from distinct users (default 1)
                                  (an admin of the project; omitted keeps them, [] removes them),
                                  see [Deploy approvals](/guide/approvals)
                                  "freezes":[{"environments","cron","duration","time_zone","from",
@@ -698,14 +699,21 @@ GET    /api/approvals            changes waiting in protected environments and t
                                  first; never the request body (see [Deploy approvals](/guide/approvals))
 GET    /api/approvals/{id}       one: {"id","project","environment","kind","target","action",
                                  "summary","fields","requested_by","requested","status","expires",
-                                 "decided_by","decided","comment","error","approvers","stale"};
-                                 stale: the target changed since the request
+                                 "decided_by","decided","comment","error","approvers","stale",
+                                 "approvals":[{"user","at","comment"}],"required","missing"};
+                                 stale: the target changed since the request; missing: approvals
+                                 still needed
 GET    /api/approvals/{id}/diff  a waiting change to an app or a pushed build: {"changes",
                                  "commits"} as in /api/apps/{id}/deploys/diff
 POST   /api/approvals/{id}/approve  {"comment","force"}: apply it as it was asked for → {"approval",
                                  "result"} (an admin of the project or a member of the approvers
                                  team, not who asked; the change's status code when it fails);
-                                 a stale one answers 409 {"error","stale":true} unless force
+                                 a stale one answers 409 {"error","stale":true} unless force.
+                                 Below the environment's required count the approval is only
+                                 recorded → {"approval","status":"partially approved","approvals",
+                                 "required","missing","message"}; the one that reaches it applies
+                                 the change as that approver (stale/force checked then); the same
+                                 user twice answers 409
 POST   /api/approvals/{id}/reject   {"comment"}: drop it (approvers), or withdraw it (who asked)
                                  A deployer's write in a protected environment (PUT/PATCH/DELETE
                                  app, PUT database, env groups, rollouts, release retry, build

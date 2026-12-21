@@ -27,15 +27,22 @@
   const decided = $derived((list ?? []).filter((a) => a.status !== 'pending'))
   const mine = (a) => a.requested_by === session.me?.name
   const mayDecide = (a) => !mine(a) && (can.admin(a.project) || (a.approvers && (session.me?.teams ?? []).includes(a.approvers)))
+  // Required approvals (two-person rule): who approved so far, what is missing.
+  const votes = (a) => a.approvals ?? []
+  const approvedByMe = (a) => votes(a).some((v) => v.user === session.me?.name)
+  const required = (a) => Math.max(1, a.required ?? 1)
 
   async function decide(a, how) {
     busy = a.id
     try {
       const comment = comments[a.id]?.trim() || undefined
       if (how === 'approve') {
-        await api.approve(a.id, comment, a.stale)
-        toast(`Approved and applied: ${a.summary}`)
-        refresh()
+        const r = await api.approve(a.id, comment, a.stale)
+        if (r?.status === 'partially approved') toast(`Approved ${r.approvals} of ${r.required}: ${r.missing === 1 ? 'one more approval' : `${r.missing} more approvals`} needed`)
+        else {
+          toast(`Approved and applied: ${a.summary}`)
+          refresh()
+        }
       } else {
         await api.rejectApproval(a.id, comment)
         toast(mine(a) ? `Withdrawn: ${a.summary}` : `Rejected: ${a.summary}`)
@@ -71,7 +78,8 @@
   <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Approvals</h1>
   <p class="mt-1 max-w-3xl text-[13.5px] text-muted">
     Changes deployers asked for in protected environments. Approving one applies it exactly as it was asked for; a pending change expires after 7 days.
-    Project admins (and the environment's approvers team) decide; nobody approves their own change.
+    Project admins (and the environment's approvers team) decide; nobody approves their own change. An environment can require two or three approvals from different people:
+    the last one applies the change, any rejection ends it.
     {#if can.admin()}Protect an environment in the project's settings.{/if}
   </p>
 
@@ -96,6 +104,16 @@
                 {#if a.expires} · expires <time datetime={a.expires} title={fullTime(a.expires)}>{new Date(a.expires).toLocaleDateString('en', { month: 'short', day: 'numeric' })}</time>{/if}
                 {#if a.approvers} · approvers: admins, team <span class="mono">{a.approvers}</span>{/if}
               </p>
+              {#if required(a) > 1}
+                <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px]" aria-label="Approvals {votes(a).length} of {required(a)}">
+                  <span class="flex gap-0.5" aria-hidden="true">{#each Array(required(a)) as _, i (i)}<span class="h-1.5 w-4 rounded-full {i < votes(a).length ? 'bg-ok' : 'bg-surface-2 ring-1 ring-line'}"></span>{/each}</span>
+                  <span class="font-medium">{votes(a).length} of {required(a)} approvals</span>
+                  {#each votes(a) as v (v.user)}
+                    <span class="chip !text-[11px]" title={fullTime(v.at) + (v.comment ? ` · “${v.comment}”` : '')}><Icon name="check" class="size-3 text-ok" />{v.user}</span>
+                  {/each}
+                  {#if a.missing}<span class="text-muted">· {a.missing} more needed{#if approvedByMe(a)}, from someone else{/if}</span>{/if}
+                </p>
+              {/if}
               {#if a.fields?.length}
                 <p class="mt-1.5 flex flex-wrap gap-1">{#each a.fields as f (f)}<span class="chip mono !text-[11px]">{f}</span>{/each}</p>
               {/if}
@@ -116,7 +134,7 @@
               <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                 <input class="input h-8 w-full text-[12.5px] sm:w-52" placeholder="Comment (optional)" aria-label="Comment on {a.summary}" bind:value={comments[a.id]} maxlength="500" />
                 {#if mayDecide(a)}
-                  <button type="button" class="btn-primary h-8" disabled={busy === a.id} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />{a.stale ? 'Approve anyway' : 'Approve'}</button>
+                  <button type="button" class="btn-primary h-8" disabled={busy === a.id || approvedByMe(a)} title={approvedByMe(a) ? 'You approved it already: another approver gives the next approval' : undefined} onclick={() => decide(a, 'approve')}><Icon name="check" class="size-3.5" />{approvedByMe(a) ? 'Approved' : a.stale && a.missing <= 1 ? 'Approve anyway' : 'Approve'}</button>
                   <button type="button" class="btn-danger h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Reject</button>
                 {:else}
                   <button type="button" class="btn-outline h-8" disabled={busy === a.id} onclick={() => decide(a, 'reject')}>Withdraw</button>
@@ -144,7 +162,8 @@
           <div class="min-w-0 flex-1">
             <p class="text-[13.5px]">{a.summary} <span class="mono text-[12px] text-muted">{a.project}/{a.environment}</span></p>
             <p class="mt-0.5 text-[12.5px] text-muted">
-              asked by {a.requested_by}{#if a.decided_by} · {a.status === 'rejected' && a.decided_by === a.requested_by ? 'withdrawn' : a.status} by {a.decided_by}{/if}
+              asked by {a.requested_by}{#if a.decided_by} · {a.status === 'rejected' && a.decided_by === a.requested_by ? 'withdrawn' : a.status} by {(a.status === 'approved' || a.status === 'failed') && votes(a).length > 1 ? votes(a).map((v) => v.user).join(', ') : a.decided_by}{/if}
+              {#if a.status === 'rejected' && votes(a).length} · after {votes(a).length} of {required(a)} approvals ({votes(a).map((v) => v.user).join(', ')}){/if}
               {#if a.comment && a.comment !== 'withdrawn'} · “{a.comment}”{/if}
             </p>
             {#if a.error}<p class="mt-0.5 break-words text-[12.5px] text-bad">{a.error}</p>{/if}

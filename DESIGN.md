@@ -1993,6 +1993,20 @@ deploy as an approval of the build (the ID is a hash of app and build,
 so every replica writes the same record; a newer build supersedes it)
 and marks the build as acted on, so it is held once. Expiry (7 days) is applied lazily when the list is read, so there
 is no loop; the notify loop picks requests and decisions up as events.
+- Required approvals (`protected[].required`, 1-3; old records 0 = 1)
+  keep one record per change: the approvals are a list of `{user, at}` on
+  it, each added with the same check-and-set as the decision, and a
+  conflicting approver re-reads and counts again (up to five times), so
+  two at once neither lose a vote nor both replay. Votes are per user
+  name, never per team, so a team cannot be the second person. The count
+  is read from the project at each approval (not frozen at request time)
+  so an admin who raises it covers what already waits; the final count is
+  stored on the record for its history. The last approver replays the
+  request as themselves, exactly like a single approval, so nothing about
+  the replay (roles, audit, freezes) changed; staleness and `force` are
+  checked only then, because an earlier approval applies nothing. Partial
+  approvals are events derived from the votes' times (`approval_partial`,
+  keyed by approval and user), not a separate log.
 ### Just-in-time access
 
 Elevations are requests in one variable, `flotila/access` (an item per

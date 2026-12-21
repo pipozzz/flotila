@@ -52,6 +52,7 @@ type apiPreviewData struct {
 type protectedModel struct {
 	Environment types.String `tfsdk:"environment"`
 	Approvers   types.String `tfsdk:"approvers"`
+	Required    types.Int64  `tfsdk:"required"`
 }
 
 type freezeModel struct {
@@ -222,6 +223,7 @@ type apiProject struct {
 	Protected []struct {
 		Environment string `json:"environment"`
 		Approvers   string `json:"approvers,omitempty"`
+		Required    int64  `json:"required,omitempty"`
 	} `json:"protected,omitempty"`
 	Freezes    []apiFreeze    `json:"freezes,omitempty"`
 	Signatures *apiSignatures `json:"signatures,omitempty"`
@@ -268,6 +270,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
 					"environment": schema.StringAttribute{Required: true},
 					"approvers":   schema.StringAttribute{Optional: true, Description: "A team whose members approve too (project admins always do)."},
+					"required":    schema.Int64Attribute{Optional: true, Description: "Approvals a change needs from different people (1-3, default 1; 2 is the two-person rule). The last approval applies the change."},
 				}}},
 			"freezes": schema.ListNestedAttribute{Optional: true,
 				Description: "Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project.",
@@ -377,6 +380,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			e := map[string]any{"environment": pe.Environment.ValueString()}
 			if v := strPtr(pe.Approvers); v != nil && *v != "" {
 				e["approvers"] = *v
+			}
+			if v := intPtr(pe.Required); v != nil && *v > 0 {
+				e["required"] = *v
 			}
 			prot = append(prot, e)
 		}
@@ -527,11 +533,11 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	if m.Protected != nil { // only when managed here
 		prot := []protectedModel{}
 		for i, pe := range p.Protected {
-			appr := types.StringNull()
+			appr, req := types.StringNull(), types.Int64Null()
 			if i < len(m.Protected) {
-				appr = m.Protected[i].Approvers
+				appr, req = m.Protected[i].Approvers, m.Protected[i].Required
 			}
-			prot = append(prot, protectedModel{Environment: types.StringValue(pe.Environment), Approvers: optString(pe.Approvers, appr)})
+			prot = append(prot, protectedModel{Environment: types.StringValue(pe.Environment), Approvers: optString(pe.Approvers, appr), Required: optInt(pe.Required, req)})
 		}
 		m.Protected = prot
 	}

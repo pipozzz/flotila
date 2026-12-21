@@ -5,7 +5,7 @@ export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
   { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'release_failed'] },
   { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available'] },
-  { label: 'Approvals', types: ['approval_requested', 'approval_decided'] },
+  { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'terminal_session'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed'] },
@@ -21,7 +21,7 @@ export function eventTone(t, e) {
   if (t === 'audit') return e && e.status >= 400 ? 'text-bad bg-bad/10' : 'text-muted bg-surface-2'
   if (alertTypes.includes(t)) return e?.resolved ? 'text-ok bg-ok/10' : 'text-warn bg-warn/10'
   if (t.endsWith('_failed')) return 'text-bad bg-bad/10'
-  if (t === 'approval_requested') return 'text-info bg-info/10'
+  if (t === 'approval_requested' || t === 'approval_partial') return 'text-info bg-info/10'
   if (t === 'approval_decided') return /: (rejected|failed|expired)/.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'access_requested') return 'text-info bg-info/10'
   if (t === 'access_break_glass') return 'text-bad bg-bad/10'

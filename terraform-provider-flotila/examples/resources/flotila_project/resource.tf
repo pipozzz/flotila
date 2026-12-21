@@ -4,7 +4,7 @@ resource "flotila_project" "shop" {
   environments = ["production", "staging"]
 
   # Deployers' changes to production wait for an approval.
-  protected = [{ environment = "production", approvers = "release" }]
+  protected = [{ environment = "production", approvers = "release", required = 2 }]
 
   # No deploys to production over the weekend, none anywhere over the holidays.
   freezes = [

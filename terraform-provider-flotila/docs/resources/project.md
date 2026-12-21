@@ -19,7 +19,7 @@ resource "flotila_project" "shop" {
   environments = ["production", "staging"]
 
   # Deployers' changes to production wait for an approval.
-  protected = [{ environment = "production", approvers = "release" }]
+  protected = [{ environment = "production", approvers = "release", required = 2 }]
 
   # No deploys to production over the weekend, none anywhere over the holidays.
   freezes = [
@@ -170,6 +170,7 @@ Required:
 Optional:
 
 - `approvers` (String) A team whose members approve too (project admins always do).
+- `required` (Number) Approvals a change needs from different people (1-3, default 1; 2 is the two-person rule). The last approval applies the change.
 
 
 <a id="nestedatt--quota"></a>

@@ -140,17 +140,17 @@
   }
 
   // ---- protected environments (deploy approvals) ----
-  let prot = $state({}) // env -> { on, approvers }
+  let prot = $state({}) // env -> { on, approvers, required }
   let protBusy = $state(false)
   let teams = $state([])
   api.teams().then((t) => (teams = t.map((x) => x.name))).catch(() => {})
   const protFrom = (pp) => Object.fromEntries(pp.environments.filter((e) => !isPreview(e)).map((e) => {
     const pe = pp.protected?.find((x) => x.environment === e)
-    return [e, { on: !!pe, approvers: pe?.approvers ?? '' }]
+    return [e, { on: !!pe, approvers: pe?.approvers ?? '', required: pe?.required || 1 }]
   }))
   $effect(() => { if (p) { const v = protFrom(p); untrack(() => (prot = v)) } })
-  const protList = $derived(Object.entries(prot).filter(([, v]) => v.on).map(([environment, v]) => ({ environment, ...(v.approvers.trim() ? { approvers: v.approvers.trim() } : {}) })))
-  const protChanged = $derived(!!p && JSON.stringify(protList) !== JSON.stringify((p.protected ?? []).map((x) => ({ environment: x.environment, ...(x.approvers ? { approvers: x.approvers } : {}) }))))
+  const protList = $derived(Object.entries(prot).filter(([, v]) => v.on).map(([environment, v]) => ({ environment, ...(v.approvers.trim() ? { approvers: v.approvers.trim() } : {}), ...(+v.required > 1 ? { required: +v.required } : {}) })))
+  const protChanged = $derived(!!p && JSON.stringify(protList) !== JSON.stringify((p.protected ?? []).map((x) => ({ environment: x.environment, ...(x.approvers ? { approvers: x.approvers } : {}), ...(x.required > 1 ? { required: x.required } : {}) }))))
   async function saveProt(e) {
     e.preventDefault()
     protBusy = true
@@ -325,7 +325,7 @@
       <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warn/10 text-warn"><Icon name="check" class="size-5" /></span>
       <div class="min-w-0 flex-1">
         <h2 id="h-prot" class="text-[15px] font-semibold">Deploy approvals</h2>
-        <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly.</p>
+        <p class="mt-0.5 text-[13px] text-muted">In a protected environment, what a deployer changes (apps, databases, env groups, rollouts, deploying a build, <code class="mono">flotila apply</code>) waits on the <a class="text-accent hover:underline" href={href.approvals()}>Approvals</a> page until a project admin, or a member of the approvers team, accepts it. Admins deploy directly. Require two or three approvals for the two-person rule: different people each approve, and the last one applies the change.</p>
       </div>
     </div>
     <ul class="mt-4 divide-y divide-line rounded-lg border border-line">
@@ -334,7 +334,12 @@
           <Toggle bind:checked={prot[e].on} id="prot-{e}" label="Protect {e}" />
           <span class="mono min-w-24 text-[13.5px] font-medium">{e}</span>
           {#if prot[e].on}
-            <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted">Approvers team
+            <label class="ml-auto flex items-center gap-2 text-[12.5px] text-muted">Approvals
+              <select class="input h-8 w-20 text-[12.5px]" bind:value={prot[e].required} aria-label="Approvals required in {e}">
+                {#each [1, 2, 3] as n (n)}<option value={n}>{n}</option>{/each}
+              </select>
+            </label>
+            <label class="flex items-center gap-2 text-[12.5px] text-muted">Approvers team
               <input class="input mono h-8 w-44 text-[12.5px]" list="prot-teams" bind:value={prot[e].approvers} placeholder="admins only" aria-label="Approvers team of {e}" />
             </label>
           {/if}

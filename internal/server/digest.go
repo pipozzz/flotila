@@ -66,7 +66,18 @@ type digestReport struct {
 	Vulnerabilities []string       `json:"vulnerabilities"`           // the scans' findings in the period
 	Expiring        []digestExpiry `json:"expiring"`                  // environments and certificates in the next 7 days
 	Approvals       int            `json:"approvals_waiting"`
-	Errors          []string       `json:"errors,omitempty"` // parts that could not be read
+	// Partial: waiting changes some (not all) of their approvers approved.
+	Partial []digestPartial `json:"approvals_partial,omitempty"`
+	Errors  []string        `json:"errors,omitempty"` // parts that could not be read
+}
+
+// digestPartial: a waiting change with some of its approvals.
+type digestPartial struct {
+	ID          string   `json:"id"`
+	Environment string   `json:"environment"`
+	Summary     string   `json:"summary"`
+	ApprovedBy  []string `json:"approved_by"`
+	Required    int      `json:"required"`
 }
 
 type digestUptime struct {
@@ -304,6 +315,13 @@ scan:
 		for _, a := range as {
 			if a.Project == project && a.Status == "pending" {
 				r.Approvals++
+				if len(a.Approvals) > 0 {
+					p := digestPartial{ID: a.ID, Environment: a.Environment, Summary: a.Summary, ApprovedBy: a.ApproverNames(), Required: a.Required}
+					if pe := s.protectionFor(a); pe != nil {
+						p.Required = pe.RequiredApprovals()
+					}
+					r.Partial = append(r.Partial, p)
+				}
 			}
 		}
 	}
@@ -421,6 +439,9 @@ func (r *digestReport) lines() []string {
 	}
 	if r.Approvals > 0 {
 		l = append(l, fmt.Sprintf("Approvals waiting: %d", r.Approvals))
+	}
+	for _, p := range r.Partial {
+		l = append(l, fmt.Sprintf("Partly approved: %s in %s, %d of %d (%s)", p.Summary, p.Environment, len(p.ApprovedBy), p.Required, strings.Join(p.ApprovedBy, ", ")))
 	}
 	for _, e := range r.Errors {
 		l = append(l, "(not included: "+e+")")
