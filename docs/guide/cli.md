@@ -85,6 +85,29 @@ flotila exec -task otel                    # a shell in a running sidecar
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
 
+### Live usage (top)
+
+`flotila top` shows a table of services and databases that redraws every
+two seconds: instances running of desired, CPU (MHz) and memory used now
+against what they reserve (with the extra a [`memory_max_mb`](/guide/concepts#memory-above-the-reservation)
+allows after `+`), restarts of the current instances and the state. The
+first line sums it up. One API request per refresh
+([`GET /api/usage`](/reference/api)), scoped to the projects you see.
+
+```sh
+flotila top                                # every project you can see, busiest CPU first
+flotila top -p shop -e production -sort mem
+flotila top -sort restarts -n 10s          # -n: a duration or seconds (at least 500ms)
+flotila top -once                          # print one table and exit (also when piped)
+flotila top -p shop -json                  # the rows as JSON, for scripts
+```
+
+`-sort` is `cpu` (the default), `mem`, `restarts` or `name`. Lines are cut
+to the terminal's width; Ctrl-C quits and shows the cursor again. CPU and
+memory used come from the metrics (Components → Autoscaler and metrics);
+without them those columns show `-` and the table says why. The project
+page's **Live usage** card shows the same rows.
+
 ### Copying files
 
 `flotila cp SRC DST` copies files to or from a running instance. One side

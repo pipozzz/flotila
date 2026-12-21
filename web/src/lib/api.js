@@ -337,6 +337,9 @@ export const api = {
   // Quota and usage: { quota (cpu, memory_mb, apps, databases, volumes, volume_gb), reserved (+ volume_bytes measured),
   // environments: {env: {reserved, running}}, running, running_error, volumes }
   projectUsage: (name) => req('GET', `/api/projects/${enc(name)}/usage`),
+  // Live usage per service and database (flotila top): { at, rows: [{kind, id, project, environment, name, service,
+  // db_kind, status, running, desired, cpu, cpu_reserved, memory_mb, memory_reserved_mb, memory_max_mb, restarts}], metrics_error }
+  usage: (project, environment) => req('GET', `/api/usage?${new URLSearchParams(Object.entries({ project, environment }).filter(([, v]) => v))}`),
   globalPolicies: () => req('GET', '/api/policies'),
   putGlobalPolicies: (policies) => req('PUT', '/api/policies', { policies }),
   policyViolations: (name) => req('GET', `/api/projects/${enc(name)}/policies/violations`),

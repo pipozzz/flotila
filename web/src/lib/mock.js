@@ -3705,6 +3705,31 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     }
     return { project: pr.name, pricing, items, environments, total, budget, savings: { range: '7d', cpu: sv.cpu, memory_mb: sv.memory_mb, cost: price(sv.cpu, sv.memory_mb, 0) } }
   }
+  if (p === '/api/usage') {
+    // Live usage: each service and database, used now about a third of the CPU and half of the memory it reserves.
+    const qp = url.searchParams.get('project'), qe = url.searchParams.get('environment')
+    if (qp && !projects.some((x) => x.name === qp)) fail(404, 'no such project')
+    const keep = (x) => (!qp || x.project === qp) && (!qe || x.environment === qe)
+    const wob = (s, k) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 97, k) / 97
+    const rows = []
+    for (const a of apps.filter(keep)) {
+      for (const sv of a.services ?? []) {
+        const desired = sv.count ?? 1, running = sv.running ?? desired, cpu = sv.cpu || 200, mem = sv.memory_mb || 256
+        const k = a.id + sv.name
+        rows.push({ kind: 'app', id: a.id, project: a.project, environment: a.environment, name: a.name, service: sv.name, status: a.status ?? 'running',
+          running, desired, cpu: Math.round(running * cpu * (0.1 + 0.6 * wob(k, 1))), cpu_reserved: desired * cpu,
+          memory_mb: Math.round(running * mem * (0.3 + 0.5 * wob(k, 7))), memory_reserved_mb: desired * mem,
+          ...(sv.memory_max_mb ? { memory_max_mb: desired * sv.memory_max_mb } : {}), restarts: wob(k, 3) > 0.85 ? 4 : 0 })
+      }
+    }
+    for (const d of dbs.filter(keep)) {
+      const n = 1 + (d.replicas ?? 0)
+      rows.push({ kind: 'db', id: d.id, project: d.project, environment: d.environment, name: d.name, db_kind: d.kind, status: d.status ?? 'running',
+        running: n, desired: n, cpu: Math.round(n * 500 * (0.05 + 0.4 * wob(d.id, 5))), cpu_reserved: n * 500,
+        memory_mb: Math.round(n * 512 * (0.4 + 0.5 * wob(d.id, 9))), memory_reserved_mb: n * 512, restarts: 0 })
+    }
+    return { at: new Date().toISOString(), rows }
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/usage$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     const zero = () => ({ cpu: 0, memory_mb: 0, apps: 0, databases: 0, volumes: 0 })

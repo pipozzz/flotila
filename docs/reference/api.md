@@ -307,6 +307,14 @@ GET    /api/projects/{project}/usage  reserved CPU, memory, apps, databases, vol
                                  "volumes" (largest first); quota.volume_gb is checked against
                                  reserved.volume_bytes (a volume not measured yet counts 0), see
                                  [Quotas](/guide/concepts#quotas-and-usage)
+GET    /api/usage?project=&environment=  live usage (viewer; projects the caller sees,
+                                 a project not seen 404): {"at","rows":[{kind:app|db,id,
+                                 project,environment,name,service (apps),db_kind (dbs),status,
+                                 running,desired,cpu,cpu_reserved (MHz),memory_mb,
+                                 memory_reserved_mb,memory_max_mb,restarts}],"metrics_error"};
+                                 one row per app service and per database, used = summed over
+                                 the running instances from the metrics (cpu/memory_mb absent
+                                 without them), restarts of the current instances; `flotila top`
 GET    /api/projects/{project}/map?environment=&range=1h  the service map: {"nodes":[{id,
                                  kind:edge|app|database|external,name,status,services,detail}],
                                  "edges":[{from,to,kind:route|link|reference|trace,labels,service,

@@ -37,7 +37,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "tokens": cmdTokens, "invites": cmdInvites, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "cp": cmdCp, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -209,6 +209,10 @@ const devUsage = `
                                                overview), or its first domain (-site),
                                                in the browser; -print only prints it;
                                                a TERM is searched for (any name)
+  flotila top [-p P] [-e E] [-sort cpu|mem|restarts|name] [-n 2s] [-once] [-json]
+                                               live CPU, memory, instances and restarts
+                                               of services and databases against what
+                                               they reserve, redrawn every -n
   flotila completion bash|zsh|fish             the shell completion script (commands,
                                                flags, app/database/project names)
   flotila gitops PROJECT [sync [-apply]]      the project's sync from flotila.yaml in
