@@ -127,12 +127,15 @@ type Service struct {
 	// ["bundle", "exec", "sidekiq"]. Empty = the image's own.
 	Command []string `json:"command,omitempty"`
 	// Port the service listens on for HTTP; 0 = no traffic (a worker).
-	Port     int      `json:"port,omitempty"`
-	Domains  []string `json:"domains,omitempty"`
-	Health   string   `json:"health_path,omitempty"`
-	Count    int      `json:"count"`
-	CPU      int      `json:"cpu,omitempty"`
-	MemoryMB int      `json:"memory_mb,omitempty"`
+	Port    int      `json:"port,omitempty"`
+	Domains []string `json:"domains,omitempty"`
+	Health  string   `json:"health_path,omitempty"`
+	// Check: the service's own health check (type, timing, restarts;
+	// health.go). Without one: HTTP GET on health_path.
+	Check    *HealthCheck `json:"health,omitempty"`
+	Count    int          `json:"count"`
+	CPU      int          `json:"cpu,omitempty"`
+	MemoryMB int          `json:"memory_mb,omitempty"`
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
@@ -452,9 +455,7 @@ func (sv *Service) validate() []error {
 			errs = append(errs, errors.New(pre+"requests_per_second needs domains"))
 		}
 	}
-	if sv.Port > 0 && sv.TCPPort == 0 && !strings.HasPrefix(sv.Health, "/") {
-		errs = append(errs, errors.New(pre+"health_path must start with /"))
-	}
+	errs = append(errs, sv.validateHealth(pre)...)
 	if sv.Count < 0 || sv.Count > 100 {
 		errs = append(errs, errors.New(pre+"count must be 0-100"))
 	}
@@ -637,6 +638,7 @@ func (a *App) Defaults() {
 		} else if sv.Health == "" && sv.Port > 0 {
 			sv.Health = "/"
 		}
+		sv.normalizeHealth()
 		if as := sv.Autoscale; as != nil {
 			if as.Cooldown == 0 {
 				as.Cooldown = 120

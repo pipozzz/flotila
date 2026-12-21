@@ -86,7 +86,8 @@ Optional:
 - `domains` (List of String)
 - `error_pages` (Map of String) Messages on the edge's own pages when it gets no answer from the service, by status: 502, 503, 504 (plain text, up to 300 characters).
 - `files` (Attributes List) Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files). (see [below for nested schema](#nestedatt--services--files))
-- `health_path` (String) HTTP check path (default /).
+- `health` (Attributes) The service's own health check instead of an HTTP GET on health_path (docs: Health checks). health.path wins over health_path, which then only mirrors it. (see [below for nested schema](#nestedatt--services--health))
+- `health_path` (String) HTTP check path (default /); the short form of health. With health set it is ignored.
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_mb` (Number)
 - `metrics` (Attributes) A Prometheus endpoint of the service that the cluster's Prometheus scrapes, for charts and metric alert rules (docs: Custom app metrics). (see [below for nested schema](#nestedatt--services--metrics))
@@ -156,6 +157,23 @@ Optional:
 - `content` (String) The file's text. For a secret file write-only (the API never returns it): pass a sensitive value.
 - `mode` (String) Octal permissions (default 0644).
 - `secret` (Boolean) The content is never shown again (API, exports, deploy diffs).
+
+
+<a id="nestedatt--services--health"></a>
+### Nested Schema for `services.health`
+
+Optional:
+
+- `command` (List of String) Command of a command check, without a shell: ["/bin/sh", "-c", "..."] for one.
+- `failures` (Number) Failed checks in a row after which the instance is restarted, 1-20 (default: never restarted, only out of the edge's rotation).
+- `grace` (String) How long after a start failures do not count, 0s-30m (default 30s; needs failures).
+- `grpc_service` (String) Service name asked of a grpc check (default: the server).
+- `headers` (Map of String) Headers of an http check (X-Forwarded-Proto: https is sent unless set here).
+- `host` (String) Host header of an http check.
+- `interval` (String) Time between checks, 2s-5m (default 10s).
+- `path` (String) Path of an http check (default health_path, else /); any 2xx passes.
+- `timeout` (String) Timeout of one check, 1s-1m and below the interval (default 3s).
+- `type` (String) http (default), tcp, grpc (the gRPC health protocol) or command (run in the container, healthy on exit 0; the only type for a worker).
 
 
 <a id="nestedatt--services--maintenance"></a>

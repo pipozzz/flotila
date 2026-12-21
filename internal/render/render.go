@@ -193,6 +193,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort))
 			check = api.ServiceCheck{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second}
 		}
+		if sv.Check != nil {
+			check = healthCheck(&sv)
+		}
 		meta := edgeMeta(&sv)
 		var canaryTags []string
 		if sv.Staged() {
@@ -212,6 +215,14 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			Provider: "consul",
 			Tags:     tags,
 			Checks:   []api.ServiceCheck{check},
+		}}
+	} else if sv.Check != nil {
+		// A worker with a command check: a Consul service without a port
+		// or the edge's tag carries the script check.
+		tg.Services = []*api.Service{{
+			Name:     a.ConsulName(sv.Name),
+			Provider: "consul",
+			Checks:   []api.ServiceCheck{healthCheck(&sv)},
 		}}
 	} else {
 		// A worker has no check: healthy once it has run for a while.

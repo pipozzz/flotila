@@ -126,6 +126,11 @@
     // Config files; a stored secret's content is never returned (hash only).
     files: (s.files ?? []).map((f) => ({ key: ++seq, path: f.path, content: f.content ?? '', mode: f.mode ?? '', secret: !!f.secret,
       stored: f.secret ? (f.content_sha256 ?? '') : '' })),
+    // A custom health check (health): type, timing, restarts.
+    hc: { on: !!s.health, type: s.health ? (s.health.type || 'http') : (s.port || s.name === undefined ? 'http' : 'command'), path: s.health?.path ?? s.health_path ?? '/',
+      headers: Object.entries(s.health?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join('\n'), host: s.health?.host ?? '',
+      grpc: s.health?.grpc_service ?? '', command: formatCommand(s.health?.command), interval: s.health?.interval ?? '10s',
+      timeout: s.health?.timeout ?? '3s', failures: s.health?.failures ?? '', grace: s.health?.grace ?? '' },
     mx: { on: !!s.metrics, port: s.metrics?.port ?? '', path: s.metrics?.path ?? '/metrics', interval: s.metrics?.interval ?? '30s' },
     slo: { on: !!s.slo, window: s.slo?.window ?? '7d', availOn: s.slo ? !!s.slo.availability : true, avail: s.slo?.availability ?? 99.9,
       latOn: !!s.slo?.latency, pct: s.slo?.latency?.percentile ?? 95, ms: s.slo?.latency?.ms ?? 500 },
@@ -248,6 +253,16 @@
       if (s.mx.on && !s.web && !(+s.mx.port >= 1 && +s.mx.port <= 65535)) e[`s${i}.mx`] = 'A worker has no port of its own: say where the metrics listen.'
       else if (s.mx.on && s.mx.port !== '' && !(+s.mx.port >= 1 && +s.mx.port <= 65535)) e[`s${i}.mx`] = 'Port: 1–65535 (empty = the service\'s port).'
       else if (s.mx.on && !s.mx.path.trim().startsWith('/')) e[`s${i}.mx`] = 'The path starts with /, e.g. /metrics.'
+      const hc = s.hc
+      if (hc.on) {
+        const dur = (v) => (/^(\d+[hms])+$/.test(v) ? [...v.matchAll(/(\d+)([hms])/g)].reduce((t, m) => t + +m[1] * { h: 3600, m: 60, s: 1 }[m[2]], 0) : NaN)
+        if (!s.web && hc.type !== 'command') e[`s${i}.hc`] = 'A worker has no port: use a command check.'
+        else if (hc.type === 'command' && !parseCommand(hc.command).length) e[`s${i}.hc`] = 'Enter the command to run in the container.'
+        else if (hc.type === 'http' && !/^\/\S*$/.test(hc.path.trim())) e[`s${i}.hc`] = 'The path starts with /, e.g. /healthz.'
+        else if (hc.type === 'http' && hc.headers.split('\n').some((l) => l.trim() && !/^[A-Za-z0-9-]{1,64}:\s*\S/.test(l.trim()))) e[`s${i}.hc`] = 'Headers: one "Name: value" per line.'
+        else if (!(dur(hc.timeout) < dur(hc.interval))) e[`s${i}.hc`] = 'The timeout must be shorter than the interval.'
+        else if (hc.failures !== '' && !(+hc.failures >= 1 && +hc.failures <= 20)) e[`s${i}.hc`] = 'Restart after 1–20 failed checks (empty = never).'
+      }
       if (s.web && !s.tcp && s.vf.on && !s.vf.path.startsWith('/')) e[`s${i}.vf`] = 'The path starts with /, e.g. /healthz.'
       else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
       if (s.web && !s.tcp && s.slo.on && !s.slo.availOn && !s.slo.latOn) e[`s${i}.slo`] = 'Pick availability, latency or both.'
@@ -354,6 +369,23 @@
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
+      const hc = s.hc
+      if (hc.on) {
+        const type = s.web ? hc.type : 'command'
+        const h = { ...(type !== 'http' ? { type } : {}) }
+        if (type === 'http') {
+          h.path = hc.path.trim() || '/'
+          const hs = Object.fromEntries(hc.headers.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => { const at = l.indexOf(':'); return [l.slice(0, at).trim(), l.slice(at + 1).trim()] }))
+          if (Object.keys(hs).length) h.headers = hs
+          if (hc.host.trim()) h.host = hc.host.trim()
+        }
+        if (type === 'grpc' && hc.grpc.trim()) h.grpc_service = hc.grpc.trim()
+        if (type === 'command') h.command = parseCommand(hc.command)
+        if (hc.interval !== '10s') h.interval = hc.interval
+        if (hc.timeout !== '3s') h.timeout = hc.timeout
+        if (hc.failures !== '') { h.failures = +hc.failures; if (hc.grace) h.grace = hc.grace }
+        o.health = h
+      }
       if (s.mx.on) o.metrics = { ...(s.mx.port !== '' && +s.mx.port !== (s.web ? +s.port : 0) ? { port: +s.mx.port } : {}),
         ...(s.mx.path.trim() && s.mx.path.trim() !== '/metrics' ? { path: s.mx.path.trim() } : {}), ...(s.mx.interval !== '30s' ? { interval: s.mx.interval } : {}) }
       const valid = new Set(depTargets(s).map((t) => t.key))
@@ -679,7 +711,7 @@
                     </div>
                   {:else if s.web}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)}><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
-                    <Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>
+                    {#if !s.hc.on}<Field label="Health check" id="s{s.key}-hp" hint="A path that returns 2xx once the service is ready. Other check types: Custom health check below."><input id="s{s.key}-hp" class="input mono" bind:value={s.health_path} placeholder="/" /></Field>{/if}
                     <Field label="Start timeout" id="s{s.key}-st" hint="How long an instance may take to pass its check (image pull included). A first deploy gets at least 10 minutes.">
                       <select id="s{s.key}-st" class="input" bind:value={s.start_timeout}>
                         <option value="">3 minutes (default)</option>
@@ -989,6 +1021,57 @@
                       {/if}
                     </div>
                   {/if}
+                  <div class="flex items-start gap-3 border-t border-line pt-3 sm:col-span-2">
+                    <Toggle id="s{s.key}-hc" bind:checked={s.hc.on} label="Custom health check" />
+                    <div class="min-w-0 flex-1">
+                      <label for="s{s.key}-hc" class="text-[13px] font-medium">Custom health check</label>
+                      <p class="mt-0.5 text-[12px] text-muted">{s.web ? (s.tcp ? 'Instead of a TCP connect' : 'Instead of a GET on the health path') : 'A worker has none by default'}: HTTP with headers, TCP, gRPC health or a command in the container. The edge routes only to instances that pass, and a deploy waits for them.</p>
+                      {#if s.hc.on}
+                        {#if err(`s${i}.hc`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hc`)}</p>{/if}
+                        <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                          <Field label="Type" id="s{s.key}-hct">
+                            <select id="s{s.key}-hct" class="input" bind:value={s.hc.type} disabled={!s.web}>
+                              {#each (s.web ? [['http', 'HTTP'], ['tcp', 'TCP connect'], ['grpc', 'gRPC health'], ['command', 'Command']] : [['command', 'Command']]) as [v, l] (v)}<option value={v}>{l}</option>{/each}
+                            </select>
+                          </Field>
+                          {#if s.web && s.hc.type === 'http'}
+                            <Field label="Path" id="s{s.key}-hcp" hint="Any 2xx passes."><input id="s{s.key}-hcp" class="input mono" bind:value={s.hc.path} placeholder="/healthz" autocomplete="off" /></Field>
+                            <Field label="Host" id="s{s.key}-hch" optional><input id="s{s.key}-hch" class="input mono" bind:value={s.hc.host} placeholder="app.example.com" autocomplete="off" /></Field>
+                            <div class="sm:col-span-3">
+                              <Field label="Headers" id="s{s.key}-hchd" optional hint="One Name: value per line. X-Forwarded-Proto: https is sent unless set here.">
+                                <textarea id="s{s.key}-hchd" class="input mono min-h-16 py-2" rows="2" bind:value={s.hc.headers} placeholder="Authorization: Bearer health-only"></textarea>
+                              </Field>
+                            </div>
+                          {:else if s.web && s.hc.type === 'grpc'}
+                            <div class="sm:col-span-2"><Field label="gRPC service" id="s{s.key}-hcg" optional hint="Empty = the server as a whole."><input id="s{s.key}-hcg" class="input mono" bind:value={s.hc.grpc} placeholder="my.pkg.Service" autocomplete="off" /></Field></div>
+                          {:else if !s.web || s.hc.type === 'command'}
+                            <div class="sm:col-span-2"><Field label="Command" id="s{s.key}-hcc" hint="Runs in the container without a shell; exit 0 is healthy. sh -c &quot;…&quot; for a shell."><input id="s{s.key}-hcc" class="input mono" bind:value={s.hc.command} placeholder="pg_isready -h localhost" autocomplete="off" /></Field></div>
+                          {/if}
+                          <Field label="Every" id="s{s.key}-hci">
+                            <select id="s{s.key}-hci" class="input" bind:value={s.hc.interval}>
+                              {#each ['5s', '10s', '15s', '30s', '1m', '2m', '5m'].concat(['5s', '10s', '15s', '30s', '1m', '2m', '5m'].includes(s.hc.interval) ? [] : [s.hc.interval]) as d (d)}<option value={d}>{d}</option>{/each}
+                            </select>
+                          </Field>
+                          <Field label="Timeout" id="s{s.key}-hcto">
+                            <select id="s{s.key}-hcto" class="input" bind:value={s.hc.timeout}>
+                              {#each ['1s', '2s', '3s', '5s', '10s', '30s'].concat(['1s', '2s', '3s', '5s', '10s', '30s'].includes(s.hc.timeout) ? [] : [s.hc.timeout]) as d (d)}<option value={d}>{d}</option>{/each}
+                            </select>
+                          </Field>
+                          <Field label="Restart after" id="s{s.key}-hcf" optional hint="Failed checks in a row. Empty = only out of rotation.">
+                            <input id="s{s.key}-hcf" class="input mono" inputmode="numeric" bind:value={s.hc.failures} placeholder="3" autocomplete="off" />
+                          </Field>
+                          {#if s.hc.failures !== ''}
+                            <Field label="Grace" id="s{s.key}-hcgr" hint="After a start, failures do not count for this long.">
+                              <select id="s{s.key}-hcgr" class="input" bind:value={s.hc.grace}>
+                                <option value="">30s (default)</option>
+                                {#each ['0s', '10s', '1m', '2m', '5m', '10m'].concat(['', '0s', '10s', '1m', '2m', '5m', '10m'].includes(s.hc.grace) ? [] : [s.hc.grace]) as d (d)}<option value={d}>{d}</option>{/each}
+                              </select>
+                            </Field>
+                          {/if}
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
                   <div class="flex items-start gap-3 border-t border-line pt-3 sm:col-span-2">
                     <Toggle id="s{s.key}-mx" bind:checked={s.mx.on} label="Prometheus metrics" />
                     <div class="min-w-0 flex-1">
