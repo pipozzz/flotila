@@ -494,6 +494,10 @@ export const api = {
   badges: (project) => req('GET', `/api/projects/${enc(project)}/badges`),
   createBadge: (project, body) => req('POST', `/api/projects/${enc(project)}/badges`, body),
   deleteBadge: (project, id) => req('DELETE', `/api/projects/${enc(project)}/badges/${enc(id)}`),
+  // Uploaded TLS certificates (admin of the project): facts only, never the key.
+  certificates: (project) => req('GET', `/api/projects/${enc(project)}/certificates`),
+  uploadCertificate: (project, body) => req('POST', `/api/projects/${enc(project)}/certificates`, body),
+  deleteCertificate: (project, id) => req('DELETE', `/api/projects/${enc(project)}/certificates/${enc(id)}`),
   domainClaims: (project) => req('GET', `/api/projects/${enc(project)}/domains`),
   addDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains`, { domain }),
   verifyDomainClaim: (project, domain) => req('POST', `/api/projects/${enc(project)}/domains/${enc(domain)}/verify`),

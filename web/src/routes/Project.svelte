@@ -9,6 +9,7 @@
   import CITrust from '../components/CITrust.svelte'
   import Badges from '../components/Badges.svelte'
   import ProjectDomains from '../components/ProjectDomains.svelte'
+  import Certificates from '../components/Certificates.svelte'
   import Webhooks from '../components/Webhooks.svelte'
   import ProjectUsage from '../components/ProjectUsage.svelte'
   import ProjectCosts from '../components/ProjectCosts.svelte'
@@ -33,7 +34,7 @@
   import Stepper from '../components/form/Stepper.svelte'
   import Choice from '../components/form/Choice.svelte'
   import { api } from '../lib/api.js'
-  import { fleet, refresh } from '../lib/data.svelte.js'
+  import { can, fleet, refresh } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { nameError, domainRe } from '../lib/forms.js'
   import { toast } from '../lib/toast.svelte.js'
@@ -296,6 +297,8 @@
   <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
 
   <ProjectDomains {project} />
+
+  {#if can.admin(project)}<Certificates {project} />{/if}
 
   <GitOps {project} />
 

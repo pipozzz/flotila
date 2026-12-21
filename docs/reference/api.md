@@ -77,8 +77,11 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers,cors (origins)}],"tcp":[…]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
-                                 edge node (status ok|expiring|expired|untrusted|mismatch|missing,
-                                 issuer, not_after, acme_error); cached 2 min (admin)
+                                 edge node (status ok|expiring|expired|untrusted|mismatch|missing|
+                                 pending, source acme|uploaded, certificate_id, fingerprint,
+                                 issuer, not_after, acme_error); an uploaded one is judged by its
+                                 expiry, and pending until the edge serves it; cached 2 min (admin)
+GET    /api/certificates         every project's uploaded certificates (admin), as below
 GET    /api/edge/waf             ?domain=: what the WAF matched, from the end of each edge node's
                                  log: {"nodes","since","domains":[{domain,blocked,would_block,
                                  matched,top_rules:[{id,msg,count}]}],"recent":[{time,node,domain,
@@ -787,6 +790,23 @@ POST   /api/projects/{p}/badges  {"kind":"app|check|page","target":app ID|check 
                                  URL only now. metric: app status|version, check 30d|7d|90d|24h|
                                  status, page status (default the first); label default generic
 DELETE /api/projects/{p}/badges/{id}  revoke (admin); the URL turns grey
+GET    /api/projects/{p}/certificates  uploaded TLS certificates (admin of the project):
+                                 [{"id","project","domains","subject","issuer","sans","not_before",
+                                 "not_after","fingerprint" (SHA-256 of the leaf, hex),"key_type",
+                                 "chain","self_signed","trusted","slot","size","created","by",
+                                 "days_left","status":"ok|expiring|expired","serves" (sites the
+                                 edge serves it for now),"shadowed" (its names a certificate that
+                                 expires later serves)}]; never the key or the PEM
+POST   /api/projects/{p}/certificates  {"certificate": PEM chain (leaf first, each signed by the
+                                 next),"key": unencrypted PEM key (RSA >= 2048, ECDSA, Ed25519),
+                                 "domains": names or *.names (default: the certificate's own)}
+                                 (admin) → the certificate. 422: the key does not match, the chain
+                                 is out of order, a domain is not covered by its DNS names, it
+                                 expired, over 16 KiB, a domain not verified for the project
+                                 (domain verification on) or served by another project, no room
+                                 (16 certificates, 56 KiB in all); 409: another project's
+                                 certificate has the name. See [Own certificates](/guide/edge#own-certificates)
+DELETE /api/projects/{p}/certificates/{id}  remove (admin): its sites go back to ACME
 GET    /badge/{token}[.svg]    no sign-in (the token is the secret): a shields-style SVG with the
                                  badge's label and value, Cache-Control max-age=60; revoked or
                                  unknown tokens: the same grey "badge: unknown" with 404, see

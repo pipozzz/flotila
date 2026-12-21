@@ -26,6 +26,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -14272,6 +14273,177 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		b.must(409, "POST", "/api/approvals/"+id+"/approve", nil)
 		if app := root.must(200, "GET", "/api/apps/"+w, nil); fmt.Sprint(get(app, "app", "image")) != "busybox:1.37" {
 			t.Fatalf("rejected change applied: %v", get(app, "app", "image"))
+		}
+	})
+
+	run("uploaded certificates", func(t *testing.T) {
+		// Own TLS certificates: validation errors, one project's names,
+		// the real edge serving the upload (by fingerprint over SNI), the
+		// cert_expiring alert, and back to the edge's own after a delete.
+		root.t = t
+		const p, p2 = "itcerts", "itcerts2"
+		id := p + "--prod--web"
+		host := "certs.it.localhost"
+		for _, pr := range []string{p, p2} {
+			root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+			defer root.call("DELETE", "/api/projects/"+pr, nil)
+		}
+		// mk issues a self-signed certificate (ECDSA P-256) for names.
+		mk := func(names []string, notAfter time.Time) (string, string, string) {
+			t.Helper()
+			k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: names[0]}, DNSNames: names,
+				NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter, KeyUsage: x509.KeyUsageDigitalSignature,
+				ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+			der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, k.Public(), k)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kder, _ := x509.MarshalPKCS8PrivateKey(k)
+			sum := sha256.Sum256(der)
+			return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+				string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kder})), hex.EncodeToString(sum[:])
+		}
+		year := time.Now().Add(365 * 24 * time.Hour)
+		crt, key, fp := mk([]string{host}, year)
+		_, otherKey, _ := mk([]string{host}, year)
+		wrongCrt, wrongKey, _ := mk([]string{"other.it.localhost"}, year)
+		oldCrt, oldKey, _ := mk([]string{host}, time.Now().Add(-time.Minute))
+		cpath := "/api/projects/" + p + "/certificates"
+		for what, body := range map[string]map[string]any{
+			"mismatched key": {"certificate": crt, "key": otherKey},
+			"wrong name":     {"certificate": wrongCrt, "key": wrongKey, "domains": []string{host}},
+			"expired":        {"certificate": oldCrt, "key": oldKey},
+			"no key":         {"certificate": crt},
+		} {
+			if code, out := root.call("POST", cpath, body); code != 422 {
+				t.Errorf("%s: %d %v", what, code, out)
+			}
+		}
+		c := root.must(200, "POST", cpath, map[string]any{"certificate": crt, "key": key})
+		cid, _ := get(c, "id").(string)
+		if get(c, "fingerprint") != fp || fmt.Sprint(get(c, "domains")) != "["+host+"]" || get(c, "key_type") != "ecdsa-p256" ||
+			get(c, "self_signed") != true || strings.Contains(fmt.Sprint(c), "PRIVATE KEY") || cid == "" {
+			t.Fatalf("uploaded: %v", c)
+		}
+		// Another project cannot take the name.
+		root.must(409, "POST", "/api/projects/"+p2+"/certificates", map[string]any{"certificate": crt, "key": key})
+		if l := root.must(200, "GET", cpath, nil).([]any); len(l) != 1 || get(l[0], "id") != cid {
+			t.Fatalf("list: %v", l)
+		}
+		if l := root.must(200, "GET", "/api/projects/"+p2+"/certificates", nil).([]any); len(l) != 0 {
+			t.Fatalf("other project's list: %v", l)
+		}
+		// In the edge's group variable, for the edge only.
+		v, _, err := nc.Variables().Peek(store.EdgeCertsPath, nil)
+		if err != nil || v == nil {
+			t.Fatalf("edge variable: %v", err)
+		}
+		slot := fmt.Sprint(get(c, "slot"))
+		if v.Items["sites"] != host+"="+slot || !strings.Contains(v.Items["cert_"+slot], "PRIVATE KEY") {
+			t.Fatalf("edge variable items: sites %q, cert_%s %d bytes", v.Items["sites"], slot, len(v.Items["cert_"+slot]))
+		}
+		// A second one that runs out in 5 days: the alert (the first, which
+		// expires later, keeps serving the name).
+		soonCrt, soonKey, _ := mk([]string{host}, time.Now().Add(5*24*time.Hour))
+		soon := root.must(200, "POST", cpath, map[string]any{"certificate": soonCrt, "key": soonKey})
+		if get(soon, "status") != "expiring" || len(get(soon, "shadowed").([]any)) != 1 {
+			t.Fatalf("expiring upload: %v", soon)
+		}
+		conds, _ := s.alertConditions(time.Now())
+		if !slices.ContainsFunc(conds, func(c condition) bool {
+			return c.Key == "cert_expiring/"+p+"/"+get(soon, "id").(string) && c.Project == p && strings.Contains(c.Detail, "expires on")
+		}) {
+			t.Fatalf("no cert_expiring condition: %+v", conds)
+		}
+		root.must(204, "DELETE", cpath+"/"+get(soon, "id").(string), nil)
+
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		waitHealthy(t, root, "apps", id, 0)
+		if l := root.must(200, "GET", cpath, nil).([]any); fmt.Sprint(get(l[0], "serves")) != "["+host+"]" {
+			t.Fatalf("serves: %v", l)
+		}
+
+		defer runEdge(t)()
+		// served: the fingerprint of the certificate the edge presents for host.
+		served := func() string {
+			d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 3 * time.Second}, Config: &tls.Config{ServerName: host, InsecureSkipVerify: true}}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			conn, err := d.DialContext(ctx, "tcp", "127.0.0.1:18444")
+			if err != nil {
+				return ""
+			}
+			defer conn.Close()
+			pcs := conn.(*tls.Conn).ConnectionState().PeerCertificates
+			if len(pcs) == 0 {
+				return ""
+			}
+			sum := sha256.Sum256(pcs[0].Raw)
+			return hex.EncodeToString(sum[:])
+		}
+		for deadline := time.Now().Add(3 * time.Minute); served() != fp; time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the edge does not serve the uploaded certificate for %s (serves %q)", host, served())
+			}
+		}
+		// It serves the app with it, and the Edge page says where it came from.
+		pool := x509.NewCertPool()
+		pool.AppendCertsFromPEM([]byte(crt))
+		tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		defer tr.CloseIdleConnections()
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			res, err := (&http.Client{Transport: tr, Timeout: 10 * time.Second}).Get("https://" + host + "/")
+			if err == nil {
+				res.Body.Close()
+				if res.StatusCode == 200 {
+					break
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("app over the uploaded certificate: %v", err)
+			}
+		}
+		if ec := root.must(200, "GET", "/api/edge/certificates?refresh=true", nil); get(ec, "error") == nil {
+			var mine any
+			for _, x := range get(ec, "certificates").([]any) {
+				if get(x, "domain") == host {
+					mine = x
+				}
+			}
+			if get(mine, "source") != "uploaded" || get(mine, "certificate_id") != cid {
+				t.Fatalf("edge certificates: %v", mine)
+			}
+			if get(mine, "status") == "missing" { // the node's address may not be reachable from here
+				t.Logf("edge certificates: %v", mine)
+			} else if get(mine, "status") != "ok" || get(mine, "fingerprint") != fp {
+				t.Fatalf("edge certificates: %v", mine)
+			}
+		} else {
+			t.Logf("edge certificates not checked: %v", get(ec, "error"))
+		}
+
+		// Deleted: the edge goes back to a certificate of its own.
+		root.must(204, "DELETE", cpath+"/"+cid, nil)
+		root.must(404, "DELETE", cpath+"/"+cid, nil)
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			if f := served(); f != "" && f != fp {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the edge still serves the deleted certificate")
+			}
+		}
+		if v, _, _ := nc.Variables().Peek(store.EdgeCertsPath, nil); v != nil {
+			t.Fatalf("edge variable left: %v", slices.Collect(maps.Keys(v.Items)))
 		}
 	})
 

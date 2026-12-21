@@ -38,7 +38,7 @@
   const alertHint = {
     node_down: 'a node stops responding', service_down: 'fewer instances running than set',
     crash_loop: 'a service keeps crashing', memory_high: 'a service near its memory limit',
-    disk_high: 'a node disk filling up', error_rate: 'many 5xx answers at the edge', latency_high: 'slow responses at the edge', check_down: 'an uptime check keeps failing', cert_expiring: 'a checked site\'s TLS certificate expires soon',
+    disk_high: 'a node disk filling up', error_rate: 'many 5xx answers at the edge', latency_high: 'slow responses at the edge', check_down: 'an uptime check keeps failing', cert_expiring: 'a TLS certificate (uptime check or uploaded) expires soon',
   }
   const isBad = (e) => e.endsWith('failed') || alerts.includes(e)
   const evTone = (e) => (e.endsWith('failed') || e === 'vulnerabilities_found' ? 'text-bad bg-bad/10' : alerts.includes(e) ? 'text-warn bg-warn/10' : e === 'update_available' ? 'text-info bg-info/10' : 'text-ok bg-ok/10')
