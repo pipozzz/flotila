@@ -48,7 +48,7 @@
   }
 
   let filter = $state('')
-  const shownRoutes = $derived((routes?.routes ?? []).filter((r) => !filter || [r.domain, r.app, r.target, r.project].some((x) => x?.toLowerCase().includes(filter.toLowerCase()))))
+  const shownRoutes = $derived((routes?.routes ?? []).filter((r) => !filter || [r.domain + (r.path ?? ''), r.app, r.target, r.project].some((x) => x?.toLowerCase().includes(filter.toLowerCase()))))
   const wafRoutes = $derived((routes?.routes ?? []).filter((r) => r.waf))
   const short = (id) => id?.split('--').slice(1).join('/') || id
   const certTone = { ok: 'bg-ok/10 text-ok', expiring: 'bg-warn/10 text-warn', expired: 'bg-bad/10 text-bad', untrusted: 'bg-warn/10 text-warn', mismatch: 'bg-bad/10 text-bad', missing: 'bg-bad/10 text-bad' }
@@ -162,8 +162,9 @@
           <tbody class="divide-y divide-line">
             {#each shownRoutes as r, i (r.domain + r.kind + i)}
               <tr>
-                <td class="mono px-5 py-2.5 text-[12.5px]"><a class="hover:text-accent" href="https://{r.domain}" target="_blank" rel="noopener">{r.domain}</a>
-                  {#if r.conflict}<span class="ml-1 rounded bg-bad/10 px-1 font-sans text-[11px] font-semibold text-bad" title="Another app or redirect claims this domain">conflict</span>{/if}</td>
+                <td class="mono px-5 py-2.5 text-[12.5px]"><a class="hover:text-accent" href="https://{r.domain}{r.path ?? ''}" target="_blank" rel="noopener">{r.domain}{#if r.path}<span class="text-accent">{r.path}</span>{/if}</a>
+                  {#if r.strip_prefix}<span class="ml-1 rounded bg-surface-2 px-1 font-sans text-[11px] text-muted" title="The prefix is removed before the request reaches the service">strip</span>{/if}
+                  {#if r.conflict}<span class="ml-1 rounded bg-bad/10 px-1 font-sans text-[11px] font-semibold text-bad" title="Another app or redirect claims this domain{r.path ? ' and path' : ''}">conflict</span>{/if}</td>
                 <td class="px-3 py-2.5 text-[12.5px]">
                   {#if r.kind === 'app'}<a class="mono hover:text-accent" href={href.app(r.app)}>{short(r.app)}</a> <span class="text-faint">· {r.service}:{r.port}</span>
                   {:else if r.kind === 'redirect'}<span class="text-muted">redirect →</span> <span class="mono">{r.target}</span> <span class="text-faint">({short(r.app)})</span>

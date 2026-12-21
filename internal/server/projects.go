@@ -631,6 +631,9 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		c.Services = slices.Clone(a.Services)
 		for i := range c.Services {
 			c.Services[i].Domains = nil
+			// Each service of a copy gets a domain of its own: no path to
+			// share it at (stripped or not, the service sees what it saw).
+			c.Services[i].Path, c.Services[i].StripPrefix = "", false
 			if opts.Domains != nil && c.Services[i].Port > 0 && c.Services[i].TCPPort == 0 {
 				c.Services[i].Domains = opts.Domains(a.Name, c.Services[i].Name)
 				if c.Services[i].SleepAfter == "" {

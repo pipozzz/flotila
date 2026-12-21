@@ -894,6 +894,7 @@ function appDetail(id) {
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { health_path: '/ready', health: { path: '/ready', headers: { 'X-Health-Token': 'internal' }, interval: '15s', failures: 5 } } : {}),
+        ...(v.port && s.id === 'shop--staging--api' ? { domains: ['staging.shop.example.com'], path: '/api', strip_prefix: true } : {}),
         ...(v.port && s.id === 'shop--staging--web' ? { redirect_from: ['www.staging.shop.example.com'], allow_ips: ['203.0.113.0/24', '198.51.100.7/32'],
           basic_auth: [{ user: 'qa', password_hash: '$2a$10$7EqJtq98hPqEX7fNZaFWoO5hJzRb1YfAqGg0X9Bf6bq7GZ3b2Yb5a' }],
           maintenance: { enabled: true, message: 'Staging is being reset. Back in about 10 minutes.', allow_ips: ['203.0.113.0/24'] },
@@ -4240,9 +4241,11 @@ function edgeMock(method, p, body) {
       }
       break
     }
+    // A path on a shared domain (shop--staging--api's spec).
+    routes.push({ domain: 'staging.shop.example.com', path: '/api', strip_prefix: true, kind: 'app', app: 'shop--staging--api', project: 'shop', environment: 'staging', service: 'api', port: 3000, running: 0, count: 1 })
     routes.push({ domain: 'shop.example.org', kind: 'redirect', app: 'shop--production--web', project: 'shop', environment: 'production', service: 'web', target: 'shop.example.com', running: 3, count: 3 })
     routes.push({ domain: 'status.example.com', kind: 'status', project: 'shop', target: 'shop', running: 0, count: 0 })
-    routes.sort((a, b) => a.domain.localeCompare(b.domain))
+    routes.sort((a, b) => a.domain.localeCompare(b.domain) || (a.path ?? '').localeCompare(b.path ?? ''))
     return { routes, tcp: [{ port: 10883, app: 'shop--production--web', project: 'shop', environment: 'production', service: 'mqtt', target_port: 1883, allow_ips: 1, running: 1, count: 1 }] }
   }
   if (p === '/api/edge/certificates') {

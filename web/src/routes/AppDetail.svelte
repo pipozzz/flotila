@@ -446,7 +446,7 @@
                 </div>
                 {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port}
                   <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
-                    {#each s.domains ?? [] as d}<a href="https://{d}" target="_blank" rel="noopener" class="chip hover:text-ink"><Icon name="globe" class="size-3" />{d}</a>{/each}
+                    {#each s.domains ?? [] as d}<a href="https://{d}{s.path ?? ''}" target="_blank" rel="noopener" class="chip hover:text-ink" title={s.path ? `Only ${s.path} and below${s.strip_prefix ? ', the prefix stripped' : ''}` : undefined}><Icon name="globe" class="size-3" />{d}{#if s.path}<span class="text-accent">{s.path}</span>{/if}</a>{/each}
                     {#if s.tcp_port}<span class="chip mono" title="Plain TCP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge :{s.tcp_port} → :{s.port}</span>{/if}
                     {#each s.redirect_from ?? [] as d}<span class="chip mono" title="Redirects (308) to {s.domains?.[0]}">{d} → {s.domains?.[0]}</span>{/each}
                     {#if s.allow_ips?.length}<span class="chip" title={s.allow_ips.join(', ')}><Icon name="shield" class="size-3" />allow {s.allow_ips.length === 1 ? s.allow_ips[0] : `${s.allow_ips.length} ranges`}</span>{/if}

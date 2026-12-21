@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/hashicorp/nomad/api"
+	"github.com/pipozzz/flotila/internal/app"
 )
 
 // The Edge page: the edge's nodes, what it routes, the certificates it
@@ -196,6 +197,8 @@ func (s *Server) getEdge(w http.ResponseWriter, r *http.Request) {
 
 type edgeRoute struct {
 	Domain      string `json:"domain"`
+	Path        string `json:"path,omitempty"` // the service's prefix of the domain (app.Service.Path)
+	StripPrefix bool   `json:"strip_prefix,omitempty"`
 	Kind        string `json:"kind"` // app | redirect | status
 	App         string `json:"app,omitempty"`
 	Project     string `json:"project,omitempty"`
@@ -217,7 +220,7 @@ type edgeRoute struct {
 	Running   int    `json:"running"`
 	Count     int    `json:"count"`
 	Wildcard  string `json:"wildcard,omitempty"` // served with this wildcard certificate
-	Conflict  bool   `json:"conflict,omitempty"` // another route claims the domain
+	Conflict  bool   `json:"conflict,omitempty"` // another route claims the domain (and path)
 	// Headers counts the response headers the edge sets or removes
 	// (headers, the security preset's included); Security: the preset.
 	Headers  int  `json:"headers,omitempty"`
@@ -273,7 +276,7 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 				continue
 			}
 			for _, d := range sv.Domains {
-				rt := edgeRoute{Domain: d, Kind: "app", App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
+				rt := edgeRoute{Domain: d, Path: sv.Path, StripPrefix: sv.StripPrefix, Kind: "app", App: a.ID, Project: a.Project, Environment: a.Environment, Service: sv.Name,
 					Port: sv.Port, AllowIPs: len(sv.AllowIPs), BasicAuth: len(sv.BasicAuth), SignIn: sv.SignIn != nil, ErrorPages: len(sv.ErrorPages),
 					Maintenance: sv.Maintenance != nil && sv.Maintenance.Enabled, Running: running[sv.Name], Count: sv.Count}
 				if rl := sv.RateLimit; rl != nil {
@@ -303,17 +306,30 @@ func (s *Server) edgeRoutes(ctx context.Context) ([]edgeRoute, []tcpRoute, error
 		}
 	}
 	s.rateLimited(ctx, routes)
-	seen := map[string]int{}
+	// Services share a domain at distinct paths; a redirect takes a whole
+	// domain. Status page domains yield to apps at the edge; anything else
+	// twice is a mistake.
+	seen, sites := map[string]int{}, map[string]map[string]bool{}
 	for _, rt := range routes {
-		seen[rt.Domain]++
+		key := app.Route{Domain: rt.Domain, Path: rt.Path}.Key()
+		seen[key]++
+		if sites[rt.Domain] == nil {
+			sites[rt.Domain] = map[string]bool{}
+		}
+		sites[rt.Domain][rt.Kind] = true
 	}
 	for i := range routes {
-		routes[i].Wildcard = wildcardFor(routes[i].Domain, wilds)
-		// Status page domains yield to apps at the edge; anything else twice is a mistake.
-		routes[i].Conflict = seen[routes[i].Domain] > 1 && routes[i].Kind != "status"
+		rt := &routes[i]
+		rt.Wildcard = wildcardFor(rt.Domain, wilds)
+		switch rt.Kind {
+		case "app":
+			rt.Conflict = seen[app.Route{Domain: rt.Domain, Path: rt.Path}.Key()] > 1 || sites[rt.Domain]["redirect"]
+		case "redirect":
+			rt.Conflict = seen[rt.Domain] > 1 || sites[rt.Domain]["app"]
+		}
 	}
 	slices.SortFunc(routes, func(a, b edgeRoute) int {
-		return cmp.Or(strings.Compare(a.Domain, b.Domain), strings.Compare(a.Kind, b.Kind))
+		return cmp.Or(strings.Compare(a.Domain, b.Domain), strings.Compare(a.Kind, b.Kind), strings.Compare(a.Path, b.Path))
 	})
 	slices.SortFunc(tcp, func(a, b tcpRoute) int { return a.Port - b.Port })
 	return routes, tcp, nil

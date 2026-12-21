@@ -129,7 +129,12 @@ type Service struct {
 	// Port the service listens on for HTTP; 0 = no traffic (a worker).
 	Port    int      `json:"port,omitempty"`
 	Domains []string `json:"domains,omitempty"`
-	Health  string   `json:"health_path,omitempty"`
+	// Path: a prefix (/api) the service gets of its domains, which other
+	// services may share with other paths; StripPrefix removes it before
+	// the request reaches the service (paths.go).
+	Path        string `json:"path,omitempty"`
+	StripPrefix bool   `json:"strip_prefix,omitempty"`
+	Health      string `json:"health_path,omitempty"`
 	// Check: the service's own health check (type, timing, restarts;
 	// health.go). Without one: HTTP GET on health_path.
 	Check    *HealthCheck `json:"health,omitempty"`
@@ -490,6 +495,7 @@ func (sv *Service) validate() []error {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
 	errs = append(errs, sv.validateEdge(pre)...)
+	errs = append(errs, sv.validatePath(pre)...)
 	errs = append(errs, sv.validateSignIn(pre)...)
 	errs = append(errs, sv.validateRateLimit(pre)...)
 	errs = append(errs, sv.validateWAF(pre)...)
@@ -621,6 +627,7 @@ func (a *App) Defaults() {
 	for i := range a.Services {
 		sv := &a.Services[i]
 		sv.normalizeEdge()
+		sv.normalizePath()
 		if sv.SignIn != nil {
 			sv.SignIn.normalize()
 		}
@@ -797,6 +804,7 @@ func (a *App) Validate() error {
 		}
 		seenTCP[sv.TCPPort] = true
 	}
+	errs = append(errs, a.validateRoutes()...)
 	errs = append(errs, a.validateDepends()...)
 	if len(a.Cron) > 20 {
 		errs = append(errs, errors.New("cron: at most 20 entries"))

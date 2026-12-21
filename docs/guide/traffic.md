@@ -18,8 +18,11 @@ the app's domains.
   within the app's own domains are navigation) and **user agents**.
 - **Client IPs**: for admins of the project only.
 
-A service picker narrows it to one service's domains. The project page has
-a **Traffic** card with requests, 5xx, p95 and bytes per app.
+A service picker narrows it to one service's domains. A service with a
+[path](/guide/edge#several-services-on-one-domain) counts only the requests
+under its prefix (`route_paths` in the API lists them). The project page has
+a **Traffic** card with requests, 5xx, p95 and bytes per app (a domain
+shared at paths counts for the app serving the rest of it).
 
 ## Turning it on
 

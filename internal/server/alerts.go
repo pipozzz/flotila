@@ -197,7 +197,10 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 				refs[n] = workloadRef{a.Project, a.Environment, a.Name}
 				for _, sv := range a.Services {
 					for _, d := range sv.Domains {
-						hosts[strings.ToLower(d)] = [2]string{a.ID, sv.Name}
+						// A domain shared at paths: the service for the rest of it.
+						if h := strings.ToLower(d); sv.Path == "" || hosts[h][0] == "" {
+							hosts[h] = [2]string{a.ID, sv.Name}
+						}
 					}
 				}
 			}

@@ -1572,6 +1572,32 @@ to letters, digits and dashes. The template's block is unit-tested by
 rendering it with Go's text/template and consul-template's function names.
 It needs nothing new in the edge image.
 
+### Path routing: several services on one domain
+
+A service's `path` is Consul service meta (`flotila_path`, `flotila_strip`),
+not a new tag: the domain tags stay what they were, and the edge template
+first walks the catalog to gather every service of a domain into a
+consul-template scratch map keyed `<900 - len(path)><path>`, so the map's
+sorted values put the longest prefix first and the service without a path
+last; `MapSetX` keeps the first claimant of a domain + path, like TCP
+ports. Each domain is then one site with one `handle` per service (a named
+`path <p> <p>/*` matcher, so `/apidocs` is not `/api`'s), which Caddy runs
+exclusively and also sorts by path length. Everything a service had in its
+site's route stays inside its handle; matcher names carry the route's index
+because several routes now share one site. Error pages are site-level
+(`handle_errors`), so each route sets the variable `flotila_route` first and
+the error routes match on it to show the page of the service that failed.
+`strip_prefix` is a `uri strip_prefix` right before the proxy, after the
+rules, so `rate_limit.paths` and the rest see the full path. Features keyed
+by host (sign-in cookie and callback, sleep and wake, the Prometheus metrics
+that SLOs and RPS autoscaling read, redirects) are refused on a service
+with a path rather than half-working; traffic analytics can filter the
+access log by path, so it does. Conflicts are checked in putApp over the
+other apps' records (`routeConflict`), with what the app already had kept,
+as domain verification keeps names in use. The whole template is
+unit-tested by rendering it with text/template and stand-ins for
+consul-template's functions over a fake catalog (`render/edgetmpl_test.go`).
+
 ### Static sites
 
 `source.static` (builder `static`) is a generated Dockerfile, not a new

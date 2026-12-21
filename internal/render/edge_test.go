@@ -4,12 +4,9 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
-	"os"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
-	"text/template"
 	"time"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -226,64 +223,50 @@ func TestHeadersMeta(t *testing.T) {
 	}
 }
 
-// TestHeadersTemplate renders the edge template's header block with Go's
-// text/template and consul-template's functions over the meta.
+// TestHeadersTemplate renders the edge template's header block over the
+// meta (edgetmpl_test.go).
 func TestHeadersTemplate(t *testing.T) {
-	src, err := os.ReadFile("../../deploy/jobs/edge.nomad.hcl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, part, ok := strings.Cut(string(src), "        {{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}")
-	if !ok {
-		t.Fatal("no header block in the edge template")
-	}
-	part, _, _ = strings.Cut(part, "            }\n        {{- end }}\n")
-	tmpl := "{{ $m := . }}{{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}" + part + "            }\n        {{- end }}\n"
-	fns := template.FuncMap{
-		"regexMatch":      func(re, s string) bool { return regexp.MustCompile(re).MatchString(s) },
-		"regexReplaceAll": func(re, repl, s string) string { return regexp.MustCompile(re).ReplaceAllString(s, repl) },
-		"split":           func(sep, s string) []string { return strings.Split(s, sep) },
-	}
-	tp, err := template.New("edge").Funcs(fns).Parse(tmpl)
-	if err != nil {
-		t.Fatal(err)
-	}
 	render := func(m map[string]string) string {
-		var b strings.Builder
-		if err := tp.Execute(&b, m); err != nil {
-			t.Fatal(err)
+		cat := &edgeCatalog{}
+		cat.add("web", edgeInst{Address: "10.0.0.1", Port: 80, Status: "passing", Tags: []string{"flotila", "flotila.domain=a.example.com"}, ServiceMeta: m})
+		site := edgeSite(t, renderEdge(t, cat, nil), "a.example.com")
+		_, part, ok := strings.Cut(site, "vars flotila_route r0\n")
+		if !ok {
+			t.Fatalf("no route:\n%s", site)
 		}
-		return b.String()
+		if i := strings.Index(part, "      reverse_proxy"); i >= 0 {
+			part = part[:i]
+		}
+		return part
 	}
 	sv := app.Service{Name: "web", Port: 80, Domains: []string{"a.example.com"}, Headers: &app.Headers{
 		Set:      map[string]string{"Content-Security-Policy": "default-src 'self'; img-src * data:"},
 		Remove:   []string{"Server", "X-Powered-By"},
 		Security: &app.SecurityHeaders{FrameOptions: "DENY"}}}
 	got := render(edgeMeta(&sv))
-	want := `
-            # Response headers (app.Headers; names and values validated by
-            # the control plane: no quotes, backslashes or braces). Applied
-            # as the response is written, so they replace the app's own.
-            header {
-              defer
-              Content-Security-Policy "default-src 'self'; img-src * data:"
-              ?Referrer-Policy "strict-origin-when-cross-origin"
-              ?Strict-Transport-Security "max-age=31536000"
-              ?X-Content-Type-Options "nosniff"
-              ?X-Frame-Options "DENY"
-              -Server
-              -X-Powered-By
-            }
+	want := `      # Response headers (app.Headers; names and values validated by
+      # the control plane: no quotes, backslashes or braces). Applied
+      # as the response is written, so they replace the app's own.
+      header {
+        defer
+        Content-Security-Policy "default-src 'self'; img-src * data:"
+        ?Referrer-Policy "strict-origin-when-cross-origin"
+        ?Strict-Transport-Security "max-age=31536000"
+        ?X-Content-Type-Options "nosniff"
+        ?X-Frame-Options "DENY"
+        -Server
+        -X-Powered-By
+      }
 `
 	if got != want {
 		t.Fatalf("rendered:\n%s\nwant:\n%s", got, want)
 	}
 	sv.Headers = &app.Headers{Remove: []string{"Server"}}
-	if got := render(edgeMeta(&sv)); !strings.Contains(got, "header {\n              defer\n              -Server\n            }") {
+	if got := render(edgeMeta(&sv)); !strings.Contains(got, "header {\n        defer\n        -Server\n      }") {
 		t.Fatalf("remove only:\n%s", got)
 	}
 	sv.Headers = nil
-	if got := render(map[string]string{"flotila_sso": "on"}); strings.TrimSpace(got) != "" {
+	if got := render(map[string]string{"flotila_sso": "on"}); strings.Contains(got, "header {") {
 		t.Fatalf("without headers:\n%q", got)
 	}
 }

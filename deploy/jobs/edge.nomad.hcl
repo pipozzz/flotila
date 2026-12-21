@@ -1,9 +1,11 @@
 # flotila edge: Caddy on every node with meta.flotila_edge = "true".
 #
 # Routing: rendered from the Consul catalog. Every service tagged "flotila"
-# with "flotila.domain=<host>" becomes a site, proxied to the instances whose
-# health checks pass (Consul filters out failing ones). Service meta adds
-# rules: flotila_allow (IP allowlist), flotila_auth_<n> (basic auth users),
+# with "flotila.domain=<host>" joins the site of <host>, proxied to the
+# instances whose health checks pass (Consul filters out failing ones):
+# at its path (meta flotila_path, a prefix: the longest one matching wins,
+# flotila_strip removes it before the proxy) or, without one, for the rest
+# of the domain. Service meta adds rules: flotila_allow (IP allowlist), flotila_auth_<n> (basic auth users),
 # flotila_maint + flotila_maint_allow (maintenance page instead of the
 # proxy), flotila_page_<502|503|504> (error page messages, already HTML
 # escaped by the control plane), flotila_rate ("<requests> <window>" per
@@ -311,9 +313,19 @@ job "flotila-edge" {
           import flotila_unknown
         }
         {{- end }}{{ end }}{{ end }}
-        {{ range services }}{{ if .Tags | contains "flotila" }}{{ $svc := .Name }}
-        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}
-        {{ $d := . | regexReplaceAll "^flotila\\.domain=" "" }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $d }} {
+        {{- /* Sites: every service tagged flotila.domain=<host> joins the
+               domain's site at its path (meta flotila_path, a prefix) or as
+               the rest of the domain. routes_<domain> is keyed so that the
+               longest path comes first and the service without one last; a
+               domain and path claimed twice stay the first service's. */}}
+        {{- range services }}{{ if .Tags | contains "flotila" }}{{ $svc := .Name }}
+        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.domain=" }}{{ $d := . | regexReplaceAll "^flotila\\.domain=" "" }}
+        {{- $path := "" }}{{ with service (printf "%s|any" $svc) }}{{ with (index . 0).ServiceMeta.flotila_path }}{{ $path = . }}{{ end }}{{ end }}
+        {{- scratch.MapSetX "sites" $d $d }}{{ scratch.MapSetX (printf "routes_%s" $d) (printf "%03d%s" (subtract (len $path) 900) ($path | toLower)) $svc }}
+        {{- end }}{{ end }}{{ end }}{{ end }}
+        {{- range $d := scratch.MapValues "sites" }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $routes := scratch.MapValues (printf "routes_%s" $d) }}{{ $root := false }}
+
+        {{ $d }} {
         {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
         {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
         {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
@@ -325,6 +337,23 @@ job "flotila-edge" {
         {{- end }}
           import flotila_guard
           encode zstd gzip
+        {{- /* Error pages: each route sets the variable flotila_route first,
+               so the page is the one of the service that failed. */}}
+        {{- range "502 503 504" | split " " }}{{ $code := . }}{{ $has := false }}
+        {{- range $routes }}{{ with service (printf "%s|any" .) }}{{ if index (index . 0).ServiceMeta (printf "flotila_page_%s" $code) }}{{ $has = true }}{{ end }}{{ end }}{{ end }}
+        {{- if $has }}
+          handle_errors {{ $code }} {
+        {{- range $i, $svc := $routes }}{{ with service (printf "%s|any" $svc) }}{{ with index (index . 0).ServiceMeta (printf "flotila_page_%s" $code) }}
+            @flotila_e{{ $i }} vars flotila_route r{{ $i }}
+            handle @flotila_e{{ $i }} {
+              header Content-Type "text/html; charset=utf-8"
+              header Cache-Control no-store
+              respond "{{ template "flotila_error_page" . }}" {{ $code }}
+            }
+        {{- end }}{{ end }}{{ end }}
+          }
+        {{- end }}{{ end }}
+        {{- range $i, $svc := $routes }}
         {{- /* Every instance (|any) for the meta, so the rules and pages
                hold while none is healthy; only passing ones get traffic. */}}
         {{- with service (printf "%s|any" $svc) }}{{ $m := (index . 0).ServiceMeta }}
@@ -342,158 +371,198 @@ job "flotila-edge" {
                its weight's worth of requests in a row, so both are divided
                by their greatest common divisor (Euclid) to interleave them. */}}
         {{- $a := multiply (subtract $wn 100) $ncan }}{{ $b := multiply $wn $nup }}{{ $x := $a }}{{ $y := $b }}
-        {{- range $i := loop 40 }}{{ if gt $y 0 }}{{ $r := modulo $y $x }}{{ $x = $y }}{{ $y = $r }}{{ end }}{{ end }}
-        {{- $lb = "weighted_round_robin" }}{{ range $i := loop $nup }}{{ $lb = printf "%s %d" $lb (divide $x $a) }}{{ end }}
-        {{- range $i := loop $ncan }}{{ $lb = printf "%s %d" $lb (divide $x $b) }}{{ end }}{{ $up = printf "%s%s" $up $can }}
+        {{- range $n := loop 40 }}{{ if gt $y 0 }}{{ $r := modulo $y $x }}{{ $x = $y }}{{ $y = $r }}{{ end }}{{ end }}
+        {{- $lb = "weighted_round_robin" }}{{ range $n := loop $nup }}{{ $lb = printf "%s %d" $lb (divide $x $a) }}{{ end }}
+        {{- range $n := loop $ncan }}{{ $lb = printf "%s %d" $lb (divide $x $b) }}{{ end }}{{ $up = printf "%s%s" $up $can }}
         {{- end }}
-        {{- range "502 503 504" | split " " }}{{ $code := . }}{{ with index $m (printf "flotila_page_%s" $code) }}
-          handle_errors {{ $code }} {
-            header Content-Type "text/html; charset=utf-8"
-            header Cache-Control no-store
-            respond "{{ template "flotila_error_page" . }}" {{ $code }}
-          }
-        {{- end }}{{ end }}
-          # In this order: response headers, maintenance, IP allowlist, rate
-          # limit, WAF, sign-in or basic auth, the proxy.
-          route {
+        {{- $pfx := $m.flotila_path }}{{ $strip := and $pfx $m.flotila_strip }}
+        {{- if $pfx }}
+
+          # {{ $svc }}: {{ $pfx }} and below.
+          @flotila_p{{ $i }} path {{ $pfx }} {{ $pfx }}/*
+          handle @flotila_p{{ $i }} {
+        {{- else }}{{ $root = true }}
+
+          # {{ $svc }}: the rest of the domain.
+          handle {
+        {{- end }}
+            # In this order: response headers, maintenance, IP allowlist,
+            # rate limit, WAF, sign-in or basic auth, the proxy.
+            route {
+              vars flotila_route r{{ $i }}
         {{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}
-            # Response headers (app.Headers; names and values validated by
-            # the control plane: no quotes, backslashes or braces). Applied
-            # as the response is written, so they replace the app's own.
-            header {
-              defer
+              # Response headers (app.Headers; names and values validated by
+              # the control plane: no quotes, backslashes or braces). Applied
+              # as the response is written, so they replace the app's own.
+              header {
+                defer
         {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_hdr_[0-9]+$" }}
-              {{ $v | regexReplaceAll " .*$" "" }} "{{ $v | regexReplaceAll "^[^ ]+ " "" }}"
+                {{ $v | regexReplaceAll " .*$" "" }} "{{ $v | regexReplaceAll "^[^ ]+ " "" }}"
         {{- end }}{{ end }}
         {{- with $m.flotila_hdr_remove }}{{ range . | split " " }}
-              -{{ . }}
+                -{{ . }}
         {{- end }}{{ end }}
-            }
+              }
         {{- end }}
         {{- with $m.flotila_maint }}
         {{- with $m.flotila_maint_allow }}
-            @flotila_maint not client_ip {{ . }}
+              @flotila_maint{{ $i }} not client_ip {{ . }}
         {{- else }}
-            @flotila_maint path *
+              @flotila_maint{{ $i }} path *
         {{- end }}
-            header @flotila_maint Content-Type "text/html; charset=utf-8"
-            header @flotila_maint Cache-Control no-store
-            header @flotila_maint Retry-After 300
-            respond @flotila_maint "{{ template "flotila_maint_page" . }}" 503
+              header @flotila_maint{{ $i }} Content-Type "text/html; charset=utf-8"
+              header @flotila_maint{{ $i }} Cache-Control no-store
+              header @flotila_maint{{ $i }} Retry-After 300
+              respond @flotila_maint{{ $i }} "{{ template "flotila_maint_page" . }}" 503
         {{- end }}
         {{- with $m.flotila_allow }}
-            @flotila_denied not client_ip {{ . }}
-            respond @flotila_denied "forbidden" 403
+              @flotila_denied{{ $i }} not client_ip {{ . }}
+              respond @flotila_denied{{ $i }} "forbidden" 403
         {{- end }}
         {{- with $m.flotila_rate }}{{ $rl := . | split " " }}
-            # Per client IP (TRUSTED_PROXIES apply), one zone per service;
-            # over the limit: 429 with Retry-After.
-            rate_limit {
-              zone {{ $svc }} {
+              # Per client IP (TRUSTED_PROXIES apply), one zone per service;
+              # over the limit: 429 with Retry-After.
+              rate_limit {
+                zone {{ $svc }} {
         {{- with $m.flotila_rate_paths }}
-                match {
-                  path {{ . }}
-                }
+                  match {
+                    path {{ . }}
+                  }
         {{- end }}
-                key {client_ip}
-                events {{ index $rl 0 }}
-                window {{ index $rl 1 }}
+                  key {client_ip}
+                  events {{ index $rl 0 }}
+                  window {{ index $rl 1 }}
+                }
               }
-            }
         {{- end }}
         {{- with $m.flotila_waf }}{{ $wf := . | split " " }}
-            # OWASP Core Rule Set (compiled into the image). Detect only logs
-            # matches; block answers 403 once the anomaly score is reached.
-            # Request bodies over the limit pass with the first part checked
-            # (uploads keep working); response bodies are not inspected, so
-            # streamed responses stay streamed.
-            # The transaction ID carries the domain (the rule lines of the
-            # WAF's log have no host); the header goes no further.
-            request_header X-Flotila-Waf "{{ $d }}_{http.request.uuid}"
-            coraza_waf {
-              load_owasp_crs
-              tx_id_req_header X-Flotila-Waf
-              directives `
-                Include @coraza.conf-recommended
-                SecRuleEngine {{ if eq (index $wf 0) "block" }}On{{ else }}DetectionOnly{{ end }}
-                SecRequestBodyLimitAction ProcessPartial
-                SecResponseBodyAccess Off
-                Include @crs-setup.conf.example
-                SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level={{ index $wf 1 }}"
-                Include @owasp_crs/*.conf
+              # OWASP Core Rule Set (compiled into the image). Detect only logs
+              # matches; block answers 403 once the anomaly score is reached.
+              # Request bodies over the limit pass with the first part checked
+              # (uploads keep working); response bodies are not inspected, so
+              # streamed responses stay streamed.
+              # The transaction ID carries the domain (the rule lines of the
+              # WAF's log have no host); the header goes no further.
+              request_header X-Flotila-Waf "{{ $d }}_{http.request.uuid}"
+              coraza_waf {
+                load_owasp_crs
+                tx_id_req_header X-Flotila-Waf
+                directives `
+                  Include @coraza.conf-recommended
+                  SecRuleEngine {{ if eq (index $wf 0) "block" }}On{{ else }}DetectionOnly{{ end }}
+                  SecRequestBodyLimitAction ProcessPartial
+                  SecResponseBodyAccess Off
+                  Include @crs-setup.conf.example
+                  SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level={{ index $wf 1 }}"
+                  Include @owasp_crs/*.conf
         {{- with $m.flotila_waf_exclude }}
-                SecRuleRemoveById {{ . }}
+                  SecRuleRemoveById {{ . }}
         {{- end }}
-              `
-            }
-            request_header -X-Flotila-Waf
+                `
+              }
+              request_header -X-Flotila-Waf
         {{- end }}
         {{- if $m.flotila_sso }}
-            # flotila's sign-in (server/edgeauth.go): the control plane checks
-            # the request's cookie and answers 200 with the user, or a
-            # redirect to sign in. Its callback and sign-out paths go to it.
-            request_header -X-Flotila-User
+              # flotila's sign-in (server/edgeauth.go): the control plane checks
+              # the request's cookie and answers 200 with the user, or a
+              # redirect to sign in. Its callback and sign-out paths go to it.
+              request_header -X-Flotila-User
         {{- if $cpw }}
-            @flotila_sso path /_flotila/auth/callback /_flotila/auth/logout
-            reverse_proxy @flotila_sso {{ $cpw }}{
-              lb_try_duration 5s
-              transport http {
-                dial_timeout 1s
+              @flotila_sso{{ $i }} path /_flotila/auth/callback /_flotila/auth/logout
+              reverse_proxy @flotila_sso{{ $i }} {{ $cpw }}{
+                lb_try_duration 5s
+                transport http {
+                  dial_timeout 1s
+                }
               }
-            }
-            forward_auth {{ $cpw }}{
-              uri /_flotila/auth/check
+              forward_auth {{ $cpw }}{
+                uri /_flotila/auth/check
         {{- with $cpd }}
-              header_up X-Flotila-Admin {{ . }}
+                header_up X-Flotila-Admin {{ . }}
         {{- end }}
-              copy_headers X-Flotila-User
-              lb_try_duration 5s
-              transport http {
-                dial_timeout 1s
+                copy_headers X-Flotila-User
+                lb_try_duration 5s
+                transport http {
+                  dial_timeout 1s
+                }
               }
-            }
         {{- else }}
-            respond "sign-in unavailable: the control plane is not running" 503
+              respond "sign-in unavailable: the control plane is not running" 503
         {{- end }}
         {{- end }}
         {{- if $m.flotila_auth_0 }}
-            basic_auth {
+              basic_auth {
         {{- range $k, $v := $m }}{{ if $k | regexMatch "^flotila_auth_[0-9]+$" }}
-              {{ $v }}
+                {{ $v }}
         {{- end }}{{ end }}
-            }
+              }
+        {{- end }}
+        {{- if and $strip $up }}
+              # The service gets the path without its prefix (/ for the
+              # prefix itself) and the prefix in X-Forwarded-Prefix.
+              uri strip_prefix {{ $pfx }}
         {{- end }}
         {{- if $can }}
-            # The new version on request (canary header or cookie).
-            @flotila_canary expression `{http.request.header.X-Flotila-Canary} == "1" || {http.request.cookie.flotila_canary} == "1"`
-            reverse_proxy @flotila_canary {{ $can }}{
-              lb_policy round_robin
-              fail_duration 30s
-              lb_try_duration 5s
-              lb_try_interval 100ms
-              flush_interval -1
-              transport http {
-                dial_timeout 1s
+              # The new version on request (canary header or cookie).
+              @flotila_canary{{ $i }} expression `{http.request.header.X-Flotila-Canary} == "1" || {http.request.cookie.flotila_canary} == "1"`
+              reverse_proxy @flotila_canary{{ $i }} {{ $can }}{
+                lb_policy round_robin
+                fail_duration 30s
+                lb_try_duration 5s
+                lb_try_interval 100ms
+                flush_interval -1
+        {{- if $strip }}
+                header_up X-Forwarded-Prefix {{ $pfx }}
+        {{- end }}
+                transport http {
+                  dial_timeout 1s
+                }
               }
-            }
         {{- end }}
         {{- if $up }}
-            reverse_proxy {{ $up }}{
-              lb_policy {{ $lb }}
-              # A dead node black-holes TCP; fail the dial fast, retry on another
-              # upstream within the same request and sideline the dead one for 30s.
-              # (Retries happen only for GETs or when the dial itself failed.)
-              fail_duration 30s
-              lb_try_duration 5s
-              lb_try_interval 100ms
-              # Stream responses as they come (live logs, SSE) instead of buffering.
-              flush_interval -1
-              transport http {
-                dial_timeout 1s
+              reverse_proxy {{ $up }}{
+                lb_policy {{ $lb }}
+                # A dead node black-holes TCP; fail the dial fast, retry on another
+                # upstream within the same request and sideline the dead one for 30s.
+                # (Retries happen only for GETs or when the dial itself failed.)
+                fail_duration 30s
+                lb_try_duration 5s
+                lb_try_interval 100ms
+                # Stream responses as they come (live logs, SSE) instead of buffering.
+                flush_interval -1
+        {{- if $strip }}
+                header_up X-Forwarded-Prefix {{ $pfx }}
+        {{- end }}
+                transport http {
+                  dial_timeout 1s
+                }
               }
-            }
         {{- else if and $m.flotila_sleep $cpw }}
-            # Waking up (no instance passes yet): the control plane's page.
+              # Waking up (no instance passes yet): the control plane's page.
+              rewrite * /wake/_domain{path}
+              reverse_proxy {{ $cpw }}{
+                lb_try_duration 5s
+                transport http {
+                  dial_timeout 1s
+                }
+              }
+        {{- else if $m.flotila_page_503 }}
+              header Content-Type "text/html; charset=utf-8"
+              header Cache-Control no-store
+              respond "{{ template "flotila_error_page" $m.flotila_page_503 }}" 503
+        {{- else }}
+              respond "no healthy instance" 503
+        {{- end }}
+            }
+          }
+        {{- end }}{{ end }}
+        {{- if not $root }}
+        {{- /* No service takes the rest of the domain: the waking page while
+               the one that does sleeps (SLEEPING), else the unknown app page. */}}
+        {{- $asleep := false }}{{ range $sleeping | split " " }}{{ if eq (. | regexReplaceAll "=.*$" "" | trimSpace) $d }}{{ $asleep = true }}{{ end }}{{ end }}
+
+          handle {
+        {{- if and $asleep $cpw }}
             rewrite * /wake/_domain{path}
             reverse_proxy {{ $cpw }}{
               lb_try_duration 5s
@@ -501,21 +570,19 @@ job "flotila-edge" {
                 dial_timeout 1s
               }
             }
-        {{- else if $m.flotila_page_503 }}
-            header Content-Type "text/html; charset=utf-8"
-            header Cache-Control no-store
-            respond "{{ template "flotila_error_page" $m.flotila_page_503 }}" 503
         {{- else }}
-            respond "no healthy instance" 503
+            import flotila_unknown
         {{- end }}
           }
-        {{- else }}
-          respond "no healthy instance" 503
         {{- end }}
         }
-        {{ end }}
-        {{- if . | regexMatch "^flotila\\.redirect=[^ ]+ [^ ]+$" }}
-        {{ $r := . | regexReplaceAll "^flotila\\.redirect=" "" | split " " }}{{ $d := index $r 0 }}{{ scratch.Set (printf "site_%s" $d) true }}{{ $d }} {
+        {{- end }}
+        {{- /* Redirect sites (redirect_from): a domain that is not a site. */}}
+        {{- range services }}{{ if .Tags | contains "flotila" }}
+        {{- range .Tags }}{{ if . | regexMatch "^flotila\\.redirect=[^ ]+ [^ ]+$" }}
+        {{- $r := . | regexReplaceAll "^flotila\\.redirect=" "" | split " " }}{{ $d := index $r 0 }}{{ if not (scratch.Key (printf "site_%s" $d)) }}{{ scratch.Set (printf "site_%s" $d) true }}
+
+        {{ $d }} {
         {{- $p := "" }}{{ range $zones | split "\n" }}{{ $l := . | trimSpace }}{{ if and (not $p) ($l | regexMatch "^[^=#]+=") }}
         {{- $z := $l | regexReplaceAll "=.*$" "" | trimSpace }}
         {{- if $d | regexMatch (printf "(^|\\.)%s$" ($z | replaceAll "." "\\.")) }}{{ $p = $l | regexReplaceAll "^[^=]+=" "" | trimSpace }}{{ end }}
@@ -528,7 +595,7 @@ job "flotila-edge" {
           import flotila_guard
           redir https://{{ index $r 1 }}{uri} 308
         }
-        {{ end }}{{ end }}{{ end }}{{ end }}
+        {{- end }}{{ end }}{{ end }}{{ end }}{{ end }}
         {{- /* Sleeping services (server/sleep.go, SLEEPING: domain=app/service):
                their domains keep a site that sends every request to the
                control plane, which wakes the service and answers with a page

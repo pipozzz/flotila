@@ -74,7 +74,7 @@ GET|PUT|DELETE /api/registries[/{host}]                  (admin), see [Private r
 GET    /api/edge                 edge nodes (health, Caddy allocation), image, https port and
                                  settings (credentials by name only) (admin); see
                                  [The Edge page](/guide/edge#the-edge-page)
-GET    /api/edge/routes          {"routes":[{domain,kind:app|redirect|status,app,service,…,conflict,
+GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers}],"tcp":[…]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing,
@@ -391,7 +391,13 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  links: "databases":[{"db","env","env_parts","replica","pooled",
                                  "role":"owner"|"readwrite"|"readonly"}] (role: a user of the
                                  app's own; see [Databases](/guide/databases#users-per-app))
-                                 web services: "redirect_from":[…], "allow_ips":[…],
+                                 web services: "path":"/api" (a prefix of the service's domains,
+                                 shared with other services at other paths; the longest wins),
+                                 "strip_prefix":true (the service gets /users for /api/users);
+                                 a domain + path another service or app has, or a domain of
+                                 another project's app, is 422 (see
+                                 [Edge](/guide/edge#several-services-on-one-domain)),
+                                 "redirect_from":[…], "allow_ips":[…],
                                  "basic_auth":[{"user","password"}] (stored and returned as
                                  "password_hash"; see [Edge](/guide/edge#access-rules-redirects-ip-allowlist-basic-auth)),
                                  "sign_in":{"teams":[…],"users":[…]} (only flotila users of the
@@ -611,7 +617,8 @@ GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that jo
                                  ("" when all is well),"check" (health_check: http|tcp|grpc|command),
                                  "service","reason","hint","logs"}
 GET    /api/apps/{id}/traffic  ?range=1h|6h|24h|7d&service= traffic through the edge from its
-                                 access log: {"range","step_seconds","domains","available",
+                                 access log: {"range","step_seconds","domains","route_paths"
+                                 (domain + path of services with a path: only those requests),"available",
                                  "reason","totals":{"requests","status_4xx","status_5xx","bytes",
                                  "p50_ms","p95_ms","p99_ms","bots"},"series":[{"time","2xx",
                                  "3xx","4xx","5xx"}],"status","paths","referrers","agents",

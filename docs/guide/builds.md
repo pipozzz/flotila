@@ -185,7 +185,7 @@ env:
 
 - `services` are merged by name, field by field; services the file does
   not name stay as they are. A new service without `count` gets the
-  default. `domains`, `tcp_port` and `redirect_from` belong to the
+  default. `domains`, `path`, `tcp_port` and `redirect_from` belong to the
   environment (and to each preview) and are refused in the file: set them
   in flotila.
 - `cron` and `release` replace the app's cron jobs and release command.

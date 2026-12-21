@@ -554,7 +554,7 @@ func (s *Server) reportGitHub(a *app.App) {
 	if state == "success" {
 		for _, sv := range a.Services {
 			if len(sv.Domains) > 0 {
-				target, desc = "https://"+sv.Domains[0], "Deployed to "+sv.Domains[0]
+				target, desc = "https://"+sv.Domains[0]+sv.Path, "Deployed to "+sv.Domains[0]+sv.Path
 				break
 			}
 		}

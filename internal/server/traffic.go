@@ -75,6 +75,10 @@ type trafficView struct {
 	Clients   []trafficRow   `json:"clients,omitempty"` // admins of the project only
 	Methods   []trafficRow   `json:"methods"`
 	Errors    []string       `json:"errors,omitempty"` // queries that failed
+	// RoutePaths: the services' domain + path prefixes (only those
+	// requests count on those domains).
+	RoutePaths []string    `json:"route_paths,omitempty"`
+	routes     []app.Route // what the queries select
 }
 
 // trafficHostRe: a LogsQL regexp for the hosts of these domains (a
@@ -95,8 +99,38 @@ func trafficHostRe(domains []string) string {
 // trafficBase is the LogsQL pipe up to the stats: the edge's access lines
 // for these domains over the span, with the fields named.
 func trafficBase(span time.Duration, domains []string) string {
-	return fmt.Sprintf(`_time:%ds job:="flotila-edge" "http.log.access" | unpack_json from _msg fields (request.host, request.uri, request.method, request.client_ip, "request.headers.User-Agent", "request.headers.Referer", status, duration, size) | filter request.host:~%s`,
-		int(span.Seconds()), logQuote(trafficHostRe(domains)))
+	return trafficPipe(span, "request.host:~"+logQuote(trafficHostRe(domains)))
+}
+
+func trafficPipe(span time.Duration, filter string) string {
+	return fmt.Sprintf(`_time:%ds job:="flotila-edge" "http.log.access" | unpack_json from _msg fields (request.host, request.uri, request.method, request.client_ip, "request.headers.User-Agent", "request.headers.Referer", status, duration, size) | filter %s`,
+		int(span.Seconds()), filter)
+}
+
+// trafficFilter selects the access lines of these routes: a whole domain,
+// or a domain's requests at a service's path (case-insensitive, like the
+// edge's path matcher).
+func trafficFilter(routes []app.Route) string {
+	var whole []string
+	for _, r := range routes {
+		if r.Path == "" {
+			whole = append(whole, r.Domain)
+		}
+	}
+	var parts []string
+	if len(whole) > 0 {
+		parts = append(parts, "request.host:~"+logQuote(trafficHostRe(whole)))
+	}
+	for _, r := range routes {
+		if r.Path != "" && !slices.Contains(whole, r.Domain) {
+			parts = append(parts, "(request.host:~"+logQuote(trafficHostRe([]string{r.Domain}))+
+				" request.uri:~"+logQuote("^(?i)"+regexp.QuoteMeta(r.Path)+"([/?]|$)")+")")
+		}
+	}
+	if len(parts) == 1 {
+		return parts[0]
+	}
+	return "(" + strings.Join(parts, " or ") + ")"
 }
 
 // appDomains: the domains of an app's web services (one service or all).
@@ -109,6 +143,17 @@ func appDomains(a *app.App, service string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// appRoutes: the routes of an app's web services (one service or all).
+func appRoutes(a *app.App, service string) []app.Route {
+	var out []app.Route
+	for _, sv := range a.Services {
+		if service == "" || sv.Name == service {
+			out = append(out, sv.Routes()...)
+		}
+	}
+	return out
 }
 
 // getAppTraffic: GET /api/apps/{name}/traffic?range=1h|6h|24h|7d&service=.
@@ -129,8 +174,13 @@ func (s *Server) getAppTraffic(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 404, fmt.Errorf("no service %q", service))
 		return
 	}
-	v := &trafficView{Range: rg, StepS: int(spec.step.Seconds()), Domains: appDomains(a, service),
+	v := &trafficView{Range: rg, StepS: int(spec.step.Seconds()), Domains: appDomains(a, service), routes: appRoutes(a, service),
 		Series: []trafficPoint{}, Status: []trafficRow{}, Paths: []trafficRow{}, Referrers: []trafficRow{}, Agents: []trafficRow{}, Methods: []trafficRow{}}
+	for _, rt := range v.routes {
+		if rt.Path != "" {
+			v.RoutePaths = append(v.RoutePaths, rt.String())
+		}
+	}
 	if len(v.Domains) == 0 {
 		v.Reason = "the app has no domain: only traffic through the edge is counted"
 		writeJSON(w, v)
@@ -162,7 +212,7 @@ func (s *Server) accessLogOn() bool {
 // fillTraffic runs the queries in parallel; a failed one is reported in
 // Errors and leaves its part empty.
 func (s *Server) fillTraffic(addr string, v *trafficView, span, step time.Duration, clients bool) {
-	base := trafficBase(span, v.Domains)
+	base := trafficPipe(span, trafficFilter(v.routes))
 	type part struct {
 		name, query string
 		use         func([]map[string]string)
@@ -407,9 +457,13 @@ func (s *Server) getProjectTraffic(w http.ResponseWriter, r *http.Request) {
 		if err != nil || a.Project != project {
 			continue
 		}
-		for _, d := range appDomains(a, "") {
-			hostApp[strings.ToLower(d)] = a.ID
-			domains = append(domains, d)
+		// A domain shared at paths counts for the app serving the rest of
+		// it (per host: the stats below are by host).
+		for _, rt := range appRoutes(a, "") {
+			if h := strings.ToLower(rt.Domain); rt.Path == "" || hostApp[h] == "" {
+				hostApp[h] = a.ID
+			}
+			domains = append(domains, rt.Domain)
 		}
 	}
 	addr, err := s.logStore()

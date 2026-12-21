@@ -107,7 +107,7 @@
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
-    redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [],
+    redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
     rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
     tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
@@ -279,6 +279,14 @@
       else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
+      const sp = s.web && !s.tcp ? s.path.trim() : ''
+      if (sp && sp !== '/') {
+        if (!s.domains.length) e[`s${i}.path`] = 'A path is a part of the service\'s domains: add a domain.'
+        else if (sp.length > 100 || !/^(\/[A-Za-z0-9._~-]+)+$/.test(sp) || sp.split('/').some((x) => x === '.' || x === '..')) e[`s${i}.path`] = 'A prefix like /api: starts with /, no trailing /, letters, digits and . _ ~ - between the slashes.'
+        else if (/^\/_flotila(\/|$)/i.test(sp)) e[`s${i}.path`] = '/_flotila is the edge\'s own.'
+        else if (s.sso.on || s.sleep.on || s.slo.on || s.redirect_from.length || (s.auto && +s.as.rps > 0)) e[`s${i}.path`] = 'Sign-in, sleeping, objectives, redirects and requests-per-second autoscaling work per domain: keep them on the service without a path.'
+        else if (services.some((x, k) => k < i && x.web && !x.tcp && x.path.trim().toLowerCase() === sp.toLowerCase() && x.domains.some((d) => s.domains.includes(d)))) e[`s${i}.path`] = 'Another service has this path on the same domain.'
+      } else if (s.web && !s.tcp && services.some((x, k) => k < i && x.web && !x.tcp && ['', '/'].includes(x.path.trim()) && x.domains.some((d) => s.domains.includes(d)))) e[`s${i}.path`] = 'Another service has this domain without a path: give one of them a path.'
       s.sched.forEach((en, j) => {
         if (en.cron.trim().split(/\s+/).length !== 5) e[`s${i}.sc${j}`] = 'Cron: five fields, minute hour day month weekday.'
         else if (s.sched.some((x, k) => k < j && x.cron.trim().replace(/\s+/g, ' ') === en.cron.trim().replace(/\s+/g, ' '))) e[`s${i}.sc${j}`] = 'The same time twice.'
@@ -425,6 +433,10 @@
       } else if (s.web) {
         o.port = +s.port; o.health_path = s.health_path || '/'
         if (s.domains.length) o.domains = s.domains
+        if (s.domains.length && s.path.trim() && s.path.trim() !== '/') {
+          o.path = s.path.trim()
+          if (s.strip) o.strip_prefix = true
+        }
         if (s.redirect_from.length) o.redirect_from = s.redirect_from
         if (s.rl.on) o.rate_limit = { requests: +s.rl.requests, per: s.rl.per, ...(s.rl.paths.length ? { paths: s.rl.paths } : {}) }
         if (s.waf.mode) o.waf = { mode: s.waf.mode, ...(+s.waf.paranoia > 1 ? { paranoia: +s.waf.paranoia } : {}), ...(s.waf.exclude.length ? { exclude: s.waf.exclude.map(Number) } : {}) }
@@ -755,6 +767,14 @@
                         <TagInput id="s{s.key}-dom" bind:values={s.domains} placeholder="app.example.com" validate={domainError} mono />
                       </Field>
                     </div>
+                    {#if s.domains.length}
+                      <Field label="Path" id="s{s.key}-path" optional error={err(`s${i}.path`)} hint="Only this prefix of the domains, e.g. /api (and everything below it). Other services of this app or other apps of the project can share the domains at other paths; the longest prefix wins and a service without a path gets the rest.">
+                        <input id="s{s.key}-path" class="input mono" bind:value={s.path} placeholder="/ (the whole domain)" aria-invalid={!!err(`s${i}.path`)} />
+                      </Field>
+                      <div class="flex items-end pb-2">
+                        <label class="flex items-center gap-2 text-[12.5px]" class:opacity-50={!s.path.trim() || s.path.trim() === '/'}><input type="checkbox" bind:checked={s.strip} disabled={!s.path.trim() || s.path.trim() === '/'} /> Strip the prefix (the service gets <span class="mono">{(s.path.trim() || '/api')}/users</span> as <span class="mono">/users</span>)</label>
+                      </div>
+                    {/if}
                     <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={!!(s.auth.length || s.allow_ips.length || s.redirect_from.length || s.rl.on || s.waf.mode || s.sso.on)}>
                       <summary class="cursor-pointer text-[13.5px] font-medium">Access <span class="text-[12px] font-normal text-faint">redirects, IP allowlist, rate limit, firewall, sign-in, basic auth</span></summary>
                       {#if err(`s${i}.access`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.access`)}</p>{/if}
