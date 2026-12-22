@@ -259,6 +259,23 @@ func Newest(current string, tags []string, policy string) string {
 	if policy == Patch && len(cur.Nums) < 3 {
 		return ""
 	}
+	return newest(cur, tags, fixed)
+}
+
+// NewestInSeries returns the newest tag of current's shape whose first
+// keep numbers equal current's ("" if current is newest, is not a
+// version, or has no more than keep numbers: a floating tag like
+// 17-alpine already follows its series). A database's minor updates keep
+// the major: 16.4 → 16.6 with keep 1, 8.4.3 → 8.4.5 with keep 2.
+func NewestInSeries(current string, tags []string, keep int) string {
+	cur, ok := ParseVersion(current)
+	if !ok || len(cur.Nums) <= keep {
+		return ""
+	}
+	return newest(cur, tags, keep)
+}
+
+func newest(cur Version, tags []string, fixed int) string {
 	best := cur
 	for _, t := range tags {
 		v, ok := ParseVersion(t)

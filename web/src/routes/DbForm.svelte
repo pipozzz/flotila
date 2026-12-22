@@ -128,6 +128,12 @@
   const paramsSig = () => JSON.stringify(Object.entries(paramsBody()).sort())
   let maintOn = $state(false) // postgres: scheduled VACUUM (ANALYZE) (maintenance)
   let maintSchedule = $state('0 3 * * 0')
+  // Minor version updates (updates): off, notify or apply in a window.
+  let updMinor = $state('off')
+  let updCron = $state('0 3 * * 0')
+  let updDuration = $state('2h')
+  let updTz = $state('')
+  const updOff = $derived(kind === 'postgres' && !!ext)
   let rotateOn = $state(false) // password rotation (rotate)
   let rotateOn0 = $state(false)
   let rotateEvery = $state('') // '' = on demand
@@ -172,6 +178,7 @@
       slowms0 = slowms = db.profile?.slowms ? String(db.profile.slowms) : ''
       params = Object.entries(db.params ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value })); params0 = paramsSig()
       maintOn = !!db.maintenance; maintSchedule = db.maintenance?.schedule ?? '0 3 * * 0'
+      updMinor = db.updates?.minor || 'off'; updCron = db.updates?.window?.cron ?? '0 3 * * 0'; updDuration = db.updates?.window?.duration ?? '2h'; updTz = db.updates?.window?.time_zone ?? ''
       refreshOn = !!db.refresh; refreshFrom = db.refresh?.from ?? ''; refreshSchedule = db.refresh?.schedule ?? ''; refreshMask = !!db.refresh?.mask; refreshStop = !!db.refresh?.stop_apps
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
@@ -214,6 +221,8 @@
     else if (kind === 'postgres' && maintOn && maintSchedule.trim().split(/\s+/).length !== 5) e.maint = 'Five fields: minute hour day month weekday.'
     if (refreshOn && !noBackup && !refreshFrom) e.refresh = 'Choose the source database.'
     else if (refreshOn && !noBackup && refreshSchedule.trim() && refreshSchedule.trim().split(/\s+/).length !== 5) e.refreshSchedule = 'Five fields: minute hour day month weekday.'
+    if (!updOff && updMinor === 'apply' && updCron.trim().split(/\s+/).length !== 5) e.updCron = 'Five fields: minute hour day month weekday.'
+    if (!updOff && updMinor === 'apply' && !/^(?=.)([0-9]+h)?([0-9]+m)?$/.test(updDuration.trim())) e.updDuration = 'A duration from 15m to 24h, e.g. 2h or 90m.'
     if (paramKinds.includes(kind) && params.some((p) => !p.name && String(p.value).trim())) e.params = 'Choose a parameter for each value, or remove the row.'
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
@@ -239,6 +248,7 @@
     if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
     if (redisLike(kind) && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
+    if (!updOff && updMinor !== 'off') b.updates = { minor: updMinor, ...(updMinor === 'apply' ? { window: { cron: updCron.trim(), duration: updDuration.trim(), ...(updTz.trim() ? { time_zone: updTz.trim() } : {}) } } : {}) }
     if (refreshOn && !noBackup) b.refresh = { from: refreshFrom, ...(refreshSchedule.trim() ? { schedule: refreshSchedule.trim() } : {}), ...(refreshMask && maskKinds.includes(kind) ? { mask: true } : {}), ...(refreshStop ? { stop_apps: true } : {}) }
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
     if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
@@ -546,6 +556,35 @@
     {/if}
   </section>
   {/if}
+
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-upd">
+    <h2 id="h-upd" class="text-[16px] font-semibold">Minor version updates</h2>
+    {#if updOff}
+      <p class="mt-1 max-w-xl text-[13px] text-muted">The extension's image follows the Postgres major on its own: there is no tag to update here.</p>
+    {:else}
+      <p class="mt-1 max-w-xl text-[13px] text-muted">Look in the registry for newer tags of the same major ({kind === 'postgres' ? '16.4 → 16.6' : ['redis', 'valkey'].includes(kind) ? '7.2.4 → 7.4.1' : '8.4.3 → 8.4.5'}) and notify, or update in a maintenance window: a backup first, replicas before the primary, back to the old tag if it does not come up. Needs a full version tag; a floating one (17-alpine) is pulled again when the database restarts.</p>
+      <div class="mt-5 grid gap-5 sm:grid-cols-2">
+        <Field label="Mode" id="d-updmode">
+          <select id="d-updmode" class="input" bind:value={updMinor}>
+            <option value="off">Off</option>
+            <option value="notify">Notify (db_update_available)</option>
+            <option value="apply">Apply in the maintenance window</option>
+          </select>
+        </Field>
+        {#if updMinor === 'apply'}
+          <Field label="Window opens (cron)" id="d-updcron" error={err('updCron')} hint="0 3 * * 0: Sundays at 03:00.">
+            <input id="d-updcron" class="input mono" bind:value={updCron} />
+          </Field>
+          <Field label="Window length" id="d-upddur" error={err('updDuration')} hint="15m to 24h.">
+            <input id="d-upddur" class="input mono" bind:value={updDuration} placeholder="2h" />
+          </Field>
+          <Field label="Time zone" id="d-updtz" optional hint="IANA name, e.g. Europe/Bratislava; empty: UTC.">
+            <input id="d-updtz" class="input mono" bind:value={updTz} placeholder="UTC" />
+          </Field>
+        {/if}
+      </div>
+    {/if}
+  </section>
 
   {#if noBackup}
   <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-bk">

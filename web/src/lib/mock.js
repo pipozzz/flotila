@@ -62,7 +62,7 @@ Object.assign(apps.find((a) => a.id === 'shop--production--cron'), { builds: und
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', pg_extensions: ['pg_trgm', 'uuid-ossp', 'citext'], params: { max_connections: '200', work_mem: '16MB', statement_timeout: '30s' }, status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17.2', updates: { minor: 'apply', window: { cron: '0 3 * * 0', duration: '2h', time_zone: 'Europe/Bratislava' } }, pg_extensions: ['pg_trgm', 'uuid-ossp', 'citext'], params: { max_connections: '200', work_mem: '16MB', statement_timeout: '30s' }, status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging', refresh: { from: 'shop--production--main', schedule: '0 4 * * 1', mask: true, stop_apps: true } },
@@ -974,7 +974,7 @@ function putDB(id, b) {
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine', qdrant: 'v1.21.0' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
-    pg_extensions: b.pg_extensions ?? prev?.pg_extensions, params: mockCheckParams(b.kind, b.params), refresh: mockCheckRefresh(id, b),
+    pg_extensions: b.pg_extensions ?? prev?.pg_extensions, params: mockCheckParams(b.kind, b.params), refresh: mockCheckRefresh(id, b), updates: mockCheckUpdates(b),
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
@@ -1116,6 +1116,76 @@ function mockCheckRefresh(id, b) {
   if (environment === 'production' && project === 'shop') fail(422, `refresh: environment ${environment} of project ${project} is protected; a refresh would replace its data`)
   return { ...r }
 }
+// Minor version updates: shop--production--main (17.2) has 17.4 waiting
+// for its Sunday window and two recorded updates; blog's mysql 8.4 floats.
+// An update started now walks through its stages in a few seconds.
+const mockPgTags = ['17.0', '17.1', '17.2', '17.3', '17.4', '18.0', '17.4-alpine']
+const updateRuns = {}
+const updateRunning = {}
+function mockCheckUpdates(b) {
+  const u = b.updates
+  if (!u || !u.minor || u.minor === 'off') return undefined
+  if (!['notify', 'apply'].includes(u.minor)) fail(422, `updates.minor "${u.minor}": off, notify or apply`)
+  if (u.minor === 'apply' && !u.window) fail(422, 'updates.window: apply needs a maintenance window, e.g. {"cron":"0 3 * * 0","duration":"2h"}')
+  if (b.kind === 'postgres' && b.extensions?.length) fail(422, `updates: the database runs the ${b.extensions[0]} extension's image, which follows the Postgres major on its own`)
+  return structuredClone(u)
+}
+function mockUpdateTarget(d) {
+  if (d.kind === 'postgres' && d.extensions?.length) return { unsupported: `the database runs the ${d.extensions[0]} extension's image, which follows the Postgres major on its own` }
+  const keep = ['postgres', 'redis', 'valkey'].includes(d.kind) ? 1 : 2
+  const m = String(d.version).match(/^(v?)([0-9]+(?:\.[0-9]+)*)(.*)$/)
+  if (!m) return { detail: `the tag ${d.version} is not a version number` }
+  const nums = m[2].split('.').map(Number)
+  if (nums.length <= keep) return { detail: `the tag ${d.version} follows its series already (pulled again when the database restarts); pin a full version such as ${m[1]}${[...nums, 1].join('.')}${m[3]} to update it here` }
+  const tags = d.kind === 'postgres' ? mockPgTags : []
+  let best = nums
+  for (const t of tags) {
+    const x = t.match(/^(v?)([0-9]+(?:\.[0-9]+)*)(.*)$/)
+    if (!x || x[1] !== m[1] || x[3] !== m[3]) continue
+    const n = x[2].split('.').map(Number)
+    if (n.length !== nums.length || n.slice(0, keep).join('.') !== nums.slice(0, keep).join('.')) continue
+    for (let i = 0; i < n.length; i++) if (n[i] !== best[i]) { if (n[i] > best[i]) best = n; break }
+  }
+  return { available: best === nums ? undefined : m[1] + best.join('.') + m[3] }
+}
+function dbUpdate(id, method, query) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'no such database')
+  const now = Date.now()
+  if (!updateRuns[id]) {
+    const run = (days, from, to, status, extra) => ({ id: (0x5e10 + days).toString(16), from, to, by: 'window', status, backup: id + '-backup',
+      started: new Date(now - days * 864e5).toISOString(), finished: new Date(now - days * 864e5 + 254e3).toISOString(), seconds: 254, ...extra })
+    updateRuns[id] = id === 'shop--production--main'
+      ? [run(6, '17.1', '17.2', 'succeeded'), run(34, '17.1', '17.2', 'failed', { by: 'peter', reverted: true, reason: 'the deployment of the replicas with 17.2 failed (Nomad reverted it); the database runs 17.1 again' }), run(41, '17.0', '17.1', 'succeeded')]
+      : []
+  }
+  const tg = mockUpdateTarget(d)
+  const checked = new Date(now - (query?.check ? 0 : 2 * 36e5)).toISOString()
+  if (method === 'POST') {
+    if (updateRunning[id]) fail(409, 'an update of this database is running')
+    if (tg.unsupported) fail(422, tg.unsupported)
+    if (!tg.available) fail(409, tg.detail ?? `no newer tag of the series than ${d.version}`)
+    const r = { id: now.toString(16), from: d.version, to: tg.available, by: me.name, status: 'waiting', reason: 'waiting for the database to be healthy', started: new Date(now).toISOString() }
+    updateRunning[id] = r
+    setTimeout(() => Object.assign(r, { status: 'backing_up', backup: id + '-backup', reason: 'waiting for the pre-update backup' }), 2000)
+    setTimeout(() => Object.assign(r, { status: d.replicas ? 'replicas' : 'updating', reason: 'waiting for the deployment of job version 12' }), 5000)
+    if (d.replicas) setTimeout(() => Object.assign(r, { status: 'updating', reason: 'waiting for the deployment of job version 13' }), 7500)
+    setTimeout(() => {
+      const t = Date.now()
+      updateRuns[id].unshift({ ...r, status: 'succeeded', reason: undefined, finished: new Date(t).toISOString(), seconds: Math.round((t - now) / 1000) })
+      d.version = r.to
+      delete updateRunning[id]
+    }, 10000)
+    return { db: id, running: r }
+  }
+  const u = d.updates
+  const sunday = () => { const t = new Date(now); t.setUTCDate(t.getUTCDate() + ((7 - t.getUTCDay()) % 7 || 7)); t.setUTCHours(2, 0, 0, 0); return t.toISOString() }
+  return { updates: u ?? null, mode: u?.minor ?? 'off', version: d.version, series: ['postgres', 'redis', 'valkey'].includes(d.kind) ? 1 : 2, unsupported: tg.unsupported,
+    checked: u || query?.check ? checked : undefined, available: tg.available, found: tg.available ? new Date(now - 3 * 864e5).toISOString() : undefined, detail: tg.detail,
+    next_window: u?.window ? { start: sunday(), until: new Date(Date.parse(sunday()) + 2 * 36e5).toISOString() } : undefined,
+    running: updateRunning[id], runs: updateRuns[id] }
+}
+
 function dbRefresh(id, method) {
   const d = dbs.find((x) => x.id === id)
   if (!d) fail(404, 'no such database')
@@ -4636,6 +4706,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/update$/))) return dbUpdate(decodeURIComponent(m[1]), method, { check: url.searchParams.get('check') === 'true' })
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {
     const known = { users: ['email', 'name', 'phone', 'password_hash'], orders: ['address', 'note'], audit_log: [] }

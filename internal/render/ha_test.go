@@ -160,3 +160,21 @@ func TestMyHAJob(t *testing.T) {
 		}
 	}
 }
+
+// A minor update moves the replicas first: their image is the update's
+// tag while the primary keeps the database's.
+func TestHAMemberImages(t *testing.T) {
+	d := haDB()
+	d.Version = "16.4"
+	d.Updating = &app.DBMemberUpdate{Version: "16.6", Members: d.ReplicaMembers()}
+	j := DBJob(d)
+	for i, tg := range j.TaskGroups {
+		want := "postgres:16.6"
+		if i == d.Primary {
+			want = "postgres:16.4"
+		}
+		if got := tg.Tasks[0].Config["image"]; got != want {
+			t.Fatalf("member %d: %v, want %s", i, got, want)
+		}
+	}
+}

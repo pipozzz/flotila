@@ -1011,7 +1011,20 @@ and re-read before a refusal; quotas `gpus`, pricing `gpu_hour` (730 h a
 month, `Cost.GPUs`), node devices with use on the Cluster page, explain
 names the devices on a device placement failure; Terraform `services.gpu`/
 `disk_mb`, `quota.gpus`; `app/gpu.go`, `render/gpu.go`, `server/gpu.go`,
-docs/guide/concepts.md).
+docs/guide/concepts.md);
+database minor version updates (a database's `updates`: `minor`
+off/notify/apply + a `window` cron/duration/time zone; a loop under a
+check-and-set claim lists the image's tags every 6 h (`s.dbTags` in tests),
+newest tag of the same major and shape by `registry.NewestInSeries`
+(`app.MinorSeries`: postgres/redis/valkey 1 number, others 2; floating
+tags reported), `db_update_available` once per tag; apply in the window or
+`POST /api/dbs/{id}/update` (deployer): pre-update backup, replicas first
+via `Database.Updating` (`MemberImage`, `render/ha.go`), then the primary,
+each step waiting for its job version's deployment, a failure writes the
+old tag back; runs in `flotila/db-updates/<db>`, `db_updated`/
+`db_update_failed`; Minor version updates card and form section,
+Terraform `updates`; `app/dbupdates.go`, `server/dbupdates.go`,
+`store/dbupdates.go`, `DbUpdates.svelte`, docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

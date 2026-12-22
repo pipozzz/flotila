@@ -226,6 +226,7 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 	d.Upgrade = nil // set by an upgrade only
 	d.Primary = 0   // set by a promote only
 	d.Failovers = nil
+	d.Updating = nil // set by a minor update only
 	old, err := s.store.GetDB(d.ID)
 	switch {
 	case err == nil:
@@ -233,7 +234,13 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("the database is a point-in-time restore that is %s; wait for it, or delete it", old.Origin.Status))
 			return
 		}
-		d.Origin, d.Primary, d.Failovers, d.Upgrade = old.Origin, old.Primary, old.Failovers, old.Upgrade
+		d.Origin, d.Primary, d.Failovers, d.Upgrade, d.Updating = old.Origin, old.Primary, old.Failovers, old.Upgrade, old.Updating
+		if d.Version != "" && d.Version != old.Version {
+			if m, err := s.store.GetDBUpdate(old.ID); err == nil && m.Running != nil && m.Running.Status != "waiting" {
+				httpErr(w, 409, fmt.Errorf("a minor update to %s is %s; the version changes when it is done", m.Running.To, m.Running.Status))
+				return
+			}
+		}
 		if old.Upgrading() {
 			httpErr(w, 409, fmt.Errorf("the database is being filled by an upgrade (%s); wait for it, or delete it", old.Upgrade.Status))
 			return
@@ -645,7 +652,8 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("delete db: note", "db", name, "err", err)
 	}
 	s.dropRefresh(name) // resumes the apps a running refresh paused
-	s.removePins(name)  // pinned backups' notes (backuppins.go)
+	s.dropDBUpdate(name)
+	s.removePins(name) // pinned backups' notes (backuppins.go)
 	s.removeTableRestore(name)
 	// A listing of the second repository leaves its job and keys behind.
 	s.purgeJob(render.CopySnapshotsJobID(name), sysW)

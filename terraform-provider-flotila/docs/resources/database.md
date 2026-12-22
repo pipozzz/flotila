@@ -53,6 +53,7 @@ resource "flotila_database" "db" {
 - `refresh` (Attributes) Refresh this database from another database of the project (staging from production): the control plane restores the source's latest backup into it on the schedule or on demand (POST /api/dbs/{id}/refresh), recorded in GET /api/dbs/{id}/refresh; db_refresh_failed is notified. Refused for a database in a protected environment; setting or changing it needs the project's admin. (see [below for nested schema](#nestedatt--refresh))
 - `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
 - `rotate` (Attributes) Postgres, MySQL 8+, MariaDB, Redis and Valkey without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL, Redis and Valkey keep the old password for 5 minutes. Turning it on restarts the database once. (see [below for nested schema](#nestedatt--rotate))
+- `updates` (Attributes) Minor version updates: the control plane looks in the registry for newer tags of the same major (postgres 16.x, mysql 8.4.x, redis 7.x) and notifies db_update_available, or with minor = "apply" updates the tag in place in the window (a pre-update backup, replicas first, then the primary). An applied update changes the database's version on the server: add version to the resource's lifecycle ignore_changes. (see [below for nested schema](#nestedatt--updates))
 - `version` (String) Image tag (default per kind).
 - `wait_for_healthy` (Boolean) Wait until the deployment of a change is healthy (up to 15 min).
 
@@ -151,6 +152,30 @@ Optional:
 Optional:
 
 - `every` (String) Rotate on this schedule: days ("30d") or a duration ("720h"), 1 to 365 days. Unset: on demand only.
+
+
+<a id="nestedatt--updates"></a>
+### Nested Schema for `updates`
+
+Required:
+
+- `minor` (String) off, notify or apply.
+
+Optional:
+
+- `window` (Attributes) The maintenance window apply updates in (needed for apply). (see [below for nested schema](#nestedatt--updates--window))
+
+<a id="nestedatt--updates--window"></a>
+### Nested Schema for `updates.window`
+
+Required:
+
+- `cron` (String) When the window opens: five cron fields ("0 3 * * 0": Sundays at 03:00).
+- `duration` (String) How long it stays open, 15m to 24h ("2h").
+
+Optional:
+
+- `time_zone` (String) The cron's time zone (IANA name); unset: UTC.
 
 ## Import
 

@@ -62,6 +62,17 @@ type dbRefreshModel struct {
 	StopApps types.Bool   `tfsdk:"stop_apps"`
 }
 
+type dbUpdatesModel struct {
+	Minor  types.String         `tfsdk:"minor"`
+	Window *dbUpdateWindowModel `tfsdk:"window"`
+}
+
+type dbUpdateWindowModel struct {
+	Cron     types.String `tfsdk:"cron"`
+	Duration types.String `tfsdk:"duration"`
+	TimeZone types.String `tfsdk:"time_zone"`
+}
+
 type dbPoolerModel struct {
 	Mode       types.String `tfsdk:"mode"`
 	PoolSize   types.Int64  `tfsdk:"pool_size"`
@@ -90,6 +101,7 @@ type databaseModel struct {
 	Profile        *dbProfileModel     `tfsdk:"profile"`
 	Maintenance    *dbMaintenanceModel `tfsdk:"maintenance"`
 	Refresh        *dbRefreshModel     `tfsdk:"refresh"`
+	Updates        *dbUpdatesModel     `tfsdk:"updates"`
 	Params         types.Map           `tfsdk:"params"`
 	PurgeOnDestroy types.Bool          `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool          `tfsdk:"wait_for_healthy"`
@@ -148,6 +160,14 @@ type apiDB struct {
 		Mask     bool   `json:"mask,omitempty"`
 		StopApps bool   `json:"stop_apps,omitempty"`
 	} `json:"refresh,omitempty"`
+	Updates *struct {
+		Minor  string `json:"minor,omitempty"`
+		Window *struct {
+			Cron     string `json:"cron"`
+			Duration string `json:"duration"`
+			TimeZone string `json:"time_zone,omitempty"`
+		} `json:"window,omitempty"`
+	} `json:"updates,omitempty"`
 	Params map[string]string `json:"params,omitempty"`
 }
 
@@ -258,6 +278,22 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"stop_apps": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 				Description: "Pause the apps linked to this database while the refresh runs and resume them after it."},
 		}}
+	attrs["updates"] = schema.SingleNestedAttribute{Optional: true,
+		Description: "Minor version updates: the control plane looks in the registry for newer tags of the same major (postgres 16.x, mysql 8.4.x, redis 7.x) and notifies db_update_available, or with minor = \"apply\" updates the tag in place in the window (a pre-update backup, replicas first, then the primary). An applied update changes the database's version on the server: add version to the resource's lifecycle ignore_changes.",
+		Attributes: map[string]schema.Attribute{
+			"minor": schema.StringAttribute{Required: true,
+				Description: "off, notify or apply."},
+			"window": schema.SingleNestedAttribute{Optional: true,
+				Description: "The maintenance window apply updates in (needed for apply).",
+				Attributes: map[string]schema.Attribute{
+					"cron": schema.StringAttribute{Required: true,
+						Description: "When the window opens: five cron fields (\"0 3 * * 0\": Sundays at 03:00)."},
+					"duration": schema.StringAttribute{Required: true,
+						Description: "How long it stays open, 15m to 24h (\"2h\")."},
+					"time_zone": schema.StringAttribute{Optional: true,
+						Description: "The cron's time zone (IANA name); unset: UTC."},
+				}},
+		}}
 	attrs["purge_data_on_destroy"] = schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false),
 		Description: "Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back."}
 	resp.Schema = schema.Schema{Description: "A PostgreSQL, MySQL or Redis database.", Attributes: attrs}
@@ -342,6 +378,13 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 	if rf := m.Refresh; rf != nil {
 		b["refresh"] = map[string]any{"from": rf.From.ValueString(), "schedule": rf.Schedule.ValueString(),
 			"mask": rf.Mask.ValueBool(), "stop_apps": rf.StopApps.ValueBool()}
+	}
+	if u := m.Updates; u != nil {
+		ub := map[string]any{"minor": u.Minor.ValueString()}
+		if w := u.Window; w != nil {
+			ub["window"] = map[string]any{"cron": w.Cron.ValueString(), "duration": w.Duration.ValueString(), "time_zone": w.TimeZone.ValueString()}
+		}
+		b["updates"] = ub
 	}
 	if p := m.Pooler; p != nil {
 		pl := map[string]any{}
@@ -459,6 +502,22 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 		m.Refresh = &dbRefreshModel{From: types.StringValue(rf.From), Schedule: types.StringNull(), Mask: types.BoolValue(rf.Mask), StopApps: types.BoolValue(rf.StopApps)}
 		if rf.Schedule != "" {
 			m.Refresh.Schedule = types.StringValue(rf.Schedule)
+		}
+	}
+	// minor = "off" without a window is no setting on the server: kept.
+	if prev := m.Updates; !(d.Updates == nil && prev != nil && prev.Minor.ValueString() == "off" && prev.Window == nil) {
+		m.Updates = nil
+	}
+	if u := d.Updates; u != nil {
+		m.Updates = &dbUpdatesModel{Minor: types.StringValue(u.Minor)}
+		if u.Minor == "" {
+			m.Updates.Minor = types.StringValue("off")
+		}
+		if w := u.Window; w != nil {
+			m.Updates.Window = &dbUpdateWindowModel{Cron: types.StringValue(w.Cron), Duration: types.StringValue(w.Duration), TimeZone: types.StringNull()}
+			if w.TimeZone != "" {
+				m.Updates.Window.TimeZone = types.StringValue(w.TimeZone)
+			}
 		}
 	}
 	m.Rotate = nil

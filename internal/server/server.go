@@ -43,6 +43,11 @@ type Server struct {
 	ciVerifier ciauth.Verifier // CI ID tokens (citrust.go)
 	// lookupTXT resolves TXT records for domain claims (domains.go; nil: DNS).
 	lookupTXT func(ctx context.Context, name string) ([]string, error)
+	// dbTags lists a database image's tags for minor updates (dbupdates.go;
+	// nil: the registry). dbUpdateSameTag lets an update target the tag
+	// the database runs (tests only).
+	dbTags          func(ctx context.Context, image string) ([]string, error)
+	dbUpdateSameTag bool
 
 	upgradeMu sync.Mutex  // one upgrade step at a time per replica
 	latest    latestCache // newest Nomad, Consul and flotila releases
@@ -595,6 +600,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/drills", s.need(V, s.getDrills))
 	mux.HandleFunc("GET /api/dbs/{name}/refresh", s.need(V, s.getRefresh))
 	mux.HandleFunc("POST /api/dbs/{name}/refresh", s.need(A, s.postRefresh)) // restore the refresh source's latest backup now
+	mux.HandleFunc("GET /api/dbs/{name}/update", s.need(V, s.getDBUpdate))
+	mux.HandleFunc("POST /api/dbs/{name}/update", s.need(D, s.postDBUpdate)) // minor version update now
 	mux.HandleFunc("POST /api/dbs/{name}/drills", s.need(D, s.runDrill))
 	mux.HandleFunc("GET /api/dbs/{name}/pitr", s.need(D, s.getPITR))
 	mux.HandleFunc("POST /api/dbs/{name}/pitr", s.need(A, s.createPITR))

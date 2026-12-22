@@ -1403,7 +1403,14 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  schedule; mask runs the source's masking rules; stop_apps
                                  pauses the linked apps meanwhile; 403 when a non-admin of
                                  the project sets or changes it, 422 in a protected
-                                 environment), see
+                                 environment),
+                                 "updates":{"minor":"off|notify|apply","window":{"cron":
+                                 "0 3 * * 0","duration":"2h","time_zone":"Europe/Bratislava"}}
+                                 (minor version updates: newer tags of the same major from
+                                 the registry, notified or applied in the window; window
+                                 needed for apply, 15m-24h; refused for a postgres database
+                                 with an extension; 409 when the version changes while an
+                                 update moves the members), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
 DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
@@ -1564,6 +1571,23 @@ GET    /api/dbs/{id}/refresh   refresh from another database: {"refresh" (the se
 POST   /api/dbs/{id}/refresh   start a refresh now (admin) → 202 {"db","running"}; 422
                                  without refresh or in a protected environment, 409 while
                                  one runs
+GET    /api/dbs/{id}/update    minor version updates: {"updates" (the setting or null),"mode",
+                                 "version","series" (leading numbers kept),"unsupported",
+                                 "checked","available" (the newest tag of the series),"found",
+                                 "detail" (why none, or the registry's error),"error","window"
+                                 (open now: {"start","until"}),"next_window","protected",
+                                 "updating" ({"version","members"} while replicas move),
+                                 "running","runs":[{"id","from","to","by" (a user or
+                                 "window"),"status":"waiting|backing_up|replicas|updating|
+                                 succeeded|failed","reason","backup","job_version","reverted",
+                                 "started","finished","seconds"}]}, the last 20, newest first;
+                                 ?check=true looks in the registry now
+POST   /api/dbs/{id}/update    start a minor update now (deployer; the project's admin in a
+                                 protected environment), {"version":"<tag>"} or empty for
+                                 the newest of the series → 202 {"db","running"}; 409 while
+                                 one runs or without a newer tag, 422 for a tag outside the
+                                 series or one the registry does not have, 502 when the
+                                 registry cannot be listed
 GET    /api/dbs/{id}/dumps     dumps (deployer): {"dumps":[{"id","source":"live|latest|<snapshot>",
                                  "status":"running|ready|failed|expired","masked","error",
                                  "file","size","by","created","ready","expires"}] (the last

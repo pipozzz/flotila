@@ -1396,6 +1396,76 @@ copied (the dump is the application database: its tables, views,
 functions and data). The upgrade's progress emits `db_upgrade` and
 `db_upgrade_failed` events. A step that takes over two hours fails.
 
+## Minor version updates
+
+Inside a major version, a newer tag of the same image is a bug or
+security fix that runs the same data directory: postgres 16.4 → 16.6,
+MySQL 8.4.3 → 8.4.5, Redis 7.2.4 → 7.4.1. A database's `updates` has
+flotila look for them in the registry and tell you, or apply them in a
+maintenance window:
+
+```json
+"updates": {
+  "minor": "apply",
+  "window": {"cron": "0 3 * * 0", "duration": "2h", "time_zone": "Europe/Bratislava"}
+}
+```
+
+- `minor`: `off` (the default), `notify` or `apply`.
+- `window` (needed for `apply`): when updates may start: `cron` (five
+  fields, in `time_zone`, default UTC) opens it for `duration` (15m to
+  24h).
+
+(UI: the database's Settings → Minor version updates; the **Minor version
+updates** card on its Overview shows the newest tag, the window and the
+updates, with **Check now** and **Update now**.)
+
+**What counts as the same major.** The tag's leading numbers: the first for
+postgres, Redis and Valkey (16.x, 7.x); the first two for the others
+(MySQL and MariaDB 8.4.x, MongoDB 8.0.x, ClickHouse 26.8.x, RabbitMQ
+4.1.x). Only tags of the same form count: `16.4-alpine` moves to
+`16.6-alpine`, never to `16.6` (Debian), `17.0-alpine` or `16.7rc1`. A
+floating tag such as `17-alpine` or `8.4` already follows its series (the
+newest image is pulled when the database restarts), so there is nothing to
+update: pin a full version (`17.2-alpine`) to have it updated here. A
+postgres database with an [extension](#extensions-pgvector-postgis-timescaledb)
+runs the extension's image, which follows the major on its own: `updates`
+is refused there. A new major goes through a
+[major version upgrade](#major-version-upgrades).
+
+**Checks.** Every 6 hours (and right after the version changed) a loop on
+one control-plane replica lists the image's tags (Docker Hub or the image's
+registry, with the [registry credentials](/guide/registries) stored for its
+host) and records the newest tag of the series. With `notify` or `apply` a
+new one sends `db_update_available` once per tag (to the channels that
+subscribe to it; it is a default event).
+
+**Updates.** With `apply`, an update starts when the window opens and
+there is a newer tag (not in the last 10 minutes of the window, and not
+again for a tag whose update failed: that one waits for a newer tag or a
+manual start). `POST /api/dbs/{id}/update` starts one now (deployers; the
+project's admins in a [protected environment](/guide/approvals)), to the
+newest tag or to `{"version": "<tag>"}` of the series. An update:
+
+1. waits for the database to be healthy;
+2. **backs it up**: with a backup schedule, the backup job runs and the
+   update waits for it (a failed backup ends the update, nothing changed);
+3. **replicas first**: a database with [replicas](#postgres-replicas)
+   moves its replicas to the new tag and waits for their deployment to be
+   healthy (they replicate from the old primary, which minor versions
+   allow);
+4. **then the primary** (or the only member), the same way: a restart of
+   the database server, so a short break for its clients;
+5. records the result. A deployment that fails (Nomad reverts it) puts the
+   old tag back in the database's record, so the next save does not try
+   the failed one again.
+
+The database's `version` changes to the new tag (a `flotila.yaml` or
+Terraform that sets `version` should follow it, or leave it out). While an
+update moves the members, a save that changes the version is refused (409).
+Updates are recorded in `flotila/db-updates/<db>` (the last 20,
+`GET /api/dbs/{id}/update`) and emit `db_updated` and `db_update_failed`.
+
 ## Restore drills
 
 A backup that has never been restored is a hope. A restore drill restores
