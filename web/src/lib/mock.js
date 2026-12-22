@@ -182,6 +182,16 @@ function putApp(id, b) {
     const was = prev?.services?.find((x) => x.name === sv.name)?.memory_max_mb ?? 0
     if (!mockOversub && sv.memory_max_mb > was) fail(422, `service ${sv.name}: memory_max_mb needs memory oversubscription in Nomad's scheduler configuration, which is off; an operator turns it on with: ${oversubHint}`)
   }
+  // shutdown (app/shutdown.go): timeout 1s-30m, delay 0-5m, one of the signals; "quit" is stored as SIGQUIT.
+  const mockDur = (v) => (/^(\d+(\.\d+)?(h|m|s|ms))+$/.test(v) ? [...v.matchAll(/(\d+(?:\.\d+)?)(h|ms|m|s)/g)].reduce((t, x) => t + +x[1] * { h: 3600, m: 60, s: 1, ms: 0.001 }[x[2]], 0) : NaN)
+  for (const sv of b.services ?? []) {
+    const sd = sv.shutdown
+    if (!sd) continue
+    if (sd.signal) sd.signal = (sd.signal.toUpperCase().startsWith('SIG') ? '' : 'SIG') + sd.signal.toUpperCase()
+    if (sd.timeout && !(mockDur(sd.timeout) >= 1 && mockDur(sd.timeout) <= 1800)) fail(422, `service ${sv.name}: shutdown: timeout: a duration from 1s to 30m, like 30s`)
+    if (sd.delay && !(mockDur(sd.delay) >= 0 && mockDur(sd.delay) <= 300)) fail(422, `service ${sv.name}: shutdown: delay: a duration from 0s to 5m, like 5s`)
+    if (sd.signal && !['SIGTERM', 'SIGINT', 'SIGQUIT', 'SIGHUP', 'SIGUSR1', 'SIGUSR2', 'SIGWINCH'].includes(sd.signal)) fail(422, `service ${sv.name}: shutdown: signal: one of SIGTERM, SIGINT, SIGQUIT, SIGHUP, SIGUSR1, SIGUSR2, SIGWINCH`)
+  }
   // gpu / disk_mb (app/gpu.go): a new or changed GPU request needs a ready node with enough healthy GPUs.
   for (const sv of b.services ?? []) {
     if (sv.disk_mb && (sv.disk_mb < 10 || sv.disk_mb > 1048576)) fail(422, `service ${sv.name}: disk_mb: 0 (Nomad's default of 300) or 10-1048576`)
@@ -1394,6 +1404,8 @@ function appDetail(id) {
         ] } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { metrics: { port: 9394, interval: '15s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { gpu: { count: 1, vendor: 'nvidia', model: 'L4' }, disk_mb: 8192 } : {}),
+        // Graceful shutdown: nginx drains on SIGQUIT, the worker finishes its job.
+        ...(s.id === 'shop--production--web' ? { shutdown: v.name === 'worker' ? { timeout: '2m' } : { delay: '5s', signal: 'SIGQUIT', timeout: '30s' } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'worker' ? { health: { type: 'command', command: ['bin/worker', 'ping'], interval: '30s', timeout: '5s', failures: 3, grace: '1m' } } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { sidecars: [
           { name: 'migrate', image: 'ghcr.io/acme/shop-api:2.14.0', command: ['bin/migrate', 'up'], lifecycle: 'init', inherit_env: true, cpu: 200, memory_mb: 256 },

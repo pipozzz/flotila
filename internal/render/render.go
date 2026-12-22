@@ -180,6 +180,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 	if sv.DiskMB > 0 {
 		tg.EphemeralDisk = &api.EphemeralDisk{SizeMB: ptr(sv.DiskMB)}
 	}
+	shutdown(tg, task, sv.Shutdown)
 	task.Env = map[string]string{}
 	if a.Source != nil && sv.Port > 0 {
 		// Apps built from source (Railpack images) listen on $PORT; the

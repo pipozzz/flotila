@@ -9,6 +9,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/pipozzz/flotila/internal/app"
@@ -493,7 +494,12 @@ func (c *rconv) service(n string, s map[string]any, r *rapp) {
 			c.warn(n, "scaling dropped: a service with a volume runs one instance")
 		}
 	}
-	for _, k := range []string{"region", "maxShutdownDelaySeconds", "registryCredential"} {
+	if v, ok := asInt(s["maxShutdownDelaySeconds"]); ok && s["maxShutdownDelaySeconds"] != nil {
+		// Seconds between SIGTERM and SIGKILL (Render allows 1-300):
+		// the shutdown's timeout.
+		sv.Shutdown = &app.Shutdown{Timeout: strconv.Itoa(max(1, min(v, int(app.MaxShutdownTimeout.Seconds())))) + "s"}
+	}
+	for _, k := range []string{"region", "registryCredential"} {
 		if s[k] != nil {
 			c.warn(n, "%s is not converted", k)
 		}

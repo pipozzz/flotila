@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -105,4 +106,35 @@ func shortDur(d time.Duration) string {
 		s = strings.TrimSuffix(s, "0m")
 	}
 	return s
+}
+
+// shutdown converts stop_grace_period (the shutdown's timeout, clamped to
+// flotila's bounds) and stop_signal (one of app.ShutdownSignals).
+func (c *conv) shutdown(n string, sv *app.Service, s map[string]any) {
+	sd := &app.Shutdown{}
+	if v := str(s["stop_grace_period"]); v != "" {
+		if d, err := time.ParseDuration(v); err != nil {
+			c.warn(n, "stop_grace_period %q: not a duration, flotila's default (%s) is used", v, shortDur(app.DefaultShutdownTimeout))
+		} else {
+			if d < app.MinShutdownTimeout || d > app.MaxShutdownTimeout {
+				d = max(app.MinShutdownTimeout, min(d, app.MaxShutdownTimeout))
+				c.warn(n, "stop_grace_period %s: flotila allows %s-%s, %s is used", v, shortDur(app.MinShutdownTimeout), shortDur(app.MaxShutdownTimeout), shortDur(d))
+			}
+			sd.Timeout = shortDur(d)
+		}
+	}
+	if v := str(s["stop_signal"]); v != "" {
+		sig := strings.ToUpper(v)
+		if !strings.HasPrefix(sig, "SIG") {
+			sig = "SIG" + sig
+		}
+		if slices.Contains(app.ShutdownSignals, sig) {
+			sd.Signal = sig
+		} else {
+			c.warn(n, "stop_signal %s dropped: flotila stops with one of %s", v, strings.Join(app.ShutdownSignals, ", "))
+		}
+	}
+	if *sd != (app.Shutdown{}) {
+		sv.Shutdown = sd
+	}
 }

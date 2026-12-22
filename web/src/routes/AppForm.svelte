@@ -154,6 +154,8 @@
     memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
     gpu: { on: !!s.gpu, count: s.gpu?.count ?? 1, vendor: s.gpu?.vendor ?? '', model: s.gpu?.model ?? '' },
     disk: { on: !!s.disk_mb, mb: s.disk_mb || 1024 },
+    // Graceful shutdown (shutdown): empty fields keep Nomad's defaults.
+    sd: { on: !!s.shutdown, timeout: s.shutdown?.timeout ?? '', signal: s.shutdown?.signal ?? '', delay: s.shutdown?.delay ?? '' },
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
@@ -360,6 +362,8 @@
       else if (s.gpu.on && s.gpu.vendor.trim() && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(s.gpu.vendor.trim().toLowerCase())) e[`s${i}.gpu`] = 'Vendor: letters, digits, - and _ (e.g. nvidia).'
       else if (s.gpu.on && (s.gpu.model.length > 100 || /["\\]/.test(s.gpu.model))) e[`s${i}.gpu`] = 'Model: up to 100 characters, no quotes or backslashes.'
       if (s.disk.on && !(Number.isInteger(+s.disk.mb) && +s.disk.mb >= 10 && +s.disk.mb <= 1048576)) e[`s${i}.disk`] = '10 MB to 1 TiB.'
+      if (s.sd.on && s.sd.timeout.trim() && !(durSecs(s.sd.timeout) >= 1 && durSecs(s.sd.timeout) <= 1800)) e[`s${i}.sdt`] = 'A duration from 1s to 30m, like 30s.'
+      if (s.sd.on && s.sd.delay.trim() && !(durSecs(s.sd.delay) >= 0 && durSecs(s.sd.delay) <= 300)) e[`s${i}.sdd`] = 'A duration from 0s to 5m, like 5s.'
       if (s.memmax.on && !(Number.isInteger(+s.memmax.mb) && +s.memmax.mb >= +s.memory_mb && +s.memmax.mb <= 65536)) e[`s${i}.memmax`] = 'At least the memory reserved, at most 65536 MB.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
       const sp = s.web && !s.tcp ? s.path.trim() : ''
@@ -556,6 +560,10 @@
       if (s.memmax.on && +s.memmax.mb > +s.memory_mb) o.memory_max_mb = +s.memmax.mb
       if (s.gpu.on) o.gpu = { count: +s.gpu.count, ...(s.gpu.vendor.trim() ? { vendor: s.gpu.vendor.trim().toLowerCase() } : {}), ...(s.gpu.model.trim() ? { model: s.gpu.model.trim() } : {}) }
       if (s.disk.on) o.disk_mb = +s.disk.mb
+      if (s.sd.on) {
+        const sd = Object.fromEntries([['timeout', s.sd.timeout.trim()], ['signal', s.sd.signal], ['delay', s.sd.delay.trim()]].filter(([, v]) => v))
+        if (Object.keys(sd).length) o.shutdown = sd
+      }
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
@@ -1566,6 +1574,31 @@
                     {#if s.disk.on}
                       <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
                         <Field label="Disk" id="s{s.key}-diskv" error={err(`s${i}.disk`)}><Stepper id="s{s.key}-diskv" bind:value={s.disk.mb} min={10} max={1048576} step={512} suffix="MB" /></Field>
+                      </div>
+                    {/if}
+                  </div>
+                  <div class="sm:col-span-2">
+                    <div class="flex items-start gap-3">
+                      <Toggle id="s{s.key}-sd" bind:checked={s.sd.on} label="Graceful shutdown" />
+                      <div class="min-w-0">
+                        <label for="s{s.key}-sd" class="text-[13px] font-medium">Graceful shutdown</label>
+                        <p class="mt-0.5 text-[12px] text-muted">When an instance stops it leaves the edge, waits the delay, gets the signal and is killed after the timeout. For workers that finish their job and servers that drain requests.</p>
+                      </div>
+                    </div>
+                    {#if s.sd.on}
+                      <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                        <Field label="Delay" id="s{s.key}-sdd" optional error={err(`s${i}.sdd`)} hint={s.web && !s.tcp ? 'Out of the edge before the signal, so in-flight requests finish. 0s–5m.' : 'Wait before the signal. 0s–5m.'}>
+                          <input id="s{s.key}-sdd" class="input mono" bind:value={s.sd.delay} placeholder="none" autocomplete="off" aria-invalid={!!err(`s${i}.sdd`)} />
+                        </Field>
+                        <Field label="Signal" id="s{s.key}-sds" hint="nginx and php-fpm drain on SIGQUIT.">
+                          <select id="s{s.key}-sds" class="input mono" bind:value={s.sd.signal}>
+                            <option value="">SIGTERM (default)</option>
+                            {#each (s.sd.signal === 'SIGTERM' ? ['SIGTERM'] : []).concat(['SIGINT', 'SIGQUIT', 'SIGHUP', 'SIGUSR1', 'SIGUSR2', 'SIGWINCH']) as sig (sig)}<option value={sig}>{sig}</option>{/each}
+                          </select>
+                        </Field>
+                        <Field label="Timeout" id="s{s.key}-sdt" optional error={err(`s${i}.sdt`)} hint="Time to exit after the signal before a kill. 1s–30m; Nomad clients allow 30s unless raised.">
+                          <input id="s{s.key}-sdt" class="input mono" bind:value={s.sd.timeout} placeholder="5s" autocomplete="off" aria-invalid={!!err(`s${i}.sdt`)} />
+                        </Field>
                       </div>
                     {/if}
                   </div>

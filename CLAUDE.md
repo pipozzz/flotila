@@ -1072,7 +1072,17 @@ a loop under per-entry CAS leases purges expired ones; `?purge=true` skips
 it (project admin); environment/project teardown purges; `trashed`/
 `trash_restored`/`trash_purged` events; Trash card in project settings,
 `flotila trash list|restore|purge`, Terraform `trash_days`; `app/trash.go`,
-`store/trash.go`, `server/trash.go`, docs/guide/trash.md).
+`store/trash.go`, `server/trash.go`, docs/guide/trash.md);
+graceful shutdown per service (a service's `shutdown`: `timeout` 1s-30m
+as the app task's `kill_timeout`, `signal` SIGTERM/SIGINT/SIGQUIT/SIGHUP/
+SIGUSR1/SIGUSR2/SIGWINCH (`quit` stored as `SIGQUIT`) as `kill_signal`,
+`delay` 0-5m as the group's `shutdown_delay` (Consul deregistration, so
+out of the edge, before the signal); sidecars keep Nomad's defaults;
+bootstrap.sh sets the clients' `max_kill_timeout = "30m"`; deploy diff,
+export, compose `stop_grace_period`/`stop_signal`, Render
+`maxShutdownDelaySeconds`, Terraform `services.shutdown`, UI service form
+"Graceful shutdown" + chip; `app/shutdown.go`, `render/shutdown.go`,
+docs/guide/concepts.md).
 
 What is planned next: the open GitHub issues.
 

@@ -980,6 +980,8 @@ func (c *conv) appService(n string, s map[string]any, dbs map[string]*dbSvc) *ap
 		c.healthcheck(n, &a.svc, hc)
 	}
 
+	c.shutdown(n, &a.svc, s)
+
 	// Replicas and resources.
 	if d, ok := s["deploy"].(map[string]any); ok {
 		if r := str(d["replicas"]); r != "" {

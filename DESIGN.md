@@ -3144,6 +3144,26 @@ price them per hour (730 a month) since GPU servers are rented that way.
 `disk_mb` is only the group's `ephemeral_disk` size; it is not counted in
 quotas or costs (Nomad's 300 MB default was never counted either).
 
+### Graceful shutdown per service
+A service's `shutdown` maps to three Nomad fields at two levels: `signal`
+and `timeout` to the app task's `kill_signal`/`kill_timeout`, never to
+sidecars (a log shipper or proxy should keep stopping fast, and has its
+own defaults), and `delay` to the **group's** `shutdown_delay`, not the
+task's: flotila registers its Consul services on the group, and only the
+group delay runs after their deregistration, which is what takes the
+instance out of the edge's upstreams before the app sees the signal.
+Durations are kept as the user wrote them (like `start_timeout`) and only
+the signal is canonicalized (`quit` → `SIGQUIT`), so a diff or export
+shows what was typed. The bounds are flotila's (timeout 1s-30m, delay
+0-5m) and the signal is an allow list of the ones apps drain on, not
+everything Docker accepts: SIGKILL/SIGSTOP would defeat the point. Nomad
+clients silently cap `kill_timeout` at their `max_kill_timeout` (30 s by
+default) and the control plane cannot read client configuration, so
+bootstrap.sh raises it to 30m on new nodes and the docs say what to add
+elsewhere, rather than putApp refusing a timeout it cannot verify.
+Compose `stop_grace_period`/`stop_signal` and Render's
+`maxShutdownDelaySeconds` map onto it (clamped with a warning).
+
 ### Postgres extensions per database
 A database's `pg_extensions` is a second field next to `extensions`
 rather than more names in it: `extensions` picks the image (and is
