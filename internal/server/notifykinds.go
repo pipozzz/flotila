@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"mime"
 	"net"
@@ -23,18 +24,23 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
 // Channel kinds besides the chat webhooks: email over SMTP, ntfy,
 // Microsoft Teams (a workflow webhook), PagerDuty (Events API v2),
-// Mattermost and Google Chat (incoming webhooks), Gotify and Pushover.
+// Mattermost and Google Chat (incoming webhooks), Gotify, Pushover,
+// Matrix (client-server API) and Opsgenie (Alert API).
 
 // pagerDutyURL is the Events API (a variable for tests).
 var pagerDutyURL = "https://events.pagerduty.com"
 
 // pushoverURL is Pushover's API (a variable for tests).
 var pushoverURL = "https://api.pushover.net"
+
+// opsgenieURLs are the Alert API's hosts per region (a variable for tests).
+var opsgenieURLs = map[string]string{"us": "https://api.opsgenie.com", "eu": "https://api.eu.opsgenie.com"}
 
 // severity ranks an event for ntfy's priority and PagerDuty's severity:
 // 1 info, 2 warning, 3 error, 4 critical.
@@ -230,6 +236,111 @@ func sendPushover(c *store.Channel, e event) error {
 	return post(pushoverURL+"/1/messages.json", pushoverMessage(c, e), http.Header{})
 }
 
+// matrixMessage is an m.room.message: plain text in body, the title in
+// bold in formatted_body (HTML, escaped). Firing alerts and failures are
+// m.text; successes, resolutions and info are m.notice, which the default
+// push rules keep quiet.
+func matrixMessage(e event) map[string]any {
+	title, detail := e.title(), e.detail()
+	h := "<strong>" + html.EscapeString(title) + "</strong>"
+	if detail != "" {
+		h += "<br>" + strings.ReplaceAll(html.EscapeString(detail), "\n", "<br>")
+	}
+	meta := e.Event
+	if e.Project != "" {
+		meta += " · " + e.Project
+	}
+	h += "<br><em>" + html.EscapeString(meta+" · "+e.Time.UTC().Format(time.RFC3339)) + "</em>"
+	msgtype := "m.text"
+	if e.severity() == 1 && e.Event != "test" {
+		msgtype = "m.notice"
+	}
+	return map[string]any{"msgtype": msgtype, "body": truncRunes(e.text(), 16000),
+		"format": "org.matrix.custom.html", "formatted_body": truncRunes(h, 32000)}
+}
+
+// matrixTxnID is the transaction ID of an event's message: the same event
+// (a retry) gets the same ID, so the homeserver sends it once.
+func matrixTxnID(e event) string {
+	h := sha256.Sum256([]byte(e.Event + "\x00" + e.Name + "\x00" + e.Project + "\x00" + e.alertKey + "\x00" +
+		strconv.FormatBool(e.Resolved) + "\x00" + strconv.FormatInt(e.Time.UnixNano(), 36) + "\x00" + e.Detail))
+	return "flotila-" + hex.EncodeToString(h[:12])
+}
+
+// sendMatrix puts the message into the room with the access token
+// (PUT /_matrix/client/v3/rooms/{room}/send/m.room.message/{txnId}).
+func sendMatrix(c *store.Channel, e event) error {
+	target := c.URL + "/_matrix/client/v3/rooms/" + url.PathEscape(c.Chat) + "/send/m.room.message/" + matrixTxnID(e)
+	return sendJSON("PUT", target, matrixMessage(e), http.Header{"Authorization": {"Bearer " + c.Token}})
+}
+
+// opsgenieAlias is the alert's alias: one per alert condition (so the
+// resolution closes it), one per event otherwise. No slashes: it goes
+// into the close request's path.
+func opsgenieAlias(e event) string {
+	key := e.alertKey
+	if key == "" {
+		key = e.Key
+	}
+	if key == "" {
+		key = e.Event + "/" + e.Name + "/" + strconv.FormatInt(e.Time.UnixNano(), 36)
+	}
+	return truncRunes("flotila:"+strings.ReplaceAll(key, "/", ":"), 512)
+}
+
+// opsgenieAlert is a create request of the Alert API: priority P1
+// (critical) to P5 (info) from the event's severity.
+func opsgenieAlert(e event) map[string]any {
+	prio := []string{"P5", "P5", "P3", "P2", "P1"}[e.severity()]
+	entity := strings.ReplaceAll(e.Name, app.Sep, "/")
+	if entity == "" {
+		entity = "flotila"
+	}
+	tags := []string{"flotila", e.Event}
+	if e.Project != "" {
+		tags = append(tags, "project:"+e.Project)
+	}
+	details := map[string]string{"event": e.Event}
+	if e.Project != "" {
+		details["project"] = e.Project
+	}
+	if e.Rule != "" {
+		details["rule"] = e.Rule
+	}
+	if e.AckURL != "" {
+		details["ack_url"] = e.AckURL
+	}
+	return map[string]any{"message": truncRunes(e.title(), 130), "alias": opsgenieAlias(e),
+		"description": truncRunes(e.detail(), 15000), "priority": prio, "source": "flotila",
+		"entity": truncRunes(entity, 512), "tags": tags, "details": details}
+}
+
+// sendOpsgenie: a firing alert or a failure creates an Opsgenie alert; a
+// resolved alert closes the one of its condition (same alias). A test,
+// successes and other info events create a P5 alert and close it at once,
+// so they are recorded without staying open.
+func sendOpsgenie(c *store.Channel, e event) error {
+	base, ok := opsgenieURLs[c.Region]
+	if !ok {
+		base = opsgenieURLs["us"]
+	}
+	hdr := http.Header{"Authorization": {"GenieKey " + c.Token}}
+	closeAlert := func() error {
+		return post(base+"/v2/alerts/"+url.PathEscape(opsgenieAlias(e))+"/close?identifierType=alias",
+			map[string]string{"source": "flotila", "note": truncRunes(e.title(), 25000)}, hdr)
+	}
+	if e.Resolved {
+		return closeAlert()
+	}
+	if err := post(base+"/v2/alerts", opsgenieAlert(e), hdr); err != nil {
+		return err
+	}
+	if e.severity() == 1 {
+		return closeAlert()
+	}
+	return nil
+}
+
 // truncRunes cuts s to at most n characters (not bytes).
 func truncRunes(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
@@ -404,13 +515,17 @@ var (
 	pdRoutingKey = regexp.MustCompile(`^[A-Za-z0-9]{32}$`)
 	gotifyToken  = regexp.MustCompile(`^[A-Za-z0-9._-]{8,128}$`)
 	pushoverKey  = regexp.MustCompile(`^[A-Za-z0-9]{30}$`)
-	cgnat        = netip.MustParsePrefix("100.64.0.0/10")
+	// A room ID: !opaque:server, or !opaque alone (room version 12).
+	matrixRoomRe  = regexp.MustCompile(`^![A-Za-z0-9._=~+/-]{1,200}(:[A-Za-z0-9.:\[\]-]{1,200})?$`)
+	matrixTokenRe = regexp.MustCompile(`^[\x21-\x7e]{8,1000}$`)
+	opsgenieKeyRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	cgnat         = netip.MustParsePrefix("100.64.0.0/10")
 )
 
 // privateHost: an address of a private network (RFC 1918, ULA, loopback,
 // link-local, CGNAT as used by Tailscale) or a name that only resolves
 // inside one (no dot, localhost, .local, .lan, .internal, .home.arpa,
-// .consul). Gotify may be plain http there.
+// .consul). Gotify and Matrix may be plain http there.
 func privateHost(host string) bool {
 	if a, err := netip.ParseAddr(host); err == nil {
 		a = a.Unmap()
@@ -512,9 +627,7 @@ func checkChannel(c *store.Channel) error {
 		c.Token, c.Chat, c.Topic = "", "", ""
 		clearMail(c)
 	case "gotify":
-		u, err := url.Parse(c.URL)
-		if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
-			(u.Scheme != "https" && (u.Scheme != "http" || !privateHost(u.Hostname()))) {
+		if !serverURL(c.URL) {
 			return errors.New("url: the Gotify server, https (http only on a private address), e.g. https://gotify.example.com")
 		}
 		c.URL = strings.TrimRight(c.URL, "/")
@@ -547,13 +660,49 @@ func checkChannel(c *store.Channel) error {
 		c.URL, c.Chat, c.Topic = "", "", ""
 		clearMail(c)
 		c.User, c.Retry, c.Expire = user, retry, expire
+	case "matrix":
+		if !serverURL(c.URL) {
+			return errors.New("url: the homeserver, https (http only on a private address), e.g. https://matrix.example.org")
+		}
+		c.URL = strings.TrimRight(c.URL, "/")
+		c.Chat = strings.TrimSpace(c.Chat)
+		if !matrixRoomRe.MatchString(c.Chat) {
+			return errors.New("chat: the room ID, e.g. !AbCdEf:example.org (room settings → Advanced; not an #alias)")
+		}
+		if !matrixTokenRe.MatchString(c.Token) {
+			return errors.New("token: the access token of the bot account that is in the room")
+		}
+		c.Topic = ""
+		clearMail(c)
+	case "opsgenie":
+		if !opsgenieKeyRe.MatchString(c.Token) {
+			return errors.New("token: the API key of an Opsgenie API integration (a UUID)")
+		}
+		region := c.Region
+		if region == "" {
+			region = "us"
+		}
+		if _, ok := opsgenieURLs[region]; !ok {
+			return errors.New("region: us or eu (where the Opsgenie account lives)")
+		}
+		c.URL, c.Chat, c.Topic = "", "", ""
+		clearMail(c)
+		c.Region = region
 	}
 	return nil
 }
 
-// clearMail clears the fields of email and pushover (when another kind
-// is saved).
+// serverURL: a server's base URL without user info, query or fragment,
+// https or (on a private address) http.
+func serverURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Host != "" && u.User == nil && u.RawQuery == "" && u.Fragment == "" &&
+		(u.Scheme == "https" || (u.Scheme == "http" && privateHost(u.Hostname())))
+}
+
+// clearMail clears the fields of email, pushover and opsgenie (when
+// another kind is saved).
 func clearMail(c *store.Channel) {
 	c.Host, c.Port, c.TLS, c.User, c.Password, c.From, c.To = "", 0, "", "", "", "", nil
-	c.Retry, c.Expire = 0, 0
+	c.Retry, c.Expire, c.Region = 0, 0, ""
 }

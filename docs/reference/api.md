@@ -1234,8 +1234,11 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  mattermost, googlechat ("url": https incoming webhook); gotify ("url"
                                  server: https, or http on a private address, "token": app token);
                                  pushover ("token": app API token, "user": user/group key, "retry" 30-10800
-                                 default 60, "expire" up to 10800 default 3600: emergency repeats).
-                                 url (except ntfy's and gotify's), token and password are write-only: omitted keeps them
+                                 default 60, "expire" up to 10800 default 3600: emergency repeats);
+                                 matrix ("url" homeserver: https, or http on a private address, "chat":
+                                 room ID !…:server, "token": access token); opsgenie ("token": API
+                                 integration key, "region": "us" (default) | "eu"; omitted keeps it).
+                                 url (except ntfy's, gotify's and matrix's), token and password are write-only: omitted keeps them
                                  events: see GET; alerts (node_down, service_down, crash_loop, memory_high,
                                  disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}

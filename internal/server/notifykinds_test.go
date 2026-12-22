@@ -394,3 +394,135 @@ func TestMoreChannels(t *testing.T) {
 		t.Errorf("gotify view: %+v", v)
 	}
 }
+
+func TestMatrixOpsgenieChannels(t *testing.T) {
+	type req struct {
+		Method, Path, Query string
+		Hdr                 http.Header
+		Body                map[string]any
+	}
+	var mu sync.Mutex
+	var got []req
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		mu.Lock()
+		got = append(got, req{r.Method, r.URL.EscapedPath(), r.URL.RawQuery, r.Header, b})
+		mu.Unlock()
+		w.WriteHeader(202)
+	}))
+	defer srv.Close()
+	old := opsgenieURLs
+	opsgenieURLs = map[string]string{"us": srv.URL + "/us", "eu": srv.URL + "/eu"}
+	defer func() { opsgenieURLs = old }()
+	reqs := func() []req { mu.Lock(); defer mu.Unlock(); return append([]req(nil), got...) }
+	now := time.Now()
+
+	// Validation.
+	for _, c := range []store.Channel{
+		{Kind: "matrix", URL: "http://matrix.example.org", Chat: "!abc:example.org", Token: "syt_abcdefgh"},
+		{Kind: "matrix", URL: "https://matrix.example.org", Chat: "#ops:example.org", Token: "syt_abcdefgh"},
+		{Kind: "matrix", URL: "https://matrix.example.org", Chat: "!abc:example.org", Token: "has space"},
+		{Kind: "matrix", URL: "https://matrix.example.org?x=1", Chat: "!abc:example.org", Token: "syt_abcdefgh"},
+		{Kind: "opsgenie", Token: "not-a-uuid"},
+		{Kind: "opsgenie", Token: "0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c", Region: "asia"},
+	} {
+		if err := checkChannel(&c); err == nil {
+			t.Errorf("accepted %+v", c)
+		}
+	}
+	mx := &store.Channel{Kind: "matrix", URL: srv.URL + "/", Chat: " !AbCd:example.org ", Token: "syt_bot_token.1", Topic: "x", Region: "eu"}
+	if err := checkChannel(mx); err != nil || strings.HasSuffix(mx.URL, "/") || mx.Chat != "!AbCd:example.org" || mx.Topic != "" || mx.Region != "" {
+		t.Fatalf("matrix: %v %+v", err, mx)
+	}
+	for _, room := range []string{"!AbCd:example.org:8448", "!31hneApxJ_1o-63DmFrpeqnkFfWppnzWso1JvH3ogLM"} {
+		if err := checkChannel(&store.Channel{Kind: "matrix", URL: "http://synapse.lan:8008", Chat: room, Token: "syt_abcdefgh"}); err != nil {
+			t.Errorf("matrix room %s: %v", room, err)
+		}
+	}
+	og := &store.Channel{Kind: "opsgenie", Token: "0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c", URL: "x", Chat: "y", User: "z"}
+	if err := checkChannel(og); err != nil || og.Region != "us" || og.URL != "" || og.Chat != "" || og.User != "" {
+		t.Fatalf("opsgenie: %v %+v", err, og)
+	}
+
+	// Matrix: PUT with the token, a stable transaction ID, HTML escaped.
+	fail := event{Event: "deploy_failed", Name: "shop--production--web", Project: "shop", Detail: "health <check> failed\nexit 1", Time: now}
+	if err := deliver(mx, fail); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliver(mx, fail); err != nil {
+		t.Fatal(err)
+	}
+	g := reqs()
+	prefix := "/_matrix/client/v3/rooms/%21AbCd:example.org/send/m.room.message/flotila-"
+	if g[0].Method != "PUT" || !strings.HasPrefix(g[0].Path, prefix) || g[0].Hdr.Get("Authorization") != "Bearer syt_bot_token.1" ||
+		g[0].Body["msgtype"] != "m.text" || g[0].Body["format"] != "org.matrix.custom.html" ||
+		!strings.HasPrefix(g[0].Body["body"].(string), "❌ flotila: deploy failed: shop/production/web\nhealth <check> failed") ||
+		!strings.HasPrefix(g[0].Body["formatted_body"].(string), "<strong>❌ flotila: deploy failed: shop/production/web</strong><br>health &lt;check&gt; failed<br>exit 1<br><em>deploy_failed · shop · ") {
+		t.Fatalf("matrix: %+v", g[0])
+	}
+	if g[1].Path != g[0].Path {
+		t.Fatalf("matrix txn of the same event differs: %s %s", g[0].Path, g[1].Path)
+	}
+	if err := deliver(mx, event{Event: "deploy_succeeded", Name: "x", Time: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := deliver(mx, event{Event: "test", Time: now}); err != nil {
+		t.Fatal(err)
+	}
+	g = reqs()
+	if g[2].Body["msgtype"] != "m.notice" || g[3].Body["msgtype"] != "m.text" || g[2].Path == g[0].Path {
+		t.Fatalf("matrix msgtypes: %+v %+v", g[2], g[3])
+	}
+
+	// Opsgenie: an alert creates and its resolution closes by alias.
+	n := len(g)
+	fire := event{Event: "service_down", Name: "shop--production--web", Project: "shop", alertKey: "service_down/shop--production--web/web", Rule: "r1", Time: now}
+	clear := fire
+	clear.Resolved = true
+	for _, e := range []event{fire, clear, {Event: "memory_high", Name: "x", Time: now}, fail, {Event: "test", Time: now}} {
+		if err := deliver(og, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g = reqs()[n:]
+	if len(g) != 6 {
+		t.Fatalf("opsgenie requests: %+v", g)
+	}
+	alias := "flotila:service_down:shop--production--web:web"
+	if g[0].Method != "POST" || g[0].Path != "/us/v2/alerts" || g[0].Hdr.Get("Authorization") != "GenieKey "+og.Token ||
+		g[0].Body["alias"] != alias || g[0].Body["priority"] != "P1" || g[0].Body["entity"] != "shop/production/web" ||
+		g[0].Body["details"].(map[string]any)["rule"] != "r1" || g[0].Body["source"] != "flotila" {
+		t.Fatalf("opsgenie create: %+v", g[0])
+	}
+	if g[1].Path != "/us/v2/alerts/"+alias+"/close" || g[1].Query != "identifierType=alias" || g[1].Body["source"] != "flotila" {
+		t.Fatalf("opsgenie close: %+v", g[1])
+	}
+	if g[2].Body["priority"] != "P3" || g[3].Body["priority"] != "P2" || g[3].Body["description"] != "health <check> failed\nexit 1" {
+		t.Fatalf("opsgenie priorities: %+v %+v", g[2].Body, g[3].Body)
+	}
+	if g[4].Body["priority"] != "P5" || !strings.HasSuffix(g[5].Path, "/close") || !strings.Contains(g[5].Path, g[4].Body["alias"].(string)) {
+		t.Fatalf("opsgenie test: %+v %+v", g[4], g[5])
+	}
+	og.Region = "eu"
+	if err := deliver(og, fail); err != nil {
+		t.Fatal(err)
+	}
+	if g := reqs(); g[len(g)-1].Path != "/eu/v2/alerts" {
+		t.Fatalf("opsgenie eu: %+v", g[len(g)-1])
+	}
+
+	// Views: no secrets, the settings for the form.
+	for _, c := range []*store.Channel{mx, og} {
+		b, _ := json.Marshal(viewChannel(c))
+		if strings.Contains(string(b), "syt_bot") || strings.Contains(string(b), "0b2a8c1e") {
+			t.Errorf("secret in the view: %s", b)
+		}
+	}
+	if v := viewChannel(mx); v.URL != srv.URL || v.Chat != "!AbCd:example.org" || !v.HasToken || !strings.HasPrefix(v.Target, "!AbCd:example.org on ") {
+		t.Errorf("matrix view: %+v", v)
+	}
+	if v := viewChannel(og); v.Region != "eu" || !v.HasToken || v.Target != "Opsgenie Alert API (EU)" {
+		t.Errorf("opsgenie view: %+v", v)
+	}
+}

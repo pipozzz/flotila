@@ -33,7 +33,7 @@
     chans = [...(d?.channels ?? [])]
     costReport = !!d?.cost_report
   })
-  if (can.admin()) api.notifications().then((n) => (known = n.channels.filter((c) => c.kind !== 'pagerduty').map((c) => c.name))).catch(() => {})
+  if (can.admin()) api.notifications().then((n) => (known = n.channels.filter((c) => !['pagerduty', 'opsgenie'].includes(c.kind)).map((c) => c.name))).catch(() => {})
   const editable = $derived(can.admin(p.name))
   const body = () => ({ frequency: freq, ...(freq === 'weekly' ? { day } : {}), hour: +hour, time_zone: tz, channels: chans, ...(costReport ? { cost_report: true } : {}) })
 

@@ -2064,6 +2064,8 @@ const channels = [
   { name: 'ops-mail', kind: 'email', target: 'ops@example.com via smtp.example.com', host: 'smtp.example.com', port: 587, tls: 'starttls', user: 'flotila', from: 'flotila@example.com', to: ['ops@example.com'], events: ['backup_failed', 'drill_failed'], projects: [] },
   { name: 'oncall', kind: 'pagerduty', target: 'PagerDuty Events API', events: ['node_down', 'service_down'], projects: [] },
   { name: 'ops-phone', kind: 'pushover', target: 'Pushover user uQiRzp…', user: 'uQiRzpo4DXghDmr9QzzfQu27cmVRsG', retry: 60, expire: 3600, has_token: true, events: ['node_down', 'service_down', 'check_down'], projects: [] },
+  { name: 'ops-matrix', kind: 'matrix', target: '!QtykxKocfZaZOUrTwp:matrix.example.org on matrix.example.org', url: 'https://matrix.example.org', chat: '!QtykxKocfZaZOUrTwp:matrix.example.org', has_token: true, events: ['deploy_failed', 'build_failed', 'node_down', 'service_down'], projects: ['shop'] },
+  { name: 'ops-genie', kind: 'opsgenie', target: 'Opsgenie Alert API (EU)', region: 'eu', has_token: true, events: ['node_down', 'service_down', 'check_down', 'crash_loop', 'backup_failed'], projects: [] },
   { name: 'homelab', kind: 'gotify', target: '10.0.0.20:8080', url: 'http://10.0.0.20:8080', has_token: true, events: ['backup_failed', 'deploy_failed'], projects: [] },
 ]
 // Central logs: lines made up from the apps' services, filtered like the server.
@@ -4811,17 +4813,20 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (m[2]) { if (!c) fail(404, 'no such channel'); await wait(600); return null }
     if (method === 'DELETE') { if (c) channels.splice(channels.indexOf(c), 1); return null }
     if (!c) {
-      if (['slack', 'discord', 'teams', 'mattermost', 'googlechat', 'webhook', 'gotify'].includes(body.kind) && !body.url) fail(422, 'url is required')
-      if (['telegram', 'pagerduty', 'gotify', 'pushover'].includes(body.kind) && !body.token) fail(422, 'token is required')
+      if (['slack', 'discord', 'teams', 'mattermost', 'googlechat', 'webhook', 'gotify', 'matrix'].includes(body.kind) && !body.url) fail(422, 'url is required')
+      if (['telegram', 'pagerduty', 'gotify', 'pushover', 'matrix', 'opsgenie'].includes(body.kind) && !body.token) fail(422, 'token is required')
       c = { name }; channels.push(c)
     }
     const target = body.kind === 'telegram' ? `chat ${body.chat}` : body.kind === 'email' ? `${body.to.join(', ')} via ${body.host}`
       : body.kind === 'ntfy' ? `${(body.url || 'https://ntfy.sh').replace(/^https?:\/\//, '')}/${body.topic}` : body.kind === 'pagerduty' ? 'PagerDuty Events API'
       : body.kind === 'gotify' ? body.url.replace(/^https?:\/\//, '').replace(/\/$/, '') : body.kind === 'pushover' ? `Pushover user ${body.user.slice(0, 6)}…`
+      : body.kind === 'matrix' ? `${body.chat} on ${body.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}` : body.kind === 'opsgenie' ? `Opsgenie Alert API (${(body.region || 'us').toUpperCase()})`
       : body.url ? new URL(body.url).host : c.target
     const { password, token, url, ...plain } = body
     Object.assign(c, plain, { projects: body.projects ?? [], target, ...(body.kind === 'ntfy' ? { url: url || 'https://ntfy.sh', has_token: !!token || c.has_token } : {}),
       ...(body.kind === 'gotify' ? { url: url.replace(/\/$/, ''), has_token: true } : {}),
+      ...(body.kind === 'matrix' ? { url: url.replace(/\/$/, ''), has_token: true } : {}),
+      ...(body.kind === 'opsgenie' ? { region: body.region || 'us', has_token: true } : {}),
       ...(body.kind === 'pushover' ? { retry: body.retry || 60, expire: body.expire || 3600, has_token: true } : {}) })
     return structuredClone(c)
   }

@@ -122,6 +122,10 @@ func deliver(c *store.Channel, e event) error {
 		hdr.Set("X-Gotify-Key", c.Token)
 	case "pushover":
 		return sendPushover(c, e)
+	case "matrix":
+		return sendMatrix(c, e)
+	case "opsgenie":
+		return sendOpsgenie(c, e)
 	case "pagerduty":
 		target, payload = pagerDutyEvent(c, e, "")
 		if e.Event == "test" {
@@ -143,6 +147,12 @@ func deliver(c *store.Channel, e event) error {
 
 // post sends JSON, retrying server errors and rate limits.
 func post(target string, payload any, hdr http.Header) error {
+	return sendJSON("POST", target, payload, hdr)
+}
+
+// sendJSON sends JSON with the method (Matrix sends with PUT), retrying
+// server errors and rate limits.
+func sendJSON(method, target string, payload any, hdr http.Header) error {
 	body, _ := json.Marshal(payload)
 	hdr.Set("Content-Type", "application/json")
 	var err error
@@ -150,7 +160,7 @@ func post(target string, payload any, hdr http.Header) error {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * 2 * time.Second)
 		}
-		req, rerr := http.NewRequest("POST", target, bytes.NewReader(body))
+		req, rerr := http.NewRequest(method, target, bytes.NewReader(body))
 		if rerr != nil {
 			return errors.New("invalid URL")
 		}
@@ -486,7 +496,7 @@ type channelView struct {
 	Projects []string `json:"projects"`
 	// Settings that are not secrets, for the edit form.
 	Chat  string   `json:"chat,omitempty"`
-	URL   string   `json:"url,omitempty"` // ntfy's and gotify's server only
+	URL   string   `json:"url,omitempty"` // ntfy's, gotify's and matrix's server only
 	Topic string   `json:"topic,omitempty"`
 	Host  string   `json:"host,omitempty"`
 	Port  int      `json:"port,omitempty"`
@@ -497,7 +507,10 @@ type channelView struct {
 	// pushover (User: the user or group key)
 	Retry  int `json:"retry,omitempty"`
 	Expire int `json:"expire,omitempty"`
-	// HasToken: ntfy has an access token set (gotify and pushover always).
+	// opsgenie: us or eu
+	Region string `json:"region,omitempty"`
+	// HasToken: ntfy has an access token set (gotify, pushover, matrix
+	// and opsgenie always).
 	HasToken bool `json:"has_token,omitempty"`
 }
 
@@ -520,6 +533,12 @@ func viewChannel(c *store.Channel) channelView {
 	case "pushover":
 		v.User, v.Retry, v.Expire, v.HasToken = c.User, c.Retry, c.Expire, c.Token != ""
 		v.Target = "Pushover user " + trunc(c.User, 6) + "…"
+	case "matrix":
+		v.URL, v.Chat, v.HasToken = c.URL, c.Chat, c.Token != ""
+		v.Target = c.Chat + " on " + strings.TrimPrefix(strings.TrimPrefix(c.URL, "https://"), "http://")
+	case "opsgenie":
+		v.Region, v.HasToken = c.Region, c.Token != ""
+		v.Target = "Opsgenie Alert API (" + strings.ToUpper(c.Region) + ")"
 	default:
 		if u, err := url.Parse(c.URL); err == nil {
 			v.Target = u.Host
@@ -565,6 +584,9 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		if c.Password == "" && c.User == old.User {
 			c.Password = old.Password
 		}
+		if c.Region == "" {
+			c.Region = old.Region
+		}
 	}
 	if len(c.Events) == 0 {
 		c.Events = defaultEvents
@@ -591,13 +613,13 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		c.URL, c.Topic = "", ""
 		clearMail(&c)
-	case "email", "ntfy", "teams", "pagerduty", "mattermost", "googlechat", "gotify", "pushover":
+	case "email", "ntfy", "teams", "pagerduty", "mattermost", "googlechat", "gotify", "pushover", "matrix", "opsgenie":
 		if err := checkChannel(&c); err != nil {
 			httpErr(w, 422, err)
 			return
 		}
 	default:
-		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty, mattermost, googlechat, gotify, pushover"))
+		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty, mattermost, googlechat, gotify, pushover, matrix, opsgenie"))
 		return
 	}
 	if err := s.store.PutChannel(&c); err != nil {

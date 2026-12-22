@@ -269,7 +269,11 @@ viewer/deployer/admin, project limits, API tokens, audit log; terminal
 webhook, Teams, email over SMTP, ntfy, PagerDuty with incidents that
 resolve, Mattermost, Google Chat, Gotify (http only on a private
 address), Pushover (emergency for critical alerts, cancelled by tag when
-they clear); `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
+they clear), Matrix (client-server API `PUT` with a bot's access token,
+HTML `formatted_body`, `m.notice` for info, txnId hashed from the event),
+Opsgenie (Alert API, `region` us/eu, alias per alert condition closed on
+resolve, P1-P5 from the severity, info created and closed at once; no
+digests); `server/notifykinds.go`); labels + batched rollouts with rollback and pre-change backups;
 image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, Metabase,
 Gitea, listmonk, Outline, Directus, Grafana, Vaultwarden, Nextcloud,
