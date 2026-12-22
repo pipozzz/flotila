@@ -88,10 +88,22 @@ func (s *Server) removeCron(id string) error {
 	return s.store.PutVar("default", store.EnvPath(id), nil)
 }
 
+// jobsWithMeta lists jobs (with an ID prefix) including their meta, which
+// Nomad's job list leaves out unless asked.
+func (s *Server) jobsWithMeta(prefix string, q *api.QueryOptions) ([]*api.JobListStub, error) {
+	qo := api.QueryOptions{}
+	if q != nil {
+		qo = *q
+	}
+	qo.Prefix = prefix
+	stubs, _, err := s.nomad.Jobs().ListOptions(&api.JobListOptions{Fields: &api.JobListFields{Meta: true}}, &qo)
+	return stubs, err
+}
+
 // removeAllCron removes every cron job of an app, also ones its record no
 // longer names (a record lost or edited by hand).
 func (s *Server) removeAllCron(appID string) error {
-	stubs, _, err := s.nomad.Jobs().PrefixList(app.CronJobID(appID, ""))
+	stubs, err := s.jobsWithMeta(app.CronJobID(appID, ""), nil)
 	if err != nil {
 		return err
 	}

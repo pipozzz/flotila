@@ -256,8 +256,8 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	}
 
 	// Services running fewer instances than they should.
-	jobs, _, err := s.nomad.Jobs().List(stale)
-	cronJobs := jobs // nil: unknown (cron_missed)
+	jobs, err := s.jobsWithMeta("", stale) // meta: cron entries (cron_missed)
+	cronJobs := jobs                       // nil: unknown (cron_missed)
 	if err != nil {
 		unknown = append(unknown, "service_down/")
 		cronJobs = nil

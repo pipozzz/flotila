@@ -18368,7 +18368,7 @@ envVarGroups:
 		if err != nil {
 			t.Fatal(err)
 		}
-		jobs, _, err := nc.Jobs().List(nil)
+		jobs, err := s.jobsWithMeta("", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

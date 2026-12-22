@@ -45,7 +45,7 @@ func (s *Server) cronRunsOnce(now time.Time) {
 	if held, err := s.store.TakeCronRunsLease(replicaID, now, now.Add(2*time.Minute)); err != nil || !held {
 		return
 	}
-	jobs, _, err := s.nomad.Jobs().List(&api.QueryOptions{AllowStale: true})
+	jobs, err := s.jobsWithMeta("", &api.QueryOptions{AllowStale: true})
 	if err != nil {
 		slog.Warn("cron runs: jobs", "err", err)
 		return
