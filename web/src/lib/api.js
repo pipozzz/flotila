@@ -63,8 +63,12 @@ export const freezeOverridden = () => overrideFreeze
 async function req(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch } = {}) {
   if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
-    try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch, breakGlass }) }
+    // test/ui/first-run.mjs watches the demo's answers here, as it watches
+    // the network against a real server.
+    const seen = globalThis.__flotilaMockCall
+    try { const out = await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch, breakGlass }); seen?.(method, path, 200); return out }
     catch (e) {
+      seen?.(method, path, e.status ?? 0, e.message)
       if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body)
       if (e.status === 412) e.conflict = { etag: e.body?.etag ?? '' }
       throw e

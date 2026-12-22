@@ -213,7 +213,7 @@
             </li>
           {:else}
             <li class="px-2.5 py-1 text-[12.5px] leading-snug text-faint">
-              No projects yet.{#if can.admin()} <a href={href.overview()} class="text-accent hover:underline">Create one</a> on the overview.{/if}
+              No projects yet.{#if can.admin()}{' '}<a href={href.overview()} class="text-accent hover:underline">Create one</a> on the overview.{/if}
             </li>
           {/each}
         </ul>
@@ -282,7 +282,7 @@
             <span class="text-bad">Connection lost</span>
           {:else}
             <span class="relative flex size-2"><span class="animate-ping-soft absolute inset-0 rounded-full bg-ok"></span><span class="relative size-2 rounded-full bg-ok"></span></span>
-            Live{#if ago !== null} · {ago}s ago{/if}
+            {ago !== null ? `Live · ${ago}s ago` : 'Live'}
           {/if}
         </span>
         <button type="button" onclick={() => (paletteOpen = true)} class="btn-ghost lg:hidden" aria-label="Search"><Icon name="search" /></button>

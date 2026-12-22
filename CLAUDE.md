@@ -1452,6 +1452,7 @@ go test -race ./...                       # unit tests
 test/integration/run.sh                   # API end to end on real Nomad+Consul+Docker (~1.5 min)
 KEEP=1 test/integration/run.sh            # leave the agents running
 (cd web && npm ci && npm run build)       # UI -> internal/server/ui/dist (gitignored)
+node test/ui/first-run.mjs                # a new user's first 15 minutes in headless Chrome on ?mock&fresh
 (cd terraform-provider-flotila && go vet ./... && go build ./...)
 (cd docs && npm ci && npm run build)      # docs site; fails on dead links
 docker build --build-arg VERSION=dev -t flotila:dev .

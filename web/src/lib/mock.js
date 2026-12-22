@@ -1892,7 +1892,7 @@ function backupRepoView() {
     backupRepo.fresh = false
   }
   const { fresh, ...v } = backupRepo
-  return structuredClone({ ...v, snapshots: v.configured && !noBackupsDemo, backups: dbs.filter((d) => d.backup).length + 1 })
+  return structuredClone({ ...v, snapshots: v.configured && !noBackupsDemo, backups: dbs.filter((d) => d.backup).length + (apps.length ? 1 : 0) })
 }
 function backupRepoMock(method, p, body) {
   if (me.role !== 'admin') fail(403, 'forbidden')
@@ -7598,11 +7598,11 @@ function setupMock(method, p, body) {
 
 // ---- ?mock&fresh: a cluster just installed ----
 // No projects, apps, databases, autoscaling groups, cloud accounts,
-// approvals or access requests, and no optional part set up: the sidebar
-// shows the "No projects yet" state and leaves out Logs, Traces,
-// Approvals, Access and Autoscaling (the command palette still lists
-// them). Plain ?mock is a cluster with everything set up.
-if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys]) list.splice(0)
+// approvals, access requests, custom templates or template registries,
+// and no optional part set up: the sidebar shows the "No projects yet"
+// state and leaves out Logs, Traces, Approvals, Access and Autoscaling
+// (the command palette still lists them). Plain ?mock is a cluster with everything set up.
+if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs, users, channels, passkeys, customTemplates, templateRegistries]) list.splice(0)
 // Nobody has an account: the login opens on the install token and the
 // Setup page walks through the first run.
 if (freshMock) me.name = 'root'

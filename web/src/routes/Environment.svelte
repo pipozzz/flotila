@@ -147,10 +147,11 @@
     <div class="dotgrid mt-6 flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-line-strong px-6 py-20 text-center">
       <span class="flex size-12 items-center justify-center rounded-2xl border border-line bg-surface text-accent shadow-card"><Icon name="rocket" class="size-6" /></span>
       <p class="text-[15px] font-medium">Environment <span class="mono">{env}</span> is empty</p>
-      <p class="max-w-sm text-[13px] text-muted">Add an app from a Docker image or a Git repository, start Ghost, WordPress or another template, or copy another environment.</p>
+      <p class="max-w-sm text-[13px] text-muted">Add an app from a Docker image or a Git repository, start Ghost, WordPress or another template, create a database, or copy another environment.</p>
       <div class="mt-2 flex flex-wrap justify-center gap-2">
         <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
         <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
+        <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
         <a href={href.importCompose(projectName, env)} class="btn-outline"><Icon name="upload" class="size-3.5" />From docker-compose</a>
         <a href={href.importCompose(projectName, env, 'heroku')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Heroku</a>
         <a href={href.importCompose(projectName, env, 'render')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Render</a>
@@ -245,7 +246,7 @@
               <li use:register={d.id} onmouseenter={() => (hover = d.id)} onmouseleave={() => (hover = null)}
                 class="animate-rise transition-opacity duration-200 {related(d.id) ? '' : 'opacity-40'}" style="animation-delay:{120 + i * 60}ms">
                 <a href={href.db(d.id)} class="card group flex items-center gap-3 p-3.5 transition-[border-color,box-shadow,transform] hover:-translate-y-0.5 hover:border-accent/50 hover:shadow-pop">
-                  <span class="mono flex size-10 shrink-0 items-center justify-center rounded-xl text-[12px] font-bold text-white" style="background:linear-gradient(135deg, {k.color}, color-mix(in oklab, {k.color} 60%, black)); box-shadow:0 6px 16px -6px {k.color}">{k.short}</span>
+                  <span aria-hidden="true" class="mono flex size-10 shrink-0 items-center justify-center rounded-xl text-[12px] font-bold text-white" style="background:linear-gradient(135deg, {k.color}, color-mix(in oklab, {k.color} 60%, black)); box-shadow:0 6px 16px -6px {k.color}">{k.short}</span>
                   <span class="min-w-0 flex-1">
                     <span class="flex items-center justify-between gap-2">
                       <span class="truncate text-[14px] font-semibold">{d.name}</span>

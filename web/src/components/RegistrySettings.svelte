@@ -61,7 +61,7 @@
     {/if}
     <div class="mt-4 grid gap-3">
       <div>
-        <label for="rg-domain" class="mb-1 block text-[13px] font-medium text-ink">Domain{#if st.address} <span class="font-normal text-faint">(optional)</span>{/if}</label>
+        <label for="rg-domain" class="mb-1 block text-[13px] font-medium text-ink">Domain{#if st.address}{' '}<span class="font-normal text-faint">(optional)</span>{/if}</label>
         <input id="rg-domain" class="input mono" bind:value={f.domain} placeholder="registry.example.com" autocomplete="off" />
         <p class="mt-1 text-[12px] text-faint">{st.address ? 'Only to reach the registry from outside the cluster too (over HTTPS through the edge); builds keep the private address. Then reinstall it on this page.' : "Point it at the edge like an app's domain; nodes pull over HTTPS."}</p>
       </div>

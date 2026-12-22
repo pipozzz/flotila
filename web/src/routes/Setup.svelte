@@ -20,6 +20,7 @@
   import { setup, loadSetup, patchSetup } from '../lib/setup.svelte.js'
   import { loadSystem } from '../lib/system.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { tick } from 'svelte'
 
   let { step = undefined } = $props()
 
@@ -46,8 +47,18 @@
   function next(after) {
     const i = steps.findIndex((s) => s.id === after)
     const n = steps.slice(i + 1).find((s) => s.state === 'todo') ?? steps.find((s) => s.state === 'todo' && s.id !== after)
+    focusStep = n?.id ?? ''
     go(href.setup(n?.id ?? ''))
   }
+  // Skip and Next step close the step their button is in: the focus moves
+  // to the header of the step that opens, not back to the top of the page.
+  let focusStep = $state('')
+  $effect(() => {
+    if (!focusStep || current !== focusStep) return
+    const id = focusStep
+    focusStep = ''
+    tick().then(() => document.querySelector(`[aria-controls="step-${id}"]`)?.focus())
+  })
 
   let skipping = $state('')
   async function skip(id, undo = false) {
@@ -85,6 +96,8 @@
       session.me = await api.login(adm.username, adm.password)
       adm = { username: '', password: '', confirm: '' }; admTried = false
       toast(`Signed in as ${session.me.name}`)
+      // Stay on this step: its second half is two-factor sign-in.
+      go(href.setup('admin'))
       loadSetup(); loadSystem()
     } catch (err) { admError = err.message } finally { admBusy = false }
   }
@@ -232,8 +245,8 @@
                 {:else if viaToken}
                   <p class="mt-3 flex items-start gap-2 rounded-lg border border-line bg-surface-2/60 px-3 py-2"><Icon name="info" class="mt-0.5 size-4 shrink-0 text-info" />You are signed in with the install token, and an admin account exists ({s.detail}). Sign out and sign in with that account to set up its two-factor sign-in.</p>
                 {:else if session.me?.via === 'session'}
-                  <p class="mt-3 flex items-center gap-2"><Icon name="check" class="size-4 text-ok" />Signed in as <b>{session.me.name}</b>. Protect the account with a second factor:</p>
-                  <div class="grid gap-x-4 md:grid-cols-2 [&>section]:mt-3">
+                  <p class="mt-3 flex items-center gap-2"><Icon name="check" class="size-4 text-ok" /><span>Signed in as <b>{session.me.name}</b>. Protect the account with a second factor:</span></p>
+                  <div class="grid [&>section]:mt-3">
                     <TwoFactor />
                     <Passkeys />
                   </div>

@@ -165,7 +165,7 @@
       ...(m.service ? { service: m.service } : {}), ...(m.labels.trim() ? { labels: metricLabels(m.labels) } : {}) } }) } }
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
-    count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
+    count: s.count ?? ((s.volumes ?? []).length ? 1 : 2), domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
     gpu: { on: !!s.gpu, count: s.gpu?.count ?? 1, vendor: s.gpu?.vendor ?? '', model: s.gpu?.model ?? '' },

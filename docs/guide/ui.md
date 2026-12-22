@@ -81,6 +81,32 @@ project.
 The demo (`?mock&fresh`) walks through all of it: any token of 8 or more
 characters is the install token, and the steps follow what you set up.
 
+### The first run, scripted
+
+`test/ui/first-run.mjs` walks the first 15 minutes of a new user in
+headless Chrome: the install token, the admin account with an
+authenticator app, the backup repository, a project, an app from a
+template, a second domain, a postgres database linked to the app, a
+backup now and a restore drill. It clicks buttons and fills fields by
+their visible text and labels, so changed wording breaks it on purpose,
+and it fails on a console error, a failed request, text that does not
+appear in time, a lost focus where it checks one, or visible
+`undefined`, `null`, `NaN`, `[object Object]` or `${`:
+
+```sh
+(cd web && npm ci && npm run build)
+node test/ui/first-run.mjs                    # the demo, ?mock&fresh
+node test/ui/first-run.mjs --screens /tmp/fr  # and a PNG per step
+```
+
+It needs Node 22 and Chrome or Chromium (`CHROME` points to another
+binary; the script's header has a wrapper that runs the
+`chromedp/headless-shell` image instead). `--url
+https://admin.example.com --token <install token>` walks a real control
+plane that has no users yet, such as a node just set up with
+`bootstrap.sh --single-node`; `FIRST_RUN_REPO`, `FIRST_RUN_REPO_KEY` and
+`FIRST_RUN_REPO_SECRET` give it a backup repository to set up.
+
 ## Concurrent edits
 
 Two people (or a person and a script) editing the same app, database or
