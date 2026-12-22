@@ -1447,6 +1447,58 @@ How it works:
   (`flotila/drills/<id>`), with the snapshot, the check's output (first 500
   characters) or the end of the failing step's log.
 
+## Refresh from another database
+
+A staging database that is a copy of production's from last night: set
+`refresh` on the staging database and it restores the latest backup of the
+source on a schedule, or when you start it:
+
+```
+PUT /api/dbs/shop--staging--main
+{"kind": "postgres", "refresh": {"from": "shop--production--main",
+  "schedule": "0 4 * * 1", "mask": true, "stop_apps": true}}
+```
+
+(UI: the database form, Refresh from another database; the runs are on the
+Backups tab.) The source is a database of the same project and kind, with
+a backup schedule; any kind with backups takes one. `schedule` is a cron
+expression in UTC, at most once an hour; without one the database is
+refreshed only on demand:
+
+```
+POST /api/dbs/shop--staging--main/refresh          (202; the project's admins)
+GET  /api/dbs/shop--staging--main/refresh
+{"refresh": {…}, "next": "…", "running": null,
+ "runs": [{"id": "…", "source": "shop--production--main", "by": "schedule",
+           "status": "succeeded", "snapshot": "4f0c2a1e", "snapshot_time": "…",
+           "masked": 3, "paused": ["shop--staging--web"], "started": "…", "finished": "…"}, …]}
+```
+
+or `flotila db refresh shop/staging/main` ([CLI](/guide/cli#refreshing-a-database)).
+
+- **What it does**: the latest snapshot of the source is restored into the
+  database with the same job as a restore from the Backups tab: the
+  database's current data is replaced. It waits for the database to be
+  healthy and for a restore already in progress.
+- **`mask`** (postgres, MySQL, MariaDB): the source's [masking
+  rules](#data-masking) run on the copy right after the restore, also
+  after a failed one (what it wrote is real data). The source needs rules.
+- **`stop_apps`**: the apps linked to the database are
+  [paused](/guide/pausing) for the refresh (their domains show the
+  maintenance page) and resumed when it ends, failed or not. Apps that were
+  paused already stay paused. Without it they keep running and see the
+  data change under them.
+- **Who and where**: setting or changing `refresh` needs the project's
+  admin (it copies one environment's data into another); a deployer's save
+  that keeps it as it is passes, and removing it is anyone's who may save.
+  A database in a [protected environment](/guide/approvals) is never a
+  target: the save is refused, and a refresh whose environment became
+  protected fails.
+- **Results**: each run is kept in `flotila/db-refresh/<id>` (the last
+  20), and [notifications](/guide/notifications) get `db_refresh_failed`
+  (by default) and `db_refreshed`. A run that is not done in 3 hours, or
+  whose database is not healthy within 20 minutes, fails.
+
 ## Dumps
 
 A dump is a copy of one database you download, in its own tool's format:

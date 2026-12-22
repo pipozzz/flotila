@@ -65,7 +65,7 @@ const dbs = [
   { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', pg_extensions: ['pg_trgm', 'uuid-ossp', 'citext'], params: { max_connections: '200', work_mem: '16MB', statement_timeout: '30s' }, status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
-  { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
+  { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging', refresh: { from: 'shop--production--main', schedule: '0 4 * * 1', mask: true, stop_apps: true } },
   { id: 'blog--production--sessions', name: 'sessions', kind: 'valkey', version: '9.2-alpine', status: 'running', running: 1, node: 'node-2', backup: true, project: 'blog', environment: 'production', redis: { maxmemory: '200mb', maxmemory_policy: 'allkeys-lru' }, params: { 'notify-keyspace-events': 'Ex' } },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
   { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], pg_extensions: ['vector', 'pg_trgm'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
@@ -913,7 +913,7 @@ function putDB(id, b) {
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine', qdrant: 'v1.21.0' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
-    pg_extensions: b.pg_extensions ?? prev?.pg_extensions, params: mockCheckParams(b.kind, b.params),
+    pg_extensions: b.pg_extensions ?? prev?.pg_extensions, params: mockCheckParams(b.kind, b.params), refresh: mockCheckRefresh(id, b),
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
@@ -1034,6 +1034,57 @@ function pitr(id, method, b) {
   setTimeout(() => { origin.status = 'ready'; d.status = 'pending' }, 6000)
   setTimeout(() => { d.status = 'running'; d.running = 1 }, 9000)
   return { db: nid, restore_id: origin.restore_id, base: origin.base, target_time: b.target_time ?? '0001-01-01T00:00:00Z' }
+}
+
+// Refresh from another database: shop--staging--main is refreshed every
+// Monday from production (masked, apps paused), with a few recorded runs;
+// one started now walks through its stages in a few seconds.
+const refreshRuns = {}
+const refreshRunning = {}
+function mockCheckRefresh(id, b) {
+  const r = b.refresh
+  if (!r) return undefined
+  const [project, environment] = id.split('--')
+  const src = dbs.find((d) => d.id === r.from)
+  if (r.from === id) fail(422, 'refresh.from: another database than this one')
+  if (!src) fail(422, `refresh.from: no database ${r.from}`)
+  if (src.project !== project) fail(422, `refresh.from: ${r.from} is not in project ${project}`)
+  if (src.kind !== b.kind) fail(422, `refresh.from: ${r.from} is ${src.kind}, this database ${b.kind}`)
+  if (!src.backup) fail(422, `refresh.from: ${r.from} has no backup schedule; a refresh restores its latest backup`)
+  if (r.mask && !src.masking?.length) fail(422, `refresh.mask: ${r.from} has no masking rules`)
+  if (environment === 'production' && project === 'shop') fail(422, `refresh: environment ${environment} of project ${project} is protected; a refresh would replace its data`)
+  return { ...r }
+}
+function dbRefresh(id, method) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'no such database')
+  const now = Date.now()
+  const protectedEnv = d.project === 'shop' && d.environment === 'production'
+  if (!refreshRuns[id]) {
+    const run = (days, status, extra) => ({ id: (0x7a10 + days).toString(16), source: 'shop--production--main', by: 'schedule', mask: true, stop_apps: true, status,
+      snapshot: (0x4b2c9e1 + days).toString(16), snapshot_time: new Date(now - days * 864e5 - 3 * 36e5).toISOString(), restore_id: 'r' + days, restored: 'succeeded',
+      masked: 3, paused: ['shop--staging--web'], started: new Date(now - days * 864e5).toISOString(), finished: new Date(now - days * 864e5 + 312e3).toISOString(), seconds: 312, ...extra })
+    refreshRuns[id] = id === 'shop--staging--main'
+      ? [run(1, 'succeeded'), run(8, 'failed', { by: 'peter', masked: 0, restored: 'failed', reason: 'the restore failed (the database\'s Backups tab has its log)' }), run(15, 'succeeded')]
+      : []
+  }
+  if (method === 'POST') {
+    if (!d.refresh) fail(422, 'the database has no refresh (set refresh.from in its settings)')
+    if (protectedEnv) fail(422, `refresh: environment ${d.environment} of project ${d.project} is protected; a refresh would replace its data`)
+    if (refreshRunning[id]) fail(409, 'a refresh of this database is running')
+    const r = { id: now.toString(16), source: d.refresh.from, by: me.name, mask: !!d.refresh.mask, stop_apps: !!d.refresh.stop_apps, status: 'waiting', reason: 'waiting for the database to be healthy', started: new Date(now).toISOString() }
+    refreshRunning[id] = r
+    setTimeout(() => Object.assign(r, { status: 'restoring', reason: undefined, snapshot: '9e1f0c2a', snapshot_time: new Date(now - 5 * 36e5).toISOString(), restore_id: 'r' + now, paused: r.stop_apps ? Object.entries(links).filter(([, ls]) => ls.some(([db]) => db === id)).map(([a]) => a) : undefined }), 2500)
+    setTimeout(() => Object.assign(r, r.mask ? { status: 'masking', restored: 'succeeded' } : {}), 6000)
+    setTimeout(() => {
+      const t = Date.now()
+      refreshRuns[id].unshift({ ...r, status: 'succeeded', reason: undefined, masked: r.mask ? (dbs.find((x) => x.id === r.source)?.masking?.length ?? 0) : undefined, finished: new Date(t).toISOString(), seconds: Math.round((t - now) / 1000) })
+      delete refreshRunning[id]
+    }, 9000)
+    return { db: id, running: r }
+  }
+  const next = d.refresh?.schedule ? (() => { const t = new Date(now); t.setUTCDate(t.getUTCDate() + ((8 - t.getUTCDay()) % 7 || 7)); t.setUTCHours(4, 0, 0, 0); return t.toISOString() })() : undefined
+  return { refresh: d.refresh ?? null, next, protected: protectedEnv || undefined, running: refreshRunning[id], runs: refreshRuns[id] }
 }
 
 // Restore drills: shop--production--main has a weekly drill with a few
@@ -4401,6 +4452,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/pitr$/))) return pitr(decodeURIComponent(m[1]), method, body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/drills$/))) return drills(decodeURIComponent(m[1]), method)
+  if ((m = p.match(/^\/api\/dbs\/([^/]+)\/refresh$/))) return dbRefresh(decodeURIComponent(m[1]), method)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/dumps(?:\/(.+))?$/))) return dumps(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/masking\/check$/))) {
     const known = { users: ['email', 'name', 'phone', 'password_hash'], orders: ['address', 'note'], audit_log: [] }

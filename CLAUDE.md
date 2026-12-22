@@ -923,7 +923,18 @@ in the curl image, restored by snapshot upload with priority snapshot,
 `render/qdrant_*.sh`; insights of collections read by the control plane
 over HTTP (the image has no curl), `server/qdrantinsights.go`,
 `QdrantInsights.svelte`; `flotila proxy -grpc`; compose import maps
-`qdrant/qdrant`; docs/guide/databases.md).
+`qdrant/qdrant`; docs/guide/databases.md); database refresh (a database's
+`refresh`: `from` another database of the project and kind with backups,
+`schedule` cron UTC at most hourly or on demand `POST /api/dbs/{id}/refresh`
+(admin, 202), `mask` with the source's rules, `stop_apps` pauses the linked
+apps as `refresh:<db>` and resumes them; a loop every 15 s under a run
+lease restores the source's newest backup with the normal restore job,
+runs in `flotila/db-refresh/<db>` (last 20), `db_refreshed`/
+`db_refresh_failed`; set or changed only by the project's admin, refused
+for a protected environment on save and at each start; Backups tab card,
+form section, `flotila db refresh [-status]`, Terraform `refresh`;
+`app/dbrefresh.go`, `server/dbrefresh.go`, `store/dbrefresh.go`,
+`DbRefresh.svelte`, docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

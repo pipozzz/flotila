@@ -116,6 +116,7 @@ func main() {
 	go srv.DBFailover(ctx, 10*time.Second)
 	go srv.Rotations(ctx, 30*time.Second)
 	go srv.DBMaintenance(ctx, 30*time.Second)
+	go srv.DBRefresh(ctx, 15*time.Second)
 	go srv.GitOps(ctx, 30*time.Second)
 	go srv.Ephemeral(ctx, 30*time.Second)
 	go srv.NodeMaintenance(ctx, 30*time.Second)

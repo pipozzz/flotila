@@ -194,6 +194,9 @@ type Database struct {
 	// Maintenance (postgres): a scheduled VACUUM (ANALYZE) of the whole
 	// database (app/pgmaint.go).
 	Maintenance *DBMaintenance `json:"maintenance,omitempty"`
+	// Refresh: restore another database's latest backup into this one on
+	// a schedule or on demand (app/dbrefresh.go).
+	Refresh *DBRefresh `json:"refresh,omitempty"`
 	// Params: engine configuration parameters from the kind's allow list
 	// (ParamDefs), rendered onto the server's command line after the
 	// platform's own options; changing one restarts the database
@@ -600,6 +603,7 @@ func (d *Database) Defaults() {
 	}
 	d.normalizeRedis()
 	d.normalizeMaintenance()
+	d.normalizeRefresh()
 	d.normalizeParams()
 	if f := d.Failover; f != nil && f.AfterSeconds == 0 {
 		f.AfterSeconds = 60
@@ -687,6 +691,7 @@ func (d *Database) Validate() error {
 	errs = append(errs, d.validateRedis()...)
 	errs = append(errs, d.validateMongoProfile()...)
 	errs = append(errs, d.validateMaintenance()...)
+	errs = append(errs, d.validateRefresh()...)
 	errs = append(errs, d.validateParams()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {

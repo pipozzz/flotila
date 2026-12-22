@@ -38,15 +38,24 @@ func (d *Database) validateMaintenance() []error {
 	if d.Kind != "postgres" {
 		return []error{errors.New("maintenance: only for postgres databases")}
 	}
-	e, err := cronexpr.Parse(m.Schedule)
-	if err != nil {
-		return []error{errors.New("maintenance.schedule: " + err.Error())}
+	if err := hourlyCron("maintenance.schedule", m.Schedule, "0 3 * * *"); err != nil {
+		return []error{err}
 	}
-	// Two fires closer than an hour (e.g. every minute) would vacuum
+	return nil
+}
+
+// hourlyCron checks a cron expression (UTC) that may fire at most once an
+// hour; example goes into the error.
+func hourlyCron(field, expr, example string) error {
+	e, err := cronexpr.Parse(expr)
+	if err != nil {
+		return errors.New(field + ": " + err.Error())
+	}
+	// Two fires closer than an hour (e.g. every minute) would run
 	// without pause.
 	t := e.Next(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	if t.IsZero() {
-		return []error{errors.New("maintenance.schedule: never runs")}
+		return errors.New(field + ": never runs")
 	}
 	for range 50 {
 		n := e.Next(t)
@@ -54,20 +63,17 @@ func (d *Database) validateMaintenance() []error {
 			break
 		}
 		if n.Sub(t) < MinMaintenanceGap {
-			return []error{errors.New("maintenance.schedule: at most once an hour (e.g. \"0 3 * * *\")")}
+			return errors.New(field + ": at most once an hour (e.g. \"" + example + "\")")
 		}
 		t = n
 	}
 	return nil
 }
 
-// MaintenanceDue is the scheduled time that passed after last and is
+// cronDue is the scheduled time of expr that passed after last and is
 // still to run (zero: none).
-func (m *DBMaintenance) Due(last, now time.Time) time.Time {
-	if m == nil {
-		return time.Time{}
-	}
-	e, err := cronexpr.Parse(m.Schedule)
+func cronDue(expr string, last, now time.Time) time.Time {
+	e, err := cronexpr.Parse(expr)
 	if err != nil {
 		return time.Time{}
 	}
@@ -77,14 +83,28 @@ func (m *DBMaintenance) Due(last, now time.Time) time.Time {
 	return time.Time{}
 }
 
+// cronNext is the next time of expr after now (zero: none).
+func cronNext(expr string, now time.Time) time.Time {
+	e, err := cronexpr.Parse(expr)
+	if err != nil {
+		return time.Time{}
+	}
+	return e.Next(now.UTC())
+}
+
+// MaintenanceDue is the scheduled time that passed after last and is
+// still to run (zero: none).
+func (m *DBMaintenance) Due(last, now time.Time) time.Time {
+	if m == nil {
+		return time.Time{}
+	}
+	return cronDue(m.Schedule, last, now)
+}
+
 // Next is the next scheduled run after now (zero: none).
 func (m *DBMaintenance) Next(now time.Time) time.Time {
 	if m == nil {
 		return time.Time{}
 	}
-	e, err := cronexpr.Parse(m.Schedule)
-	if err != nil {
-		return time.Time{}
-	}
-	return e.Next(now.UTC())
+	return cronNext(m.Schedule, now)
 }

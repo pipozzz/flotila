@@ -50,6 +50,7 @@ resource "flotila_database" "db" {
 - `profile` (Attributes) MongoDB: the profiler at level 1 for every database of the server; operations slower than slowms are written to system.profile and listed as slow operations on the Insights tab (rendered onto mongod's command line; changing it restarts the database). (see [below for nested schema](#nestedatt--profile))
 - `purge_data_on_destroy` (Boolean) Delete the data volume with the database. By default the data stays on disk and a database of the same name gets it back.
 - `redis` (Attributes) Redis and Valkey: the memory limit and what the server does when the data reaches it (rendered onto redis-server's or valkey-server's command line; changing them restarts it). (see [below for nested schema](#nestedatt--redis))
+- `refresh` (Attributes) Refresh this database from another database of the project (staging from production): the control plane restores the source's latest backup into it on the schedule or on demand (POST /api/dbs/{id}/refresh), recorded in GET /api/dbs/{id}/refresh; db_refresh_failed is notified. Refused for a database in a protected environment; setting or changing it needs the project's admin. (see [below for nested schema](#nestedatt--refresh))
 - `replicas` (Number) Postgres, MySQL, MariaDB: replicas (0-2; Postgres streaming, MySQL 8.0.26+ and MariaDB 10.5+ GTID replication), each on its own volume; they serve the read-only endpoint (a link with replica = true) and the backups. Promote one in the UI or with POST /api/dbs/{id}/promote.
 - `rotate` (Attributes) Postgres, MySQL 8+, MariaDB, Redis and Valkey without replicas: password rotation. flotila sets a new password in the running database, stores it and restarts the linked apps with it (POST /api/dbs/{id}/rotate, or on the every schedule); MySQL, Redis and Valkey keep the old password for 5 minutes. Turning it on restarts the database once. (see [below for nested schema](#nestedatt--rotate))
 - `version` (String) Image tag (default per kind).
@@ -128,6 +129,20 @@ Optional:
 
 - `maxmemory` (String) Redis's notation in lower case: bytes or a number with k, kb, m, mb, g or gb ("200mb"); at most memory_mb. Unset: no limit.
 - `maxmemory_policy` (String) noeviction (redis's default), allkeys-lru, allkeys-lfu, allkeys-random, volatile-lru, volatile-lfu, volatile-random or volatile-ttl.
+
+
+<a id="nestedatt--refresh"></a>
+### Nested Schema for `refresh`
+
+Required:
+
+- `from` (String) The source database's ID (<project>--<environment>--<name>): same project and kind, with a backup schedule.
+
+Optional:
+
+- `mask` (Boolean) Run the source's masking rules on the copy after the restore (postgres, mysql, mariadb; the source needs rules).
+- `schedule` (String) A cron expression in UTC, at most once an hour ("0 4 * * *"). Unset: only on demand.
+- `stop_apps` (Boolean) Pause the apps linked to this database while the refresh runs and resume them after it.
 
 
 <a id="nestedatt--rotate"></a>

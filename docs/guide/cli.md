@@ -554,6 +554,18 @@ tables; `-original` under their own names (refused when one exists);
 the row counts (`-nowait` returns at once). See [Restoring single
 tables](/guide/databases#restoring-single-tables).
 
+## Refreshing a database
+
+```sh
+flotila db refresh shop/staging/main            # restore the source's latest backup now and follow it
+flotila db refresh shop/staging/main -nowait    # start it and return
+flotila db refresh shop/staging/main -status    # the setting and the last runs
+```
+
+Starts a refresh of a database that has `refresh` set (the project's
+admins) and prints its stages until it succeeds or fails. See [Refresh
+from another database](/guide/databases#refresh-from-another-database).
+
 ## Temporary database credentials
 
 ```sh

@@ -8,7 +8,7 @@
   import Toggle from '../components/form/Toggle.svelte'
   import DbParamsEditor from '../components/DbParamsEditor.svelte'
   import { api } from '../lib/api.js'
-  import { refresh } from '../lib/data.svelte.js'
+  import { refresh, fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, splitId, redisLike } from '../lib/format.js'
@@ -141,6 +141,15 @@
   let maskChecking = $state(false)
   const ruleOf = (m) => (m.kind === 'fixed' ? 'fixed:' + (m.value ?? '') : m.kind)
   const maskBody = () => masking.filter((m) => m.table.trim()).map((m) => ({ table: m.table.trim(), ...(m.kind === 'truncate' ? {} : { column: m.column.trim() }), rule: ruleOf(m) }))
+  // Refresh from another database of the project (refresh): set or
+  // changed by the project's admins.
+  let refreshOn = $state(false)
+  let refreshFrom = $state('')
+  let refreshSchedule = $state('')
+  let refreshMask = $state(false)
+  let refreshStop = $state(false)
+  const refreshAdmin = $derived(can.admin(where.project))
+  const refreshSources = $derived(fleet.dbs.filter((d) => d.project === where.project && d.kind === kind && d.id !== id))
   async function checkMasking() {
     maskChecking = true
     try { maskCheck = (await api.checkMasking(id, { masking: maskBody() })).checks } catch (e) { toast(e.message, 'bad') } finally { maskChecking = false }
@@ -163,6 +172,7 @@
       slowms0 = slowms = db.profile?.slowms ? String(db.profile.slowms) : ''
       params = Object.entries(db.params ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => ({ name, value })); params0 = paramsSig()
       maintOn = !!db.maintenance; maintSchedule = db.maintenance?.schedule ?? '0 3 * * 0'
+      refreshOn = !!db.refresh; refreshFrom = db.refresh?.from ?? ''; refreshSchedule = db.refresh?.schedule ?? ''; refreshMask = !!db.refresh?.mask; refreshStop = !!db.refresh?.stop_apps
       pool = db.placement?.pool ?? ''; poolPrefer = !!db.placement?.prefer
       poolOn = !!db.pooler; poolMode = db.pooler?.mode ?? 'transaction'; poolSize = db.pooler?.pool_size ?? 20; poolClients = db.pooler?.max_clients ?? 1000
       backupOn = !!db.backup; schedule = db.backup?.schedule ?? '0 3 * * *'; keep = db.backup?.keep_daily ?? 14; pitr = !!db.backup?.pitr
@@ -202,6 +212,8 @@
     if (kind === 'mongodb' && slowms.trim() && !(/^[0-9]+$/.test(slowms.trim()) && +slowms >= 1 && +slowms <= 60000)) e.slowms = 'Milliseconds, 1 to 60000.'
     if (kind === 'postgres' && maintOn && !maintSchedule.trim()) e.maint = 'Enter a schedule.'
     else if (kind === 'postgres' && maintOn && maintSchedule.trim().split(/\s+/).length !== 5) e.maint = 'Five fields: minute hour day month weekday.'
+    if (refreshOn && !noBackup && !refreshFrom) e.refresh = 'Choose the source database.'
+    else if (refreshOn && !noBackup && refreshSchedule.trim() && refreshSchedule.trim().split(/\s+/).length !== 5) e.refreshSchedule = 'Five fields: minute hour day month weekday.'
     if (paramKinds.includes(kind) && params.some((p) => !p.name && String(p.value).trim())) e.params = 'Choose a parameter for each value, or remove the row.'
     if (replicaKind && replicas < primary) e.replicas = `Member ${primary} is the primary: promote member 0 before removing it.`
     return e
@@ -227,6 +239,7 @@
     if (kind === 'postgres' && maintOn) b.maintenance = { schedule: maintSchedule.trim() }
     if (redisLike(kind) && (maxmemory.trim() || maxPolicy)) b.redis = { ...(maxmemory.trim() ? { maxmemory: maxmemory.trim().toLowerCase() } : {}), ...(maxPolicy ? { maxmemory_policy: maxPolicy } : {}) }
     if (maskKinds.includes(kind)) b.masking = maskBody()
+    if (refreshOn && !noBackup) b.refresh = { from: refreshFrom, ...(refreshSchedule.trim() ? { schedule: refreshSchedule.trim() } : {}), ...(refreshMask && maskKinds.includes(kind) ? { mask: true } : {}), ...(refreshStop ? { stop_apps: true } : {}) }
     if (rotateKinds.includes(kind) && rotateOn && !replicas) b.rotate = rotateEvery ? { every: rotateEvery } : {}
     if (pool) b.placement = { pool, ...(poolPrefer ? { prefer: true } : {}) }
     if (kind === 'postgres' && poolOn) b.pooler = { mode: poolMode, pool_size: poolSize, max_clients: poolClients }
@@ -495,6 +508,42 @@
       {#if editing && masking.length}<button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={maskChecking} onclick={checkMasking}>{maskChecking ? 'Checking…' : 'Check against this database'}</button>{/if}
     </div>
     {#if maskCheck}<p class="mt-2 text-[12px] text-faint">Rows each rule would change in a copy of this database now; nothing was changed.</p>{/if}
+  </section>
+  {/if}
+
+  {#if !noBackup}
+  <section class="card mt-6 p-5 sm:p-6" aria-labelledby="h-refresh">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h2 id="h-refresh" class="text-[16px] font-semibold">Refresh from another database</h2>
+        <p class="mt-1 max-w-xl text-[13px] text-muted">Restore the latest backup of another {kind} database of this project into this one, on a schedule or on demand from the Backups tab: a staging copy kept close to production. This database's data is replaced each time. Not in a protected environment.{#if !refreshAdmin} Only the project's admins set or change it.{/if}</p>
+      </div>
+      <Toggle bind:checked={refreshOn} label="Refresh from another database" disabled={!refreshAdmin} />
+    </div>
+    {#if refreshOn}
+      <div class="mt-5 grid gap-5 sm:grid-cols-2">
+        <Field label="Source database" id="d-rfrom" error={err('refresh')} hint="Same project and engine, with backups.">
+          <select id="d-rfrom" class="input mono" bind:value={refreshFrom} disabled={!refreshAdmin}>
+            <option value="">Choose…</option>
+            {#each refreshSources as s (s.id)}<option value={s.id}>{s.environment} / {s.name}{s.backup ? '' : ' (no backups)'}</option>{/each}
+            {#if refreshFrom && !refreshSources.some((s) => s.id === refreshFrom)}<option value={refreshFrom}>{refreshFrom}</option>{/if}
+          </select>
+        </Field>
+        <Field label="Schedule (cron, UTC)" id="d-rsch" optional error={err('refreshSchedule')} hint="At most once an hour; empty: only on demand. 0 4 * * *: daily at 04:00.">
+          <input id="d-rsch" class="input mono" bind:value={refreshSchedule} placeholder="0 4 * * *" disabled={!refreshAdmin} />
+        </Field>
+        {#if maskKinds.includes(kind)}
+          <label class="flex items-start gap-2.5 text-[13px] sm:col-span-full">
+            <input type="checkbox" class="mt-0.5" bind:checked={refreshMask} disabled={!refreshAdmin} />
+            <span><span class="font-medium">Mask the copy</span> <span class="text-muted">with the source's masking rules, right after the restore.</span></span>
+          </label>
+        {/if}
+        <label class="flex items-start gap-2.5 text-[13px] sm:col-span-full">
+          <input type="checkbox" class="mt-0.5" bind:checked={refreshStop} disabled={!refreshAdmin} />
+          <span><span class="font-medium">Pause the linked apps</span> <span class="text-muted">while it runs (they show a maintenance page and are resumed after it), instead of seeing the data change under them.</span></span>
+        </label>
+      </div>
+    {/if}
   </section>
   {/if}
 

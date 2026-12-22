@@ -17388,6 +17388,107 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("db refresh", func(t *testing.T) {
+		// A database's refresh: validation (admin, protected target,
+		// source), run now, the loop's run record and its event, the
+		// schedule's start. The restore itself needs a restic repository
+		// (FLOTILA_IT_RESTIC); without one the run fails at the listing.
+		root.t = t
+		p := "itrefresh"
+		src, plain, tgt, prot := p+"--production--db", p+"--production--plain", p+"--staging--db", p+"--qa--db"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"production", "staging", "qa"},
+			"protected": []any{map[string]any{"environment": "qa"}}})
+		defer func() {
+			for _, d := range []string{tgt, src, plain} {
+				root.call("DELETE", "/api/dbs/"+d+"?purge_data=true", nil)
+			}
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		root.must(200, "PUT", "/api/users/itrefdep", map[string]any{"role": "deployer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itrefdep", nil)
+		tok := root.must(200, "POST", "/api/users/itrefdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+
+		root.must(200, "PUT", "/api/dbs/"+src, map[string]any{"kind": "postgres", "memory_mb": 256, "backup": map[string]any{"schedule": "0 3 * * *"},
+			"masking": []any{map[string]any{"table": "users", "column": "email", "rule": "email"}}})
+		root.must(200, "PUT", "/api/dbs/"+plain, map[string]any{"kind": "postgres", "memory_mb": 256})
+		db := func(rf map[string]any) map[string]any {
+			return map[string]any{"kind": "postgres", "memory_mb": 256, "refresh": rf}
+		}
+		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": tgt}))
+		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": "itother--production--db"}))
+		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": p + "--production--nope"}))
+		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": plain})) // no backups
+		root.must(422, "PUT", "/api/dbs/"+tgt, db(map[string]any{"from": src, "schedule": "*/5 * * * *"}))
+		root.must(422, "PUT", "/api/dbs/"+prot, db(map[string]any{"from": src})) // protected target
+		root.must(200, "PUT", "/api/dbs/"+tgt, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(422, "POST", "/api/dbs/"+tgt+"/refresh", nil) // none set
+		rf := map[string]any{"from": src, "mask": true, "stop_apps": true}
+		dep.must(403, "PUT", "/api/dbs/"+tgt, db(rf)) // the project's admin sets it
+		root.must(200, "PUT", "/api/dbs/"+tgt, db(rf))
+		dep.must(200, "PUT", "/api/dbs/"+tgt, db(rf)) // unchanged: a deployer's save keeps it
+		if d := root.must(200, "GET", "/api/dbs/"+tgt, nil); get(d, "db", "refresh", "from") != src || get(d, "db", "refresh", "mask") != true {
+			t.Fatalf("db: %v", d)
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+tgt+"/refresh", nil); get(v, "refresh", "stop_apps") != true || get(v, "running") != nil || fmt.Sprint(get(v, "runs")) != "[]" {
+			t.Fatalf("refresh: %v", v)
+		}
+		dep.must(403, "POST", "/api/dbs/"+tgt+"/refresh", nil)
+		started := time.Now().UTC().Add(-time.Second)
+		res := root.must(202, "POST", "/api/dbs/"+tgt+"/refresh", nil)
+		id := fmt.Sprint(get(res, "running", "id"))
+		if get(res, "running", "status") != "waiting" || get(res, "running", "source") != src || get(res, "running", "by") != "root" {
+			t.Fatalf("started: %v", res)
+		}
+		root.must(409, "POST", "/api/dbs/"+tgt+"/refresh", nil)
+
+		var run map[string]any
+		for deadline := time.Now().Add(5 * time.Minute); run == nil; time.Sleep(3 * time.Second) {
+			s.refreshOnce(time.Now().UTC())
+			v := root.must(200, "GET", "/api/dbs/"+tgt+"/refresh", nil)
+			for _, r := range get(v, "runs").([]any) {
+				if r.(map[string]any)["id"] == id {
+					run = r.(map[string]any)
+				}
+			}
+			if run == nil && time.Now().After(deadline) {
+				t.Fatalf("not finished: %v", v)
+			}
+		}
+		if os.Getenv("FLOTILA_IT_RESTIC") == "" {
+			// No backup of the source: the run fails before it pauses or
+			// restores anything.
+			if run["status"] != "failed" || !strings.Contains(fmt.Sprint(run["reason"]), "backup") || run["restore_id"] != nil || run["paused"] != nil {
+				t.Fatalf("run: %v", run)
+			}
+			t.Log("FLOTILA_IT_RESTIC not set: the restore itself is not tested")
+		}
+		evs := s.refreshEvents(started, nil)
+		if len(evs) != 1 || evs[0].Name != tgt || evs[0].Event != "db_"+map[string]string{"succeeded": "refreshed", "failed": "refresh_failed"}[fmt.Sprint(run["status"])] {
+			t.Fatalf("events: %+v", evs)
+		}
+		root.must(200, "GET", "/api/events?type=db_refresh_failed&project="+p, nil)
+
+		// A schedule starts from now: nothing in the past is caught up.
+		rf["schedule"] = "0 4 * * *"
+		root.must(200, "PUT", "/api/dbs/"+tgt, db(rf))
+		s.refreshOnce(time.Now().UTC())
+		m, err := s.store.GetRefresh(tgt)
+		if err != nil || m.Schedule != "0 4 * * *" || m.LastScheduled.IsZero() || m.Running != nil || len(m.Runs) != 1 {
+			t.Fatalf("schedule: %+v %v", m, err)
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+tgt+"/refresh", nil); get(v, "next") == nil {
+			t.Fatalf("next: %v", v)
+		}
+		// Removing it is anyone's who may save; deleting the database
+		// drops the record.
+		dep.must(200, "PUT", "/api/dbs/"+tgt, map[string]any{"kind": "postgres", "memory_mb": 256})
+		root.must(204, "DELETE", "/api/dbs/"+tgt+"?purge_data=true", nil)
+		if m, err := s.store.GetRefresh(tgt); err != nil || m.Index != 0 {
+			t.Fatalf("record left: %+v %v", m, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -8,7 +8,7 @@ export const eventGroups = [
   { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'terminal_session', 'file_copy'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
-  { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed'] },
+  { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed', 'db_refreshed', 'db_refresh_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover'] },
   { label: 'Cluster', types: ['node_maintenance'] },
   { label: 'Alerts', types: alertTypes },
