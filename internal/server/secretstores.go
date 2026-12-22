@@ -66,7 +66,7 @@ func (s *Server) secretUsers(project, name string) ([]string, error) {
 		return nil, err
 	}
 	for _, a := range apps {
-		if uses(a.Env) {
+		if uses(a.Env) || slices.ContainsFunc(a.Services, func(sv app.Service) bool { return uses(sv.Env) }) {
 			out = append(out, a.ID)
 		}
 	}

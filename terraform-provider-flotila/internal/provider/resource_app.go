@@ -99,6 +99,7 @@ type serviceModel struct {
 	Files        []fileModel       `tfsdk:"files"`
 	Health       *healthModel      `tfsdk:"health"`
 	Sidecars     []sidecarModel    `tfsdk:"sidecars"`
+	Env          types.Map         `tfsdk:"env"`
 }
 
 // fileModel: a config file written into the service's containers.
@@ -739,6 +740,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"condition": schema.StringAttribute{Optional: true, Description: "healthy (default: an instance passes its checks) or started (an instance is registered)."},
 				}}},
 			"sidecars": sidecarsSchema(),
+			"env": schema.MapAttribute{Optional: true, Sensitive: true, ElementType: types.StringType,
+				Description: "The service's own environment variables, over the app's env and env groups for this service only (e.g. a worker's QUEUE). Values may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}. flotila never returns values: a refresh detects added or removed keys, not changed values."},
 			"files": schema.ListNestedAttribute{Optional: true,
 				Description: "Config files written into the service's containers, read-only at their paths (at most 20, 32 KiB each, 48 KiB together). Content may reference ${{app.KEY}}, ${{db.URL}} and ${{secret:store:path#key}}; a change is a new deploy (docs: Config files).",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -924,7 +927,11 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 	}
 	var svcs []any
 	for _, s := range m.Services {
-		sm := map[string]any{"name": s.Name.ValueString()}
+		// Sent even when empty: the API keeps a service's omitted env.
+		sm := map[string]any{"name": s.Name.ValueString(), "env": map[string]string{}}
+		if env := strMap(ctx, s.Env); env != nil {
+			sm["env"] = env
+		}
 		if c := strList(ctx, s.Command); len(c) > 0 {
 			sm["command"] = c
 		}
@@ -1110,8 +1117,9 @@ func (r *appResource) write(ctx context.Context, m *appModel) error {
 // values, git token) and the prior null/empty shape of lists and maps.
 func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 	var out struct {
-		App     apiApp   `json:"app"`
-		EnvKeys []string `json:"env_keys"`
+		App            apiApp              `json:"app"`
+		EnvKeys        []string            `json:"env_keys"`
+		ServiceEnvKeys map[string][]string `json:"service_env_keys"`
 	}
 	if err := r.c.do(ctx, "GET", "/api/apps/"+url.PathEscape(id), nil, &out); err != nil {
 		return err
@@ -1205,7 +1213,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull(), Env: types.MapNull(types.StringType)}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
@@ -1270,6 +1278,13 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		}
 		sm.Files = filesState(s.Files, p.Files)
 		sm.Sidecars = sidecarsState(s.Sidecars, p.Sidecars)
+		// Env: keys from the API, values from the prior state.
+		priorEnv := strMap(ctx, p.Env)
+		senv := map[string]string{}
+		for _, k := range out.ServiceEnvKeys[s.Name] {
+			senv[k] = priorEnv[k]
+		}
+		sm.Env = mapOf(senv, p.Env)
 		for j, v := range s.Volumes {
 			uid := types.Int64Null()
 			if j < len(p.Volumes) {

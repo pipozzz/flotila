@@ -19,10 +19,12 @@ import (
 // of the keys that differ, so it is one env change (one history version)
 // that approvals, freezes and the audit log treat like any other.
 
-// envImport is the PATCH field: {"dotenv": text, "remove_missing": bool}.
+// envImport is the PATCH field: {"dotenv": text, "remove_missing": bool,
+// "service": name}; with a service, into that service's own env.
 type envImport struct {
 	Dotenv        string `json:"dotenv"`
 	RemoveMissing bool   `json:"remove_missing"`
+	Service       string `json:"service,omitempty"`
 }
 
 // patch is the env patch that makes cur what the file says: the keys it
@@ -101,7 +103,7 @@ func dotenvPreview(res dotenv.Result, cur map[string]string) map[string]any {
 
 // importDotenv: POST /api/import/dotenv with a .env file as the body →
 // {"keys":[{key,line,status}],"errors":[{line,error}],"duplicates":[{key,lines}],
-// "missing"}. Against ?app=ID or ?project=P&environment=E&group=G (the
+// "missing"}. Against ?app=ID (&service=S: that service's own env) or ?project=P&environment=E&group=G (the
 // project's deployer: telling changed from unchanged reveals whether a
 // value is the stored one) each key gets a status and "missing" lists the
 // target's keys the file lacks. Nothing is saved; values never come back.
@@ -126,6 +128,14 @@ func (s *Server) importDotenv(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cur = a.Env
+		if svc := q.Get("service"); svc != "" {
+			sv := a.Service(svc)
+			if sv == nil {
+				httpErr(w, 404, fmt.Errorf("app %q has no service %q", id, svc))
+				return
+			}
+			cur = sv.Env
+		}
 	} else if g := q.Get("group"); g != "" {
 		project, env := q.Get("project"), q.Get("environment")
 		p, err := s.store.GetProject(project)

@@ -110,6 +110,7 @@ export const api = {
   search: (q, limit) => req('GET', `/api/search?q=${enc(q)}${limit ? `&limit=${limit}` : ''}`),
   dbs: () => req('GET', '/api/dbs'),
 
+  // app: { app, env_keys, service_env_keys: { service: [keys] } } (never values).
   app: (id) => req('GET', `/api/apps/${enc(id)}`),
   db: (id) => req('GET', `/api/dbs/${enc(id)}`),
   dbCredentials: (id) => req('GET', `/api/dbs/${enc(id)}/credentials`),
@@ -416,7 +417,8 @@ export const api = {
   // against target {app} or {project, environment, group}; the import is
   // one PATCH env_import (merge; remove_missing also drops keys it lacks).
   previewDotenv: (text, t = {}) => req('POST', `/api/import/dotenv?${new URLSearchParams(Object.entries(t).filter(([, v]) => v)).toString()}`, text, { text: true }),
-  importAppEnv: (id, text, removeMissing) => req('PATCH', `/api/apps/${enc(id)}`, { env_import: { dotenv: text, remove_missing: !!removeMissing } }),
+  // service: into that service's own env (over the app's).
+  importAppEnv: (id, text, removeMissing, service) => req('PATCH', `/api/apps/${enc(id)}`, { env_import: { dotenv: text, remove_missing: !!removeMissing, ...(service ? { service } : {}) } }),
   importGroupEnv: (project, name, env, text, removeMissing) => req('PATCH', `/api/projects/${enc(project)}/env-groups/${enc(name)}${env ? `?environment=${enc(env)}` : ''}`, { env_import: { dotenv: text, remove_missing: !!removeMissing } }),
   // Secret stores: views carry auth and used_by, never credentials. PUT
   // without credentials keeps the stored ones. Test: { ok, error?, found? }.

@@ -767,11 +767,13 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Strings(keys)
 	a.Env = nil
+	svcKeys := a.ServiceEnvKeys()
+	a.HideServiceEnv()
 	a.HideSecretFiles()
 	if a.Backup != nil && a.Backup.Source != "" {
 		a.Backup.Source = "(hidden)"
 	}
-	out := map[string]any{"app": a, "env_keys": keys}
+	out := map[string]any{"app": a, "env_keys": keys, "service_env_keys": svcKeys}
 	if next := a.NextScheduled(time.Now().UTC()); next != nil {
 		out["schedule_next"] = next
 	}
@@ -822,6 +824,15 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		if _, ok := present["env"]; !ok {
 			a.Env = old.Env
 		}
+		// A service's env, write-only too: a service sent without "env"
+		// keeps what the service of that name has.
+		for i := range a.Services {
+			if i < len(rawSvcs) && rawSvcs[i]["env"] == nil && a.Services[i].Env == nil {
+				if osv := old.Service(a.Services[i].Name); osv != nil {
+					a.Services[i].Env = osv.Env
+				}
+			}
+		}
 		if _, ok := present["backup"]; !ok {
 			a.Backup = old.Backup
 		} else if a.Backup != nil && a.Backup.Source == "" && old.Backup != nil && old.Backup.Kind == a.Backup.Kind {
@@ -856,11 +867,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	// A token with scopes changes env only with "env" (scopes.go).
 	if id := who(r); !id.can(scopeEnv) {
-		var was map[string]string
+		var was, wasSvc map[string]string
 		if old != nil {
-			was = old.Env
+			was, wasSvc = old.Env, app.FlatEnv(nil, old.ServiceEnv())
 		}
-		if !maps.Equal(a.Env, was) {
+		if !maps.Equal(a.Env, was) || !maps.Equal(app.FlatEnv(nil, a.ServiceEnv()), wasSvc) {
 			httpErr(w, 403, fmt.Errorf("the token's scopes (%s) do not include env: the request changes the app's env", strings.Join(id.Scopes, ", ")))
 			return
 		}

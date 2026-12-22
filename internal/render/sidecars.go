@@ -54,8 +54,8 @@ func sidecarTask(a *app.App, sv *app.Service, sc *app.Sidecar) *api.Task {
 		if et := appEnvTemplate(a, sv.Name); et != nil {
 			t.Templates = append(t.Templates, et)
 		}
-		if len(a.Links()) > 0 {
-			t.Templates = append(t.Templates, linkTemplate(a, LinkPath(a.ID, sv.Name)))
+		if links := a.ServiceLinks(sv.Name); len(links) > 0 {
+			t.Templates = append(t.Templates, linksTemplate(a, links, LinkPath(a.ID, sv.Name)))
 			consulReader(t)
 		}
 	}

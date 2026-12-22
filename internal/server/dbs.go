@@ -605,7 +605,7 @@ func (s *Server) linkedApps(db string) ([]string, error) {
 		if a.DerivedEnv() && s.resolveEnv(a) != nil {
 			a.Resolved = nil // unresolvable: the explicit links only
 		}
-		used := slices.ContainsFunc(a.Links(), func(l app.DBLink) bool { return l.DB == db })
+		used := slices.ContainsFunc(a.AllLinks(), func(l app.DBLink) bool { return l.DB == db })
 		if p, e, name := splitID(db); !used && a.Project == p && a.Environment == e {
 			used = fileRefsTo(a, name) // ${{db.URL}} in a config file
 		}

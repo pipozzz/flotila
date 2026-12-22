@@ -53,6 +53,7 @@
   let pauseOpen = $state(false)
   let pauseCron = $state(false)
   let envImportOpen = $state(false)
+  let envImportService = $state('') // '' = the app's env, else a service's own
   let note = $state(takeNote(id)) // after a template deploy: what to do next
   // A watch that found a newer image for this app.
   let updates = $state([]) // [{ watch, newest, image, rollout, status }]
@@ -423,10 +424,25 @@
           <section class="card p-5">
             <div class="flex items-start gap-2">
               <h2 class="mr-auto text-[14px] font-semibold">Environment variables</h2>
-              {#if can.deploy(id)}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => (envImportOpen = true)}><Icon name="upload" class="size-3" />Import .env</button>{/if}
+              {#if can.deploy(id)}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => { envImportService = ''; envImportOpen = true }}><Icon name="upload" class="size-3" />Import .env</button>{/if}
             </div>
             <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.</p>
             <EnvKeyAges {id} keys={detail.env_keys ?? []} />
+            {#if app.services.length > 1 || Object.keys(detail.service_env_keys ?? {}).length}
+              <div class="mt-4 border-t border-line pt-3">
+                <p class="text-[12.5px] font-medium text-muted">Per service <span class="font-normal text-faint">· over the app's variables, for that service only</span></p>
+                {#each app.services as sv (sv.name)}
+                  {@const keys = detail.service_env_keys?.[sv.name] ?? []}
+                  <div class="mt-2.5">
+                    <div class="flex items-center gap-2">
+                      <span class="mono mr-auto text-[12.5px]">{sv.name}</span>
+                      {#if can.deploy(id)}<button type="button" class="btn-ghost h-6 px-2 text-[11.5px]" onclick={() => { envImportService = sv.name; envImportOpen = true }}><Icon name="upload" class="size-3" />Import .env</button>{/if}
+                    </div>
+                    {#if keys.length}<EnvKeyAges {id} {keys} prefix="{sv.name}:" />{:else}<p class="mt-1 text-[12px] text-faint">The app's variables only.</p>{/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
             {#if detail.app.env_groups?.length}
               <p class="mt-3 text-[12.5px] text-muted">Env groups: {#each detail.app.env_groups as g, i (g)}<a class="mono text-accent hover:underline" href={href.project(detail.app.project)}>{g}</a>{i < detail.app.env_groups.length - 1 ? ', ' : ''}{/each}</p>
             {/if}
@@ -604,7 +620,7 @@
   </div>
 {/if}
 
-{#if app}<EnvImport bind:open={envImportOpen} target={{ app: id }} label={app.name} onapplied={reload} />{/if}
+{#if app}<EnvImport bind:open={envImportOpen} target={{ app: id, ...(envImportService ? { service: envImportService } : {}) }} label={envImportService ? `${app.name} / ${envImportService}` : app.name} onapplied={reload} />{/if}
 {#if app}<SaveTemplate {id} name={app.name} envKeys={detail?.env_keys ?? []} bind:open={templateOpen} />{/if}
 {#if app}<CloneApp {id} {app} envKeys={detail?.env_keys ?? []} bind:open={cloneOpen} />{/if}
 

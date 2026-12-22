@@ -118,7 +118,9 @@ const devUsage = `
   flotila env stale -a APP                     when each of an app's keys last changed
   flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
                                                it); apps taking it are redeployed
-  flotila env import -a APP|-g GROUP FILE|- [-replace] [-dry-run]
+  flotila env [set|unset] -a APP -s SERVICE ...
+                                               a service's own env (over the app's)
+  flotila env import -a APP [-s SERVICE]|-g GROUP FILE|- [-replace] [-dry-run]
                                                set what a .env file says (one change;
                                                -replace also removes keys it lacks)
   flotila env create PROJECT NAME -from ENV [-ttl 8h] [-data previews]
@@ -1048,13 +1050,22 @@ func cmdEnv(args []string) error {
 	if len(args) > 0 && (args[0] == "set" || args[0] == "unset" || args[0] == "list" || args[0] == "history" || args[0] == "rollback") {
 		sub, args = args[0], args[1:]
 	}
-	a := newAppFlags("env", false)
+	a := newAppFlags("env", true)
+	*a.service = ""
+	a.fs.Lookup("s").Usage = "service: its own env (over the app's)"
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
 	pos, err := parseInterleaved(a.fs, args)
 	if err != nil {
 		return err
 	}
+	svc := strings.TrimSpace(*a.service)
 	path, isGroup := "", *group != ""
+	if isGroup && svc != "" {
+		return errors.New("env: -s names a service of an app (-a), not of an env group")
+	}
+	if svc != "" && (sub == "history" || sub == "rollback") {
+		return fmt.Errorf("env %s: the app's history covers its services' env too (keys as service:KEY); leave out -s", sub)
+	}
 	if isGroup {
 		if path, err = groupPath(*group); err != nil {
 			return err
@@ -1126,14 +1137,35 @@ func cmdEnv(args []string) error {
 	}
 	if sub == "" || sub == "list" {
 		var res struct {
-			EnvKeys []string `json:"env_keys"`
+			EnvKeys        []string            `json:"env_keys"`
+			ServiceEnvKeys map[string][]string `json:"service_env_keys"`
 		}
 		if err := c.getJSON(path, &res); err != nil {
 			return err
 		}
-		sort.Strings(res.EnvKeys)
-		for _, k := range res.EnvKeys {
+		keys := res.EnvKeys
+		if svc != "" {
+			if err := c.serviceExists(path, svc); err != nil {
+				return err
+			}
+			keys = res.ServiceEnvKeys[svc]
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
 			fmt.Println(k)
+		}
+		if svc == "" && !isGroup {
+			// The services' own keys, marked by service.
+			names := make([]string, 0, len(res.ServiceEnvKeys))
+			for n := range res.ServiceEnvKeys {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			for _, n := range names {
+				for _, k := range res.ServiceEnvKeys[n] {
+					fmt.Printf("%s (service %s)\n", k, n)
+				}
+			}
 		}
 		return nil
 	}
@@ -1152,7 +1184,14 @@ func cmdEnv(args []string) error {
 		}
 		env[k] = v
 	}
-	b, _ := json.Marshal(map[string]any{"env": env})
+	body := map[string]any{"env": env}
+	if svc != "" { // the service's own env: a merge patch of that service
+		body = map[string]any{"services": map[string]any{svc: map[string]any{"env": env}}}
+		if err := c.serviceExists(path, svc); err != nil {
+			return err
+		}
+	}
+	b, _ := json.Marshal(body)
 	out, _, err := c.do("PATCH", path, b)
 	if err != nil {
 		return err
@@ -1163,6 +1202,27 @@ func cmdEnv(args []string) error {
 	}
 	fmt.Printf("%s %d variable(s); %s\n", map[string]string{"set": "Set", "unset": "Removed"}[sub], len(env), msg)
 	return nil
+}
+
+// serviceExists checks that the app at path has service svc (a PATCH of
+// an unknown service would add one).
+func (c *client) serviceExists(path, svc string) error {
+	var res struct {
+		App struct {
+			Services []struct {
+				Name string `json:"name"`
+			} `json:"services"`
+		} `json:"app"`
+	}
+	if err := c.getJSON(path, &res); err != nil {
+		return err
+	}
+	for _, s := range res.App.Services {
+		if s.Name == svc {
+			return nil
+		}
+	}
+	return fmt.Errorf("the app has no service %q", svc)
 }
 
 // groupPath turns project/name or project/environment/name into the API

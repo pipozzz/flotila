@@ -16,7 +16,8 @@ import (
 // patchApp applies a JSON merge patch (RFC 7396) to an app and deploys it
 // like PUT. Two additions make it practical: "services" and "cron" may be
 // an object keyed by name, merged into that entry (null removes it, an
-// unknown name adds it), and "env" merges per key (null removes a key).
+// unknown name adds it), and "env" merges per key (null removes a key), as
+// does a service's "env" ({"services":{"worker":{"env":{"QUEUE":"low"}}}}).
 //
 //	PATCH /api/apps/shop--production--web {"services":{"worker":{"count":4}}}
 //	PATCH /api/apps/shop--production--web {"image":"acme/web:1.5","env":{"FEATURE_X":"on"}}
@@ -54,24 +55,29 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, errors.New("env_restore and env: one or the other"))
 			return
 		}
-		env, err := s.envAt(old.ID, int(n))
+		flat, err := s.envAt(old.ID, int(n))
 		if err != nil {
 			httpErr(w, 422, err)
 			return
 		}
-		pe := map[string]any{}
-		for k := range old.Env {
-			if _, ok := env[k]; !ok {
-				pe[k] = nil
+		// The version keeps the services' keys too ("<service>:<KEY>"):
+		// each service that still exists gets its own env patch.
+		env, svcEnv := app.SplitFlatEnv(flat)
+		patch["env"] = envDiffPatch(old.Env, env)
+		svcs := map[string]any{}
+		for _, sv := range old.Services {
+			if pe := envDiffPatch(sv.Env, svcEnv[sv.Name]); len(pe) > 0 {
+				svcs[sv.Name] = map[string]any{"env": pe}
 			}
 		}
-		for k, v := range env {
-			if old.Env[k] != v {
-				pe[k] = v
+		if len(svcs) > 0 {
+			if _, ok := patch["services"]; ok {
+				httpErr(w, 422, errors.New("env_restore and services: one or the other"))
+				return
 			}
+			patch["services"] = svcs
 		}
 		delete(patch, "env_restore")
-		patch["env"] = pe
 		r = r.WithContext(context.WithValue(r.Context(), envRestoreKey{}, int(n)))
 	}
 	// "env_import": {"dotenv": text, "remove_missing": bool} sets what a
@@ -92,13 +98,30 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 422, fmt.Errorf("env_import: %w", err))
 			return
 		}
-		pe, err := in.patch(old.Env)
+		cur := old.Env
+		if in.Service != "" {
+			sv := old.Service(in.Service)
+			if sv == nil {
+				httpErr(w, 422, fmt.Errorf("env_import: app %s has no service %q", old.Name, in.Service))
+				return
+			}
+			if _, ok := patch["services"]; ok {
+				httpErr(w, 422, errors.New("env_import of a service and services: one or the other"))
+				return
+			}
+			cur = sv.Env
+		}
+		pe, err := in.patch(cur)
 		if err != nil {
 			httpErr(w, 422, err)
 			return
 		}
 		delete(patch, "env_import")
-		patch["env"] = pe
+		if in.Service != "" {
+			patch["services"] = map[string]any{in.Service: map[string]any{"env": pe}}
+		} else {
+			patch["env"] = pe
+		}
 	}
 	body, err := mergedApp(old, patch)
 	if err != nil {
@@ -108,6 +131,23 @@ func (s *Server) patchApp(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
 	s.putApp(w, r)
+}
+
+// envDiffPatch is the env patch that makes cur want: changed and new
+// keys, null for keys want lacks.
+func envDiffPatch(cur, want map[string]string) map[string]any {
+	pe := map[string]any{}
+	for k := range cur {
+		if _, ok := want[k]; !ok {
+			pe[k] = nil
+		}
+	}
+	for k, v := range want {
+		if ov, ok := cur[k]; !ok || ov != v {
+			pe[k] = v
+		}
+	}
+	return pe
 }
 
 // mergedApp applies a patch (see patchApp) to an app and returns the body

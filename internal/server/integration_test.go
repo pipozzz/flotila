@@ -18203,6 +18203,121 @@ envVarGroups:
 		}
 	})
 
+	run("service env", func(t *testing.T) {
+		// A service's own env over the app's: write-only (keys per service),
+		// kept by a PUT that leaves it out, patched per key, resolved into
+		// that service's link variable only, in the env history as
+		// "<service>:<KEY>", behind the env token scope.
+		root.t = t
+		const pr = "itsvcenv"
+		id := pr + "--staging--app"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		svcs := func(bEnv any) []any {
+			b := map[string]any{"name": "b", "count": 1, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sh", "-c", `echo "a=$A q=$Q r=$R"; sleep 3600`}}
+			if bEnv != nil {
+				b["env"] = bEnv
+			}
+			return []any{map[string]any{"name": "a", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}, b}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": svcs(map[string]string{"bad-name": "x"})})
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]string{"A": "app"},
+			"services": svcs(map[string]string{"A": "svc", "Q": "s3cretq"})})
+		keysOf := func() string {
+			t.Helper()
+			a := root.must(200, "GET", "/api/apps/"+id, nil)
+			if strings.Contains(fmt.Sprint(a), "s3cretq") || get(a, "app", "services", 1, "env") != nil {
+				t.Fatalf("service env values returned: %v", a)
+			}
+			return fmt.Sprint(get(a, "service_env_keys"))
+		}
+		if k := keysOf(); k != "map[b:[A Q]]" {
+			t.Fatalf("service_env_keys %s", k)
+		}
+		// Stored apart from nomad/jobs/<id> (which every task renders).
+		if own, _ := s.store.GetVar("default", store.EnvPath(id)); len(own) != 1 || own["A"] != "app" {
+			t.Fatalf("app env variable %v", own)
+		}
+		if sv, _ := s.store.GetVar("default", app.ServiceEnvPath(id)); !strings.Contains(sv["b"], "s3cretq") || sv["a"] != "" {
+			t.Fatalf("service env variable %v", sv)
+		}
+		resolved := func(svc string) string {
+			t.Helper()
+			v, err := s.store.GetVar("default", render.LinkPath(id, svc))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return v[render.ResolvedEnvKey]
+		}
+		if a, b := resolved("a"), resolved("b"); a != `{"A":"app"}` || b != `{"A":"svc","Q":"s3cretq"}` {
+			t.Fatalf("resolved: a %s, b %s", a, b)
+		}
+		// A PUT without the service's env keeps it.
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "services": svcs(nil)})
+		if k := keysOf(); k != "map[b:[A Q]]" {
+			t.Fatalf("kept: %s", k)
+		}
+		// PATCH per key.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"b": map[string]any{"env": map[string]any{"Q": nil, "R": "${{app.A}}"}}}})
+		if k := keysOf(); k != "map[b:[A R]]" {
+			t.Fatalf("patched: %s", k)
+		}
+		if b := resolved("b"); b != `{"A":"svc","R":"app"}` {
+			t.Fatalf("resolved after the patch: %s", b)
+		}
+		// History and key ages name the service's keys.
+		hist := root.must(200, "GET", "/api/apps/"+id+"/env/history", nil).([]any)
+		if len(hist) < 2 || fmt.Sprint(get(hist[0], "added")) != "[b:R]" || fmt.Sprint(get(hist[0], "removed")) != "[b:Q]" {
+			t.Fatalf("history %v", hist)
+		}
+		first := get(hist[len(hist)-1], "version")
+		if ages := root.must(200, "GET", "/api/apps/"+id+"/env/ages", nil); !strings.Contains(fmt.Sprint(ages), "b:A") {
+			t.Fatalf("ages %v", ages)
+		}
+		// A token without the env scope cannot change a service's env.
+		root.must(200, "PUT", "/api/users/itsvcenv", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itsvcenv", nil)
+		tk := root.must(200, "POST", "/api/users/itsvcenv/tokens", map[string]any{"name": "deploy", "scopes": []string{"deploy"}})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		dep.must(403, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"b": map[string]any{"env": map[string]any{"R": "x"}}}})
+		dep.must(200, "PATCH", "/api/apps/"+id, map[string]any{"services": map[string]any{"b": map[string]any{"count": 1}}})
+		// .env import into the service, then restore the first version.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env_import": map[string]any{"dotenv": "Q=again\n", "service": "b"}})
+		if k := keysOf(); k != "map[b:[A Q R]]" {
+			t.Fatalf("imported: %s", k)
+		}
+		root.must(422, "PATCH", "/api/apps/"+id, map[string]any{"env_import": map[string]any{"dotenv": "Q=1\n", "service": "nope"}})
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env_restore": first})
+		if k := keysOf(); k != "map[b:[A Q]]" {
+			t.Fatalf("restored: %s", k)
+		}
+		// The export has the keys, never the values.
+		doc := root.must(200, "GET", "/api/projects/"+pr+"/export?format=json", nil)
+		if ex := fmt.Sprint(doc); strings.Contains(ex, "s3cretq") || !strings.Contains(ex, "Q:<nil>") {
+			t.Fatalf("export %v", ex)
+		}
+		// The task gets the service's value over the app's.
+		var last any
+		for deadline, seen := time.Now().Add(2*time.Minute), false; !seen; time.Sleep(2 * time.Second) {
+			stubs, _, _ := nc.Jobs().Allocations(id, false, nil)
+			for _, al := range stubs {
+				if al.ClientStatus == "running" && al.TaskGroup == "b" {
+					_, last = root.call("GET", "/api/apps/"+id+"/logs?alloc="+al.ID[:8], nil)
+					seen = seen || strings.Contains(fmt.Sprint(last), "a=svc q=s3cretq r=")
+				}
+			}
+			if !seen && time.Now().After(deadline) {
+				t.Fatalf("worker b did not log its env: %v", last)
+			}
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		if sv, _ := s.store.GetVar("default", app.ServiceEnvPath(id)); sv != nil {
+			t.Fatalf("service env left after the delete: %v", sv)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

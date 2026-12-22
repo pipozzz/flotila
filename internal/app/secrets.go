@@ -124,5 +124,12 @@ func (a *App) HasSecretRefs() bool {
 			return true
 		}
 	}
+	for _, sv := range a.Services {
+		for _, v := range sv.Env {
+			if secretRefRe.MatchString(v) {
+				return true
+			}
+		}
+	}
 	return false
 }

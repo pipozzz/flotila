@@ -399,7 +399,7 @@ var mcpTools = []*mcpTool{
 			return c.api("GET", "/api/events?"+q.Encode(), nil)
 		}},
 	{Name: "env_keys", Title: "Env variable names", ReadOnly: true, Role: auth.Viewer,
-		Description: "The names of an app's env variables and the env groups it takes. Values are write-only and never returned.",
+		Description: "The names of an app's env variables, each service's own env variables and the env groups it takes. Values are write-only and never returned.",
 		Props:       map[string]any{"app": pApp}, Required: []string{"app"},
 		Run: func(c *mcpCall, a mcpArgs) (any, error) {
 			if err := a.need("app"); err != nil {
@@ -411,7 +411,7 @@ var mcpTools = []*mcpTool{
 			}
 			m, _ := v.(map[string]any)
 			ap, _ := m["app"].(map[string]any)
-			return map[string]any{"env_keys": m["env_keys"], "env_groups": ap["env_groups"]}, nil
+			return map[string]any{"env_keys": m["env_keys"], "service_env_keys": m["service_env_keys"], "env_groups": ap["env_groups"]}, nil
 		}},
 	{Name: "deploy", Title: "Deploy", Role: auth.Deployer,
 		Description: "Deploy an app: an image app gets the given image; a git app builds its branch, or the given ref, and deploys the result.",

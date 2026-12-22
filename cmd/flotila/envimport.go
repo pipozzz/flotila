@@ -10,11 +10,13 @@ import (
 	"strings"
 )
 
-// cmdEnvImport: flotila env import -a APP|-g GROUP [-replace] [-dry-run] FILE|-
+// cmdEnvImport: flotila env import -a APP [-s SERVICE]|-g GROUP [-replace] [-dry-run] FILE|-
 // The server parses the file and compares it with the stored env (key
 // names only), then one PATCH env_import sets it: one env change.
 func cmdEnvImport(args []string) error {
-	a := newAppFlags("env import", false)
+	a := newAppFlags("env import", true)
+	*a.service = ""
+	a.fs.Lookup("s").Usage = "service: import into its own env (over the app's)"
 	group := a.fs.String("g", "", "env group: project/name or project/environment/name")
 	replace := a.fs.Bool("replace", false, "also remove the variables the file does not set")
 	dry := a.fs.Bool("dry-run", false, "show what would change, change nothing")
@@ -51,6 +53,12 @@ func cmdEnvImport(args []string) error {
 			return err
 		}
 		path, preview = appPath(id), "/api/import/dotenv?app="+url.QueryEscape(id)
+		if *a.service != "" {
+			preview += "&service=" + url.QueryEscape(*a.service)
+		}
+	}
+	if *group != "" && *a.service != "" {
+		return errors.New("env import: -s names a service of an app (-a), not of an env group")
 	}
 	c, err := newClient()
 	if err != nil {
@@ -120,7 +128,11 @@ func cmdEnvImport(args []string) error {
 		fmt.Printf("Dry run: %d change(s), nothing saved.\n", changes)
 		return nil
 	}
-	b, _ := json.Marshal(map[string]any{"env_import": map[string]any{"dotenv": string(raw), "remove_missing": *replace}})
+	imp := map[string]any{"dotenv": string(raw), "remove_missing": *replace}
+	if *a.service != "" {
+		imp["service"] = *a.service
+	}
+	b, _ := json.Marshal(map[string]any{"env_import": imp})
 	out, _, err = c.do("PATCH", path, b)
 	if err != nil {
 		return err

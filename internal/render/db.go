@@ -544,9 +544,15 @@ func linkExprs(a *app.App, l app.DBLink) (url string, parts map[string]string) {
 // address and the password in LinkPath. A moved/restarted database changes
 // the address, so instances restart (spread over a splay window).
 func linkTemplate(a *app.App, path string) *api.Template {
+	return linksTemplate(a, a.Links(), path)
+}
+
+// linksTemplate is linkTemplate of the given links (a service's:
+// App.ServiceLinks).
+func linksTemplate(a *app.App, links []app.DBLink, path string) *api.Template {
 	var b strings.Builder
 	fmt.Fprintf(&b, `{{ with nomadVar %q }}{{ $v := . }}`, path)
-	for _, l := range a.Links() {
+	for _, l := range links {
 		url, parts := linkExprs(a, l)
 		fmt.Fprintf(&b, "{{ range service %q }}", linkService(l))
 		if l.Env != "" { // a database reference may take only parts

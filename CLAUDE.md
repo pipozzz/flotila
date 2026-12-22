@@ -1024,7 +1024,19 @@ each step waiting for its job version's deployment, a failure writes the
 old tag back; runs in `flotila/db-updates/<db>`, `db_updated`/
 `db_update_failed`; Minor version updates card and form section,
 Terraform `updates`; `app/dbupdates.go`, `server/dbupdates.go`,
-`store/dbupdates.go`, `DbUpdates.svelte`, docs/guide/databases.md).
+`store/dbupdates.go`, `DbUpdates.svelte`, docs/guide/databases.md);
+per-service env (a service's `env` over the app's env and groups for that
+service only, write-only, stored in `flotila/service-env/<app>` (an item
+per service, never in the record or `nomad/jobs/<app>`), GET
+`service_env_keys`, a PUT keeps it by service name, PATCH
+`services.<svc>.env` per key, `env_import.service`; an app with service
+env is always resolved: `ResolvedEnv.Services` per service with its own
+`${{db.URL}}` links (`App.ServiceLinks`), written to the service's `_env`;
+history, key ages and stale secrets as `<service>:<KEY>` (`app.FlatEnv`),
+`env` token scope, deploy diff/compare hashed, promote/clone keys, export
+keys only, templates params; `flotila env set|unset|import -s`, Terraform
+`services.env`, env card per service, form's Service env; `app/svcenv.go`,
+`store/svcenv.go`, docs/guide/env.md).
 
 What is planned next: the open GitHub issues.
 

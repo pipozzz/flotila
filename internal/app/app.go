@@ -232,6 +232,10 @@ type Service struct {
 	// Sidecars: extra tasks in the service's group, next to the app,
 	// before it (init) or after it (post_stop) (sidecars.go).
 	Sidecars []Sidecar `json:"sidecars,omitempty"`
+	// Env: the service's own env over the app's env and groups (a
+	// worker's QUEUE). Stored with the app's env, never in the record,
+	// write-only like it (svcenv.go).
+	Env map[string]string `json:"env,omitempty"`
 }
 
 // The range bootstrap.sh opens on edge nodes for TCP and UDP services: below
@@ -563,6 +567,7 @@ func (sv *Service) validate() []error {
 	errs = append(errs, sv.validateSLO(pre)...)
 	errs = append(errs, sv.validateMetrics(pre)...)
 	errs = append(errs, sv.validateFiles(pre)...)
+	errs = append(errs, sv.validateEnv(pre)...)
 	if len(sv.Volumes) > 0 && sv.Count > 1 {
 		errs = append(errs, errors.New(pre+"a service with volumes runs as one instance (the data lives on one node, one writer): set instances to 1"))
 	}
@@ -820,6 +825,11 @@ func (a *App) Validate() error {
 			}
 			if _, ok := a.Env[n]; ok {
 				errs = append(errs, fmt.Errorf("env %q is both set and linked to database %q", n, l.DB))
+			}
+			for _, sv := range a.Services {
+				if _, ok := sv.Env[n]; ok {
+					errs = append(errs, fmt.Errorf("service %s: env %q is both set and linked to database %q", sv.Name, n, l.DB))
+				}
 			}
 			seen[n] = true
 		}

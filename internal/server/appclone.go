@@ -132,6 +132,19 @@ func cloneSpec(src *app.App, b cloneBody, values bool, dbIn func(id string) bool
 				rep.Dropped = append(rep.Dropped, "service "+sv.Name+": "+d)
 			}
 		}
+		// The service's own env like the app's: keys always, values
+		// only for the source project's admin.
+		if len(sv.Env) > 0 {
+			env := map[string]string{}
+			for k, v := range sv.Env {
+				if !values {
+					v = ""
+				}
+				env[k] = v
+				rep.EnvKeys = append(rep.EnvKeys, app.ServiceEnvKey(sv.Name, k))
+			}
+			sv.Env = env
+		}
 		if !values {
 			for _, p := range sv.SecretFiles() {
 				rep.Dropped = append(rep.Dropped, "service "+sv.Name+": file "+p+" (secret)")
@@ -140,6 +153,7 @@ func cloneSpec(src *app.App, b cloneBody, values bool, dbIn func(id string) bool
 		}
 	}
 
+	slices.Sort(rep.EnvKeys)
 	c.Databases = nil
 	for _, l := range src.Databases {
 		to := app.MakeID(b.Project, b.Environment, app.DBName(l.DB))

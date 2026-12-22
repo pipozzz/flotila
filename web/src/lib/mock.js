@@ -100,6 +100,23 @@ const links = {
 
 const defs = {} // apps saved through the form: the definition as sent
 const envKeys = {}
+// A service's own env (over the app's): keys per app and service, values never returned.
+const svcEnvKeys = { 'shop--production--web': { worker: ['QUEUE', 'WORKER_TOKEN'] } }
+const mockSvcEnv = {} // id -> service -> { key: value } as "stored" for the .env preview
+const svcEnvVals = (id, svc) => ((mockSvcEnv[id] ??= {})[svc] ??= Object.fromEntries((svcEnvKeys[id]?.[svc] ?? []).map((k) => [k, `stored-${k}`])))
+// setSvcEnv: a service's env patch (null removes a key) or, with replace, its whole env.
+function setSvcEnv(id, svc, env, replace) {
+  const vals = svcEnvVals(id, svc)
+  const before = Object.keys(vals).map((k) => `${svc}:${k}`)
+  if (replace) for (const k of Object.keys(vals)) if (!(k in env)) delete vals[k]
+  for (const [k, v] of Object.entries(env ?? {})) v === null ? delete vals[k] : (vals[k] = v)
+  const keys = Object.keys(vals).sort()
+  ;(svcEnvKeys[id] ??= {})[svc] = keys
+  if (!keys.length) delete svcEnvKeys[id][svc]
+  const appKeys = envKeys[id] ?? (defs[id] || apps.some((a) => a.id === id) ? appDetail(id).env_keys ?? [] : [])
+  noteEnv(id, [...appKeys, ...before], [...appKeys, ...keys.map((k) => `${svc}:${k}`)], Object.keys(env ?? {}).map((k) => `${svc}:${k}`))
+}
+const svcEnvFlat = (id) => Object.entries(svcEnvKeys[id] ?? {}).flatMap(([svc, ks]) => ks.map((k) => `${svc}:${k}`))
 
 // Env history per app (keys only; values never leave the server).
 const envHist = {}
@@ -134,7 +151,7 @@ function mockKeyAges(pol, keys, hist = []) {
     const v = hist.find((x) => x.added?.includes(k) || x.changed?.includes(k))
     const changed = v ? v.time : hoursBack(24 * fakeDays(k))
     const age_days = Math.floor((Date.now() - Date.parse(changed)) / 86400e3)
-    const secret = isSecret(pol, k)
+    const secret = isSecret(pol, k.split(':').pop()) // a service's key: "<service>:<KEY>"
     return { key: k, changed, age_days, ...(v ? {} : { estimated: true }), secret, stale: !!(secret && pol?.max_age_days && age_days >= pol.max_age_days) }
   })
 }
@@ -143,7 +160,7 @@ function mockStaleSecrets(pr, all) {
   const keep = (ks) => ks.filter((k) => k.secret && (all || k.stale))
   const out = { project: pr.name, configured: !!pol, ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), stale: 0, apps: [], groups: [] }
   for (const a of [...apps.map((x) => x.id), ...Object.keys(defs)].filter((id, i, l) => id.startsWith(pr.name + '--') && l.indexOf(id) === i).sort()) {
-    const keys = keep(mockKeyAges(pol, envKeys[a] ?? appDetail(a).env_keys ?? [], envHistory(a)))
+    const keys = keep(mockKeyAges(pol, [...(envKeys[a] ?? appDetail(a).env_keys ?? []), ...svcEnvFlat(a)], envHistory(a)))
     if (keys.length) out.apps.push({ id: a, environment: a.split('--')[1], name: a.split('--')[2], keys })
   }
   for (const g of envGroups.filter((x) => x.project === pr.name)) {
@@ -189,6 +206,9 @@ function putApp(id, b) {
     noteEnv(id, before, envKeys[id], Object.keys(b.env))
   }
   delete def.env
+  // A service's env: stored apart (keys only come back); left out keeps it.
+  for (const v of b.services ?? []) if (v.env) setSvcEnv(id, v.name, v.env, true)
+  def.services = (def.services ?? []).map(({ env, ...v }) => v)
   // Config files: a hash of the content; a secret one's content is never returned.
   const fakeHash = (t) => 'sha256:' + [...t].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16).padStart(16, '0').slice(-16)
   def.services = (def.services ?? []).map((v) => {
@@ -318,7 +338,11 @@ function dotenvPreviewMock(text, url) {
   const r = parseDotenvMock(text)
   let cur = null
   const appId = url.searchParams.get('app'), group = url.searchParams.get('group')
-  if (appId) { if (!apps.some((a) => a.id === appId)) fail(404, `app "${appId}" not found`); cur = mockAppEnv(appId) }
+  if (appId) {
+    if (!apps.some((a) => a.id === appId)) fail(404, `app "${appId}" not found`)
+    const svc = url.searchParams.get('service')
+    cur = svc ? svcEnvVals(appId, svc) : mockAppEnv(appId)
+  }
   else if (group) cur = envGroups.find((g) => g.project === url.searchParams.get('project') && g.name === group && (g.environment ?? '') === (url.searchParams.get('environment') ?? ''))?.env ?? {}
   const last = {}
   r.entries.forEach((e, i) => (last[e.key] = i))
@@ -333,7 +357,12 @@ function dotenvPreviewMock(text, url) {
 function patchApp(id, patch) {
   const cur = appDetail(id).app
   const next = structuredClone(cur)
-  if (patch?.env_import) patch = { ...patch, env: envImportPatch(patch.env_import, mockAppEnv(id)) }
+  if (patch?.env_import?.service) {
+    const svc = patch.env_import.service
+    if (!cur.services.some((x) => x.name === svc)) fail(422, `env_import: app ${cur.name} has no service "${svc}"`)
+    patch = { ...patch, services: { [svc]: { env: envImportPatch(patch.env_import, svcEnvVals(id, svc)) } } }
+    delete patch.env_import
+  } else if (patch?.env_import) patch = { ...patch, env: envImportPatch(patch.env_import, mockAppEnv(id)) }
   if (patch?.env_restore !== undefined) {
     const v = envHistory(id).find((x) => x.version === patch.env_restore) ?? fail(422, `env_restore: no version ${patch.env_restore} in the env history`)
     const before = envKeys[id] ?? appDetail(id).env_keys
@@ -342,7 +371,10 @@ function patchApp(id, patch) {
     return { changed: true, res: { app: id } }
   }
   for (const [k, v] of Object.entries(patch ?? {})) {
-    if (k === 'services') next.services = cur.services.map((s) => ({ ...s, ...(v?.[s.name] ?? {}) }))
+    if (k === 'services') {
+      for (const [n, sp] of Object.entries(v ?? {})) if (sp?.env) setSvcEnv(id, n, sp.env, false)
+      next.services = cur.services.map((s) => { const { env, ...sp } = v?.[s.name] ?? {}; return { ...s, ...sp } })
+    }
     else if (k === 'env_import') continue
     else if (k === 'env') {
       for (const [ek, ev] of Object.entries(v ?? {})) ev === null ? delete mockAppEnv(id)[ek] : (mockAppEnv(id)[ek] = ev)
@@ -355,7 +387,7 @@ function patchApp(id, patch) {
     else if (v === null) delete next[k]
     else next[k] = v
   }
-  const changed = JSON.stringify(next) !== JSON.stringify(cur) || 'env' in (patch ?? {})
+  const changed = JSON.stringify(next) !== JSON.stringify(cur) || 'env' in (patch ?? {}) || Object.values(patch?.services ?? {}).some((x) => x?.env)
   return { changed, res: changed ? putApp(id, next) : { app: id } }
 }
 
@@ -1327,7 +1359,7 @@ function switchDB(to, from) {
 }
 
 function appDetail(id) {
-  if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], webhook_url_path: `/hooks/${id}` }
+  if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], service_env_keys: structuredClone(svcEnvKeys[id] ?? {}), webhook_url_path: `/hooks/${id}` }
   const s = apps.find((a) => a.id === id)
   if (!s) throw Object.assign(new Error('not found'), { status: 404 })
   return {
@@ -1388,6 +1420,7 @@ function appDetail(id) {
       ] : undefined,
     },
     env_keys: envKeys[id] ?? ['APP_ENV', 'PAYMENTS_API_KEY', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
+    service_env_keys: structuredClone(svcEnvKeys[id] ?? {}),
     webhook_url_path: `/hooks/${id}`,
     ...(s.environment === 'staging' && s.services.some((v) => !v.port) ? { schedule_next: Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 20 * * 1-5', count: 0, since: new Date(Date.now() + 8 * 3600e3).toISOString() }])) } : {}),
     ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
@@ -3949,7 +3982,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/ages$/))) {
     const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
-    return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, envKeys[id] ?? appDetail(id).env_keys ?? [], envHistory(id)) }
+    return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)) }
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/stale-secrets$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
