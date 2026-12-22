@@ -482,6 +482,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/wake", s.need(D, s.wakeApp))
 	mux.HandleFunc("POST /api/apps/{name}/pause", s.need(D, s.pauseApp))
 	mux.HandleFunc("POST /api/apps/{name}/resume", s.need(D, s.resumeApp))
+	mux.HandleFunc("POST /api/apps/{name}/restart", s.need(D, s.restartApp))
+	mux.HandleFunc("POST /api/apps/bulk", s.needAny(D, s.bulkApps))
 	mux.HandleFunc("POST /api/apps/{name}/canary/abort", s.need(D, s.abortCanary))
 	mux.HandleFunc("PUT /api/apps/{name}/canary/weight", s.need(D, s.putCanaryWeight))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
