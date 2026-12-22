@@ -451,6 +451,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/notifications/{name}", s.need(A, s.putChannel))
 	mux.HandleFunc("DELETE /api/notifications/{name}", s.need(A, s.deleteChannel))
 	mux.HandleFunc("POST /api/notifications/{name}/test", s.need(A, s.testChannel))
+	mux.HandleFunc("POST /api/notifications/{name}/preview", s.need(A, s.previewTemplate)) // render a message template with sample data; "send" sends it
 
 	mux.HandleFunc("GET /api/apps", s.need(V, s.listApps))
 	mux.HandleFunc("GET /api/search", s.need(V, s.search))

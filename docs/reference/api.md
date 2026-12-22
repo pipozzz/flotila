@@ -1354,7 +1354,7 @@ GET    /api/dbs/{id}/proxy       websocket: a TCP tunnel to the database (deploy
                                  127.0.0.1:9092 (the tunnel's local end must be that port)
 GET    /api/apps/{id}/proxy      the same to an app's service (?service=, default the first
                                  with a port); `flotila proxy` (docs/guide/cli)
-GET    /api/notifications        channels (secrets hidden) + event names (admin)
+GET    /api/notifications        channels (secrets hidden) + event names + template_fields/template_functions (admin)
 PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_failed","service_down"],"projects":["shop"]}
                                  kinds: slack, discord, teams, webhook ("url"); telegram ("token","chat");
                                  email ("host","port","tls":"starttls"|"tls"|"none","user","password",
@@ -1368,10 +1368,17 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  room ID !…:server, "token": access token); opsgenie ("token": API
                                  integration key, "region": "us" (default) | "eu"; omitted keeps it).
                                  url (except ntfy's, gotify's and matrix's), token and password are write-only: omitted keeps them
+                                 "templates": {"default"|<event>: "text/template"} message templates (up to 20, 4 KiB
+                                 each, checked against sample data: 422 with the line); omitted keeps them, {} removes
                                  events: see GET; alerts (node_down, service_down, crash_loop, memory_high,
                                  disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}
-POST   /api/notifications/{name}/test   send a test message now
+POST   /api/notifications/{name}/test   send a test message now (through the "default" template if set)
+POST   /api/notifications/{name}/preview  {"event":"deploy_failed"|"default"|…,"template":"…" (unsaved; omitted =
+                                 the stored one),"kind":"slack" (a channel not saved yet),"send":false} →
+                                 {event,kind,text,title,body,templated,error} rendered with sample data, never
+                                 sent unless "send":true (a saved channel, as a test message, one per channel
+                                 every 10 s, else 429); see [Message templates](/guide/notifications#message-templates)
 GET    /api/pricing              {"pricing":{currency,cpu_ghz_month,memory_gb_month,volume_gb_month,
                                  volume_size_gb,gpu_hour,node:{name,monthly,cpu_ghz,memory_gb}}} or null
                                  (gpu_hour: per GPU and hour, 730 hours a month; costs then

@@ -526,6 +526,7 @@ var routeScopes = map[string]string{
 	"DELETE /api/notifications/{name}":                           scopeAdmin,
 	"PUT /api/notifications/{name}":                              scopeAdmin,
 	"POST /api/notifications/{name}/test":                        scopeAdmin,
+	"POST /api/notifications/{name}/preview":                     scopeAdmin,
 	"DELETE /api/oncall/inbound/{id}":                            scopeAdmin,
 	"PUT /api/oncall/inbound/{id}":                               scopeAdmin,
 	"POST /api/oncall/incidents/{id}/ack":                        scopeAdmin,

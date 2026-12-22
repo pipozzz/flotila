@@ -2450,7 +2450,8 @@ function logStream(signal, follow) {
 
 let signedIn = false
 const channels = [
-  { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [] },
+  { name: 'ops-slack', kind: 'slack', target: 'hooks.slack.com', events: ['deploy_failed', 'build_failed', 'backup_failed'], projects: [],
+    templates: { default: '{{.Icon}} *{{upper .Kind}}* {{.App}}\n{{.Message}}{{if .Link}}\n<{{.Link}}|Open in flotila>{{end}}', deploy_failed: ':rotating_light: Deploy of *{{.Name}}* failed in {{.Environment}}\n{{trunc 200 .Message}}' } },
   { name: 'shop-telegram', kind: 'telegram', target: 'chat -1001234567890', chat: '-1001234567890', events: ['deploy_failed', 'deploy_succeeded'], projects: ['shop'] },
   { name: 'ops-mail', kind: 'email', target: 'ops@example.com via smtp.example.com', host: 'smtp.example.com', port: 587, tls: 'starttls', user: 'flotila', from: 'flotila@example.com', to: ['ops@example.com'], events: ['backup_failed', 'drill_failed'], projects: [] },
   { name: 'oncall', kind: 'pagerduty', target: 'PagerDuty Events API', events: ['node_down', 'service_down'], projects: [] },
@@ -2459,6 +2460,58 @@ const channels = [
   { name: 'ops-genie', kind: 'opsgenie', target: 'Opsgenie Alert API (EU)', region: 'eu', has_token: true, events: ['node_down', 'service_down', 'check_down', 'crash_loop', 'backup_failed'], projects: [] },
   { name: 'homelab', kind: 'gotify', target: '10.0.0.20:8080', url: 'http://10.0.0.20:8080', has_token: true, events: ['backup_failed', 'deploy_failed'], projects: [] },
 ]
+// Message templates: a small stand-in for the server's text/template run
+// over sample data (fields, upper/lower/trunc, if ... end), with its refusals.
+const tmplFields = ['Kind', 'Severity', 'Project', 'Environment', 'App', 'Name', 'Message', 'Title', 'Text', 'Link', 'Time', 'Resolved', 'Rule', 'Icon']
+const previewSent = {}
+async function mockTemplatePreview(name, body) {
+  const c = channels.find((x) => x.name === name)
+  const kind = (!body.send && body.kind) || c?.kind
+  if (body.send && !c) fail(404, 'save the channel before sending to it')
+  const key = body.event || 'default'
+  const ev = key === 'default' ? 'deploy_failed' : key
+  const alert = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring'].includes(ev)
+  const db = ev.startsWith('db_')
+  const d = { Kind: ev, Severity: alert ? (['node_down', 'service_down', 'check_down'].includes(ev) ? 'critical' : 'warning') : ev.endsWith('succeeded') ? 'info' : 'error',
+    Project: 'shop', Environment: 'production', App: `shop/production/${db ? 'pg' : 'web'}`, Name: db ? 'pg' : 'web',
+    Message: alert ? '2 of 3 instances running for 5 minutes' : 'web: health check failing for 2 minutes (exit code 1)',
+    Link: alert ? 'https://flotila.example.com/ack/0123456789abcdef' : 'https://flotila.example.com/#/events?project=shop', Time: new Date().toISOString().slice(0, 19) + 'Z', Resolved: false, Rule: alert ? ev : '' }
+  const icon = ev.endsWith('succeeded') ? '✅' : alert ? '🚨' : '❌'
+  d.Title = `${icon} flotila: ${ev.replace(/_/g, ' ')}: ${d.App}`
+  d.Text = `${d.Title}\n${d.Message}`
+  d.Icon = icon
+  const src = body.template ?? c?.templates?.[key] ?? c?.templates?.default ?? ''
+  if (src.length > 4096) fail(422, 'template: longer than 4096 bytes')
+  const esc = (v) => (['slack', 'googlechat'].includes(kind) ? String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : String(v))
+  let text = d.Text, error = '', templated = false
+  if (src.trim()) {
+    try {
+      const bad = src.match(/\{\{-?\s*(range|define|block|template|call|printf|html|js|urlquery|slice)\b/)
+      if (bad) throw new Error(['range', 'define', 'block', 'template'].includes(bad[1]) ? `${bad[1]} is not allowed` : `function "${bad[1]}" is not allowed`)
+      const val = (expr) => {
+        const parts = expr.trim().split(/\s+/)
+        const field = (f) => { if (!f.startsWith('.')) return f.replace(/^"|"$/g, ''); const k = f.slice(1); if (!(k in d)) throw new Error(`line 1: map has no entry for key "${k}"`); return d[k] }
+        if (parts[0] === 'upper') return String(field(parts[1])).toUpperCase()
+        if (parts[0] === 'lower') return String(field(parts[1])).toLowerCase()
+        if (parts[0] === 'trunc') { const s = String(field(parts[2])), n = +parts[1]; return s.length > n ? s.slice(0, n - 1) + '…' : s }
+        if (parts[0] === 'date') return d.Time.slice(11, 16)
+        return field(parts[0])
+      }
+      text = src.replace(/\{\{if ([^}]+)\}\}([\s\S]*?)\{\{end\}\}/g, (_, cond, inner) => (val(cond) ? inner : ''))
+        .replace(/\{\{-?\s*([^}]*?)\s*-?\}\}/g, (_, expr) => esc(val(expr))).trim()
+      if (!text) throw new Error('the output is empty')
+      templated = true
+    } catch (e) { error = e.message; text = d.Text }
+  }
+  const [title, ...rest] = text.split('\n')
+  if (body.send) {
+    if (Date.now() - (previewSent[name] ?? 0) < 10000) fail(429, 'one preview send per channel every 10 seconds')
+    previewSent[name] = Date.now()
+    await wait(500)
+  } else await wait(150)
+  return { event: ev, kind, text, title, body: rest.join('\n'), templated, ...(error ? { error } : {}), ...(body.send ? { sent: true } : {}) }
+}
+
 // Central logs: lines made up from the apps' services, filtered like the server.
 function mockLine(a, t, i) {
   const sv = a.services?.[i % (a.services?.length || 1)]?.name ?? a.name
@@ -5402,7 +5455,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/alerts\/silences\/([^/]+)$/))) { const i = silences.findIndex((x) => x.id === m[1]); if (i < 0) fail(404, 'no such silence'); silences.splice(i, 1); return null }
   // ---- notifications ----
-  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'vulnerabilities_found', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring'] }
+  if (p === '/api/notifications') return { channels: structuredClone(channels), events: ['deploy_failed', 'build_failed', 'backup_failed', 'cron_failed', 'release_failed', 'drill_failed', 'rollout_failed', 'deploy_succeeded', 'build_succeeded', 'drill_succeeded', 'rollout_succeeded', 'update_available', 'vulnerabilities_found', 'node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring'],
+    template_fields: tmplFields, template_functions: ['and', 'or', 'not', 'len', 'index', 'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'print', 'upper', 'lower', 'trim', 'trunc', 'replace', 'contains', 'hasPrefix', 'hasSuffix', 'default', 'date'] }
+  if (method === 'POST' && (m = p.match(/^\/api\/notifications\/([^/]+)\/preview$/))) return mockTemplatePreview(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/notifications\/([^/]+)(\/test)?$/))) {
     const name = decodeURIComponent(m[1])
     let c = channels.find((x) => x.name === name)

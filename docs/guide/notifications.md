@@ -154,6 +154,76 @@ curl -X PUT $FLOTILA/api/notifications/ops-genie -H "Authorization: Bearer $TOKE
   -d '{"kind":"opsgenie","token":"0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c","region":"eu"}'
 ```
 
+## Message templates
+
+<div v-pre>
+
+A channel can replace the built-in text with its own: `templates` maps an
+event (`deploy_failed`, `service_down`, …) or `default` (every event without
+its own template) to a [Go text/template](https://pkg.go.dev/text/template).
+The first line of the result is the title (the email subject, the bold line
+in Mattermost, Matrix and Teams, the summary in PagerDuty and Opsgenie), the
+rest the detail. Send test uses `default`; digests and cost reports keep
+their own text. On the Notifications page: Edit a channel → Message
+templates, with a Preview per template and Send sample for a saved channel.
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/ops-slack -H "Authorization: Bearer $TOKEN" -d '{
+  "kind":"slack","events":["deploy_failed","service_down"],
+  "templates":{
+    "default":"{{.Icon}} *{{upper .Kind}}* {{.App}}\n{{.Message}}{{if .Link}}\n<{{.Link}}|Open>{{end}}",
+    "deploy_failed":"Deploy of *{{.Name}}* failed in {{.Environment}} ({{date \"15:04\" .Time \"Europe/Bratislava\"}})\n{{trunc 300 .Message}}"
+  }}'
+```
+
+Fields (all strings except `.Resolved`):
+
+| Field | |
+|---|---|
+| `.Kind` | the event, e.g. `deploy_failed` |
+| `.Severity` | `info`, `warning`, `error` or `critical` |
+| `.Project`, `.Environment`, `.Name` | where it happened (empty for cluster events) |
+| `.App` | the app or database as `project/environment/name` |
+| `.Message` | the detail line(s) |
+| `.Title`, `.Text`, `.Icon` | the built-in title, whole text and its emoji |
+| `.Link` | an alert's acknowledge link, else the project's event log (needs `FLOTILA_PUBLIC_URL` or the on-call public URL) |
+| `.Time` | RFC 3339, UTC |
+| `.Resolved`, `.Rule` | an alert that cleared; the alert rule |
+
+Functions: `and`, `or`, `not`, `len`, `index`, `eq`, `ne`, `lt`, `le`, `gt`,
+`ge`, `print`, and `upper`, `lower`, `trim`, `trunc N`, `replace OLD NEW`,
+`contains SUB`, `hasPrefix P`, `hasSuffix S`, `default VALUE`, `date LAYOUT
+[ZONE]` (the value comes last, so they work in pipes: `{{.Message | trunc
+80}}`). `range`, `define`, `block`, `template`, `call`, `printf`, `html`, `js`,
+`urlquery` and `slice` are refused.
+
+Safety:
+
+- Values printed by `{{…}}` are escaped for the channel: `&`, `<`, `>` as
+  entities for Slack and Google Chat (so an app's detail cannot ping
+  `<!channel>` or hide a link), Markdown and `@everyone`/`@here`/`@channel`
+  mentions for Discord, Mattermost and Teams. The template's own text is
+  your markup. Other kinds get plain text: Matrix's HTML part escapes the
+  whole message, emails are `text/plain`, JSON bodies are encoded by
+  flotila, control characters (except newline and tab) are removed.
+- A template only makes text: the URL, chat, room or recipients are the
+  channel's, and the webhook payload's fields stay the event's (`text` is
+  the template's).
+- Up to 20 templates per channel, 4 KiB each. Saving checks each one with
+  sample events and answers 422 with the line, e.g. `templates.default:
+  line 1:3: at <.Projekt>: map has no entry for key "Projekt"`.
+- Rendering stops after 8 KiB of output or 200 ms; a template that fails at
+  send time (say `index` on a short value) sends the built-in text and logs
+  a warning.
+
+`POST /api/notifications/{name}/preview` renders a template with sample data
+for an event (`{"event":"service_down","template":"…"}`; omitted `template` =
+the stored one) and sends nothing; `"send":true` sends the result to the
+saved channel as a test message (PagerDuty resolves it, Opsgenie closes it),
+at most once per channel every 10 seconds.
+
+</div>
+
 ## Personal notifications
 
 Channels belong to a team; each user can also ask to hear about events

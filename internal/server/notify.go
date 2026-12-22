@@ -55,9 +55,20 @@ type event struct {
 	html     string     // email: an HTML part next to the text (digests)
 	files    []mailFile // email: attachments (cost reports)
 	silenced bool       // recorded, not sent
+	custom   string     // the text from the channel's template (notifytemplates.go)
+	link     string     // a link to the event in the UI, for templates
 }
 
+// text is the message: the channel's template's output, or the built-in
+// text.
 func (e event) text() string {
+	if e.custom != "" {
+		return e.custom
+	}
+	return e.builtinText()
+}
+
+func (e event) builtinText() string {
 	if e.Event == "digest" { // Name: its title, Detail: the summary
 		return "📊 flotila: " + e.Name + "\n" + e.Detail
 	}
@@ -93,6 +104,9 @@ var notifyHTTP = &http.Client{Timeout: 10 * time.Second}
 
 // deliver sends one event to one channel.
 func deliver(c *store.Channel, e event) error {
+	if e.custom == "" {
+		e = applyTemplate(c, e)
+	}
 	var target string
 	var payload any
 	hdr := http.Header{}
@@ -200,6 +214,9 @@ func (s *Server) dispatch(chans []*store.Channel, e event) {
 			}
 		} else if !slices.Contains(c.Events, e.Event) || (len(c.Projects) > 0 && !slices.Contains(c.Projects, e.Project)) {
 			continue
+		}
+		if len(c.Templates) > 0 && e.link == "" {
+			e.link = s.eventLink(e)
 		}
 		if err := deliver(c, e); err != nil {
 			slog.Warn("notify: delivery failed", "channel", c.Name, "event", e.Event, "name", e.Name, "err", err)
@@ -516,10 +533,12 @@ type channelView struct {
 	// HasToken: ntfy has an access token set (gotify, pushover, matrix
 	// and opsgenie always).
 	HasToken bool `json:"has_token,omitempty"`
+	// Templates: message templates by event kind or "default".
+	Templates map[string]string `json:"templates,omitempty"`
 }
 
 func viewChannel(c *store.Channel) channelView {
-	v := channelView{Name: c.Name, Kind: c.Kind, Events: c.Events, Projects: c.Projects}
+	v := channelView{Name: c.Name, Kind: c.Kind, Events: c.Events, Projects: c.Projects, Templates: c.Templates}
 	switch c.Kind {
 	case "telegram":
 		v.Target, v.Chat = "chat "+c.Chat, c.Chat
@@ -561,18 +580,20 @@ func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request) {
 	for _, c := range cs {
 		out = append(out, viewChannel(c))
 	}
-	writeJSON(w, map[string]any{"channels": out, "events": notifyEvents})
+	writeJSON(w, map[string]any{"channels": out, "events": notifyEvents, "template_fields": tmplFields, "template_functions": tmplAllowed})
 }
 
 // putChannel creates or updates a channel. The URL/token is write-only:
-// omit it to keep the stored one.
+// omit it to keep the stored one. Omitted templates keep the stored ones;
+// {} removes them.
 func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var c store.Channel
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&c); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192+tmplMaxCount*tmplMaxBytes)).Decode(&c); err != nil {
 		httpErr(w, 400, err)
 		return
 	}
+	keepTemplates := c.Templates == nil
 	c.Name = name
 	if !chanNameRe.MatchString(name) {
 		httpErr(w, 422, errors.New("name: lowercase letters, digits and dashes"))
@@ -590,6 +611,9 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		if c.Region == "" {
 			c.Region = old.Region
+		}
+		if keepTemplates {
+			c.Templates = old.Templates
 		}
 	}
 	if len(c.Events) == 0 {
@@ -626,6 +650,10 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("kind: one of slack, discord, telegram, webhook, email, ntfy, teams, pagerduty, mattermost, googlechat, gotify, pushover, matrix, opsgenie"))
 		return
 	}
+	if err := checkTemplates(&c); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
 	if err := s.store.PutChannel(&c); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -652,6 +680,7 @@ func (s *Server) testChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e := event{Event: "test", Detail: "sent by " + who(r).Name + "; this channel works", Time: time.Now().UTC()}
+	e.link = s.eventLink(e)
 	if err := deliver(c, e); err != nil {
 		httpErr(w, 502, fmt.Errorf("delivery failed: %w", err))
 		return
