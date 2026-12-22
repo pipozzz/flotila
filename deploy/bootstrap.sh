@@ -174,7 +174,10 @@ check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
 E_LOGS=${CENTRAL_LOGS:-} E_AUTOSCALING=${APP_AUTOSCALING:-} E_LOGS_DISK=${LOGS_MAX_DISK_MB:-}
 check CENTRAL_LOGS "$E_LOGS" 'true|false'
 check APP_AUTOSCALING "$E_AUTOSCALING" 'true|false'
-check LOGS_MAX_DISK_MB "$E_LOGS_DISK" '[0-9]{3,7}'
+check LOGS_MAX_DISK_MB "$E_LOGS_DISK" '[1-9][0-9]{2,6}'
+# Read by the preflight's disk estimate (and install.sh).
+check TRACES_MAX_DISK_MB "${TRACES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
+check PROFILES_MAX_DISK_MB "${PROFILES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo sh -s -- ...)"
 
@@ -260,7 +263,14 @@ detect_ip() {
 	elif [ -n "$O_SINGLE" ]; then
 		SINGLE=1
 	elif [ -z "$PRIV" ]; then
+		# A private address on an interface that also has a public one is
+		# not a private network (DigitalOcean's anchor IP, Linode's private
+		# IP on eth0): the firewall trusts the whole interface. Neither is a
+		# dummy left by an earlier, interrupted single-node run.
+		pubif=$(addresses | while read -r ifc a; do is_private "$a" || echo "$ifc"; done | sort -u | tr '\n' ' ')
 		c=$(addresses | while read -r ifc a; do
+			[ "$ifc" != "$SINGLE_IFACE" ] || continue
+			case " $pubif " in *" $ifc "*) is_vpn "$ifc" || continue ;; esac
 			if is_private "$a" || is_vpn "$ifc"; then echo "$a ($ifc)"; fi
 		done)
 		case $(printf '%s' "$c" | grep -c .) in
@@ -275,7 +285,7 @@ must not listen on a public address: set up a private network or WireGuard, or
 pass --private-ip (with --allow-public if it is public, firewall it yourself)."
 			fi
 			;;
-		*) die "several private addresses, pick one with --private-ip:
+		*) die "several private addresses, pick one with --private-ip (or --single-node):
 $c" ;;
 		esac
 	fi
@@ -846,7 +856,15 @@ if [ -n "$FRESH" ] || [ -n "$PREFLIGHT_ONLY" ]; then
 		exit 0
 	fi
 fi
-[ "$SINGLE" != 1 ] || single_net
+if [ "$SINGLE" = 1 ]; then
+	single_net
+	[ "$FIREWALL" = true ] || warn "single node without the firewall: hosts next to this one could route to $SINGLE_IP (Nomad, Consul, task ports); keep the firewall on (drop --no-firewall)"
+elif [ -f /etc/systemd/system/flotila-net.service ]; then
+	# Left single-node mode (--private-ip): the dummy goes at the next boot.
+	systemctl disable -q flotila-net || true
+	rm -f /etc/systemd/system/flotila-net.service
+	systemctl daemon-reload
+fi
 
 repo() { # name key-url line
 	install -d -m 0755 /etc/apt/keyrings
@@ -1032,10 +1050,17 @@ fi
 [ -z "$SERVERS" ] || case " $SERVERS " in *" $JOIN "*) ;; *) SERVERS="$JOIN $SERVERS" ;; esac
 [ "$MODE" = init ] || [ -n "$SERVERS" ] || SERVERS=$JOIN
 # What the Nomad client keeps for the host, sized once (kept in node.env, so
-# a re-run does not restart Nomad for a CPU clock that moved).
+# a re-run does not restart Nomad for a CPU clock that moved). Nodes from an
+# older bootstrap.sh keep none (0): an upgrade must not shrink what a running
+# cluster can place; set RESERVED_CPU/RESERVED_MEM in node.env to opt in.
 if [ -z "$RESERVED_MEM" ] || [ -z "$RESERVED_CPU" ]; then
-	RESERVED_MEM=$(reserve_mem "$ROLE") RESERVED_CPU=$(reserve_cpu "$ROLE")
+	if [ -n "$FRESH" ]; then
+		RESERVED_MEM=$(reserve_mem "$ROLE") RESERVED_CPU=$(reserve_cpu "$ROLE")
+	else
+		RESERVED_MEM=0 RESERVED_CPU=0
+	fi
 fi
+case $RESERVED_CPU$RESERVED_MEM in *[!0-9]*) die "invalid RESERVED_CPU/RESERVED_MEM in $STATE" ;; esac
 save_state
 
 # Agent certificates: servers (they run a client too) use the server ones.
@@ -1227,7 +1252,7 @@ EOF
   }
 EOF
 	[ -z "$CPU" ] || echo "  cpu_total_compute = $CPU"
-	cat <<EOF
+	[ "$RESERVED_CPU$RESERVED_MEM" = 00 ] || cat <<EOF
   # Kept for the OS, Docker, Nomad and Consul (bootstrap.sh sizes it from
   # the host's memory): jobs are placed in the rest, never overcommitting it.
   reserved {
@@ -1862,7 +1887,9 @@ api_addr=$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | 
 case $api_addr in *:[0-9]*) ;; *) api_addr='' ;; esac
 fapi() { # PATH: flotila's API with the install token
 	[ -n "$api_addr" ] || return 1
-	curl -sf --max-time 60 -H "Authorization: Bearer $(cat "$ETC/flotila-token")" "http://$api_addr$1"
+	# The token through curl's config on stdin, not in its arguments (ps).
+	printf 'header = "Authorization: Bearer %s"\n' "$(cat "$ETC/flotila-token")" |
+		curl -sf --max-time 60 -K - "http://$api_addr$1"
 }
 health=$(fapi '/api/health/checks?refresh=true') || health=''
 channels=$(fapi /api/notifications | jq '.channels | length' 2>/dev/null) || channels=''
@@ -1916,7 +1943,7 @@ if [ "$channels" = 0 ]; then
 	echo "  - Alerts: a notification channel (Notifications page: email, Slack, ...), or nobody hears of a failure"
 fi
 [ -n "$todo" ] || echo "  nothing: backups, builds and alerts are configured"
-[ -z "$backups" ] || echo "  (backups: $backups)"
+[ -z "$backups" ] || echo "  (backups: $(printf '%s' "$backups" | sed 's#://[^/@]*@#://***@#'))"
 if [ -n "${restored:-}" ]; then
 	echo
 	echo "Restored from the snapshot. Database (and app volume) data lived on the old"

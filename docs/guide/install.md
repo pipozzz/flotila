@@ -16,8 +16,10 @@ That is all. When the server has no private address, bootstrap.sh runs it
 as a single node: Nomad, Consul and the apps' ports live on a dummy
 interface (`flotila0`, `10.250.0.1`) that only the server itself reaches,
 so nothing new faces the internet besides the edge's 80 and 443
-(`--single-node` asks for this mode explicitly). At the end it prints a
-short summary:
+(`--single-node` asks for this mode explicitly). A private address on the
+same interface as the public one (DigitalOcean's anchor IP, Linode's
+private IP) does not count: the firewall trusts a private interface as a
+whole. At the end it prints a short summary:
 
 ```
 flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
@@ -47,7 +49,7 @@ other setting.
 
 | | First (or only) node | Further nodes |
 |---|---|---|
-| Memory | **4 GB** (2 GB only with `CENTRAL_LOGS=false APP_AUTOSCALING=false`) | 1 GB |
+| Memory | **4 GB** (2 GB only with `CENTRAL_LOGS=false APP_AUTOSCALING=false`) | 2 GB |
 | Disk | **20 GB** (40 GB leaves room for images and databases) | 10 GB |
 | CPU | 2 cores | 1 core |
 | Network | public IPv4, ports 80 and 443 free, outbound HTTPS | a private network to the servers |
@@ -62,7 +64,10 @@ backups the hourly snapshot 768 MB while it runs. That is 1.6 GB (2.4 GB
 with backups) before any app; on a 4 GB server about 1.4 GB stays for apps
 and databases. Disk: the logs store keeps 8.5 GB (`LOGS_MAX_DISK_MB`,
 default 8000, + 500) and the metrics history 1.5 GB, plus about 3 GB of
-packages and images.
+packages and images. Nodes installed by an older bootstrap.sh keep no
+`reserved` block (an upgrade does not shrink what they can place); to add
+one, set `RESERVED_CPU` and `RESERVED_MEM` in `/etc/flotila/node.env` and
+run bootstrap.sh again.
 
 Smaller servers: `CENTRAL_LOGS=false` and `APP_AUTOSCALING=false` leave
 out the logs store and the autoscaler (1 GB less memory; no log search,
@@ -92,7 +97,8 @@ Consul, and stops with the fix when a check fails:
 `--domain` not resolving to this server only warns (behind a CDN, a load
 balancer or NAT it rightly points elsewhere); the certificate is issued as
 soon as it does. `--preflight` runs the checks alone and exits (it installs
-nothing but `curl`/`jq` when missing); `--skip-preflight` turns failures
+nothing but a few base packages when missing: curl, jq, iproute2, openssl,
+iptables); `--skip-preflight` turns failures
 into warnings.
 
 ### Growing past one server

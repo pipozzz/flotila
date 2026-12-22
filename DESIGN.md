@@ -1942,7 +1942,10 @@ containers (`test/bootstrap`).
   the cases the numbers do not know.
 - **`reserved` is computed once and kept in node.env.** CPU MHz read from
   cpufreq or `/proc/cpuinfo` moves with frequency scaling; recomputing on each
-  run would rewrite nomad.hcl and restart Nomad on a no-op re-run.
+  run would rewrite nomad.hcl and restart Nomad on a no-op re-run. Only fresh
+  nodes get one: a node from an older bootstrap.sh keeps 0 (no block), since
+  an upgrade run by the node agent must not shrink what a full cluster can
+  place.
   `CENTRAL_LOGS`/`APP_AUTOSCALING`/`LOGS_MAX_DISK_MB` are kept the same way, so
   a later run (or an upgrade by the node agent) does not install what a small
   server was set up without.

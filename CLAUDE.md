@@ -1367,7 +1367,7 @@ join settings until a re-run with `--private-ip`; a preflight on fresh nodes
 before Docker/Nomad/Consul: memory/CPU/disk against the jobs' resources +
 the client's `reserved`, ports 80/443, DNS of `--domain` (warns), outbound
 HTTPS, clock, `--preflight` alone, `--skip-preflight`; Nomad client
-`reserved { cpu, memory }` sized once from the host; `CENTRAL_LOGS`/
+`reserved { cpu, memory }` sized once from the host (fresh nodes only); `CENTRAL_LOGS`/
 `APP_AUTOSCALING`/`LOGS_MAX_DISK_MB` kept in node.env; a summary with URL,
 sign-in, the health checks via `GET /api/health/checks` and what is still
 to set up (backups, registry, alert channels); `deploy/bootstrap.sh`,
