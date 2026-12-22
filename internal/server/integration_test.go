@@ -20340,6 +20340,10 @@ envVarGroups:
 		root.must(404, "GET", "/api/projects/"+other+"/dashboards/ops", nil)
 
 		// Versions: a stale save is refused.
+		// The saved panels keep their IDs (a panel without one gets a new one).
+		for i, p := range dash["panels"].([]any) {
+			p.(map[string]any)["id"] = get(d, "panels", i, "id")
+		}
 		dash["version"], dash["title"] = 1, "Operations"
 		root.must(200, "PUT", base+"/ops", dash)
 		root.must(409, "PUT", base+"/ops", dash)
