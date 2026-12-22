@@ -21,6 +21,7 @@ package server
 //	        databases: [{db: db}]
 //	        env_groups: [mail, stripe]
 //	        services: [{name: web, port: 2368, domains: [blog.example.com]}]
+//	        notes: "Runbook: ..."
 //
 // The file is the whole truth for what it names: a field left out is empty
 // (not "keep"), except that secrets are never exported, so an env value (of
@@ -62,7 +63,7 @@ type (
 
 // change is one step of a plan.
 type change struct {
-	Kind   string   `json:"kind"`   // project | database | env_group | app
+	Kind   string   `json:"kind"`   // project | database | env_group | app | notes
 	ID     string   `json:"id"`     // project name, database/app ID, or env group (groupID)
 	Action string   `json:"action"` // create | update | delete
 	Fields []string `json:"fields,omitempty"`
@@ -76,6 +77,7 @@ type change struct {
 
 	body  any           // what apply sends
 	group *app.EnvGroup // env_group: which one
+	route string        // notes: "/api/apps/" or "/api/dbs/"
 }
 
 type plan struct {
@@ -164,7 +166,11 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 		ad, dd := map[string]any{}, map[string]any{}
 		for _, d := range dbs {
 			if d.Environment == e {
-				dd[d.Name] = canonDB(d)
+				c := canonDB(d)
+				if n, err := s.store.GetNote(d.ID); err == nil && n.Text != "" {
+					c["notes"] = n.Text
+				}
+				dd[d.Name] = c
 			}
 		}
 		for _, a := range apps {
@@ -175,6 +181,9 @@ func (s *Server) exportProject(w http.ResponseWriter, r *http.Request) {
 				}
 				if b, ok := c["backup"].(map[string]any); ok && b["kind"] != app.BackupVolumes {
 					b["source"] = nil
+				}
+				if n, err := s.store.GetNote(a.ID); err == nil && n.Text != "" {
+					c["notes"] = n.Text
 				}
 				ad[a.Name] = c
 			}
@@ -645,6 +654,8 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	}
 	dbIDs := map[string]string{} // env/name → database ID, existing or to be created
 
+	wantNotes := fileNotes{}
+
 	// Databases.
 	for _, e := range envs {
 		for _, n := range slices.Sorted(maps.Keys(d.Environments[e].Databases)) {
@@ -654,6 +665,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				dbID = cur.ID
 			}
 			dbIDs[e+"/"+n] = dbID
+			if err := wantNotes.take(d.Environments[e].Databases[n], "database", dbID); err != nil {
+				return nil, fmt.Errorf("database %s/%s: %w", e, n, err)
+			}
 			var want app.Database
 			if err := remarshal(d.Environments[e].Databases[n], &want); err != nil {
 				return nil, fmt.Errorf("database %s/%s: %w", e, n, err)
@@ -740,6 +754,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 			if cur != nil {
 				appID = cur.ID
 			}
+			if err := wantNotes.take(d.Environments[e].Apps[n], "app", appID); err != nil {
+				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
+			}
 			body, want, err := desiredApp(d.Environments[e].Apps[n], cur, appID, d.Project, e, n, dbIDs, kinds)
 			if err != nil {
 				return nil, fmt.Errorf("app %s/%s: %w", e, n, err)
@@ -773,6 +790,30 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 
 	// Followers (source.from_app) after the apps whose builds they deploy.
 	slices.SortStableFunc(pl.Changes[appStart:], func(x, y change) int { return cmpFollows(x.body) - cmpFollows(y.body) })
+
+	// Notes the file names, after the apps and databases they belong to.
+	for _, id := range slices.Sorted(maps.Keys(wantNotes)) {
+		fn := wantNotes[id]
+		cur, err := s.readNote(fn.kind, id)
+		if err != nil {
+			return nil, err
+		}
+		if cur.Text == fn.text {
+			continue
+		}
+		route := "/api/apps/"
+		if fn.kind == "database" {
+			route = "/api/dbs/"
+		}
+		action := "update"
+		if cur.Text == "" {
+			action = "create"
+		} else if fn.text == "" {
+			action = "delete"
+		}
+		pl.Changes = append(pl.Changes, change{Kind: "notes", ID: id, Action: action, Fields: []string{"notes"}, route: route,
+			body: map[string]any{"text": fn.text}})
+	}
 
 	// Prune: apps and databases in the file's environments that the file
 	// does not name. Databases keep their data (no purge).
@@ -957,6 +998,30 @@ func desiredApp(entry map[string]any, cur *app.App, id, project, env, name strin
 	return body, &a, nil
 }
 
+// fileNotes: the notes a file names, by app or database ID.
+type fileNotes map[string]struct{ kind, text string }
+
+// take moves an entry's `notes` out of it (the PUT bodies do not carry
+// it): a string is the note ("" clears it), left out or null keeps the
+// current one.
+func (fn fileNotes) take(entry map[string]any, kind, id string) error {
+	v, ok := entry["notes"]
+	delete(entry, "notes")
+	if !ok || v == nil {
+		return nil
+	}
+	t, ok := v.(string)
+	if !ok {
+		return errors.New("notes: Markdown text")
+	}
+	t, err := validNote(t)
+	if err != nil {
+		return fmt.Errorf("notes: %w", err)
+	}
+	fn[id] = struct{ kind, text string }{kind, t}
+	return nil
+}
+
 func hasKey(m map[string]string, k string) bool { _, ok := m[k]; return ok }
 
 func remarshal(in any, out any) error {
@@ -1008,16 +1073,22 @@ func (s *Server) applyProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // runPlan applies the changes in order and stops at the first failure.
-// The plan's order: project, databases, env groups, apps, deleted apps,
-// deleted env groups, deleted databases (apps link databases and take
-// env groups).
+// The plan's order: project, databases, env groups, apps, notes, deleted
+// apps, deleted env groups, deleted databases (apps link databases and
+// take env groups).
 func (s *Server) runPlan(r *http.Request, pl *plan) bool {
+	heldBy := map[string]string{} // app/database ID → the approval its create waits for
 	for i := range pl.Changes {
 		c := &pl.Changes[i]
 		var e string
 		var held *store.Approval
 		g := func(op string, h http.HandlerFunc) http.HandlerFunc { return s.gated(op, h, &held) }
 		switch {
+		case c.Kind == "notes" && heldBy[c.ID] != "":
+			c.Approval = heldBy[c.ID] // its app waits: so does its note (apply again after)
+			continue
+		case c.Kind == "notes":
+			e = s.internal(r, http.MethodPut, s.putNote, c.route, c.ID, "", c.body)
 		case c.Kind == "project":
 			e = s.internalProject(r, c.ID, c.body)
 		case c.Kind == "database" && c.Action == "delete":
@@ -1041,6 +1112,9 @@ func (s *Server) runPlan(r *http.Request, pl *plan) bool {
 			// Waits in a protected environment; the next changes go on
 			// (one that needs this one fails, and apply stops there).
 			c.Approval = held.ID
+			if c.Action == "create" {
+				heldBy[c.ID] = held.ID
+			}
 			continue
 		}
 		c.Done = true

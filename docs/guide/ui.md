@@ -27,7 +27,8 @@ without it); otherwise the numbers stay at 0.
 sidebar opens the command palette. What you type is searched on the
 server (`GET /api/search`, debounced) across projects, environments,
 apps, services, domains (a domain opens its app), databases, status
-pages and uptime checks, plus users and teams for admins. Results are
+pages and uptime checks, the text of app and database [notes](#notes)
+(shown with the words around the match), plus users and teams for admins. Results are
 exactly what the list pages would show you: a user limited to projects
 or bound to some sees only theirs, a token limited to projects only those.
 Matches rank exact, then prefix, then the start of a word (after `-`,
@@ -48,6 +49,31 @@ them).
 
 The same search is `flotila open TERM` in the [CLI](/guide/cli#open-in-the-browser) and
 the `search` tool of the [MCP endpoint](/guide/mcp).
+
+## Notes
+
+Every app and database has a **Notes** card on its overview: Markdown
+for a runbook, its owners and useful links, up to 32 KiB. It is shown
+with the same safe renderer as postmortems: headings, lists, bold,
+italic, `code`, code blocks and `http(s)` links; HTML in the text is
+shown as text, never run. Viewers of the project read it, deployers
+edit it (**Edit**, with a preview) and the card shows who changed it
+last and when.
+
+Each save keeps the version before it: the last 10 are listed under
+**History**, each can be viewed and restored (a restore is a new
+version). Two people editing at once do not overwrite each other: the
+editor saves against the version it started from and is told to reload
+when someone else saved first (409).
+
+Notes are found by the [search](#search-and-command-palette) (a match
+in a note ranks below a match in a name), go with their app or
+database when it is deleted, and are carried by
+[projects as code](/guide/as-code) as `notes`.
+
+API: `GET /api/apps/{id}/notes` and `PUT` with `{"text","version"}`,
+`GET /api/apps/{id}/notes/versions/{n}`; the same under `/api/dbs/{id}`
+([API](/reference/api)).
 
 ## Metrics history
 

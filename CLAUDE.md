@@ -895,7 +895,16 @@ uploads 409, hooks only redeploy, no chains, a source with followers stays
 a git app, deleting it detaches them into image apps with `warnings`,
 retention keeps followers' images, env copies re-point, apply orders
 followers last; Terraform `source.from_app`; `app/fromapp.go`,
-`server/fromapp.go`, docs/guide/builds.md).
+`server/fromapp.go`, docs/guide/builds.md);
+app and database notes (Markdown up to 32 KiB in `flotila/notes/<id>` with
+the last editor, the previous 10 versions in slots
+`flotila/note-versions/<id>/<n%10>`; `GET/PUT /api/{apps,dbs}/{id}/notes`
+(viewer reads, deployer writes, `version` → 409 on a conflict),
+`.../notes/versions/{n}`; Notes card on the overview with an editor,
+preview and history through `Markdown.svelte`; global search type `note`;
+export/apply `notes`, planned as changes of kind `notes`; removed with the
+app or database; `server/notes.go`, `store/notes.go`, `Notes.svelte`,
+docs/guide/ui.md).
 
 What is planned next: the open GitHub issues.
 

@@ -463,7 +463,9 @@ POST   /api/projects/{project}/log-drains/{name}/test  (deployer): one test line
 GET    /api/apps
 GET    /api/search?q=&limit=     global search (viewer): projects, environments, apps, services,
                                  domains (their app), databases, status pages, uptime checks,
-                                 users and teams (admins only), by name, scoped like the lists →
+                                 users and teams (admins only), by name, and the text of app and
+                                 database notes (type "note", the subtitle the words around the
+                                 match, at best a "word" match), scoped like the lists →
                                  {"query","results":[{"type","id","title","subtitle","url" (the UI's
                                  hash route),"project","environment","match":"exact"|"prefix"|
                                  "word"|"substring"}],"truncated"}; q 1-100 characters, a "/" also
@@ -852,6 +854,17 @@ PATCH  /api/apps/{id}            change part of an app and deploy (JSON merge pa
                                  by line; remove_missing also removes the keys it lacks
 GET    /api/apps/{id}/env/history  env versions, newest first (the last 30): {"version","time","by",
                                  "added","changed","removed","keys","restored"}; never values
+GET    /api/apps/{id}/notes    the app's note (viewer): {"kind":"app","id","text" (Markdown),
+                                 "version" (0: none yet),"by","updated","history" [{"version",
+                                 "by","updated","bytes"}] (the previous 10, newest first)}; see
+                                 [Notes](/guide/ui#notes)
+PUT    /api/apps/{id}/notes    {"text","version"} (deployer): saves the next version (an
+                                 unchanged text writes nothing); "version" (optional): the
+                                 version the edit started from, 409 when the note has moved on;
+                                 422: over 32 KiB, control characters or invalid UTF-8
+GET    /api/apps/{id}/notes/versions/{n}  a previous version with its "text" (404 when no
+                                 longer kept)
+GET|PUT /api/dbs/{id}/notes, GET /api/dbs/{id}/notes/versions/{n}  the same for a database
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
                                  "image","build","commit","by" (who saved the change; none for builds
                                  and background work),"current","changes" (against the one

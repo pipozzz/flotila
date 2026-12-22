@@ -70,6 +70,10 @@ environments:
 - `quota` is the project's [quota](/guide/concepts#quotas-and-usage)
   (`cpu`, `memory_mb`, `apps`, `databases`, `volumes`, `volume_gb`; left
   out: kept; `{}` removes it; only a global admin changes it).
+- `notes` on an app or a database is its [note](/guide/ui#notes)
+  (Markdown, up to 32 KiB; left out or `null`: kept; `""` clears it).
+  Export writes the notes there are. A changed note is a change of
+  kind `notes` in the plan, written after the apps and databases.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

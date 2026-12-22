@@ -2821,6 +2821,29 @@ new record to keep per user. The palette's quick "Redeploy" is the deploy
 hooks' redeploy (`PATCH {"restarted": …}`), so approvals, freezes and
 policies apply as for any change.
 
+### App and database notes
+A note is its own variable (`flotila/notes/<id>`), not a field of the app
+or database record: editing a runbook must not count as a change of the
+spec (no deploy, no approval in a protected environment, no deploy-diff
+entry, no `app.put` gate), and the record stays small for the lists.
+Apps and databases share one ID space (both are Nomad job IDs), so one
+prefix serves both. The text is an item of its own beside a small JSON
+`meta`; 32 KiB of text plus history would not fit the 64 KiB variable,
+so each previous version lives in a slot variable
+`flotila/note-versions/<id>/<version % 10>` and the note keeps only the
+versions' metadata. A save writes the old version's slot first and then
+the note check-and-set: when the write loses, the slot already holds what
+the winner writes there too, so no retry can leave a slot that disagrees
+with the note's history; a slot that holds a newer version answers 404
+for the old one. The editor sends the version it started from and gets
+409 instead of a silent overwrite. Rendering stays in the browser's own
+Markdown renderer (no HTML), like postmortems. Search reads notes only
+for apps and databases the caller already sees (one read per note, after
+the IDs are listed) and caps a note match at "word" so names rank first.
+Export/apply carry `notes` beside the spec but plan them as their own
+`notes` changes after the apps and databases, written through the same
+handler; left out keeps the note, like the project's admin fields.
+
 ### Memory oversubscription
 A service's `memory_max_mb` is Nomad's `memory_max`: `memory_mb` stays
 the reservation, so everything that counts capacity (placement, quotas,

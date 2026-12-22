@@ -17052,6 +17052,104 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("notes", func(t *testing.T) {
+		// A Markdown note per app and database: viewers read, deployers
+		// write, previous versions kept (10), edit conflicts 409, found
+		// by search, carried by export/plan/apply, gone with the app.
+		root.t = t
+		const p = "itnotes"
+		id, db := p+"--prod--web", p+"--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		spec := map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}}}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis", "memory_mb": 64})
+		root.must(404, "GET", "/api/apps/"+p+"--prod--nope/notes", nil)
+
+		n := root.must(200, "GET", "/api/apps/"+id+"/notes", nil)
+		if get(n, "version") != float64(0) || get(n, "text") != "" || get(n, "kind") != "app" {
+			t.Fatalf("empty note %v", n)
+		}
+		text := "# Runbook\r\n\nOwners: the zebrafinch team.\n"
+		n = root.must(200, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": text, "version": 0})
+		if get(n, "version") != float64(1) || get(n, "text") != "# Runbook\n\nOwners: the zebrafinch team." || get(n, "by") == nil {
+			t.Fatalf("saved %v", n)
+		}
+		root.must(409, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": "stale edit", "version": 0})
+		if n = root.must(200, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": text}); get(n, "version") != float64(1) {
+			t.Fatalf("unchanged text wrote a version: %v", n)
+		}
+		root.must(422, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": strings.Repeat("x", 32<<10+1)})
+		root.must(422, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": "bell\a"})
+		for i := 2; i <= 13; i++ {
+			root.must(200, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": fmt.Sprintf("Owners: the zebrafinch team (v%d).", i)})
+		}
+		n = root.must(200, "GET", "/api/apps/"+id+"/notes", nil)
+		if h := get(n, "history").([]any); get(n, "version") != float64(13) || len(h) != 10 || get(h[0], "version") != float64(12) || get(h[9], "version") != float64(3) {
+			t.Fatalf("history %v", n)
+		}
+		if v := root.must(200, "GET", "/api/apps/"+id+"/notes/versions/12", nil); get(v, "text") != "Owners: the zebrafinch team (v12)." {
+			t.Fatalf("version 12 %v", v)
+		}
+		root.must(404, "GET", "/api/apps/"+id+"/notes/versions/2", nil) // its slot holds v12
+		root.must(400, "GET", "/api/apps/"+id+"/notes/versions/x", nil)
+
+		// A viewer of the project reads, but does not write.
+		root.must(200, "PUT", "/api/users/itnotes", map[string]any{"role": "viewer", "projects": []string{p}})
+		defer root.call("DELETE", "/api/users/itnotes", nil)
+		tok := root.must(200, "POST", "/api/users/itnotes/tokens", map[string]any{"name": "ro"})
+		ro := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		ro.must(200, "GET", "/api/apps/"+id+"/notes", nil)
+		ro.must(403, "PUT", "/api/apps/"+id+"/notes", map[string]any{"text": "no"})
+
+		// Search finds the note's text, also for the viewer.
+		root.must(200, "PUT", "/api/dbs/"+db+"/notes", map[string]any{"text": "Cache only: **flush** freely."})
+		found := func(c *itClient, q, typ, want string) bool {
+			for _, r := range get(c.must(200, "GET", "/api/search?q="+q, nil), "results").([]any) {
+				if get(r, "type") == typ && get(r, "id") == want {
+					return true
+				}
+			}
+			return false
+		}
+		if !found(ro, "zebrafinch", "note", id) || !found(root, "flush", "note", db) {
+			t.Fatal("search does not find the notes")
+		}
+
+		// Export has them; a changed note is a "notes" change, applied.
+		doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil)
+		if get(doc, "environments", "prod", "apps", "web", "notes") != "Owners: the zebrafinch team (v13)." || get(doc, "environments", "prod", "databases", "cache", "notes") == nil {
+			t.Fatalf("export %v", get(doc, "environments", "prod"))
+		}
+		if pl := root.must(200, "POST", "/api/plan", doc); strings.Contains(fmt.Sprint(get(pl, "changes")), "notes") {
+			t.Fatalf("exported file plans a notes change: %v", pl)
+		}
+		get(doc, "environments", "prod", "apps", "web").(map[string]any)["notes"] = "From the file."
+		get(doc, "environments", "prod", "databases", "cache").(map[string]any)["notes"] = ""
+		pl := root.must(200, "POST", "/api/apply", doc)
+		if cs := fmt.Sprint(get(pl, "changes")); strings.Count(cs, "kind:notes") != 2 || strings.Contains(cs, "error") {
+			t.Fatalf("apply %v", pl)
+		}
+		if n := root.must(200, "GET", "/api/apps/"+id+"/notes", nil); get(n, "text") != "From the file." || get(n, "version") != float64(14) {
+			t.Fatalf("applied %v", n)
+		}
+		if n := root.must(200, "GET", "/api/dbs/"+db+"/notes", nil); get(n, "text") != "" || get(n, "kind") != "database" {
+			t.Fatalf("cleared %v", n)
+		}
+
+		// Gone with the app: a new app of the same name starts empty.
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		root.must(404, "GET", "/api/apps/"+id+"/notes", nil)
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		if n := root.must(200, "GET", "/api/apps/"+id+"/notes", nil); get(n, "version") != float64(0) || len(get(n, "history").([]any)) != 0 {
+			t.Fatalf("note survived the app: %v", n)
+		}
+		root.must(404, "GET", "/api/apps/"+id+"/notes/versions/13", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
