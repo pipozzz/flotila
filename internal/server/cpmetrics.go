@@ -32,22 +32,23 @@ import (
 var cp = newCPMetrics()
 
 type cpMetrics struct {
-	reg        *metrics.Registry
-	started    time.Time
-	reqs       *metrics.CounterVec   // pattern, code
-	reqSeconds *metrics.HistogramVec // pattern
-	inFlight   *metrics.GaugeVec
-	loopRuns   *metrics.CounterVec // loop
-	loopErrs   *metrics.CounterVec // loop
-	loopDur    *metrics.GaugeVec   // loop
-	loopLast   *metrics.GaugeVec   // loop
-	leaseHeld  *metrics.GaugeVec   // lease
-	events     *metrics.CounterVec // type
-	webhooks   *metrics.CounterVec // result
-	logs       *metrics.CounterVec // level
-	readOnly   *metrics.GaugeVec
-	stored     *metrics.GaugeVec
-	scrapes    *metrics.CounterVec
+	reg         *metrics.Registry
+	started     time.Time
+	reqs        *metrics.CounterVec   // pattern, code
+	reqSeconds  *metrics.HistogramVec // pattern
+	inFlight    *metrics.GaugeVec
+	loopRuns    *metrics.CounterVec // loop
+	loopErrs    *metrics.CounterVec // loop
+	loopDur     *metrics.GaugeVec   // loop
+	loopLast    *metrics.GaugeVec   // loop
+	leaseHeld   *metrics.GaugeVec   // lease
+	events      *metrics.CounterVec // type
+	webhooks    *metrics.CounterVec // result
+	logs        *metrics.CounterVec // level
+	readOnly    *metrics.GaugeVec
+	stored      *metrics.GaugeVec
+	scrapes     *metrics.CounterVec
+	rateLimited *metrics.CounterVec // class
 
 	mu       sync.Mutex
 	leases   map[string]leaseState // by lease name
@@ -102,6 +103,7 @@ func newCPMetrics() *cpMetrics {
 	m.events = r.Counter("flotila_events_total", "Events this replica recorded in the event log, by type (deploys, builds, rollouts, alerts, audit).", "type")
 	m.webhooks = r.Counter("flotila_webhook_deliveries_total", "Outgoing webhook deliveries by result (ok, failed, gave_up).", "result")
 	m.logs = r.Counter("flotila_log_messages_total", "Warnings and errors logged.", "level")
+	m.rateLimited = r.Counter("flotila_api_rate_limited_total", "API requests refused with 429 by the rate limits, by class (read, write, exec, auth).", "class")
 	m.scrapes = r.Counter("flotila_metrics_scrapes_total", "Scrapes of /metrics.")
 	return m
 }

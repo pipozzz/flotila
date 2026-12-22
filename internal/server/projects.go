@@ -918,7 +918,7 @@ func (s *Server) internal(r *http.Request, method string, h http.HandlerFunc, pr
 	if query != "" {
 		target += "?" + query
 	}
-	req := httptest.NewRequestWithContext(context.WithoutCancel(r.Context()), method, target, rd)
+	req := httptest.NewRequestWithContext(withInternal(context.WithoutCancel(r.Context())), method, target, rd)
 	req.SetPathValue("name", id)
 	rec := httptest.NewRecorder()
 	h(rec, req)

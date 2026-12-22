@@ -17847,6 +17847,58 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("api rate limits", func(t *testing.T) {
+		// A low read limit: a token gets 429 with Retry-After after its
+		// burst, another credential of the same user still works, the root
+		// token is never limited, the refusal is audited and listed.
+		root.t = t
+		if v := root.must(200, "GET", "/api/rate-limits", nil); get(v, "defaults", "read") != 1200.0 {
+			t.Fatalf("defaults %v", v)
+		}
+		root.must(422, "PUT", "/api/rate-limits", map[string]any{"read": 5})
+		root.must(422, "PUT", "/api/rate-limits", map[string]any{"nope": 100})
+		root.must(200, "PUT", "/api/users/itrate", map[string]any{"role": "viewer", "password": "rate-limit-pass-1"})
+		defer root.call("DELETE", "/api/users/itrate", nil)
+		tk := root.must(200, "POST", "/api/users/itrate/tokens", map[string]any{"name": "busy"})
+		other := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(root.must(200, "POST", "/api/users/itrate/tokens", map[string]any{"name": "calm"}), "token"))}
+		if v := root.must(200, "PUT", "/api/rate-limits", map[string]any{"read": 10}); get(v, "limits", "read") != 10.0 || get(v, "limits", "write") != 300.0 {
+			t.Fatalf("set %v", v)
+		}
+		defer root.call("PUT", "/api/rate-limits", map[string]any{})
+		busy := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		for range 10 {
+			busy.must(200, "GET", "/api/me", nil)
+		}
+		req, _ := http.NewRequest("GET", hs.URL+"/api/me", nil)
+		req.Header.Set("Authorization", "Bearer "+busy.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusTooManyRequests || res.Header.Get("Retry-After") == "" {
+			t.Fatalf("over the limit: %d, Retry-After %q", res.StatusCode, res.Header.Get("Retry-After"))
+		}
+		other.must(200, "GET", "/api/me", nil)
+		for range 20 {
+			root.must(200, "GET", "/api/me", nil)
+		}
+		cred := "token:itrate/" + fmt.Sprint(get(tk, "id"))
+		if !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/rate-limits", nil)), cred) {
+			t.Fatalf("%s not in the recent refusals", cred)
+		}
+		audited := false
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline) && !audited; time.Sleep(300 * time.Millisecond) {
+			audited = strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=audit&limit=100", nil)), "RATE-LIMIT")
+		}
+		if !audited {
+			t.Fatal("no RATE-LIMIT audit event")
+		}
+		// Back to the defaults: the token works again.
+		root.must(200, "PUT", "/api/rate-limits", map[string]any{})
+		busy.must(200, "GET", "/api/me", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -2842,6 +2842,16 @@ function mockScopes(list) {
   for (const v of list ?? []) if (!mockScopeOrder.includes(v)) fail(422, `scopes: "${v}" is not one of ${mockScopeOrder.join(', ')}`)
   return mockScopeOrder.filter((v) => (list ?? []).includes(v))
 }
+// API rate limits: requests a minute per class (0 = none; missing = default).
+const rateDefaults = { read: 1200, write: 300, exec: 300, auth: 300 }
+const rateCustom = { write: 120 }
+const rateRecent = [
+  { credential: 'token:ci-bot/0c55d9e1', class: 'write', at: hoursAgo(0.05), count: 41 },
+  { credential: 'ip:198.51.100.23', class: 'auth', at: hoursAgo(0.3), count: 7 },
+]
+function rateView() {
+  return { limits: { ...rateDefaults, ...rateCustom }, defaults: { ...rateDefaults }, custom: Object.keys(rateCustom), recent: structuredClone(rateRecent) }
+}
 // allow_ips as the server writes them: CIDRs, sorted, at most 20.
 function mockAllowIPs(list = []) {
   const out = []
@@ -3592,6 +3602,20 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       if (!on) delete twoFactorPolicy.since
     }
     return structuredClone(twoFactorPolicy)
+  }
+  if (p === '/api/rate-limits') {
+    if (method === 'PUT') {
+      const next = {}
+      for (const [k, v] of Object.entries(body ?? {})) {
+        if (!(k in rateDefaults)) fail(422, `${k}: not a class (read, write, exec, auth)`)
+        if (v === null || v === undefined) continue
+        if (!Number.isInteger(v) || (v !== 0 && (v < 10 || v > 100000))) fail(422, `${k}: 0 (no limit) or 10-100000 requests a minute`)
+        next[k] = v
+      }
+      for (const k of Object.keys(rateCustom)) delete rateCustom[k]
+      Object.assign(rateCustom, next)
+    }
+    return rateView()
   }
   if (p === '/api/sessions/policy') {
     if (method === 'PUT') {

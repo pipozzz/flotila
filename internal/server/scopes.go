@@ -289,6 +289,8 @@ var routeScopes = map[string]string{
 	"DELETE /api/apps/{name}/hooks/{hook}":          scopeDeploy,
 	"PATCH /api/apps/{name}/hooks/{hook}":           scopeDeploy,
 	"PUT /api/apps/{name}/metrics/custom/charts":    scopeDeploy,
+	"GET /api/rate-limits":                          scopeAdmin,
+	"PUT /api/rate-limits":                          scopeAdmin,
 	"POST /api/apps/{name}/restart":                 scopeDeploy,
 	"POST /api/apps/bulk":                           scopeDeploy, // env actions also need env (putApp)
 	"GET /api/apps/{name}/notes":                    scopeRead,

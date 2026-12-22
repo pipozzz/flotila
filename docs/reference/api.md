@@ -1,6 +1,8 @@
 # API
 
-Authentication and roles: [Users and sign-in](/guide/sign-in).
+Authentication and roles: [Users and sign-in](/guide/sign-in). Any route
+may answer `429` with `Retry-After` when a credential or address goes over
+the [rate limits](/guide/sign-in#rate-limits).
 
 ```
 POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
@@ -70,6 +72,12 @@ GET    /api/sessions/policy      {"idle_minutes","max_hours"}: the cluster's ses
                                  (0 = none); see [session policy](/guide/sign-in#session-policy)
 PUT    /api/sessions/policy      {"idle_minutes": 0 | 15-720, "max_hours": 0 | 1-12} (admin);
                                  a session past either gets 401 on its next request
+GET    /api/rate-limits          {"limits":{"read","write","exec","auth"},"defaults","custom",
+                                 "recent":[{credential,class,at,count}]}: requests a minute per
+                                 class (0 = none), which are set, this replica's latest refusals
+                                 (admin); see [rate limits](/guide/sign-in#rate-limits)
+PUT    /api/rate-limits          {"read","write","exec","auth": 0 | 10-100000 | null} (admin);
+                                 left out or null = the default. Over a limit: 429 + Retry-After
 GET    /api/two-factor/policy    {"enabled","roles","grace_days","exempt_sso","since"}: the
                                  cluster's two-factor policy; see
                                  [two-factor policy](/guide/sign-in#two-factor-policy)

@@ -12,6 +12,7 @@
   import TokenList from '../components/TokenList.svelte'
   import TokenPolicy from '../components/TokenPolicy.svelte'
   import SessionPolicy from '../components/SessionPolicy.svelte'
+  import RateLimits from '../components/RateLimits.svelte'
   import TwoFactorPolicy from '../components/TwoFactorPolicy.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
@@ -220,6 +221,8 @@
   <TokenPolicy onchange={load} />
 
   <SessionPolicy />
+
+  <RateLimits />
 
   <TwoFactorPolicy users={users ?? []} onchange={load} />
 

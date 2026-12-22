@@ -72,6 +72,7 @@ the Prometheus text format:
 | `flotila_events_total` | `type` | events this replica recorded (deploys, builds, rollouts, alerts, audit) |
 | `flotila_webhook_deliveries_total` | `result` | outgoing webhooks: `ok`, `failed` (retried), `gave_up` |
 | `flotila_log_messages_total` | `level` | warnings and errors logged |
+| `flotila_api_rate_limited_total` | `class` | API requests refused with 429 by the [rate limits](/guide/sign-in#rate-limits) (`read`, `write`, `exec`, `auth`) |
 | `flotila_schema_version`, `flotila_schema_stored_version`, `flotila_read_only` | | the schema this build knows, the stored one, read-only mode |
 | `flotila_build_info` | `version`, `go_version` | always 1 |
 | `flotila_goroutines`, `flotila_heap_bytes`, `flotila_process_start_time_seconds` | | the process |

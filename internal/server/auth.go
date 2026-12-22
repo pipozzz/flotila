@@ -66,6 +66,9 @@ type identity struct {
 	// allowIPs: the calling token's allowlist (tokens it makes stay
 	// inside it).
 	allowIPs []string
+	// cred: the credential the request's rate limit counts against
+	// (ratelimits.go; "" = Via:Name).
+	cred string
 }
 
 // noProjects stands for "sees none" in Projects (an empty list means all).
@@ -283,11 +286,18 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 	return func(w http.ResponseWriter, r *http.Request) {
 		id, err := s.authenticate(r)
 		if err != nil {
+			// Failed authentication counts per client address (ratelimits.go).
+			if !s.limitAddr(w, r) {
+				return
+			}
 			code := http.StatusUnauthorized
 			if isIPRefused(err) {
 				code = http.StatusForbidden
 			}
 			httpErr(w, code, err)
+			return
+		}
+		if !s.limitIdentity(w, r, id) {
 			return
 		}
 		// A session past the two-factor policy's grace period may only
@@ -383,6 +393,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		s.touchToken(user, rec, now)
 		ident := s.identityFor(u, "token", rec)
 		ident.allowIPs, ident.Scopes = rec.AllowIPs, rec.Scopes
+		ident.cred = "token:" + user + "/" + id
 		return ident, nil
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil {
@@ -408,6 +419,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		}
 		id := s.identityFor(u, "session", nil)
 		id.session = sess.ID
+		id.cred = "session:" + cmp.Or(sess.ID, u.Name)
 		if st := s.twoFactorPolicy().state(u, id.identityTop(), time.Now()); st.Status != "" {
 			id.TwoFactor = &st
 		}
