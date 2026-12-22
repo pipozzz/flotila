@@ -9,6 +9,9 @@ hero:
     alt: flotila
   actions:
     - theme: brand
+      text: Get started
+      link: /guide/getting-started
+    - theme: alt
       text: Install
       link: /guide/install
     - theme: alt
@@ -64,8 +67,8 @@ features:
     linkText: Read more
   - title: From a bare server
     details: One command turns a fresh Debian or Ubuntu server into a Nomad + Consul + flotila node. Rolling upgrades node by node and disaster recovery from backups.
-    link: /guide/install
-    linkText: Read more
+    link: /guide/getting-started
+    linkText: The 15-minute tutorial
 ---
 
 <section class="shots">

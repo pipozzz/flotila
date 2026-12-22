@@ -4,6 +4,7 @@
 <h1 align="center">flotila</h1>
 <p align="center">A small PaaS on HashiCorp Nomad: git push or an image, a domain, a database.<br>
 <a href="https://flotila.dev/"><b>Documentation</b></a> ·
+<a href="https://flotila.dev/guide/getting-started">Tutorial</a> ·
 <a href="https://flotila.dev/guide/install">Install</a> ·
 <a href="https://github.com/pipozzz/flotila/releases">Releases</a></p>
 
@@ -40,6 +41,13 @@ private network (or WireGuard, Tailscale). A preflight checks memory, disk,
 ports, DNS, outbound access and the clock before anything is installed, and
 the run ends with a summary: URL, how to sign in, what is still to set up.
 First node:
+New here? The [tutorial](https://flotila.dev/guide/getting-started) goes
+from a bare server to an HTTPS app with Postgres and git builds in about
+15 minutes.
+
+A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 2 GB
+RAM or more) with a private address (private network, WireGuard or
+Tailscale). First node:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \
@@ -81,6 +89,12 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   Nomad workload identity.
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
+
+The `flotila` CLI (Linux, macOS):
+
+```sh
+curl -fsSL https://flotila.dev/cli.sh | sh
+```
 
 More: [install on an existing cluster](https://flotila.dev/guide/install#on-an-existing-cluster),
 [concepts](https://flotila.dev/guide/concepts),
