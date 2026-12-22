@@ -2819,6 +2819,29 @@ record is cleaned up with the others). Removal never drops: an extension
 can carry columns and indexes, and losing them by unticking a box is
 the wrong default, so the list only says what must exist, and dropping
 one left installed is an explicit admin action without CASCADE.
+### Database configuration parameters
+A database's `params` go onto the server's command line (postgres `-c`,
+mysqld `--name=value`, mongod options and `--setParameter`, redis
+`--name 'value'`) rather than into a config file: it is where flotila
+already puts insights and `maxmemory`, the replica start scripts pass
+the same arguments on, and a job change is exactly the restart a server
+setting needs. Names come from an allow list per kind with a type each
+(ints with ranges, sizes and durations in the engine's units, enums,
+booleans, redis event letters), so every value matches a small regexp
+and can sit in a shell command line; free-form engine settings
+(`fsync`, `sql_mode`, `save`) are left out on purpose. Settings flotila
+already owns (preloads, `performance_schema`, `maxmemory`, replication
+and archiving, ports, data directories, passwords) are a separate
+"managed" list that is refused with the field to use, instead of being
+merged: two sources for one setting would make the rendered order decide.
+Values are stored canonical (names as the list spells them, units and
+booleans as the engine prints them), so plans, Terraform and the
+database page compare like with like; JSON numbers and booleans are
+accepted for `flotila.yaml`. Caches that must fit in the container are
+checked against `memory_mb`, and `max_connections` replaces the fixed
+100 in the pooler's limit. Current values are read through exec with
+the clients insights use, not stored: the server is the truth, and a
+value set but not yet applied (a pending restart) shows as a difference.
 ### Sidecar and init tasks
 A service's `sidecars` are Nomad tasks with lifecycle hooks in the
 service's own task group, not separate groups: only tasks of one group

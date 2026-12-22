@@ -58,11 +58,11 @@ for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' 
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
 
 const dbs = [
-  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', pg_extensions: ['pg_trgm', 'uuid-ossp', 'citext'], status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
+  { id: 'shop--production--main', name: 'main', kind: 'postgres', version: '17', pg_extensions: ['pg_trgm', 'uuid-ossp', 'citext'], params: { max_connections: '200', work_mem: '16MB', statement_timeout: '30s' }, status: 'running', running: 2, node: 'node-2', backup: true, project: 'shop', environment: 'production', replicas: 1, pooler: true, insights: true, maintenance: { schedule: '0 3 * * 0' }, masking: [{ table: 'users', column: 'email', rule: 'email' }, { table: 'users', column: 'phone', rule: 'phone' }, { table: 'audit_log', rule: 'truncate' }] },
   { id: 'shop--production--cache', name: 'cache', kind: 'redis', version: '8', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'production' },
   { id: 'shop--pr-412--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-1', backup: false, project: 'shop', environment: 'pr-412' },
   { id: 'shop--staging--main', name: 'main', kind: 'postgres', version: '17', status: 'running', running: 1, node: 'node-3', backup: false, project: 'shop', environment: 'staging' },
-  { id: 'blog--production--sessions', name: 'sessions', kind: 'valkey', version: '9.2-alpine', status: 'running', running: 1, node: 'node-2', backup: true, project: 'blog', environment: 'production', redis: { maxmemory: '200mb', maxmemory_policy: 'allkeys-lru' } },
+  { id: 'blog--production--sessions', name: 'sessions', kind: 'valkey', version: '9.2-alpine', status: 'running', running: 1, node: 'node-2', backup: true, project: 'blog', environment: 'production', redis: { maxmemory: '200mb', maxmemory_policy: 'allkeys-lru' }, params: { 'notify-keyspace-events': 'Ex' } },
   { id: 'blog--production--db', name: 'db', kind: 'mysql', version: '8.4', status: 'running', running: 2, node: 'node-3', backup: true, project: 'blog', environment: 'production', replicas: 1 },
   { id: 'analytics--production--events', name: 'events', kind: 'postgres', version: '16', extensions: ['vector'], pg_extensions: ['vector', 'pg_trgm'], status: 'running', running: 1, node: 'node-1', backup: true, project: 'analytics', environment: 'production' },
   { id: 'sites--production--mysql', name: 'mysql', kind: 'mysql', version: '8.4', status: 'running', running: 1, node: 'node-1', backup: true, project: 'sites', environment: 'production' },
@@ -859,11 +859,71 @@ function putDB(id, b) {
   const d = { ...(prev ?? { id, name, project, environment, kind: b.kind, status: 'pending', running: 0, node: '' }),
     version: b.version ?? prev?.version ?? { postgres: '17-alpine', mysql: '8.4', mariadb: '11.4', mongodb: '8.2', libsql: 'v0.24.33', redis: '7.4-alpine', valkey: '9.2-alpine', clickhouse: '26.8-alpine', s3: 'v2.6.0', meilisearch: 'v1.60', nats: '2.15-alpine', rabbitmq: '4.4-management-alpine' }[b.kind], backup: !!b.backup,
     replicas: b.replicas || undefined, pooler: !!b.pooler || undefined, profile: b.kind === 'mongodb' ? b.profile : undefined,
-    pg_extensions: b.pg_extensions ?? prev?.pg_extensions,
+    pg_extensions: b.pg_extensions ?? prev?.pg_extensions, params: mockCheckParams(b.kind, b.params),
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
   return null
+}
+
+// Configuration parameters: a short allow list per kind (the API has
+// more), the managed ones, and the running values of a database.
+const P = (name, type, help, o = {}) => ({ name, type, help, min: 0, max: 0, ...o })
+const paramDefs = {
+  postgres: [P('max_connections', 'int', 'Concurrent connections (default 100).', { min: 20, max: 10000 }), P('shared_buffers', 'bytes', "Postgres's buffer cache (default 128MB).", { unit: '8kB', min: 16, max: 2147483647, memory: true }),
+    P('work_mem', 'bytes', 'Memory per sort or hash before it spills to disk (default 4MB).', { unit: 'kB', min: 64, max: 2147483647 }), P('maintenance_work_mem', 'bytes', 'Memory for VACUUM, CREATE INDEX and similar (default 64MB).', { unit: 'kB', min: 1024, max: 2147483647 }),
+    P('statement_timeout', 'duration', 'Cancels statements running longer (default 0: none).', { unit: 'ms', max: 2147483647 }), P('idle_in_transaction_session_timeout', 'duration', 'Ends sessions idle inside a transaction for longer (default 0: none).', { unit: 'ms', max: 2147483647 }),
+    P('log_min_duration_statement', 'duration', 'Logs statements running at least this long (default -1: off).', { unit: 'ms', min: -1, max: 2147483647 }), P('log_statement', 'enum', 'Which statements are logged (default none).', { values: ['none', 'ddl', 'mod', 'all'] }),
+    P('random_page_cost', 'float', "The planner's cost of a random page read (default 4; 1.1 suits SSDs).", { max: 1000 }), P('jit', 'bool', 'JIT compilation of expensive queries (default on).')],
+  mysql: [P('max_connections', 'int', 'Concurrent client connections (default 151).', { min: 10, max: 100000 }), P('innodb_buffer_pool_size', 'bytes', "InnoDB's cache of data and indexes (default 128M).", { unit: 'B', min: 5242880, max: 1125899906842624, memory: true }),
+    P('wait_timeout', 'int', 'Seconds before an idle connection is closed (default 28800).', { unit: 's', min: 1, max: 31536000 }), P('long_query_time', 'float', 'Statements slower than this go to the slow query log (default 10).', { unit: 's', max: 31536000 }),
+    P('slow_query_log', 'bool', "The slow query log, in the server's output (default OFF)."), P('transaction_isolation', 'enum', 'The default isolation level (default REPEATABLE-READ).', { values: ['REPEATABLE-READ', 'READ-COMMITTED', 'READ-UNCOMMITTED', 'SERIALIZABLE'] })],
+  mongodb: [P('wiredTigerCacheSizeGB', 'float', "WiredTiger's cache (default half of memory less 1 GB, at least 256 MB).", { unit: 'GB', min: 0.25, max: 10000, memory: true }), P('maxConns', 'int', 'Concurrent connections.', { min: 10, max: 1000000 }),
+    P('transactionLifetimeLimitSeconds', 'int', 'Transactions running longer are aborted (default 60).', { unit: 's', min: 1, max: 2147483647, set_parameter: true }), P('notablescan', 'bool', 'Refuses queries that need a collection scan (default false).', { set_parameter: true })],
+  redis: [P('maxclients', 'int', 'Concurrent clients (default 10000).', { min: 1, max: 1000000 }), P('timeout', 'int', 'Closes clients idle this long (default 0: never).', { unit: 's', max: 2147483647 }),
+    P('appendfsync', 'enum', 'When the append-only file is flushed (default everysec).', { values: ['everysec', 'always', 'no'] }), P('lazyfree-lazy-user-del', 'bool', 'Makes DEL behave like UNLINK.'),
+    P('notify-keyspace-events', 'chars', 'Keyspace notifications: event classes as letters (KEg$lshzxetmdnA), e.g. Ex for expired keys (default: none).')],
+}
+paramDefs.mariadb = paramDefs.mysql
+paramDefs.valkey = paramDefs.redis
+const paramManaged = {
+  postgres: [['shared_preload_libraries', 'set by flotila from insights and the extension'], ['track_io_timing', 'set by flotila with insights'], ['wal_level', 'managed by flotila (replicas, point-in-time recovery)']],
+  mysql: [['performance_schema', 'use insights'], ['gtid_mode', 'managed by flotila (replicas)']],
+  mongodb: [['slowms', 'use profile.slowms']],
+  redis: [['maxmemory', 'use redis.maxmemory'], ['maxmemory-policy', 'use redis.maxmemory_policy'], ['requirepass', "managed by flotila (the database's password)"]],
+}
+paramManaged.mariadb = paramManaged.mysql
+paramManaged.valkey = paramManaged.redis
+function mockParamDefs(kind) {
+  if (!paramDefs[kind]) fail(404, `no params for ${kind}`)
+  return { kind, params: paramDefs[kind], managed: paramManaged[kind].map(([name, reason]) => ({ name, reason })) }
+}
+function mockCheckParams(kind, params) {
+  const out = {}
+  for (const [k, v] of Object.entries(params ?? {})) {
+    if (!String(v).trim()) continue
+    if (!paramDefs[kind]) fail(422, `params: not available for ${kind} (postgres, mysql, mariadb, mongodb, redis and valkey)`)
+    const m = paramManaged[kind].find(([n]) => n === k)
+    if (m) fail(422, `params.${k}: ${m[1]}`)
+    const d = paramDefs[kind].find((p) => p.name === k)
+    if (!d) fail(422, `params.${k}: not on the allow list for ${kind} (GET /api/dbs/{id}/params lists it)`)
+    if ((d.type === 'int' || d.type === 'float') && !(+v >= d.min && +v <= d.max)) fail(422, `params.${k}: ${v} is out of range (${d.min} to ${d.max}${d.unit ? ' ' + d.unit : ''})`)
+    if (d.type === 'enum' && !d.values.includes(v)) fail(422, `params.${k}: one of ${d.values.join(', ')}`)
+    out[k] = String(v).trim()
+  }
+  return Object.keys(out).length ? out : undefined
+}
+const paramRunning = { max_connections: '100', shared_buffers: '128MB', work_mem: '4MB', maintenance_work_mem: '64MB', statement_timeout: '0', idle_in_transaction_session_timeout: '0', log_min_duration_statement: '-1', log_statement: 'none', random_page_cost: '4', jit: 'on',
+  shared_preload_libraries: 'pg_stat_statements', track_io_timing: 'on', wal_level: 'replica', innodb_buffer_pool_size: '134217728', wait_timeout: '28800', long_query_time: '10.000000', slow_query_log: 'OFF', transaction_isolation: 'REPEATABLE-READ', performance_schema: 'ON', gtid_mode: 'OFF',
+  wiredTigerCacheSizeGB: '0.25', maxConns: '838860', transactionLifetimeLimitSeconds: '60', notablescan: 'false', maxclients: '10000', timeout: '0', appendfsync: 'everysec', 'lazyfree-lazy-user-del': 'no', 'notify-keyspace-events': '', maxmemory: '209715200', 'maxmemory-policy': 'allkeys-lru' }
+function mockDbParams(id) {
+  const d = dbs.find((x) => x.id === id)
+  if (!d) fail(404, 'not found')
+  if (!paramDefs[d.kind]) fail(422, 'params are for postgres, mysql, mariadb, mongodb, redis and valkey databases')
+  const running = d.status === 'running'
+  const cur = (n) => (running ? d.params?.[n] ?? paramRunning[n] : undefined)
+  return { db: id, kind: d.kind, params: paramDefs[d.kind].map((p) => ({ ...p, value: d.params?.[p.name], current: cur(p.name) })),
+    managed: paramManaged[d.kind].filter(([n]) => n in paramRunning).map(([name, reason]) => ({ name, reason, current: cur(name) })), ...(running ? {} : { live_error: 'the database is not running' }) }
 }
 
 // Postgres extensions (pg_extensions): the list, what is installed (the
@@ -4303,6 +4363,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/members$/))) return dbMembers(decodeURIComponent(m[1]))
   if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/insights$/))) return mockInsights(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/maintenance$/))) return mockMaintenance(decodeURIComponent(m[1]), method, body ?? {})
+  if (method === 'GET' && (m = p.match(/^\/api\/dbs\/([^/]+)\/params$/))) return mockDbParams(decodeURIComponent(m[1]))
+  if (method === 'GET' && (m = p.match(/^\/api\/db-params\/([^/]+)$/))) return mockParamDefs(decodeURIComponent(m[1]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/extensions(?:\/([^/]+))?$/))) return mockPgExtensions(decodeURIComponent(m[1]), method, m[2] && decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/dbs\/([^/]+)\/(buckets|objects|objects\/usage|object)$/))) {
     const q = url.searchParams

@@ -31,11 +31,19 @@ func (d *Database) validateMongoProfile() []error {
 	return nil
 }
 
-// MongoArgs is mongod's command line with the profiler (nil without a
-// profile: the image's own command).
+// MongoArgs is mongod's command line with the profiler and the params
+// (nil without either: the image's own command).
 func (d *Database) MongoArgs() []string {
-	if d.Kind != "mongodb" || d.Profile == nil {
+	if d.Kind != "mongodb" {
 		return nil
 	}
-	return []string{"mongod", "--profile=1", "--slowms=" + strconv.Itoa(d.Profile.SlowMS)}
+	var out []string
+	if d.Profile != nil {
+		out = append(out, "--profile=1", "--slowms="+strconv.Itoa(d.Profile.SlowMS))
+	}
+	out = append(out, d.mongoParamArgs()...)
+	if len(out) == 0 {
+		return nil
+	}
+	return append([]string{"mongod"}, out...)
 }

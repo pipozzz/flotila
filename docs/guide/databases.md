@@ -492,6 +492,100 @@ environments:
   than a constant identifier in SQL. Extensions that need a preloaded
   library or another image (pg_cron, …) are not on it.
 
+## Configuration parameters
+
+Postgres, MySQL, MariaDB, MongoDB, Redis and Valkey databases take engine
+settings from an allow list per kind (UI: Configuration parameters in the
+database form; API, `flotila.yaml` and Terraform: `params`):
+
+```yaml
+# flotila.yaml
+environments:
+  production:
+    databases:
+      main:
+        kind: postgres
+        memory_mb: 2048
+        params: {max_connections: 200, shared_buffers: 512MB, work_mem: 16MB, statement_timeout: 30s}
+      cache:
+        kind: redis
+        params: {maxclients: 2000, notify-keyspace-events: Ex}
+```
+
+- They go onto the server's command line after the options flotila sets
+  itself: postgres `-c name=value`, MySQL and MariaDB `--name=value`,
+  MongoDB `--name=value` for its options (`wiredTigerCacheSizeGB`,
+  `maxConns`) and `--setParameter name=value` for server parameters,
+  Redis and Valkey `--name value`. Replica members (and their start
+  scripts) get the same ones. **Changing one restarts the database**
+  (a few seconds without connections); the form says so and
+  `flotila plan` adds a note to the change.
+- Values are checked by type: integers and decimals with a range, sizes
+  (postgres `kB`/`MB`/`GB`/`TB`, MySQL and MariaDB `K`/`M`/`G`, redis's
+  notation), durations (postgres `ms`/`s`/`min`/`h`/`d`; a bare number is
+  the parameter's own unit), booleans (`on`/`off`, `true`/`false`,
+  `yes`/`no`, stored the way the engine writes them) and enums. Names
+  match without case and with `-` or `_`; they are stored the way the
+  allow list spells them. A cache that must fit in the container
+  (`shared_buffers`, `innodb_buffer_pool_size`, `wiredTigerCacheSizeGB`)
+  must stay below `memory_mb`; postgres's `max_connections` also bounds
+  the pooler's `pool_size` (at most `max_connections` less 20).
+- **Parameters flotila manages are refused** with the setting to use
+  instead: `shared_preload_libraries`, `track_io_timing` and
+  `pg_stat_statements.*` (insights and the extension), MySQL/MariaDB
+  `performance_schema` (insights), redis `maxmemory` and
+  `maxmemory-policy` (`redis`), MongoDB `slowms`/`profile`
+  (`profile.slowms`), and replication, WAL archiving, ports, data
+  directories and passwords.
+- The database page's Configuration parameters card shows the ones set
+  next to the value the running server reports, the managed ones flotila
+  sets, and the rest of the allow list with current values, from
+  `GET /api/dbs/{id}/params` (read through exec: `pg_settings`,
+  `SHOW GLOBAL VARIABLES`, `getParameter` and `serverStatus`,
+  `CONFIG GET`). `GET /api/db-params/{kind}` lists a kind's allow list.
+- A `PUT` without `params` removes them (like `redis` and `profile`).
+  Point-in-time restores, upgrades, environment copies and restore
+  drills take them along.
+
+Postgres's list: `max_connections`, `shared_buffers`,
+`effective_cache_size`, `work_mem`, `maintenance_work_mem`,
+`temp_buffers`, `wal_buffers`, `max_wal_size`, `min_wal_size`,
+`checkpoint_timeout`, `checkpoint_completion_target`,
+`statement_timeout`, `lock_timeout`,
+`idle_in_transaction_session_timeout`, `idle_session_timeout` (14+),
+`deadlock_timeout`, `log_min_duration_statement`, `log_statement`,
+`log_connections`, `log_disconnections`, `log_lock_waits`,
+`random_page_cost`, `seq_page_cost`, `effective_io_concurrency`,
+`default_statistics_target`, `max_worker_processes`,
+`max_parallel_workers`, `max_parallel_workers_per_gather`,
+`max_parallel_maintenance_workers`, `max_locks_per_transaction`,
+`max_prepared_transactions`, `autovacuum`, `autovacuum_max_workers`,
+`autovacuum_naptime`, `autovacuum_vacuum_scale_factor`,
+`autovacuum_analyze_scale_factor`, `autovacuum_vacuum_cost_limit`,
+`jit`, `synchronous_commit`, `tcp_keepalives_idle`.
+
+MySQL and MariaDB: `max_connections`, `innodb_buffer_pool_size`,
+`innodb_log_buffer_size`, `innodb_flush_log_at_trx_commit`,
+`innodb_io_capacity`, `innodb_lock_wait_timeout`, `lock_wait_timeout`,
+`wait_timeout`, `interactive_timeout`, `max_allowed_packet`,
+`tmp_table_size`, `max_heap_table_size`, `sort_buffer_size`,
+`join_buffer_size`, `table_open_cache`, `thread_cache_size`,
+`long_query_time`, `slow_query_log`, `transaction_isolation`,
+`sync_binlog`, `group_concat_max_len`; MySQL also `max_execution_time`,
+MariaDB `max_statement_time` and `innodb_log_file_size`.
+
+MongoDB: `wiredTigerCacheSizeGB`, `maxConns`, `cursorTimeoutMillis`,
+`transactionLifetimeLimitSeconds`,
+`maxTransactionLockRequestTimeoutMillis`, `notablescan`,
+`ttlMonitorSleepSecs`, `maxIndexBuildMemoryUsageMegabytes`, `logLevel`,
+`diagnosticDataCollectionEnabled`.
+
+Redis and Valkey: `maxclients`, `timeout`, `tcp-keepalive`,
+`maxmemory-samples`, `appendfsync`, `lazyfree-lazy-eviction`,
+`lazyfree-lazy-expire`, `lazyfree-lazy-server-del`,
+`lazyfree-lazy-user-del`, `slowlog-log-slower-than`, `slowlog-max-len`,
+`latency-monitor-threshold`, `hz`, `notify-keyspace-events`.
+
 ## Postgres replicas
 
 A database's volume lives on one node: if that node is gone, the data is

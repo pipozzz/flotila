@@ -82,6 +82,7 @@ type databaseModel struct {
 	Redis          *dbRedisModel       `tfsdk:"redis"`
 	Profile        *dbProfileModel     `tfsdk:"profile"`
 	Maintenance    *dbMaintenanceModel `tfsdk:"maintenance"`
+	Params         types.Map           `tfsdk:"params"`
 	PurgeOnDestroy types.Bool          `tfsdk:"purge_data_on_destroy"`
 	WaitForHealthy types.Bool          `tfsdk:"wait_for_healthy"`
 }
@@ -133,6 +134,7 @@ type apiDB struct {
 	Maintenance *struct {
 		Schedule string `json:"schedule"`
 	} `json:"maintenance,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
 }
 
 func (r *databaseResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -222,6 +224,8 @@ func (r *databaseResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 			"slowms": schema.Int64Attribute{Required: true,
 				Description: "The slow operation threshold in milliseconds, 1 to 60000."},
 		}}
+	attrs["params"] = schema.MapAttribute{Optional: true, ElementType: types.StringType,
+		Description: "Postgres, MySQL, MariaDB, MongoDB, Redis, Valkey: engine configuration parameters from the kind's allow list (GET /api/dbs/{id}/params lists it), e.g. max_connections, work_mem, statement_timeout, innodb_buffer_pool_size; values are checked by type (sizes with units, durations, enums, booleans). Rendered onto the server's command line; changing one restarts the database. Parameters flotila sets itself (shared_preload_libraries, performance_schema, maxmemory, replication) are refused: use insights, redis or profile. Write names and values the way the allow list spells them (e.g. 256MB, off), or the server's canonical form shows as a change."}
 	attrs["maintenance"] = schema.SingleNestedAttribute{Optional: true,
 		Description: "Postgres: a scheduled VACUUM (ANALYZE) of the whole database, run by the control plane through exec in the primary; the runs are recorded (GET /api/dbs/{id}/maintenance).",
 		Attributes: map[string]schema.Attribute{
@@ -296,6 +300,12 @@ func (r *databaseResource) write(ctx context.Context, m *databaseModel) error {
 			rs["maxmemory_policy"] = *v
 		}
 		b["redis"] = rs
+	}
+	if !m.Params.IsUnknown() {
+		b["params"] = map[string]string{}
+		if p := strMap(ctx, m.Params); p != nil {
+			b["params"] = p
+		}
 	}
 	if pr := m.Profile; pr != nil {
 		b["profile"] = map[string]any{"slowms": pr.SlowMS.ValueInt64()}
@@ -409,6 +419,7 @@ func (r *databaseResource) read(ctx context.Context, id string, m *databaseModel
 	if pr := d.Profile; pr != nil {
 		m.Profile = &dbProfileModel{SlowMS: types.Int64Value(pr.SlowMS)}
 	}
+	m.Params = paramsState(ctx, d.Params, m.Params)
 	m.Maintenance = nil
 	if mt := d.Maintenance; mt != nil {
 		m.Maintenance = &dbMaintenanceModel{Schedule: types.StringValue(mt.Schedule)}
@@ -504,4 +515,24 @@ func (r *databaseResource) Delete(ctx context.Context, req resource.DeleteReques
 
 func (r *databaseResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}
+
+// paramsState keeps the configuration's spelling of a parameter the
+// server stored in its canonical form (name case and - or _, value case:
+// "8mb" is stored as "8MB").
+func paramsState(ctx context.Context, vals map[string]string, prior types.Map) types.Map {
+	fold := func(s string) string { return strings.ReplaceAll(strings.ToLower(s), "-", "_") }
+	byFold := map[string]string{}
+	for k := range strMap(ctx, prior) {
+		byFold[fold(k)] = k
+	}
+	pm := strMap(ctx, prior)
+	out := map[string]string{}
+	for k, v := range vals {
+		if pk, ok := byFold[fold(k)]; ok && strings.EqualFold(pm[pk], v) {
+			k, v = pk, pm[pk]
+		}
+		out[k] = v
+	}
+	return mapOf(out, prior)
 }

@@ -16743,6 +16743,86 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("database params", func(t *testing.T) {
+		// params: engine settings from an allow list on the server's
+		// command line next to flotila's own options; managed ones are
+		// refused; the running values are read back through exec.
+		root.t = t
+		const p = "itparams"
+		pg, rd := p+"--prod--pg", p+"--prod--rd"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/dbs/"+pg, nil)
+		defer root.call("DELETE", "/api/dbs/"+rd, nil)
+		spec := func(params map[string]any) map[string]any {
+			return map[string]any{"kind": "postgres", "memory_mb": 256, "params": params}
+		}
+		for _, bad := range []map[string]any{
+			{"shared_preload_libraries": "auto_explain"}, // insights own it
+			{"fsync": "off"},            // not on the allow list
+			{"shared_buffers": "512MB"}, // above memory_mb
+			{"work_mem": "8 MB"},
+			{"max_connections": 5},
+		} {
+			if code, out := root.call("PUT", "/api/dbs/"+pg, spec(bad)); code != 422 {
+				t.Fatalf("%v: %d %v", bad, code, out)
+			}
+		}
+		withPool := spec(map[string]any{"max_connections": 50})
+		withPool["pooler"] = map[string]any{"pool_size": 40}
+		root.must(422, "PUT", "/api/dbs/"+pg, withPool)
+		root.must(422, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis", "params": map[string]any{"maxmemory": "10mb"}})
+		root.must(200, "PUT", "/api/dbs/"+pg, spec(map[string]any{"max_connections": 50, "Work_Mem": "8mb", "statement_timeout": "30s", "jit": false}))
+		root.must(200, "PUT", "/api/dbs/"+rd, map[string]any{"kind": "redis", "memory_mb": 128, "params": map[string]any{"maxclients": 123, "notify_keyspace_events": "Ex"}})
+		if d := root.must(200, "GET", "/api/dbs/"+pg, nil); fmt.Sprint(get(d, "db", "params")) != "map[jit:off max_connections:50 statement_timeout:30s work_mem:8MB]" {
+			t.Fatalf("stored %v", get(d, "db", "params"))
+		}
+		waitHealthy(t, root, "dbs", pg, 0)
+		waitHealthy(t, root, "dbs", rd, 0)
+		current := func(v any, name string) any {
+			for _, r := range get(v, "params").([]any) {
+				if get(r, "name") == name {
+					return get(r, "current")
+				}
+			}
+			return nil
+		}
+		var v any
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			if v = root.must(200, "GET", "/api/dbs/"+pg+"/params", nil); get(v, "live_error") == nil || time.Now().After(deadline) {
+				break
+			}
+		}
+		if current(v, "max_connections") != "50" || current(v, "work_mem") != "8MB" || current(v, "statement_timeout") != "30s" || current(v, "jit") != "off" {
+			t.Fatalf("postgres runs with %v", v)
+		}
+		if m := fmt.Sprint(get(v, "managed")); !strings.Contains(m, "pg_stat_statements") {
+			t.Fatalf("managed %s (insights' preload kept)", m)
+		}
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			if v = root.must(200, "GET", "/api/dbs/"+rd+"/params", nil); get(v, "live_error") == nil || time.Now().After(deadline) {
+				break
+			}
+		}
+		if current(v, "maxclients") != "123" || !strings.Contains(fmt.Sprint(current(v, "notify-keyspace-events")), "E") {
+			t.Fatalf("redis runs with %v", v)
+		}
+		root.must(404, "GET", "/api/db-params/clickhouse", nil)
+		if d := root.must(200, "GET", "/api/db-params/mysql", nil); !strings.Contains(fmt.Sprint(get(d, "managed")), "performance_schema") {
+			t.Fatalf("mysql allow list %v", d)
+		}
+		// Export has them; a change in the file is planned with a restart note.
+		doc := root.must(200, "GET", "/api/projects/"+p+"/export?format=json", nil)
+		if fmt.Sprint(get(doc, "environments", "prod", "databases", "pg", "params", "work_mem")) != "8MB" {
+			t.Fatalf("export %v", get(doc, "environments", "prod", "databases", "pg"))
+		}
+		get(doc, "environments", "prod", "databases", "pg", "params").(map[string]any)["work_mem"] = "16MB"
+		pl := root.must(200, "POST", "/api/plan", doc)
+		if !strings.Contains(fmt.Sprint(pl), "params.work_mem") || !strings.Contains(fmt.Sprint(get(pl, "notes")), "restarts") {
+			t.Fatalf("plan %v", pl)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

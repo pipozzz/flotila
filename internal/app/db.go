@@ -184,6 +184,11 @@ type Database struct {
 	// Maintenance (postgres): a scheduled VACUUM (ANALYZE) of the whole
 	// database (app/pgmaint.go).
 	Maintenance *DBMaintenance `json:"maintenance,omitempty"`
+	// Params: engine configuration parameters from the kind's allow list
+	// (ParamDefs), rendered onto the server's command line after the
+	// platform's own options; changing one restarts the database
+	// (app/dbparams.go).
+	Params DBParams `json:"params,omitempty"`
 }
 
 // InsightsOn reports whether the database runs with its query statistics:
@@ -200,17 +205,23 @@ func (d *Database) InsightsOn() bool {
 
 // MyArgs are the MySQL or MariaDB server options the platform sets (after
 // the image's entrypoint, which puts the server in front of options).
+// The database's params follow (performance_schema is not one of them).
 func (d *Database) MyArgs() []string {
+	var out []string
 	switch {
 	case d.Kind == "mariadb" && d.InsightsOn():
-		return []string{"--performance-schema=ON"}
+		out = []string{"--performance-schema=ON"}
 	case d.Kind == "mysql" && !d.InsightsOn():
-		return []string{"--performance-schema=OFF"}
+		out = []string{"--performance-schema=OFF"}
 	}
-	return nil
+	if d.Kind == "mysql" || d.Kind == "mariadb" {
+		out = append(out, d.myParamArgs()...)
+	}
+	return out
 }
 
-// PGArgs are the postgres server options the platform sets.
+// PGArgs are the postgres server options the platform sets, then the
+// database's params (none of which the platform sets: ManagedParams).
 func (d *Database) PGArgs() []string {
 	var preload, args []string
 	for _, e := range d.Extensions {
@@ -225,10 +236,16 @@ func (d *Database) PGArgs() []string {
 		preload = append(preload, "pg_stat_statements")
 		args = append(args, "-c", "pg_stat_statements.track=top", "-c", "track_io_timing=on")
 	}
-	if len(preload) == 0 {
+	if d.Kind == "postgres" {
+		args = append(args, d.pgParamArgs()...)
+	}
+	if len(preload) > 0 {
+		args = append([]string{"-c", "shared_preload_libraries=" + strings.Join(preload, ",")}, args...)
+	}
+	if len(args) == 0 {
 		return nil
 	}
-	return append([]string{"-c", "shared_preload_libraries=" + strings.Join(preload, ",")}, args...)
+	return args
 }
 
 // DBFailover: when Nomad's servers have had the primary's node down for
@@ -271,6 +288,15 @@ type DBPooler struct {
 // MaxPoolSize keeps the pool below Postgres's 100 connections, with room
 // for backups, replicas and direct links.
 const MaxPoolSize = 80
+
+// PoolSizeLimit is the largest pooler.pool_size: MaxPoolSize with
+// postgres's default 100 connections, else max_connections less 20.
+func (d *Database) PoolSizeLimit() int {
+	if _, ok := d.Params["max_connections"]; !ok {
+		return MaxPoolSize
+	}
+	return max(d.PGMaxConnections()-20, 1)
+}
 
 // PoolService is the Consul service of a database's pooler.
 func PoolService(id string) string { return id + "--pool" }
@@ -561,6 +587,7 @@ func (d *Database) Defaults() {
 	}
 	d.normalizeRedis()
 	d.normalizeMaintenance()
+	d.normalizeParams()
 	if f := d.Failover; f != nil && f.AfterSeconds == 0 {
 		f.AfterSeconds = 60
 	}
@@ -647,6 +674,7 @@ func (d *Database) Validate() error {
 	errs = append(errs, d.validateRedis()...)
 	errs = append(errs, d.validateMongoProfile()...)
 	errs = append(errs, d.validateMaintenance()...)
+	errs = append(errs, d.validateParams()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {
 			errs = append(errs, errors.New("failover: needs replicas (a postgres database with replicas >= 1)"))
@@ -665,8 +693,8 @@ func (d *Database) Validate() error {
 		if p.Mode != "transaction" && p.Mode != "session" {
 			errs = append(errs, fmt.Errorf("pooler.mode %q: transaction or session", p.Mode))
 		}
-		if p.PoolSize < 1 || p.PoolSize > MaxPoolSize {
-			errs = append(errs, fmt.Errorf("pooler.pool_size: 1-%d (Postgres allows 100 connections)", MaxPoolSize))
+		if limit := d.PoolSizeLimit(); p.PoolSize < 1 || p.PoolSize > limit {
+			errs = append(errs, fmt.Errorf("pooler.pool_size: 1-%d (Postgres allows %d connections; %d stay for backups, replicas and direct links)", limit, d.PGMaxConnections(), d.PGMaxConnections()-limit))
 		}
 		if p.MaxClients < 10 || p.MaxClients > 10000 {
 			errs = append(errs, errors.New("pooler.max_clients: 10-10000"))

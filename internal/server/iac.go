@@ -352,6 +352,9 @@ func canonDB(d *app.Database) map[string]any {
 	if d.Maintenance != nil {
 		c["maintenance"] = d.Maintenance
 	}
+	if len(d.Params) > 0 {
+		c["params"] = d.Params
+	}
 	return c
 }
 
@@ -425,12 +428,12 @@ func diff(old, new map[string]any) []string {
 	for _, k := range keys {
 		ov, nv := norm(old[k]), norm(new[k])
 		switch k {
-		case "env":
+		case "env", "params":
 			om, _ := ov.(map[string]any)
 			nm, _ := nv.(map[string]any)
 			for _, ek := range slices.Sorted(maps.Keys(merge(om, nm))) {
 				if !reflect.DeepEqual(om[ek], nm[ek]) {
-					out = append(out, "env."+ek)
+					out = append(out, k+"."+ek)
 				}
 			}
 		case "services":
@@ -669,6 +672,9 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 				}
 				if f := diff(canonDB(cur), canonDB(&want)); len(f) > 0 {
 					pl.Changes = append(pl.Changes, change{Kind: "database", ID: dbID, Action: "update", Fields: f, body: body, Policy: violations(dbViolations(policies, &want))})
+					if slices.ContainsFunc(f, func(x string) bool { return strings.HasPrefix(x, "params.") }) {
+						pl.Notes = append(pl.Notes, "database "+dbID+": changing params restarts it (a few seconds without connections)")
+					}
 				}
 			} else {
 				if _, ok := appAt[e+"/"+n]; ok {
