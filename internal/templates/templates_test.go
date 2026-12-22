@@ -36,11 +36,11 @@ func TestBuiltin(t *testing.T) {
 func TestExpand(t *testing.T) {
 	tp, err := Parse([]byte(`
 name: x
-params: [{name: domain, required: true}, {name: key, secret: true}]
+params: [{name: domain, required: true}, {name: key, secret: true}, {name: app_key, secret: true, length: 33}]
 apps:
   "${name}":
     image: nginx
-    env: {K: "${key}", U: "https://${domain}/"}
+    env: {K: "${key}", A: "${app_key}", U: "https://${domain}/"}
     services: [{name: web, port: 80, domains: ["${domain}"]}]
 `))
 	if err != nil {
@@ -54,8 +54,13 @@ apps:
 		t.Fatal(err)
 	}
 	env := apps["a"]["env"].(map[string]any)
-	if env["U"] != "https://d.io/" || len(env["K"].(string)) != 64 {
+	if env["U"] != "https://d.io/" || len(env["K"].(string)) != 64 || len(env["A"].(string)) != 33 {
 		t.Fatalf("env %v", env)
+	}
+	for _, bad := range []string{"{name: k, length: 32}", "{name: k, secret: true, length: 8}", "{name: k, secret: true, length: 200}"} {
+		if _, err := Parse([]byte("name: y\nparams: [" + bad + "]\napps:\n  a: {image: nginx}\n")); err == nil {
+			t.Fatalf("%s: no error", bad)
+		}
 	}
 	if _, err := Parse([]byte("name: y\napps:\n  a: {image: \"${nope}\"}\n")); err == nil {
 		t.Fatal("unknown placeholder: no error")
