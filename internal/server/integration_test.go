@@ -21582,8 +21582,19 @@ envVarGroups:
 		if n := tg.Networks; len(n) != 1 || len(n[0].ReservedPorts) != 1 || n[0].ReservedPorts[0].Value != 15000 || len(n[0].DynamicPorts) != 0 {
 			t.Fatalf("ports: %+v", n)
 		}
-		if c := tg.Constraints; len(c) != 1 || c[0].LTarget != "${attr.unique.network.ip-address}" || c[0].RTarget != "10.250.0.1" {
-			t.Fatalf("constraint: %+v", c)
+		// Pinned to the address's node (other constraints, e.g. the
+		// platform's own, may sit next to it).
+		pinned := false
+		for _, c := range tg.Constraints {
+			if c.LTarget == "${attr.unique.network.ip-address}" {
+				if pinned || c.RTarget != "10.250.0.1" {
+					t.Fatalf("constraint: %+v", *c)
+				}
+				pinned = true
+			}
+		}
+		if !pinned {
+			t.Fatalf("not pinned to the address's node: %d constraints", len(tg.Constraints))
 		}
 		if tags := tg.Services[0].Tags; !slices.Equal(tags, []string{"flotila"}) {
 			t.Fatalf("edge route without a domain: %v", tags)
