@@ -2,108 +2,128 @@
   <a href="https://flotila.dev/"><img src="docs/public/logo.svg" width="96" height="96" alt=""></a>
 </p>
 <h1 align="center">flotila</h1>
-<p align="center">A small PaaS on HashiCorp Nomad: git push or an image, a domain, a database.<br>
+<p align="center">A PaaS on your own servers: git push or an image, a domain, a database.<br>
+From one server to a highly available cluster on HashiCorp Nomad.<br>
 <a href="https://flotila.dev/"><b>Documentation</b></a> ·
 <a href="https://flotila.dev/guide/getting-started">Tutorial</a> ·
-<a href="https://flotila.dev/guide/install">Install</a> ·
+<a href="https://flotila.dev/guide/production">Production guide</a> ·
 <a href="https://github.com/pipozzz/flotila/releases">Releases</a></p>
 
-Lightweight and HA by design:
+flotila gives a team the Heroku experience on servers it owns: apps built
+from a repository or an image, HTTPS on your domains, databases with
+backups, previews, logs and alerts. Underneath, everything is a plain
+Nomad job, and the platform is built so that **your apps keep serving
+when flotila itself is down**.
 
-- **No database.** State lives in Nomad Variables (Raft-replicated).
-- **Stateless control plane** (one Go binary, API + UI), run 2+ replicas.
-- **HA edge**: Caddy `system` job, routes rendered by Nomad from Consul
-  service tags (healthy instances only), so routing and TLS keep working while
-  the control plane is down. Requires Nomad + Consul.
-- **TLS**: certs shared in Consul KV; HTTP-01 or DNS-01 with any number of DNS
-  providers (Cloudflare, Route 53, DigitalOcean, Hetzner built in), per zone,
-  plus wildcards.
-- **Zero-downtime deploys**: canary + auto-promote + auto-revert; env/secret
-  changes roll out as new job versions.
-- **Build from git**: BuildKit (rootless, no privileged containers) as a
-  Nomad batch job, pushes to the registry; push webhooks (GitHub/GitLab);
-  a reconciler on every replica deploys successful builds.
-- **Databases**: Postgres, MySQL, Redis in one click, on a Nomad host volume,
-  with backups and restore (also into another database: clone prod → staging);
-  linking injects `DATABASE_URL` into the app.
-- **Users & roles**: admin / deployer / viewer, password sessions and
-  per-user API tokens for CI, audit log; still no database.
-- **Backups**: periodic restic jobs (Postgres dumps, host volumes) and Nomad
-  Raft snapshots to S3.
+## How it works
 
-## Install
+```
+ visitors ──► edge: Caddy on edge nodes ──► apps and databases = Nomad jobs
+              TLS, routes from the Consul       (spread over nodes, rescheduled
+              catalog, healthy instances only    when a node fails)
 
-New here? The [tutorial](https://flotila.dev/guide/getting-started) goes
-from a bare server to an HTTPS app with Postgres and git builds in about
-15 minutes.
+ you (UI, CLI, git push, Terraform) ──► flotila control plane ──► Nomad API
+                                        one Go binary, API + UI,     │
+                                        2+ stateless replicas        ▼
+                                                             Nomad Variables (Raft):
+                                                             all of flotila's state
+```
+
+- **No database of its own.** State lives in Nomad Variables, replicated
+  by Nomad's Raft; any control-plane replica serves any request.
+- **Off the data path.** Requests go edge → app. If every control-plane
+  replica stops, apps, routing, TLS and backups keep working; only
+  changes wait.
+- **Plain Nomad jobs.** Apps, the edge, builds, backups and cron jobs are
+  Nomad jobs you can inspect with `nomad job status`.
+
+## What you get
+
+- **Deploys**: Dockerfile or Railpack builds with BuildKit, static sites,
+  local folders (`flotila deploy -dir`), images from any registry; GitHub,
+  GitLab and Gitea with pull request previews; rolling, canary and
+  blue-green deploys that roll back on failure; approvals and freezes.
+- **Databases and services**: Postgres (with pgvector, PostGIS or
+  TimescaleDB), MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse,
+  libSQL, S3 storage, NATS, RabbitMQ, Qdrant, Meilisearch and Redpanda;
+  replicas (automatic failover for Postgres), a connection pooler, query
+  insights and a SQL console.
+- **Backups**: restic to S3-compatible storage for databases, volumes and
+  the cluster's own state, retention and a second repository, Postgres
+  point-in-time recovery, restore drills, disaster recovery.
+- **Edge**: Let's Encrypt certificates (wildcards too), edge DNS, a WAF,
+  rate limits, sign-in in front of apps, TCP and UDP ports.
+- **Observability**: central logs, tracing, metrics, uptime checks and
+  status pages, SLOs, alerts to Slack, email, PagerDuty and more, on-call
+  schedules.
+- **Teams**: projects and environments, roles per project, SSO (OpenID
+  Connect, GitHub, SAML) with SCIM, passkeys and 2FA, an audit log.
+- **As code**: `flotila.yaml` export/plan/apply, GitOps, a Terraform
+  provider, a CLI, keyless deploys from CI, imports from docker-compose,
+  Heroku and Render, 23 one-click templates.
+
+The full tour: [flotila.dev](https://flotila.dev/).
+
+## Quick start
 
 A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 4 GB
-RAM and 20 GB disk or more). One server with only a public IPv4 is enough:
-without a private address it runs as a single node (Nomad and Consul on a
-dummy interface only the server reaches). For a cluster, give the servers a
-private network (or WireGuard, Tailscale). A preflight checks memory, disk,
-ports, DNS, outbound access and the clock before anything is installed, and
-the run ends with a summary: URL, how to sign in, what is still to set up.
-First node:
+of memory and 20 GB of disk or more) with ports 80 and 443 open and DNS
+for the UI's domain pointing at it:
 
 ```sh
 curl -fsSL https://flotila.dev/bootstrap.sh \
   | sudo sh -s -- --domain admin.example.com --email ops@example.com
 ```
 
-It installs Docker, Nomad and Consul (HashiCorp apt repo, pinned versions),
-configures them for one node that grows to three servers (gossip encryption,
-Nomad ACLs, strict client introduction, mTLS between all agents, a host
-firewall), installs flotila from the latest release
-(`ghcr.io/pipozzz/flotila`, `flotila-caddy`) and makes the node an edge.
-Then it prints how to sign in and the command for the next node:
+A preflight checks memory, disk, ports, DNS, outbound access and the
+clock before anything is installed. Then it installs Docker, Nomad and
+Consul (pinned versions, ACLs, mTLS between agents, a host firewall) and
+flotila's latest release, and ends with a summary: the URL, how to sign
+in, and what is left to set up. Open `https://admin.example.com` and sign
+in with the install token (`sudo cat /etc/flotila/flotila-token`): the
+Setup page creates your own admin account with two-factor sign-in, then
+offers the backup repository, a notification channel and a first project.
 
-```sh
-curl -fsSL https://flotila.dev/v<version>/bootstrap.sh | sudo sh -s -- \
-  --join 10.0.0.2 --join-token '<24 h>' --pin 'sha256//<server key hash>'
-```
-
-Nodes 2 and 3 become servers, later ones clients (`--server`, `--client`);
-every node is an edge unless `--no-edge`. A new join command:
-`... | sudo sh -s -- --join-command` on the first node. Other flags:
-`--version`, `--private-ip`, `--cpu-total-compute`, `--acme-staging`,
-`--no-firewall`; `--help`. Re-running is
-safe and changes only what differs. Secrets and tokens: `/etc/flotila`
-(root only).
-
-- Nomad and Consul listen on the private address only (Consul's HTTP API on
-  loopback); without one the first node becomes a single node (above) and
-  a joining node stops (`--private-ip`, `--allow-public`).
-  Task ports are published on the private interface, so only the edge's 80
-  and 443 face the internet. Point the domains at the edge nodes.
-- The join command carries no keys: a 24 h ACL token that can read only the
-  join bundle (gossip keys, agent certificates, an introduction token) and
-  the pin of the servers' HTTPS key, so the bundle travels over verified TLS.
-- Backups (databases, volumes and an hourly Raft snapshot, to restic):
-  `--backup-repo s3:... --backup-access-key ... --backup-secret-key-file FILE`
-  on the first node (kept in `/etc/flotila/backup.env`: copy it off the
-  cluster), or later on the System page. Without one the run ends with a
-  NO BACKUPS warning.
-- Consul ACLs deny by default: anonymous requests may only read the catalog,
-  the edge has a token for its certificates, job services register through
-  Nomad workload identity.
-- Two servers have no fault tolerance (losing either stops changes): add the
-  third soon.
-
-The `flotila` CLI (Linux, macOS):
+The CLI, on your own machine (Linux, macOS), with an API token from
+**Account → API tokens** in the UI:
 
 ```sh
 curl -fsSL https://flotila.dev/cli.sh | sh
+flotila login https://admin.example.com
 ```
 
-More: [install on an existing cluster](https://flotila.dev/guide/install#on-an-existing-cluster),
-[concepts](https://flotila.dev/guide/concepts),
-[API](https://flotila.dev/reference/api),
-[design](DESIGN.md), [development and tests](https://flotila.dev/reference/development),
-[stability](https://flotila.dev/reference/stability).
-What changed in each release: [CHANGELOG.md](CHANGELOG.md). Reporting a
-vulnerability: [SECURITY.md](SECURITY.md).
-The documentation lives in [`docs/`](docs/) (VitePress: `cd docs && npm ci && npm run dev`).
+Next:
+
+- [Tutorial](https://flotila.dev/guide/getting-started): from a bare
+  server to an HTTPS app built from git with Postgres, in about 15 minutes.
+- [Production guide](https://flotila.dev/guide/production): what to set
+  up before real traffic.
+- [Install](https://flotila.dev/guide/install): backups at bootstrap
+  (`--backup-repo`), growing to a cluster (servers 2 and 3 join with the
+  command the first one prints), or
+  [an existing Nomad cluster](https://flotila.dev/guide/install#on-an-existing-cluster).
+
+One server is a single point of failure; three servers survive losing
+one. Re-running `bootstrap.sh` is safe and changes only what differs.
+
+## Maturity
+
+flotila is at **0.x**: interfaces can still change between minor
+releases, and each release lists what needs your attention first.
+
+- [Stability](https://flotila.dev/reference/stability): what is kept
+  compatible and how breaking changes are announced.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.
+
+## More
+
+[Concepts](https://flotila.dev/guide/concepts) ·
+[API](https://flotila.dev/reference/api) ·
+[design](DESIGN.md) ·
+[development and tests](https://flotila.dev/reference/development).
+The documentation lives in [`docs/`](docs/) (VitePress:
+`cd docs && npm ci && npm run dev`).
 
 ## License
 
