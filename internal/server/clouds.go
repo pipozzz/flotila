@@ -103,8 +103,12 @@ func (s *Server) putCloud(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	old, err := s.store.GetCloud(name)
 	if b.Provider == "" {
 		b.Provider = "hetzner"
+		if err == nil { // replacing a token: the stored provider
+			b.Provider = old.Provider
+		}
 	}
 	if cloudProviders[b.Provider] == "" {
 		httpErr(w, 422, errors.New("provider: hetzner or digitalocean"))
@@ -114,7 +118,6 @@ func (s *Server) putCloud(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("token: at most 256 characters, no spaces or control characters"))
 		return
 	}
-	old, err := s.store.GetCloud(name)
 	switch {
 	case err == nil:
 		if b.Provider != old.Provider {

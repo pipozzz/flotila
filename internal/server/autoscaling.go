@@ -142,6 +142,26 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		g.Desired = max(g.Min, min(g.Desired, g.Max)) // a new range moves the kept one
+		// Another provider while the group still has servers it made would
+		// orphan them (the loop lists and deletes only in the new one) or
+		// send the old provider's IDs to the new one.
+		if old != nil && old.Provider() != g.Provider() {
+			has := groupHasServers(old)
+			if !has { // one made since the last check is only in the provider's list
+				ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+				servers, err := s.cloudFor(old).List(ctx, old.Name)
+				cancel()
+				if err != nil {
+					httpErr(w, 502, fmt.Errorf("listing the group's servers in %s before changing the provider: %w", cloudProviders[old.Provider()], err))
+					return
+				}
+				has = len(servers) > 0
+			}
+			if has {
+				httpErr(w, 409, fmt.Errorf("the group still has servers in %s: set min and max to 0 and wait until they are removed, or make a new group", cloudProviders[old.Provider()]))
+				return
+			}
+		}
 		// Check the servers' settings against the project when they change
 		// (not on every PUT: turning a group off must work while the
 		// provider's API is down).
@@ -162,6 +182,12 @@ func (s *Server) putGroup(w http.ResponseWriter, r *http.Request) {
 		g.Events = nil
 	}
 	httpErr(w, 409, errors.New("autoscaling group keeps changing; try again"))
+}
+
+// groupHasServers: the last check saw servers the group made, or some are
+// being removed.
+func groupHasServers(g *store.ScalingGroup) bool {
+	return len(g.Removing) > 0 || slices.ContainsFunc(g.Status.Nodes, func(n store.GroupNode) bool { return n.ServerID != "" })
 }
 
 // groupCloudOK checks that the group's cloud account exists, is of the

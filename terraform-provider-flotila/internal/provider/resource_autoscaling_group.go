@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/url"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -269,4 +271,44 @@ func (r *groupResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 
 func (r *groupResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("id"), req.ID)...)
+}
+
+var _ resource.ResourceWithValidateConfig = (*groupResource)(nil)
+
+// ValidateConfig: a Hetzner group (no digitalocean block) still needs
+// server_types, location and network, as when they were required; a
+// DigitalOcean group sets none of the Hetzner attributes.
+func (r *groupResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var do types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("digitalocean"), &do)...)
+	if resp.Diagnostics.HasError() || do.IsUnknown() {
+		return
+	}
+	for _, a := range []string{"server_types", "location", "network", "firewalls", "ssh_keys"} {
+		var v attr.Value
+		var d diag.Diagnostics
+		if a == "location" || a == "network" {
+			var s types.String
+			d = req.Config.GetAttribute(ctx, path.Root(a), &s)
+			v = s
+		} else {
+			var l types.List
+			d = req.Config.GetAttribute(ctx, path.Root(a), &l)
+			v = l
+		}
+		if resp.Diagnostics.Append(d...); d.HasError() {
+			return
+		}
+		if v.IsUnknown() {
+			continue
+		}
+		switch {
+		case !do.IsNull() && !v.IsNull():
+			resp.Diagnostics.AddAttributeError(path.Root(a), "Hetzner attribute in a DigitalOcean group",
+				a+" is for Hetzner Cloud groups; a group with the digitalocean block describes its droplets there.")
+		case do.IsNull() && v.IsNull() && (a == "server_types" || a == "location" || a == "network"):
+			resp.Diagnostics.AddAttributeError(path.Root(a), "Missing required argument",
+				a+" is required for a Hetzner Cloud group (or set the digitalocean block for DigitalOcean droplets).")
+		}
+	}
 }

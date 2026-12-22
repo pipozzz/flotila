@@ -167,3 +167,26 @@ func TestDigitalOceanNoRedirect(t *testing.T) {
 		t.Fatalf("redirect followed: %v leaked=%v", err, leaked)
 	}
 }
+
+// List reads every page by number and never follows the answer's URL.
+func TestDigitalOceanPages(t *testing.T) {
+	var pages []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Query().Get("page")
+		pages = append(pages, p)
+		next := `"https://evil.example/v2/droplets?page=2"`
+		name := "web-a"
+		if p == "2" {
+			next, name = `null`, "web-b"
+		}
+		w.Write([]byte(`{"droplets":[{"id":` + p + `,"name":"` + name + `","tags":["flotila-autoscaling","flotila-group:web"]}],"links":{"pages":{"next":` + next + `}}}`))
+	}))
+	defer srv.Close()
+	old := autoscale.DigitalOceanEndpoint
+	autoscale.DigitalOceanEndpoint = srv.URL
+	defer func() { autoscale.DigitalOceanEndpoint = old }()
+	list, err := (&autoscale.DigitalOcean{Token: "tok"}).List(context.Background(), "web")
+	if err != nil || len(list) != 2 || list[1].Name != "web-b" || !slices.Equal(pages, []string{"1", "2"}) {
+		t.Fatalf("list %+v %v pages %v", list, err, pages)
+	}
+}

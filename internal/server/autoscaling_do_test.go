@@ -45,3 +45,17 @@ func TestRedactSecrets(t *testing.T) {
 		t.Fatal("an error without secrets is changed")
 	}
 }
+
+func TestGroupHasServers(t *testing.T) {
+	g := &store.ScalingGroup{Status: store.GroupStatus{Nodes: []store.GroupNode{{Name: "mine", NodeID: "n1"}}}}
+	if groupHasServers(g) {
+		t.Fatal("a node added by hand is not the group's server")
+	}
+	g.Status.Nodes = append(g.Status.Nodes, store.GroupNode{Name: "web-1", ServerID: "42"})
+	if !groupHasServers(g) {
+		t.Fatal("a server the group made")
+	}
+	if !groupHasServers(&store.ScalingGroup{Removing: []store.Removal{{Name: "web-2", ServerID: "7"}}}) {
+		t.Fatal("a server being removed")
+	}
+}

@@ -41,8 +41,9 @@ PUT /api/clouds/do-fra
 {"provider": "digitalocean", "token": "<digitalocean token>"}
 ```
 
-`provider` is `hetzner` (the default) or `digitalocean` and cannot change
-later (make a new account). A PUT without `token` keeps the stored one.
+`provider` is `hetzner` (the default for a new account) or `digitalocean`
+and cannot change later (make a new account). A PUT without `token` keeps
+the stored one, and one without `provider` keeps the account's.
 
 `GET /api/clouds/production/options` lists what the account offers. For
 Hetzner: its locations, server types (cores, memory, disk, architecture,
@@ -126,7 +127,9 @@ PUT /api/autoscaling/batch
   is unknown, unavailable or not offered in the region, an image not
   offered there, a VPC in another region, an unknown SSH key. A
   DigitalOcean account takes only `digitalocean` groups and a Hetzner
-  account only `hetzner` ones (422 otherwise).
+  account only `hetzner` ones (422 otherwise). A group moves to the other
+  provider only without servers it made (409 otherwise: set min and max to
+  0 first and wait until they are removed).
 
 Terraform: `flotila_cloud_account` (`provider_name = "digitalocean"` for a
 DigitalOcean team) and `flotila_autoscaling_group` (the `digitalocean`
