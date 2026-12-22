@@ -21027,7 +21027,10 @@ envVarGroups:
 		fetchSNI := func(sni, host string, cert *issued) (int, string, error) {
 			cfg := &tls.Config{InsecureSkipVerify: true, ServerName: sni}
 			if cert != nil {
-				cfg.Certificates = []tls.Certificate{cert.cert}
+				// Sent whatever CAs the server names (Go's client would
+				// otherwise skip a certificate of another CA and send none).
+				c := cert.cert
+				cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &c, nil }
 			}
 			tr := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true,
 				DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
