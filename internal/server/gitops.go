@@ -352,21 +352,7 @@ func (s *Server) gitopsPushed(kind, conn, full, ref string) {
 	}
 	for _, p := range names {
 		g, err := s.store.GetGitOps(p)
-		if err != nil || g.Config.Paused || g.Config.Branch != branch {
-			continue
-		}
-		var repo string
-		switch {
-		case kind == "github" && g.Config.GitHub == conn:
-			if o, r, ok := github.ParseRepo(g.Config.Repo); ok {
-				repo = o + "/" + r
-			}
-		case kind == "git" && g.Config.Git == conn:
-			if gc, err := s.gitConn(conn); err == nil {
-				repo, _ = forgeOf(gc).ParseRepo(g.Config.Repo)
-			}
-		}
-		if repo == "" || !strings.EqualFold(repo, full) {
+		if err != nil || g.Config.Paused || g.Config.Branch != branch || !s.gitopsFollows(g.Config, kind, conn, full) {
 			continue
 		}
 		g.Due = true
@@ -374,6 +360,23 @@ func (s *Server) gitopsPushed(kind, conn, full, ref string) {
 			go s.gitopsSync(p, "push", false)
 		}
 	}
+}
+
+// gitopsFollows: the config reads repository full of connection conn
+// (kind "github" or "git").
+func (s *Server) gitopsFollows(cfg app.GitOps, kind, conn, full string) bool {
+	var repo string
+	switch {
+	case kind == "github" && cfg.GitHub == conn:
+		if o, r, ok := github.ParseRepo(cfg.Repo); ok {
+			repo = o + "/" + r
+		}
+	case kind == "git" && cfg.Git == conn:
+		if gc, err := s.gitConn(conn); err == nil {
+			repo, _ = forgeOf(gc).ParseRepo(cfg.Repo)
+		}
+	}
+	return repo != "" && strings.EqualFold(repo, full)
 }
 
 // gitopsView is the record without the lease.
@@ -392,7 +395,9 @@ type gitopsView struct {
 	Plan      json.RawMessage   `json:"plan,omitempty"`
 	Runs      []store.GitOpsRun `json:"runs"`
 	Running   bool              `json:"running,omitempty"`
-	Hook      string            `json:"hook,omitempty"` // where pushes arrive from
+	// PullRequests: the open requests whose file was planned.
+	PullRequests []store.GitOpsPR `json:"pull_requests"`
+	Hook         string           `json:"hook,omitempty"` // where pushes arrive from
 }
 
 func viewGitOps(g *store.GitOpsState) gitopsView {
@@ -402,6 +407,9 @@ func viewGitOps(g *store.GitOpsState) gitopsView {
 		Running: g.Owner != "" && time.Now().Before(g.LeaseUntil)}
 	if v.Runs == nil {
 		v.Runs = []store.GitOpsRun{}
+	}
+	if v.PullRequests = g.PRs; v.PullRequests == nil {
+		v.PullRequests = []store.GitOpsPR{}
 	}
 	if !cfg.Paused {
 		if g.Checked.IsZero() || g.Due {
@@ -424,7 +432,7 @@ func (s *Server) getGitOps(w http.ResponseWriter, r *http.Request) {
 	p := r.PathValue("project")
 	g, err := s.store.GetGitOps(p)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSON(w, gitopsView{Project: p, Status: "off", Runs: []store.GitOpsRun{}})
+		writeJSON(w, gitopsView{Project: p, Status: "off", Runs: []store.GitOpsRun{}, PullRequests: []store.GitOpsPR{}})
 		return
 	}
 	if err != nil {
@@ -481,6 +489,7 @@ func (s *Server) putGitOps(w http.ResponseWriter, r *http.Request) {
 	if old.Repo != cfg.Repo || old.Branch != cfg.Branch || old.Path != cfg.Path || old.GitHub != cfg.GitHub || old.Git != cfg.Git || old.URL != cfg.URL || g.Status == "" {
 		// Another file: nothing of it was applied yet.
 		g.Status, g.Error, g.Commit, g.FileHash, g.Applied, g.AppliedAt, g.Plan, g.Checked = "pending", "", "", "", "", time.Time{}, nil, time.Time{}
+		g.PRs = nil
 	}
 	g.Config, g.UpdatedBy, g.Due = cfg, who(r).Name, !cfg.Paused
 	if err := s.store.PutGitOps(g); err != nil {

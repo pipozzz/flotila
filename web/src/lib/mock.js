@@ -3458,6 +3458,15 @@ const gitopsState = {
       { time: ago(3600 * 5), by: 'push', result: 'waiting', commit: '9f2c4e1a7b3d5f60718293a4b5c6d7e8f9012345', changes: 2 },
       { time: ago(86400 * 2), by: 'push', result: 'applied', commit: '1b2c3d4e5f60718293a4b5c6d7e8f90123456789', changes: 3 },
       { time: ago(86400 * 3), by: 'push', result: 'failed', commit: '0a1b2c3d4e5f60718293a4b5c6d7e8f901234567', changes: 0, error: 'plan: environments.staging.apps.web: services: web: port 0' },
+    ],
+    pull_requests: [
+      { number: 42, url: 'https://github.com/acme/infra/pull/42', branch: 'scale-production-web', commit: '7d1e9a0b2c3d4e5f60718293a4b5c6d7e8f90123', time: ago(600), result: 'changes', changes: 3, approvals: 2, warnings: 1 },
+      { number: 41, url: 'https://github.com/acme/infra/pull/41', branch: 'feature/add-search-service-with-a-long-branch-name', commit: '5a6b7c8d9e0f112233445566778899aabbccddee', time: ago(3600 * 3), result: 'failed', changes: 0,
+        error: 'parse: yaml: line 14: did not find expected key' },
+      { number: 39, url: 'https://github.com/acme/infra/pull/39', branch: 'deny-latest', commit: '1029384756abcdef1029384756abcdef10293847', time: ago(86400), result: 'changes', changes: 1, denied: 1,
+        report: 'comment: github: Resource not accessible by integration (403)' },
+      { number: 37, url: 'https://github.com/acme/infra/pull/37', branch: 'tidy', commit: 'abcdefabcdefabcdefabcdefabcdefabcdefabcd', time: ago(86400 * 2), result: 'no_changes', changes: 0 },
+      { number: 35, url: 'https://github.com/acme/infra/pull/35', branch: 'revert-staging', commit: 'fedcba9876543210fedcba9876543210fedcba98', time: ago(86400 * 4), result: 'unchanged', changes: 0 },
     ] },
   blog: { project: 'blog', config: { url: 'https://raw.githubusercontent.com/acme/blog/main/flotila.yaml', mode: 'plan', role: 'deployer', interval: '15m' },
     updated_by: 'admin', status: 'synced', checked: ago(420), file_hash: 'b1', plan: { project: 'blog', plan_id: 'p0', changes: [] }, runs: [] },
@@ -3495,8 +3504,8 @@ function sealMock(method, p, body) {
 }
 function gitopsMock(project, method, sub, q, body) {
   const g = gitopsState[project]
-  const view = (x) => ({ ...structuredClone(x), next_check: x.config.paused ? undefined : new Date(Date.parse(x.checked ?? new Date()) + 5 * 60e3).toISOString(), runs: x.runs ?? [] })
-  if (method === 'GET') return g ? view(g) : { project, config: null, status: 'off', runs: [] }
+  const view = (x) => ({ ...structuredClone(x), next_check: x.config.paused ? undefined : new Date(Date.parse(x.checked ?? new Date()) + 5 * 60e3).toISOString(), runs: x.runs ?? [], pull_requests: x.pull_requests ?? [] })
+  if (method === 'GET') return g ? view(g) : { project, config: null, status: 'off', runs: [], pull_requests: [] }
   if (method === 'DELETE') { delete gitopsState[project]; return null }
   if (method === 'PUT') {
     const c = { ...body }
@@ -3505,10 +3514,12 @@ function gitopsMock(project, method, sub, q, body) {
     if (c.url && !/^https?:\/\//.test(c.url)) fail(422, 'gitops.url: an http(s) URL of the file')
     if (!c.url && !/^https:\/\/[^/]+\/[^/]+\/[^/]+/.test(c.repo ?? '')) fail(422, 'gitops.repo: the repository\'s https URL, e.g. https://github.com/acme/infra')
     if (c.self_heal && c.mode !== 'apply') fail(422, 'gitops.self_heal: only with mode apply')
+    if (c.url && c.pr_comments === true) fail(422, 'gitops.pr_comments: only for a repository (github or git)')
+    if (c.url) delete c.pr_comments
     c.mode ||= 'plan'; c.role ||= 'deployer'; c.interval ||= '5m'
     if (!c.url) { c.branch ||= 'main'; c.path ||= 'flotila.yaml' }
     const same = g && ['repo', 'branch', 'path', 'github', 'git', 'url'].every((k) => (g.config[k] ?? '') === (c[k] ?? ''))
-    gitopsState[project] = same ? { ...g, config: c } : { project, config: c, updated_by: me.name, status: 'pending', runs: [] }
+    gitopsState[project] = same ? { ...g, config: c } : { project, config: c, updated_by: me.name, status: 'pending', runs: [], pull_requests: [] }
     if (!same && !c.paused) setTimeout(() => Object.assign(gitopsState[project], { status: 'synced', checked: new Date().toISOString(), commit: c.url ? undefined : 'c0ffee1234567890abcdef1234567890abcdef12', plan: { changes: [] } }), 2500)
     return view(gitopsState[project])
   }

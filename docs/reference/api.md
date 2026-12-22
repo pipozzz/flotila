@@ -696,13 +696,19 @@ POST   /api/seal/key/rotate      a new current key (admin); older keys still ope
 DELETE /api/seal/keys/{id}       an older key (admin; 409 for the current one): its values stop opening
 GET    /api/projects/{p}/gitops  the project's GitOps: {"config":{"repo","branch","path","github"|"git"|"url",
                                  "mode":"plan"|"apply","role":"deployer"|"admin","self_heal","prune",
-                                 "interval","paused"},"status":"off"|"pending"|"synced"|"drift"|"waiting"|"error",
+                                 "interval","paused","pr_comments"},"status":"off"|"pending"|"synced"|"drift"|"waiting"|"error",
                                  "error","checked","next_check","commit","file_hash","applied","applied_at",
                                  "plan" (the last plan, as POST /api/plan returns it),"runs":[{"time","by",
                                  "result":"applied"|"waiting"|"drift"|"failed","commit","changes","error"}],
+                                 "pull_requests":[{"number","url","branch","commit","time",
+                                 "result":"changes"|"no_changes"|"failed"|"unchanged","changes","approvals",
+                                 "denied","warnings","error","report"}] (open requests whose file was planned),
                                  "running"}; see [GitOps](/guide/gitops)
 PUT    /api/projects/{p}/gitops  {config} (admin; 422 when the connection cannot read the repository;
-                                 a git connection's repository gets its webhook)
+                                 a git connection's repository gets its webhook); "pr_comments" (default
+                                 true for repositories, 422 with url): pull/merge requests that change the
+                                 file get one plan comment, updated on each push, and the commit status
+                                 flotila/plan/<p>
 DELETE /api/projects/{p}/gitops  stop following the file (admin); what was applied stays
 POST   /api/projects/{p}/gitops/sync  check now (deployer; 409 while one runs) → the status;
                                  ?apply=true (admin, mode apply) also applies drift

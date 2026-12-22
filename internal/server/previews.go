@@ -18,6 +18,7 @@ type pullRequest struct {
 	Number   int
 	Action   string // open | update | close
 	Branch   string
+	Base     string // the branch it targets
 	SHA      string
 	SameRepo bool // false for forks: their code must not get the environment's secrets
 }
@@ -39,6 +40,7 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 					} `json:"repo"`
 				} `json:"head"`
 				Base struct {
+					Ref  string `json:"ref"`
 					Repo struct {
 						FullName string `json:"full_name"`
 					} `json:"repo"`
@@ -49,7 +51,7 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 			return pr, true, err
 		}
 		h := e.PullRequest.Head
-		pr = pullRequest{Number: e.Number, Branch: h.Ref, SHA: h.SHA,
+		pr = pullRequest{Number: e.Number, Branch: h.Ref, Base: e.PullRequest.Base.Ref, SHA: h.SHA,
 			SameRepo: h.Repo.FullName != "" && h.Repo.FullName == e.PullRequest.Base.Repo.FullName}
 		switch e.Action {
 		case "opened", "reopened", "ready_for_review":
@@ -73,6 +75,7 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 					} `json:"repo"`
 				} `json:"head"`
 				Base struct {
+					Ref  string `json:"ref"`
 					Repo struct {
 						FullName string `json:"full_name"`
 					} `json:"repo"`
@@ -83,7 +86,7 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 			return pr, true, err
 		}
 		h := e.PullRequest.Head
-		pr = pullRequest{Number: e.Number, Branch: h.Ref, SHA: h.SHA,
+		pr = pullRequest{Number: e.Number, Branch: h.Ref, Base: e.PullRequest.Base.Ref, SHA: h.SHA,
 			SameRepo: h.Repo.FullName != "" && h.Repo.FullName == e.PullRequest.Base.Repo.FullName}
 		switch e.Action {
 		case "opened", "reopened":
@@ -100,6 +103,7 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 				IID             int    `json:"iid"`
 				Action          string `json:"action"`
 				SourceBranch    string `json:"source_branch"`
+				TargetBranch    string `json:"target_branch"`
 				SourceProjectID int    `json:"source_project_id"`
 				TargetProjectID int    `json:"target_project_id"`
 				LastCommit      struct {
@@ -111,7 +115,7 @@ func parsePullRequest(r *http.Request, body []byte) (pr pullRequest, ok bool, er
 			return pr, true, err
 		}
 		at := e.Attrs
-		pr = pullRequest{Number: at.IID, Branch: at.SourceBranch, SHA: at.LastCommit.ID,
+		pr = pullRequest{Number: at.IID, Branch: at.SourceBranch, Base: at.TargetBranch, SHA: at.LastCommit.ID,
 			SameRepo: at.SourceProjectID != 0 && at.SourceProjectID == at.TargetProjectID}
 		switch at.Action {
 		case "open", "reopen":

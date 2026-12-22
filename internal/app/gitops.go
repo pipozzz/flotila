@@ -44,6 +44,16 @@ type GitOps struct {
 	Interval string `json:"interval,omitempty"`
 	// Paused stops checking and applying.
 	Paused bool `json:"paused,omitempty"`
+	// PRComments: pull/merge requests to Branch that change the file get
+	// its plan as a comment (one per request, updated on each push) and
+	// a commit status (server/gitopsprs.go). nil (the default) is on;
+	// repositories only.
+	PRComments *bool `json:"pr_comments,omitempty"`
+}
+
+// PlansRequests: pull/merge requests get plan comments.
+func (g *GitOps) PlansRequests() bool {
+	return g.URL == "" && (g.PRComments == nil || *g.PRComments)
 }
 
 const (
@@ -127,6 +137,9 @@ func (g *GitOps) Validate() error {
 	}
 	if d, err := time.ParseDuration(g.Interval); err != nil || d < time.Minute || d > 24*time.Hour {
 		errs = append(errs, errors.New("gitops.interval: a duration from 1m to 24h, e.g. 5m"))
+	}
+	if g.URL != "" && g.PRComments != nil && *g.PRComments {
+		errs = append(errs, errors.New("gitops.pr_comments: only for a repository (github or git)"))
 	}
 	if g.SelfHeal && g.Mode != GitOpsApply {
 		errs = append(errs, errors.New("gitops.self_heal: only with mode apply"))

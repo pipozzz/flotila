@@ -68,7 +68,32 @@ func TestForges(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			// One comment per marker: added once, then replaced.
+			for i, body := range []string{"<!-- m --> one", "<!-- m --> two", "<!-- m --> two"} {
+				if err := f.UpsertComment(ctx, full, 8, "<!-- m -->", body); err != nil {
+					t.Fatalf("upsert %d: %v", i, err)
+				}
+			}
+			if err := f.UpsertComment(ctx, full, 9, "<!-- m -->", "<!-- m --> other request"); err != nil {
+				t.Fatal(err)
+			}
+			if _, cs, _ := fake.Snapshot(); len(cs) != 3 || cs[1].Number != 8 || cs[1].Body != "<!-- m --> two" || cs[2].Number != 9 {
+				t.Fatalf("upserted comments: %+v", cs)
+			}
+			if ns, err := f.Comments(ctx, full, 8); err != nil || len(ns) != 1 || ns[0].ID != 2 {
+				t.Fatalf("comments: %+v %v", ns, err)
+			}
+			if err := f.EditComment(ctx, full, 8, 99, "x"); !gitforge.NotFound(err) {
+				t.Fatalf("edit a missing comment: %v", err)
+			}
+			if sha := fake.Branch(full, "fix", "main"); sha == "" {
+				t.Fatal("branch")
+			}
+			if b, err := f.File(ctx, full, "deploy/flotila.yaml", "fix"); err != nil || string(b) != "project: shop\n" {
+				t.Fatalf("file of a new branch: %q %v", b, err)
+			}
 			sts, cs, hooks := fake.Snapshot()
+			cs = cs[:1]
 			want := "pending"
 			if kind == gitforge.GitLab {
 				want = "running"

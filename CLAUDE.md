@@ -289,7 +289,14 @@ export/plan/apply (GitOps: a project follows the file in a repository
 of a GitHub/GitLab/Gitea connection or a URL, planned on push and every
 interval, applied in mode apply as `gitops:<project>`, drift reported,
 `self_heal`; `flotila/gitops/<project>`, `server/gitops.go`,
-`flotila gitops`, Terraform `flotila_gitops`, docs/guide/gitops.md); developer CLI (`flotila login`, `logs -f`, `exec`, `proxy` (a local
+`flotila gitops`, Terraform `flotila_gitops`, docs/guide/gitops.md; plans on
+pull/merge requests to the followed branch that change the file: one
+comment per request and project found by the marker
+`<!-- flotila:gitops-plan:<project> -->` and updated on each push
+(`UpsertComment` in `internal/github` and `internal/gitforge`), commit
+status `flotila/plan/<project>`, open requests in the record's `prs`
+(`pull_requests` in GET), forks skipped, `pr_comments: false` turns it
+off; `server/gitopsprs.go`); developer CLI (`flotila login`, `logs -f`, `exec`, `proxy` (a local
 port tunnelled over a websocket per connection to a database or service,
 `server/proxy.go`, `cmd/flotila/proxy.go`),
 `env set`, `deploy -wait`, `rollback`, `release`; docs/guide/cli.md); Terraform provider (released for the Registry by

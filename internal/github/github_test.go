@@ -162,3 +162,45 @@ func TestCompare(t *testing.T) {
 		t.Fatalf("unknown sha: %v", err)
 	}
 }
+
+func TestUpsertComment(t *testing.T) {
+	fake := ghtest.New()
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	old := github.API
+	github.API = srv.URL
+	defer func() { github.API = old }()
+	ctx := context.Background()
+	c := srv.Client()
+	conv, err := github.Convert(ctx, c, "good1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &github.App{ID: conv.ID, PrivateKey: conv.PEM, HTTP: c}
+	fake.Repo("acme/web", "main")
+	fake.Install(conv.ID, "acme", "acme/web")
+	tok, err := app.RepoToken(ctx, "acme", "web", map[string]string{"pull_requests": "write"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := github.Comment(ctx, c, tok.Token, "acme", "web", 4, "someone else"); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{"<!-- m --> one", "<!-- m --> two", "<!-- m --> two"} {
+		if err := github.UpsertComment(ctx, c, tok.Token, "acme", "web", 4, "<!-- m -->", body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, cs := fake.Snapshot()
+	if len(cs) != 2 || cs[0].Body != "someone else" || cs[1].Body != "<!-- m --> two" || cs[1].Number != 4 {
+		t.Fatalf("comments: %+v", cs)
+	}
+	if err := github.EditComment(ctx, c, tok.Token, "acme", "web", 99, "x"); !github.NotFound(err) {
+		t.Fatalf("edit a missing comment: %v", err)
+	}
+	fake.PutFile("acme/web", "main", "f.yaml", "a")
+	fake.Branch("acme/web", "fix", "main")
+	if b, err := github.File(ctx, c, tok.Token, "acme", "web", "f.yaml", "fix"); err != nil || string(b) != "a" {
+		t.Fatalf("file of a new branch: %q %v", b, err)
+	}
+}

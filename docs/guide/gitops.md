@@ -73,6 +73,48 @@ plans the file. `$${` stays the escape for a
 literal <code v-pre>${</code>, and <code v-pre>${{app.KEY}}</code>
 references work as usual.
 
+## Plans on pull requests
+
+A pull request (GitLab: merge request) to the followed branch that changes
+the file gets the file's plan against the project:
+
+- **one comment** per request and project: the changes as a table (action,
+  kind, ID, changed fields), which of them would wait for an approval in a
+  protected environment (with role `deployer`), policy denials and
+  warnings, the plan's notes, and what merging does (applies the changes in
+  mode `apply`, reports drift in mode `plan`). flotila finds its comment
+  again by a hidden marker (`<!-- flotila:gitops-plan:<project> -->`) and
+  updates it on every push instead of adding a new one. A file that fails
+  to parse or plan says why;
+- **a commit status `flotila/plan/<project>`** on the request's head
+  commit: pending while planning, then success (no changes, or changes
+  that are allowed) or failure (the plan failed, or a policy denies a
+  change). Make it a required check to keep broken files out of the
+  branch.
+
+Nothing is applied from a request: the plan is the same read-only plan a
+sync makes. Whether a request changes the file comes from the host's list
+of changed files (or, when the host lists only part of them, the file's
+content against the branch). A request that stops changing the file gets
+its comment updated once to say so; requests that never touched it get
+nothing. Requests from forks are skipped, so their code never sees the
+project's plan. The comment is visible to everyone who can read the
+request: it names apps, databases, env groups and changed settings, never
+env values.
+
+It uses the connection's webhook (the GitHub App's `pull_request` events,
+the merge/pull request events of the webhook flotila adds to a GitLab or
+Gitea repository) and its comment and status APIs; a GitHub App needs the
+pull requests and commit statuses permissions, which flotila asks for when
+it creates the app. It is on by default for repositories; turn it off
+with `"pr_comments": false` (**Plan pull requests** in the GitOps form).
+Paused GitOps plan no requests.
+
+The GitOps card lists the open requests that were planned: number, branch,
+commit, result (changes, no changes, plan failed, file not changed) and a
+note when the comment or status could not be posted. A merged or closed
+request is forgotten.
+
 ## Status
 
 The project's GitOps card and `flotila gitops <project>` show:

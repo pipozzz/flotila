@@ -430,6 +430,53 @@ func Comment(ctx context.Context, c *http.Client, token, owner, repo string, num
 	return call(ctx, c, "token "+token, "POST", fmt.Sprintf("/repos/%s/%s/issues/%d/comments", url.PathEscape(owner), url.PathEscape(repo), number), map[string]string{"body": body}, nil)
 }
 
+// IssueComment is a comment of an issue or pull request.
+type IssueComment struct {
+	ID   int64  `json:"id"`
+	Body string `json:"body"`
+}
+
+// Comments lists the comments of an issue or pull request, oldest first
+// (at most the first 1000).
+func Comments(ctx context.Context, c *http.Client, token, owner, repo string, number int) ([]IssueComment, error) {
+	var out []IssueComment
+	for page := 1; page <= 10; page++ {
+		var cs []IssueComment
+		if err := call(ctx, c, "token "+token, "GET", fmt.Sprintf("/repos/%s/%s/issues/%d/comments?per_page=100&page=%d", url.PathEscape(owner), url.PathEscape(repo), number, page), nil, &cs); err != nil {
+			return nil, err
+		}
+		out = append(out, cs...)
+		if len(cs) < 100 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// EditComment replaces the body of an issue or pull request comment.
+func EditComment(ctx context.Context, c *http.Client, token, owner, repo string, id int64, body string) error {
+	return call(ctx, c, "token "+token, "PATCH", fmt.Sprintf("/repos/%s/%s/issues/comments/%d", url.PathEscape(owner), url.PathEscape(repo), id), map[string]string{"body": body}, nil)
+}
+
+// UpsertComment keeps one comment per pull request: the first comment
+// that contains marker gets body (which should contain marker too);
+// without one, body is added as a new comment.
+func UpsertComment(ctx context.Context, c *http.Client, token, owner, repo string, number int, marker, body string) error {
+	cs, err := Comments(ctx, c, token, owner, repo, number)
+	if err != nil {
+		return err
+	}
+	for _, x := range cs {
+		if strings.Contains(x.Body, marker) {
+			if x.Body == body {
+				return nil
+			}
+			return EditComment(ctx, c, token, owner, repo, x.ID, body)
+		}
+	}
+	return Comment(ctx, c, token, owner, repo, number, body)
+}
+
 // Conversion is what GitHub returns for a manifest code: the new app.
 type Conversion struct {
 	ID            int64  `json:"id"`

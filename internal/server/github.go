@@ -362,6 +362,9 @@ func (s *Server) githubWebhook(w http.ResponseWriter, r *http.Request) {
 	if kind == "push" && !ev.Deleted {
 		s.gitopsPushed("github", g.Name, ev.Repository.FullName, ev.Ref)
 	}
+	if kind == "pull_request" {
+		s.gitopsPullRequest(r, body, "github", g.Name, ev.Repository.FullName)
+	}
 	s.repoEvent(w, r, body, kind, ev.Ref, ev.After, ev.Deleted, apps, func(project string, number int) {
 		s.commentPreview(g, ev.Repository.FullName, number, project, app.PreviewEnv(number))
 	})

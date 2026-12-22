@@ -39,6 +39,9 @@ type GitOpsState struct {
 	// Due: a push arrived; check before the interval is up.
 	Due  bool        `json:"due,omitempty"`
 	Runs []GitOpsRun `json:"runs,omitempty"`
+	// PRs: the open pull/merge requests whose file was planned, newest
+	// first (server/gitopsprs.go).
+	PRs []GitOpsPR `json:"prs,omitempty"`
 
 	Owner      string    `json:"owner,omitempty"`
 	LeaseUntil time.Time `json:"lease_until,omitzero"`
@@ -54,6 +57,58 @@ type GitOpsRun struct {
 	Commit  string    `json:"commit,omitempty"` //
 	Changes int       `json:"changes"`
 	Error   string    `json:"error,omitempty"`
+}
+
+// GitOpsPRKeep is how many pull/merge requests a record keeps.
+const GitOpsPRKeep = 20
+
+// GitOpsPR is the last plan of a pull/merge request's file.
+type GitOpsPR struct {
+	Number int       `json:"number"`
+	URL    string    `json:"url,omitempty"` // the request's page
+	Branch string    `json:"branch,omitempty"`
+	Commit string    `json:"commit"`
+	Time   time.Time `json:"time"`
+	// Result: changes (the file differs from the project), no_changes,
+	// failed (reading or planning the file), unchanged (the request no
+	// longer changes the file).
+	Result    string `json:"result"`
+	Changes   int    `json:"changes"`
+	Approvals int    `json:"approvals,omitempty"` // changes that would wait for approval
+	Denied    int    `json:"denied,omitempty"`    // changes a policy denies
+	Warnings  int    `json:"warnings,omitempty"`  // policy warnings
+	Error     string `json:"error,omitempty"`
+	// Report: what failed posting the comment or the commit status.
+	Report string `json:"report,omitempty"`
+}
+
+// SetPR records a request's plan (replacing its earlier one), newest first.
+func (g *GitOpsState) SetPR(pr GitOpsPR) {
+	g.DropPR(pr.Number)
+	g.PRs = append([]GitOpsPR{pr}, g.PRs...)
+	if len(g.PRs) > GitOpsPRKeep {
+		g.PRs = g.PRs[:GitOpsPRKeep]
+	}
+}
+
+// DropPR forgets a request (closed or merged).
+func (g *GitOpsState) DropPR(number int) {
+	for i, p := range g.PRs {
+		if p.Number == number {
+			g.PRs = append(g.PRs[:i:i], g.PRs[i+1:]...)
+			return
+		}
+	}
+}
+
+// PR is a request's record (nil: none).
+func (g *GitOpsState) PR(number int) *GitOpsPR {
+	for i := range g.PRs {
+		if g.PRs[i].Number == number {
+			return &g.PRs[i]
+		}
+	}
+	return nil
 }
 
 // AddRun records a run, newest first.
