@@ -21377,6 +21377,111 @@ envVarGroups:
 		}
 	})
 
+	run("backup repository", func(t *testing.T) {
+		// The primary backup repository through the API: without one a
+		// database with backups saves with a warning and the backups
+		// health check fails; set (secrets write-only, a PUT echoing the
+		// GET view keeps them) the warning is gone. With FLOTILA_IT_RESTIC
+		// the test job creates and opens a repository.
+		root.t = t
+		ctx := context.Background()
+		old, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+		defer func() {
+			s.store.PutVar(render.SystemNamespace, "nomad/jobs", old)
+			s.store.PutRepoTest(nil)
+			s.purgeJob(render.RepoTestJobID, sysW)
+			s.syncRepoCheck(render.RepoPrimary)
+		}()
+		keys := []string{"RESTIC_REPOSITORY", "RESTIC_PASSWORD", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_DEFAULT_REGION"}
+		if err := s.store.PatchVarItems(render.SystemNamespace, "nomad/jobs", nil, keys, false); err != nil {
+			t.Fatal(err)
+		}
+		const p = "itbkrepo"
+		id := p + "--prod--main"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		dbBody := map[string]any{"kind": "postgres", "backup": map[string]any{"schedule": "0 3 * * *"}}
+		out := root.must(200, "PUT", "/api/dbs/"+id, dbBody)
+		defer root.call("DELETE", "/api/dbs/"+id+"?purge=true", nil)
+		if !strings.Contains(fmt.Sprint(get(out, "warnings")), "no backup repository is configured") {
+			t.Fatalf("no warning: %v", out)
+		}
+		if get(root.must(200, "GET", "/api/system", nil), "backup_repository") != false {
+			t.Fatal("system: backup_repository")
+		}
+		if v := root.must(200, "GET", "/api/backups/repository", nil); get(v, "configured") != false || get(v, "backups").(float64) < 1 {
+			t.Fatalf("not configured: %v", v)
+		}
+		if hc := s.checkBackups(ctx); hc[0].Status != "fail" || !strings.Contains(hc[0].Finding, "no backup repository") {
+			t.Fatalf("health: %+v", hc)
+		}
+		root.must(409, "POST", "/api/backups/repository/test", nil)
+		root.must(422, "PUT", "/api/backups/repository", map[string]any{"repository": "/srv/backups", "generate_password": true})
+		root.must(422, "PUT", "/api/backups/repository", map[string]any{"repository": "s3:https://s3.invalid/b"}) // no password
+		root.must(422, "PUT", "/api/backups/repository", map[string]any{"repository": "s3:https://s3.invalid/b", "generate_password": true, "access_key_id": "AKIAIT"})
+
+		// Set: the generated password once, the URL's password masked.
+		set := root.must(200, "PUT", "/api/backups/repository", map[string]any{"repository": "rest:https://it:hunter2@backup.invalid/flotila",
+			"generate_password": true, "access_key_id": "AKIAIT", "secret_access_key": "it-secret-key", "region": "eu-1", "test": false})
+		pw, _ := get(set, "password").(string)
+		stored, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs")
+		if len(pw) < 40 || stored["RESTIC_PASSWORD"] != pw || stored["AWS_SECRET_ACCESS_KEY"] != "it-secret-key" || stored["AWS_DEFAULT_REGION"] != "eu-1" ||
+			stored["RESTIC_REPOSITORY"] != "rest:https://it:hunter2@backup.invalid/flotila" || get(set, "repository") != "rest:https://it:***@backup.invalid/flotila" {
+			t.Fatalf("set: %v, stored %v", set, slices.Collect(maps.Keys(stored)))
+		}
+		view := root.must(200, "GET", "/api/backups/repository", nil)
+		if b, _ := json.Marshal(view); strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "it-secret-key") || strings.Contains(string(b), pw) ||
+			get(view, "password_set") != true || get(view, "secret_access_key_set") != true {
+			t.Fatalf("view: %s", b)
+		}
+		root.must(200, "PUT", "/api/backups/repository", map[string]any{"repository": get(view, "repository"), "access_key_id": "AKIAIT", "region": "eu-1", "test": false})
+		if again, _ := s.store.GetVar(render.SystemNamespace, "nomad/jobs"); !maps.Equal(again, stored) {
+			t.Fatal("a PUT without secrets changed them")
+		}
+		if out := root.must(200, "PUT", "/api/dbs/"+id, dbBody); get(out, "warnings") != nil {
+			t.Fatalf("warning with a repository: %v", out)
+		}
+		if get(root.must(200, "GET", "/api/system", nil), "backup_repository") != true {
+			t.Fatal("system: backup_repository")
+		}
+		root.must(409, "PUT", "/api/backups/repository", map[string]any{"repository": ""}) // the database backs up to it
+		s.flushEvents()
+		evs := get(root.must(200, "GET", "/api/events?type=backup_repository_changed", nil), "events").([]any)
+		if len(evs) == 0 || strings.Contains(fmt.Sprint(evs), "hunter2") {
+			t.Fatalf("events: %v", evs)
+		}
+
+		// The test job opens the stored repository.
+		if repo := os.Getenv("FLOTILA_IT_RESTIC"); repo != "" {
+			root.must(200, "PUT", "/api/backups/repository", map[string]any{"repository": strings.TrimSuffix(repo, "/") + "-itrepo", "password": "it-repo-password",
+				"access_key_id": "", "init": true})
+			wait := func(want ...string) {
+				deadline := time.Now().Add(3 * time.Minute)
+				for {
+					v := root.must(200, "GET", "/api/backups/repository", nil)
+					st := fmt.Sprint(get(v, "test", "status"))
+					if slices.Contains(want, st) {
+						return
+					}
+					if st != "running" || time.Now().After(deadline) {
+						t.Fatalf("test: %v", get(v, "test"))
+					}
+					time.Sleep(2 * time.Second)
+				}
+			}
+			wait("initialized", "ok")
+			root.must(202, "POST", "/api/backups/repository/test", nil)
+			wait("ok")
+		} else {
+			r := root.must(202, "POST", "/api/backups/repository/test", map[string]any{"init": true})
+			job, _, err := s.nomad.Jobs().Info(render.RepoTestJobID, sysQ)
+			if err != nil || job.Meta["flotila.req"] != get(r, "test", "req") || job.Meta["flotila.init"] != "true" {
+				t.Fatalf("test job: %v %v", err, r)
+			}
+			t.Log("FLOTILA_IT_RESTIC not set: the test job is registered, not run to the end")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

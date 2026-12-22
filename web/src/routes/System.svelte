@@ -5,6 +5,7 @@
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Registries from '../components/Registries.svelte'
+  import BackupRepository from '../components/BackupRepository.svelte'
   import BackupCopy from '../components/BackupCopy.svelte'
   import Policies from '../components/Policies.svelte'
   import GitHubApps from '../components/GitHubApps.svelte'
@@ -142,6 +143,7 @@
     </section>
   {/if}
 
+  <BackupRepository />
   <GitHubApps />
   <GitConnections />
   <Registries />

@@ -662,7 +662,23 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 			repos = append(repos, fmt.Sprintf("repository %s: %s", repo, errSummary(run.Error)))
 		}
 	}
+	primary, err := s.repoConfig(render.RepoPrimary)
+	if err != nil {
+		return []healthCheck{unknownCheck(id, cat, title, err)}
+	}
+	if t, err := s.store.GetRepoTest(); err == nil && t != nil && t.Status == "failed" && primary.repository != "" {
+		repos = append(repos, "repository primary: the last test failed: "+errSummary(t.Error))
+	}
 	switch {
+	case primary.repository == "":
+		// Backups are off: nothing scheduled has anywhere to go.
+		c.Status = "fail"
+		c.Finding = "no backup repository is configured: no database or volume is backed up"
+		if covered > 0 {
+			c.Finding = fmt.Sprintf("no backup repository is configured: %d scheduled backup(s) fail every run", covered)
+		}
+		c.Hint = "set the backup repository on the System page (PUT /api/backups/repository) or with bootstrap.sh --backup-repo"
+		repos = append([]string{"no backup repository"}, repos...)
 	case len(repos) > 0:
 		c.Status = "fail"
 		c.Finding = "the last check of a backup repository failed: " + strings.Join(repos, "; ")

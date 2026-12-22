@@ -349,6 +349,11 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if dbBacksUp(&d) {
+		if m := s.backupRepoWarning(); m != "" {
+			viol.Warn = append(viol.Warn, m)
+		}
+	}
 	if d.Backup != nil && d.Backup.Copy {
 		if keys, err := s.copyKeys(); err != nil {
 			httpErr(w, 500, err)

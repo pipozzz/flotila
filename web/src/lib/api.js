@@ -318,6 +318,9 @@ export const api = {
   // Backups. from = another database of the same kind whose snapshots to list.
   backups: (kind, id, from, repo) => req('GET', `/api/${kind}/${enc(id)}/backups${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
   // The second backup repository (admin): GET never returns the secrets.
+  backupRepository: () => req('GET', '/api/backups/repository'),
+  putBackupRepository: (body) => req('PUT', '/api/backups/repository', body),
+  testBackupRepository: (init = false) => req('POST', '/api/backups/repository/test', { init }),
   backupCopy: () => req('GET', '/api/backups/copy'),
   putBackupCopy: (body) => req('PUT', '/api/backups/copy', body),
   // Backup repositories (admin): [{id: primary|copy, configured, repository, check: {enabled, schedule, read_data_percent, registered, running, next, runs}, rotation}].

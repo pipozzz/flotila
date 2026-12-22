@@ -295,7 +295,8 @@ GET    /api/openapi.json         this API's [OpenAPI 3.1 description](#openapi) 
                                  ?download=1 as an attachment
 GET    /api/system               build version, data schema (known/stored), read-only reason,
                                  migration history, backups (admin), "memory_oversubscription"
-                                 (Nomad honours memory_max_mb; absent: unknown)
+                                 (Nomad honours memory_max_mb; absent: unknown),
+                                 "backup_repository" (the primary backup repository is set)
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
 GET    /api/system/rerender      platform jobs re-rendered after an upgrade (admin): {"version",
                                  "done", "last_run": {"version","last","by","jobs","current",
@@ -634,7 +635,9 @@ PUT    /api/apps/{id}            If-Match (the GET's ETag): 412 {"error","code":
                                  [Per-service env](/guide/env#per-service-env)
                                  a save that breaks a deny [policy](/guide/policies) is
                                  422 "policy: …"; a warn policy's findings come back in
-                                 "warnings":[…] (the same for PUT /api/dbs/{id})
+                                 "warnings":[…] (the same for PUT /api/dbs/{id}); so does
+                                 "backups: no backup repository is configured…" for scheduled
+                                 backups while there is none
                                  with [domain verification](/guide/domains) on, a new domain
                                  or redirect_from name its project has not verified is 422
                                  {"image":…,"services":[{"name":"web","port":8080,"count":2,
@@ -2154,6 +2157,30 @@ DELETE /api/dbs/{id}/extensions/{name}  (admin) DROP EXTENSION without CASCADE o
                                  while it is in pg_extensions, pg_stat_statements while
                                  insights are on, objects depend on it or the database is
                                  not running; in the audit log
+GET    /api/backups/repository  the primary backup repository (admin): {"configured",
+                                 "repository" (a password in the URL masked as ***),
+                                 "access_key_id","region","password_set",
+                                 "secret_access_key_set","snapshots" (the Raft snapshot job is
+                                 installed),"backups" (databases and apps with scheduled
+                                 backups),"test":{"req","status" (running, ok, initialized,
+                                 failed),"init","by","started","finished","error"}}; the
+                                 password and secret key are never returned
+PUT    /api/backups/repository  {"repository","password" or "generate_password":true,
+                                 "access_key_id","secret_access_key","region","init","test"}
+                                 (admin): repository s3:… or rest:…; omitted (or empty)
+                                 secrets keep the stored ones (access_key_id and region are set
+                                 as sent); the masked address from GET
+                                 keeps the stored one; then a test runs (unless "test":false;
+                                 "init": create a repository when none is there) → the GET
+                                 view plus "password" (a generated one, only here) and
+                                 "warnings"; {"repository":""} removes it (409 while
+                                 databases or apps back up); 409 while a key rotation runs,
+                                 422 invalid fields, 502 when nomad/jobs cannot be written;
+                                 see [The backup repository](/guide/databases#the-backup-repository)
+POST   /api/backups/repository/test  {"init":false} (admin): test the primary repository
+                                 again in a one-shot restic job (restic cat config; with
+                                 init, restic init when there is none) → 202 {"test"}; 409
+                                 when none is configured
 GET    /api/backups/copy       the second backup repository (admin): {"configured","repository",
                                  "access_key_id","region","databases" (that copy to it)}; the
                                  password and secret key are never returned

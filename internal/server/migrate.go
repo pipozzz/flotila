@@ -12,6 +12,7 @@ import (
 
 	"github.com/pipozzz/flotila/internal/app"
 	"github.com/pipozzz/flotila/internal/auth"
+	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/store"
 )
 
@@ -251,6 +252,9 @@ type systemView struct {
 	// MemoryOversubscription: Nomad honours a service's memory_max_mb
 	// (absent: unknown; memorymax.go).
 	MemoryOversubscription *bool `json:"memory_oversubscription,omitempty"`
+	// BackupRepository: the primary backup repository is configured
+	// (backups fail without one; backuprepo.go).
+	BackupRepository bool `json:"backup_repository"`
 }
 
 // system: GET /api/system — build and data versions, read-only state.
@@ -268,6 +272,9 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 		v.Backups, _ = s.store.Backups()
 	}
 	v.MemoryOversubscription = s.memoryOversubscription()
+	if cfg, err := s.repoConfig(render.RepoPrimary); err == nil {
+		v.BackupRepository = cfg.repository != ""
+	}
 	writeJSON(w, v)
 }
 

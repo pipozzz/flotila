@@ -179,6 +179,7 @@ func (s *Server) backupReposOnce() {
 		}
 	}
 	s.reconcileRepoChecks()
+	s.repoTestNow()
 	now := time.Now()
 	if held, err := s.store.TakeBackupReposLease(replicaID, now, now.Add(time.Minute)); err != nil || !held {
 		return
@@ -624,7 +625,7 @@ func (s *Server) repoViewOf(repo string, now time.Time) (repoView, error) {
 		return repoView{}, err
 	}
 	on, sched, pct := checkSettings(rec.Settings)
-	v := repoView{ID: repo, Configured: cfg.repository != "", Repository: cfg.repository,
+	v := repoView{ID: repo, Configured: cfg.repository != "", Repository: redactRepo(cfg.repository),
 		Check: repoCheckView{Enabled: on, Schedule: sched, ReadDataPercent: pct, Job: render.RepoCheckJobID(repo), Runs: rec.Runs}}
 	if v.Configured {
 		if live, _, err := s.nomad.Jobs().Info(v.Check.Job, &api.QueryOptions{Namespace: render.SystemNamespace, AllowStale: true}); err == nil && (live.Stop == nil || !*live.Stop) {
