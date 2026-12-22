@@ -21243,6 +21243,140 @@ envVarGroups:
 		root.must(204, "DELETE", ch, nil)
 	})
 
+	run("audit log streaming", func(t *testing.T) {
+		// An HTTP sink against a local receiver: refusals, write-only
+		// headers, a failure with backoff, delivery of the chained events,
+		// audit_stream_failed after three failures, the test send, removal.
+		root.t = t
+		auditDialGuard = false // the receiver is on 127.0.0.1
+		defer func() { auditDialGuard = true }()
+		var mu sync.Mutex
+		var bodies [][]byte
+		var hdrs []http.Header
+		fail := 1
+		recv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			defer mu.Unlock()
+			if fail > 0 {
+				fail--
+				w.WriteHeader(503)
+				return
+			}
+			bodies, hdrs = append(bodies, b), append(hdrs, r.Header.Clone())
+		}))
+		defer recv.Close()
+		sink := "/api/audit-stream/sinks/it-audit"
+		defer root.call("DELETE", sink, nil)
+		root.must(422, "PUT", sink, map[string]any{"kind": "http", "url": "http://siem.example.com/in"})
+		root.must(422, "PUT", sink, map[string]any{"kind": "http", "url": recv.URL, "types": []string{"nope"}})
+		root.must(422, "PUT", sink, map[string]any{"kind": "http", "url": recv.URL, "headers": map[string]string{"Host": "x"}})
+		root.must(422, "PUT", sink, map[string]any{"kind": "s3", "endpoint": "https://s3.example.com", "bucket": "audit"})
+		root.must(422, "PUT", sink, map[string]any{"kind": "syslog", "address": "siem.example.com:6514", "transport": "tcp", "ca_cert": "x"})
+		root.must(422, "PUT", "/api/audit-stream/sinks/It_Bad", map[string]any{"kind": "http", "url": recv.URL})
+		root.must(404, "GET", "/api/audit-stream/sinks/it-none", nil)
+
+		// Admins only.
+		root.must(200, "PUT", "/api/users/itaudit", map[string]any{"role": "deployer"})
+		defer root.call("DELETE", "/api/users/itaudit", nil)
+		tok := root.must(200, "POST", "/api/users/itaudit/tokens", map[string]any{"name": "t"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		dep.must(403, "GET", "/api/audit-stream", nil)
+		dep.must(403, "PUT", sink, map[string]any{"kind": "http", "url": recv.URL})
+
+		s.flushEvents()
+		created := root.must(201, "PUT", sink, map[string]any{"kind": "http", "url": recv.URL + "/in", "types": []string{"audit"},
+			"batch_size": 2, "headers": map[string]string{"Authorization": "Bearer it-audit-secret"}})
+		if get(created, "header_names", 0) != "Authorization" || get(created, "batch_size") != 2.0 || get(created, "insecure") != true {
+			t.Fatalf("created: %v", created)
+		}
+		// A save without headers keeps them; nothing returns the value.
+		root.must(200, "PUT", sink, map[string]any{"kind": "http", "url": recv.URL + "/in", "types": []string{"audit"}, "batch_size": 2})
+		for _, v := range []any{root.must(200, "GET", sink, nil), root.must(200, "GET", "/api/audit-stream", nil)} {
+			b, _ := json.Marshal(v)
+			if strings.Contains(string(b), "it-audit-secret") || !strings.Contains(string(b), `"Authorization"`) {
+				t.Fatalf("view: %s", b)
+			}
+		}
+		s.flushEvents()
+		last := uint64(get(get(root.must(200, "GET", "/api/events?type=audit&limit=1", nil), "events").([]any)[0], "seq").(float64))
+
+		// The first batch fails: backoff, nothing more this round.
+		s.auditStreamOnce(ctx)
+		if ok, _ := s.store.TakeAuditStreamLease("other-replica", time.Now(), time.Now().Add(time.Minute)); ok {
+			t.Fatal("lease taken while held")
+		}
+		v := root.must(200, "GET", sink, nil)
+		if get(v, "state", "failing") != true || get(v, "state", "attempts") != 1.0 || !strings.Contains(fmt.Sprint(get(v, "state", "last_error")), "503") ||
+			get(v, "state", "lag_events").(float64) < 1 {
+			t.Fatalf("after a failure: %v", v)
+		}
+		retry := func() {
+			st, idx, err := s.store.AuditState("it-audit")
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.Next = time.Time{}
+			if err := s.store.PutAuditState("it-audit", st, idx); err != nil {
+				t.Fatal(err)
+			}
+			s.auditStreamOnce(ctx)
+		}
+		retry()
+		v = root.must(200, "GET", sink, nil)
+		if get(v, "state", "failing") != false || get(v, "state", "cursor").(float64) < float64(last) || get(v, "state", "sent").(float64) < 2 {
+			t.Fatalf("after delivery: %v", v)
+		}
+		mu.Lock()
+		var seqs []uint64
+		for i, b := range bodies {
+			if hdrs[i].Get("Authorization") != "Bearer it-audit-secret" || hdrs[i].Get("Content-Type") != "application/x-ndjson" {
+				t.Fatalf("headers %v", hdrs[i])
+			}
+			for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+				var e store.Event
+				if err := json.Unmarshal([]byte(line), &e); err != nil || e.Type != "audit" || e.Hash == "" || store.EventHash(e) != e.Hash {
+					t.Fatalf("event %s: %v", line, err)
+				}
+				seqs = append(seqs, e.Seq)
+			}
+		}
+		mu.Unlock()
+		if len(seqs) < 2 || !slices.IsSorted(seqs) || seqs[len(seqs)-1] < last {
+			t.Fatalf("delivered %v (last audit %d)", seqs, last)
+		}
+
+		// Three failures in a row: audit_stream_failed, once.
+		mu.Lock()
+		fail = 4
+		mu.Unlock()
+		if r := root.must(200, "POST", "/api/audit-stream/sinks/it-audit/test", nil); get(r, "ok") != false { // a 503 too, and an audit event
+			t.Fatalf("failed test send: %v", r)
+		}
+		s.flushEvents()
+		for range 3 {
+			retry()
+		}
+		evs := s.auditStreamEvents(time.Now().Add(-time.Minute))
+		if len(evs) != 1 || evs[0].Event != "audit_stream_failed" || evs[0].Name != "it-audit" || !strings.Contains(evs[0].Detail, "503") {
+			t.Fatalf("alert events: %+v", evs)
+		}
+		if r := root.must(200, "POST", "/api/audit-stream/sinks/it-audit/test", nil); get(r, "ok") != true {
+			t.Fatalf("test send: %v", r)
+		}
+
+		// Paused, then removed with its state.
+		p := root.must(200, "PUT", sink, map[string]any{"kind": "http", "url": recv.URL + "/in", "paused": true})
+		if get(p, "paused") != true || get(p, "header_names", 0) != "Authorization" {
+			t.Fatalf("paused: %v", p)
+		}
+		root.must(204, "DELETE", sink, nil)
+		root.must(404, "GET", sink, nil)
+		if _, idx, _ := s.store.AuditState("it-audit"); idx != 0 {
+			t.Fatal("state left behind")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -21295,6 +21429,7 @@ var itMove = map[string]int{
 	"bulk actions": 1, "gpu and disk": 1, "db minor updates": 1, "trash": 1,
 	"autoscale-metrics": 1, "release pipelines": 1,
 	"backup repository checks and key rotation": 1,
+	"redpanda":    3,
 	"managed dns": 3,
 }
 

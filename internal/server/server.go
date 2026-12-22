@@ -473,6 +473,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.need(V, s.listEvents))
 	mux.HandleFunc("GET /api/events/verify", s.need(A, s.verifyEventChain))
 	mux.HandleFunc("GET /api/events/export", s.need(A, s.exportEvents))
+	mux.HandleFunc("GET /api/audit-stream", s.need(A, s.listAuditSinks))                   // audit log streaming: sinks with lag and errors
+	mux.HandleFunc("GET /api/audit-stream/sinks/{name}", s.need(A, s.getAuditSink))        // one sink (credentials never returned)
+	mux.HandleFunc("PUT /api/audit-stream/sinks/{name}", s.need(A, s.putAuditSink))        // create or change a sink
+	mux.HandleFunc("DELETE /api/audit-stream/sinks/{name}", s.need(A, s.deleteAuditSink))  // remove a sink
+	mux.HandleFunc("POST /api/audit-stream/sinks/{name}/test", s.need(A, s.testAuditSink)) // send a test event now
 	mux.HandleFunc("GET /api/projects/{project}/webhooks", s.need(A, s.listWebhooks))
 	mux.HandleFunc("GET /api/projects/{project}/webhooks/{hook}", s.need(A, s.getWebhook))
 	mux.HandleFunc("PUT /api/projects/{project}/webhooks/{hook}", s.need(A, s.putWebhook))

@@ -846,6 +846,22 @@ GET/PUT/DELETE /api/projects/{p}/webhooks/{name}  PUT {"url","events","paused","
                                  to a create or rotate; GET adds cursor, failing, next_attempt
                                  and the recent deliveries
 POST   /api/projects/{p}/webhooks/{name}/test  send a "test" event now → the delivery
+GET    /api/audit-stream         audit log streaming sinks (admin): {"sinks":[{"name","kind","types",
+                                 "paused", the kind's fields, "has_client_key","has_access_key",
+                                 "has_secret_key","header_names","insecure","state":{"cursor","sent",
+                                 "last_sent","lag_events","lag_seconds","failing","failing_since",
+                                 "attempts","next","last_error","lost"}}],"latest"}; see
+                                 [Audit log streaming](/guide/events#audit-log-streaming)
+GET/PUT/DELETE /api/audit-stream/sinks/{name}  (admin) PUT {"kind":"syslog|s3|http","types",
+                                 "paused", syslog: "address","transport":"tls|tcp","facility",
+                                 "ca_cert","client_cert","client_key"; s3: "endpoint","region",
+                                 "bucket","prefix","access_key","secret_key","interval_s"; http:
+                                 "url","batch_size","headers":{name: value}; "start":"now|oldest"
+                                 on create} → 201 on create; credentials are write-only and kept
+                                 when omitted ("" removes one; an empty header value keeps it;
+                                 a new URL origin needs the header values again, 422)
+POST   /api/audit-stream/sinks/{name}/test  (admin) send a "test" event (seq 0) now; s3 writes
+                                 <prefix>flotila-test.jsonl → {"ok","error","duration_ms"}
 GET    /api/apps/{id}/volumes    the app's volumes, measured every hour: {"volumes":[{"name",
                                  "owner","kind","service","volume","node","bytes","growth_per_day",
                                  "measured","error","history":[{"day","bytes"}]}],"last_run",

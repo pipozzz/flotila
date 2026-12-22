@@ -44,6 +44,7 @@ type cpMetrics struct {
 	leaseHeld   *metrics.GaugeVec   // lease
 	events      *metrics.CounterVec // type
 	webhooks    *metrics.CounterVec // result
+	auditStream *metrics.CounterVec // result
 	logs        *metrics.CounterVec // level
 	readOnly    *metrics.GaugeVec
 	stored      *metrics.GaugeVec
@@ -102,6 +103,7 @@ func newCPMetrics() *cpMetrics {
 	m.leaseHeld = r.Gauge("flotila_lease_held", "1 while this replica holds a loop's lease.", "lease")
 	m.events = r.Counter("flotila_events_total", "Events this replica recorded in the event log, by type (deploys, builds, rollouts, alerts, audit).", "type")
 	m.webhooks = r.Counter("flotila_webhook_deliveries_total", "Outgoing webhook deliveries by result (ok, failed, gave_up).", "result")
+	m.auditStream = r.Counter("flotila_audit_stream_batches_total", "Batches of the event log sent to audit stream sinks, by result (ok, failed).", "result")
 	m.logs = r.Counter("flotila_log_messages_total", "Warnings and errors logged.", "level")
 	m.rateLimited = r.Counter("flotila_api_rate_limited_total", "API requests refused with 429 by the rate limits, by class (read, write, exec, auth).", "class")
 	m.scrapes = r.Counter("flotila_metrics_scrapes_total", "Scrapes of /metrics.")
@@ -149,6 +151,7 @@ var cpLoops = map[string]*cpLoop{
 	"schedules":            {prefixes: []string{"schedule"}, lease: "schedule"},
 	"env-schedules":        {prefixes: []string{"env schedule", "env schedule override"}, lease: "env-schedules"},
 	"webhooks":             {prefixes: []string{"webhooks"}, lease: "webhooks"},
+	"audit-stream":         {prefixes: []string{"audit stream"}, lease: "audit-stream"},
 	"autoscaling":          {prefixes: []string{"autoscaling"}},
 	"edge-dns":             {prefixes: []string{"edge dns"}},
 	"managed-dns":          {prefixes: []string{"managed dns"}, lease: "dns-records"},

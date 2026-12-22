@@ -4,8 +4,9 @@ flotila keeps an **event log**: deploys, builds, rollouts, alerts and every
 change made through the API, in the order they were recorded. Read it in
 the UI (**Events**), poll it with a cursor (`GET /api/events`), or have it
 pushed: a project's **webhooks** send its events as signed JSON POSTs, in
-order, retried when the receiver is down. External systems can react
-without polling the whole API.
+order, retried when the receiver is down, and **audit log streaming** sends
+the whole log (or chosen types) to a SIEM over syslog, to an S3 bucket or to
+an HTTP endpoint. External systems can react without polling the whole API.
 
 ## Event types
 
@@ -27,6 +28,7 @@ without polling the whole API.
 | `pipeline_promoted`, `pipeline_held` | a [release pipeline](/guide/promote#release-pipelines) promoted an app's image to the next stage, or holds it there after its soak (`name`: the app in the next stage, `detail`: the image and why) |
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
+| `audit_stream_failed` | an [audit stream sink](#audit-log-streaming) failed three times in a row (once per failure period), or events left the log before a sink got them (`name`: the sink) |
 | `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/databases#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
@@ -218,6 +220,105 @@ function verify(secret, header, rawBody, tolerance = 300) {
 ```
 
 Use the raw body as received: re-encoding the JSON changes the bytes.
+
+## Audit log streaming
+
+An admin can stream the event log, cluster-wide, to sinks outside the
+cluster: a SIEM over **syslog**, an **S3** bucket (any S3-compatible
+service) as JSON lines per hour, or an **HTTP** endpoint. Each sink takes
+every event or only chosen types (`audit` alone is the audit trail of
+API writes and sign-ins). On the Events page, admins see the sinks with
+how far behind they are, their errors and **Send test**, or use
+`PUT /api/audit-stream/sinks/<name>`:
+
+| Field | |
+|---|---|
+| `kind` | `syslog`, `s3` or `http` |
+| `types` | event types to send; empty = all, including types added later |
+| `paused` | nothing is sent; events wait in the log (it keeps the newest 10,000) |
+| `start` | on create: `now` (default, the events from then on) or `oldest` (every event still kept) |
+| **syslog** | |
+| `address` | `host:port` of the server |
+| `transport` | `tls` (default; the server's certificate is verified) or `tcp` (unencrypted: only inside a network you trust) |
+| `facility` | `local0` (default) to `local7`, `auth`, `authpriv`, `daemon`, `user` |
+| `ca_cert` | PEM: trust only this CA instead of the system's |
+| `client_cert`, `client_key` | PEM, when the server wants a client certificate; the key is write-only |
+| **s3** | |
+| `endpoint` | `https://host[:port]` (path-style requests); plain `http://` only to a private address or an internal name |
+| `bucket`, `region`, `prefix` | region empty = `us-east-1` |
+| `access_key`, `secret_key` | write-only; the key needs `s3:PutObject` under the prefix |
+| `interval_s` | 60 to 3600 (default 300): how long events collect before an object is written (a full batch of 1,000 goes at once) |
+| **http** | |
+| `url` | `https://…`; plain `http://` only to a private address or an internal name |
+| `batch_size` | events per request, 1 to 500 (default 100) |
+| `headers` | up to 10 headers, e.g. `{"Authorization": "Bearer …"}`; values are write-only |
+
+```sh
+curl -X PUT $FLOTILA/api/audit-stream/sinks/siem -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"syslog","address":"siem.example.com:6514","types":["audit"],"facility":"authpriv"}'
+```
+
+Credentials (the TLS client key, the S3 keys, the HTTP header values) are
+never shown again. The API says which are set (`has_client_key`,
+`has_access_key`, `has_secret_key`, `header_names`); a PUT that leaves
+one out keeps it while the kind stays the same, `""` removes it. In
+`headers`, an empty value keeps the stored value of that header, and a
+header left out is removed. Stored headers only go where they were set
+for: a PUT that changes the URL's scheme, host or port must send their
+values again (422 otherwise).
+
+### What a sink receives
+
+Every event as the log keeps it, the same JSON as
+[the export](#integrity-the-hash-chain), with `seq`, `prev` and `hash`:
+the receiver can check the chain and see a gap.
+
+- **syslog**: one RFC 5424 message per event, framed by octet counting
+  (RFC 6587, as RFC 5425 for TLS):
+  `<PRI>1 <time> flotila flotila - <type> - <event JSON>`. The severity is warning (4) for failures,
+  refused requests (`status` 400 and above) and firing alerts, notice
+  (5) otherwise. One connection per batch of up to 200 events.
+- **s3**: one object per batch,
+  `<prefix>YYYY/MM/DD/HH/<first seq>.jsonl` (`application/x-ndjson`): the
+  hour and the `seq` (20 digits) of its first event; a batch never spans
+  two hours.
+- **http**: a POST per batch with the events as JSON lines
+  (`application/x-ndjson`) and `X-Flotila-Sink`, `X-Flotila-First-Seq`,
+  `X-Flotila-Last-Seq`. Any 2xx answer is success; redirects are not
+  followed, nothing waits longer than 20 seconds and only the first 4 KiB
+  of an answer are read.
+
+Connections to loopback, link-local and multicast addresses and to the
+cloud metadata services (169.254.169.254, `fd00:ec2::254`,
+100.100.100.200, 168.63.129.16) are refused, also when a name resolves
+to one.
+
+### Delivery
+
+One control-plane replica streams (a lease), about every 10 seconds. A
+sink's cursor (`flotila/audit-stream/state/<sink>`) moves only after the
+sink accepted a batch, so delivery is **at least once**: when a replica
+dies between a send and writing the cursor, or a TCP connection breaks
+after the data went out, the next round sends the batch again. Receivers
+should drop duplicates by `seq`. S3 objects are named by their first
+event, so a repeated batch overwrites its object instead of adding one.
+
+A failure is tried again after 10 s, 30 s, 1 min, 2 min, then every 5
+minutes, for as long as the sink exists: later events wait, and none is
+given up. The third failure in a row raises `audit_stream_failed` (once
+per failure period; it goes to the notification channels like
+`health_check_failed`). Streaming only reads the log, so a sink that is
+down never slows or blocks the events being recorded; it falls behind.
+The log keeps the newest 10,000 events: when a sink falls further behind
+than that (or stays paused that long), the events it missed are counted
+as `lost`, `audit_stream_failed` says how many, and
+`GET /api/events/export?from=` no longer has them either. Size the batch
+and the interval so that a sink catches up well within that.
+
+`GET /api/audit-stream` lists the sinks with their `state`: `cursor`,
+`sent`, `last_sent`, `lag_events` (events in the log after the cursor),
+`lag_seconds` (the age of the oldest event waiting), `failing`,
+`failing_since`, `attempts`, `next`, `last_error`, `lost`.
 
 ## Webhooks or notifications?
 

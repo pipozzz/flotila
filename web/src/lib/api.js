@@ -553,6 +553,10 @@ export const api = {
   events: (params = {}) => req('GET', '/api/events' + (Object.keys(params).length ? '?' + new URLSearchParams(params) : '')),
   // The hash chain of the event log (admin): check it, export it as JSON lines.
   verifyEvents: () => req('GET', '/api/events/verify'),
+  auditSinks: () => req('GET', '/api/audit-stream'),
+  putAuditSink: (name, body) => req('PUT', `/api/audit-stream/sinks/${enc(name)}`, body),
+  deleteAuditSink: (name) => req('DELETE', `/api/audit-stream/sinks/${enc(name)}`),
+  testAuditSink: (name) => req('POST', `/api/audit-stream/sinks/${enc(name)}/test`),
   exportEvents: () => req('GET', '/api/events/export', undefined, { raw: true }).then((r) => r.text()),
   // Signed outgoing webhooks of a project (admin). The secret comes back
   // only from a create or rotate_secret.
