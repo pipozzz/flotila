@@ -7,6 +7,7 @@
   import Backups from '../components/Backups.svelte'
   import Metrics from '../components/Metrics.svelte'
   import History from '../components/History.svelte'
+  import Notes from '../components/Notes.svelte'
   import Copy from '../components/Copy.svelte'
   import DangerZone from '../components/DangerZone.svelte'
   import PointInTime from '../components/PointInTime.svelte'
@@ -272,6 +273,7 @@
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
         <History kind="dbs" {id} />
       </section>
+      <Notes kind="dbs" {id} class="mt-6" />
       <div class="mt-6 grid gap-6 lg:grid-cols-2">
         <section class="card overflow-hidden lg:col-span-2" aria-labelledby="h-inst">
           <div class="flex flex-wrap items-center gap-x-6 gap-y-1 border-b border-line px-5 py-3">

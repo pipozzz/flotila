@@ -61,6 +61,7 @@
     domain: { group: 'Domains', icon: 'globe' },
     status_page: { group: 'Status pages', icon: 'list' },
     check: { group: 'Uptime checks', icon: 'clock' },
+    note: { group: 'Notes', icon: 'list' },
     team: { group: 'Teams', icon: 'users' },
     user: { group: 'Users', icon: 'users' },
   }

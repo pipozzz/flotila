@@ -2,7 +2,8 @@ package server
 
 // Global search (GET /api/search): projects, environments, apps, their
 // services and domains, databases, status pages, uptime checks, and for
-// admins users and teams, by name. Scoped exactly like the list endpoints
+// admins users and teams, by name; the text of app and database notes
+// (notes.go), ranked at most as a word match so names come first. Scoped exactly like the list endpoints
 // (identity.sees per record; users and teams only for admins), read with
 // stale reads, one pass over the records: no Nomad job or allocation calls.
 // The UI's command palette, `flotila open TERM` and MCP `search` use it.
@@ -39,7 +40,7 @@ const (
 )
 
 // searchTypes orders the types at equal rank (what people look for most).
-var searchTypes = []string{"app", "database", "project", "environment", "service", "domain", "status_page", "check", "team", "user"}
+var searchTypes = []string{"app", "database", "project", "environment", "service", "domain", "status_page", "check", "note", "team", "user"}
 
 type searchResult struct {
 	Type        string `json:"type"`
@@ -247,10 +248,13 @@ func (s *Server) searchFor(id identity, q string, limit int) ([]searchResult, bo
 	if err != nil {
 		return nil, false, err
 	}
+	owners := map[string]searchResult{} // note owners the caller sees, by ID
 	for _, a := range readEach(visible(appIDs), s.store.GetSpec) {
 		if !id.sees(a.Project) {
 			continue
 		}
+		owners[a.ID] = searchResult{Title: a.Name, Subtitle: "app · " + where(a.Project, a.Environment), URL: "#/apps/" + url.PathEscape(a.ID),
+			Project: a.Project, Environment: a.Environment}
 		u := "#/apps/" + url.PathEscape(a.ID)
 		ss.add(bestRank(ql, a.Name, path(a.Project, a.Environment, a.Name)), searchResult{Type: "app", ID: a.ID, Title: a.Name,
 			Subtitle: where(a.Project, a.Environment), URL: u, Project: a.Project, Environment: a.Environment})
@@ -279,8 +283,22 @@ func (s *Server) searchFor(id identity, q string, limit int) ([]searchResult, bo
 		if !id.sees(d.Project) {
 			continue
 		}
+		owners[d.ID] = searchResult{Title: d.Name, Subtitle: "database · " + where(d.Project, d.Environment), URL: "#/dbs/" + url.PathEscape(d.ID),
+			Project: d.Project, Environment: d.Environment}
 		ss.add(bestRank(ql, d.Name, path(d.Project, d.Environment, d.Name)), searchResult{Type: "database", ID: d.ID, Title: d.Name,
 			Subtitle: d.Kind + " · " + where(d.Project, d.Environment), URL: "#/dbs/" + url.PathEscape(d.ID), Project: d.Project, Environment: d.Environment})
+	}
+
+	// Notes of the apps and databases above (one read per note).
+	noteIDs, err := s.store.NoteIDs()
+	if err != nil {
+		return nil, false, err
+	}
+	noteIDs = slices.DeleteFunc(noteIDs, func(x string) bool { _, ok := owners[x]; return !ok })
+	for _, n := range readEach(noteIDs, s.store.GetNoteStale) {
+		o := owners[n.ID]
+		ss.add(min(matchRank(ql, n.Text), rankWord), searchResult{Type: "note", ID: n.ID, Title: o.Title + " notes",
+			Subtitle: noteSnippet(n.Text, ql, 80), URL: o.URL, Project: o.Project, Environment: o.Environment})
 	}
 
 	pages, err := s.store.ListStatusPages()

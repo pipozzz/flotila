@@ -14,6 +14,7 @@
   import Scale from '../components/Scale.svelte'
   import Metrics from '../components/Metrics.svelte'
   import History from '../components/History.svelte'
+  import Notes from '../components/Notes.svelte'
   import AppMetrics from '../components/AppMetrics.svelte'
   import Verification from '../components/Verification.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
@@ -452,6 +453,7 @@
         <h2 id="h-hist" class="mb-1 text-[15px] font-semibold">History</h2>
         <History kind="apps" {id} />
       </section>
+      <Notes kind="apps" {id} class="mt-8" />
 
       <section class="mt-8" aria-labelledby="h-cm">
         <h2 id="h-cm" class="mb-1 text-[15px] font-semibold">Custom metrics</h2>

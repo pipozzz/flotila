@@ -539,6 +539,11 @@ export const api = {
   patchApp: (id, body) => req('PATCH', `/api/apps/${enc(id)}`, body),
   // Env history: versions with key names (never values); restore = PATCH env_restore.
   envHistory: (id) => req('GET', `/api/apps/${enc(id)}/env/history`),
+  // Notes of an app or a database (kind 'apps' | 'dbs'): Markdown, previous versions kept.
+  notes: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/notes`),
+  // {text, version?} → the note (409 when someone else saved after version)
+  putNotes: (kind, id, body) => req('PUT', `/api/${kind}/${enc(id)}/notes`, body),
+  noteVersion: (kind, id, v) => req('GET', `/api/${kind}/${enc(id)}/notes/versions/${v}`),
   restoreEnv: (id, version) => req('PATCH', `/api/apps/${enc(id)}`, { env_restore: version }),
   // CI trust rules (keyless deploys from GitHub Actions / GitLab CI).
   ciTrust: (project) => req('GET', `/api/projects/${enc(project)}/ci-trust`),

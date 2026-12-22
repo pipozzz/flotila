@@ -3005,6 +3005,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/logout') { signedIn = false; return null }
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
   { const v = volumesMock(method, p); if (v !== undefined) return v }
+  { const v = notesMock(method, p, body); if (v !== undefined) return v }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
     if (!name) return envGroups.filter((g) => g.project === project).map(groupView)
@@ -5667,6 +5668,48 @@ function costReportCSV(r) {
 
 // Global search over the mock's records, ranked like the server
 // (internal/server/search.go): exact > prefix > word start > anywhere.
+// Notes per app and database (Markdown, the previous 10 versions kept).
+const notesMockState = {
+  'shop--production--web': {
+    text: '# Runbook\n\nOwners: **payments team** (#shop-oncall).\n\n## When checkout errors spike\n\n1. Look at the `api` logs for `stripe` timeouts.\n2. Roll back with `flotila rollback shop/production/web`.\n3. Page Eva if it lasts more than 10 minutes.\n\nDashboards: [Grafana](https://grafana.example.com/d/shop) and [Stripe status](https://status.stripe.com).',
+    versions: [
+      { version: 2, by: 'peter', updated: hoursBack(24 * 3), text: '# Runbook\n\nOwners: payments team.\n\nRoll back with `flotila rollback shop/production/web`.' },
+      { version: 1, by: 'eva', updated: hoursBack(24 * 30), text: 'Owners: payments team.' },
+    ],
+    version: 3, by: 'eva', updated: hoursBack(5),
+  },
+  'shop--production--main': {
+    text: 'Primary for orders. **Never** run `VACUUM FULL` during the day.\n\n- Replica `main--ro` serves the reports\n- Restore drills every Sunday',
+    versions: [], version: 1, by: 'peter', updated: hoursBack(24 * 12),
+  },
+}
+function noteView(id) {
+  const n = notesMockState[id]
+  const kind = dbs.some((d) => d.id === id) ? 'database' : 'app'
+  if (!n) return { kind, id, text: '', version: 0, history: [] }
+  return { kind, id, text: n.text, version: n.version, by: n.by, updated: n.updated,
+    history: n.versions.map(({ text, ...v }) => ({ ...v, bytes: text.length })) }
+}
+function notesMock(method, p, body) {
+  const m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/notes(?:\/versions\/(\d+))?$/)
+  if (!m) return undefined
+  const id = decodeURIComponent(m[2])
+  if (!(m[1] === 'apps' ? apps : dbs).some((x) => x.id === id)) fail(404, 'not found')
+  if (m[3]) {
+    const v = notesMockState[id]?.versions.find((x) => x.version === +m[3]) ?? fail(404, 'version not kept')
+    return { ...v, bytes: v.text.length }
+  }
+  if (method === 'GET') return noteView(id)
+  const text = (body?.text ?? '').replace(/\r\n/g, '\n').trimEnd()
+  if (new TextEncoder().encode(text).length > 32 << 10) fail(422, 'text: at most 32 KiB')
+  const cur = notesMockState[id] ?? { text: '', versions: [], version: 0 }
+  if (body?.version != null && body.version !== cur.version) fail(409, `the note was changed meanwhile (version ${cur.version} by ${cur.by}); reload it`)
+  if (cur.text === text) return noteView(id)
+  const versions = cur.version ? [{ version: cur.version, by: cur.by, updated: cur.updated, text: cur.text }, ...cur.versions].slice(0, 10) : []
+  notesMockState[id] = { text, versions, version: cur.version + 1, by: me.name, updated: new Date().toISOString() }
+  return noteView(id)
+}
+
 function mockSearch(q, limit) {
   q = q.trim()
   if (!q) fail(400, 'q: what to search for')
@@ -5686,7 +5729,7 @@ function mockSearch(q, limit) {
   }
   const best = (...keys) => Math.max(0, ...keys.map(rank))
   const names = ['', 'substring', 'word', 'prefix', 'exact']
-  const types = ['app', 'database', 'project', 'environment', 'service', 'domain', 'status_page', 'check', 'team', 'user']
+  const types = ['app', 'database', 'project', 'environment', 'service', 'domain', 'status_page', 'check', 'note', 'team', 'user']
   const by = {}
   const add = (r, x) => { if (r > 0) (by[x.type] ??= []).push({ ...x, match: names[r], rank: r }) }
   const where = (p, e) => `${p} / ${e}`
@@ -5707,6 +5750,13 @@ function mockSearch(q, limit) {
     add(best(d.name, paths ? `${d.project}/${d.environment}/${d.name}` : ''), { type: 'database', id: d.id, title: d.name, subtitle: `${d.kind} · ${where(d.project, d.environment)}`, url: `#/dbs/${enc(d.id)}`, project: d.project, environment: d.environment })
   for (const p of statusPagesMock)
     add(best(p.name, p.title, p.domain), { type: 'status_page', id: p.name, title: p.title || p.name, subtitle: `status page · ${p.project}`, url: `#/uptime/pages/${enc(p.name)}`, project: p.project })
+  for (const [id, n] of Object.entries(notesMockState)) {
+    const o = apps.find((a) => a.id === id) ?? dbs.find((d) => d.id === id)
+    if (!o || !n.text) continue
+    const i = Math.max(0, n.text.toLowerCase().indexOf(ql) - 25), snip = n.text.slice(i, i + 80).split(/\s+/).join(' ')
+    add(Math.min(rank(n.text), 2), { type: 'note', id, title: `${o.name} notes`, subtitle: (i > 0 ? '…' : '') + snip + (i + 80 < n.text.length ? '…' : ''),
+      url: `#/${apps.includes(o) ? 'apps' : 'dbs'}/${enc(id)}`, project: o.project, environment: o.environment })
+  }
   for (const c of checksMock)
     add(best(c.name, c.target), { type: 'check', id: c.id, title: c.name, subtitle: `${c.type} check · ${c.project}`, url: `#/uptime/checks/${enc(c.id)}`, project: c.project })
   if (me.role === 'admin') {

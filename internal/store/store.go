@@ -215,6 +215,9 @@ func (s *Store) Delete(id string) error {
 	if err := s.deleteFiles(id); err != nil {
 		return err
 	}
+	if err := s.DeleteNote(id); err != nil {
+		return err
+	}
 	_, err := s.c.Variables().Delete(appPrefix+id, nil)
 	return err
 }
