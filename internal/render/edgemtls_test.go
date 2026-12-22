@@ -82,7 +82,9 @@ func TestEdgeClientAuth(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(site, "@flotila_cc0 vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$") ||
+	if !strings.Contains(site, "@flotila_cc0 {\n") ||
+		!strings.Contains(site, "vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$") ||
+		!strings.Contains(site, "not vars {http.request.tls.client.fingerprint} e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855") ||
 		!strings.Contains(site, "request_header @flotila_cc0 X-Client-Cert-Subject") {
 		t.Fatalf("a: header only with a verified certificate:\n%s", site)
 	}

@@ -480,7 +480,12 @@ job "flotila-edge" {
               request_header -*cert_issuer*
               request_header -*cert-fingerprint*
               request_header -*cert_fingerprint*
-              @flotila_cc{{ $i }} vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$
+              # Only with a certificate: without one Caddy's fingerprint is
+              # the SHA-256 of nothing (e3b0c442...), never a client's.
+              @flotila_cc{{ $i }} {
+                vars_regexp {http.request.tls.client.fingerprint} ^[0-9a-f]+$
+                not vars {http.request.tls.client.fingerprint} e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+              }
               request_header @flotila_cc{{ $i }} X-Client-Cert-Subject "{http.request.tls.client.subject}"
               request_header @flotila_cc{{ $i }} X-Client-Cert-Issuer "{http.request.tls.client.issuer}"
               request_header @flotila_cc{{ $i }} X-Client-Cert-Fingerprint "{http.request.tls.client.fingerprint}"
