@@ -598,6 +598,11 @@ type GitSource struct {
 	// BuildKit secrets (RUN --mount=type=secret,id=NAME), never as values
 	// in the record, the job spec, the build log or the image.
 	BuildSecrets []string `json:"build_secrets,omitempty"`
+	// Platforms: build a multi-platform image (an index) for these
+	// platforms, e.g. linux/amd64 and linux/arm64 (app/platforms.go); the
+	// app then runs only on nodes of their architectures. Empty: the
+	// build node's platform, any node.
+	Platforms []string `json:"platforms,omitempty"`
 }
 
 // Build image retention: the default and the bounds of keep_images.
@@ -843,6 +848,7 @@ func (a *App) Validate() error {
 			errs = append(errs, fmt.Errorf("source.keep_images: 1 to %d (0 or omitted: the cluster default)", MaxKeepImages))
 		}
 		errs = append(errs, g.validateBuildArgs()...)
+		errs = append(errs, g.validatePlatforms()...)
 	}
 	if len(a.Release) > 64 || (len(a.Release) > 0 && a.Release[0] == "") {
 		errs = append(errs, errors.New(`release: 1 to 64 arguments, e.g. ["bin/rails", "db:migrate"]`))

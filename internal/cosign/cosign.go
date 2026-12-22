@@ -13,6 +13,7 @@
 package cosign
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -358,6 +359,29 @@ func Attach(ctx context.Context, c *registry.Client, image, digest string, k *ec
 	out, _ := json.Marshal(manifest{SchemaVersion: 2, MediaType: manifestType,
 		Config: descriptor{MediaType: configType, Size: len(cfg), Digest: cd}, Layers: layers})
 	return c.PutManifest(ctx, image, SignatureTag(digest), manifestType, out)
+}
+
+// AttachAll signs the image at digest and, when it is an image index (a
+// multi-platform build), each platform's image too (cosign sign
+// --recursive): a deploy verifies the index it pins, a node or a tool
+// that resolved one platform's digest finds that signed as well. It
+// returns the digests signed.
+func AttachAll(ctx context.Context, c *registry.Client, image, digest string, k *ecdsa.PrivateKey) ([]string, error) {
+	if err := Attach(ctx, c, image, digest, k); err != nil {
+		return nil, err
+	}
+	signed := []string{digest}
+	ps, err := c.PlatformManifests(ctx, image, digest)
+	if err != nil {
+		return signed, err
+	}
+	for _, p := range ps {
+		if err := Attach(ctx, c, image, p.Digest, k); err != nil {
+			return signed, fmt.Errorf("%s: %w", cmp.Or(p.Platform, short(p.Digest)), err)
+		}
+		signed = append(signed, p.Digest)
+	}
+	return signed, nil
 }
 
 func short(digest string) string {

@@ -36,6 +36,7 @@ type sourceModel struct {
 	KeepImages   types.Int64  `tfsdk:"keep_images"`
 	BuildArgs    types.Map    `tfsdk:"build_args"`
 	BuildSecrets types.List   `tfsdk:"build_secrets"`
+	Platforms    types.List   `tfsdk:"platforms"`
 	WatchPaths   types.List   `tfsdk:"watch_paths"`
 	FromApp      types.String `tfsdk:"from_app"`
 }
@@ -554,6 +555,7 @@ type apiApp struct {
 		KeepImages   int64             `json:"keep_images,omitempty"`
 		BuildArgs    map[string]string `json:"build_args,omitempty"`
 		BuildSecrets []string          `json:"build_secrets,omitempty"`
+		Platforms    []string          `json:"platforms,omitempty"`
 		WatchPaths   []string          `json:"watch_paths,omitempty"`
 		FromApp      string            `json:"from_app,omitempty"`
 	} `json:"source,omitempty"`
@@ -665,6 +667,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 				Description: "Plain build arguments (name = value): --build-arg for a Dockerfile, variables of the Railpack plan. Shown in deploy diffs; use build_secrets for credentials."},
 			"build_secrets": schema.ListAttribute{Optional: true, ElementType: types.StringType,
 				Description: "Names of the app's env keys given to the build as BuildKit secrets (RUN --mount=type=secret,id=NAME): never in the image, the job or the build log."},
+			"platforms": schema.ListAttribute{Optional: true, ElementType: types.StringType,
+				Description: "Build a multi-platform image (an image index) for these platforms, at most 4 of linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6, linux/386, linux/ppc64le, linux/s390x, linux/riscv64; the app then runs only on nodes of their architectures. Platforms the build node does not run natively need QEMU binfmt handlers on it. Empty: the build node's platform."},
 			"dockerfile":  schema.StringAttribute{Optional: true},
 			"context":     schema.StringAttribute{Optional: true, Description: "Subdirectory."},
 			"config_path": schema.StringAttribute{Optional: true, Description: "A file in the repository (e.g. flotila.yaml) whose services, cron, release and env are applied with each build. Leave what it sets out of this resource, or plans will show the difference."},
@@ -873,6 +877,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if v := strList(ctx, m.Source.BuildSecrets); len(v) > 0 {
 			src["build_secrets"] = v
+		}
+		if v := strList(ctx, m.Source.Platforms); len(v) > 0 {
+			src["platforms"] = v
 		}
 		for k, v := range map[string]types.String{"ref": m.Source.Ref, "dockerfile": m.Source.Dockerfile, "context": m.Source.Context, "config_path": m.Source.ConfigPath, "token": m.Source.Token, "github": m.Source.GitHub, "git": m.Source.Git, "from_app": m.Source.FromApp} {
 			if p := strPtr(v); p != nil && *p != "" {
@@ -1112,7 +1119,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			m.Source.Token = prior.Token
 		} else {
 			pr = sourceModel{Repo: types.StringNull(), Ref: types.StringNull(), Dockerfile: types.StringNull(), Context: types.StringNull(), ConfigPath: types.StringNull(), GitHub: types.StringNull(), Git: types.StringNull(), Upload: types.BoolNull(), Cache: types.BoolNull(), KeepImages: types.Int64Null(),
-				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull()}
+				BuildArgs: types.MapNull(types.StringType), BuildSecrets: types.ListNull(types.StringType), Platforms: types.ListNull(types.StringType), WatchPaths: types.ListNull(types.StringType), FromApp: types.StringNull()}
 		}
 		m.Source.Repo = optString(a.Source.Repo, pr.Repo)
 		m.Source.Upload = pr.Upload
@@ -1134,6 +1141,7 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		m.Source.WatchPaths = listOf(a.Source.WatchPaths, pr.WatchPaths)
 		m.Source.BuildArgs = mapOf(a.Source.BuildArgs, pr.BuildArgs)
 		m.Source.BuildSecrets = listOf(a.Source.BuildSecrets, pr.BuildSecrets)
+		m.Source.Platforms = listOf(a.Source.Platforms, pr.Platforms)
 		m.Source.GitHub = optString(a.Source.GitHub, pr.GitHub)
 		m.Source.Git = optString(a.Source.Git, pr.Git)
 		m.Source.FromApp = optString(a.Source.FromApp, pr.FromApp)

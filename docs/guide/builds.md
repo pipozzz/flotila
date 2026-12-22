@@ -162,6 +162,69 @@ Set them in the app form under *Build arguments* and *Build secrets*, in
 [private repositories](#private-repositories)) and cannot be a build
 secret.
 
+## Multi-platform builds
+
+A cluster with nodes of more than one CPU architecture (say x86 servers and
+cheaper ARM ones) needs images for each. `source.platforms` makes every
+build produce one image index with an image per platform:
+
+```yaml
+apps:
+  web:
+    source:
+      repo: https://github.com/acme/web
+      platforms: [linux/amd64, linux/arm64]
+```
+
+- **Platforms**: at most 4 of `linux/amd64`, `linux/arm64`, `linux/arm/v7`,
+  `linux/arm/v6`, `linux/386`, `linux/ppc64le`, `linux/s390x` and
+  `linux/riscv64`. Without `platforms` a build makes an image for the build
+  node's own platform, and the app may run on any node, as before.
+- **Placement**: the app's services (and its cron jobs, release command and
+  one-off runs) run only on nodes whose architecture is one of the
+  platforms' (Nomad's `${attr.cpu.arch}`: `amd64`, `arm64`, `arm`, ...).
+  Saving the app is refused (422) when a service's pool has nodes but none
+  of a listed architecture; a pool served by an
+  [autoscaling group](/guide/cluster) is not checked, since its servers'
+  architecture shows only once they join. The Cluster page shows each
+  node's architecture, and the app form lists the architectures per pool.
+- **The build node needs QEMU** for every platform it does not run
+  natively: BuildKit runs those build steps under emulation through the
+  kernel's binfmt handlers. Register them once on each node that runs
+  builds (they last until a reboot; run it from a boot unit to keep them):
+
+  ```sh
+  docker run --privileged --rm tonistiigi/binfmt --install all
+  ```
+
+  Each build first asks BuildKit which platforms it can build
+  (`buildctl debug workers`) and fails at once with a message naming the
+  missing platform and the node when one is not available, rather than
+  midway through the build. Emulated steps are slow (a compile can take
+  several times longer); a native build node per architecture is not
+  needed.
+- **Builders**: the Dockerfile and static-site builders build each platform
+  from the same Dockerfile (base images must exist for each platform, as
+  the official ones do; `ARG TARGETPLATFORM`/`TARGETARCH` tell a step which
+  one it builds). Railpack gets the same platform option through its
+  BuildKit frontend.
+- **Registry, retention and signatures**: the build registry stores the
+  index and the platforms' images; the [Images](#build-images) card lists
+  an index's platforms and counts its size over all of them, and retention
+  deletes an index (the registry's garbage collection then frees its
+  platforms' images) together with the signatures of the index and of its
+  images. A project that [signs builds](/guide/signatures) signs the index
+  and each platform's image (`cosign sign --recursive`); deploys verify and
+  pin the index's digest, and Docker on each node pulls its own platform.
+- An app that [deploys another app's builds](#apps-that-deploy-another-app-s-builds)
+  takes no `platforms` of its own and gets no architecture constraint: pin
+  it with a [placement](/guide/placement) pool when its source app's
+  platforms do not cover every node.
+
+Set them in the app form under *Platforms*, in `flotila.yaml`, or in
+Terraform (`source.platforms`). Changing them takes effect with the next
+build: until then the running image is the earlier one.
+
 ## Builders
 
 `source.builder` picks how the image is made:

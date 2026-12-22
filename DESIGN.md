@@ -890,6 +890,32 @@ data, so only the project's admins get them.
   it both become secrets (`railpack prepare --env`, values from the env
   or the files). A missing name is refused at save (422), and checked
   again at build start since env groups can change in between.
+- Multi-platform builds (`source.platforms`; `app/platforms.go`,
+  `render/buildargs.go` `platformFlags`, `render/placement.go`
+  `archConstraint`, `server/platforms.go`): one BuildKit build with
+  `--opt platform=a,b` pushes an image index, rather than one build job
+  per platform on a native node: no node of each architecture is needed
+  to build, at the price of QEMU emulation, which the build node must
+  have (binfmt handlers; flotila does not install them, since that needs
+  a privileged container on the host). The build checks
+  `buildctl debug workers` first, so a missing emulator fails in seconds
+  with the platform and the node named instead of an exec format error
+  deep in a step. Placement follows the platforms (a constraint on
+  `${attr.cpu.arch}`, Go's architecture names, mapped from the allow
+  list), not the image's actual index: the constraint applies from the
+  next deploy, so an image built before the platforms changed may meet a
+  node it does not run on until the next build. Without platforms nothing
+  is constrained, as before, although a native build only runs on its
+  own architecture: a mixed cluster opts in. The save check only refuses
+  pools that have nodes and none of the architectures; autoscaled pools
+  are trusted because their servers' architecture is unknown until they
+  join. Followers (`from_app`) get no constraint since the render sees
+  only their own record. Signing covers the index and each platform's
+  manifest (cosign's `--recursive`), so a verifier that resolved one
+  platform's digest also finds a signature; retention deletes only the
+  index and leaves the platform manifests to the registry's garbage
+  collection (a platform manifest may be shared by a kept index), but
+  removes their `.sig` tags when no kept index has them.
 - Builder `auto` (default): the Dockerfile when the context has one,
   Railpack otherwise. Railpack (CLI pinned by version and sha256, downloaded
   by the build; its BuildKit frontend image at the same version) writes a

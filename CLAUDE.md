@@ -934,7 +934,18 @@ runs in `flotila/db-refresh/<db>` (last 20), `db_refreshed`/
 for a protected environment on save and at each start; Backups tab card,
 form section, `flotila db refresh [-status]`, Terraform `refresh`;
 `app/dbrefresh.go`, `server/dbrefresh.go`, `store/dbrefresh.go`,
-`DbRefresh.svelte`, docs/guide/databases.md).
+`DbRefresh.svelte`, docs/guide/databases.md);
+multi-platform builds (a git source's `platforms`: at most 4 of an allow
+list, `--opt platform=` to BuildKit for an image index, the build checks
+`buildctl debug workers` first and names the missing QEMU binfmt handler;
+services, cron, release and runs constrained to `${attr.cpu.arch}` of the
+platforms, putApp refuses pools with nodes of none of them (autoscaled
+pools trusted), node `arch` on the Cluster page and `archs` in
+`/api/pools`; retention lists an index's platforms and drops its platform
+manifests' `.sig` tags, signed builds sign the index and each platform
+(`cosign.AttachAll`); followers get no constraint; Terraform
+`source.platforms`; `app/platforms.go`, `render/buildargs.go`,
+`render/placement.go`, `server/platforms.go`, docs/guide/builds.md).
 
 What is planned next: the open GitHub issues.
 

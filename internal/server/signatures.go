@@ -152,10 +152,11 @@ func (s *Server) signBuild(ctx context.Context, a *app.App, image string) error 
 	if err != nil {
 		return fmt.Errorf("sign %s: %w", image, err)
 	}
-	if err := cosign.Attach(ctx, c, image, digest, k); err != nil {
+	signed, err := cosign.AttachAll(ctx, c, image, digest, k)
+	if err != nil {
 		return fmt.Errorf("sign %s: %w", image, err)
 	}
-	slog.Info("signed build", "app", a.ID, "image", image, "digest", digest)
+	slog.Info("signed build", "app", a.ID, "image", image, "digest", digest, "manifests", len(signed))
 	return nil
 }
 

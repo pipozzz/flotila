@@ -144,3 +144,33 @@ func TestVerifyKeylessBundle(t *testing.T) {
 		t.Fatalf("other identity: %v", err)
 	}
 }
+
+// A multi-platform build's index is signed with each platform's image.
+func TestAttachAllIndex(t *testing.T) {
+	reg := regtest.New()
+	defer reg.Close()
+	c := &registry.Client{}
+	ctx := context.Background()
+	repo := reg.Host() + "/acme/web"
+	idx, kids := reg.PutIndex("acme/web", "1", map[string][]byte{
+		"linux/amd64": []byte(`{"schemaVersion":2,"layers":[{"size":1}]}`),
+		"linux/arm64": []byte(`{"schemaVersion":2,"layers":[{"size":2}]}`)})
+	priv, pubPEM, _ := GenerateKey()
+	k, _ := ParsePrivateKey(priv)
+	pub, _ := ParsePublicKey(pubPEM)
+	signed, err := AttachAll(ctx, c, repo+":1", idx, k)
+	if err != nil || len(signed) != 3 || signed[0] != idx {
+		t.Fatalf("signed %v %v", signed, err)
+	}
+	pol := Policy{Keys: []Key{{Name: "project", Pub: pub}}}
+	for _, ref := range []string{repo + ":1", repo + "@" + kids["linux/amd64"], repo + "@" + kids["linux/arm64"]} {
+		if v, err := Verify(ctx, c, ref, pol); err != nil || v.Key != "project" {
+			t.Fatalf("%s: %+v %v", ref, v, err)
+		}
+	}
+	// A single image: just itself.
+	one := reg.PutImage("acme/web", "2", []byte(`{"schemaVersion":2,"layers":[]}`))
+	if signed, err := AttachAll(ctx, c, repo+":2", one, k); err != nil || len(signed) != 1 {
+		t.Fatalf("single: %v %v", signed, err)
+	}
+}

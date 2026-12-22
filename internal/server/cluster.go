@@ -40,11 +40,13 @@ type clusterNode struct {
 	Docker     string     `json:"docker_version,omitempty"`
 	DockerOK   bool       `json:"docker_healthy"`
 	OS         string     `json:"os,omitempty"`
-	CPU        int64      `json:"cpu"` // MHz schedulable
-	CPUUsed    int64      `json:"cpu_used"`
-	Memory     int64      `json:"memory_mb"`
-	MemoryUsed int64      `json:"memory_used_mb"`
-	Allocs     int        `json:"allocs"` // running or pending
+	// Arch: the node's cpu.arch (Go's names: amd64, arm64; source.platforms).
+	Arch       string `json:"arch,omitempty"`
+	CPU        int64  `json:"cpu"` // MHz schedulable
+	CPUUsed    int64  `json:"cpu_used"`
+	Memory     int64  `json:"memory_mb"`
+	MemoryUsed int64  `json:"memory_used_mb"`
+	Allocs     int    `json:"allocs"` // running or pending
 	// The node agent (bootstrap.sh) that carries out upgrades; nil: none.
 	Agent *store.Agent `json:"agent,omitempty"`
 }
@@ -139,6 +141,7 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 			n.PublicIP = full.Meta[publicIPMeta]
 			n.Consul = full.Attributes["consul.version"]
 			n.OS = strings.TrimSpace(full.Attributes["os.name"] + " " + full.Attributes["os.version"])
+			n.Arch = full.Attributes["cpu.arch"]
 			if ds := full.DrainStrategy; ds != nil {
 				n.Drain = &drainView{Deadline: ds.ForceDeadline, Started: ds.StartedAt}
 			}

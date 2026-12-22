@@ -19,10 +19,17 @@ var ErrDeleteUnsupported = errors.New("the registry does not allow deleting imag
 
 // Described is a tag's manifest digest and the image's size: config and
 // layers, summed over the platforms of an index (attestations left out).
+// An index (a multi-platform build) also lists its platforms' manifests.
 type Described struct {
-	Digest string
-	Size   int64
+	Digest    string
+	Size      int64
+	Platforms []string // os/arch[/variant] of an index's images
+	Children  []string // their manifest digests
 }
+
+// maxIndexChildren bounds the manifests of an index read (BuildKit pairs
+// each platform's image with an attestation manifest).
+const maxIndexChildren = 16
 
 type ociManifest struct {
 	MediaType string `json:"mediaType"`
@@ -32,10 +39,65 @@ type ociManifest struct {
 	Layers []struct {
 		Size int64 `json:"size"`
 	} `json:"layers"`
-	Manifests []struct {
-		Digest      string            `json:"digest"`
-		Annotations map[string]string `json:"annotations"`
-	} `json:"manifests"`
+	Manifests []indexEntry `json:"manifests"`
+}
+
+type indexEntry struct {
+	Digest      string            `json:"digest"`
+	Annotations map[string]string `json:"annotations"`
+	Platform    *struct {
+		OS           string `json:"os"`
+		Architecture string `json:"architecture"`
+		Variant      string `json:"variant"`
+	} `json:"platform"`
+}
+
+// attestation: a BuildKit attestation manifest (provenance, SBOM) of an
+// index, not an image of a platform.
+func (e indexEntry) attestation() bool {
+	return e.Annotations["vnd.docker.reference.type"] != "" ||
+		e.Platform != nil && e.Platform.OS == "unknown" && e.Platform.Architecture == "unknown"
+}
+
+// platform is the entry's os/arch[/variant] ("" when not given).
+func (e indexEntry) platform() string {
+	if e.Platform == nil || e.Platform.OS == "" {
+		return ""
+	}
+	p := e.Platform.OS + "/" + e.Platform.Architecture
+	if e.Platform.Variant != "" {
+		p += "/" + e.Platform.Variant
+	}
+	return p
+}
+
+// PlatformManifest is one platform's image of an index.
+type PlatformManifest struct {
+	Platform string
+	Digest   string
+}
+
+// PlatformManifests lists the platforms' images of the index at digest
+// (attestations left out); nil when the manifest is a single image.
+func (c *Client) PlatformManifests(ctx context.Context, image, digest string) ([]PlatformManifest, error) {
+	b, _, err := c.Manifest(ctx, image, digest)
+	if err != nil {
+		return nil, err
+	}
+	var m ociManifest
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("manifest %s: %w", digest, err)
+	}
+	var out []PlatformManifest
+	for i, e := range m.Manifests {
+		if i >= maxIndexChildren {
+			break
+		}
+		if !e.attestation() && strings.HasPrefix(e.Digest, "sha256:") {
+			out = append(out, PlatformManifest{Platform: e.platform(), Digest: e.Digest})
+		}
+	}
+	return out, nil
 }
 
 // Describe reads the manifest the reference (tag or digest) points to.
@@ -54,11 +116,15 @@ func (c *Client) Describe(ctx context.Context, image, ref string) (Described, er
 		return d, nil
 	}
 	for i, child := range m.Manifests {
-		if i >= 8 {
+		if i >= maxIndexChildren {
 			break
 		}
-		if child.Annotations["vnd.docker.reference.type"] != "" {
-			continue // a BuildKit attestation manifest
+		if child.attestation() {
+			continue
+		}
+		d.Children = append(d.Children, child.Digest)
+		if p := child.platform(); p != "" {
+			d.Platforms = append(d.Platforms, p)
 		}
 		cb, _, err := c.Manifest(ctx, image, child.Digest)
 		if err != nil {

@@ -110,3 +110,34 @@ func TestImageRetentionPrune(t *testing.T) {
 		t.Fatalf("orphan delete %v", p.Delete)
 	}
 }
+
+// Multi-platform builds push an image index: retention deletes the index
+// and the tag signatures of it and of its platforms' images.
+func TestImageRetentionIndex(t *testing.T) {
+	reg := regtest.New()
+	defer reg.Close()
+	ctx := context.Background()
+	rc := &registry.Client{}
+	const name = "shop--prod--web"
+	repo := reg.Host() + "/" + name
+	img := func(n int) []byte {
+		return fmt.Appendf(nil, `{"schemaVersion":2,"config":{"size":10},"layers":[{"size":%d}]}`, n)
+	}
+	oldIdx, oldKids := reg.PutIndex(name, "20261201-101500-abcdef", map[string][]byte{"linux/amd64": img(100), "linux/arm64": img(200)})
+	newIdx, _ := reg.PutIndex(name, "20261202-101500-abcdef", map[string][]byte{"linux/amd64": img(300), "linux/arm64": img(400)})
+	sig := func(d string) string {
+		return reg.PutImage(name, "sha256-"+d[7:]+".sig", fmt.Appendf(nil, `{"schemaVersion":2,"layers":[],"x":%q}`, d))
+	}
+	sigIdx, sigKid := sig(oldIdx), sig(oldKids["linux/arm64"])
+
+	p, err := readRepo(ctx, rc, repo, 1, imageUses{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Images[0].Digest != newIdx || !slices.Equal(p.Images[0].Platforms, []string{"linux/amd64", "linux/arm64"}) || p.Images[0].Size != 720 {
+		t.Fatalf("newest: %+v", p.Images[0])
+	}
+	if !slices.Equal(p.Delete, []string{oldIdx, sigIdx, sigKid}) {
+		t.Fatalf("delete %v, want %v", p.Delete, []string{oldIdx, sigIdx, sigKid})
+	}
+}

@@ -66,9 +66,26 @@ func spreads(p *app.Placement) []*api.Spread {
 	}
 }
 
+// archConstraint keeps a group on nodes of an architecture the app's
+// image was built for (source.platforms; app/platforms.go); nil: any.
+func archConstraint(a *app.App) *api.Constraint {
+	archs := a.Archs()
+	switch len(archs) {
+	case 0:
+		return nil
+	case 1:
+		return &api.Constraint{LTarget: "${attr.cpu.arch}", Operand: "=", RTarget: archs[0]}
+	}
+	return &api.Constraint{LTarget: "${attr.cpu.arch}", Operand: "regexp", RTarget: "^(" + strings.Join(archs, "|") + ")$"}
+}
+
 // batchPool puts an app's one-off jobs (cron, release, runs) in the pool
-// all its services require, if there is one.
+// all its services require, if there is one, and on nodes of the image's
+// architectures.
 func batchPool(job *api.Job, a *app.App) {
+	if c := archConstraint(a); c != nil {
+		job.Constraints = append(job.Constraints, c)
+	}
 	ps := make([]*app.Placement, len(a.Services))
 	for i := range a.Services {
 		ps[i] = a.Services[i].Placement

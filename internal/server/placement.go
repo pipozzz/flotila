@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 
@@ -58,6 +59,8 @@ type poolView struct {
 	Nodes  int    `json:"nodes"`
 	Ready  int    `json:"ready"`
 	Groups int    `json:"autoscaling_groups,omitempty"`
+	// Archs: its nodes' architectures (cpu.arch), for source.platforms.
+	Archs []string `json:"archs,omitempty"`
 }
 
 // listPools: GET /api/pools → node pools with their nodes (for the
@@ -85,6 +88,12 @@ func (s *Server) listPools(w http.ResponseWriter, r *http.Request) {
 	if gs, err := s.store.ListGroups(); err == nil {
 		for _, g := range gs {
 			get(g.NodePool).Groups++
+		}
+	}
+	if archs, err := s.poolArchs(false); err == nil {
+		for pool, as := range archs {
+			p := get(pool)
+			p.Archs = slices.Sorted(maps.Keys(as))
 		}
 	}
 	out := []poolView{}
