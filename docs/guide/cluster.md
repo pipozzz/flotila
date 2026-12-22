@@ -151,6 +151,40 @@ another retries it if that replica stops. From the CLI:
 `flotila nodes maintenance` ([CLI](/guide/cli#node-maintenance)); in the
 API: `POST /api/cluster/nodes/{id}/maintenance`.
 
+## Node meta
+
+**Meta** on a node edits its labels: Nomad node meta such as
+`zone=fsn1-dc14` or `rack=r12`. Services [spread](/guide/placement) over a
+meta key (`placement.spread: zone`), and job constraints read it as
+`${meta.KEY}`. The node row shows its labels (not the edge and public IP
+keys, which it shows already, nor Nomad's own `connect.*`).
+
+The dialog lists every key with where it comes from: **config** (the
+`meta` block of the Nomad agent's configuration file) or **API** (set
+through Nomad's node meta API, here, with `nomad node meta apply` or
+`flotila nodes meta`). An API value can override a config one (the
+config's value is shown next to it); removing a config key hides it
+through the API, and **Restore** sets it again. Changes made here are
+dynamic node meta: Nomad keeps them in the client's state across restarts,
+and they never touch the configuration file.
+
+- New keys are letters, digits and `_` (up to 64), the keys
+  `placement.spread` accepts; values up to 512 characters.
+- Keys starting with `flotila_` (`flotila_edge` decides where the edge
+  runs, `flotila_public_ip` what [edge DNS](/guide/edge#edge-dns)
+  publishes) and `connect.` (Nomad's Consul Connect settings) are
+  reserved: changing one needs a confirmation (`"confirm": true`, the
+  CLI's `-yes`), otherwise 409.
+- The node must be up: its own agent applies the change. The node list
+  shows it within about 10 seconds (Nomad batches meta updates).
+- Every change is in the audit log and the [event log](/guide/events) as
+  `node_meta_changed` (`name`: the node, `detail`: what changed).
+
+From the CLI: `flotila nodes meta NODE key=value key-`
+([CLI](/guide/cli#node-meta)); in the API: `GET` and `PATCH
+/api/cluster/nodes/{id}/meta`. The control plane's ACL policy already has
+`node { policy = "write" }`, which the node meta API needs.
+
 ## Add a node
 
 **Add node** prints a command for a fresh Debian or Ubuntu machine on the

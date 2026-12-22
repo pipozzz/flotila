@@ -807,6 +807,10 @@ export const api = {
   undrainNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}/drain`),
   nodeEligibility: (id, eligible) => req('PUT', `/api/cluster/nodes/${enc(id)}/eligibility`, { eligible }),
   removeNode: (id) => req('DELETE', `/api/cluster/nodes/${enc(id)}`),
+  // A node's meta: { meta, entries: [{ key, value, source: config|api, overrides, removed, reserved }] };
+  // change: { set: {k: v}, unset: [k], confirm } (confirm: reserved flotila_*/connect.* keys).
+  nodeMeta: (id) => req('GET', `/api/cluster/nodes/${enc(id)}/meta`),
+  patchNodeMeta: (id, body) => req('PATCH', `/api/cluster/nodes/${enc(id)}/meta`, body),
   // Scheduled node maintenance: windows (scheduled, active, ended, cancelled, failed).
   nodeMaintenance: () => req('GET', '/api/cluster/maintenance'),
   addNodeMaintenance: (id, body) => req('POST', `/api/cluster/nodes/${enc(id)}/maintenance`, body),

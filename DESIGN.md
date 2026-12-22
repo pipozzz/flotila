@@ -1835,6 +1835,23 @@ at the start, since the cluster may have changed; `force` skips both. A
 rolling upgrade working on the node goes first (the window waits) since
 its step checks that the node is ready and Nomad restarts there.
 
+### Node meta
+`server/nodemeta.go`. Labels go through Nomad's dynamic node meta API
+(`/v1/client/metadata`), not a flotila record: Nomad keeps them in the
+client's state, the scheduler reads them for `spread` and `${meta.*}`
+constraints at once, and they survive a control plane that is gone. The
+cost is that the node must be up (the client applies it) and Node.Info
+lags up to 10 s (the client batches its updates), so reads for the
+dialog and the change's response come from the client, while the node
+list shows Node.Info's merged meta. Removing a configuration key is a
+dynamic null that hides it; the dialog shows it as removed with Restore
+rather than pretending it is gone. Keys flotila sets are limited to the
+placement key format (`app.metaKeyRe`) so a label is always usable by
+`placement.spread`; removing accepts any existing key. `flotila_*` and
+`connect.*` need `confirm` instead of being refused: an admin may move
+the edge or fix a public IP here, but not by a slip. No new ACL: the
+control plane's `node` write (autoscaling, drain) already covers it.
+
 ### Scheduled deploys
 `server/scheduleddeploys.go`, `store/scheduleddeploys.go`. A scheduled
 deploy stores the PATCH body itself, not the app it would produce: it

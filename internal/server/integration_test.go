@@ -19042,6 +19042,74 @@ envVarGroups:
 		}
 	})
 
+	run("node meta", func(t *testing.T) {
+		root.t = t
+		id := fmt.Sprint(get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0, "id"))
+		path := "/api/cluster/nodes/" + id + "/meta"
+		before := root.must(200, "GET", path, nil)
+		if get(before, "node_id") != id || get(before, "entries") == nil {
+			t.Fatalf("meta: %v", before)
+		}
+		// Every key set here is removed again at the end (and on failure).
+		t.Cleanup(func() {
+			if m, _ := get(root.must(200, "GET", path, nil), "meta").(map[string]any); m != nil {
+				var left []string
+				for _, k := range []string{"it_zone", "it_rack", "flotila_it_probe"} {
+					if _, ok := m[k]; ok {
+						left = append(left, k)
+					}
+				}
+				if len(left) > 0 {
+					root.call("PATCH", path, map[string]any{"unset": left, "confirm": true})
+				}
+			}
+		})
+		root.must(422, "PATCH", path, map[string]any{})
+		root.must(422, "PATCH", path, map[string]any{"set": map[string]any{"it.zone": "a"}})
+		root.must(422, "PATCH", path, map[string]any{"unset": []string{"it_never_set"}})
+		root.must(404, "PATCH", "/api/cluster/nodes/00000000-0000-0000-0000-000000000000/meta", map[string]any{"set": map[string]any{"it_zone": "a"}})
+		// A reserved key needs confirm.
+		root.must(409, "PATCH", path, map[string]any{"set": map[string]any{"it_zone": "a", "flotila_it_probe": "x"}})
+		out := root.must(200, "PATCH", path, map[string]any{"set": map[string]any{"it_zone": "a", "it_rack": "r1", "flotila_it_probe": "x"}, "confirm": true})
+		if get(out, "meta", "it_zone") != "a" || get(out, "meta", "flotila_it_probe") != "x" {
+			t.Fatalf("after set: %v", out)
+		}
+		found := false
+		for _, e := range get(out, "entries").([]any) {
+			if get(e, "key") == "flotila_it_probe" {
+				found = get(e, "source") == "api" && get(e, "reserved") == true
+			}
+		}
+		if !found {
+			t.Fatalf("entries: %v", get(out, "entries"))
+		}
+		root.must(200, "PATCH", path, map[string]any{"set": map[string]any{"it_zone": "b"}, "unset": []string{"it_rack"}})
+		if m := get(root.must(200, "GET", path, nil), "meta").(map[string]any); m["it_zone"] != "b" || m["it_rack"] != nil {
+			t.Fatalf("after change: %v", m)
+		}
+		// The node list follows within Nomad's batching (about 10 s).
+		deadline := time.Now().Add(20 * time.Second)
+		for get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0, "meta", "it_zone") != "b" {
+			if time.Now().After(deadline) {
+				t.Fatalf("node list meta: %v", get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0, "meta"))
+			}
+			time.Sleep(time.Second)
+		}
+		// Restore: remove what was set.
+		root.must(409, "PATCH", path, map[string]any{"unset": []string{"it_zone", "flotila_it_probe"}})
+		after := root.must(200, "PATCH", path, map[string]any{"unset": []string{"it_zone", "flotila_it_probe"}, "confirm": true})
+		for _, k := range []string{"it_zone", "it_rack", "flotila_it_probe"} {
+			if v := get(after, "meta", k); v != nil {
+				t.Fatalf("%s left: %v", k, v)
+			}
+		}
+		s.flushEvents()
+		evs := get(root.must(200, "GET", "/api/events?type=node_meta_changed", nil), "events").([]any)
+		if len(evs) < 3 || !strings.Contains(fmt.Sprint(get(evs[0], "detail")), "removed") {
+			t.Fatalf("events: %v", evs)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

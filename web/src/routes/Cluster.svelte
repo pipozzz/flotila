@@ -13,6 +13,7 @@
   import ClusterVolumes from '../components/ClusterVolumes.svelte'
   import ControlPlane from '../components/ControlPlane.svelte'
   import NodeMaintenance from '../components/NodeMaintenance.svelte'
+  import NodeMeta from '../components/NodeMeta.svelte'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
@@ -57,6 +58,10 @@
     act(n, 'drain', () => api.drainNode(n.id, +deadline), `Draining ${n.name}`)
   }
   let maint = $state()
+  let metaDlg = $state()
+  // Meta keys shown on a node's row: not the ones it shows already (edge,
+  // public IP) or Nomad's own connect.* settings.
+  const labelsOf = (n) => Object.entries(n.meta ?? {}).filter(([k]) => k !== 'flotila_edge' && k !== 'flotila_public_ip' && !k.startsWith('connect.')).sort(([a], [b]) => a.localeCompare(b))
   let windows = $state([])
   const windowOf = (n) => windows.find((w) => w.node_id === n.id && w.status === 'active') ?? windows.find((w) => w.node_id === n.id && w.status === 'scheduled')
   let removeOf = $state(null)
@@ -195,6 +200,15 @@
                     <span class="rounded bg-info/10 px-1.5 py-px text-[11px] font-medium text-info" title="{d.vendor}/{d.type}: {d.healthy} of {d.count} healthy, {d.used ?? 0} in use">{d.count}× {d.model || `${d.vendor} ${d.type}`}{d.used ? ` · ${d.used} used` : ''}{d.healthy < d.count ? ` · ${d.count - d.healthy} unhealthy` : ''}</span>
                   {/each}
                 </p>
+                {#if labelsOf(n).length}
+                  {@const ls = labelsOf(n)}
+                  <p class="mt-1 flex max-w-sm flex-wrap gap-1">
+                    {#each ls.slice(0, 4) as [k, v] (k)}
+                      <span class="mono max-w-48 truncate rounded border border-line px-1.5 py-px text-[11px] text-muted" title={`node meta ${k}=${v}: placement.spread and \${meta.${k}} read it`}>{k}={v}</span>
+                    {/each}
+                    {#if ls.length > 4}<button type="button" class="rounded px-1 text-[11px] text-accent hover:underline" onclick={() => metaDlg?.edit(n)} title={ls.slice(4).map(([k, v]) => `${k}=${v}`).join('\n')}>+{ls.length - 4} more</button>{/if}
+                  </p>
+                {/if}
               </td>
               <td class="whitespace-nowrap px-5 py-3">
                 <span class="font-medium {st.tone}">{st.label}</span>
@@ -221,6 +235,9 @@
               </td>
               <td class="px-5 py-3">
                 <div class="flex justify-end gap-1 whitespace-nowrap">
+                  {#if n.status === 'ready'}
+                    <button type="button" class="btn-ghost h-8 text-[12.5px]" title="Labels such as zone=a for placement (node meta)" onclick={() => metaDlg?.edit(n)}>Meta</button>
+                  {/if}
                   {#if n.status === 'down'}
                     <button type="button" class="btn-ghost h-8 text-[12.5px] hover:!text-bad" onclick={() => { removeOf = n; removeOpen = true }} disabled={!!busy}>Remove</button>
                   {:else if n.drain || !n.eligible}
@@ -241,6 +258,7 @@
     </section>
 
     <NodeMaintenance bind:this={maint} bind:windows {nodes} onchange={load} />
+    <NodeMeta bind:this={metaDlg} onchange={load} />
 
     <ClusterVolumes />
 

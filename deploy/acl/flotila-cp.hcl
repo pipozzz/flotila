@@ -34,7 +34,8 @@ namespace "flotila-system" {
   }
 }
 
-# cluster autoscaling: introduction tokens for new nodes, drain and purge
+# cluster autoscaling: introduction tokens for new nodes, drain and purge;
+# the Cluster page's node meta (/v1/client/metadata, server/nodemeta.go)
 node {
   policy = "write"
 }

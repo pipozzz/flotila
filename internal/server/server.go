@@ -336,6 +336,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}/drain", s.need(A, s.undrainNode))
 	mux.HandleFunc("PUT /api/cluster/nodes/{id}/eligibility", s.need(A, s.nodeEligibility))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", s.need(A, s.removeNode))
+	mux.HandleFunc("GET /api/cluster/nodes/{id}/meta", s.need(A, s.getNodeMeta))     // static + dynamic meta
+	mux.HandleFunc("PATCH /api/cluster/nodes/{id}/meta", s.need(A, s.patchNodeMeta)) // set / unset dynamic meta
 	mux.HandleFunc("POST /api/cluster/nodes/{id}/maintenance", s.need(A, s.addNodeMaint))
 	mux.HandleFunc("GET /api/cluster/maintenance", s.need(A, s.listNodeMaint))
 	mux.HandleFunc("POST /api/cluster/maintenance/{id}/end", s.need(A, s.endNodeMaint))

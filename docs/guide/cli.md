@@ -498,6 +498,19 @@ flotila nodes maintenance cancel nm-81d0aa52c7f3
 `NODE` is a node's name, ID or ID prefix. See
 [scheduled maintenance](/guide/cluster#scheduled-maintenance).
 
+## Node meta
+
+```sh
+flotila nodes meta fsn1-2                        # keys, values, config or API (admin)
+flotila nodes meta fsn1-2 zone=fsn1-dc14 rack=r12
+flotila nodes meta fsn1-2 rack-                  # remove a key
+flotila nodes meta fsn1-2 flotila_public_ip=203.0.113.12 -yes   # reserved keys need -yes
+flotila nodes meta fsn1-2 -json
+```
+
+`key=value` sets a key, `key-` removes it; one call makes one change.
+See [node meta](/guide/cluster#node-meta).
+
 ## Maintenance
 
 ```sh

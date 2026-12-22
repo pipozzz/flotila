@@ -35,7 +35,9 @@ services:
 - `spread`: empty spreads instances over nodes (the default), `none` does
   not, and any other value is a node meta key to spread over: `zone`
   needs nodes with `meta { zone = "fsn1" }` in their Nomad client
-  config.
+  config, or set on the Cluster page (**Meta** on a node) or with
+  `flotila nodes meta NODE zone=fsn1` without touching the config
+  ([node meta](/guide/cluster#node-meta)).
 
 An app whose services all require the same pool runs as a job of that
 pool, and its cron jobs, release command and one-off runs go there too.

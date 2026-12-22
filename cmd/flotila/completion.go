@@ -97,6 +97,7 @@ var completions = map[string]*compSpec{
 	"invites": {flags: "email= expires= projects= bind= teams= 2fa", args: []string{"list|create|revoke"}},
 	"nodes": {subs: map[string]*compSpec{
 		"maintenance": {flags: "node= start= duration= reason= deadline= force", args: []string{"list|add|end|cancel"}},
+		"meta":        {flags: "yes json", args: []string{""}},
 	}},
 	"tokens": {flags: "u= expires= projects= role=viewer|deployer|admin allow-ip= scope=read|deploy|env|logs|exec|db|admin days=", args: []string{"list|create|allow|revoke|unused"}},
 	"export": {flags: "o=file", args: []string{"project"}},
