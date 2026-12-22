@@ -115,7 +115,10 @@ func (s *Server) listSnapshotsJob(id string, mk func(req string) *api.Job) ([]sn
 	if err != nil {
 		return nil, 504, err
 	}
-	out, _ := s.allocLogs(al, "restic", "stdout")
+	out, lerr := s.allocLogs(al, "restic", "stdout")
+	if errors.Is(lerr, errAllocGone) {
+		return nil, 502, fmt.Errorf("reading the listing job's output: %v (Nomad removes finished allocations at once on a node whose disk is over its gc_disk_usage_threshold: free space, or run bootstrap.sh again to raise it to 90%%)", lerr)
+	}
 	if al.ClientStatus != "complete" || failed(al) {
 		msg, _ := s.allocLogs(al, "restic", "stderr")
 		if strings.Contains(msg, "Is there a repository at the following location") || strings.Contains(msg, "repository does not exist") {
@@ -459,8 +462,16 @@ func (s *Server) allocLogs(stub *api.AllocationListStub, task, typ string) (stri
 	if bytes.HasPrefix(b, []byte("stat ")) && bytes.Contains(b, []byte("no such file or directory")) {
 		return "", err
 	}
+	// The client already removed the finished allocation (its disk over
+	// gc_disk_usage_threshold): the body is the error, never the output.
+	if bytes.Contains(b, []byte("not found on client")) && bytes.HasPrefix(bytes.TrimSpace(b), []byte("state for allocation")) {
+		return "", fmt.Errorf("%w: %s", errAllocGone, bytes.TrimSpace(b))
+	}
 	return string(b), err
 }
+
+// errAllocGone: a finished allocation's files are gone from its node.
+var errAllocGone = errors.New("the allocation's files are gone from its node")
 
 func (s *Server) loadDB(w http.ResponseWriter, name string) (*app.Database, bool) {
 	d, err := s.store.GetDB(name)

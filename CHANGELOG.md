@@ -13,6 +13,16 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+### Fixes
+
+- Disaster recovery: after `bootstrap.sh --restore` the build registry,
+  central logs and metrics no longer stay pending forever waiting for
+  their copies on the lost nodes (#543).
+- Nomad clients set up by bootstrap.sh keep finished allocations until the
+  disk is 90% full (Nomad's default 80% removed them at once, so flotila
+  could not read one-shot jobs' output such as backup lists); run
+  bootstrap.sh again on each node to apply it.
+
 ## [0.24.1] - 2026-12-22
 
 Fixes found by running the single-node install end to end.
