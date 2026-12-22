@@ -1,5 +1,6 @@
 <script>
-  // The managed build registry's settings: its domain, where it keeps
+  // The managed build registry's settings: its private address (set by
+  // bootstrap.sh, read-only here), its domain, where it keeps
   // images (S3 such as Cloudflare R2, or the node's disk) and a test of the
   // bucket. Keys are write-only: empty fields keep the stored ones.
   import Icon from './Icon.svelte'
@@ -50,18 +51,22 @@
   {#if !st && !error}
     <div class="h-32 animate-pulse rounded-lg bg-surface-2" aria-busy="true"></div>
   {:else if st}
-    <p>flotila runs the registry (zot) at this domain through the edge, gives it a generated login and pushes builds there.</p>
+    {#if st.address}
+      <p>flotila runs the registry (zot) on the private address <span class="mono">{st.address}</span> (set by bootstrap.sh): builds push there and every node's Docker pulls from it over the cluster's private network. Two generated logins: one pushes, a read-only one pulls.</p>
+    {:else}
+      <p>flotila runs the registry (zot) at this domain through the edge, gives it generated logins (one pushes, a read-only one pulls) and pushes builds there.</p>
+    {/if}
     {#if st.env_registry}
       <p class="mt-2 flex gap-1.5 text-[12.5px] text-warn"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" />Builds push to <span class="mono">{st.env_registry}</span> (FLOTILA_REGISTRY of the control plane) while it is set.</p>
     {/if}
     <div class="mt-4 grid gap-3">
       <div>
-        <label for="rg-domain" class="mb-1 block text-[13px] font-medium text-ink">Domain</label>
+        <label for="rg-domain" class="mb-1 block text-[13px] font-medium text-ink">Domain{#if st.address} <span class="font-normal text-faint">(optional)</span>{/if}</label>
         <input id="rg-domain" class="input mono" bind:value={f.domain} placeholder="registry.example.com" autocomplete="off" />
-        <p class="mt-1 text-[12px] text-faint">Point it at the edge like an app's domain; nodes pull over HTTPS.</p>
+        <p class="mt-1 text-[12px] text-faint">{st.address ? 'Only to reach the registry from outside the cluster too (over HTTPS through the edge); builds keep the private address. Then reinstall it on this page.' : "Point it at the edge like an app's domain; nodes pull over HTTPS."}</p>
       </div>
       {#if st.username}
-        <p class="text-[12.5px] text-muted">Login <span class="mono">{st.username}</span> with a generated password, also in Registries for pulls.</p>
+        <p class="text-[12.5px] text-muted">Login <span class="mono">{st.username}</span> pushes (builds, image retention); the read-only <span class="mono">flotila-pull</span> is in Registries for pulls.</p>
       {/if}
       <fieldset>
         <legend class="mb-1 text-[13px] font-medium text-ink">Images are kept</legend>
@@ -101,6 +106,6 @@
   {#snippet footer()}
     <button type="button" class="btn-ghost" onclick={() => (open = false)}>Cancel</button>
     {#if f.s3}<button type="button" class="btn-outline" disabled={!st || testing} onclick={test}>{testing ? 'Testing…' : 'Test bucket'}</button>{/if}
-    <button type="button" class="btn-primary" disabled={!st || busy || !f.domain} onclick={save}>{busy ? 'Saving…' : 'Save'}</button>
+    <button type="button" class="btn-primary" disabled={!st || busy || (!f.domain && !st.address)} onclick={save}>{busy ? 'Saving…' : 'Save'}</button>
   {/snippet}
 </Modal>

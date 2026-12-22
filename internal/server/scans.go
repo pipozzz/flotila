@@ -103,8 +103,9 @@ func (s *Server) scansOnce() {
 		return
 	}
 	insecure := false
+	bo := s.buildOpts()
 	for _, img := range images {
-		if s.build.Insecure && s.build.Registry != "" && registry.Parse(img).Host == s.build.Registry {
+		if bo.Insecure && bo.Registry != "" && registry.Parse(img).Host == strings.SplitN(bo.Registry, "/", 2)[0] {
 			insecure = true
 		}
 	}

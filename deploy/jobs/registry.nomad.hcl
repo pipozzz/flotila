@@ -8,16 +8,38 @@
 # instance because zot's replicas on one bucket need its scale-out cluster
 # (fixed members, a shared cache); a restart pauses builds and new pulls
 # for a moment, running apps are not affected.
-# Exposed through the edge (TLS) at var.domain, so nodes pull over HTTPS.
 #
-# Variable nomad/jobs/flotila-registry (namespace default), set by the
-# Components page (Registry storage) or by hand:
+# Reached at var.address, a private IP:port of a node (bootstrap.sh: the
+# first node's private address, port 5000): the job runs on the node with
+# that IP and binds the port there, plain HTTP inside the cluster's private
+# network (the host firewall keeps it off the public interface; every
+# node's Docker lists it in insecure-registries). And/or through the edge
+# (TLS) at var.domain. Builds push to the address when there is one.
+#
+# Variable nomad/jobs/flotila-registry (namespace default), set by flotila
+# (the Components page's Storage settings, or its setup after install.sh)
+# or by hand:
 #   REGISTRY_STORAGE_S3_BUCKET / _REGION / _REGIONENDPOINT / _ACCESSKEY / _SECRETKEY
-#   HTPASSWD                        bcrypt htpasswd line(s); enables auth
+#   HTPASSWD                        bcrypt htpasswd lines; enables auth. The
+#                                   user "flotila" pushes, every other user
+#                                   (flotila-pull) only reads.
 
 variable "domain" {
   type        = string
-  description = "Domain the edge serves the registry on (TLS); builds push and nodes pull there."
+  default     = ""
+  description = "Domain the edge serves the registry on (TLS); empty: not through the edge."
+}
+
+variable "address" {
+  type        = string
+  default     = ""
+  description = "Private IP:port of a node: the registry runs there and builds push to it over plain HTTP (bootstrap.sh sets the first node's)."
+}
+
+variable "disk_mb" {
+  type        = number
+  default     = 2000
+  description = "Disk reserved for the images on the node without S3 storage (MB; Nomad's accounting, not a limit: retention keeps it in check)."
 }
 
 variable "image" {
@@ -32,11 +54,20 @@ job "flotila-registry" {
   group "registry" {
     count = 1
 
+    # The node whose private address builds push to.
+    dynamic "constraint" {
+      for_each = var.address != "" ? [split(":", var.address)[0]] : []
+      content {
+        attribute = "$${attr.unique.network.ip-address}"
+        value     = constraint.value
+      }
+    }
+
     # Without S3 the images live here; sticky keeps them across updates.
     ephemeral_disk {
       sticky  = true
       migrate = true
-      size    = 10000
+      size    = var.disk_mb
     }
 
     update {
@@ -45,14 +76,29 @@ job "flotila-registry" {
     }
 
     network {
-      port "http" { to = 5000 }
+      # A static port on the address, else a dynamic one (the edge's).
+      dynamic "port" {
+        for_each = var.address != "" ? [split(":", var.address)[1]] : []
+        labels   = ["http"]
+        content {
+          static = port.value
+          to     = 5000
+        }
+      }
+      dynamic "port" {
+        for_each = var.address != "" ? [] : [5000]
+        labels   = ["http"]
+        content {
+          to = port.value
+        }
+      }
     }
 
     service {
       name     = "flotila-registry"
       provider = "consul"
       port     = "http"
-      tags     = ["flotila", "flotila.domain=${var.domain}"]
+      tags     = concat(["flotila"], var.domain != "" ? ["flotila.domain=${var.domain}"] : [])
       # zot has no health endpoint, and /v2/ answers 401 with auth on.
       check {
         type     = "tcp"
@@ -115,7 +161,10 @@ job "flotila-registry" {
             "realm": "flotila",
             {{- if scratch.Key "HTPASSWD" }}
             "auth": { "htpasswd": { "path": "/secrets/htpasswd" } },
-            "accessControl": { "repositories": { "**": { "defaultPolicy": ["read", "create", "update", "delete"] } } },
+            "accessControl": { "repositories": { "**": {
+              "policies": [{ "users": ["flotila"], "actions": ["read", "create", "update", "delete"] }],
+              "defaultPolicy": ["read"]
+            } } },
             {{- end }}
             "compat": ["docker2s2"]
           },
@@ -135,7 +184,7 @@ job "flotila-registry" {
 
       resources {
         cpu    = 300
-        memory = 512
+        memory = 384
       }
     }
   }

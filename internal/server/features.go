@@ -29,12 +29,14 @@ type sysFeatures struct {
 	Approvals bool `json:"approvals"`
 	// Access: a project the caller sees has a just-in-time access policy.
 	Access bool `json:"access"`
+	// Builds: there is a build registry to push to (git builds, uploads).
+	Builds bool `json:"builds"`
 }
 
 // featureFacts: what the features are worked out from, the same for
 // every caller (cached per replica).
 type featureFacts struct {
-	Logs, Traces, Autoscaling bool
+	Logs, Traces, Autoscaling, Builds bool
 	// Protected and Access: per project; Unknown: the projects could not
 	// be read (every project fact counts as true then).
 	Protected, Access map[string]bool
@@ -43,7 +45,7 @@ type featureFacts struct {
 
 // featuresFor narrows the facts to what the caller may know.
 func featuresFor(id identity, f featureFacts) sysFeatures {
-	out := sysFeatures{Logs: f.Logs, Traces: f.Traces}
+	out := sysFeatures{Logs: f.Logs, Traces: f.Traces, Builds: f.Builds}
 	if id.Role.Allows(auth.Admin) {
 		out.Autoscaling = f.Autoscaling
 	}
@@ -82,6 +84,7 @@ func (s *Server) featureFacts() featureFacts {
 	f := featureFacts{
 		Logs:   LogsAddr != "" || s.serviceRegistered(LogsService),
 		Traces: TracesAddr != "" || s.serviceRegistered(TracesService),
+		Builds: s.buildsOn(),
 	}
 	clouds, err1 := s.store.ListClouds()
 	groups, err2 := s.store.ListGroups()
@@ -104,4 +107,14 @@ func (s *Server) featureFacts() featureFacts {
 func (s *Server) serviceRegistered(name string) bool {
 	regs, _, err := s.nomad.Services().Get(name, &api.QueryOptions{Namespace: render.SystemNamespace, AllowStale: true})
 	return err != nil || len(regs) > 0
+}
+
+// buildsOn: builds have a registry to push to; true when the managed
+// registry's record cannot be read.
+func (s *Server) buildsOn() bool {
+	if s.build.Registry != "" {
+		return true
+	}
+	m, err := s.managedRegistry()
+	return err != nil || m.Host() != ""
 }

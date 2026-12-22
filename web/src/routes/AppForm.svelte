@@ -862,6 +862,9 @@
               </select>
             </Field>
           {:else}
+            {#if sys.info?.features?.builds === false}
+              <p role="alert" class="flex items-start gap-2 rounded-lg border border-bad/40 bg-bad/5 p-3 text-[12.5px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>Builds are off: this cluster has no build registry to push images to, so saving is refused. {#if can.admin()}<a class="font-medium underline" href={href.components()}>Install the Build registry on the Components page</a> (bootstrap.sh installs it unless run with <code class="mono">--no-registry</code>).{:else}Ask an admin to install the Build registry on the Components page.{/if}</span></p>
+            {/if}
             <div class="grid gap-5 sm:grid-cols-2">
               {#if mode === 'git' && connOptions.length}
                 <div class="sm:col-span-2">

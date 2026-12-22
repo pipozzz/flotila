@@ -59,7 +59,7 @@ func (s *Server) uploadSource(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, followerError(a.FollowsApp()))
 		return
 	case s.buildOpts().Registry == "":
-		httpErr(w, 409, errors.New("builds are off: no build registry (FLOTILA_REGISTRY or the managed registry)"))
+		httpErr(w, 409, errNoRegistry)
 		return
 	case s.sourceURL == "":
 		httpErr(w, 409, errors.New("uploads are off on this replica: no address builds can reach it at (FLOTILA_SOURCE_URL)"))

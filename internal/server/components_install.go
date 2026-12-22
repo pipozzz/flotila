@@ -89,8 +89,8 @@ func (s *Server) componentDefaults(c componentDef) map[string]string {
 	case "edge":
 		return map[string]string{"caddy_image": deploy.EdgeImage()}
 	case "registry":
-		if m, err := s.managedRegistry(); err == nil && m != nil && m.Domain != "" {
-			return map[string]string{"domain": m.Domain}
+		if m, err := s.managedRegistry(); err == nil && m.Host() != "" {
+			return map[string]string{"domain": m.Domain, "address": m.Address}
 		}
 	}
 	return nil
@@ -102,7 +102,7 @@ var componentNotes = map[string][]string{
 		"With Consul ACLs the edge reads its token (CONSUL_HTTP_TOKEN) from its variable nomad/jobs/flotila-edge, which install.sh writes; removing the edge here keeps it."},
 	"autoscaler": {"With Nomad ACLs it needs the policy flotila-autoscaler bound to its job, which install.sh applies (it stays after a removal here); without it, scaling and metrics fail."},
 	"snapshots":  {"Needs the variables install.sh writes in flotila-system (RESTIC_REPOSITORY, RESTIC_PASSWORD, S3 keys; a management token in nomad/jobs/flotila-snapshot). flotila does not handle that token; set them with install.sh or nomad var put first."},
-	"registry":   {"Set its domain, login and storage (S3 such as Cloudflare R2, or the node's disk) with Storage settings first: flotila writes them to the variable nomad/jobs/flotila-registry and uses the domain for builds."},
+	"registry":   {"bootstrap.sh installs it on the first node's private address (port 5000, plain HTTP inside the cluster's network; every node's Docker trusts that address). Without bootstrap.sh, set its domain, logins and storage (S3 such as Cloudflare R2, or the node's disk) with Storage settings first: flotila writes them to the variable nomad/jobs/flotila-registry and uses the domain for builds."},
 }
 
 type componentSettings struct {
@@ -172,8 +172,8 @@ func (s *Server) componentForm(c componentDef, src string, job *api.Job) install
 	for i := range vars {
 		v := &vars[i]
 		v.Value = values[v.Name]
-		if c.Key == "registry" && v.Name == "domain" && defs["domain"] != "" {
-			v.Value = defs["domain"] // the registry settings' domain
+		if c.Key == "registry" && (v.Name == "domain" || v.Name == "address") && defs[v.Name] != "" {
+			v.Value = defs[v.Name] // the registry settings' domain and address
 		}
 	}
 	return installForm{Key: c.Key, Title: c.Title, File: c.Spec, Installed: job != nil, Variables: vars, Notes: componentNotes[c.Key], Updates: updates}
@@ -261,29 +261,42 @@ type parsedComponent struct {
 // parseComponent turns the form into the job to register.
 func (s *Server) parseComponent(w http.ResponseWriter, r *http.Request) (parsedComponent, bool) {
 	c, src, ok := s.installableComponent(w, r)
-	p := parsedComponent{c: c, src: src}
 	if !ok {
-		return p, false
+		return parsedComponent{c: c, src: src}, false
 	}
 	var body installBody
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
 		httpErr(w, 400, err)
+		return parsedComponent{c: c, src: src}, false
+	}
+	p, code, err := s.componentJob(c, src, body.Variables)
+	if err != nil {
+		httpErr(w, code, err)
 		return p, false
 	}
+	return p, true
+}
+
+// componentJob parses the component's file with these values (the
+// form's for the omitted ones); the code is the HTTP status of an error.
+func (s *Server) componentJob(c componentDef, src string, values map[string]string) (parsedComponent, int, error) {
+	p := parsedComponent{c: c, src: src}
 	form := s.componentForm(c, src, s.installedJob(c))
-	varFile, used, err := hclVarFile(form.Variables, body.Variables)
+	varFile, used, err := hclVarFile(form.Variables, values)
 	if err != nil {
-		httpErr(w, 422, err)
-		return p, false
+		return p, 422, err
+	}
+	if c.Key == "registry" {
+		if err := s.checkRegistryVars(used["domain"], used["address"]); err != nil {
+			return p, 422, err
+		}
 	}
 	job, err := s.nomad.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: src, Variables: varFile, Canonicalize: true})
 	if err != nil {
-		httpErr(w, 422, fmt.Errorf("parsing %s: %w", c.Spec, err))
-		return p, false
+		return p, 422, fmt.Errorf("parsing %s: %w", c.Spec, err)
 	}
 	if job.ID == nil || *job.ID != c.Job {
-		httpErr(w, 500, fmt.Errorf("%s defines job %v, not %s", c.Spec, deref(job.ID), c.Job))
-		return p, false
+		return p, 500, fmt.Errorf("%s defines job %v, not %s", c.Spec, deref(job.ID), c.Job)
 	}
 	job.Namespace = &c.Namespace
 	p.job, p.values, p.varFile = job, used, varFile
@@ -291,7 +304,38 @@ func (s *Server) parseComponent(w http.ResponseWriter, r *http.Request) (parsedC
 	for _, v := range form.Variables {
 		p.defaults[v.Name] = v.Default
 	}
-	return p, true
+	return p, 0, nil
+}
+
+// installComponent registers the component's job with these values, as
+// PUT /api/components/{key} does (by: who, for the log).
+func (s *Server) installComponent(c componentDef, values map[string]string, by string) (string, error) {
+	src := componentFile(c)
+	if src == "" {
+		return "", fmt.Errorf("%s cannot be installed from here", c.Title)
+	}
+	p, _, err := s.componentJob(c, src, values)
+	if err != nil {
+		return "", err
+	}
+	return s.registerComponent(p, by)
+}
+
+// registerComponent registers the job with its source and variables, as
+// nomad job run would, and keeps the values for later updates.
+func (s *Server) registerComponent(p parsedComponent, by string) (string, error) {
+	c := p.c
+	sub := &api.JobSubmission{Source: p.src, Format: "hcl2", Variables: p.varFile}
+	res, _, err := s.nomad.Jobs().RegisterOpts(p.job, &api.RegisterOptions{Submission: sub}, &api.WriteOptions{Namespace: c.Namespace})
+	if err != nil {
+		return "", err
+	}
+	b, _ := json.Marshal(componentSettings{Values: p.values, Defaults: p.defaults})
+	if _, _, err := s.nomad.Variables().Create(&api.Variable{Path: componentSettingsPath(c.Key), Items: api.VariableItems{"settings": string(b)}}, nil); err != nil {
+		slog.Warn("component: store values", "component", c.Key, "err", err)
+	}
+	slog.Info("component installed", "component", c.Key, "job", c.Job, "user", by)
+	return res.EvalID, nil
 }
 
 // POST /api/components/{key}/plan: what installing with these values
@@ -429,17 +473,10 @@ func (s *Server) putComponent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	c := p.c
-	sub := &api.JobSubmission{Source: p.src, Format: "hcl2", Variables: p.varFile}
-	res, _, err := s.nomad.Jobs().RegisterOpts(p.job, &api.RegisterOptions{Submission: sub}, &api.WriteOptions{Namespace: c.Namespace})
+	eval, err := s.registerComponent(p, who(r).Name)
 	if err != nil {
 		httpErr(w, 502, err)
 		return
 	}
-	b, _ := json.Marshal(componentSettings{Values: p.values, Defaults: p.defaults})
-	if _, _, err := s.nomad.Variables().Create(&api.Variable{Path: componentSettingsPath(c.Key), Items: api.VariableItems{"settings": string(b)}}, nil); err != nil {
-		slog.Warn("component: store values", "component", c.Key, "err", err)
-	}
-	slog.Info("component installed", "component", c.Key, "job", c.Job, "user", who(r).Name)
-	writeJSON(w, map[string]any{"eval_id": res.EvalID, "component": s.componentState(c)})
+	writeJSON(w, map[string]any{"eval_id": eval, "component": s.componentState(p.c)})
 }

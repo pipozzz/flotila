@@ -48,6 +48,10 @@ First node (Nomad + Consul server, flotila, edge):
   --acme-staging         Let's Encrypt staging CA (tests: no rate limits,
                          untrusted certificates); --acme-production undoes it
   --version VER          flotila release (image tag), default: latest release
+  --no-registry          leave out the build registry (git builds); default:
+                         installed on this node's private address, port 5000
+                         (--registry turns it back on; an installed one stays
+                         until removed on the Components page)
 Next nodes (the first run prints this command):
   --join IP              private IP of a server
   --join-token TOKEN     Nomad ACL token that reads the join bundle (24 h)
@@ -69,6 +73,9 @@ Any node:
   --public-ip IP         this edge node's public IPv4 for edge DNS (default:
                          the source address of the default route, if public)
   --cpu-total-compute N  CPU MHz, when Nomad cannot detect it
+  --registry-address IP:PORT  the build registry's private address Docker
+                         pulls from over plain HTTP (default: the first
+                         node's; joining nodes get it with the join bundle)
   --preflight            only check this server (memory, disk, ports 80/443,
                          DNS of --domain, outbound HTTPS, clock) and exit
   --skip-preflight       continue when a preflight check fails (a fresh node
@@ -97,7 +104,7 @@ one nothing is backed up; it can also be set later in the UI (System page).
 Smaller servers (first node; kept for later runs): CENTRAL_LOGS=false and
   APP_AUTOSCALING=false leave out the logs store (640 MB of memory) and the
   autoscaler with its Prometheus (448 MB); LOGS_MAX_DISK_MB (default 8000)
-  sizes the logs store's disk.
+  sizes the logs store's disk; --no-registry the build registry (384 MB).
 Development:
   --image REF --edge-image REF   images instead of ghcr.io/pipozzz/...:<version>
   --src DIR                      repo checkout instead of the release tarball
@@ -134,7 +141,7 @@ value() {
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
-O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY=''
+O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 while [ $# -gt 0 ]; do
 	a=$1
@@ -168,6 +175,9 @@ while [ $# -gt 0 ]; do
 	--public-ip) value O_PUBLIC_IP "$a" "$@"; shift ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
 	--single-node) O_SINGLE=1 ;;
+	--registry) O_REG=true ;;
+	--no-registry) O_REG=false ;;
+	--registry-address) value O_REG_ADDR "$a" "$@"; shift ;;
 	--preflight) PREFLIGHT_ONLY=1 ;;
 	--skip-preflight) O_SKIP_PRE=1 ;;
 	--restore) value O_RESTORE "$a" "$@"; shift ;;
@@ -193,6 +203,7 @@ check --version "$O_VERSION" 'v?[A-Za-z0-9._-]+'
 check --private-ip "$O_PRIV" "$IPV4"
 check --join "$O_JOIN" "$IPV4"
 check --public-ip "$O_PUBLIC_IP" "$IPV4"
+check --registry-address "$O_REG_ADDR" "$IPV4:[0-9]{1,5}"
 check --keys "$O_KEYS" '[A-Za-z0-9+/_=-]+:[A-Za-z0-9+/_=-]+'
 check --intro-token "$O_INTRO" '[A-Za-z0-9._-]+'
 check --join-token "$O_JTOKEN" '[0-9a-f-]{36}'
@@ -224,7 +235,7 @@ check --backup-region "$O_BREGION" '[a-z0-9-]{1,64}'
 # node.env: KEY='value' lines; flags override, everything else is kept.
 MODE='' ROLE='' PRIV='' IFACE='' JOIN='' SERVERS='' EDGE='' NOMAD_KEY='' CONSUL_KEY='' DOMAIN='' EMAIL='' VERSION='' IMAGE='' EDGE_IMAGE='' SRC='' CPU=''
 TLS='' FIREWALL='' TRUSTED='' ACME_STAGING='' PUBLIC='' CACL='' CONSUL_AGENT_TOKEN='' NODE_POOL='' PUBLIC_IP=''
-SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK=''
+SINGLE='' RESERVED_CPU='' RESERVED_MEM='' P_LOGS='' P_AUTOSCALING='' P_LOGS_DISK='' P_REGISTRY='' REGISTRY_ADDR=''
 FRESH=1
 if [ -f "$STATE" ]; then
 	FRESH=''
@@ -234,13 +245,16 @@ fi
 [ -z "$E_LOGS" ] || P_LOGS=$E_LOGS
 [ -z "$E_AUTOSCALING" ] || P_AUTOSCALING=$E_AUTOSCALING
 [ -z "$E_LOGS_DISK" ] || P_LOGS_DISK=$E_LOGS_DISK
+[ -z "$O_REG" ] || P_REGISTRY=$O_REG
+# What Docker trusts now (a moved address replaces it).
+OLD_REGISTRY_ADDR=$REGISTRY_ADDR
 
 save_state() {
 	umask 077
 	mkdir -p "$ETC"
 	{
 		for k in MODE ROLE PRIV IFACE JOIN SERVERS EDGE NOMAD_KEY CONSUL_KEY DOMAIN EMAIL VERSION IMAGE EDGE_IMAGE SRC CPU TLS FIREWALL TRUSTED ACME_STAGING PUBLIC CACL CONSUL_AGENT_TOKEN NODE_POOL PUBLIC_IP \
-			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK; do
+			SINGLE RESERVED_CPU RESERVED_MEM P_LOGS P_AUTOSCALING P_LOGS_DISK P_REGISTRY REGISTRY_ADDR; do
 			eval "v=\${$k}"
 			# shellcheck disable=SC2154
 			printf "%s='%s'\n" "$k" "$v"
@@ -509,13 +523,13 @@ print_join() {
 		cat <<EOF
 curl -fsSL $url | sudo sh -s -- \\
   --join $PRIV --keys '$NOMAD_KEY:$CONSUL_KEY' \\
-  --intro-token '$intro'
+  --intro-token '$intro'${REGISTRY_ADDR:+ --registry-address $REGISTRY_ADDR}
 EOF
 		return
 	fi
 	agent_token_ensure
 	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" --arg intro_token "$intro" \
-		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" --arg agent_token "$AGENT_TOKEN" \
+		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" --arg agent_token "$AGENT_TOKEN" --arg registry "$REGISTRY_ADDR" \
 		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
 		--rawfile nomad_server_cert "$TLSD/nomad-server.pem" --rawfile nomad_server_key "$TLSD/nomad-server-key.pem" \
 		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
@@ -543,7 +557,7 @@ EOF
 put_client_bundle() {
 	[ -n "${AGENT_TOKEN:-}" ] || agent_token_ensure
 	jq -n --arg nomad_key "$NOMAD_KEY" --arg consul_key "$CONSUL_KEY" \
-		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" --arg agent_token "$AGENT_TOKEN" \
+		--arg consul_agent_token "$CONSUL_AGENT_TOKEN" --arg agent_token "$AGENT_TOKEN" --arg registry "$REGISTRY_ADDR" \
 		--rawfile nomad_ca "$TLSD/nomad-ca.pem" \
 		--rawfile nomad_client_cert "$TLSD/nomad-client.pem" --rawfile nomad_client_key "$TLSD/nomad-client-key.pem" \
 		--rawfile consul_ca "$TLSD/consul-ca.pem" \
@@ -619,6 +633,7 @@ fi
 [ -z "$O_POOL" ] || NODE_POOL=$O_POOL
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
 [ "$MODE" = init ] || [ -z "$O_RESTORE" ] || die "--restore runs on the first node of a new cluster"
+[ "$MODE" = init ] || [ -z "$O_REG" ] || die "--registry and --no-registry go on the first node"
 [ "$MODE" = init ] || [ -z "$O_BREPO$O_BPWFILE$O_BKEY$O_BSECRETFILE$O_BREGION" ] || die "--backup-* flags go on the first node"
 # The backup flags fill the environment the rest reads (RESTIC_*, AWS_*).
 firstline() { [ -r "$2" ] || die "$1: cannot read $2"; head -n 1 "$2" | tr -d '\r\n'; }
@@ -705,10 +720,13 @@ for p in ca-certificates curl jq iproute2 openssl iptables; do dpkg -s "$p" >/de
 # Prometheus 384 + 64 MB / 300 MHz, central logs 512 MB / 300 MHz plus the
 # collector 128 MB / 100 MHz on every node, the hourly Raft snapshot
 # 256 + 512 MB / 400 MHz while it runs (with backups), tracing 512 + 128 MB,
-# profiling 768 MB (opt-in). Disk: the logs store's sticky ephemeral disk
-# (LOGS_MAX_DISK_MB + 500), the metrics history (1500), plus about 3 GB of
-# packages and images.
+# profiling 768 MB (opt-in), the build registry 384 MB / 300 MHz (zot,
+# registry.nomad.hcl; --no-registry leaves it out). Disk: the logs store's
+# sticky ephemeral disk (LOGS_MAX_DISK_MB + 500), the metrics history
+# (1500), the build registry's images (2000), plus about 3 GB of packages
+# and images.
 logs_on() { [ "${P_LOGS:-true}" != false ]; }
+registry_on() { [ "${P_REGISTRY:-true}" != false ]; }
 autoscaling_on() { [ "${P_AUTOSCALING:-true}" != false ]; }
 backups_on() { [ -n "${RESTIC_REPOSITORY:-}" ] || [ -f "$ETC/backup.env" ]; }
 platform_mem() { # MB the platform jobs reserve on this node
@@ -718,6 +736,7 @@ platform_mem() { # MB the platform jobs reserve on this node
 		! logs_on || m=$((m + 512))
 		! autoscaling_on || m=$((m + 448))
 		! backups_on || m=$((m + 768))
+		! registry_on || m=$((m + 384))
 		[ "${TRACING:-}" != true ] || m=$((m + 640))
 		[ "${PROFILING:-}" != true ] || m=$((m + 768))
 	fi
@@ -732,6 +751,7 @@ platform_cpu() { # MHz
 		! logs_on || c=$((c + 300))
 		! autoscaling_on || c=$((c + 300))
 		! backups_on || c=$((c + 400))
+		! registry_on || c=$((c + 300))
 	fi
 	[ "$EDGE" != true ] || c=$((c + 350))
 	! logs_on || c=$((c + 100))
@@ -742,6 +762,7 @@ platform_disk() { # MB: sticky ephemeral disks + packages and images
 	if [ "$MODE" = init ]; then
 		! logs_on || d=$((d + ${P_LOGS_DISK:-8000} + 500))
 		! autoscaling_on || d=$((d + 1500))
+		! registry_on || d=$((d + 2000))
 		[ "${TRACING:-}" != true ] || d=$((d + ${TRACES_MAX_DISK_MB:-4000} + 500))
 		[ "${PROFILING:-}" != true ] || d=$((d + ${PROFILES_MAX_DISK_MB:-4000} + 500))
 	fi
@@ -797,7 +818,7 @@ preflight() {
 	# Memory
 	mt=$(mem_total) rm=$(reserve_mem $role) pm=$(platform_mem)
 	free=$((mt - rm - pm))
-	small="sudo env CENTRAL_LOGS=false APP_AUTOSCALING=false sh -s -- ... (the logs store and the autoscaler: 1088 MB less)"
+	small="sudo env CENTRAL_LOGS=false APP_AUTOSCALING=false sh -s -- ... (the logs store and the autoscaler: 1088 MB less; --no-registry: 384 MB less, no git builds)"
 	if [ $free -lt 256 ]; then
 		if [ "$MODE" = init ] && { logs_on || autoscaling_on; }; then
 			pf fail "memory: $mt MB; Nomad, Consul and Docker keep $rm MB, the platform jobs reserve $pm MB: nothing left for apps" \
@@ -1082,6 +1103,9 @@ firewall?), wrong --pin, or an expired --join-token (make a new one: --join-comm
 	install -d -m 0700 "$ETC"
 	[ -z "$a" ] || (umask 077; printf '%s\n' "$a" >"$ETC/nomad-agent.token")
 	[ -z "$CONSUL_AGENT_TOKEN" ] || CACL=1
+	r=$(printf '%s' "$b" | jq -r '.Items.registry // empty')
+	check "the join bundle's registry" "$r" "$IPV4:[0-9]{1,5}"
+	[ -z "$r" ] || REGISTRY_ADDR=$r
 fi
 if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
 	# First join: become a server while the cluster has fewer than 3.
@@ -1102,6 +1126,46 @@ if [ "$MODE" = join ] && [ -z "$ROLE" ]; then
 fi
 [ -z "$SERVERS" ] || case " $SERVERS " in *" $JOIN "*) ;; *) SERVERS="$JOIN $SERVERS" ;; esac
 [ "$MODE" = init ] || [ -n "$SERVERS" ] || SERVERS=$JOIN
+# --- build registry -------------------------------------------------------------
+# The first node runs the build registry (zot) on its private address, port
+# 5000, plain HTTP: the network is the cluster's own (the firewall admits
+# only it and local containers) and both logins are required. Docker on
+# every node lists the address in insecure-registries; joining nodes get it
+# with the join bundle. Never on a public address (--allow-public): set the
+# registry up with a domain (TLS through the edge) on the Components page.
+REGISTRY_PORT=5000
+if [ "$MODE" = init ] && registry_on; then
+	if is_private "$PRIV"; then
+		REGISTRY_ADDR=$PRIV:$REGISTRY_PORT
+	else
+		warn "build registry: $PRIV is public, plain HTTP stays off it; set the registry up with a domain on the Components page"
+		REGISTRY_ADDR=''
+	fi
+fi
+[ -z "$O_REG_ADDR" ] || REGISTRY_ADDR=$O_REG_ADDR
+[ -z "$REGISTRY_ADDR" ] || is_private "${REGISTRY_ADDR%:*}" || die "--registry-address: $REGISTRY_ADDR is not a private address"
+# insecure-registries is reloaded with SIGHUP: running containers stay.
+docker_registry() {
+	f=/etc/docker/daemon.json
+	cur='{}'
+	[ ! -s "$f" ] || cur=$(cat "$f")
+	new=$(printf '%s' "$cur" | jq --arg add "$REGISTRY_ADDR" --arg old "$OLD_REGISTRY_ADDR" '
+		."insecure-registries" = ([(."insecure-registries" // [])[] | select(. != $old and . != $add)] + (if $add == "" then [] else [$add] end))
+		| if ."insecure-registries" == [] then del(."insecure-registries") else . end') ||
+		die "$f is not valid JSON"
+	[ "$(printf '%s' "$cur" | jq -cS .)" != "$(printf '%s' "$new" | jq -cS .)" ] || return 0
+	install -d -m 0755 /etc/docker
+	printf '%s\n' "$new" >"$f.tmp" && mv "$f.tmp" "$f"
+	# Never a restart while Docker runs: it would stop every container.
+	if systemctl is-active -q docker; then
+		systemctl reload docker || warn "Docker did not reload $f: restart it when convenient (systemctl restart docker stops the containers)"
+	else
+		systemctl restart docker
+	fi
+	[ -z "$REGISTRY_ADDR" ] || log "Docker pulls build images from $REGISTRY_ADDR (private network, plain HTTP)"
+}
+docker_registry
+
 # What the Nomad client keeps for the host, sized once (kept in node.env, so
 # a re-run does not restart Nomad for a CPU clock that moved). Nodes from an
 # older bootstrap.sh keep none (0): an upgrade must not shrink what a running
@@ -1959,14 +2023,26 @@ fi
 # Platform jobs (kept from earlier runs): see "Smaller servers" in --help.
 CENTRAL_LOGS=${P_LOGS:-true} APP_AUTOSCALING=${P_AUTOSCALING:-true} LOGS_MAX_DISK_MB=${P_LOGS_DISK:-8000}
 export CENTRAL_LOGS APP_AUTOSCALING LOGS_MAX_DISK_MB
+# The build registry: flotila sets it up once it runs (logins, then the job).
+reg=''
+! registry_on || reg=$REGISTRY_ADDR
+if [ -n "$reg" ] && ! grep -q REGISTRY_ADDRESS "$SRC/deploy/install.sh"; then
+	warn "this release's install.sh does not install the build registry: set it up on the Components page"
+fi
 EDGE_CONSUL_TOKEN=${EDGE_CONSUL_TOKEN:-} SNAPSHOT_NOMAD_ADDR=$snap FLOTILA_IMAGE=$IMAGE EDGE_IMAGE=$EDGE_IMAGE \
 	FLOTILA_TOKEN=$(cat "$ETC/flotila-token") FLOTILA_DOMAIN=$DOMAIN ACME_EMAIL=$EMAIL ACME_CA=$acme_ca \
-	sh "$SRC/deploy/install.sh" >/dev/null
+	REGISTRY_ADDRESS=$reg sh "$SRC/deploy/install.sh" >/dev/null
 
 flotila_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq length)" -gt 0 ]; }
 log "waiting for flotila (pulls images)"
 wait_for 600 "flotila to pass its health check" flotila_up ||
 	warn "flotila is not healthy yet: nomad job status flotila"
+if [ -n "$reg" ]; then
+	registry_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila-registry?passing' | jq length)" -gt 0 ]; }
+	log "waiting for the build registry ($reg)"
+	wait_for 300 "the build registry to pass its health check" registry_up ||
+		warn "the build registry is not running yet: nomad job status flotila-registry"
+fi
 
 # --- summary -------------------------------------------------------------------
 # Where to go, how to sign in, the platform health checks (what flotila
@@ -2025,7 +2101,11 @@ if [ -z "$backups" ]; then
 fi
 if [ -n "$health" ] && printf '%s' "$health" | jq -e '.checks[] | select(.id == "registry") | .finding | startswith("no build registry")' >/dev/null; then
 	todo=1
-	echo "  - Git builds: a build registry (Components page -> Build registry)"
+	if registry_on; then
+		echo "  - Git builds: a build registry (Components page -> Build registry)"
+	else
+		echo "  - Git builds: no build registry (--no-registry): run this again with --registry, or Components page -> Build registry"
+	fi
 fi
 if [ "$channels" = 0 ]; then
 	todo=1

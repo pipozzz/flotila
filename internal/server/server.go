@@ -972,7 +972,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if a.Source != nil {
 		if s.buildOpts().Registry == "" {
-			httpErr(w, 422, errors.New("builds disabled: no build registry (FLOTILA_REGISTRY or the managed registry)"))
+			httpErr(w, 422, errNoRegistry)
 			return
 		}
 		if a.Source.GitHub != "" {

@@ -54,7 +54,7 @@
   {:else if v === null}
     <div class="h-16 animate-pulse bg-surface-2"></div>
   {:else if !v.registry}
-    <p class="px-5 py-3 text-[13px] text-faint">No build registry: builds are off (set FLOTILA_REGISTRY or the managed registry under Components).</p>
+    <p class="px-5 py-3 text-[13px] text-faint">No build registry: builds are off. An admin installs the Build registry on the Components page (or sets FLOTILA_REGISTRY).</p>
   {:else}
     <table class="w-full text-[12.5px]">
       <thead><tr class="text-left [&>th]:label [&>th]:px-5 [&>th]:py-2 [&>th]:font-medium"><th scope="col">Tag</th><th scope="col">Size</th><th scope="col">Built</th><th scope="col">Kept</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
