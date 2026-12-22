@@ -1,0 +1,53 @@
+name: paperless
+title: Paperless-ngx
+version: "1.0.0"
+description: Document archive that scans, OCRs and indexes your paper, with a PostgreSQL database backed up daily, Redis for its task queue and the documents on volumes.
+notes: "Open https://${domain} right away: the first visitor creates the superuser. Upload documents in the web UI or the mobile apps (there is no consume folder to drop files into). The documents and thumbnails are on the media volume and the search index on the data volume: back them up with volume backups (backup.kind: volumes)."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. docs.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the ghcr.io/paperless-ngx/paperless-ngx image", default: "3.6.3"}
+  - {name: secret_key, title: Secret key, description: "Signs sessions and sensitive data; generated if empty, keep it", secret: true}
+  - {name: ocr_language, title: OCR language, description: "Tesseract language(s) of your documents, e.g. eng or deu+eng", default: eng}
+  - {name: time_zone, title: Time zone, description: "e.g. Europe/Bratislava", default: UTC}
+databases:
+  "${name}-db":
+    kind: postgres
+    backup: {schedule: "0 3 * * *"}
+  "${name}-redis":
+    kind: redis
+apps:
+  "${name}":
+    image: "ghcr.io/paperless-ngx/paperless-ngx:${version}"
+    labels: {template: paperless}
+    # The image migrates the database itself when it starts.
+    env:
+      PAPERLESS_URL: "https://${domain}"
+      PAPERLESS_SECRET_KEY: "${secret_key}"
+      PAPERLESS_DBENGINE: postgresql
+      PAPERLESS_OCR_LANGUAGE: "${ocr_language}"
+      PAPERLESS_TIME_ZONE: "${time_zone}"
+      # The edge terminates TLS and sets X-Forwarded-Proto.
+      PAPERLESS_PROXY_SSL_HEADER: '["HTTP_X_FORWARDED_PROTO", "https"]'
+    databases:
+      - db: "${name}-db"
+        env_parts:
+          host: PAPERLESS_DBHOST
+          port: PAPERLESS_DBPORT
+          user: PAPERLESS_DBUSER
+          password: PAPERLESS_DBPASS
+          database: PAPERLESS_DBNAME
+      - db: "${name}-redis"
+        env: PAPERLESS_REDIS       # redis://default:…@host:port/0
+    services:
+      - name: web
+        port: 8000
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        # With PAPERLESS_URL set, Django answers only that host (400 otherwise).
+        health: {path: /accounts/login/, host: "${domain}"}
+        memory_mb: 2048      # web server, task workers and OCR in one container
+        start_timeout: 10m   # the first start migrates the database
+        # The image runs Paperless as paperless (1000).
+        volumes:
+          - {name: data, path: /usr/src/paperless/data, uid: 1000}
+          - {name: media, path: /usr/src/paperless/media, uid: 1000}

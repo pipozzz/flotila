@@ -277,7 +277,8 @@ digests); `server/notifykinds.go`); labels + batched rollouts with rollback and 
 image watches (notify or rollout on new tags, policy patch/minor/major);
 templates (Ghost, WordPress, n8n, Plausible, Umami, Uptime Kuma, Metabase,
 Gitea, listmonk, Outline, Directus, Grafana, Vaultwarden, Nextcloud,
-Mattermost, PocketBase, Forgejo, custom; `internal/templates/builtin/`,
+Mattermost, PocketBase, Forgejo, Paperless-ngx, NocoDB, Baserow, Docmost,
+Immich (pgvector database, machine learning off), Actual Budget, custom; `internal/templates/builtin/`,
 brand hues of the gallery's monograms in `web/src/lib/templates.svelte.js`,
 pinned tags, every one validated like a PUT in `TestBuiltinValid`) and
 template registries (index.json at a URL or a GitHub repository at a ref,

@@ -6,9 +6,11 @@ for rollouts. Built in: **Ghost** (MySQL), **WordPress** (MySQL), **n8n**
 (PostgreSQL), **Uptime Kuma**, **Metabase**, **Gitea**, **listmonk**,
 **Outline** (PostgreSQL and Redis), **Directus**, **Grafana**,
 **Vaultwarden**, **Nextcloud** (PostgreSQL and Redis), **Mattermost**,
-**Forgejo** (the ones from Gitea on with PostgreSQL) and **PocketBase**
-(SQLite on a volume); each database that can be backed up gets a daily
-backup.
+**Forgejo** (the ones from Gitea on with PostgreSQL), **PocketBase**
+(SQLite on a volume), **Paperless-ngx**, **Baserow** and **Docmost**
+(PostgreSQL and Redis), **NocoDB** (PostgreSQL), **Immich** (PostgreSQL
+with pgvector and Redis) and **Actual Budget** (files on a volume); each
+database that can be backed up gets a daily backup.
 
 | Template | Image (default tag) | What it needs after the deploy |
 |---|---|---|
@@ -23,16 +25,32 @@ backup.
 | `mattermost` | `mattermost/mattermost-team-edition:12.2.1` | The first account becomes the system admin. Files and plugins on the `data` volume, `config.json` on the `config` volume; SMTP in the System Console. |
 | `pocketbase` | `ghcr.io/muchobien/pocketbase:0.43.3` | The installer link in the app's logs (with the domain as its host), or `pocketbase superuser upsert EMAIL PASSWORD --dir=/pb_data` in the terminal, creates the first superuser. PocketBase publishes no image: this one is the widely used community build. SQLite on a volume: one instance. |
 | `forgejo` | `codeberg.org/forgejo/forgejo:17.0.4` | Register: the first account is the admin. Repositories on a volume; clone over HTTPS (SSH is off). |
+| `paperless` | `ghcr.io/paperless-ngx/paperless-ngx:3.6.3` | The first visitor creates the superuser. Documents on the `media` volume, the search index and classifier on `data`; Redis is the task queue. Upload in the web UI or the apps (no consume folder). `ocr_language` (default `eng`) and `time_zone` (default `UTC`) are params. About 2 GB of memory: OCR runs in the same container. |
+| `nocodb` | `nocodb/nocodb:2026.12.0` | Sign up: the first account is the super admin. Bases in PostgreSQL (`DATABASE_URL`), attachments on a volume; mail needs `NC_SMTP_*`. |
+| `baserow` | `baserow/baserow:3.0.2` | Sign up: the first account is the instance admin. The all-in-one image without its embedded PostgreSQL and Redis (`DATABASE_URL`, `REDIS_URL` set); uploads on a volume; about 2 GB of memory and a few minutes for the first start. |
+| `docmost` | `docmost/docmost:0.98.2` | The first visitor creates the workspace and its owner. Attachments on a volume (`STORAGE_DRIVER=local`); mail needs `MAIL_DRIVER=smtp` and `SMTP_*`. |
+| `immich` | `ghcr.io/immich-app/immich-server:v4.0.1` | The first visitor creates the admin; then sign in from the phone app with the domain. The database uses the pgvector image (`extensions: [vector]`, `DB_VECTOR_EXTENSION=pgvector`; Immich creates the extension). Machine learning is off (see below). The library on a volume. |
+| `actual-budget` | `actualbudget/actual-server:26.12.0` | Whoever opens it first sets the server password. Budgets are files on a volume: one instance. |
 
 Secrets (encryption keys, `SECRET_KEY`s) are generated at deploy when left
 empty. The ones that encrypt stored data (Metabase's `encryption_key`,
 Gitea's, Forgejo's, Grafana's and Outline's `secret_key`) stay in the
 app's env: keep them when you edit the app. Apps that keep their data on
 a volume rather than in a database (Nextcloud's files, PocketBase's
-SQLite, Vaultwarden's attachments) are covered by [volume
+SQLite, Vaultwarden's attachments, Paperless-ngx's documents, Immich's
+photos, Actual Budget's budgets) are covered by [volume
 backups](/guide/concepts#volume-backups) (`backup.kind: volumes`). Apps whose first
 visitor becomes the admin should be opened right after the deploy. The `version` param picks another tag; a
 template's notes, shown after the deploy, say where to sign in.
+
+Immich's machine learning (smart search, face recognition) runs in its own
+image, `immich-machine-learning`, which the server calls over HTTP. Apps
+have no private network between them, so the template cannot add it as a
+second app or worker the server reaches: it sets
+`IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=false`. To turn it on, run the
+machine learning image where the server can reach it (another host, a
+GPU machine) and set `IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true` and
+`IMMICH_CONFIG_MACHINE_LEARNING_URLS=http://…:3003` in the app's env.
 
 ```
 POST /api/templates/ghost/deploy

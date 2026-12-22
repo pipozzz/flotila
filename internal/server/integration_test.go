@@ -20218,6 +20218,63 @@ envVarGroups:
 		}
 	})
 
+	run("templates 477", func(t *testing.T) {
+		// The templates of #477 plan against the real API (dry run: no
+		// jobs, no pulls), Immich's database with pgvector included; one
+		// without a database (Actual Budget) is installed for real and
+		// removed again without waiting for its image.
+		root.t = t
+		const tp = "ittpl3"
+		root.must(200, "PUT", "/api/projects/"+tp, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+tp, nil)
+		want := map[string][]string{
+			"paperless": {"x-db", "x-redis"}, "nocodb": {"x-db"}, "baserow": {"x-db", "x-redis"},
+			"docmost": {"x-db", "x-redis"}, "immich": {"x-db", "x-redis"}, "actual-budget": nil,
+		}
+		for name, dbs := range want {
+			out := root.must(200, "POST", "/api/templates/"+name+"/deploy", map[string]any{
+				"project": tp, "environment": "prod", "name": "x",
+				"params": map[string]any{"domain": name + ".it.localhost"}, "dry_run": true})
+			if !strings.Contains(fmt.Sprint(get(out, "notes")), "https://"+name+".it.localhost") || get(out, "template", "source") != "builtin" {
+				t.Fatalf("%s: %v", name, out)
+			}
+			got := map[string]string{}
+			for _, c := range get(out, "plan", "changes").([]any) {
+				if e := get(c, "error"); e != nil {
+					t.Fatalf("%s: change %v", name, c)
+				}
+				got[fmt.Sprint(get(c, "kind"), " ", get(c, "id"))] = fmt.Sprint(get(c, "action"))
+			}
+			if got["app "+tp+"--prod--x"] != "create" {
+				t.Fatalf("%s: no app in the plan: %v", name, got)
+			}
+			for _, d := range dbs {
+				if got["database "+tp+"--prod--"+d] != "create" {
+					t.Fatalf("%s: no database %s in the plan: %v", name, d, got)
+				}
+			}
+		}
+		root.must(404, "GET", "/api/apps/"+tp+"--prod--x", nil)
+
+		id := tp + "--prod--budget"
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		out := root.must(200, "POST", "/api/templates/actual-budget/deploy", map[string]any{
+			"project": tp, "environment": "prod", "name": "budget",
+			"params": map[string]any{"domain": "budget.it.localhost"}})
+		if !strings.Contains(fmt.Sprint(get(out, "notes")), "https://budget.it.localhost") {
+			t.Fatalf("deploy: %v", out)
+		}
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "labels", "template") != "actual-budget" || get(a, "app", "services", 0, "health_path") != "/health" ||
+			get(a, "app", "services", 0, "volumes", 0, "path") != "/data" || !strings.HasPrefix(fmt.Sprint(get(a, "app", "image")), "actualbudget/actual-server:") {
+			t.Fatalf("app %v", a)
+		}
+		if _, _, err := nc.Jobs().Info(id, nil); err != nil {
+			t.Fatalf("no job: %v", err)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

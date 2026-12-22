@@ -1662,6 +1662,21 @@ volume per directory. PocketBase has no official image; the template uses
 entrypoint serves `/pb_data` on 8090. Forgejo is Gitea's template with
 `FORGEJO__` keys and the image from codeberg.org.
 
+Paperless-ngx, NocoDB, Baserow, Docmost, Immich and Actual Budget follow
+them too. Each app takes its databases in the shape it reads: Paperless
+by env parts and its own `PAPERLESS_REDIS`, Immich's Redis by parts
+(its `REDIS_URL` must be an `ioredis://` base64 blob), the rest the
+plain URLs. Paperless and Baserow answer only their public host (Django's
+`ALLOWED_HOSTS`, Baserow's Caddy), so their health checks send it with
+`health.host`. Immich gets the pgvector image through the database's
+`extensions: [vector]`; it creates the extension itself as the
+database's superuser. Immich prefers VectorChord, which no image flotila
+offers, but its server still accepts plain pgvector. Its machine learning
+server is left off rather than run as a sidecar: sidecar tasks get their
+own Docker network address, not the app's `localhost`, and apps have no
+private network, so the server would have no stable address to call. The
+notes say how to point it at one run elsewhere.
+
 Template registries are read over plain HTTPS (a GitHub repository through
 raw.githubusercontent.com at a ref), not git: the control plane image has
 no git and a registry is just `index.json` plus files. The index carries a

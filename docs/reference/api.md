@@ -759,7 +759,8 @@ POST   /api/templates/{ref}/deploy  {"project","environment","name","params","dr
                                  ref: "registry:name", or a name (custom, then registries, then built in);
                                  built in: ghost, wordpress, n8n, plausible, umami, uptime-kuma,
                                  metabase, gitea, listmonk, outline, directus, grafana, vaultwarden,
-                                 nextcloud, mattermost, pocketbase, forgejo ([Templates](/guide/templates))
+                                 nextcloud, mattermost, pocketbase, forgejo, paperless, nocodb, baserow,
+                                 docmost, immich, actual-budget ([Templates](/guide/templates))
 POST   /api/apps/{id}/template  {"name","title","description","env":{KEY:"input"|"secret"|"omit"},
                                  "include_values","save","replace"} → {name, yaml, inputs, notes, saved}:
                                  the app and its databases as a template (include_values: project admin;

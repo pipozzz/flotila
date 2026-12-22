@@ -1,0 +1,45 @@
+name: immich
+title: Immich
+version: "1.0.0"
+description: Photo and video backup from your phone (timeline, albums, sharing, map) with a PostgreSQL database with pgvector backed up daily, Redis and the library on a volume. Machine learning is off.
+notes: "Open https://${domain} right away: the first visitor creates the admin account. Then install the Immich app on your phone and sign in with https://${domain}. Machine learning (smart search, faces) is off: run the immich-machine-learning image where this app can reach it, then set IMMICH_CONFIG_MACHINE_LEARNING_ENABLED=true and IMMICH_CONFIG_MACHINE_LEARNING_URLS to its URL in the app's env. The photos are on the library volume: back them up with volume backups (backup.kind: volumes)."
+params:
+  - {name: domain, title: Domain, description: "Public domain, e.g. photos.example.com", required: true}
+  - {name: version, title: Version, description: "Tag of the ghcr.io/immich-app/immich-server image", default: "v4.0.1"}
+databases:
+  "${name}-db":
+    kind: postgres
+    # Immich needs a vector extension: pgvector (or VectorChord, which
+    # flotila's images do not carry). It creates the extension itself.
+    extensions: [vector]
+    backup: {schedule: "0 3 * * *"}
+  "${name}-redis":
+    kind: redis
+apps:
+  "${name}":
+    image: "ghcr.io/immich-app/immich-server:${version}"
+    labels: {template: immich}
+    # Immich migrates the database itself when it starts.
+    env:
+      DB_VECTOR_EXTENSION: pgvector
+      # Apps have no private network between them, so the machine learning
+      # server cannot run as a second app or worker the server reaches.
+      IMMICH_CONFIG_MACHINE_LEARNING_ENABLED: "false"
+    databases:
+      - db: "${name}-db"
+        env: DB_URL
+      # Immich's REDIS_URL is an ioredis:// one: it takes the parts.
+      - db: "${name}-redis"
+        env_parts:
+          host: REDIS_HOSTNAME
+          port: REDIS_PORT
+          password: REDIS_PASSWORD
+    services:
+      - name: web
+        port: 2283
+        domains: ["${domain}"]
+        depends_on: [{database: "${name}-db"}, {database: "${name}-redis"}]
+        health_path: /api/server/ping
+        memory_mb: 2048      # thumbnails and video transcoding
+        start_timeout: 10m   # the first start migrates the database
+        volumes: [{name: library, path: /data}]
