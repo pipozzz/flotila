@@ -21835,6 +21835,7 @@ var itMove = map[string]int{
 	"backup repository checks and key rotation": 1,
 	"redpanda":    3,
 	"managed dns": 3, "backup repository": 3, "system-features": 3,
+	"registry private address": 3, "hardening": 3, "first-run setup": 3,
 }
 
 // itPart reads FLOTILA_IT_PART ("1/4" .. "4/4"); 0 runs every step.
