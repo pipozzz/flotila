@@ -860,6 +860,10 @@ type Project struct {
 	// Secrets: the stale secret policy (app/stalesecrets.go). Omitted in
 	// a PUT keeps it; {} removes it.
 	Secrets *SecretAge `json:"secrets,omitempty"`
+	// TrashDays: how long deleted apps and databases stay in the trash
+	// (app/trash.go; nil: DefaultTrashDays, 0: deleted at once).
+	// Omitted in a PUT keeps it.
+	TrashDays *int `json:"trash_days,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -980,6 +984,9 @@ func (p *Project) Validate() error {
 	if err := p.Secrets.Validate(); err != nil {
 		errs = append(errs, err)
 	}
+	if err := validTrashDays(p.TrashDays); err != nil {
+		errs = append(errs, err)
+	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {
 		errs = append(errs, err)
@@ -1027,6 +1034,9 @@ type ProjectFile struct {
 	// Quota: the project's limits; omitted keeps them, {} removes them
 	// (global admins only).
 	Quota *Quota `json:"quota,omitempty"`
+	// TrashDays: how long deleted apps and databases stay in the trash
+	// (0: off); omitted keeps it (admins only).
+	TrashDays *int `json:"trash_days,omitempty"`
 	// EnvGroups are the project-wide env groups.
 	EnvGroups    map[string]EnvGroupFile    `json:"env_groups,omitempty"`
 	Environments map[string]EnvironmentFile `json:"environments"`

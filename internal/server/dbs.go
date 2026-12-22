@@ -301,6 +301,10 @@ func (s *Server) putDB(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("an app named %q exists in this environment", d.Name))
 			return
 		}
+		if err := s.trashConflict(d.ID); err != nil {
+			httpErr(w, 409, err)
+			return
+		}
 		if d.Insights == nil && d.Kind == "postgres" {
 			on := true // query statistics from the start
 			d.Insights = &on
@@ -618,10 +622,34 @@ func (s *Server) linkedApps(db string) ([]string, error) {
 
 // deleteDB removes the job and secrets. The data volume is kept unless
 // ?purge_data=true, so deleting and re-creating a database keeps its data.
+// In a project that keeps a trash (trash_days) the database is stopped
+// and moved to the trash (trash.go) unless ?purge=true.
 func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if _, err := s.store.GetDB(name); errors.Is(err, store.ErrNotFound) {
+	purge := r.URL.Query().Get("purge") == "true"
+	purgeData := r.URL.Query().Get("purge_data") == "true"
+	if code, err := s.checkPurge(r, name, purge); err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	d, err := s.store.GetDB(name)
+	if errors.Is(err, store.ErrNotFound) {
+		if e, terr := s.store.GetTrash(name); terr == nil && e.Kind == store.TrashDB {
+			if !purge {
+				httpErr(w, 409, fmt.Errorf("%s is in the trash: restore it, or purge it (?purge=true)", name))
+				return
+			}
+			if err := s.purgeTrash(r, e, purgeData); err != nil {
+				httpErr(w, 502, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
 		return
 	}
 	if linked, err := s.linkedApps(name); err != nil {
@@ -631,41 +659,52 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 409, fmt.Errorf("database is linked to: %s", strings.Join(linked, ", ")))
 		return
 	}
-	if err := s.purgeJob(name, nil); err != nil {
-		httpErr(w, 502, err)
+	if !purge {
+		if days := s.trashDays(d.Project); days > 0 && store.TrashPath(name) != "" {
+			e, code, err := s.trashDB(r, d, days, purgeData)
+			if err != nil {
+				httpErr(w, code, err)
+				return
+			}
+			w.Header().Set("X-Flotila-Trash", e.Expires.Format(time.RFC3339)) // in the trash until
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	if code, err := s.removeDB(name, purgeData); err != nil {
+		httpErr(w, code, err)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// stopDB takes what runs of a database off the cluster: its job, the
+// backup, WAL and drill jobs (with their copies of the password), and
+// the jobs and records of work in progress (a refresh, a rotation,
+// maintenance, a table restore, an upgrade, dumps). The record, the
+// password, the volumes, the backups and the links' users stay: both a
+// delete and a move to the trash start here.
+func (s *Server) stopDB(name string) (int, error) {
+	if err := s.purgeJob(name, nil); err != nil {
+		return 502, err
+	}
 	if err := s.syncDBBackup(&app.Database{ID: name}); err != nil {
-		httpErr(w, 502, err)
-		return
+		return 502, err
 	}
 	if err := s.store.DeleteRotation(name); err != nil {
 		slog.Warn("delete db: rotation record", "db", name, "err", err)
 	}
-	if err := s.store.DeleteDrills(name); err != nil {
-		slog.Warn("delete db: drill records", "db", name, "err", err)
-	}
 	if err := s.store.DeleteMaint(name); err != nil {
 		slog.Warn("delete db: maintenance record", "db", name, "err", err)
 	}
-	if err := s.store.DeleteNote(name); err != nil {
-		slog.Warn("delete db: note", "db", name, "err", err)
-	}
-	s.dropRefresh(name) // resumes the apps a running refresh paused
-	s.dropDBUpdate(name)
-	s.removePins(name) // pinned backups' notes (backuppins.go)
+	s.dropRefresh(name)  // resumes the apps a running refresh paused
+	s.dropDBUpdate(name) // its minor update record (dbupdates.go)
 	s.removeTableRestore(name)
 	// A listing of the second repository leaves its job and keys behind.
 	s.purgeJob(render.CopySnapshotsJobID(name), sysW)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.CopySnapshotsJobID(name)), nil)
-	if cs, err := s.store.TempCredentials(name); err == nil { // its users went with it
-		for _, c := range cs {
-			s.store.DeleteTempCredential(name, c.User)
-		}
-	}
 	if err := s.removePITRJob(name); err != nil {
-		httpErr(w, 502, err)
-		return
+		return 502, err
 	}
 	// An upgrade's copy job and its credentials.
 	s.purgeJob(render.UpgradeJobID(name), sysW)
@@ -673,8 +712,28 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 	s.purgeJob(render.DumpJobID(name), sysW) // dumps for download (dumps.go)
 	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.DumpJobID(name)), nil)
 	s.store.PutVar("default", dumpsPrefix+name, nil)
-	purge := r.URL.Query().Get("purge_data") == "true"
-	if purge {
+	return 0, nil
+}
+
+// removeDB deletes a database for good: stopDB, then its records, and
+// with purgeData its volumes and password.
+func (s *Server) removeDB(name string, purgeData bool) (int, error) {
+	if code, err := s.stopDB(name); err != nil {
+		return code, err
+	}
+	if err := s.store.DeleteDrills(name); err != nil {
+		slog.Warn("delete db: drill records", "db", name, "err", err)
+	}
+	if err := s.store.DeleteNote(name); err != nil {
+		slog.Warn("delete db: note", "db", name, "err", err)
+	}
+	s.removePins(name)                                        // pinned backups' notes (backuppins.go)
+	if cs, err := s.store.TempCredentials(name); err == nil { // its users went with it
+		for _, c := range cs {
+			s.store.DeleteTempCredential(name, c.User)
+		}
+	}
+	if purgeData {
 		// The replicas' volumes too (also of members since removed).
 		vols := []string{name + "-data"}
 		for i := 1; i <= app.MaxReplicas; i++ {
@@ -682,17 +741,15 @@ func (s *Server) deleteDB(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, v := range vols {
 			if err := s.deleteVolume(v); err != nil {
-				httpErr(w, 502, fmt.Errorf("volume: %w", err))
-				return
+				return 502, fmt.Errorf("volume: %w", err)
 			}
 		}
 	}
-	if err := s.store.DeleteDB(name, purge); err != nil {
-		httpErr(w, 500, err)
-		return
+	if err := s.store.DeleteDB(name, purgeData); err != nil {
+		return 500, err
 	}
 	s.store.PutVar("default", dbUsersPath(name), nil) // the links' own users' passwords
-	w.WriteHeader(http.StatusNoContent)
+	return 0, nil
 }
 
 // deleteVolume waits for the stopped alloc to release the volume.

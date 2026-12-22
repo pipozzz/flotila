@@ -220,6 +220,7 @@ type projectModel struct {
 	Terminal     *terminalModel   `tfsdk:"terminal"`
 	Quota        *quotaModel      `tfsdk:"quota"`
 	Secrets      *secretsModel    `tfsdk:"secrets"`
+	TrashDays    types.Int64      `tfsdk:"trash_days"`
 }
 
 type apiProject struct {
@@ -253,6 +254,7 @@ type apiProject struct {
 		MaxAgeDays int64    `json:"max_age_days"`
 		Patterns   []string `json:"patterns,omitempty"`
 	} `json:"secrets,omitempty"`
+	TrashDays *int64 `json:"trash_days,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -345,6 +347,8 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"break_glass": schema.BoolAttribute{Optional: true, Description: "A request may approve itself (notified as access_break_glass)."},
 					"credentials": schema.BoolAttribute{Optional: true, Description: "Temporary database credentials in the project need an elevation in force and end with it."},
 				}},
+			"trash_days": schema.Int64Attribute{Optional: true,
+				Description: "Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project."},
 			"budget": schema.SingleNestedAttribute{Optional: true,
 				Description: "Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project.",
 				Attributes: map[string]schema.Attribute{
@@ -491,6 +495,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	if q := m.Quota; q != nil {
 		b["quota"] = map[string]int64{"cpu": q.CPU.ValueInt64(), "memory_mb": q.MemoryMB.ValueInt64(), "apps": q.Apps.ValueInt64(),
 			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64(), "gpus": q.GPUs.ValueInt64()} // all 0: removes it
+	}
+	if !m.TrashDays.IsNull() && !m.TrashDays.IsUnknown() {
+		b["trash_days"] = m.TrashDays.ValueInt64()
 	}
 	if sc := m.Secrets; sc != nil {
 		sb := map[string]any{"max_age_days": sc.MaxAgeDays.ValueInt64()}
@@ -675,6 +682,13 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	}
 	fillBudget(p.Budget, m)
 	fillQuota(p.Quota, m)
+	if !m.TrashDays.IsNull() { // only when managed here
+		days := int64(7) // stored as nothing: the default
+		if p.TrashDays != nil {
+			days = *p.TrashDays
+		}
+		m.TrashDays = types.Int64Value(days)
+	}
 	if m.Terminal != nil { // only when managed here
 		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}
 	}

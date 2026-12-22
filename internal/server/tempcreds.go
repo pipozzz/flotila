@@ -332,6 +332,9 @@ func (s *Server) tempCredsOnce(ctx context.Context, now time.Time) {
 		}
 		d, err := s.store.GetDB(c.DB)
 		if errors.Is(err, store.ErrNotFound) {
+			if _, terr := s.store.GetTrash(c.DB); terr == nil {
+				continue // in the trash: dropped after a restore, or forgotten by the purge
+			}
 			s.store.DeleteTempCredential(c.DB, c.User) // the database is gone, and its users
 			continue
 		} else if err != nil {

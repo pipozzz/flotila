@@ -124,6 +124,17 @@ func (s *Server) recordUses() (imageUses, map[string]*app.App, error) {
 		u.add(a.Image, "the image of app "+n)
 		u.add(a.ImageRef(), "the image of app "+n)
 	}
+	// Apps in the trash come back with the image they had (trash.go).
+	trashed, err := s.store.ListTrash("")
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range trashed {
+		if a, err := e.App(); err == nil {
+			u.add(a.Image, "the image of app "+e.ID+" (in the trash)")
+			u.add(a.ImageRef(), "the image of app "+e.ID+" (in the trash)")
+		}
+	}
 	return u, apps, nil
 }
 
@@ -506,7 +517,10 @@ func (s *Server) pruneAll(ctx context.Context, reg string, set *store.ImageReten
 			}
 		} else {
 			// No record: an app deleted (its job too), or a repository
-			// that is not an app's.
+			// that is not an app's. An app in the trash keeps them all.
+			if _, err := s.store.GetTrash(id); err == nil {
+				continue
+			}
 			if _, _, err := s.nomad.Jobs().Info(id, nil); err == nil || !isNotFound(err) {
 				continue
 			}

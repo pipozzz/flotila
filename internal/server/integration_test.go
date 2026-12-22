@@ -98,6 +98,15 @@ func (c *itClient) call(method, path string, body any) (int, any) {
 		buf, _ := json.Marshal(b)
 		rd = bytes.NewReader(buf)
 	}
+	// The root's deletes of apps and databases skip the trash (steps
+	// re-create the same names); "purge=false" asks for the trash.
+	if method == http.MethodDelete && c.token == itToken && trashable(path) {
+		if strings.Contains(path, "?") {
+			path += "&purge=true"
+		} else {
+			path += "?purge=true"
+		}
+	}
 	req, _ := http.NewRequest(method, c.base+path, rd)
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
@@ -118,6 +127,18 @@ func (c *itClient) call(method, path string, body any) (int, any) {
 		out = string(raw)
 	}
 	return res.StatusCode, out
+}
+
+// trashable: DELETE of an app or database itself, without purge= in the
+// query.
+func trashable(path string) bool {
+	p, q, _ := strings.Cut(path, "?")
+	for _, pre := range []string{"/api/apps/", "/api/dbs/"} {
+		if rest, ok := strings.CutPrefix(p, pre); ok && rest != "" && !strings.Contains(rest, "/") {
+			return !strings.Contains(q, "purge=")
+		}
+	}
+	return false
 }
 
 // must expects one status code and returns the body.
@@ -18499,6 +18520,117 @@ envVarGroups:
 		}
 		root.must(204, "DELETE", base+"staging/schedule", nil)
 		root.must(404, "GET", base+"staging/schedule", nil)
+	})
+
+	run("trash", func(t *testing.T) {
+		// A deleted app or database goes to the project's trash: the job
+		// stops, the record moves to flotila/trash, env and link variables
+		// stay; restore re-checks the domain (409 while taken), purge (by
+		// hand, or the loop at expiry) removes it for good.
+		root.t = t
+		const pr = "ittrash"
+		id, other, db := pr+"--prod--web", pr+"--prod--other", pr+"--prod--cache"
+		host := "trash.it.localhost"
+		p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 7})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/apps/"+other, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if get(p, "trash_days") != nil {
+			t.Fatalf("the default trash_days stored: %v", p)
+		}
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 91})
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 3})
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		spec := map[string]any{"image": "busybox:1.37", "env": map[string]string{"FOO": "bar"}, "databases": []any{map[string]any{"db": db}},
+			"services": []any{map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "health_path": "/hostname", "domains": []string{host},
+				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}}}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(409, "DELETE", "/api/dbs/"+db+"?purge=false", nil) // linked
+
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge=false", nil)
+		if _, _, err := nc.Jobs().Info(id, nil); err == nil {
+			t.Fatal("the job is still there")
+		}
+		root.must(404, "GET", "/api/apps/"+id, nil)
+		list := root.must(200, "GET", "/api/projects/"+pr+"/trash", nil)
+		if get(list, "trash_days") != 3.0 || get(list, "items", 0, "id") != id || get(list, "items", 0, "kind") != "app" ||
+			get(list, "items", 0, "image") != "busybox:1.37" || get(list, "items", 0, "domains", 0) != host {
+			t.Fatalf("trash %v", list)
+		}
+		exp, _ := time.Parse(time.RFC3339, fmt.Sprint(get(list, "items", 0, "expires")))
+		if d := time.Until(exp); d < 71*time.Hour || d > 73*time.Hour {
+			t.Fatalf("expires in %s", d)
+		}
+		if env, _ := s.store.GetVar("default", store.EnvPath(id)); env["FOO"] != "bar" {
+			t.Fatalf("env not kept: %v", env)
+		}
+		if lv, _ := s.store.GetVar("default", render.LinkPath(id, "web")); len(lv) == 0 {
+			t.Fatal("link variable not kept")
+		}
+		root.must(409, "PUT", "/api/apps/"+id, spec)                  // the name is taken by the trash
+		root.must(409, "DELETE", "/api/apps/"+id+"?purge=false", nil) // in the trash already
+
+		// Its domain was free meanwhile: the restore refuses while taken.
+		taken := maps.Clone(spec)
+		delete(taken, "databases")
+		root.must(200, "PUT", "/api/apps/"+other, taken)
+		root.must(409, "POST", "/api/projects/"+pr+"/trash/"+id+"/restore", nil)
+		root.must(204, "DELETE", "/api/apps/"+other, nil)
+		root.must(200, "POST", "/api/projects/"+pr+"/trash/"+id+"/restore", nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if fmt.Sprint(get(a, "env_keys")) != "[FOO]" || get(a, "app", "services", 0, "domains", 0) != host {
+			t.Fatalf("restored %v", a)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		if items := get(root.must(200, "GET", "/api/projects/"+pr+"/trash", nil), "items").([]any); len(items) != 0 {
+			t.Fatalf("still in the trash: %v", items)
+		}
+
+		// Both to the trash; the app needs its database back first.
+		root.must(204, "DELETE", "/api/apps/"+id+"?purge=false", nil)
+		root.must(204, "DELETE", "/api/dbs/"+db+"?purge=false", nil)
+		root.must(404, "GET", "/api/dbs/"+db, nil)
+		root.must(409, "POST", "/api/projects/"+pr+"/trash/"+id+"/restore", nil)
+		root.must(404, "POST", "/api/projects/itnope/trash/"+id+"/restore", nil)
+		root.must(200, "POST", "/api/projects/"+pr+"/trash/"+db+"/restore", nil)
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "db", "kind") != "redis" {
+			t.Fatalf("db %v", d)
+		}
+
+		// Expired: the loop purges it the way a delete did.
+		e, err := s.store.GetTrash(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.Expires = time.Now().UTC().Add(-time.Minute)
+		if err := s.store.PutTrash(e); err != nil {
+			t.Fatal(err)
+		}
+		s.trashOnce(time.Now().UTC())
+		if _, err := s.store.GetTrash(id); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("not purged: %v", err)
+		}
+		if env, _ := s.store.GetVar("default", store.EnvPath(id)); env != nil {
+			t.Fatalf("env left: %v", env)
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec) // free again
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+
+		// Purge by hand.
+		root.must(204, "DELETE", "/api/dbs/"+db+"?purge=false", nil)
+		root.must(204, "DELETE", "/api/projects/"+pr+"/trash/"+db+"?purge_data=true", nil)
+		root.must(404, "DELETE", "/api/projects/"+pr+"/trash/"+db, nil)
+		s.flushEvents()
+		evs := root.must(200, "GET", "/api/events?project="+pr+"&type=trashed,trash_restored,trash_purged", nil)
+		n := map[string]int{}
+		for _, ev := range get(evs, "events").([]any) {
+			n[fmt.Sprint(get(ev, "type"))]++
+		}
+		if n["trashed"] != 4 || n["trash_restored"] != 2 || n["trash_purged"] != 2 {
+			t.Fatalf("events %v", n)
+		}
 	})
 
 	run("delete", func(t *testing.T) {

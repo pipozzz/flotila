@@ -328,6 +328,9 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "secrets":{"max_age_days":1-3650,"patterns":["*_KEY",...]}:
                                  stale secret reminders (an admin of the project; omitted keeps
                                  it, {} removes it), see [Stale secrets](/guide/env#stale-secrets)
+                                 "trash_days":0-90: how long deleted apps and databases stay
+                                 in the trash (default 7, 0: deletes are final; an admin of the
+                                 project; omitted keeps it), see [Trash](/guide/trash)
                                  "backups":{"max_pinned":10}: pinned snapshots per database or
                                  app and repository, 1-100 (an admin of the project; omitted
                                  keeps it, {} removes it: 10), see [Pinned
@@ -969,7 +972,10 @@ GET    /api/apps/{id}/deploys/diff  ?from=&to= (seq; to: the latest, from: the o
                                  connection
 DELETE /api/apps/{id}           204; a git app that others follow (source.from_app) answers 200
                                  {"app","warnings":[...]}: its followers are detached (image apps
-                                 that keep the image they run)
+                                 that keep the image they run). In a project with trash_days the
+                                 app is stopped and moved to the trash (header X-Flotila-Trash: the
+                                 purge time); ?purge=true skips it (admin of the project); 409
+                                 when it is in the trash already. See [Trash](/guide/trash)
 GET    /api/apps/{id}/cron     cron entries with next run and recent runs, see [Cron jobs](/guide/cron)
 GET    /api/apps/{id}/cron/{name}/runs[?limit=50&status=failed]   the entry's recorded runs of
                                  30 days, newest first: {"name","since","max_duration","grace",
@@ -1041,6 +1047,16 @@ POST   /api/projects/{p}/badges  {"kind":"app|check|page","target":app ID|check 
                                  URL only now. metric: app status|version, check 30d|7d|90d|24h|
                                  status, page status (default the first); label default generic
 DELETE /api/projects/{p}/badges/{id}  revoke (admin); the URL turns grey
+GET    /api/projects/{p}/trash   deleted apps and databases (deployer): {"trash_days","items":
+                                 [{"id","kind":"app|db","project","environment","name","deleted",
+                                 "deleted_by","expires","purge_data","status":"trashed|restoring|
+                                 purging|failed","error","image","domains" (apps),"db_kind",
+                                 "version" (databases)}]}, newest first; see [Trash](/guide/trash)
+POST   /api/projects/{p}/trash/{id}/restore  (admin) put it back and save it again → {"id","kind",
+                                 "restored":true}; 409: a route, domain or edge port taken, a linked
+                                 database not live, the environment gone, the name in use; 422:
+                                 the quota or the save refused it (it stays in the trash)
+DELETE /api/projects/{p}/trash/{id}  purge it now (admin); ?purge_data=true the volumes too
 GET    /api/projects/{p}/certificates  uploaded TLS certificates (admin of the project):
                                  [{"id","project","domains","subject","issuer","sans","not_before",
                                  "not_after","fingerprint" (SHA-256 of the leaf, hex),"key_type",
@@ -1444,7 +1460,9 @@ PUT    /api/dbs/{id}           {"kind":"postgres","version":"17-alpine","backup"
                                  update moves the members), see
                                  [Databases](/guide/databases); 409 while the
                                  database is a point-in-time restore that is not ready
-DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept)
+DELETE /api/dbs/{id}           ?purge_data=true also deletes the volume (else kept); in a project with
+                                 trash_days the database goes to the trash, ?purge=true skips it
+                                 (see DELETE /api/apps/{id})
 GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
 GET    /api/dbs/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts

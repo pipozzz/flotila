@@ -139,6 +139,7 @@ var cpLoops = map[string]*cpLoop{
 	"db-maintenance":       {prefixes: []string{"maintenance"}, lease: "db-maintenance"},
 	"gitops":               {prefixes: []string{"gitops"}},
 	"ephemeral":            {prefixes: []string{"ephemeral"}},
+	"trash":                {prefixes: []string{"trash"}},
 	"digests":              {prefixes: []string{"digest"}, lease: "digest"},
 	"cost-reports":         {prefixes: []string{"cost report"}, lease: "cost-report"},
 	"health":               {prefixes: []string{"health"}, lease: "health"},

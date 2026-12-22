@@ -1962,6 +1962,30 @@ live in their own variable per environment, not on the project record, so
 the loop's frequent state writes never race a project PUT. Freezes do not
 hold them (a pause is not a deploy); protected environments refuse them,
 because a schedule would change apps there without an approval.
+### Trash
+
+A trashed app or database is a moved record, not a flag on the live one:
+`flotila/apps/<id>` (or `flotila/dbs/<id>`) goes, its variable items go to
+`flotila/trash/<project>/<env>/<name>` (the ID's parts: the full ID after
+the project could pass Nomad's 128 characters). Every list, loop, quota,
+cost and route check already reads only the live prefix, so none of them
+needs to know about the trash; the few that clean up after deleted things
+(image retention, temporary credentials) ask it. A delete is split into
+`stopApp`/`stopDB` (what runs: the job and with it Consul and the edge,
+backup, cron and build jobs, work in progress) and the rest; the trash
+does the first, the purge both, so a purge is exactly the old delete. Env,
+files, passwords and link variables stay under the ID, so a new app or
+database of that name is refused (409) while the entry exists. A restore
+writes the record back and runs the same spec through `putApp`/`putDB`
+(as an update: env, files, a git app's image and the platform-owned state
+come from the record); the conflicts a new app would hit (routes, domain
+claims, edge ports, quota) are checked first against the record as if it
+were new, because `putApp` grandfathers what the "old" record had. A failed
+save stops it again and moves the record back. Entries carry their own
+check-and-set lease (`restoring`/`purging`), so the expiry loop, a manual
+purge and a restore never work on one at once. Tearing down an environment
+or a project skips the trash and purges its entries: the environment the
+record names is gone.
 
 ### Bulk actions on apps
 

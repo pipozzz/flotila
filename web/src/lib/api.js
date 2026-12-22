@@ -80,6 +80,11 @@ const enc = encodeURIComponent
 // The instance (and task) a logs, exec or file copy call reads.
 const inst = (alloc, task) => `alloc=${enc(alloc)}${task && task !== 'app' ? `&task=${enc(task)}` : ''}`
 
+const delQuery = (purge, final) => {
+  const q = [purge && 'purge_data=true', final && 'purge=true'].filter(Boolean).join('&')
+  return q ? `?${q}` : ''
+}
+
 export const api = {
   me: () => req('GET', '/api/me'),
   // Build, data schema, read-only reason, migrations, backups (admin).
@@ -285,8 +290,13 @@ export const api = {
   bulkApps: (body) => req('POST', '/api/apps/bulk', body),
   promoteDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/promote`, { member }),
   resyncDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/resync`, { member }),
-  deleteApp: (id, purge) => req('DELETE', `/api/apps/${enc(id)}${purge ? '?purge_data=true' : ''}`),
-  deleteDB: (id, purge) => req('DELETE', `/api/dbs/${enc(id)}${purge ? '?purge_data=true' : ''}`),
+  // purge: also the volumes; final: skip the project's trash (admin).
+  deleteApp: (id, purge, final) => req('DELETE', `/api/apps/${enc(id)}${delQuery(purge, final)}`),
+  deleteDB: (id, purge, final) => req('DELETE', `/api/dbs/${enc(id)}${delQuery(purge, final)}`),
+  // The project's trash: {trash_days, items: [{id, kind, environment, name, deleted, deleted_by, expires, status, image, domains, db_kind, version}]}.
+  trash: (project) => req('GET', `/api/projects/${enc(project)}/trash`),
+  restoreTrash: (project, id) => req('POST', `/api/projects/${enc(project)}/trash/${enc(id)}/restore`),
+  purgeTrash: (project, id, data) => req('DELETE', `/api/projects/${enc(project)}/trash/${enc(id)}${data ? '?purge_data=true' : ''}`),
 
   // Backups. from = another database of the same kind whose snapshots to list.
   backups: (kind, id, from, repo) => req('GET', `/api/${kind}/${enc(id)}/backups${repo ? '?repo=' + enc(repo) : from && from !== id ? '?from=' + enc(from) : ''}`),
