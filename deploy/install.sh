@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # One-time platform install. Run with a Nomad management token in NOMAD_TOKEN.
-# Required env: FLOTILA_IMAGE, FLOTILA_TOKEN
+# Required env: FLOTILA_IMAGE, FLOTILA_TOKEN (the root token: 32+ random characters;
+#   the control plane refuses to start without one)
 # DNS-01 / wildcards: nomad var put nomad/jobs/flotila-edge ... (see jobs/edge.nomad.hcl)
 # Optional: FLOTILA_DOMAIN (admin UI host), FLOTILA_REGISTRY (git builds: your own registry),
 #           REGISTRY_ADDRESS (IP:PORT, a private address of a node: flotila

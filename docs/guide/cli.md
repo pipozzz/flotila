@@ -32,6 +32,8 @@ flotila whoami
 `login` checks the token and stores the URL and token in
 `~/.config/flotila/config.json` (mode 0600; `FLOTILA_CONFIG` picks another
 file). `FLOTILA_URL` and `FLOTILA_TOKEN` override it, e.g. in CI.
+With the root token restricted to break-glass use, `FLOTILA_BREAK_GLASS`
+gives the reason every call needs ([Hardening](/guide/hardening#break-glass-only)).
 `flotila logout` deletes the file; revoke the token in the UI to end it.
 
 In GitHub Actions or GitLab CI no token needs to be stored at all:

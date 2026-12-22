@@ -314,6 +314,8 @@ var routeScopes = map[string]string{
 	"PUT /api/apps/{name}/metrics/custom/charts":                 scopeDeploy,
 	"GET /api/rate-limits":                                       scopeAdmin,
 	"PUT /api/rate-limits":                                       scopeAdmin,
+	"GET /api/hardening":                                         scopeAdmin,
+	"PUT /api/hardening":                                         scopeAdmin,
 	"POST /api/apps/{name}/restart":                              scopeDeploy,
 	"POST /api/apps/bulk":                                        scopeDeploy, // env actions also need env (putApp)
 	"GET /api/projects/{project}/dashboards":                     scopeRead,

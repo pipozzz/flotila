@@ -1,0 +1,207 @@
+# Hardening
+
+What to change before a cluster runs production: the root token, who can
+reach the admin UI, and what the private network has to be trusted with.
+Every setting here has a way back that does not need the UI.
+
+## Checklist
+
+1. Create your own admin user (Users page), sign in with it and turn on
+   two-factor sign-in (a passkey or an authenticator app).
+2. Restrict the root token to [break-glass use](#break-glass-only).
+3. [Limit the admin UI](#admin-ui-access) to your addresses, or to the
+   private network.
+4. Set a [two-factor policy](/guide/sign-in#two-factor-policy) and a
+   [session policy](/guide/sign-in#session-policy); give automation
+   [scoped](/guide/sign-in#token-scopes), [expiring](/guide/sign-in#token-expiry),
+   [IP-limited](/guide/sign-in#token-ip-allowlists) tokens or
+   [keyless CI deploys](/guide/ci), never the root token.
+5. Add a notification channel: `root_token_used`, `auth_failures` and
+   failed backups go to it by default.
+6. Run the cluster on a [private network you trust](#what-travels-in-plain-text),
+   and keep a [backup repository](/guide/disaster-recovery) at another
+   provider.
+
+## The root token
+
+`FLOTILA_TOKEN` (the install token, `/etc/flotila/flotila-token` on the
+first node) is an admin that no user owns. It skips two-factor sign-in,
+token scopes and rate limits, and never expires, so that it always gets you
+in. That also makes it the most valuable thing to steal.
+
+### No token, no start
+
+The control plane refuses to start without `FLOTILA_TOKEN`: a server
+without one used to treat every request as an admin until the first user
+existed. `bootstrap.sh` and `install.sh` always set it. Only for local
+development, `FLOTILA_DEV=true` starts without one (and then, until the
+first user exists, anyone is an admin; the Hardening card on the Users
+page says so in red).
+A token with whitespace in it is refused (a newline from a file); one
+shorter than 32 characters is logged as a warning.
+
+### Break-glass only
+
+Users page → **Hardening** → Root token → **Break-glass only** (or `PUT
+/api/hardening {"root_token":"break_glass"}`). While at least one enabled
+admin user exists:
+
+- a request with the root token must give a reason in the header
+  `X-Flotila-Break-Glass` (3-200 characters), else it gets
+  `401 {"code":"break_glass_required"}`. The sign-in form asks for the
+  reason; the CLI sends `FLOTILA_BREAK_GLASS`:
+  ```sh
+  FLOTILA_BREAK_GLASS="SSO is down, ticket 4711" flotila apps
+  ```
+  A browser terminal sends it as the websocket subprotocol
+  `breakglass.<base64url>`.
+- each use is a `root_token_used` event and notification (on by default
+  for every channel) with the address, the first request and the reason:
+  at most one a minute per address and reason on each replica, since a
+  browser session makes many requests;
+- every change made with it is in the audit log as usual, with
+  `break glass: <reason>` next to `via root`.
+
+Without an enabled admin user (all deleted or disabled) the root token
+works fully again, so the cluster can always be recovered. The setting
+needs an admin user to be saved for the same reason.
+
+### Rotating it
+
+On the first node:
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --rotate-token
+```
+
+It generates a new token, writes it into flotila's job variable
+(`nomad/jobs/flotila`, item `FLOTILA_TOKEN`, other items kept) and then
+into `/etc/flotila/flotila-token`, and waits until the control plane
+accepts it: the job's template restarts the replicas with the new value,
+and the old token stops working with them. Update whatever used the old
+one (a `flotila login` with it, a CI secret). Rotate after anyone who knew
+it leaves, and after it was used in an emergency.
+
+On a cluster installed without bootstrap.sh, do the same by hand:
+
+```sh
+nomad var get -out json nomad/jobs/flotila |
+  NEW=$(head -c 32 /dev/urandom | base64 | tr -d '\n=+/') jq '.Items.FLOTILA_TOKEN = env.NEW' |
+  nomad var put -force -in json nomad/jobs/flotila -
+```
+
+## Admin UI access
+
+The admin UI and API are served at flotila's domain (`--domain`) through
+the edge, like any app. To keep the sign-in page off the open internet:
+
+- **Only these addresses**: an office, a VPN's exit, a bastion host;
+  up to 20 IPv4/IPv6 addresses or CIDR ranges.
+- **Private networks only**: RFC 1918 and loopback addresses. Reach the
+  UI through a VPN into the cluster's network (WireGuard, Tailscale) or an
+  SSH tunnel to an edge node:
+  ```sh
+  ssh -L 8443:127.0.0.1:443 root@edge-node
+  # then https://admin.example.com:8443 with admin.example.com -> 127.0.0.1 in /etc/hosts
+  ```
+
+Set it on the Users page (**Hardening**), with `PUT /api/hardening
+{"admin_allow":[…]}`, or with bootstrap.sh on the first node:
+
+```sh
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --admin-allow 203.0.113.7,198.51.100.0/24
+curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --admin-allow private
+```
+
+The edge answers `403` to everyone else. These paths stay open from
+anywhere, since they are called by other systems and each carries its own
+secret: `/hooks/*` (deploy hooks, registry, GitHub/GitLab/Gitea webhooks,
+inbound alerts), `/ping/*` (heartbeats), `/badge/*`, `/status/*` (status
+pages), `/oncall/ical/*`, `/ack/*`, `/api/scim/*` and `/healthz`. Some
+things go through the restricted UI and need the same access: CI deploys
+(`flotila deploy` from a runner, `POST /api/auth/ci-token`), the CLI, the
+sign-in step of [edge sign-in](/guide/edge) and of private status pages
+that sign in through flotila, invite links, single sign-on callbacks. For
+CI, allow the runners' addresses or use a self-hosted runner inside.
+
+The client address is what the edge sees: with a CDN or load balancer in
+front, set the edge's trusted proxies first (Edge page,
+`TRUSTED_PROXIES`), or every request comes from the CDN.
+
+### Not locking yourself out
+
+- Saving a list that leaves out your own address asks first (the API
+  answers `409 {"code":"admin_lockout"}` unless `"confirm": true`).
+- The way back, on the first node, needs no UI:
+  ```sh
+  curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- --admin-allow off
+  ```
+  or directly: remove the item `ADMIN_ALLOW` from the edge's variable
+  (`nomad var get -out json nomad/jobs/flotila-edge | jq 'del(.Items.ADMIN_ALLOW)' |
+  nomad var put -force -in json nomad/jobs/flotila-edge -`). The edge
+  re-renders its routes within seconds.
+- The control plane itself stays reachable on the private network (an
+  SSH tunnel to its address, `nomad job status flotila`), whatever the
+  edge allows.
+
+The setting is the edge variable's item `ADMIN_ALLOW`, read by the edge
+job's template. An edge job from before this release does not know it: the
+Hardening card then says it is not enforced; update the edge (Components
+page, or run bootstrap.sh again).
+
+### Not on the edge at all
+
+Install without `--domain` and the control plane has no public route:
+reach it only through an SSH tunnel to its private address
+(bootstrap.sh prints the command). Status pages, hooks and badges then
+need their own domain or are not reachable from outside either.
+
+## What travels in plain text
+
+The edge terminates TLS. Behind it, on the cluster's private network,
+most traffic is not encrypted by flotila:
+
+| Traffic | Protection |
+|---|---|
+| Edge → apps and → the control plane | plain HTTP to the node's private address (sessions and tokens of UI users included) |
+| Apps → databases (link URLs) | the database's own protocol without TLS |
+| Apps → apps, apps → services (S3, NATS, …) | plain, on the private address |
+| Logs, traces, metrics (collectors, Prometheus scrapes) | plain HTTP |
+| Builds → the build registry | HTTPS, or plain HTTP with `FLOTILA_REGISTRY_INSECURE` |
+| Consul HTTP API | plain HTTP on `127.0.0.1:8500` of each node (never on the network); Consul ACLs on clusters bootstrapped since TLS |
+| Nomad API and RPC, Consul RPC | mutual TLS with the cluster's CAs; gossip encrypted |
+| Backups | encrypted by restic before they leave the node, sent over HTTPS |
+| Secrets at rest | Nomad Variables (encrypted in Raft), readable only by the job they belong to |
+
+So whoever can listen on, or send to, the private network can read
+database passwords in connection strings, session cookies between the edge
+and the control plane, and anything the apps exchange, and can talk to the
+control plane directly, past the admin allowlist. Mitigate it:
+
+- **Use a network only your nodes are on.** A cloud provider's private
+  network (VPC, vSwitch, VLAN) that belongs to your account, or a
+  WireGuard mesh between the nodes, which also encrypts every packet on
+  it. Never a network shared with other customers or with machines you do
+  not run. On one server, `--single-node` keeps everything on a dummy
+  interface that nothing outside the host reaches.
+- **Keep bootstrap.sh's host firewall on**: only SSH, the edge's ports and
+  the private interface get in; containers cannot reach the cloud
+  metadata service.
+- **Put nothing else on the cluster's nodes or network** that could be
+  compromised and listen (CI runners, other tenants' workloads).
+- **Encrypt inside the app where it matters**: TLS to a database you run
+  outside flotila (`sslmode=require` and friends), TLS between your own
+  services if they handle data that must stay encrypted even inside the
+  network.
+- **Keep the Consul API on loopback**: do not change `client_addr`;
+  anything that can reach it on a node can read the catalog.
+
+## Also worth doing
+
+- Restrict SSH to keys, and to your addresses at the provider's firewall.
+- Keep Nomad and Consul up to date ([upgrading](/guide/upgrading)) and
+  flotila on a current release.
+- Turn on [terminal recording](/guide/terminal-recording) requirements and
+  [just-in-time access](/guide/access) for production projects.
+- Stream the [event log](/guide/events) somewhere the cluster's admins
+  cannot rewrite.

@@ -87,6 +87,16 @@ Disaster recovery (a new first node, same flags as the lost cluster's):
 On a server:
   --join-command         print a join command with a fresh token and exit
                          (with --node-pool NAME: for a client of that pool)
+Hardening (first node; docs: Hardening):
+  --rotate-token         a new root token (FLOTILA_TOKEN): into flotila's job
+                         variable and /etc/flotila/flotila-token, the old one
+                         stops working once the replicas restart; then exit
+  --admin-allow LIST     only these clients reach the admin UI and API at
+                         --domain: CIDR,... (e.g. 203.0.113.7,10.0.0.0/8),
+                         "private" (private networks only: VPN, SSH tunnel)
+                         or "off" (everyone again: the way back after a
+                         lockout); hooks, pings, badges and status pages
+                         stay open. Kept until changed (here or in the UI)
 Backups (first node): the restic repository every database and volume backup
 and the hourly Nomad Raft snapshots (all of flotila's state) go to. Without
 one nothing is backed up; it can also be set later in the UI (System page).
@@ -141,7 +151,7 @@ value() {
 
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
-O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR=''
+O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY='' O_REG='' O_REG_ADDR='' ROTATE_ONLY='' O_ADMIN_ALLOW=''
 O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 while [ $# -gt 0 ]; do
 	a=$1
@@ -174,6 +184,8 @@ while [ $# -gt 0 ]; do
 	--allow-public) O_PUBLIC=1 ;;
 	--public-ip) value O_PUBLIC_IP "$a" "$@"; shift ;;
 	--join-command) JOIN_CMD_ONLY=1 ;;
+	--rotate-token) ROTATE_ONLY=1 ;;
+	--admin-allow) value O_ADMIN_ALLOW "$a" "$@"; shift ;;
 	--single-node) O_SINGLE=1 ;;
 	--registry) O_REG=true ;;
 	--no-registry) O_REG=false ;;
@@ -215,6 +227,8 @@ check --src "$O_SRC" '/[A-Za-z0-9._/-]*'
 check --cpu-total-compute "$O_CPU" '[0-9]+'
 check --node-pool "$O_POOL" '[A-Za-z0-9_-]{1,128}'
 check --restore "$O_RESTORE" '/[A-Za-z0-9._/-]+|latest'
+ADMIN_CIDR='[0-9A-Fa-f:.]+(/[0-9]{1,3})?'
+check --admin-allow "$O_ADMIN_ALLOW" "off|private|$ADMIN_CIDR(,$ADMIN_CIDR){0,19}"
 # Platform settings from the environment (first node), kept in node.env.
 E_LOGS=${CENTRAL_LOGS:-} E_AUTOSCALING=${APP_AUTOSCALING:-} E_LOGS_DISK=${LOGS_MAX_DISK_MB:-}
 check CENTRAL_LOGS "$E_LOGS" 'true|false'
@@ -606,6 +620,78 @@ if [ -n "$JOIN_CMD_ONLY" ]; then
 	exit 0
 fi
 
+# --- hardening (first node) ---------------------------------------------------
+# fapi_with TOKEN-FILE PATH: flotila's API with a root token (the token
+# through curl's config on stdin, not in its arguments). A root token
+# restricted to break-glass use needs a reason: these calls give one (they
+# show up as root_token_used).
+cp_addr() {
+	a=$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq -r '.[0].Service | "\(.Address):\(.Port)"' 2>/dev/null) || a=''
+	case $a in *:[0-9]*) printf '%s' "$a" ;; *) return 1 ;; esac
+}
+fapi_with() {
+	a=$(cp_addr) || return 1
+	printf 'header = "Authorization: Bearer %s"\nheader = "X-Flotila-Break-Glass: bootstrap.sh on %s"\n' "$(cat "$1")" "$(hostname)" |
+		curl -sf --max-time 60 -K - "http://$a$2"
+}
+
+# rotate_token: a new root token. The job's variable first (its template
+# restarts the replicas with it), then the node file; other items of the
+# variable (metrics token, trusted proxies) are kept.
+rotate_token() {
+	[ "$MODE" = init ] && [ -f "$ETC/nomad-management.token" ] && [ -s "$ETC/flotila-token" ] ||
+		die "--rotate-token runs on the first node (needs $ETC/nomad-management.token and $ETC/flotila-token)"
+	nomad_env
+	NOMAD_TOKEN=$(token)
+	export NOMAD_TOKEN
+	cur=$(nomad var get -out json nomad/jobs/flotila) || die "cannot read the variable nomad/jobs/flotila"
+	(umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' >"$ETC/flotila-token.new")
+	[ -s "$ETC/flotila-token.new" ] || die "could not generate a token"
+	# The token through the environment, never in a command line (ps).
+	if ! printf '%s' "$cur" | NEW_TOKEN=$(cat "$ETC/flotila-token.new") jq '.Items.FLOTILA_TOKEN = env.NEW_TOKEN' |
+		nomad var put -force -in json nomad/jobs/flotila - >/dev/null; then
+		rm -f "$ETC/flotila-token.new"
+		die "could not write the new token to nomad/jobs/flotila (the old one stays)"
+	fi
+	mv "$ETC/flotila-token.new" "$ETC/flotila-token"
+	log "new root token stored; waiting for flotila to restart with it"
+	if wait_for 300 "flotila to accept the new token" fapi_with "$ETC/flotila-token" /api/me; then
+		log "flotila accepts the new token; the old one no longer works"
+	else
+		warn "flotila does not accept the new token yet: nomad job status flotila (the variable holds it; replicas restart to read it)"
+	fi
+	echo "Root token: sudo cat $ETC/flotila-token (update the CLI logins and CI secrets that used the old one)."
+}
+
+# set_admin_allow VALUE: the edge variable's ADMIN_ALLOW ("" removes it),
+# other items kept. The edge re-renders its routes within seconds.
+set_admin_allow() {
+	if cur=$(nomad var get -out json nomad/jobs/flotila-edge 2>/dev/null); then
+		next=$(printf '%s' "$cur" | V=$1 jq 'if env.V == "" then del(.Items.ADMIN_ALLOW) else .Items.ADMIN_ALLOW = env.V end') ||
+			die "could not read the edge variable"
+		if [ "$(printf '%s' "$next" | jq '.Items | length')" = 0 ]; then
+			nomad var purge nomad/jobs/flotila-edge >/dev/null || die "could not update the edge variable"
+		else
+			printf '%s' "$next" | nomad var put -force -in json nomad/jobs/flotila-edge - >/dev/null || die "could not update the edge variable"
+		fi
+	elif [ -n "$1" ]; then
+		nomad var put nomad/jobs/flotila-edge ADMIN_ALLOW="$1" >/dev/null || die "could not write the edge variable"
+	fi
+}
+
+admin_allow_value() { # the flag's value as the edge reads it
+	case $1 in
+	off) printf '' ;;
+	private) printf 'private_ranges' ;;
+	*) printf '%s' "$1" | tr ',' ' ' ;;
+	esac
+}
+
+if [ -n "$ROTATE_ONLY" ]; then
+	rotate_token
+	exit 0
+fi
+
 # --- mode --------------------------------------------------------------------
 if [ -n "$O_JOIN" ]; then
 	[ "$MODE" != init ] || die "this node is the first node of its cluster, it cannot --join another"
@@ -635,6 +721,9 @@ fi
 [ "$MODE" = init ] || [ -z "$O_RESTORE" ] || die "--restore runs on the first node of a new cluster"
 [ "$MODE" = init ] || [ -z "$O_REG" ] || die "--registry and --no-registry go on the first node"
 [ "$MODE" = init ] || [ -z "$O_BREPO$O_BPWFILE$O_BKEY$O_BSECRETFILE$O_BREGION" ] || die "--backup-* flags go on the first node"
+[ "$MODE" = init ] || [ -z "$O_ADMIN_ALLOW" ] || die "--admin-allow goes on the first node"
+[ -n "$O_DOMAIN$DOMAIN" ] || [ -z "$O_ADMIN_ALLOW" ] || [ "$O_ADMIN_ALLOW" = off ] ||
+	warn "--admin-allow without --domain: the admin UI is not on the edge anyway (SSH tunnel only)"
 # The backup flags fill the environment the rest reads (RESTIC_*, AWS_*).
 firstline() { [ -r "$2" ] || die "$1: cannot read $2"; head -n 1 "$2" | tr -d '\r\n'; }
 [ -z "$O_BREPO" ] || RESTIC_REPOSITORY=$O_BREPO
@@ -2033,6 +2122,15 @@ EDGE_CONSUL_TOKEN=${EDGE_CONSUL_TOKEN:-} SNAPSHOT_NOMAD_ADDR=$snap FLOTILA_IMAGE
 	FLOTILA_TOKEN=$(cat "$ETC/flotila-token") FLOTILA_DOMAIN=$DOMAIN ACME_EMAIL=$EMAIL ACME_CA=$acme_ca \
 	REGISTRY_ADDRESS=$reg sh "$SRC/deploy/install.sh" >/dev/null
 
+if [ -n "$O_ADMIN_ALLOW" ]; then
+	set_admin_allow "$(admin_allow_value "$O_ADMIN_ALLOW")"
+	if [ "$O_ADMIN_ALLOW" = off ]; then
+		log "admin UI: no address restriction"
+	else
+		log "admin UI: only from $O_ADMIN_ALLOW (the way back: run this again with --admin-allow off)"
+	fi
+fi
+
 flotila_up() { [ "$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | jq length)" -gt 0 ]; }
 log "waiting for flotila (pulls images)"
 wait_for 600 "flotila to pass its health check" flotila_up ||
@@ -2053,9 +2151,7 @@ api_addr=$(curl -sf 'http://127.0.0.1:8500/v1/health/service/flotila?passing' | 
 case $api_addr in *:[0-9]*) ;; *) api_addr='' ;; esac
 fapi() { # PATH: flotila's API with the install token
 	[ -n "$api_addr" ] || return 1
-	# The token through curl's config on stdin, not in its arguments (ps).
-	printf 'header = "Authorization: Bearer %s"\n' "$(cat "$ETC/flotila-token")" |
-		curl -sf --max-time 60 -K - "http://$api_addr$1"
+	fapi_with "$ETC/flotila-token" "$1"
 }
 health=$(fapi '/api/health/checks?refresh=true') || health=''
 channels=$(fapi /api/notifications | jq '.channels | length' 2>/dev/null) || channels=''
@@ -2072,6 +2168,8 @@ if [ -n "$DOMAIN" ]; then
 		echo "            DNS: $DOMAIN -> ${ips% }, this server is $pub (fine behind a CDN or NAT)"
 	fi
 	echo "            (the certificate comes from Let's Encrypt within a minute of DNS pointing here)"
+	allow=$(nomad var get -item ADMIN_ALLOW nomad/jobs/flotila-edge 2>/dev/null) || allow=''
+	[ -z "$allow" ] || echo "            only from: $allow (--admin-allow; off undoes it)"
 else
 	echo "  Open      no --domain: only through an SSH tunnel, e.g."
 	echo "            ssh -L 8080:${api_addr:-<flotila address>} root@${pub:-<this server>}   then http://localhost:8080"

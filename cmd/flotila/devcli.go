@@ -969,9 +969,7 @@ func (c *client) terminal(path string) error {
 	u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
 	d := websocket.Dialer{Subprotocols: []string{"flotila"}, HandshakeTimeout: 30 * time.Second, TLSClientConfig: c.tls}
 	h := http.Header{}
-	if c.token != "" {
-		h.Set("Authorization", "Bearer "+c.token)
-	}
+	authorize(h, c.token)
 	conn, res, err := d.Dial(u.String(), h)
 	if err != nil {
 		if res != nil {

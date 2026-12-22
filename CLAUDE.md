@@ -1413,7 +1413,24 @@ push user all, others read; public addresses refused
 (`validPrivateAddr`); `buildOpts` Insecure for the address;
 `/api/system` `features.builds`, the app form's alert linking to
 Components, `errNoRegistry`; `server/registry_managed.go`,
-`deploy/jobs/registry.nomad.hcl`, docs/guide/builds.md#the-build-registry).
+`deploy/jobs/registry.nomad.hcl`, docs/guide/builds.md#the-build-registry); hardening (the control
+plane refuses to start without `FLOTILA_TOKEN` unless `FLOTILA_DEV=true`,
+`server.CheckStartup`, the open dev fallback needs `s.dev`; `GET/PUT
+/api/hardening` admin: `root_token` full/break_glass in `flotila/hardening`
+(needs an enabled admin, else 422; while one exists the root token needs
+`X-Flotila-Break-Glass: <reason>` or the websocket subprotocol
+`breakglass.<base64url>`, else 401 `break_glass_required`; uses are
+`root_token_used` events/notifications once a minute per address and
+reason per replica, the reason in the audit note; mode cached 30 s,
+unread = restricted), `admin_allow` CIDRs or `private` into the edge
+variable's `ADMIN_ALLOW` (409 `admin_lockout` without the caller's address
+unless `confirm`), enforced by the edge template on the `flotila` route
+except `adminOpenPaths`, `edge_enforces` from the edge job's template;
+`hardening_changed` event; CLI `FLOTILA_BREAK_GLASS`; bootstrap.sh
+`--rotate-token` (variable merged, then the node file, waits for the new
+token) and `--admin-allow CIDR,...|private|off`; Hardening card on the
+Users page, break-glass reason on the login form; `server/hardening.go`,
+`render/edgeadmin_test.go`, `Hardening.svelte`, docs/guide/hardening.md).
 
 What is planned next: the open GitHub issues.
 

@@ -11,6 +11,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `health_check_failed` ([health checks](/guide/cluster#health-checks)),
 `audit_stream_failed` ([audit log streaming](/guide/events#audit-log-streaming), by default),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
+`root_token_used` ([break-glass root token](/guide/hardening#break-glass-only), by default),
 `user_invited` and `invite_accepted` ([invites](/guide/sign-in#invites)),
 `deploy_verified` ([deploy verification](/guide/verification)),
 `rollout_failed`, `rollout_succeeded`, `update_available`, `app_sleep`,

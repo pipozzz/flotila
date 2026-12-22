@@ -92,6 +92,8 @@ func fakeFeatureNomad(t *testing.T, services map[string]bool, down *atomic.Bool)
 				v.Path, v.ModifyIndex, v.CreateIndex = path, idx, idx
 				vars[path] = &v
 				json.NewEncoder(w).Encode(v)
+			case "DELETE":
+				delete(vars, path)
 			}
 		default:
 			http.NotFound(w, r)

@@ -68,6 +68,11 @@
 #                control plane: sites proxied to its /status/_domain/
 #   CANARY_WEIGHTS  "<service>=<percent> ..."; set by the control plane while
 #                a canary deployment's weight differs from its spec
+#   ADMIN_ALLOW  addresses and CIDRs (space separated) or "private_ranges":
+#                the only clients of flotila's own route (its UI and API;
+#                hooks, pings, badges, status pages, calendar feeds, ack
+#                links and SCIM stay open); set from the Users page or by
+#                bootstrap.sh --admin-allow (off: removed)
 #   CROWDSEC_API_KEY  the bouncer's key; set by the control plane while
 #                CrowdSec is on (Edge page): every site then goes through
 #                the crowdsec handler and writes an access log
@@ -175,7 +180,7 @@ job "flotila-edge" {
         splay       = "30s"
         data        = <<-EOT
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}{{ range .Tuples }}
-        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS|ACCESS_LOG)$") }}
+        {{- if not (.K | regexMatch "^(ACME_EMAIL|ACME_CA|ACME_DNS|DNS_ZONES|WILDCARDS|STORAGE|TRUSTED_PROXIES|CLIENT_IP_HEADERS|UNKNOWN_APP_PAGE|STATUS_DOMAINS|CANARY_WEIGHTS|ACCESS_LOG|ADMIN_ALLOW)$") }}
         {{ .K }}={{ .V | toJSON }}
         {{- end }}{{ end }}{{ end }}{{ end }}
         EOT
@@ -243,7 +248,7 @@ job "flotila-edge" {
           metrics {
             per_host
           }
-        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $access := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}{{ $sleeping := "" }}
+        {{- $storage := "" }}{{ $wild := "" }}{{ $zones := "" }}{{ $cs := false }}{{ $access := false }}{{ $unknown := "" }}{{ $status := "" }}{{ $weights := "" }}{{ $sleeping := "" }}{{ $adminAllow := "" }}
         {{- if nomadVarExists "nomad/jobs/flotila-edge" }}{{ with nomadVar "nomad/jobs/flotila-edge" }}
         {{- with .ACME_EMAIL.Value }}
           email {{ . }}
@@ -276,7 +281,7 @@ job "flotila-edge" {
             ticker_interval 15s
           }
         {{- end }}{{ end }}{{ end }}
-        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}{{ $sleeping = .SLEEPING.Value }}
+        {{- $storage = .STORAGE.Value }}{{ $wild = .WILDCARDS.Value }}{{ $zones = .DNS_ZONES.Value }}{{ $unknown = .UNKNOWN_APP_PAGE.Value }}{{ $status = .STATUS_DOMAINS.Value }}{{ $weights = .CANARY_WEIGHTS.Value }}{{ $sleeping = .SLEEPING.Value }}{{ $adminAllow = .ADMIN_ALLOW.Value }}
         {{- $access = eq .ACCESS_LOG.Value "true" }}
         {{- end }}{{ end }}
         {{- scratch.Set "zones" $zones }}
@@ -568,6 +573,20 @@ job "flotila-edge" {
         {{- with $m.flotila_allow }}
               @flotila_denied{{ $i }} not client_ip {{ . }}
               respond @flotila_denied{{ $i }} "forbidden" 403
+        {{- end }}
+        {{- if and (eq $svc "flotila") $adminAllow }}
+              # flotila's own UI and API (ADMIN_ALLOW, server/hardening.go):
+              # only from these addresses. Hooks, pings, badges, status
+              # pages, calendar feeds, acknowledgement links and SCIM carry
+              # their own secret and stay open. A value that is not a list
+              # of addresses (a hand edit) closes the rest to everyone.
+              @flotila_admin{{ $i }} {
+        {{- if $adminAllow | regexMatch "^(private_ranges|[0-9A-Fa-f:.]+(/[0-9]{1,3})?( [0-9A-Fa-f:.]+(/[0-9]{1,3})?)*)$" }}
+                not client_ip {{ $adminAllow }}
+        {{- end }}
+                not path /hooks/* /ping/* /badge/* /status/* /oncall/ical/* /ack/* /api/scim/* /healthz
+              }
+              respond @flotila_admin{{ $i }} "forbidden" 403
         {{- end }}
         {{- with $m.flotila_rate }}{{ $rl := . | split " " }}
               # Per client IP (TRUSTED_PROXIES apply), one zone per service;

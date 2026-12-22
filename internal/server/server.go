@@ -32,6 +32,10 @@ type Server struct {
 	nomad *api.Client
 	store *store.Store
 	token string // FLOTILA_TOKEN: break-glass admin, also bootstraps the first user
+	// dev: FLOTILA_DEV=true; without a token and users, requests are an
+	// admin (never in production: main.go refuses to start without a token).
+	dev   bool
+	hard  hardeningCache // the root token's mode, root token uses (hardening.go)
 	build render.BuildOpts
 	// sourceURL is where builds reach this replica for uploaded sources.
 	sourceURL string
@@ -425,6 +429,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/sessions/policy", s.need(A, s.putSessionPolicy))
 	mux.HandleFunc("GET /api/rate-limits", s.need(A, s.getRateLimits))
 	mux.HandleFunc("PUT /api/rate-limits", s.need(A, s.putRateLimits))
+	mux.HandleFunc("GET /api/hardening", s.need(A, s.getHardening)) // root token mode, admin allowlist (hardening.go)
+	mux.HandleFunc("PUT /api/hardening", s.need(A, s.putHardening))
 	mux.HandleFunc("GET /api/two-factor/policy", s.need(V, s.getTwoFactorPolicy))
 	mux.HandleFunc("PUT /api/two-factor/policy", s.need(A, s.putTwoFactorPolicy))
 	mux.HandleFunc("GET /api/tokens/settings", s.need(V, s.getTokenSettings))

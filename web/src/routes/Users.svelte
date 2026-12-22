@@ -14,6 +14,7 @@
   import SessionPolicy from '../components/SessionPolicy.svelte'
   import RateLimits from '../components/RateLimits.svelte'
   import TwoFactorPolicy from '../components/TwoFactorPolicy.svelte'
+  import Hardening from '../components/Hardening.svelte'
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
   import SsoProviders from '../components/SsoProviders.svelte'
@@ -226,6 +227,8 @@
   <RateLimits />
 
   <TwoFactorPolicy users={users ?? []} onchange={load} />
+
+  <Hardening />
 
   <SsoProviders bind:providers onchange={loadProviders} />
 </div>

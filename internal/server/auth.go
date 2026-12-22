@@ -69,6 +69,9 @@ type identity struct {
 	// cred: the credential the request's rate limit counts against
 	// (ratelimits.go; "" = Via:Name).
 	cred string
+	// breakGlass: the reason a root token request gave while the token is
+	// restricted to break-glass use (hardening.go).
+	breakGlass string
 }
 
 // noProjects stands for "sees none" in Projects (an empty list means all).
@@ -297,6 +300,10 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 			if isIPRefused(err) {
 				code = http.StatusForbidden
 			}
+			if errors.As(err, new(breakGlassRequired)) {
+				writeJSONCode(w, code, map[string]string{"error": err.Error(), "code": "break_glass_required"})
+				return
+			}
 			httpErr(w, code, err)
 			return
 		}
@@ -347,6 +354,9 @@ func (s *Server) needOpt(role auth.Role, anyProject bool, h http.HandlerFunc) ht
 		slog.Info("audit", "user", id.Name, "via", id.Via, "method", r.Method, "path", r.URL.Path)
 		sw := &statusWriter{ResponseWriter: w}
 		r = withAuditNote(r)
+		if id.breakGlass != "" {
+			addAuditNote(r, "break glass: "+id.breakGlass)
+		}
 		h(sw, r)
 		if !readOnlyAllowed(r) || r.URL.Path == "/api/system/restore" { // not plans and dry runs
 			s.audit(id.Name, r.Method, r, cmp.Or(sw.code, http.StatusOK), "via "+id.Via+auditNote(r))
@@ -369,7 +379,7 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 	if h != "" {
 		tok := strings.TrimPrefix(h, "Bearer ")
 		if s.token != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(s.token)) == 1 {
-			return identity{Name: "root", Role: auth.Admin, Via: "root", base: auth.Admin, baseAll: true}, nil
+			return s.rootIdentity(r) // break-glass only, when restricted (hardening.go)
 		}
 		if strings.HasPrefix(tok, ciTokenPrefix) {
 			return s.ciIdentity(r, tok)
@@ -428,8 +438,9 @@ func (s *Server) authenticate(r *http.Request) (identity, error) {
 		}
 		return id, nil
 	}
-	// Dev mode: no root token and no users yet.
-	if s.token == "" {
+	// Dev mode (FLOTILA_DEV=true): no root token and no users yet. A
+	// production control plane refuses to start without a token (main.go).
+	if s.dev && s.token == "" {
 		if has, err := s.store.HasUsers(); err == nil && !has {
 			return identity{Name: "dev", Role: auth.Admin, Via: "open", base: auth.Admin, baseAll: true}, nil
 		}

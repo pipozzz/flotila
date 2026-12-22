@@ -1571,7 +1571,27 @@ data, so only the project's admins get them.
   subscribed `via` or else email; preferences of other users never carry
   them, since they have no project to scope them by.
 - `FLOTILA_TOKEN` stays a break-glass admin ("root"). With no token and no
-  users the API is open (dev only).
+  users the API is open, but only with `FLOTILA_DEV=true`: a production
+  control plane refuses to start without a token (`CheckStartup`), since
+  an empty variable would otherwise open the cluster until someone made a
+  user. **Hardening** (`server/hardening.go`): the root token can be
+  restricted to break-glass use, which means a reason header on every
+  request (a websocket subprotocol for browsers) rather than refusing it:
+  the point of the token is that it always gets an operator in, so the
+  restriction only applies while an enabled admin user exists, and the
+  mode is cached 30 s per replica and treated as restricted when it was
+  never read (a replica never loosens it on a Nomad error). Uses are
+  reported once a minute per address and reason per replica, because a
+  browser session is hundreds of requests; writes carry the reason in the
+  audit log one by one. The admin allowlist lives in the edge variable
+  (`ADMIN_ALLOW`), not in flotila's job, so changing it never restarts the
+  control plane and bootstrap.sh can write it without the API (the way
+  back after a lockout); the edge enforces it on the `flotila` route only,
+  leaving open the paths that carry their own secret, and a value that is
+  not a list of addresses closes the UI rather than being pasted into the
+  Caddyfile. The control plane does not enforce the list itself: on the
+  private network it must stay reachable (the documented way in), and
+  that network is trusted anyway (docs/guide/hardening.md).
 - Every write is logged: `audit user=… via=session|token|root method path`.
 - **2FA (TOTP)** for password sign-ins: RFC 6238 (SHA-1, 6 digits, 30 s,
   ±1 step), the last used step is stored so a code works once; 10 recovery

@@ -32,6 +32,12 @@ NOMAD_ADDR=http://127.0.0.1:4646 FLOTILA_TOKEN=dev ./bin/flotila
 nomad job run -var http_port=8081 -var https_port=8443 deploy/jobs/edge.nomad.hcl
 ```
 
+The control plane refuses to start without `FLOTILA_TOKEN`. For a
+throwaway local setup without one, set `FLOTILA_DEV=true`: until the first
+user exists every request is an admin (never in production; see
+[Hardening](/guide/hardening)). A token shorter than 32 characters only
+logs a warning.
+
 Builds: set `FLOTILA_REGISTRY` (and `FLOTILA_REGISTRY_INSECURE=true` for a
 plain-HTTP registry on a private network, plus `FLOTILA_BUILD_HOST_NETWORK=true`
 when it is on localhost). `deploy/install.sh` passes both registry settings on.
