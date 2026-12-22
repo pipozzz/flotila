@@ -2070,6 +2070,23 @@ purge and a restore never work on one at once. Tearing down an environment
 or a project skips the trash and purges its entries: the environment the
 record names is gone.
 
+### Deploy markers on charts
+
+Markers are derived, never stored: an app's deploy records (one per new
+job version, with who, version, image and commit) already say what was
+deployed, so each is classified by its spec diff against the record
+before (only `restarted` = restart, only counts/autoscale/`scheduled` =
+scale, `paused` added/removed = pause/resume, only sleep fields =
+sleep/wake, an image deployed before the previous one = rollback, else
+deploy). The records keep 30 deploys, so the event log (10,000 events)
+covers what is older than the oldest record and what makes no record
+(failed deploys, in-place restarts, database changes, updates, failovers);
+events of kinds the records hold are taken only before the oldest record,
+which avoids drawing one change twice. The log is scanned newest first to
+the window's start once per replica and cached 30 s (a page asks for every
+chart at once); the UI shares one answer per window across charts. A
+window is at most 31 days and answers the newest 200 markers.
+
 ### Bulk actions on apps
 
 `POST /api/apps/bulk` adds no logic of its own: each app is an in-process

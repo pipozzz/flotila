@@ -137,6 +137,8 @@ export const api = {
   status: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/status`),
   metrics: (kind, id) => req('GET', `/api/${kind}/${enc(id)}/metrics`),
   // Charts over a range (1h 6h 24h 7d 15d); kind "cluster" for the nodes.
+  // Deploy markers in a chart's window (kind: apps | dbs; unix seconds).
+  chartMarkers: (kind, id, from, to) => req('GET', `/api/${kind}/${enc(id)}/markers?from=${from}&to=${to}`),
   metricsHistory: (kind, id, range) => req('GET', kind === 'cluster' ? `/api/cluster/metrics?range=${range}` : `/api/${kind}/${enc(id)}/metrics/history?range=${range}`),
   // Custom app metrics (a service's "metrics" endpoint): names and targets,
   // a metric's labels, one query as a chart, the saved charts with data.

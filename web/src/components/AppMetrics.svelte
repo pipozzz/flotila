@@ -8,6 +8,8 @@
   import Field from './form/Field.svelte'
   import Icon from './Icon.svelte'
   import MissingComponent from './MissingComponent.svelte'
+  import MarkersToggle from './MarkersToggle.svelte'
+  import { chartMarkers } from '../lib/markers.svelte.js'
   import { api } from '../lib/api.js'
   import { ranges, fmtValue } from '../lib/metrics.js'
   import { can } from '../lib/data.svelte.js'
@@ -100,6 +102,11 @@
   }
   const remove = (c) => putCharts((data?.saved ?? []).filter((x) => x.id !== c.id), `Chart ${c.title} removed`)
   const last = (s) => s.points.at(-1)?.[1]
+  // Deploy markers over the saved charts' window (the preview shares it).
+  const marks = chartMarkers(() => {
+    const h = data ?? preview
+    return h ? { kind: 'apps', id, start: h.start, end: h.end } : null
+  })
   const valuesOf = (k) => labels.find((l) => l.name === k)?.values ?? []
 </script>
 
@@ -128,7 +135,7 @@
     {:else if !c.series.some((s) => s.points.length)}
       <p class="py-12 text-center text-[12px] text-faint">No data in this range.</p>
     {:else}
-      <TimeChart chart={c} start={h.start} end={h.end} step={h.step} />
+      <TimeChart chart={c} start={h.start} end={h.end} step={h.step} markers={marks.list} />
     {/if}
   </section>
 {/snippet}
@@ -143,6 +150,7 @@
   <div class="flex items-center gap-2">
     {#if scraped.length && can.deploy(id) && !ed}<button type="button" class="btn-outline" onclick={() => edit(null)}><Icon name="plus" class="size-3.5" />Add chart</button>{/if}
     {#if scraped.length}
+      <MarkersToggle error={marks.error} />
       <div class="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label="Time range of custom metrics">
         {#each ranges as r (r)}
           <button type="button" aria-pressed={range === r} onclick={() => (range = r)}

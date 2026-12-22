@@ -4,6 +4,8 @@
   // rate over the window. Burn 1 spends the budget exactly over the window.
   import Icon from './Icon.svelte'
   import TimeChart from './TimeChart.svelte'
+  import MarkersToggle from './MarkersToggle.svelte'
+  import { chartMarkers } from '../lib/markers.svelte.js'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
 
@@ -27,6 +29,11 @@
     const ts = (sv.history ?? []).map((p) => p.t)
     return ts.length ? [Math.min(...ts), Math.max(...ts)] : [0, 1]
   }
+  // Deploy markers over every service's window at once.
+  const marks = chartMarkers(() => {
+    const spans = (v?.services ?? []).filter((sv) => sv.history?.length).map(span)
+    return spans.length ? { kind: 'apps', id, start: Math.min(...spans.map((x) => x[0])), end: Math.max(...spans.map((x) => x[1])) } : null
+  })
 </script>
 
 {#if err}
@@ -81,8 +88,9 @@
                   <span class="font-medium text-ink">Burn rate per hour</span>
                   {#each c.series as s, i (s.name)}<span class="inline-flex items-center gap-1.5"><span class="size-2 rounded-full" style="background:var(--s{i + 1})"></span>{s.name}</span>{/each}
                   <span class="text-faint">1× spends the budget exactly over {sv.window}</span>
+                  <span class="ml-auto"><MarkersToggle error={marks.error} /></span>
                 </div>
-                <TimeChart chart={c} start={s0} end={s1} step={3600} height={140} />
+                <TimeChart chart={c} start={s0} end={s1} step={3600} height={140} markers={marks.list} />
               </div>
             {/if}
           {/if}
