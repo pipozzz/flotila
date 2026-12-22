@@ -3818,6 +3818,53 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 const secretStores = [
   { project: 'shop', name: 'vault', kind: 'vault', address: 'https://vault.internal:8200', mount: 'secret', kv_version: 2, refresh_minutes: 15, auth: 'approle' },
 ]
+// Audit log streaming sinks (cluster-wide, admins), with where each one is in the event log.
+const agoIso = (s) => new Date(Date.now() - s * 1000).toISOString()
+const auditSinks = [
+  { name: 'siem', kind: 'syslog', address: 'siem.corp.example.com:6514', transport: 'tls', facility: 'authpriv', types: ['audit'], ca_cert: '-----BEGIN CERTIFICATE-----\nMIIB…\n-----END CERTIFICATE-----', client_cert: '-----BEGIN CERTIFICATE-----\nMIIC…\n-----END CERTIFICATE-----',
+    has_client_key: true, has_access_key: false, has_secret_key: false, header_names: [], insecure: false, created_by: 'peter', created: agoIso(86400 * 40),
+    state: { cursor: 0, sent: 18234, last_sent: agoIso(6), last_seq: 0, attempts: 0, failing: false, lag_events: 0, lag_seconds: 0 } },
+  { name: 'archive', kind: 's3', endpoint: 'https://3b9f2c.r2.cloudflarestorage.com', region: 'auto', bucket: 'audit-archive', prefix: 'flotila/', interval_s: 300, types: [],
+    has_client_key: false, has_access_key: true, has_secret_key: true, header_names: [], insecure: false, created_by: 'peter', created: agoIso(86400 * 12),
+    state: { cursor: 0, sent: 96120, last_sent: agoIso(160), attempts: 0, failing: false, lag_events: 42, lag_seconds: 140 } },
+  { name: 'splunk', kind: 'http', url: 'https://http-inputs-acme.splunkcloud.com/services/collector/raw', batch_size: 100, types: ['audit', 'access_break_glass', 'terminal_session', 'db_credential'],
+    has_client_key: false, has_access_key: false, has_secret_key: false, header_names: ['Authorization'], insecure: false, created_by: 'ana', created: agoIso(86400 * 3),
+    state: { cursor: 0, sent: 2210, last_sent: agoIso(1500), attempts: 4, next: new Date(Date.now() + 110000).toISOString(), failing: true, failing_since: agoIso(1490),
+      last_error: 'HTTP 503 Service Unavailable', error_at: agoIso(190), lag_events: 312, lag_seconds: 1500, alerted: agoIso(1300) } },
+  { name: 'legacy', kind: 'syslog', address: '10.0.4.20:514', transport: 'tcp', facility: 'local0', types: [], paused: true,
+    has_client_key: false, has_access_key: false, has_secret_key: false, header_names: [], insecure: true, created_by: 'peter', created: agoIso(86400 * 200),
+    state: { cursor: 0, sent: 410332, last_sent: agoIso(86400 * 9), attempts: 0, failing: false, lost: 120, lost_at: agoIso(86400 * 2), lag_events: 10000, lag_seconds: 86400 * 9 } },
+]
+function auditStreamMock(method, p, body) {
+  const latest = evLog.at(-1)?.seq ?? 0
+  const view = (k) => { const v = structuredClone(k); v.state.cursor = Math.max(0, latest - v.state.lag_events); v.state.last_seq ||= v.state.cursor; return v }
+  if (p === '/api/audit-stream') return { sinks: auditSinks.map(view), latest }
+  const m = p.match(/^\/api\/audit-stream\/sinks\/([^/]+)(\/test)?$/)
+  if (!m) fail(404, 'not found')
+  const name = decodeURIComponent(m[1]), i = auditSinks.findIndex((k) => k.name === name)
+  if (m[2]) {
+    if (i < 0) fail(404, `audit sink "${name}" not found`)
+    return auditSinks[i].state.failing ? { ok: false, error: 'HTTP 503 Service Unavailable', duration_ms: 812 } : { ok: true, duration_ms: 143 }
+  }
+  if (method === 'GET') { if (i < 0) fail(404, `audit sink "${name}" not found`); return view(auditSinks[i]) }
+  if (method === 'DELETE') { if (i < 0) fail(404, `audit sink "${name}" not found`); auditSinks.splice(i, 1); return null }
+  if (!/^[a-z][a-z0-9-]{0,30}$/.test(name) || name.includes('--')) fail(422, 'name: lowercase letters, digits and single dashes, up to 31, starting with a letter')
+  if (body.kind === 'http' && !/^https:\/\//.test(body.url ?? '') && !/^http:\/\/(10\.|192\.168\.|[a-z0-9-]+(:|\/|$))/.test(body.url ?? '')) fail(422, 'url: https (plain http only to a private address or an internal name)')
+  const old = auditSinks[i], same = old && old.kind === body.kind
+  const { client_key, access_key, secret_key, headers, start, ...rec } = body
+  const k = { ...rec, name, types: rec.types ?? [], created_by: old?.created_by ?? me.name, created: old?.created ?? new Date().toISOString(), updated_by: me.name, updated: new Date().toISOString(),
+    has_client_key: client_key !== undefined ? !!client_key : !!(same && old.has_client_key),
+    has_access_key: access_key !== undefined ? !!access_key : !!(same && old.has_access_key),
+    has_secret_key: secret_key !== undefined ? !!secret_key : !!(same && old.has_secret_key),
+    header_names: headers ? Object.keys(headers).sort() : same ? old.header_names : [],
+    insecure: (body.kind === 'syslog' && body.transport === 'tcp') || /^http:/.test(body.url ?? body.endpoint ?? ''),
+    state: old?.state ?? { cursor: 0, sent: 0, attempts: 0, failing: false, lag_events: start === 'oldest' ? latest : 0, lag_seconds: 0 } }
+  if (body.kind === 's3') { k.interval_s ||= 300; if (k.prefix && !k.prefix.endsWith('/')) k.prefix += '/' }
+  if (body.kind === 'http') k.batch_size ||= 100
+  if (body.kind === 'syslog') { k.transport ||= 'tls'; k.facility ||= 'local0' }
+  if (i < 0) auditSinks.push(k); else auditSinks[i] = k
+  return view(k)
+}
 const logDrains = [
   { project: 'shop', name: 'grafana', kind: 'loki', url: 'https://logs-prod-012.grafana.net', user: '884213', has_password: true, has_token: false, environments: ['production'],
     status: { sent: 48213, errors: 0, dropped: 0, nodes: 3, last_seen: new Date(Date.now() - 20000).toISOString() } },
@@ -4403,7 +4450,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     nodeMaint.push(w); tickNodeMaint(); return structuredClone(w)
   }
   if (p === '/api/cluster/control-plane') {
-    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks']
+    const loops = ['autoscale-queues', 'autoscaling', 'canary', 'cost-reports', 'db-failover', 'db-maintenance', 'digests', 'edge-dns', 'ephemeral', 'gitops', 'health', 'log-drains', 'metrics-token', 'node-maintenance', 'notify', 'oncall', 'preview-data', 'reconcile', 'rollouts', 'rotations', 'scans', 'scheduled-deploys', 'schedules', 'secret-refresh', 'sleep', 'status-subscriptions', 'temp-credentials', 'template-registries', 'upgrades', 'uptime', 'verify', 'volume-usage', 'watches', 'webhooks', 'audit-stream']
     const lease = { canary: 'canary', 'cost-reports': 'cost-report', 'db-failover': 'dbfailover', digests: 'digest', health: 'health', oncall: 'oncall', scans: 'scans', 'scheduled-deploys': 'scheduled-deploys', schedules: 'schedule', sleep: 'sleep', uptime: 'uptime', webhooks: 'webhooks', 'volume-usage': 'volumes' }
     const now = Date.now()
     return {
@@ -4847,6 +4894,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p.startsWith('/api/checks') || p.startsWith('/api/status-pages')) return uptimeMock(method, p, body, url)
   if (p === '/api/mcp') return mcpMock(body)
   if (p === '/api/events' || /^\/api\/projects\/[^/]+\/webhooks/.test(p)) return eventsMock(method, p, body, url)
+  if (p.startsWith('/api/audit-stream')) return auditStreamMock(method, p, body)
   if (p === '/api/events/verify') {
     const first = evLog[0].seq, last = evLog.at(-1).seq
     return { ok: true, from: first, to: last, checked: evLog.length, unchained: 0, head: 'c41f0b7a9e2d58e6a1f3b09d7c25e8a4f6b1d0937e2a5c8f4d6b9e1a3c7f2d05', breaks: [] }

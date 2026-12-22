@@ -290,6 +290,27 @@ A lightweight, HA-by-design PaaS on HashiCorp Nomad.
   chain only proves anything against a copy outside, so the design leans
   on export (JSON lines with the chain) and webhooks to put the hashes
   elsewhere, instead of pretending a self-held key is a protection.
+- **Audit log streaming** (`server/auditstream.go`, `server/auditsinks.go`):
+  sinks are cluster-wide and admin-only (they carry every project's audit
+  trail) and reuse the webhook model (a cursor per sink, one lease holder)
+  instead of a collector job: the control plane already reads the log,
+  and a sink is then off the write path by construction (it only reads
+  stored segments, so a dead SIEM delays itself, never `emit`). The
+  cursor moves only after the sink accepted a batch: at-least-once, with
+  duplicates after a crash documented and dedupable by `seq` rather than
+  exactly-once machinery. S3 objects are named by the hour and the
+  `seq` of their first event, and a batch never spans an hour, so a
+  retry starts at the same event and overwrites its object. A failing
+  sink is retried forever (audit events are never given up, unlike
+  webhooks); what is lost is what retention drops first, counted and
+  alerted instead of silently skipped. The events go out exactly as
+  stored, with `prev`/`hash`, so the receiver checks completeness
+  without trusting flotila. Credentials live in a separate item of the
+  sink's variable, so the record type that the API returns cannot carry
+  them. Syslog verifies TLS by default and plain TCP is allowed but
+  flagged; outbound dials refuse loopback/link-local/multicast addresses
+  at connect time (after DNS) because sinks point at internal networks
+  where a private-address ban would make them useless.
 
 - **Components** are a fixed list in the control plane (job ID, namespace,
   what needs it), not discovered from job meta: the page must also show

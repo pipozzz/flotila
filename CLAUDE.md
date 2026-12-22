@@ -1346,6 +1346,20 @@ then set only for a verified certificate; services of a domain agree
 CA `cert_expiring`; Edge page routes, mTLS chip, form section, Terraform
 `services.client_auth`; `app/clientauth.go`, `store/clientcas.go`,
 `server/clientauth.go`, `render/edgemtls_test.go`, docs/guide/edge.md).
+`server/idle.go`, `store/idle.go`, `IdleApps.svelte`, docs/guide/costs.md); audit log
+streaming (cluster-wide sinks for admins: syslog RFC 5424 over TLS (verified,
+`ca_cert`, client certificate) or plain TCP, an S3 bucket with JSON lines
+objects `<prefix>YYYY/MM/DD/HH/<first seq>.jsonl` (a retry overwrites), an
+HTTP endpoint with NDJSON batches; event types filter, credentials
+write-only in the variable's `secrets` item and kept on a PUT that omits
+them; a cursor in `flotila/audit-stream/state/<sink>` moved by a loop under
+a lease only after the sink accepted a batch (at least once), retried
+forever with backoff, `audit_stream_failed` once per failure period or
+when events left the log unsent (`lost`); dials refuse loopback/link-local;
+lag and errors on the Events page; `GET /api/audit-stream`, `PUT/DELETE
+/api/audit-stream/sinks/{name}`, `.../test`; `server/auditstream.go`,
+`server/auditsinks.go`, `store/auditstream.go`, `AuditStreams.svelte`,
+docs/guide/events.md).
 
 What is planned next: the open GitHub issues.
 

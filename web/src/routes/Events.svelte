@@ -3,6 +3,7 @@
   // first, followed live (after=) and paged back (before=).
   import { onDestroy } from 'svelte'
   import Icon from '../components/Icon.svelte'
+  import AuditStreams from '../components/AuditStreams.svelte'
   import { api } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -88,7 +89,7 @@
       <h1 class="text-[26px] font-semibold tracking-tight">Events</h1>
       <p class="mt-1 text-[13.5px] text-muted">
         Deploys, builds, rollouts, alerts and every change made through the API, as they were recorded. New ones appear on their own.
-        {#if can.admin()}Send them to your own systems with a project's <span class="text-ink">webhooks</span> (project settings).{/if}
+        {#if can.admin()}Send them to your own systems with a project's <span class="text-ink">webhooks</span> (project settings), or all of them to a SIEM or a bucket with audit log streaming below.{/if}
       </p>
     </div>
   </div>
@@ -117,6 +118,7 @@
         <button type="button" class="btn-outline h-8 text-[12.5px]" onclick={exportLog} disabled={exporting}><Icon name="download" class="size-3.5" />{exporting ? 'Exporting…' : 'Export JSON lines'}</button>
       </div>
     </section>
+    <AuditStreams />
   {/if}
 
   <div class="mt-5 flex flex-wrap items-end gap-3">

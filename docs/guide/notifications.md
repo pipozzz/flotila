@@ -9,6 +9,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/databases#maintenance)), `db_refresh_failed` ([refresh from another database](/guide/databases#refresh-from-another-database)), `db_import_failed` ([imports](/guide/databases#importing-an-external-database)), `db_update_available` and `db_update_failed` ([minor version updates](/guide/databases#minor-version-updates)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `db_refreshed`, `db_imported`, `db_updated`, `deploy_succeeded`, `build_succeeded`,
 `drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
 `health_check_failed` ([health checks](/guide/cluster#health-checks)),
+`audit_stream_failed` ([audit log streaming](/guide/events#audit-log-streaming), by default),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
 `user_invited` and `invite_accepted` ([invites](/guide/sign-in#invites)),
 `deploy_verified` ([deploy verification](/guide/verification)),
