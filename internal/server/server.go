@@ -92,6 +92,7 @@ type Server struct {
 	proxies proxyCache           // trusted proxies and IP refusals (clientaddr.go)
 	sessPol sessionPolicyCache   // the session policy (sessionpolicy.go)
 	tfPol   twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
+	feats   featureCache         // what is set up, for /api/system (features.go)
 }
 
 func New(c *api.Client, token string, build render.BuildOpts) *Server {

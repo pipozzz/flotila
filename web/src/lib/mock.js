@@ -3489,9 +3489,13 @@ const sysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString()
 // ?nooversub: the cluster's Nomad has memory oversubscription off (memory_max_mb refused).
 const mockOversub = !new URLSearchParams(location.search).has('nooversub')
 const oversubHint = 'nomad operator scheduler set-config -memory-oversubscription=true'
+// ?mock&fresh: a cluster just installed (see the end of this file); the
+// optional parts are not set up, so the sidebar leaves their pages out.
+const freshMock = typeof location !== 'undefined' && new URLSearchParams(location.search).has('fresh')
 const sysState = {
   version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
   backup_repository: !new URLSearchParams(location.search).has('nobackups'),
+  features: Object.fromEntries(['logs', 'traces', 'autoscaling', 'approvals', 'access'].map((k) => [k, !freshMock])),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
@@ -3507,6 +3511,7 @@ if (sysState.read_only) setTimeout(() => {
   Object.assign(sysState, { version: 'v1.0.0', schema: 3, stored_schema: 3, read_only: '' })
 }, 45000)
 function systemMock(method, p, body) {
+  let m
   if (p === '/api/policies') {
     if (method === 'PUT') { mockCheckPolicies(body.policies, null); globalPolicies = body.policies ?? [] }
     return { policies: structuredClone(globalPolicies) }
@@ -3543,7 +3548,8 @@ function systemMock(method, p, body) {
   }
   if (p === '/api/system') {
     const { read_only, ...rest } = sysState
-    return structuredClone({ ...rest, ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }) })
+    return structuredClone({ ...rest, ...(read_only ? { read_only, migrating_to: 3 } : {}), ...(me.role === 'admin' ? {} : { backups: undefined }),
+      features: { ...rest.features, autoscaling: me.role === 'admin' && rest.features.autoscaling } })
   }
   const b = body?.backup ?? fail(400, 'body: {"backup": "<name from GET /api/system>"}')
   if (!sysState.backups.includes(b)) fail(404, 'not found')
@@ -4359,6 +4365,9 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     signedIn = true; return { ...structuredClone(me), via: 'token' }
   }
   if (p === '/api/me') { if (!signedIn) throw Object.assign(new Error('unauthorized'), { status: 401 }); return structuredClone(me) }
+  // A fresh cluster runs neither central logs nor tracing (as the server answers then).
+  if (freshMock && (p === '/api/logs' || p === '/api/logs/tail')) fail(503, 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)')
+  if (freshMock && p.startsWith('/api/traces')) fail(503, 'tracing is not running (job flotila-traces; install it on the Components page)')
   if (p === '/api/login') {
     if (totp.enabled && !body?.code) fail(401, 'enter the code from your authenticator app', { error: 'enter the code from your authenticator app', totp_required: true, ...(passkeys.length ? { passkey: { state: 'demo', options: { challenge: 'AAAA', allowCredentials: [] } } } : {}) })
     signedIn = true; renameMe(body?.username); return structuredClone(me)
@@ -5519,7 +5528,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
   }
   // ---- central logs ----
-  if (p === '/api/logs/status') return { available: true }
+  if (p === '/api/logs/status') return freshMock ? { available: false, reason: 'central logs are not running (job flotila-logs; CENTRAL_LOGS=false?)' } : { available: true }
   if (p.startsWith('/api/logs/searches')) { const r = logSearchesMock(method, p, url, body); if (r !== undefined) return r }
   if (p === '/api/logs') return searchLogsMock(url.searchParams)
   if (p === '/api/logs/tail') return tailLogsMock(url.searchParams, signal)
@@ -7478,3 +7487,11 @@ function mockPipeline(pr) {
   })
   return { project: pr.name, pipeline: structuredClone(pl), checked: new Date(now - 12e3).toISOString(), apps: out }
 }
+
+// ---- ?mock&fresh: a cluster just installed ----
+// No projects, apps, databases, autoscaling groups, cloud accounts,
+// approvals or access requests, and no optional part set up: the sidebar
+// shows the "No projects yet" state and leaves out Logs, Traces,
+// Approvals, Access and Autoscaling (the command palette still lists
+// them). Plain ?mock is a cluster with everything set up.
+if (freshMock) for (const list of [projects, apps, dbs, groups, clouds, approvals, accessReqs]) list.splice(0)

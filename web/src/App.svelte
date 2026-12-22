@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import Logo from './components/Logo.svelte'
   import Icon from './components/Icon.svelte'
   import Health from './components/Health.svelte'
@@ -56,6 +56,7 @@
   import { route, href } from './lib/router.svelte.js'
   import { appHealth, dbHealth } from './lib/format.js'
   import { applyTheme } from './lib/theme.svelte.js'
+  import { navSections, allowed, setUp, sectionOf, loadCollapsed, saveCollapsed } from './lib/nav.js'
 
   let paletteOpen = $state(false)
   let navOpen = $state(false)
@@ -86,12 +87,12 @@
   const twoFactor = $derived(session.me?.two_factor)
   const blocked = $derived(twoFactor?.status === 'blocked')
   $effect(() => { if (session.me && !blocked) startPolling(); else stopPolling() })
-  $effect(() => { if (session.me && !blocked) loadSystem() })
   $effect(() => { route.current; navOpen = false })
 
   async function logout() {
     try { await api.logout() } catch {}
     session.me = null
+    sysAt = 0
   }
 
   // Worst health per environment, for the sidebar dots.
@@ -107,7 +108,44 @@
   let noBackupsHidden = $state(sessionStorage.getItem('flotila-no-backups-hidden') === '1')
   const curProject = $derived(cur.project ?? (cur.id ? cur.id.split('--')[0] : null))
   const ago = $derived(fleet.updated ? Math.max(0, Math.round((now - fleet.updated) / 1000)) : null)
+
+  // Sidebar sections: collapsed ones kept per browser; the section of the
+  // page open now (and the projects while in one) opens by itself.
+  let collapsed = $state(loadCollapsed())
+  function toggleSection(id) {
+    collapsed = collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id]
+    saveCollapsed(collapsed)
+  }
+  $effect(() => {
+    const id = sectionOf(cur) ?? (curProject ? 'projects' : null)
+    untrack(() => { if (id && collapsed.includes(id)) { collapsed = collapsed.filter((x) => x !== id); saveCollapsed(collapsed) } })
+  })
+  // Pages left out because their part is not set up (in the palette).
+  const hidden = $derived(navSections.flatMap((sec) => sec.items.filter((it) => allowed(sec, it) && !setUp(it) && !it.match(cur))))
+  const hiddenCount = $derived(hidden.length)
+  const hiddenTitles = $derived(hidden.map((it) => it.title).join(', '))
+  // What is set up changes rarely: read again on navigation, at most once a minute.
+  let sysAt = 0
+  $effect(() => {
+    route.current
+    if (session.me && !blocked && Date.now() - sysAt > 60000) { sysAt = Date.now(); loadSystem() }
+  })
 </script>
+
+{#snippet sectionHead(id, title, count, badges = [])}
+  {@const open = !collapsed.includes(id)}
+  <h2 class="mt-5 mb-1">
+    <button type="button" aria-expanded={open} aria-controls="nav-{id}" onclick={() => toggleSection(id)}
+      class="label group flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left hover:text-ink">
+      <span class="flex-1">{title}{#if count && !open}<span class="ml-1 normal-case tracking-normal">· {count}</span>{/if}</span>
+      {#if !open}
+        {#each badges as b}<span class="rounded-full px-1.5 text-[10.5px] font-semibold normal-case tracking-normal {b.tone === 'ok' ? 'bg-ok/15 text-ok' : 'bg-info/15 text-info'}" title={b.title}>{b.n}</span>{/each}
+      {/if}
+      <span class="opacity-60 transition-transform group-hover:opacity-100 {open ? '' : '-rotate-90'}"><Icon name="down" class="size-3.5" /></span>
+      <span class="sr-only">{open ? 'Collapse' : 'Expand'} {title}</span>
+    </button>
+  </h2>
+{/snippet}
 
 <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-surface focus:px-3 focus:py-2 focus:shadow-pop">Skip to content</a>
 
@@ -131,126 +169,80 @@
           <kbd class="mono ml-auto rounded border border-line bg-surface px-1.5 text-[10.5px]">⌘K</kbd>
         </button>
       </div>
-      <nav class="mt-4 flex-1 overflow-y-auto px-3 pb-4">
+      <nav class="mt-3 flex-1 overflow-y-auto px-3 pb-4" aria-label="Main">
         <a href={href.overview()} aria-current={cur.name === 'overview' ? 'page' : undefined}
           class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'overview' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
           <Icon name="grid" /> Overview
         </a>
-        <a href={href.rollouts()} aria-current={cur.name.startsWith('rollout') ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('rollout') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="rollout" /> Rollouts
-        </a>
-        <a href={href.watches()} aria-current={cur.name.startsWith('watch') ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('watch') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="eye" /> Watches
-        </a>
-        <a href={href.uptime()} aria-current={cur.name === 'uptime' || cur.name === 'check' || cur.name === 'statusPage' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'uptime' || cur.name === 'check' || cur.name === 'statusPage' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="globe" /> Uptime
-        </a>
-        <a href={href.oncall()} aria-current={cur.name === 'oncall' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'oncall' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="bell" /> On-call
-        </a>
-        <a href={href.incidents()} aria-current={cur.name === 'incidents' || cur.name === 'incident' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'incidents' || cur.name === 'incident' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="alert" /> Incidents
-        </a>
-        <a href={href.approvals()} aria-current={cur.name === 'approvals' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'approvals' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="check" /> Approvals
-          {#if approvals.pending}<span class="ml-auto rounded-full bg-info/15 px-1.5 text-[11px] font-semibold text-info" title="{approvals.pending} waiting">{approvals.pending}</span>{/if}
-        </a>
-        <a href={href.access()} aria-current={cur.name === 'access' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'access' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="key" /> Access
-          {#if session.me?.elevations?.length}<span class="ml-auto rounded-full bg-ok/15 px-1.5 text-[11px] font-semibold text-ok" title="elevated access in force">{session.me.elevations.length}</span>{/if}
-        </a>
-        <a href={href.events()} aria-current={cur.name === 'events' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'events' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="list" /> Events
-        </a>
-        <a href={href.security()} aria-current={cur.name === 'security' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'security' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="alert" /> Security
-        </a>
-        <a href={href.logs()} aria-current={cur.name === 'logs' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'logs' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="logs" /> Logs
-        </a>
-        <a href={href.traces()} aria-current={cur.name === 'traces' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'traces' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="trace" /> Traces
-        </a>
-        <a href={href.templates()} aria-current={cur.name === 'templates' ? 'page' : undefined}
-          class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'templates' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-          <Icon name="template" /> Templates
-        </a>
-        {#if can.admin()}
-          <a href={href.users()} aria-current={cur.name === 'users' ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'users' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="users" /> Users
-          </a>
-          <a href={href.notifications()} aria-current={cur.name === 'notifications' ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'notifications' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="bell" /> Notifications
-          </a>
-          <a href={href.cluster()} aria-current={cur.name === 'cluster' ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'cluster' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="monitor" /> Cluster
-          </a>
-          <a href={href.edge()} aria-current={cur.name === 'edge' ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'edge' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="shield" /> Edge
-          </a>
-          <a href={href.components()} aria-current={cur.name === 'components' ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'components' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="box" /> Components
-          </a>
-          <a href={href.groups()} aria-current={cur.name.startsWith('group') ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name.startsWith('group') ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="cpu" /> Autoscaling
-          </a>
-          <a href={href.system()} aria-current={cur.name === 'system' ? 'page' : undefined}
-            class="mt-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {cur.name === 'system' ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-            <Icon name="layers" /> System
-          </a>
-        {/if}
-        <p class="label mt-6 mb-1.5 px-2.5">Projects</p>
-        <ul class="space-y-0.5">
-          {#each fleet.projects as p (p.name)}
-            {@const open = curProject === p.name}
-            <li>
-              <a href={href.env(p.name, p.environments[0])}
-                class="group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {open ? 'font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
-                <span class="flex size-5 items-center justify-center rounded-md text-[10px] font-semibold uppercase {open ? 'bg-accent text-accent-ink' : 'bg-surface-3 text-muted'}">{p.name[0]}</span>
-                <span class="flex-1 truncate">{p.name}</span>
-                <span class="text-faint transition-transform {open ? 'rotate-90' : ''}"><Icon name="chevron" class="size-3.5" /></span>
-              </a>
-              {#if open}
-                <ul class="relative ml-[21px] mt-0.5 space-y-0.5 border-l border-line pl-2.5">
-                  {#each p.environments as e (e)}
-                    {@const here = cur.name === 'env' && cur.project === p.name && (cur.env ?? p.environments[0]) === e}
-                    {@const h = envHealth(p.name, e)}
+        {@render sectionHead('projects', 'Projects', fleet.projects.length || null)}
+        {#if !collapsed.includes('projects')}
+          <ul id="nav-projects" class="space-y-0.5">
+            {#each fleet.projects as p (p.name)}
+              {@const open = curProject === p.name}
+              <li>
+                <a href={href.env(p.name, p.environments[0])}
+                  class="group flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {open ? 'font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+                  <span class="flex size-5 shrink-0 items-center justify-center rounded-md text-[10px] font-semibold uppercase {open ? 'bg-accent text-accent-ink' : 'bg-surface-3 text-muted'}">{p.name[0]}</span>
+                  <span class="flex-1 truncate" title={p.name}>{p.name}</span>
+                  <span class="text-faint transition-transform {open ? 'rotate-90' : ''}"><Icon name="chevron" class="size-3.5" /></span>
+                </a>
+                {#if open}
+                  <ul class="relative ml-[21px] mt-0.5 space-y-0.5 border-l border-line pl-2.5">
+                    {#each p.environments as e (e)}
+                      {@const here = cur.name === 'env' && cur.project === p.name && (cur.env ?? p.environments[0]) === e}
+                      {@const h = envHealth(p.name, e)}
+                      <li>
+                        <a href={href.env(p.name, e)} aria-current={here ? 'page' : undefined}
+                          class="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] {here ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}">
+                          <span class="flex-1 truncate" title={e}>{e}</span>
+                          {#if h}<Health health={h} label={false} />{/if}
+                        </a>
+                      </li>
+                    {/each}
                     <li>
-                      <a href={href.env(p.name, e)} aria-current={here ? 'page' : undefined}
-                        class="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] {here ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}">
-                        <span class="flex-1 truncate">{e}</span>
-                        {#if h}<Health health={h} label={false} />{/if}
+                      <a href={href.dashboards(p.name)} aria-current={cur.name === 'dashboards' && cur.project === p.name ? 'page' : undefined}
+                        class="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] {cur.name === 'dashboards' && cur.project === p.name ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}">
+                        <Icon name="chart" class="size-3.5" /><span class="flex-1 truncate">Dashboards</span>
                       </a>
                     </li>
-                  {/each}
+                  </ul>
+                {/if}
+              </li>
+            {:else}
+              <li class="px-2.5 py-1 text-[12.5px] leading-snug text-faint">
+                No projects yet.{#if can.admin()} <a href={href.overview()} class="text-accent hover:underline">Create one</a> on the overview.{/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#each navSections as sec (sec.id)}
+          {@const items = sec.items.filter((it) => allowed(sec, it) && (setUp(it) || it.match(cur)))}
+          {#if items.length}
+            {@const badges = items.map((it) => it.badge?.()).filter(Boolean)}
+            {@render sectionHead(sec.id, sec.title, null, badges)}
+            {#if !collapsed.includes(sec.id)}
+              <ul id="nav-{sec.id}" class="space-y-0.5">
+                {#each items as it (it.id)}
+                  {@const here = it.match(cur)}
+                  {@const b = it.badge?.()}
                   <li>
-                    <a href={href.dashboards(p.name)} aria-current={cur.name === 'dashboards' && cur.project === p.name ? 'page' : undefined}
-                      class="flex items-center gap-2 rounded-md px-2 py-1 text-[13px] {cur.name === 'dashboards' && cur.project === p.name ? 'bg-surface-2 text-ink' : 'text-muted hover:text-ink'}">
-                      <Icon name="chart" class="size-3.5" /><span class="flex-1 truncate">Dashboards</span>
+                    <a href={it.to()} aria-current={here ? 'page' : undefined}
+                      class="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] {here ? 'bg-surface-2 font-medium text-ink' : 'text-muted hover:bg-surface-2 hover:text-ink'}">
+                      <Icon name={it.icon} /> <span class="flex-1 truncate">{it.title}</span>
+                      {#if !setUp(it)}<span class="text-[11px] text-faint" title="Not set up yet: shown while open, otherwise in search (⌘K)">not set up</span>{/if}
+                      {#if b}<span class="rounded-full px-1.5 text-[11px] font-semibold {b.tone === 'ok' ? 'bg-ok/15 text-ok' : 'bg-info/15 text-info'}" title={b.title}>{b.n}</span>{/if}
                     </a>
                   </li>
-                </ul>
-              {/if}
-            </li>
-          {/each}
-        </ul>
+                {/each}
+              </ul>
+            {/if}
+          {/if}
+        {/each}
+        {#if hiddenCount}
+          <p class="mt-4 px-2.5 text-[11.5px] leading-snug text-faint">
+            <button type="button" class="hover:text-ink" onclick={() => (paletteOpen = true)} title={hiddenTitles}>{hiddenCount} more {hiddenCount === 1 ? 'page' : 'pages'} for parts not set up: search (⌘K)</button>
+          </p>
+        {/if}
       </nav>
       {#if sys.info}
         {@const label = `flotila ${sys.info.version} · schema v${sys.info.stored_schema}`}

@@ -21482,6 +21482,32 @@ envVarGroups:
 		}
 	})
 
+	run("system-features", func(t *testing.T) {
+		// What is set up, for the sidebar: central logs as the log status
+		// says, approvals once a project has a protected environment.
+		root.must(200, "PUT", "/api/projects/itfeat", map[string]any{"environments": []string{"prod"}})
+		defer root.must(204, "DELETE", "/api/projects/itfeat", nil)
+		s.feats.mu.Lock()
+		s.feats.at = time.Time{}
+		s.feats.mu.Unlock()
+		f := get(root.must(200, "GET", "/api/system", nil), "features")
+		fm, ok := f.(map[string]any)
+		if !ok || len(fm) != 5 {
+			t.Fatalf("features: %v", f)
+		}
+		if logs := get(root.must(200, "GET", "/api/logs/status", nil), "available"); fm["logs"] != logs {
+			t.Errorf("logs %v, status %v", fm["logs"], logs)
+		}
+		had := fm["approvals"] == true
+		root.must(200, "PUT", "/api/projects/itfeat", map[string]any{"environments": []string{"prod"}, "protected": []any{map[string]any{"environment": "prod"}}})
+		s.feats.mu.Lock()
+		s.feats.at = time.Time{}
+		s.feats.mu.Unlock()
+		if v := get(root.must(200, "GET", "/api/system", nil), "features", "approvals"); v != true {
+			t.Fatalf("approvals with a protected environment: %v (before: %v)", v, had)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

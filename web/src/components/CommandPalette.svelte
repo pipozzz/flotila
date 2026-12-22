@@ -12,6 +12,7 @@
   import { setTheme } from '../lib/theme.svelte.js'
   import { api } from '../lib/api.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { navSections, allowed, setUp } from '../lib/nav.js'
 
   let { open = $bindable(false), onlogout } = $props()
   let q = $state('')
@@ -112,38 +113,29 @@
   // Pages and actions matched in the browser.
   const pages = $derived.by(() => {
     const nav = (icon, title, to) => ({ group: 'Go to', icon, title, run: () => go(to) })
-    const out = [
-      nav('grid', 'Fleet overview', href.overview()),
-      nav('rollout', 'Rollouts', href.rollouts()),
-      ...(can.deployAny() ? [nav('plus', 'New rollout', href.newRollout())] : []),
-      nav('code', 'Plan from file (flotila.yaml)', href.plan()),
-      nav('upload', 'Import from docker-compose', href.importCompose()),
-      nav('upload', 'Import from Heroku (Procfile, app.json)', href.importCompose('', '', 'heroku')),
-      nav('upload', 'Import from Render (render.yaml)', href.importCompose('', '', 'render')),
-      nav('eye', 'Image watches', href.watches()),
-      ...(can.deployAny() ? [nav('plus', 'New watch', href.newWatch())] : []),
-      nav('globe', 'Uptime checks and status pages', href.uptime()),
-      nav('bell', 'On-call schedules and incidents', href.oncall()),
-      nav('alert', 'Incidents', href.incidents()),
-      nav('list', 'Events: deploys, builds, alerts, changes', href.events()),
-      nav('logs', 'Central logs', href.logs()),
-      nav('trace', 'Traces', href.traces()),
-      nav('check', 'Approvals', href.approvals()),
-      nav('lock', 'Access requests', href.access()),
-      nav('shield', 'Security: image vulnerabilities', href.security()),
-      nav('template', 'Templates', href.templates()),
-      ...(can.admin() ? [
-        nav('users', 'Users and teams', href.users()),
-        nav('bell', 'Notifications', href.notifications()),
-        nav('cpu', 'Cluster: nodes and servers', href.cluster()),
-        nav('shield', 'Edge: nodes, certificates, routes, CrowdSec', href.edge()),
-        nav('box', 'Components: edge, logs, tracing, autoscaler, registry, snapshots', href.components()),
-        nav('layers', 'Cluster autoscaling', href.groups()),
-        nav('layers', 'System: release, schema, backups', href.system()),
-      ] : []),
+    // The sidebar's pages (lib/nav.js), also those it leaves out because
+    // their part is not set up, plus pages only reached from elsewhere.
+    const extra = {
+      rollouts: can.deployAny() ? [nav('plus', 'New rollout', href.newRollout())] : [],
+      watches: can.deployAny() ? [nav('plus', 'New watch', href.newWatch())] : [],
+      templates: [
+        nav('code', 'Plan from file (flotila.yaml)', href.plan()),
+        nav('upload', 'Import from docker-compose', href.importCompose()),
+        nav('upload', 'Import from Heroku (Procfile, app.json)', href.importCompose('', '', 'heroku')),
+        nav('upload', 'Import from Render (render.yaml)', href.importCompose('', '', 'render')),
+      ],
+    }
+    const out = [nav('grid', 'Fleet overview', href.overview())]
+    for (const sec of navSections)
+      for (const it of sec.items) {
+        if (!allowed(sec, it)) continue
+        out.push({ ...nav(it.icon, it.find ?? it.title, it.to()), ...(setUp(it) ? {} : { sub: 'not set up yet (not in the sidebar)' }) })
+        out.push(...(extra[it.id] ?? []))
+      }
+    out.push(
       ...fleet.projects.filter((p) => can.admin(p.name)).map((p) => nav('settings', `Project settings: ${p.name}`, href.project(p.name))),
       nav('key', 'Account and API tokens', href.account()),
-    ]
+    )
     for (const p of fleet.projects)
       for (const e of p.environments)
         if (can.deploy(p.name)) {
