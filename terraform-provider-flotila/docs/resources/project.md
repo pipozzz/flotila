@@ -67,6 +67,7 @@ resource "flotila_project" "shop" {
 - `secrets` (Attributes) Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--secrets))
 - `signatures` (Attributes) Image signature policy: deploys in its environments need an image signed with cosign by a trusted key, and run pinned to the verified digest. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--signatures))
 - `terminal` (Attributes) Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--terminal))
+- `trash_days` (Number) Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project.
 
 ### Read-Only
 

@@ -217,6 +217,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/badges", s.need(A, s.listBadges))
 	mux.HandleFunc("POST /api/projects/{project}/badges", s.need(A, s.createBadge))
 	mux.HandleFunc("DELETE /api/projects/{project}/badges/{id}", s.need(A, s.deleteBadge))
+	mux.HandleFunc("GET /api/projects/{project}/trash", s.need(D, s.listTrash))
+	mux.HandleFunc("POST /api/projects/{project}/trash/{id}/restore", s.need(A, s.restoreTrash))
+	mux.HandleFunc("DELETE /api/projects/{project}/trash/{id}", s.need(A, s.deleteTrash))
 	mux.HandleFunc("GET /api/certificates", s.need(A, s.listAllCertificates))
 	mux.HandleFunc("GET /api/projects/{project}/certificates", s.need(A, s.listCertificates))
 	mux.HandleFunc("POST /api/projects/{project}/certificates", s.need(A, s.createCertificate))
@@ -867,6 +870,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 			httpErr(w, 409, fmt.Errorf("a database named %q exists in this environment", a.Name))
 			return
 		}
+		if err := s.trashConflict(a.ID); err != nil {
+			httpErr(w, 409, err)
+			return
+		}
 	} else {
 		httpErr(w, 500, err)
 		return
@@ -1207,89 +1214,56 @@ func (s *Server) syncBackup(a *app.App) error {
 	return err
 }
 
+// deleteApp: DELETE /api/apps/{name}. In a project that keeps a trash
+// (trash_days), the app is stopped and moved to the trash (trash.go);
+// ?purge=true (the project's admin) removes it at once, as a project
+// without a trash does.
 func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	services := []string{"web"}
 	rec, err := s.store.Get(name)
-	if err == nil {
-		services = services[:0]
-		for _, sv := range rec.Services {
-			services = append(services, sv.Name)
-		}
-	}
-	if err := s.purgeJob(name, nil); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	if rec != nil {
-		s.clearWeights(rec)
-		go func() { // its own database users go (best effort)
-			logLinkUsers(s.syncLinkUsers(context.Background(), nil, rec), rec.ID)
-		}()
-	}
-	defer func() {
-		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0 || rec.Paused != nil || rec.Resumed != nil) {
-			s.syncSleepEdge(time.Now().UTC()) // its domains leave the edge's list
-		}
-	}()
-	if err := s.syncBackup(&app.App{ID: name}); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	if err := s.removeAllCron(name); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	if err := s.removeRelease(name); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	if err := s.removeRuns(name); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	// A restore leaves its job and a copy of the backup source behind.
-	s.purgeJob(render.RestoreJobID(name), sysW)
-	s.purgeJob(render.SnapshotsJobID(name), sysW)
-	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
-	s.removePins(name)                             // pinned backups' notes (backuppins.go)
-	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
-	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
-	s.store.DeleteDeployHooks(name)
-	s.store.DeleteScheduledDeploys(name)
-	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
-	if rec != nil {
-		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)
-	}
-	if err := s.removeBuilds(name); err != nil {
-		httpErr(w, 502, err)
-		return
-	}
-	for _, sv := range services {
-		if err := s.store.PutVar("default", render.LinkPath(name, sv), nil); err != nil {
-			httpErr(w, 500, err)
-			return
-		}
-	}
-	if rec != nil {
-		if err := s.syncPullAuth(&app.App{ID: name}, rec); err != nil {
-			httpErr(w, 500, err)
-			return
-		}
-	}
-	// Volumes (data) are kept unless asked; re-creating the app finds them.
-	if r.URL.Query().Get("purge_data") == "true" {
-		if err := s.deleteAppVolumes(name); err != nil {
-			httpErr(w, 502, fmt.Errorf("app stopped, but its data is still there: %w", err))
-			return
-		}
-	}
-	var warn []string
-	if rec.Builds() {
-		warn = s.detachFollowers(name) // source.from_app (fromapp.go)
-	}
-	if err := s.store.Delete(name); err != nil {
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 500, err)
+		return
+	}
+	purge := r.URL.Query().Get("purge") == "true"
+	purgeData := r.URL.Query().Get("purge_data") == "true"
+	if code, err := s.checkPurge(r, name, purge); err != nil {
+		httpErr(w, code, err)
+		return
+	}
+	if rec == nil {
+		if e, err := s.store.GetTrash(name); err == nil {
+			if !purge {
+				httpErr(w, 409, fmt.Errorf("%s is in the trash: restore it, or purge it (?purge=true)", name))
+				return
+			}
+			if err := s.purgeTrash(r, e, purgeData); err != nil {
+				httpErr(w, 502, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	if rec != nil && !purge {
+		if days := s.trashDays(rec.Project); days > 0 && store.TrashPath(name) != "" {
+			e, warn, code, err := s.trashApp(r, rec, days, purgeData)
+			if err != nil {
+				httpErr(w, code, err)
+				return
+			}
+			w.Header().Set("X-Flotila-Trash", e.Expires.Format(time.RFC3339)) // in the trash until
+			if len(warn) > 0 {
+				writeJSON(w, map[string]any{"app": name, "warnings": warn, "trash": viewTrash(e)})
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+	}
+	warn, code, err := s.removeApp(name, rec, purgeData)
+	if err != nil {
+		httpErr(w, code, err)
 		return
 	}
 	if len(warn) > 0 {
@@ -1297,6 +1271,103 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// stopApp takes what runs of an app off the cluster: its job (with it
+// its Consul services and edge routes), canary weights, backup, cron,
+// release, run, restore and build jobs, scheduled deploys and the
+// followers of its builds. What it is made of (record, env, files,
+// volumes, backups, link variables) stays: both a delete and a move to
+// the trash start here. rec may be nil (no record, a job left over).
+func (s *Server) stopApp(name string, rec *app.App) ([]string, int, error) {
+	if err := s.purgeJob(name, nil); err != nil {
+		return nil, 502, err
+	}
+	if rec != nil {
+		s.clearWeights(rec)
+	}
+	defer func() {
+		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0 || rec.Paused != nil || rec.Resumed != nil) {
+			s.syncSleepEdge(time.Now().UTC()) // its domains leave the edge's list
+		}
+	}()
+	if err := s.syncBackup(&app.App{ID: name}); err != nil {
+		return nil, 502, err
+	}
+	if err := s.removeAllCron(name); err != nil {
+		return nil, 502, err
+	}
+	if err := s.removeRelease(name); err != nil {
+		return nil, 502, err
+	}
+	if err := s.removeRuns(name); err != nil {
+		return nil, 502, err
+	}
+	// A restore leaves its job and a copy of the backup source behind.
+	s.purgeJob(render.RestoreJobID(name), sysW)
+	s.purgeJob(render.SnapshotsJobID(name), sysW)
+	s.store.PutVar(render.SystemNamespace, store.EnvPath(render.RestoreJobID(name)), nil)
+	if err := s.purgeJob(render.BuildJobID(name), sysW); err != nil { // its token stays (removeBuilds)
+		return nil, 502, err
+	}
+	s.store.DeleteScheduledDeploys(name)
+	var warn []string
+	if rec.Builds() {
+		warn = s.detachFollowers(name) // source.from_app (fromapp.go)
+	}
+	return warn, 0, nil
+}
+
+// removeApp deletes an app for good: stopApp, then everything it was
+// made of. ?purge_data (purgeData) takes its volumes too.
+func (s *Server) removeApp(name string, rec *app.App, purgeData bool) ([]string, int, error) {
+	services := []string{"web"}
+	if rec != nil {
+		services = services[:0]
+		for _, sv := range rec.Services {
+			services = append(services, sv.Name)
+		}
+	}
+	warn, code, err := s.stopApp(name, rec)
+	if err != nil {
+		return nil, code, err
+	}
+	if rec != nil {
+		go func() { // its own database users go (best effort)
+			logLinkUsers(s.syncLinkUsers(context.Background(), nil, rec), rec.ID)
+		}()
+	}
+	s.removePins(name)                             // pinned backups' notes (backuppins.go)
+	s.store.PutVar("default", doraPath(name), nil) // builds' commit times
+	s.store.DeleteDeploys(name)                    // deploy history (deploys.go)
+	s.store.DeleteDeployHooks(name)
+	s.store.PutMetricCharts(name, nil) // saved charts of its own metrics (appmetrics.go)
+	if rec != nil {
+		s.deleteBadgesOf(rec.Project, store.BadgeApp, name)
+	}
+	if err := s.removeBuilds(name); err != nil {
+		return nil, 502, err
+	}
+	for _, sv := range services {
+		if err := s.store.PutVar("default", render.LinkPath(name, sv), nil); err != nil {
+			return nil, 500, err
+		}
+	}
+	if rec != nil {
+		if err := s.syncPullAuth(&app.App{ID: name}, rec); err != nil {
+			return nil, 500, err
+		}
+	}
+	// Volumes (data) are kept unless asked; re-creating the app finds them.
+	if purgeData {
+		if err := s.deleteAppVolumes(name); err != nil {
+			return nil, 502, fmt.Errorf("app stopped, but its data is still there: %w", err)
+		}
+	}
+	if err := s.store.Delete(name); err != nil {
+		return nil, 500, err
+	}
+	return warn, 0, nil
 }
 
 type allocView struct {

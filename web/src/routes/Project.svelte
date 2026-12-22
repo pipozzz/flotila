@@ -29,6 +29,7 @@
   import AccessPolicy from '../components/AccessPolicy.svelte'
   import TerminalPolicy from '../components/TerminalPolicy.svelte'
   import BackupPinPolicy from '../components/BackupPinPolicy.svelte'
+  import Trash from '../components/Trash.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
   import GitOps from '../components/GitOps.svelte'
@@ -383,6 +384,8 @@
   <TerminalPolicy {p} save={(terminal, msg) => put({ terminal }, msg)} />
 
   <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
+
+  <Trash {p} save={(trash_days, msg) => put({ trash_days }, msg)} />
 
   <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
 

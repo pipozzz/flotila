@@ -4586,8 +4586,19 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return structuredClone(c)
   }
   if (method === 'PUT' && (m = p.match(/^\/api\/dbs\/([^/]+)$/))) return putDB(decodeURIComponent(m[1]), body)
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/trash(?:\/([^/]+)(\/restore)?)?$/))) return trashMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), !!m[3], url)
   if (method === 'DELETE' && (m = p.match(/^\/api\/(apps|dbs)\/([^/]+)$/))) {
     const list = m[1] === 'apps' ? apps : dbs, id = decodeURIComponent(m[2])
+    const pj = projects.find((x) => x.name === id.split('--')[0])
+    const i = list.findIndex((x) => x.id === id)
+    if (pj && i >= 0 && (pj.trash_days ?? 7) > 0 && url.searchParams.get('purge') !== 'true') { // to the trash
+      const [x] = list.splice(i, 1)
+      const days = pj.trash_days ?? 7
+      ;(trashStore[pj.name] ??= []).unshift({ id, kind: m[1] === 'apps' ? 'app' : 'db', project: pj.name, environment: x.environment, name: x.name,
+        deleted_by: me.name, deleted: new Date().toISOString(), expires: new Date(Date.now() + days * 864e5).toISOString(), status: 'trashed',
+        purge_data: url.searchParams.get('purge_data') === 'true', ...(m[1] === 'apps' ? { image: x.image, domains: x.domains } : { db_kind: x.kind, version: x.version }), _rec: x })
+      return null
+    }
     list.splice(list.findIndex((x) => x.id === id), 1)
     delete defs[id]; delete links[id]
     // Deleting a git app detaches its followers (source.from_app): image apps now.
@@ -5906,6 +5917,37 @@ function badgesMock(method, project, id, body) {
   list.push(badge)
   const token = 'fbg_' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join('')
   return { badge: { ...badge, ...badgeValue(badge) }, url: '/badge/' + token + '.svg' }
+}
+
+// ---- the trash (deleted apps and databases, kept for trash_days) ----
+const trashStore = {
+  shop: [
+    { id: 'shop--staging--search', kind: 'app', project: 'shop', environment: 'staging', name: 'search', image: 'getmeili/meilisearch:v1.11', domains: ['search.staging.shop.example.com'],
+      deleted_by: 'marek', deleted: hoursAgo(20), expires: new Date(Date.now() + (7 * 24 - 20) * 36e5).toISOString(), status: 'trashed',
+      _rec: { id: 'shop--staging--search', name: 'search', project: 'shop', environment: 'staging', image: 'getmeili/meilisearch:v1.11', domains: ['search.staging.shop.example.com'], status: 'running', services: [svc('web', 7700, 1, 1)] } },
+    { id: 'shop--staging--cache2', kind: 'db', project: 'shop', environment: 'staging', name: 'cache2', db_kind: 'redis', version: '7.4',
+      deleted_by: 'peter', deleted: hoursAgo(150), expires: new Date(Date.now() + 18 * 36e5).toISOString(), status: 'trashed', purge_data: true },
+  ],
+}
+function trashMock(method, project, id, restore, url) {
+  const pj = projects.find((x) => x.name === project)
+  if (!pj) fail(404, `project ${project} not found`)
+  const list = (trashStore[project] ??= [])
+  const view = (e) => { const { _rec, ...v } = e; return structuredClone(v) }
+  if (method === 'GET') return { trash_days: pj.trash_days ?? 7, items: list.map(view) }
+  const i = list.findIndex((e) => e.id === id)
+  if (i < 0) fail(404, `${id} is not in the trash of ${project}`)
+  const e = list[i]
+  if (restore) {
+    if (e.kind === 'app' && e.domains?.some((d) => apps.some((a) => a.domains?.includes(d)))) fail(409, `${e.domains[0]} is used by another app`)
+    if (e.kind === 'app') apps.push(e._rec ?? { id: e.id, name: e.name, project, environment: e.environment, image: e.image, domains: e.domains ?? [], status: 'deploying', services: [svc('web', 8080, 1, 0)] })
+    else dbs.push(e._rec ?? { id: e.id, name: e.name, project, environment: e.environment, kind: e.db_kind, version: e.version, status: 'running' })
+    list.splice(i, 1)
+    return { id: e.id, kind: e.kind, restored: true }
+  }
+  if (url.searchParams.get('purge_data') === 'true') e.purge_data = true
+  list.splice(i, 1)
+  return null
 }
 
 // ---- approvals (protected environments) ----

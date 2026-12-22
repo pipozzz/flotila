@@ -212,6 +212,7 @@ var routeScopes = map[string]string{
 	"GET /api/pricing":                                  scopeRead,
 	"GET /api/projects":                                 scopeRead,
 	"GET /api/projects/{project}/badges":                scopeRead,
+	"GET /api/projects/{project}/trash":                 scopeRead,
 	"GET /api/projects/{project}/certificates":          scopeRead,
 	"GET /api/projects/{project}/ci-trust":              scopeRead,
 	"GET /api/projects/{project}/compare":               scopeRead,
@@ -581,4 +582,6 @@ var routeScopes = map[string]string{
 	"PATCH /api/users/{name}/tokens/{id}":                        scopeAdmin,
 	"DELETE /api/users/{name}/totp":                              scopeAdmin,
 	"POST /api/volumes/measure":                                  scopeAdmin,
+	"POST /api/projects/{project}/trash/{id}/restore":            scopeDeploy,
+	"DELETE /api/projects/{project}/trash/{id}":                  scopeAdmin,
 }

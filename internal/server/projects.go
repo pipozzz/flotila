@@ -353,6 +353,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Trash days: omitted keeps them; admins of the project only.
+	{
+		var oldT *int
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldT = old.TrashDays
+		}
+		if p.TrashDays == nil {
+			p.TrashDays = oldT
+		}
+		if p.TrashDays != nil && *p.TrashDays == app.DefaultTrashDays {
+			p.TrashDays = nil // the default
+		}
+		if !reflect.DeepEqual(oldT, p.TrashDays) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("trash_days: only an admin of the project can change it"))
+			return
+		}
+	}
 	// Stale secret policy: omitted keeps it, {} removes it; admins of
 	// the project only.
 	{
@@ -460,6 +477,10 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	if len(left) > 0 {
 		slices.Sort(left)
 		httpErr(w, 409, fmt.Errorf("project is not empty: %s", strings.Join(left, ", ")))
+		return
+	}
+	if err := s.purgeTrashOf(who(r).Name, name, ""); err != nil { // its trash goes with it
+		httpErr(w, 502, fmt.Errorf("trash: %w", err))
 		return
 	}
 	groups, err := s.store.ListEnvGroups(name)
@@ -855,9 +876,11 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	if err != nil {
 		return nil, err
 	}
-	q := ""
+	// Past the trash: the environment goes, so would anything restored
+	// into it.
+	q := "purge=true"
 	if purge {
-		q = "purge_data=true"
+		q += "&purge_data=true"
 	}
 	out := []cloneResult{}
 	failed := false
@@ -878,6 +901,9 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	}
 	if failed {
 		return out, nil
+	}
+	if err := s.purgeTrashOf(who(r).Name, p.Name, env); err != nil {
+		return out, fmt.Errorf("trash: %w", err)
 	}
 	if p, err = s.store.GetProject(p.Name); err != nil {
 		return out, err

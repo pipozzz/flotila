@@ -67,6 +67,8 @@ environments:
   (left out: kept; `{}` removes it; an admin of the project changes it).
 - `terminal` is the project's [terminal policy](/guide/terminal-recording)
   (`require_recording`; left out: kept; `{}` removes it; admins only).
+- `trash_days`: how long deleted apps and databases stay in the
+  [trash](/guide/trash) (0-90, default 7, 0: off; left out: kept; admins only).
 - `quota` is the project's [quota](/guide/concepts#quotas-and-usage)
   (`cpu`, `memory_mb`, `apps`, `databases`, `volumes`, `volume_gb`; left
   out: kept; `{}` removes it; only a global admin changes it).

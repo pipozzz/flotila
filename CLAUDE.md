@@ -1059,7 +1059,20 @@ later included, `POST .../schedule/override` (deployer) until the next
 entry, freezes ignored, protected environments 422, `env_paused`/
 `env_resumed`; Environment schedules card + chip on the project page,
 `flotila env schedule`; `app/envschedule.go`, `server/envschedule.go`,
-`store/envschedules.go`, `EnvSchedules.svelte`, docs/guide/pausing.md).
+`store/envschedules.go`, `EnvSchedules.svelte`, docs/guide/pausing.md);
+trash for deleted apps and databases (a project's `trash_days`, default 7,
+0 off: DELETE stops them (`stopApp`/`stopDB`: job, Consul, edge, backup,
+cron and build jobs) and moves the record to
+`flotila/trash/<project>/<env>/<name>`, env/files/password/link variables/
+volumes/backups kept, the name refused (409) while there; `GET
+/api/projects/{p}/trash`, `POST .../trash/{id}/restore` (record back +
+`putApp`/`putDB`, routes/domains/edge ports re-checked first, 409),
+`DELETE .../trash/{id}` purges like the old delete (`removeApp`/`removeDB`);
+a loop under per-entry CAS leases purges expired ones; `?purge=true` skips
+it (project admin); environment/project teardown purges; `trashed`/
+`trash_restored`/`trash_purged` events; Trash card in project settings,
+`flotila trash list|restore|purge`, Terraform `trash_days`; `app/trash.go`,
+`store/trash.go`, `server/trash.go`, docs/guide/trash.md).
 
 What is planned next: the open GitHub issues.
 
