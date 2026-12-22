@@ -261,6 +261,7 @@ var routeScopes = map[string]string{
 	"GET /api/signatures/trust-root":                    scopeRead,
 	"GET /api/slos":                                     scopeRead,
 	"GET /api/sso/providers":                            scopeRead,
+	"GET /api/sso/providers/{name}/groups":              scopeRead,
 	"GET /api/status-pages":                             scopeRead,
 	"GET /api/status-pages/{name}":                      scopeRead,
 	"GET /api/status-pages/{name}/subscribers":          scopeRead,

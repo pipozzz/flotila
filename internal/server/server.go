@@ -379,6 +379,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/sso/providers", s.need(A, s.listSSOProviders))
 	mux.HandleFunc("PUT /api/sso/providers/{name}", s.need(A, s.putSSOProvider))
 	mux.HandleFunc("DELETE /api/sso/providers/{name}", s.need(A, s.deleteSSOProvider))
+	mux.HandleFunc("GET /api/sso/providers/{name}/groups", s.need(A, s.ssoProviderGroups)) // last sign-in's groups per user and what the mappings gave
 	mux.HandleFunc("POST /api/sso/providers/{name}/scim", s.need(A, s.putSCIMToken))
 	mux.HandleFunc("DELETE /api/sso/providers/{name}/scim", s.need(A, s.deleteSCIMToken))
 	s.scimRoutes(mux)

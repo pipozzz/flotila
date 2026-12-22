@@ -180,6 +180,7 @@
                 {#each u.projects as p (p)}<span class="chip mono !text-[11.5px]">{p}</span>{/each}
               {/if}
               {#each u.bindings ?? [] as b (b.project)}<span class="chip mono !text-[11.5px]" title="{roleOf(b.role).title} in {b.project}">{b.project}<span class="text-faint">: {b.role}</span></span>{/each}
+              {#each u.sso_bindings ?? [] as b (b.provider + b.project)}<span class="chip mono !text-[11.5px]" title="{roleOf(b.role).title} in {b.project} from a group mapping of {provOf(b.provider)?.title || b.provider} (follows their groups at each sign-in)"><Icon name="shield" class="size-3" />{b.project}<span class="text-faint">: {b.role}</span></span>{/each}
               {#each u.teams ?? [] as t (t)}<span class="chip !text-[11.5px]" title="Member of team {t}"><Icon name="users" class="size-3" />{t}</span>{/each}
             </div>
             <div class="ml-auto flex items-center gap-1">

@@ -123,6 +123,17 @@ func (s *Server) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, err)
 		return
 	}
+	if len(p.GroupMappings) > 0 {
+		teams, err := s.store.ListTeams()
+		if err != nil {
+			httpErr(w, 500, err)
+			return
+		}
+		if err := checkMappingTeams(p.GroupMappings, teams); err != nil {
+			httpErr(w, 422, err)
+			return
+		}
+	}
 	if p.Kind == "oidc" {
 		if _, err := discover(r.Context(), p.Issuer); err != nil {
 			httpErr(w, 422, fmt.Errorf("issuer: %w", err))
@@ -132,6 +143,14 @@ func (s *Server) putSSOProvider(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.PutSSO(&p); err != nil {
 		httpErr(w, 500, err)
 		return
+	}
+	if old != nil && !slices.Equal(old.GroupMappings, p.GroupMappings) {
+		// Changed mappings apply now, from each user's last sign-in.
+		if err := s.resyncSSOGroups(p.Name, &p, who(r).Name); err != nil {
+			slog.Warn("sso groups resync", "provider", p.Name, "err", err)
+			httpErr(w, 500, fmt.Errorf("saved, but applying the mappings failed for some users (they apply at the next sign-in): %w", err))
+			return
+		}
 	}
 	writeJSON(w, viewSSO(r, &p))
 }
@@ -172,6 +191,14 @@ func validSSO(p *store.SSOProvider) error {
 	if p.AutoCreate != "" && !auth.Role(p.AutoCreate).Valid() {
 		return fmt.Errorf("auto_create %q: empty or a role (viewer, deployer, admin)", p.AutoCreate)
 	}
+	ms, err := validGroupMappings(p.GroupMappings)
+	if err != nil {
+		return err
+	}
+	p.GroupMappings = ms
+	if len(ms) == 0 {
+		p.GroupMappings = nil
+	}
 	if p.AutoCreate != "" && len(p.Domains)+len(p.Orgs)+len(p.Groups) == 0 {
 		return errors.New("auto_create lets anyone the provider knows in: limit it with domains, orgs or groups")
 	}
@@ -198,6 +225,11 @@ func isLoopback(host string) bool {
 func (s *Server) deleteSSOProvider(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.GetSSO(r.PathValue("name")); errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, err)
+		return
+	}
+	// Take back what its group mappings gave first.
+	if err := s.resyncSSOGroups(r.PathValue("name"), nil, who(r).Name); err != nil {
+		httpErr(w, 500, fmt.Errorf("removing what the group mappings gave: %w", err))
 		return
 	}
 	if err := s.store.DeleteSSO(r.PathValue("name")); err != nil {
@@ -365,7 +397,7 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		authURL = d.AuthorizationEndpoint
 	case "github":
 		scopes := []string{"read:user", "user:email"}
-		if len(p.Orgs) > 0 {
+		if len(p.Orgs) > 0 || len(p.GroupMappings) > 0 {
 			scopes = append(scopes, "read:org")
 		}
 		q.Set("scope", strings.Join(append(scopes, p.Scopes...), " "))
@@ -479,12 +511,23 @@ func (s *Server) finishSSO(w http.ResponseWriter, r *http.Request, p *store.SSOP
 		ssoFail(w, r, err.Error())
 		return
 	}
+	// Group mappings: teams and project roles follow the groups the
+	// provider sent now. A failed sync refuses the sign-in, so a role the
+	// provider took away cannot outlive it.
+	ssoUserMu.Lock()
+	matched, synced, err := s.syncSSOSignIn(p, u, id.Groups)
+	ssoUserMu.Unlock()
+	if err != nil {
+		slog.Warn("sso groups sync", "provider", name, "user", u.Name, "err", err)
+		ssoFail(w, r, "your groups could not be applied; try again")
+		return
+	}
 	http.SetCookie(w, &http.Cookie{Name: ssoCookie, Path: "/api/sso/", MaxAge: -1, HttpOnly: true, Secure: isHTTPS(r), SameSite: http.SameSiteLaxMode})
 	if err := s.issueSession(w, r, u, "sso:"+name); err != nil {
 		httpErr(w, 500, err)
 		return
 	}
-	s.recordSignIn(r, u.Name, "sso:"+name, "ok", "")
+	s.recordSignInEntry(r, u.Name, store.SignIn{Method: "sso:" + name, Result: "ok", Groups: matched, Synced: synced})
 	slog.Info("audit", "user", u.Name, "via", "sso:"+name, "method", "LOGIN", "who", id.Key, "ip", ip)
 	s.audit(u.Name, "LOGIN", r, http.StatusOK, "sign-in with "+name)
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -761,7 +804,7 @@ func githubExchange(ctx context.Context, p *store.SSOProvider, code, redirect st
 			}
 		}
 	}
-	if len(p.Orgs) > 0 {
+	if len(p.Orgs) > 0 || len(p.GroupMappings) > 0 {
 		var orgs []struct {
 			Login string `json:"login"`
 		}

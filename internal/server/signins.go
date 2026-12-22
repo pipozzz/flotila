@@ -91,12 +91,19 @@ func deviceKey(agent, ip string) string { return agent + "|" + networkOf(ip) }
 // refused) and sends what it calls for. Best effort: without a writable
 // cluster nothing is recorded, and a failed write only logs.
 func (s *Server) recordSignIn(r *http.Request, user, method, result, reason string) {
+	s.recordSignInEntry(r, user, store.SignIn{Method: method, Result: result, Reason: reason})
+}
+
+// recordSignInEntry: recordSignIn with the entry's other fields (SSO
+// groups) set by the caller.
+func (s *Server) recordSignInEntry(r *http.Request, user string, e store.SignIn) {
 	if user == "" || s.writable() != nil {
 		return
 	}
+	method, result, reason := e.Method, e.Result, e.Reason
 	ip := clientIP(r)
 	agent := agentSummary(r.UserAgent())
-	e := store.SignIn{IP: ip, Agent: agent, Method: method, Result: result, Reason: reason}
+	e.IP, e.Agent = ip, agent
 	now := time.Now().UTC().Truncate(time.Second)
 	var isNew bool
 	var fails int

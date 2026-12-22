@@ -99,6 +99,9 @@ func topRole(u *auth.User, teams []auth.Team) auth.Role {
 	for _, b := range u.Bindings {
 		r = auth.Max(r, b.Role)
 	}
+	for _, b := range ssoBindings(u) {
+		r = auth.Max(r, b.Role)
+	}
 	for _, t := range teams {
 		if slices.Contains(t.Members, u.Name) {
 			for _, b := range t.Bindings {

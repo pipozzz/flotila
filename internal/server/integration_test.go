@@ -19624,6 +19624,116 @@ envVarGroups:
 		}
 	})
 
+	run("sso group mappings", func(t *testing.T) {
+		// SAML groups → a team and a project role at every sign-in; only
+		// what the mappings added is taken away (fake IdP, no Nomad jobs).
+		root.t = t
+		idp := samltest.New("https://idp-groups.example")
+		for _, tm := range []string{"itsg-ops", "itsg-leads"} {
+			root.must(200, "PUT", "/api/teams/"+tm, map[string]any{"members": []string{}, "bindings": []any{}})
+			defer root.call("DELETE", "/api/teams/"+tm, nil)
+		}
+		mappings := []any{
+			map[string]string{"group": "ops", "team": "itsg-ops"},
+			map[string]string{"group": "ops", "project": proj, "role": "deployer"},
+			map[string]string{"group": "leads", "team": "itsg-leads"},
+		}
+		prov := map[string]any{"kind": "saml", "metadata": idp.Metadata(), "domains": []string{"it.example"}, "auto_create": "viewer"}
+		prov["group_mappings"] = []any{map[string]string{"group": "ops", "team": "itsg-nope"}}
+		root.must(422, "PUT", "/api/sso/providers/itsg", prov)
+		prov["group_mappings"] = mappings
+		root.must(200, "PUT", "/api/sso/providers/itsg", prov)
+		defer root.call("DELETE", "/api/sso/providers/itsg", nil)
+
+		stop := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		signIn := func(groups ...string) *browser {
+			t.Helper()
+			b := sessionClient(t, hs.URL)
+			hc := &http.Client{Jar: b.http.Jar, CheckRedirect: stop}
+			res, err := hc.Get(hs.URL + "/api/sso/itsg/login")
+			if err != nil || res.StatusCode != 302 {
+				t.Fatalf("login: %v %v", res, err)
+			}
+			res.Body.Close()
+			acs, resp, err := idp.Respond(res.Header.Get("Location"), samltest.User{NameID: "00u-sg", Email: "sg@it.example", Name: "Sg", Groups: groups}, samltest.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if res, err = hc.PostForm(acs, url.Values{"SAMLResponse": {resp}}); err != nil {
+				t.Fatal(err)
+			}
+			res.Body.Close()
+			if res, err = hc.Get(res.Header.Get("Location")); err != nil || res.Header.Get("Location") != "/" {
+				t.Fatalf("sign-in: %v %v", res.Header.Get("Location"), err)
+			}
+			res.Body.Close()
+			return b
+		}
+		inTeam := func(team, user string) bool {
+			for _, tm := range root.must(200, "GET", "/api/teams", nil).([]any) {
+				if get(tm, "name") == team {
+					return slices.Contains(strings.Fields(strings.Trim(fmt.Sprint(get(tm, "members")), "[]")), user)
+				}
+			}
+			return false
+		}
+
+		b := signIn("ops", "staff")
+		me := b.must(200, "GET", "/api/me", nil)
+		user := fmt.Sprint(get(me, "name"))
+		defer root.call("DELETE", "/api/users/"+user, nil)
+		if get(me, "project_roles", proj) != "deployer" || !inTeam("itsg-ops", user) {
+			t.Fatalf("after the first sign-in: %v", me)
+		}
+		if u := root.must(200, "GET", "/api/users", nil); !strings.Contains(fmt.Sprint(u), "provider:itsg") {
+			t.Fatalf("users view lacks sso_bindings: %v", u)
+		}
+		pv := root.must(200, "GET", "/api/sso/providers/itsg/groups", nil)
+		if get(pv, 0, "user") != user || fmt.Sprint(get(pv, 0, "groups")) != "[ops staff]" || fmt.Sprint(get(pv, 0, "teams")) != "[itsg-ops]" {
+			t.Fatalf("groups preview: %v", pv)
+		}
+		root.must(404, "GET", "/api/sso/providers/itsg-none/groups", nil)
+		if h := root.must(200, "GET", "/api/users/"+user+"/signins", nil); !strings.Contains(fmt.Sprint(h), "+team itsg-ops") {
+			t.Fatalf("sign-in history: %v", h)
+		}
+
+		// An admin adds the user to itsg-leads by hand: a later mapping
+		// match does not make it the provider's, so it stays.
+		root.must(200, "PUT", "/api/teams/itsg-leads", map[string]any{"members": []string{user}, "bindings": []any{}})
+		b = signIn("leads")
+		me = b.must(200, "GET", "/api/me", nil)
+		if get(me, "project_roles", proj) == "deployer" || inTeam("itsg-ops", user) || !inTeam("itsg-leads", user) {
+			t.Fatalf("after leaving ops: %v", me)
+		}
+		signIn()
+		if !inTeam("itsg-leads", user) {
+			t.Fatal("a membership an admin made was removed")
+		}
+
+		// Changed mappings apply at once from the last sign-in's groups;
+		// removing the provider takes back what it gave.
+		b = signIn("ops")
+		if get(b.must(200, "GET", "/api/me", nil), "project_roles", proj) != "deployer" {
+			t.Fatal("role not given back")
+		}
+		prov["group_mappings"] = mappings[:1]
+		root.must(200, "PUT", "/api/sso/providers/itsg", prov)
+		if get(b.must(200, "GET", "/api/me", nil), "project_roles", proj) == "deployer" || !inTeam("itsg-ops", user) {
+			t.Fatal("mapping change not applied")
+		}
+		root.must(204, "DELETE", "/api/sso/providers/itsg", nil)
+		if inTeam("itsg-ops", user) || !inTeam("itsg-leads", user) {
+			t.Fatal("provider removal: wrong memberships")
+		}
+		deadline := time.Now().Add(10 * time.Second)
+		for !strings.Contains(fmt.Sprint(root.must(200, "GET", "/api/events?type=sso_groups_synced", nil)), "provider removed") {
+			if time.Now().After(deadline) {
+				t.Fatal("no sso_groups_synced event")
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

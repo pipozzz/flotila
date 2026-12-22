@@ -36,6 +36,10 @@ type SignIn struct {
 	// (a disabled account).
 	Result string `json:"result"`
 	Reason string `json:"reason,omitempty"`
+	// Groups: SSO groups that matched a group mapping (at most 10);
+	// Synced: what the sync changed ("+team ops", "-deployer in shop").
+	Groups []string `json:"groups,omitempty"`
+	Synced []string `json:"synced,omitempty"`
 	// NewDevice: a successful sign-in from a device (agent and network)
 	// not seen in SignInKeep.
 	NewDevice bool `json:"new_device,omitempty"`

@@ -70,6 +70,17 @@ type Team struct {
 	SCIMExternal string `json:"scim_external,omitempty"`
 }
 
+// SSOGroupSync is what one SSO provider's group mappings gave a user at
+// the last sign-in: Bindings are project roles that count on top of the
+// user's own (kept apart, so a sync never touches what an admin set),
+// Teams the memberships the provider added (and alone may remove).
+type SSOGroupSync struct {
+	Groups   []string  `json:"groups"`
+	Teams    []string  `json:"teams,omitempty"`
+	Bindings []Binding `json:"bindings,omitempty"`
+	At       time.Time `json:"at"`
+}
+
 // Passkey is a registered WebAuthn credential (base64url fields).
 type Passkey struct {
 	ID        string    `json:"id"`
@@ -120,6 +131,9 @@ type User struct {
 	// with the same email or a renamed GitHub login cannot take it over.
 	SSO        map[string]string `json:"sso,omitempty"`
 	SSOSubject map[string]string `json:"sso_subject,omitempty"`
+	// SSOGroups: per provider, the groups of the last sign-in and what the
+	// provider's group mappings gave the user (see SSOGroupSync).
+	SSOGroups map[string]*SSOGroupSync `json:"sso_groups,omitempty"`
 
 	// Bindings raise the user's role in single projects (above Role, and
 	// beyond Projects).
