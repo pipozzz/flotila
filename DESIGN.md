@@ -1725,6 +1725,26 @@ than a stale file; `self_heal` opts into that. Secrets stay out of git:
 Files come from the forges' contents APIs with the connections' tokens,
 so the control plane needs no git binary.
 
+- **Sealed values** (`internal/seal`, `server/seal.go`): secrets that must
+  be in the file are encrypted to one cluster key pair (X25519, private key
+  in `flotila/seal-key`, newest first) as NaCl sealed boxes, the
+  construction Kubernetes' Sealed Secrets and GitHub's secrets API use:
+  anyone with the public key seals, offline, and only the control plane
+  opens. One key for the cluster rather than one per project keeps rotation
+  and backup to one variable; the payload binds the env key name and
+  optionally the project inside the ciphertext, which gives the scoping a
+  per-project key would (a value pasted under another key or into another
+  project's file is refused) without a key per project to rotate. Opening
+  happens once at the top of `makePlan`, so the diff, the plan ID, approvals
+  and apply all see plain values exactly as if the file had them: a
+  re-sealed value is no change, and nothing downstream knows sealing
+  exists. Rotation prepends a key and keeps the old ones for opening; old
+  keys are deleted only by hand, because the server cannot know which
+  files in which repositories still hold their values. The format carries
+  a version (`sealed:v1:`) so a later construction can coexist. `POST
+  /api/seal` seals on the server for the UI, since browsers have no
+  XSalsa20; the value crosses TLS to the one party that can open it anyway.
+
 ### docker-compose import
 `internal/compose` converts a compose file into a `flotila.yaml`, never into
 API calls: the result goes through plan/apply like any file, so there is no

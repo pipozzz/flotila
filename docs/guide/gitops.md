@@ -65,8 +65,11 @@ Only admins set up GitOps. Deployers can **Sync now**.
 `flotila apply` fills in `${NAME}` from the CLI's environment, but a
 server-side sync has no environment. A file with `${NAME}` placeholders is
 refused, so write `null` to keep the current value of a secret instead. Set
-secrets once in the UI or with `flotila env set`, or reference them from a
-[secret store](/guide/env#external-secrets). `$${` stays the escape for a
+secrets once in the UI or with `flotila env set`, reference them from a
+[secret store](/guide/env#external-secrets), or commit them
+[sealed](/guide/env#sealed-values): `flotila seal -p <project> KEY=-` encrypts a
+value with the cluster's public key, and only the server opens it when it
+plans the file. `$${` stays the escape for a
 literal <code v-pre>${</code>, and <code v-pre>${{app.KEY}}</code>
 references work as usual.
 

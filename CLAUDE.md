@@ -1180,6 +1180,18 @@ Release pipeline card on the project page, `flotila pipeline status`,
 Terraform `flotila_project.pipeline`; `app/pipeline.go`,
 `server/pipelines.go`, `store/pipelines.go`, `ReleasePipeline.svelte`,
 docs/guide/promote.md).
+`MarkersToggle.svelte`, docs/guide/ui.md);
+sealed env values in flotila.yaml (`sealed:v1:<base64url>`: a NaCl sealed
+box to the cluster's X25519 key over `{k,p,v}` (env key, optional project,
+value); keys newest first in `flotila/seal-key`, made on first use, private
+halves never returned; `GET /api/seal/key`, `POST /api/seal` (UI, nothing
+stored), admin `POST /api/seal/key/rotate` (old keys still open) and
+`DELETE /api/seal/keys/{id}`; `openSealed` at the top of `makePlan` opens
+app, service and env group values for plan/apply/GitOps, refusing another
+key name or project, a note counts them; `flotila seal [-p] [-key]
+[-print-key] KEY=VALUE|KEY=-`; Sealed values card in project settings;
+`internal/seal`, `store/sealkeys.go`, `server/seal.go`, `cmd/flotila/seal.go`,
+`SealedValues.svelte`, docs/guide/env.md).
 
 What is planned next: the open GitHub issues.
 

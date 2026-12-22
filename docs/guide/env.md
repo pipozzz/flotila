@@ -300,6 +300,66 @@ of the project, is **stale**:
 Only key names and times are returned, never values. Setting the same
 value again does not count as a change; set the rotated one.
 
+## Sealed values
+
+A [`flotila.yaml`](/guide/as-code) kept in git ([GitOps](/guide/gitops))
+cannot hold secrets in the clear, and a server-side sync has no
+environment for `${NAME}`. Seal them instead: encrypt a value with the
+cluster's public key, commit the result, and only the control plane, which
+keeps the private key, opens it when the file is planned and applied.
+
+```sh
+flotila seal -p shop DB_PASSWORD=-        # the value from stdin
+sealed:v1:q0wX9…
+flotila seal STRIPE_KEY=sk_live_… SMTP_PASSWORD=…   # several: KEY: value lines
+```
+
+```yaml
+environments:
+  production:
+    env_groups:
+      stripe: {env: {STRIPE_KEY: "sealed:v1:Hk3…"}}
+    apps:
+      shop:
+        env:
+          DB_PASSWORD: "sealed:v1:q0wX9…"
+        services:
+          - name: web
+            env: {SESSION_SECRET: "sealed:v1:7Lp…"}
+```
+
+- **Where**: env values of apps, of services and of env groups (project-wide
+  or per environment). Plan, apply and GitOps open them before anything
+  else; the app gets the plain value as if the file had it.
+- **Bound to a name**: a value opens only under the key it was sealed for
+  (`DB_PASSWORD` above), and with `-p` only in that project's file, so a
+  sealed value copied to another key or project is refused (422).
+- **The plan** compares the opened value with the stored one: a value
+  sealed again (every seal differs) is no change; a new value shows as
+  `env.DB_PASSWORD`, never the value. A note says how many values were
+  opened and with which key.
+- **Sealing** needs nothing secret: `flotila seal` asks the server for the
+  public key (`GET /api/seal/key`, any signed-in user) and encrypts on
+  your machine; `flotila seal -print-key` prints the key and `-key` seals
+  offline with it (in CI, for example). In the UI, a project's settings have
+  a **Sealed values** card that seals a value on the server (sent over TLS,
+  never stored or logged) and shows the key.
+- **Rotation**: an admin of the whole cluster rotates the key (the card's
+  **Rotate key**, `POST /api/seal/key/rotate`); new seals use the new key,
+  values sealed with older keys still open. Seal them again, then delete the
+  old key; after that a file with one of its values fails to plan.
+- **Export** never writes values (they stay `null`), sealed or not.
+- A plain value cannot start with `sealed:`; it would be taken for a sealed
+  one.
+
+The format is `sealed:v1:` and base64url of a NaCl sealed box (X25519 key
+agreement with a new key per value, XSalsa20-Poly1305) over the key name,
+the project and the value. The key pairs live in the control plane's
+variable `flotila/seal-key`, which no task reads; the private keys are
+never returned by the API. Back up the cluster's variables (see
+[Disaster recovery](/guide/disaster-recovery)): a cluster restored without
+them cannot open the files' sealed values.
+
 ## How it works
 
 The control plane resolves the variables before every deploy: groups

@@ -70,6 +70,7 @@ import (
 	"github.com/pipozzz/flotila/internal/registry/regtest"
 	"github.com/pipozzz/flotila/internal/render"
 	"github.com/pipozzz/flotila/internal/samltest"
+	"github.com/pipozzz/flotila/internal/seal"
 	"github.com/pipozzz/flotila/internal/secretstore/storetest"
 	"github.com/pipozzz/flotila/internal/store"
 	"github.com/pipozzz/flotila/internal/templates"
@@ -19546,6 +19547,80 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "pipeline": map[string]any{}})
 		if p := root.must(200, "GET", "/api/projects/"+pr, nil); get(p, "pipeline") != nil {
 			t.Fatalf("pipeline not removed: %v", get(p, "pipeline"))
+		}
+	})
+
+	run("sealed env values", func(t *testing.T) {
+		// flotila.yaml with sealed values (app, service, env group): plan
+		// and apply open them, a re-seal is no change, another key name or
+		// project is refused, rotation keeps the old key, deleting it ends it.
+		root.t = t
+		const pr = "itseal"
+		id := pr + "--prod--worker"
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/projects/"+pr+"/env-groups/mail", nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		k := root.must(200, "GET", "/api/seal/key", nil)
+		if _, raw := root.call("GET", "/api/seal/key", nil); strings.Contains(fmt.Sprint(raw), "private") {
+			t.Fatalf("key view: %v", raw)
+		}
+		pub := fmt.Sprint(get(k, "public_key"))
+		sealed := func(pub, key, project, v string) string {
+			out, err := seal.Seal(pub, key, project, v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		doc := func(dbpw, token, smtp string) string {
+			return "project: " + pr + "\ntrash_days: 0\nenv_groups:\n  mail: {env: {SMTP_PASSWORD: \"" + smtp + "\"}}\n" +
+				"environments:\n  prod:\n    apps:\n      worker:\n        image: busybox:1.37\n        env_groups: [mail]\n" +
+				"        env: {DB_PASSWORD: \"" + dbpw + "\", PLAIN: x}\n" +
+				"        services: [{name: worker, count: 0, cpu: 50, memory_mb: 32, command: [sleep, \"3600\"], env: {TOKEN: \"" + token + "\"}}]\n"
+		}
+		viaAPI := fmt.Sprint(get(root.must(200, "POST", "/api/seal", map[string]any{"key": "SMTP_PASSWORD", "value": "mail-pw"}), "sealed"))
+		yml := doc(sealed(pub, "DB_PASSWORD", pr, "db-pw-1"), sealed(pub, "TOKEN", "", "tok-1"), viaAPI)
+		_, pl := root.call("POST", "/api/plan", yml)
+		if txt := fmt.Sprint(pl); strings.Contains(txt, "db-pw-1") || strings.Contains(txt, "tok-1") || !strings.Contains(txt, "3 sealed env value(s) opened with key "+fmt.Sprint(get(k, "key_id"))) {
+			t.Fatalf("plan: %v", pl)
+		}
+		root.must(200, "POST", "/api/apply?plan="+fmt.Sprint(get(pl, "plan_id")), yml)
+		a, err := s.store.Get(id)
+		if err != nil || a.Env["DB_PASSWORD"] != "db-pw-1" || a.Env["PLAIN"] != "x" || a.Service("worker").Env["TOKEN"] != "tok-1" {
+			t.Fatalf("stored app: %v %v", a, err)
+		}
+		if g, _ := s.store.GetEnvGroup(pr, "", "mail"); g == nil || g.Env["SMTP_PASSWORD"] != "mail-pw" {
+			t.Fatalf("stored group: %v", g)
+		}
+		// Sealed again (another ciphertext, same value): no change.
+		if cs := get(root.must(200, "POST", "/api/plan", doc(sealed(pub, "DB_PASSWORD", pr, "db-pw-1"), sealed(pub, "TOKEN", "", "tok-1"), viaAPI)), "changes").([]any); len(cs) != 0 {
+			t.Fatalf("re-seal: %v", cs)
+		}
+		// Another key name or project: refused.
+		root.must(422, "POST", "/api/plan", doc(sealed(pub, "OTHER", pr, "x"), sealed(pub, "TOKEN", "", "tok-1"), viaAPI))
+		root.must(422, "POST", "/api/plan", doc(sealed(pub, "DB_PASSWORD", "other", "x"), sealed(pub, "TOKEN", "", "tok-1"), viaAPI))
+
+		// Rotation: the old key still opens; a new value under the new key.
+		oldID := fmt.Sprint(get(k, "key_id"))
+		oldSealed := sealed(pub, "TOKEN", "", "tok-1")
+		k2 := root.must(200, "POST", "/api/seal/key/rotate", nil)
+		if get(k2, "key_id") == oldID || len(get(k2, "keys").([]any)) < 2 {
+			t.Fatalf("rotate: %v", k2)
+		}
+		root.must(409, "DELETE", "/api/seal/keys/"+fmt.Sprint(get(k2, "key_id")), nil) // the current one
+		yml = doc(sealed(fmt.Sprint(get(k2, "public_key")), "DB_PASSWORD", pr, "db-pw-2"), oldSealed, viaAPI)
+		pl = root.must(200, "POST", "/api/plan", yml)
+		if cs := get(pl, "changes").([]any); len(cs) != 1 || fmt.Sprint(get(cs[0], "fields")) != "[env.DB_PASSWORD]" {
+			t.Fatalf("plan after rotation: %v", pl)
+		}
+		root.must(200, "POST", "/api/apply", yml)
+		if a, _ := s.store.Get(id); a == nil || a.Env["DB_PASSWORD"] != "db-pw-2" {
+			t.Fatalf("after rotation: %v", a)
+		}
+		root.must(200, "DELETE", "/api/seal/keys/"+oldID, nil)
+		root.must(404, "DELETE", "/api/seal/keys/"+oldID, nil)
+		if _, out := root.call("POST", "/api/plan", yml); !strings.Contains(fmt.Sprint(out), "does not open") {
+			t.Fatalf("deleted key: %v", out)
 		}
 	})
 

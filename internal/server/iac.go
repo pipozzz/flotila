@@ -554,6 +554,14 @@ func (s *Server) makePlan(r *http.Request, d *iacDoc, prune bool) (*plan, error)
 	}
 	admin := id.roleIn(d.Project).Allows(auth.Admin)
 	pl := &plan{Project: d.Project, Changes: []change{}}
+	// Sealed env values open first: everything below sees plain values.
+	nSealed, sealIDs, err := openSealed(d, s.store.SealKeys)
+	if err != nil {
+		return nil, err
+	}
+	if nSealed > 0 {
+		pl.Notes = append(pl.Notes, openSealedNote(nSealed, sealIDs))
+	}
 	old, err := s.store.GetProject(d.Project)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, err

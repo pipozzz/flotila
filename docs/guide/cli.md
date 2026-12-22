@@ -711,6 +711,16 @@ A project that follows its file in git ([GitOps](/guide/gitops)) shows its
 sync with `flotila gitops <project>`; `flotila gitops <project> sync`
 checks now (`-apply`: also apply drift, admin).
 
+Secrets for the file are sealed with the cluster's public key, on your
+machine, so the file can be committed ([Sealed values](/guide/env#sealed-values)):
+
+```sh
+flotila seal -p shop DB_PASSWORD=-              # value from stdin; prints sealed:v1:…
+flotila seal A=1 B=2                            # several: "KEY: sealed:v1:…" lines
+flotila seal -print-key > seal.pub              # the public key, then offline:
+flotila seal -key "$(cat seal.pub)" API_TOKEN=-
+```
+
 Files of other platforms convert offline into a `flotila.yaml` (warnings
 on stderr):
 

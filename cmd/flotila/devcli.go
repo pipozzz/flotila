@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "seal": cmdSeal, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -281,6 +281,13 @@ const devUsage = `
                                                git: source, status, drift, recent runs;
                                                sync checks now (-apply: also apply
                                                drift, admin)
+  flotila seal [-p PROJECT] [-key PUBKEY] KEY=VALUE... | KEY=-
+                                               encrypt env values for flotila.yaml with
+                                               the cluster's public key (sealed:v1:...);
+                                               only the server opens them on plan/apply;
+                                               KEY=- reads the value from stdin; -p binds
+                                               them to a project; -key seals offline
+  flotila seal -print-key                      the cluster's public key (for -key)
 
 APP and DB are <project>/<environment>/<name> or <project>--<environment>--<name>;
 FLOTILA_APP sets a default. GROUP is <project>/<name> (project-wide) or

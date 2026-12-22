@@ -675,6 +675,17 @@ POST   /api/apply                same body; ?prune=true&plan=<plan_id> (deployer
                                  it changes was changed since (also in fields the file does not set)
                                  a change in a protected environment gets "approval" (its ID)
                                  instead of "done"
+                                 Env values "sealed:v1:…" (apps, services, env groups) are opened
+                                 first (422 when one does not open, was sealed for another key name
+                                 or project); a note counts them; see [Sealed values](/guide/env#sealed-values)
+GET    /api/seal/key             the cluster's key for sealed values (made on first use):
+                                 {"key_id","public_key" (base64, X25519),"created","format":"sealed:v1",
+                                 "algorithm","keys":[{"key_id","public_key","created","current"}]};
+                                 never a private key
+POST   /api/seal                 {"key","value","project"} → {"sealed","key_id"}: sealed on the
+                                 server for the UI (nothing stored, not logged; project "" = any)
+POST   /api/seal/key/rotate      a new current key (admin); older keys still open their values
+DELETE /api/seal/keys/{id}       an older key (admin; 409 for the current one): its values stop opening
 GET    /api/projects/{p}/gitops  the project's GitOps: {"config":{"repo","branch","path","github"|"git"|"url",
                                  "mode":"plan"|"apply","role":"deployer"|"admin","self_heal","prune",
                                  "interval","paused"},"status":"off"|"pending"|"synced"|"drift"|"waiting"|"error",
