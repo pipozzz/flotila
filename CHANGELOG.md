@@ -13,18 +13,59 @@ the full text with links to the docs.
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-22
+
+Production readiness: a one-command install on one server, backups and a
+build registry from the start, a guided first run, hardening, and docs for
+going to production.
+
 ### Breaking / action needed
 
+- The control plane refuses to start without `FLOTILA_TOKEN` unless
+  `FLOTILA_DEV=true` (local development only). The job file and install.sh
+  always set it; check your own deployments.
 - The managed build registry gets a second, read-only login (`flotila-pull`)
   that nodes and apps pull with; the push login stays with builds and the
   control plane. Update the registry on the Components page so zot applies
   the read-only policy.
+- The `backups` health check now fails at once when no backup repository is
+  set (before: after 48 hours). Set one on the System page or with
+  `bootstrap.sh --backup-repo`.
+- To use the admin allowlist, update the edge on the Components page (or
+  re-run bootstrap.sh) first.
+- The databases guide is split into topic pages; old links land on an
+  overview with a list of the moved sections.
 
 ### Added
 
+- One-server install: a first node with only a public IPv4 runs as a single
+  node; a preflight checks memory, disk, ports, outbound access, clock and
+  DNS before anything is installed; fresh nodes get a Nomad `reserved`
+  block; the run ends with a summary of what is still to set up (#507).
+- The primary backup repository in the API and the System page, bootstrap.sh
+  `--backup-repo` flags, a NO BACKUPS warning and save-time warnings (#508).
+- First-run setup: the install token opens a Setup page (your admin with
+  two-factor, backups, a notification channel, the registry, a first
+  project) and an Overview checklist (#509).
 - bootstrap.sh installs the build registry on the first node's private
   address, so git builds work on a fresh cluster (`--no-registry` leaves it
   out); the app form explains when builds are off (#510).
+- A getting-started tutorial, a regrouped docs sidebar and a CLI installer at
+  `https://flotila.dev/cli.sh` (#511).
+- A production guide: sizing, topologies, a pre-launch checklist and
+  monitoring flotila itself (#512).
+- Hardening: a break-glass mode for the root token (a reason per use and a
+  `root_token_used` notification), an admin allowlist on flotila's own edge
+  route (`--admin-allow`), `bootstrap.sh --rotate-token` and a hardening
+  guide (#513).
+- A new landing page and README (#515).
+- A grouped UI sidebar that leaves out parts not set up yet (#516).
+- The longest guide pages split and organised by task (#517).
+- This changelog, SECURITY.md and a stability statement (#518).
+
+### Changed
+
+- The integration test runs in four parallel CI jobs (#488).
 
 ## [0.23.0] - 2026-12-22
 
@@ -533,7 +574,8 @@ through the mirror repository
 [pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
 its changes ship with the flotila release that adds them above.
 
-[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/pipozzz/flotila/releases/tag/v0.24.0
 [0.23.0]: https://github.com/pipozzz/flotila/releases/tag/v0.23.0
 [0.22.0]: https://github.com/pipozzz/flotila/releases/tag/v0.22.0
 [0.21.0]: https://github.com/pipozzz/flotila/releases/tag/v0.21.0
