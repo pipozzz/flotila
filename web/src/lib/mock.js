@@ -155,6 +155,58 @@ function mockKeyAges(pol, keys, hist = []) {
     return { key: k, changed, age_days, ...(v ? {} : { estimated: true }), secret, stale: !!(secret && pol?.max_age_days && age_days >= pol.max_age_days) }
   })
 }
+// Idle apps (GET /api/projects/{p}/idle): no requests but bots, no
+// deploy and low CPU over the window; analytics has no central logs, so
+// its app is unknown rather than idle.
+const idleMock = {
+  'sites--production--studio': { requests: 0, bots: 212, deployed: 63, cpu: 1.4, cost: 4.62, since: 9 },
+  'sites--production--clinic': { requests: 0, bots: 0, deployed: 41, cpu: 0.8, cost: 4.62, since: 2 },
+  'shop--staging--api': { requests: 0, bots: 3, deployed: null, cpu: null, cost: 0.31 },
+  'sites--production--acme': { requests: 18342, deployed: 20, cpu: 22 },
+  'sites--production--bistro': { requests: 912, deployed: 35, cpu: 6 },
+  'sites--staging--acme': { requests: 0, deployed: 30, cpu: null, cost: 0.2 }, // paused: volumes only
+  'analytics--production--plausible': { requests: 0, deployed: 50, cpu: 1.1, cost: 6.1 },
+}
+function mockIdle(pr, days) {
+  const window = pr.idle_days === 0 || pr.idle_days == null ? 14 : pr.idle_days
+  days = days || window
+  const noLogs = pr.name === 'analytics'
+  const sig = (state, detail) => ({ state, detail })
+  const list = apps.filter((a) => a.project === pr.name).map((a) => {
+    const x = idleMock[a.id] ?? { requests: 400 + (a.name.length * 977) % 9000, deployed: 1 + (a.name.length * 3) % 6, cpu: 35 + a.name.length * 4, cost: 9.8 }
+    const domains = a.domains ?? []
+    const traffic = !domains.length ? sig('none', 'no domains: requests are not counted')
+      : noLogs ? sig('unknown', 'central logs are not running: install them on the Components page')
+        : x.requests > 0 ? sig('active', `${x.requests} requests in ${days} days`)
+          : sig('idle', x.bots ? `no requests but ${x.bots} from bots in the 7 days the central logs keep` : 'no requests in the 7 days the central logs keep')
+    const deploys = x.deployed == null ? sig('idle', 'never deployed') : x.deployed < days ? sig('active', `deployed ${x.deployed} days ago`) : sig('idle', `last deployed ${x.deployed} days ago`)
+    const cpu = x.cpu == null ? sig('idle', `no instance ran in ${days} days`) : x.cpu > 10 ? sig('active', `CPU ${x.cpu} MHz at the 95th percentile`) : sig('idle', `CPU ${x.cpu.toFixed(1)} MHz at the 95th percentile (at most 10 MHz counts as idle)`)
+    const all = [traffic, deploys, cpu]
+    let status = all.some((y) => y.state === 'active') ? 'active' : all.some((y) => y.state === 'unknown') ? 'unknown' : 'idle'
+    if (a.paused) status = 'paused'
+    const running = a.services.reduce((n, v) => n + (v.running ?? 0), 0)
+    const out = { id: a.id, environment: a.environment, name: a.name, status, signals: { traffic, deploys, cpu }, domains, instances: running,
+      ...(domains.length && !noLogs ? { requests: x.requests ?? 0, bots: x.bots ?? 0 } : {}),
+      ...(x.deployed != null ? { last_deploy: new Date(Date.now() - x.deployed * 864e5).toISOString() } : {}),
+      ...(x.cpu != null ? { cpu_p95_mhz: x.cpu } : {}),
+      ...(pricing ? { monthly_cost: { cpu: (x.cost ?? 9.8) * 0.6, memory: (x.cost ?? 9.8) * 0.38, volumes: (x.cost ?? 9.8) * 0.02, total: x.cost ?? 9.8 } } : {}) }
+    if (status === 'idle') {
+      out.reasons = all.filter((y) => y.state === 'idle').map((y) => y.detail)
+      out.suggestions = [...(domains.length && !a.services.some((v) => v.sleep_after) ? ['sleep_after'] : []), 'pause', 'delete']
+      if (x.since) out.idle_since = new Date(Date.now() - x.since * 864e5).toISOString()
+    }
+    return out
+  })
+  const order = { idle: 0, unknown: 1, paused: 2, active: 3 }
+  list.sort((a, b) => order[a.status] - order[b.status] || (b.monthly_cost?.total ?? 0) - (a.monthly_cost?.total ?? 0) || a.id.localeCompare(b.id))
+  const idle = list.filter((a) => a.status === 'idle')
+  return { project: pr.name, days, from: new Date(Date.now() - days * 864e5).toISOString(), notify: pr.idle_days !== 0,
+    traffic: noLogs ? { available: false, reason: 'central logs are not running: install them on the Components page' } : { available: true, covered_days: 7 },
+    metrics: { available: true, covered_days: 15 },
+    ...(pricing ? { currency: pricing.currency, idle_cost: Math.round(idle.reduce((n, a) => n + (a.monthly_cost?.total ?? 0), 0) * 100) / 100 } : {}),
+    apps: list, idle: idle.length, unknown: list.filter((a) => a.status === 'unknown').length }
+}
+
 function mockStaleSecrets(pr, all) {
   const pol = pr.secrets
   const keep = (ks) => ks.filter((k) => k.secret && (all || k.stale))
@@ -4517,6 +4569,12 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
     return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, [...(envKeys[id] ?? appDetail(id).env_keys ?? []), ...svcEnvFlat(id)], envHistory(id)) }
   }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/idle$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    const d = url.searchParams.get('days')
+    if (d != null && !(Number.isInteger(Number(d)) && Number(d) >= 1 && Number(d) <= 90)) fail(400, 'days: 1-90')
+    return mockIdle(pr, d ? Number(d) : 0)
+  }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/stale-secrets$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
     return mockStaleSecrets(pr, url.searchParams.get('all') === 'true')
@@ -4596,6 +4654,10 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       })
     }
     pr.pipeline = pipeline
+    if (body.idle_days !== undefined) {
+      if (!(Number.isInteger(body.idle_days) && body.idle_days >= 0 && body.idle_days <= 90)) fail(422, 'idle_days must be 0-90 (0: no app_idle events or digest section)')
+      pr.idle_days = body.idle_days === 14 ? undefined : body.idle_days
+    }
     const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
     if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })

@@ -406,6 +406,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Idle days: omitted keeps them; admins of the project only.
+	{
+		var oldI *int
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldI = old.IdleDays
+		}
+		if p.IdleDays == nil {
+			p.IdleDays = oldI
+		}
+		if p.IdleDays != nil && *p.IdleDays == app.DefaultIdleDays {
+			p.IdleDays = nil // the default
+		}
+		if !reflect.DeepEqual(oldI, p.IdleDays) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("idle_days: only an admin of the project can change it"))
+			return
+		}
+	}
 	// Stale secret policy: omitted keeps it, {} removes it; admins of
 	// the project only.
 	{
@@ -618,6 +635,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.DeleteDigestState(name)
+	s.store.DeleteIdleState(name)
 	s.deleteEnvSchedules(name, "")
 	s.store.DeleteLogSearches(store.LogSearchPath(name, "")) // shared saved log searches (logsearches.go)
 	if gone != nil {

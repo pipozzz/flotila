@@ -129,6 +129,7 @@ func main() {
 	go srv.AutoscaleQueues(ctx, 20*time.Second)
 	go srv.Digests(ctx, time.Minute)
 	go srv.CostReports(ctx, 10*time.Minute)
+	go srv.IdleApps(ctx, 10*time.Minute)
 	go srv.HealthChecks(ctx, time.Hour)
 	go srv.Sleep(ctx, time.Minute)
 	go srv.Schedules(ctx, 30*time.Second)

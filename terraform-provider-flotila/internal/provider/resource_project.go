@@ -268,6 +268,7 @@ type projectModel struct {
 	TrashDays     types.Int64         `tfsdk:"trash_days"`
 	Pipeline      *pipelineModel      `tfsdk:"pipeline"`
 	LogExclusions []logExclusionModel `tfsdk:"log_exclusions"`
+	IdleDays      types.Int64         `tfsdk:"idle_days"`
 }
 
 type apiProject struct {
@@ -306,6 +307,7 @@ type apiProject struct {
 	Logs      *struct {
 		Exclude []apiLogExclusion `json:"exclude,omitempty"`
 	} `json:"logs,omitempty"`
+	IdleDays *int64 `json:"idle_days,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -400,6 +402,8 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				}},
 			"trash_days": schema.Int64Attribute{Optional: true,
 				Description: "Days a deleted app or database stays in the project's trash, restorable (0-90, default 7; 0: deletes are final). Omitted keeps what the project has. Setting it needs the admin role in the project."},
+			"idle_days": schema.Int64Attribute{Optional: true,
+				Description: "Window of the idle app report: apps without requests, deploys and CPU use for this many days are idle, sent as app_idle and listed in the digest (0-90, default 14; 0: no app_idle events or digest section). Omitted keeps what the project has. Setting it needs the admin role in the project."},
 			"budget": schema.SingleNestedAttribute{Optional: true,
 				Description: "Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project.",
 				Attributes: map[string]schema.Attribute{
@@ -574,6 +578,9 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	}
 	if !m.TrashDays.IsNull() && !m.TrashDays.IsUnknown() {
 		b["trash_days"] = m.TrashDays.ValueInt64()
+	}
+	if !m.IdleDays.IsNull() && !m.IdleDays.IsUnknown() {
+		b["idle_days"] = m.IdleDays.ValueInt64()
 	}
 	if sc := m.Secrets; sc != nil {
 		sb := map[string]any{"max_age_days": sc.MaxAgeDays.ValueInt64()}
@@ -817,6 +824,13 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 				Regex: optString(e.Regex, prior.Regex), Sample: optInt(e.Sample, prior.Sample), Note: optString(e.Note, prior.Note)})
 		}
 		m.LogExclusions = ex
+	}
+	if !m.IdleDays.IsNull() { // only when managed here
+		days := int64(14) // stored as nothing: the default
+		if p.IdleDays != nil {
+			days = *p.IdleDays
+		}
+		m.IdleDays = types.Int64Value(days)
 	}
 	if m.Terminal != nil { // only when managed here
 		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}

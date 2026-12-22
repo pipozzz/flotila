@@ -1238,6 +1238,18 @@ transforms' discarded events as stream `exclude-metrics`; `GET/PUT
 Exclusion filters card on the Logs page, export/apply, Terraform
 `log_exclusions`; `app/logexclude.go`, `render/logexclude.go`,
 `server/logexclusions.go`, `LogExclusions.svelte`, docs/guide/logs.md).
+`MarkersToggle.svelte`, docs/guide/ui.md);
+idle apps (`GET /api/projects/{p}/idle?days=`: per app no edge requests but
+bots (access log in central logs, one query by host + one per path-only
+app), no deploy (deploy records' metadata, else the job's submit time),
+low CPU (p95 of the busiest 5 min <= 5% of the reservation, Prometheus);
+a missing source or one covering < half the window = unknown, never idle;
+monthly cost from `projectCosts`, suggestions sleep_after/pause/delete; a
+project's `idle_days` (default 14, 0: no events/digest); a loop under a
+lease hourly per project keeps idle apps in `flotila/idle-apps/<project>`,
+`app_idle` once per window, digest section; Idle apps card on the project
+page with one-click Pause, Terraform `idle_days`; `app/idle.go`,
+`server/idle.go`, `store/idle.go`, `IdleApps.svelte`, docs/guide/costs.md).
 
 What is planned next: the open GitHub issues.
 
