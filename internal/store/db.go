@@ -43,6 +43,9 @@ func (s *Store) PutDB(d *app.Database) error {
 	if err != nil {
 		return err
 	}
+	if err := s.expectIndex(dbPrefix+d.ID, d.Expect); err != nil {
+		return err
+	}
 	if _, err := s.DBPassword(d.ID); err == ErrNotFound {
 		// hex: safe inside URLs and shell without escaping
 		items := api.VariableItems{"PASSWORD": randHex(20)}
@@ -62,10 +65,13 @@ func (s *Store) PutDB(d *app.Database) error {
 	} else if err != nil {
 		return err
 	}
-	_, _, err = s.c.Variables().Create(&api.Variable{
+	if err := s.writeRecord(&api.Variable{
 		Path: dbPrefix + d.ID, Items: api.VariableItems{"spec": string(b)},
-	}, nil)
-	return err
+	}, d.Expect); err != nil {
+		return err
+	}
+	d.Expect = 0 // checked once: later writes of this request are its own
+	return nil
 }
 
 // DBPassword reads the generated password.

@@ -127,6 +127,9 @@ const DBUser = "app"
 // Database is a single-instance database on a Nomad dynamic host volume.
 // Its password lives in nomad/jobs/<name> (readable only by its own job).
 type Database struct {
+	// Expect: the modify index the record must still have when it is
+	// written (an If-Match write, store/etag.go); 0: no check.
+	Expect uint64 `json:"-"`
 	// ID is the Nomad job ID and storage key: <project>--<environment>--<name>
 	// (older databases: their name). Name is also the database inside the
 	// engine (POSTGRES_DB / MYSQL_DATABASE).
@@ -824,6 +827,9 @@ func ValidProject(p string) error {
 // Project groups apps and databases into environments (production,
 // staging, ...). Users can be limited to projects.
 type Project struct {
+	// Expect: the modify index the record must still have when it is
+	// written (an If-Match write, store/etag.go); 0: no check.
+	Expect       uint64    `json:"-"`
 	Name         string    `json:"name"`
 	Description  string    `json:"description,omitempty"`
 	Environments []string  `json:"environments"`

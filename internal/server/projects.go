@@ -70,6 +70,8 @@ type projectView struct {
 	// BranchPreviews: the branch each branch preview environment shows
 	// (branchpreviews.go).
 	BranchPreviews map[string]store.BranchPreview `json:"branch_previews,omitempty"`
+	// ETag: for If-Match on PUT/DELETE (etag.go).
+	ETag string `json:"etag,omitempty"`
 }
 
 // contents counts the apps and databases of a project per environment.
@@ -101,6 +103,36 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	eph := s.ephemeralByProject()
+	out := []projectView{}
+	for _, p := range ps {
+		if !who(r).sees(p.Name) {
+			continue
+		}
+		out = append(out, s.projectViewOf(p, eph))
+	}
+	writeJSON(w, out)
+}
+
+// getProject is one project as in the list, with its ETag (etag.go).
+func (s *Server) getProject(w http.ResponseWriter, r *http.Request) {
+	p, err := s.store.GetProject(r.PathValue("project"))
+	if errors.Is(err, store.ErrNotFound) {
+		httpErr(w, 404, err)
+		return
+	} else if err != nil {
+		httpErr(w, 500, err)
+		return
+	}
+	v := s.projectViewOf(p, s.ephemeralByProject())
+	if v.ETag != "" {
+		w.Header().Set("ETag", v.ETag)
+	}
+	writeJSON(w, v)
+}
+
+// ephemeralByProject: the environments with an expiry, per project.
+func (s *Server) ephemeralByProject() map[string]map[string]ephemeralView {
 	eph := map[string]map[string]ephemeralView{}
 	if recs, err := s.store.ListEphemeral(""); err == nil {
 		for _, e := range recs {
@@ -113,40 +145,44 @@ func (s *Server) listProjects(w http.ResponseWriter, r *http.Request) {
 			eph[e.Project][e.Environment] = viewEphemeral(e)
 		}
 	}
-	out := []projectView{}
-	for _, p := range ps {
-		if !who(r).sees(p.Name) {
-			continue
-		}
-		v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}, Ephemeral: eph[p.Name], BranchPreviews: s.branchPreviewsOf(p)}
-		if len(p.Freezes) > 0 {
-			now := time.Now()
-			v.Frozen, v.NextFreeze = map[string]*app.FreezeState{}, map[string]*app.FreezeState{}
-			for _, e := range p.Environments {
-				if f := p.FrozenAt(e, now); f != nil {
-					v.Frozen[e] = f
-				}
-				if f := p.NextFreeze(e, now); f != nil {
-					v.NextFreeze[e] = f
-				}
-			}
-		}
-		if apps, dbs, err := s.contents(p.Name); err == nil {
-			for e, l := range apps {
-				v.Apps[e] = len(l)
-			}
-			for e, l := range dbs {
-				v.DBs[e] = len(l)
-			}
-		}
-		out = append(out, v)
+	return eph
+}
+
+func (s *Server) projectViewOf(p *app.Project, eph map[string]map[string]ephemeralView) projectView {
+	v := projectView{Project: p, Apps: map[string]int{}, DBs: map[string]int{}, Ephemeral: eph[p.Name], BranchPreviews: s.branchPreviewsOf(p)}
+	if pv, err := s.store.ProjectVersion(p.Name, store.Stale); err == nil {
+		v.ETag = pv.ETag
 	}
-	writeJSON(w, out)
+	if len(p.Freezes) > 0 {
+		now := time.Now()
+		v.Frozen, v.NextFreeze = map[string]*app.FreezeState{}, map[string]*app.FreezeState{}
+		for _, e := range p.Environments {
+			if f := p.FrozenAt(e, now); f != nil {
+				v.Frozen[e] = f
+			}
+			if f := p.NextFreeze(e, now); f != nil {
+				v.NextFreeze[e] = f
+			}
+		}
+	}
+	if apps, dbs, err := s.contents(p.Name); err == nil {
+		for e, l := range apps {
+			v.Apps[e] = len(l)
+		}
+		for e, l := range dbs {
+			v.DBs[e] = len(l)
+		}
+	}
+	return v
 }
 
 // putProject creates a project or changes its description and environments.
 // An environment can only be removed when it is empty.
 func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
+	expect, ok := s.ifMatch(w, r, "project", r.PathValue("project"))
+	if !ok {
+		return
+	}
 	var p app.Project
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&p); err != nil {
 		httpErr(w, 400, err)
@@ -449,15 +485,22 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	p.Expect = expect
 	if err := s.store.PutProject(&p); err != nil {
-		httpErr(w, 500, err)
+		if !s.writeConflict(w, "project", p.Name, err) {
+			httpErr(w, 500, err)
+		}
 		return
 	}
+	s.setETag(w, "project", p.Name, nil)
 	writeJSON(w, p)
 }
 
 func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("project")
+	if _, ok := s.ifMatch(w, r, "project", name); !ok {
+		return
+	}
 	if _, err := s.store.GetProject(name); errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 404, err)
 		return

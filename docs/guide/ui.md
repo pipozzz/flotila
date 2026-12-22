@@ -27,6 +27,28 @@ the API's [OpenAPI description](/reference/api#openapi)
 (`/api/openapi.json`, every route with its role and token scope, for
 client generators and API tools).
 
+## Concurrent edits
+
+Two people (or a person and a script) editing the same app, database or
+project do not silently overwrite each other. The edit forms remember the
+version (ETag) they were filled from and save with `If-Match`; when
+somebody else saved in the meantime, nothing is saved and a dialog says
+so:
+
+- **Reload** shows the current version; the edits in the form are dropped.
+- **Overwrite** (app and database forms) saves the form as it is over the
+  other change.
+- **Save my change** (project settings, which save one setting at a time)
+  applies just that setting on top of the current project.
+- **Keep editing** closes the dialog and keeps the form.
+
+The same check is open to API clients (`ETag` on GET, `If-Match` on
+PUT/PATCH/DELETE, 412 on a conflict), and creating POSTs such as builds,
+backups, dumps, restores, runs, imports and tokens take an
+`Idempotency-Key` so a retried request runs once: see
+[optimistic concurrency and idempotency keys](/reference/api#optimistic-concurrency-and-idempotency-keys).
+`flotila env set` and `flotila apply` use `If-Match` too.
+
 ## Search and command palette
 
 **Ctrl+K** (**⌘K** on a Mac), **/** or the search box at the top of the

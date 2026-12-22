@@ -31,6 +31,7 @@ type apiRoute struct {
 	Auth         string // need | open | self (the handler authenticates itself)
 	Role         string // viewer | deployer | admin (need only)
 	Gate         string // approval gate name, if any
+	Idempotent   bool   // takes an Idempotency-Key (idempotency.go)
 	Handler      string
 	Comment      string
 }
@@ -67,9 +68,10 @@ func parseRoutes(src string) []apiRoute {
 		if g := routeGate.FindStringSubmatch(rest); g != nil {
 			r.Gate = g[1]
 		}
+		r.Idempotent = strings.Contains(rest, "s.idempotent(")
 		for _, id := range routeIdent.FindAllStringSubmatch(rest, -1) {
 			switch id[1] {
-			case "need", "needAny", "needOpt", "open", "gate":
+			case "need", "needAny", "needOpt", "open", "gate", "idempotent":
 			default:
 				r.Handler = id[1]
 			}
@@ -222,8 +224,16 @@ var openAPIBodies = map[string]struct{ req, resp any }{
 	"GET /api/dbs/{name}":         {resp: dbDetail{}},
 	"PUT /api/dbs/{name}":         {req: app.Database{}},
 	"GET /api/projects":           {resp: []projectView{}},
+	"GET /api/projects/{project}": {resp: projectView{}},
 	"PUT /api/projects/{project}": {req: app.Project{}},
 	"GET /api/system":             {resp: systemView{}},
+}
+
+// etagRoutes take If-Match (etag.go).
+var etagRoutes = map[string]bool{
+	"PUT /api/apps/{name}": true, "PATCH /api/apps/{name}": true, "DELETE /api/apps/{name}": true,
+	"PUT /api/dbs/{name}": true, "DELETE /api/dbs/{name}": true,
+	"PUT /api/projects/{project}": true, "DELETE /api/projects/{project}": true,
 }
 
 // buildOpenAPI makes the document from the routes of server.go.
@@ -233,7 +243,8 @@ func buildOpenAPI(routes []apiRoute, version string) map[string]any {
 	errResps := map[string]any{}
 	for name, d := range map[string]string{"Error": "Error", "Unauthorized": "Not signed in",
 		"Forbidden": "Role, project or token scope does not allow it", "Frozen": "Deploy freeze",
-		"RateLimited": "Too many requests (Retry-After)"} {
+		"RateLimited": "Too many requests (Retry-After)", "PreconditionFailed": "If-Match does not match the record's ETag (the current one in ETag)",
+		"Conflict": "A request with this Idempotency-Key is still running", "Unprocessable": "Invalid request, or an Idempotency-Key reused for another request"} {
 		errResps[name] = map[string]any{"description": d, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/Error"}}}}
 	}
 	errResp := func(name string) map[string]any { return map[string]any{"$ref": "#/components/responses/" + name} }
@@ -271,10 +282,18 @@ func buildOpenAPI(routes []apiRoute, version string) map[string]any {
 		for _, p := range routeParam.FindAllStringSubmatch(r.Path, -1) {
 			params = append(params, map[string]any{"name": p[1], "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
 		}
+		pattern := r.Method + " " + r.Path
+		if r.Idempotent {
+			params = append(params, map[string]any{"name": "Idempotency-Key", "in": "header", "required": false, "schema": map[string]any{"type": "string", "maxLength": 255},
+				"description": "Kept 24 h per credential: a retry with the same key and request gets the first response again (Idempotent-Replayed: true)"})
+		}
+		if etagRoutes[pattern] {
+			params = append(params, map[string]any{"name": "If-Match", "in": "header", "required": false, "schema": map[string]any{"type": "string"},
+				"description": "The ETag of the record's GET: 412 when the record changed since"})
+		}
 		if params != nil {
 			op["parameters"] = params
 		}
-		pattern := r.Method + " " + r.Path
 		ok := map[string]any{"description": "OK"}
 		if b, found := openAPIBodies[pattern]; found {
 			if b.req != nil {
@@ -303,6 +322,13 @@ func buildOpenAPI(routes []apiRoute, version string) map[string]any {
 			op["x-flotila-approval-gate"] = r.Gate
 			resps["202"] = map[string]any{"description": "Waiting for an approval (protected environment)"}
 			resps["423"] = errResp("Frozen")
+		}
+		if r.Idempotent {
+			resps["409"] = errResp("Conflict")
+			resps["422"] = errResp("Unprocessable")
+		}
+		if etagRoutes[pattern] {
+			resps["412"] = errResp("PreconditionFailed")
 		}
 		resps["429"] = errResp("RateLimited")
 		op["responses"] = resps

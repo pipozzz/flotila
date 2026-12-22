@@ -57,11 +57,14 @@
       const quota = Object.fromEntries(dims.map((d) => [d.key, Number(q[d.key]) || 0]))
       // The server replaces the project: send the rest as it is.
       const p = fleet.projects.find((x) => x.name === project)
-      await api.putProject(project, { description: p?.description ?? '', environments: [...(p?.environments ?? [])], previews: p?.previews ?? null, quota })
+      await api.putProject(project, { description: p?.description ?? '', environments: [...(p?.environments ?? [])], previews: p?.previews ?? null, quota }, p?.etag)
       await Promise.all([load(), refresh()])
       toast(Object.values(quota).some(Boolean) ? 'Quota saved' : 'Quota removed')
       open = false
-    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+    } catch (e) {
+      if (e.conflict) { await refresh(); toast('The project was changed meanwhile and is reloaded: check the limits and save again', 'bad', 8000) }
+      else toast(e.message, 'bad')
+    } finally { busy = false }
   }
 </script>
 

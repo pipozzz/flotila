@@ -127,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/openapi.json", s.need(V, s.getOpenAPI)) // this description (routes, roles, scopes, schemas)
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
+	mux.HandleFunc("GET /api/projects/{project}", s.need(V, s.getProject)) // one project, with its ETag
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))
 	mux.HandleFunc("GET /api/projects/{project}/usage", s.need(V, s.getProjectUsage))
 	mux.HandleFunc("GET /api/usage", s.need(V, s.getUsage)) // live usage per service (flotila top)
@@ -159,9 +160,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/projects/{project}/gitops", s.need(A, s.putGitOps))
 	mux.HandleFunc("DELETE /api/projects/{project}/gitops", s.need(A, s.deleteGitOps))
 	mux.HandleFunc("POST /api/projects/{project}/gitops/sync", s.need(D, s.syncGitOps))
-	mux.HandleFunc("POST /api/import/compose", s.need(V, s.importCompose))
-	mux.HandleFunc("POST /api/import/heroku", s.need(V, s.importHeroku))
-	mux.HandleFunc("POST /api/import/render", s.need(V, s.importRender))
+	mux.HandleFunc("POST /api/import/compose", s.need(V, s.idempotent(s.importCompose)))
+	mux.HandleFunc("POST /api/import/heroku", s.need(V, s.idempotent(s.importHeroku)))
+	mux.HandleFunc("POST /api/import/render", s.need(V, s.idempotent(s.importRender)))
 	mux.HandleFunc("POST /api/import/dotenv", s.needAny(V, s.importDotenv))
 	mux.HandleFunc("GET /api/apps/{name}/cron", s.need(V, s.listCron))
 	mux.HandleFunc("GET /api/apps/{name}/cron/{cron}/runs", s.need(V, s.getCronRuns))
@@ -277,7 +278,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/oncall/inbound/{id}", s.needAny(D, s.deleteAlertEndpoint))
 	mux.HandleFunc("GET /api/oncall/settings", s.need(V, s.getOncallSettings))
 	mux.HandleFunc("PUT /api/oncall/settings", s.need(A, s.putOncallSettings))
-	mux.HandleFunc("POST /api/me/tokens", s.need(V, s.createToken))
+	mux.HandleFunc("POST /api/me/tokens", s.need(V, s.idempotent(s.createToken)))
 	mux.HandleFunc("DELETE /api/me/tokens/{id}", s.need(V, s.deleteToken))
 	mux.HandleFunc("PATCH /api/me/tokens/{id}", s.need(V, s.patchToken))
 	mux.HandleFunc("GET /api/me/totp", s.need(V, s.totpStatus))
@@ -379,7 +380,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/users/{name}", s.need(A, s.putUser))
 	mux.HandleFunc("DELETE /api/users/{name}", s.need(A, s.deleteUser))
 	mux.HandleFunc("GET /api/users/{name}/tokens", s.need(A, s.listTokens))
-	mux.HandleFunc("POST /api/users/{name}/tokens", s.need(A, s.createToken))
+	mux.HandleFunc("POST /api/users/{name}/tokens", s.need(A, s.idempotent(s.createToken)))
 	mux.HandleFunc("DELETE /api/users/{name}/tokens/{id}", s.need(A, s.deleteToken))
 	mux.HandleFunc("PATCH /api/users/{name}/tokens/{id}", s.need(A, s.patchToken))
 	mux.HandleFunc("GET /api/sessions/policy", s.need(V, s.getSessionPolicy))
@@ -507,7 +508,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/bulk", s.needAny(D, s.bulkApps))
 	mux.HandleFunc("POST /api/apps/{name}/canary/abort", s.need(D, s.abortCanary))
 	mux.HandleFunc("PUT /api/apps/{name}/canary/weight", s.need(D, s.putCanaryWeight))
-	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
+	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.idempotent(s.triggerBuild)))
 	mux.HandleFunc("GET /api/apps/{name}/hooks", s.need(V, s.listDeployHooks))
 	mux.HandleFunc("POST /api/apps/{name}/hooks", s.need(D, s.createDeployHook))
 	mux.HandleFunc("DELETE /api/apps/{name}/hooks/{hook}", s.need(D, s.deleteDeployHook))
@@ -523,7 +524,7 @@ func (s *Server) Handler() http.Handler {
 	// For build jobs: the one-time token in the path is the credential.
 	mux.HandleFunc("GET /api/sources/{token}", s.serveSource)
 	mux.HandleFunc("GET /api/apps/{name}/runs", s.need(V, s.listRuns))
-	mux.HandleFunc("POST /api/apps/{name}/runs", s.need(D, s.startRun))
+	mux.HandleFunc("POST /api/apps/{name}/runs", s.need(D, s.idempotent(s.startRun)))
 	mux.HandleFunc("GET /api/apps/{name}/runs/{run}", s.need(V, s.getRun))
 	mux.HandleFunc("DELETE /api/apps/{name}/runs/{run}", s.need(D, s.stopRun))
 	mux.HandleFunc("GET /api/apps/{name}/builds", s.need(V, s.listBuilds))
@@ -588,18 +589,18 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/dbs/{name}/temp-credentials", s.need(D, s.createTempCredential))
 	mux.HandleFunc("DELETE /api/dbs/{name}/temp-credentials/{user}", s.need(D, s.revokeTempCredential))
 	mux.HandleFunc("GET /api/apps/{name}/backups", s.need(D, s.listAppBackups))
-	mux.HandleFunc("POST /api/apps/{name}/backups", s.need(D, s.backupApp))
+	mux.HandleFunc("POST /api/apps/{name}/backups", s.need(D, s.idempotent(s.backupApp)))
 	mux.HandleFunc("GET /api/apps/{name}/backups/pins", s.need(D, s.getPins))
 	mux.HandleFunc("POST /api/apps/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
 	mux.HandleFunc("DELETE /api/apps/{name}/backups/{snapshot}/pin", s.need(A, s.unpinBackup))
-	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.restoreApp))
+	mux.HandleFunc("POST /api/apps/{name}/restore", s.need(A, s.idempotent(s.restoreApp)))
 	mux.HandleFunc("GET /api/apps/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/backups", s.need(D, s.listBackups))
-	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.restoreDB))
+	mux.HandleFunc("POST /api/dbs/{name}/restore", s.need(A, s.idempotent(s.restoreDB)))
 	mux.HandleFunc("GET /api/dbs/{name}/restore", s.need(V, s.getRestore))
 	mux.HandleFunc("GET /api/dbs/{name}/preview-data", s.need(V, s.getPreviewData))
 	mux.HandleFunc("GET /api/apps/{name}/preview-data", s.need(V, s.getAppPreviewData))
-	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.backupDB))
+	mux.HandleFunc("POST /api/dbs/{name}/backups", s.need(D, s.idempotent(s.backupDB)))
 	mux.HandleFunc("GET /api/dbs/{name}/backups/pins", s.need(D, s.getPins))
 	mux.HandleFunc("GET /api/dbs/{name}/backups/{snapshot}/tables", s.need(A, s.getBackupTables))
 	mux.HandleFunc("POST /api/dbs/{name}/backups/{snapshot}/pin", s.need(D, s.pinBackup))
@@ -632,7 +633,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/dbs/{name}/object", s.need(D, s.putObject))
 	mux.HandleFunc("DELETE /api/dbs/{name}/object", s.need(D, s.deleteObject))
 	mux.HandleFunc("GET /api/dbs/{name}/dumps", s.need(D, s.listDumps))
-	mux.HandleFunc("POST /api/dbs/{name}/dumps", s.need(D, s.createDump))
+	mux.HandleFunc("POST /api/dbs/{name}/dumps", s.need(D, s.idempotent(s.createDump)))
 	mux.HandleFunc("POST /api/dbs/{name}/dumps/{id}/link", s.need(D, s.dumpLink))
 	mux.HandleFunc("DELETE /api/dbs/{name}/dumps/{id}", s.need(D, s.deleteDump))
 	mux.HandleFunc("GET /api/dbs/{name}/insights", s.need(D, s.getInsights))
@@ -787,6 +788,9 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 		a.Backup.Source = "(hidden)"
 	}
 	out := map[string]any{"app": a, "env_keys": keys, "service_env_keys": svcKeys}
+	if et := s.setETag(w, "app", a.ID, store.Stale); et != "" {
+		out["etag"] = et // for If-Match (etag.go)
+	}
 	if next := a.NextScheduled(time.Now().UTC()); next != nil {
 		out["schedule_next"] = next
 	}
@@ -800,6 +804,10 @@ func (s *Server) getApp(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
+	expect, ok := s.ifMatch(w, r, "app", r.PathValue("name"))
+	if !ok {
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		httpErr(w, 400, err)
@@ -1085,10 +1093,14 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 	}
 	// Persist first: if registration fails, the desired state is still recorded
 	// and a re-PUT (from any replica) converges.
+	a.Expect = expect
 	if err := s.store.Put(&a); err != nil {
-		httpErr(w, 500, err)
+		if !s.writeConflict(w, "app", a.ID, err) {
+			httpErr(w, 500, err)
+		}
 		return
 	}
+	s.setETag(w, "app", a.ID, nil)
 	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 || a.IsPaused() {
 		// A sleeping service's domains may have changed, or it woke
 		// (sleep_after removed), or a paused app's domains changed: the
@@ -1224,6 +1236,9 @@ func (s *Server) syncBackup(a *app.App) error {
 // without a trash does.
 func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if _, ok := s.ifMatch(w, r, "app", name); !ok {
+		return
+	}
 	rec, err := s.store.Get(name)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		httpErr(w, 500, err)

@@ -1110,6 +1110,20 @@ advanced by a loop under a lease, `DELETE` cancels, `db_imported`/
 `db_import_failed`; Backups tab card + Import dialog, `flotila db import
 [URL|-]`; `app/dbimport.go`, `render/dbimport.go`, `server/dbimport.go`,
 `store/dbimports.go`, `DbImport.svelte`, docs/guide/databases.md).
+`store/trash.go`, `server/trash.go`, docs/guide/trash.md); optimistic
+concurrency and idempotency keys (GET app/db/project answers `ETag` + an
+`etag` field: a hash of the stored spec (an app's also its env/service env
+variables' indexes, no values); PUT/PATCH/DELETE with `If-Match` answer 412
+`etag_mismatch`, the write check-and-set on the modify index the check saw
+via the records' transient `Expect`; `GET /api/projects/{project}`; plans carry
+an `etag` (plan ID + records' ETags) that apply checks as If-Match; creating
+POSTs wrapped in `s.idempotent` (builds, runs, backups, restores, dumps,
+imports, tokens): first response kept 24 h in `flotila/idempotency/<hash of
+credential+key>`, AES-GCM sealed with a key derived from the key, replayed
+with `Idempotent-Replayed`, 422 another request, 409 while pending, purged by
+a loop under a lease; `flotila env set` and `apply` send If-Match; the forms'
+`ConflictDialog.svelte`; `store/etag.go`, `store/idempotency.go`,
+`server/etag.go`, `server/idempotency.go`, docs/reference/api.md).
 
 What is planned next: the open GitHub issues.
 

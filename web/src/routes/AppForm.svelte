@@ -3,6 +3,7 @@
   // Create or edit an app: source, services, cron jobs, databases, env, backup.
   // Saving PUTs the whole definition; the platform deploys (or builds) it.
   import Icon from '../components/Icon.svelte'
+  import ConflictDialog from '../components/ConflictDialog.svelte'
   import Field from '../components/form/Field.svelte'
   import TagInput from '../components/form/TagInput.svelte'
   import Stepper from '../components/form/Stepper.svelte'
@@ -30,6 +31,11 @@
   let saving = $state(false)
   let serverError = $state('')
   let tried = $state(false)
+  // The app's ETag when the form was filled: the save sends it as
+  // If-Match, and a 412 (saved by somebody else meanwhile) opens the
+  // conflict dialog.
+  let etag = ''
+  let conflict = $state(false)
 
   // ---- form state ----
   let name = $state('')
@@ -268,8 +274,11 @@
     for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
 
-  if (editing) {
-    api.app(id).then(({ app: a, env_keys, service_env_keys }) => {
+  function loadApp() {
+    loading = true; loadError = ''
+    for (const k of Object.keys(links)) links[k] = { ...links[k], on: false, role: '', ro: { ...links[k].ro, on: false } } // a reload starts from the stored links
+    api.app(id).then(({ app: a, env_keys, service_env_keys, etag: et }) => {
+      etag = et ?? ''
       name = a.name
       labels = labelsToTags(a.labels)
       mode = a.source ? (a.source.from_app ? 'follow' : a.source.upload ? 'upload' : 'git') : 'image'
@@ -302,6 +311,7 @@
       loading = false
     }).catch((e) => { loadError = e.message; loading = false })
   }
+  if (editing) loadApp()
 
   // ---- validation ----
   const errors = $derived.by(() => {
@@ -703,15 +713,27 @@
     saving = true
     const target = id ?? `${where.project}--${where.environment}--${name}`
     try {
-      const r = await api.putApp(target, body())
+      const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
+      conflict = false
       toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
       for (const w of r?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
     } catch (e) {
+      if (e.conflict) { conflict = true; return }
+      conflict = false
       serverError = e.message
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } finally { saving = false }
+  }
+  // Overwrite: save again against the version stored now.
+  function overwrite() {
+    api.app(id).then((d) => { etag = d.etag ?? ''; save() }).catch((e) => { conflict = false; serverError = e.message })
+  }
+  function reload() {
+    conflict = false; tried = false; serverError = ''
+    loadApp()
+    toast(`Reloaded ${name}: the form shows the current version`)
   }
 
   // ---- helpers ----
@@ -1994,4 +2016,5 @@
     </div>
   </div>
 </form>
+<ConflictDialog bind:open={conflict} kind="app" {name} busy={saving} onreload={reload} onoverwrite={overwrite} />
 {/if}

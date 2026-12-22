@@ -3538,7 +3538,48 @@ function envSchedulesMock(method, p, body) {
   return envSchedView(x)
 }
 
-export async function handle(method, path, body, { raw, signal, token } = {}) {
+// ---- ETags (If-Match) ----
+// Each app, database and project has a version that moves on every write;
+// its ETag is sent with GETs and checked on writes with If-Match. With
+// ?mock&conflict in the URL, the first If-Match save of each record finds
+// it "changed by somebody else" (the conflict dialog).
+const mockVersions = {}
+const conflictDemo = typeof location !== 'undefined' && new URLSearchParams(location.search).has('conflict')
+const conflictShown = new Set()
+const mockETag = (key) => `"mock-${key.replace(/[^a-z0-9]+/gi, '-')}-${mockVersions[key] ?? 1}"`
+function etagKey(p) {
+  const m = p.match(/^\/api\/(apps|dbs|projects)\/([^/]+)$/)
+  return m ? `${m[1]}:${decodeURIComponent(m[2])}` : ''
+}
+
+export async function handle(method, path, body, opts = {}) {
+  const p = new URL(path, 'http://mock.invalid').pathname
+  const key = etagKey(p)
+  if (p === '/api/projects' && method === 'GET') {
+    const out = await handleInner(method, path, body, opts)
+    return out.map((pr) => ({ ...pr, etag: mockETag(`projects:${pr.name}`) }))
+  }
+  if (key && method === 'GET' && key.startsWith('projects:')) {
+    const pr = (await handleInner('GET', '/api/projects', undefined, {})).find((x) => x.name === key.slice(9))
+    if (!pr) fail(404, 'not found')
+    return { ...pr, etag: mockETag(key) }
+  }
+  if (key && method !== 'GET' && method !== 'POST' && opts.ifMatch) {
+    if (conflictDemo && !conflictShown.has(key)) { conflictShown.add(key); mockVersions[key] = (mockVersions[key] ?? 1) + 1 }
+    const cur = mockETag(key)
+    if (opts.ifMatch !== '*' && opts.ifMatch !== cur) {
+      const kind = { apps: 'app', dbs: 'database', projects: 'project' }[key.split(':')[0]]
+      const msg = `${kind} ${key.split(':')[1]} changed since you read it: reload it and apply your change again`
+      fail(412, msg, { error: msg, code: 'etag_mismatch', etag: cur })
+    }
+  }
+  const out = await handleInner(method, path, body, opts)
+  if (key && method === 'GET' && out && typeof out === 'object' && !Array.isArray(out)) return { ...out, etag: mockETag(key) }
+  if (key && (method === 'PUT' || method === 'PATCH' || method === 'DELETE')) mockVersions[key] = (mockVersions[key] ?? 1) + 1
+  return out
+}
+
+async function handleInner(method, path, body, { raw, signal, token } = {}) {
   body = body === undefined ? undefined : JSON.parse(JSON.stringify(body)) // as if sent over the wire
   await wait(raw ? 50 : 180)
   const url = new URL(path, 'http://mock.invalid')

@@ -263,7 +263,10 @@ flotila env set DATABASE_POOL=10 FEATURE_X=on
 flotila env unset FEATURE_X
 ```
 
-Each change deploys the app (as a PATCH in the UI would).
+Each change deploys the app (as a PATCH in the UI would). `env set` and
+`env unset` read the app first and send its ETag as `If-Match`: when
+somebody saves the app in that moment, nothing is changed and the command
+says so (HTTP 412); run it again.
 
 A service's own variables ([per-service env](/guide/env#per-service-env),
 over the app's for that service only) take `-s SERVICE`; without it,

@@ -18848,6 +18848,200 @@ envVarGroups:
 		}
 	})
 
+	run("etag and idempotency", func(t *testing.T) {
+		// GET answers an ETag; a write with a stale If-Match is 412 and
+		// changes nothing; the store's check-and-set refuses a write whose
+		// record moved on. A creating POST with an Idempotency-Key runs
+		// once: the retry gets the same response, another body 422.
+		root.t = t
+		const pr = "itetag"
+		id, db := pr+"--prod--web", pr+"--prod--cache"
+		hcall := func(method, path string, body any, hdr map[string]string) (int, http.Header, any) {
+			t.Helper()
+			var rd io.Reader
+			if body != nil {
+				b, _ := json.Marshal(body)
+				rd = bytes.NewReader(b)
+			}
+			req, _ := http.NewRequest(method, hs.URL+path, rd)
+			req.Header.Set("Authorization", "Bearer "+itToken)
+			req.Header.Set("Content-Type", "application/json")
+			for k, v := range hdr {
+				req.Header.Set(k, v)
+			}
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			raw, _ := io.ReadAll(res.Body)
+			var out any
+			if json.Unmarshal(raw, &out) != nil {
+				out = string(raw)
+			}
+			return res.StatusCode, res.Header, out
+		}
+		ifm := func(e any) map[string]string { return map[string]string{"If-Match": fmt.Sprint(e)} }
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/dbs/"+db, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+
+		// Project.
+		code, h, p0 := hcall("GET", "/api/projects/"+pr, nil, nil)
+		e0 := get(p0, "etag")
+		if code != 200 || e0 == nil || h.Get("ETag") != e0 {
+			t.Fatalf("project GET %d %v %v", code, h, p0)
+		}
+		code, h, _ = hcall("PUT", "/api/projects/"+pr, map[string]any{"description": "one"}, ifm(e0))
+		e1 := h.Get("ETag")
+		if code != 200 || e1 == "" || e1 == e0 {
+			t.Fatalf("project PUT %d %q", code, e1)
+		}
+		code, h, out := hcall("PUT", "/api/projects/"+pr, map[string]any{"description": "two"}, ifm(e0))
+		if code != 412 || get(out, "code") != "etag_mismatch" || get(out, "etag") != e1 || h.Get("ETag") != e1 {
+			t.Fatalf("stale project PUT %d %v", code, out)
+		}
+		if d := get(root.must(200, "GET", "/api/projects/"+pr, nil), "description"); d != "one" {
+			t.Fatalf("description %v", d)
+		}
+		if code, _, _ := hcall("DELETE", "/api/projects/"+pr, nil, ifm(e0)); code != 412 {
+			t.Fatalf("stale project DELETE %d", code)
+		}
+		found := false
+		for _, x := range root.must(200, "GET", "/api/projects", nil).([]any) {
+			found = found || get(x, "name") == pr && get(x, "etag") == e1
+		}
+		if !found {
+			t.Fatal("the list has no etag")
+		}
+
+		// Database: a stale If-Match changes nothing.
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		d0 := get(root.must(200, "GET", "/api/dbs/"+db, nil), "etag")
+		if code, _, out := hcall("PUT", "/api/dbs/"+db, map[string]any{"kind": "redis", "memory_mb": 96}, ifm(`"nope"`)); code != 412 {
+			t.Fatalf("stale db PUT %d %v", code, out)
+		}
+		if d := root.must(200, "GET", "/api/dbs/"+db, nil); get(d, "etag") != d0 || get(d, "db", "memory_mb") == 96.0 {
+			t.Fatalf("db changed: %v", d)
+		}
+		if code, _, _ := hcall("DELETE", "/api/dbs/"+db+"?purge=true", nil, ifm(`"nope"`)); code != 412 {
+			t.Fatalf("stale db DELETE %d", code)
+		}
+
+		// App: env changes move its ETag too; values never in it.
+		spec := map[string]any{"image": "busybox:1.37", "env": map[string]string{"FOO": "bar"},
+			"services": []any{map[string]any{"name": "web", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		code, h, a0 := hcall("GET", "/api/apps/"+id, nil, nil)
+		ea := get(a0, "etag")
+		if code != 200 || ea == nil || h.Get("ETag") != ea {
+			t.Fatalf("app GET %v %v", h, a0)
+		}
+		code, h, _ = hcall("PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"FOO": "baz"}}, ifm(ea))
+		eb := h.Get("ETag")
+		if code != 200 || eb == "" || eb == ea {
+			t.Fatalf("app PATCH %d %q", code, eb)
+		}
+		if code, _, _ := hcall("PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"BAR": "1"}}, ifm(ea)); code != 412 {
+			t.Fatalf("stale app PATCH %d", code)
+		}
+		if code, _, _ := hcall("PUT", "/api/apps/"+id, spec, ifm(ea)); code != 412 {
+			t.Fatalf("stale app PUT %d", code)
+		}
+		if k := get(root.must(200, "GET", "/api/apps/"+id, nil), "env_keys"); fmt.Sprint(k) != "[FOO]" {
+			t.Fatalf("env keys %v", k)
+		}
+		if env, _ := s.store.GetVar("default", store.EnvPath(id)); env["FOO"] != "baz" {
+			t.Fatalf("env %v", env)
+		}
+		if code, _, _ := hcall("PATCH", "/api/apps/"+id, map[string]any{"labels": map[string]any{"team": "a"}}, ifm("*")); code != 200 {
+			t.Fatalf("If-Match * %d", code)
+		}
+		// Somebody writes between the check and the write: the
+		// check-and-set refuses.
+		v, err := s.store.AppVersion(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Expect = v.Index - 1
+		if err := s.store.Put(a); !errors.Is(err, store.ErrConflict) {
+			t.Fatalf("stale Expect: %v", err)
+		}
+		a.Expect = v.Index
+		if err := s.store.Put(a); err != nil {
+			t.Fatal(err)
+		}
+		cur := get(root.must(200, "GET", "/api/apps/"+id, nil), "etag")
+		if code, _, _ := hcall("DELETE", "/api/apps/"+id+"?purge=true", nil, ifm(eb)); code != 412 {
+			t.Fatalf("stale app DELETE %d", code)
+		}
+		if code, _, out := hcall("DELETE", "/api/apps/"+id+"?purge=true", nil, ifm(cur)); code != 204 {
+			t.Fatalf("app DELETE %d %v", code, out)
+		}
+		if code, _, _ := hcall("PUT", "/api/apps/"+id, spec, ifm(cur)); code != 412 {
+			t.Fatalf("If-Match on a missing app %d", code)
+		}
+
+		// Plans carry an etag; apply with a stale one is 412.
+		doc := root.must(200, "GET", "/api/projects/"+pr+"/export?format=json", nil)
+		pl := root.must(200, "POST", "/api/plan", doc)
+		if get(pl, "etag") == nil {
+			t.Fatalf("plan %v", pl)
+		}
+		if code, _, out := hcall("POST", "/api/apply", doc, ifm(`"stale"`)); code != 412 || get(out, "plan") == nil {
+			t.Fatalf("stale apply %d %v", code, out)
+		}
+		if code, _, out := hcall("POST", "/api/apply", doc, ifm(get(pl, "etag"))); code != 200 {
+			t.Fatalf("apply %d %v", code, out)
+		}
+
+		// Idempotency keys: a token is created once.
+		root.must(200, "PUT", "/api/users/itidem", map[string]any{"role": "viewer"})
+		defer root.call("DELETE", "/api/users/itidem", nil)
+		key := map[string]string{"Idempotency-Key": "it-" + fmt.Sprint(time.Now().UnixNano())}
+		code, h, t1 := hcall("POST", "/api/users/itidem/tokens", map[string]any{"name": "ci"}, key)
+		if code != 200 || get(t1, "token") == nil || h.Get("Idempotent-Replayed") != "" {
+			t.Fatalf("first %d %v", code, t1)
+		}
+		code, h, t2 := hcall("POST", "/api/users/itidem/tokens", map[string]any{"name": "ci"}, key)
+		if code != 200 || get(t2, "token") != get(t1, "token") || h.Get("Idempotent-Replayed") != "true" {
+			t.Fatalf("replay %d %v %v", code, h, t2)
+		}
+		if code, _, out := hcall("POST", "/api/users/itidem/tokens", map[string]any{"name": "other"}, key); code != 422 {
+			t.Fatalf("reused key %d %v", code, out)
+		}
+		if code, _, _ := hcall("POST", "/api/users/itidem/tokens", map[string]any{"name": "ci"}, map[string]string{"Idempotency-Key": strings.Repeat("k", 300)}); code != 400 {
+			t.Fatalf("bad key %d", code)
+		}
+		if toks := root.must(200, "GET", "/api/users/itidem/tokens", nil).([]any); len(toks) != 1 {
+			t.Fatalf("tokens %v", toks)
+		}
+		// Without a key: as before, a second token.
+		root.must(200, "POST", "/api/users/itidem/tokens", map[string]any{"name": "ci2"})
+		if toks := root.must(200, "GET", "/api/users/itidem/tokens", nil).([]any); len(toks) != 2 {
+			t.Fatalf("tokens %v", toks)
+		}
+		// Expired records are purged by the loop.
+		name, _ := idemNames("root:root", key["Idempotency-Key"])
+		rec, idx, err := s.store.GetIdem(name)
+		if err != nil || rec == nil || rec.State != store.IdemDone || bytes.Contains(rec.Body, []byte(fmt.Sprint(get(t1, "token")))) {
+			t.Fatalf("record %v %v", rec, err)
+		}
+		rec.Expires = time.Now().Add(-time.Minute)
+		if _, err := s.store.PutIdem(name, rec, idx); err != nil {
+			t.Fatal(err)
+		}
+		s.idempotencyOnce(time.Now().UTC())
+		if rec, _, _ := s.store.GetIdem(name); rec != nil {
+			t.Fatalf("not purged: %v", rec)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
