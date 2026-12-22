@@ -870,6 +870,9 @@ type Project struct {
 	// (app/trash.go; nil: DefaultTrashDays, 0: deleted at once).
 	// Omitted in a PUT keeps it.
 	TrashDays *int `json:"trash_days,omitempty"`
+	// Pipeline: the release pipeline between environments
+	// (app/pipeline.go). Omitted in a PUT keeps it; {} removes it.
+	Pipeline *Pipeline `json:"pipeline,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -991,6 +994,9 @@ func (p *Project) Validate() error {
 		errs = append(errs, err)
 	}
 	if err := validTrashDays(p.TrashDays); err != nil {
+		errs = append(errs, err)
+	}
+	if err := p.Pipeline.Validate(p.Environments); err != nil {
 		errs = append(errs, err)
 	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)

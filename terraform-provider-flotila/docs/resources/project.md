@@ -41,6 +41,8 @@ resource "flotila_project" "shop" {
   terminal = { require_recording = true }
   # Remind about API keys, tokens and passwords not rotated in 90 days.
   secrets = { max_age_days = 90 }
+  # Images move to production after a day without alerts in staging.
+  pipeline = { stages = [{ environment = "staging", soak = "1d" }, { environment = "production" }] }
   # At most 50 apps, and 500 GB of measured volume sizes (set by a global admin).
   quota = { apps = 50, volume_gb = 500 }
 }
@@ -60,6 +62,7 @@ resource "flotila_project" "shop" {
 - `budget` (Attributes) Monthly cost budget in the cluster's pricing currency, compared with the cost estimate's monthly forecast; each threshold reached is a budget alert. Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--budget))
 - `description` (String)
 - `freezes` (Attributes List) Deploy freeze windows: a deployer's changes in their environments are refused (or wait for an approval in a protected one) while a window lasts; admins override. Recurring (cron + duration) or once (from + until). Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--freezes))
+- `pipeline` (Attributes) The release pipeline: an app's image moves from each stage to the next once its deploy there stayed healthy for the stage's soak time and the conditions hold, promoted as pipeline:<project> (protected environments ask for an approval, freezes wait). Omitted keeps what the project has. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--pipeline))
 - `policies` (Attributes List) Guardrail policies: every app and database save in their environments must pass them (on top of the global ones). A deny policy refuses a save that breaks it, a warn policy lets it through with a warning. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--policies))
 - `previews` (Attributes) PR previews: copy an environment per pull request. (see [below for nested schema](#nestedatt--previews))
 - `protected` (Attributes List) Protected environments: what a deployer changes there waits for an approval by a project admin or a member of approvers. Omitted keeps what the project has; an empty list removes them. Setting it needs the admin role in the project. (see [below for nested schema](#nestedatt--protected))
@@ -110,6 +113,33 @@ Optional:
 - `reason` (String) Shown to whoever runs into the freeze.
 - `time_zone` (String) IANA time zone of cron (default UTC).
 - `until` (String) End of a one-off window (RFC 3339).
+
+
+<a id="nestedatt--pipeline"></a>
+### Nested Schema for `pipeline`
+
+Required:
+
+- `stages` (Attributes List) 2-6 environments of the project, in the order an image moves. (see [below for nested schema](#nestedatt--pipeline--stages))
+
+Optional:
+
+- `apps` (List of String) The apps (names) it moves; omitted: every app.
+- `paused` (Boolean) Promote nothing for now.
+
+<a id="nestedatt--pipeline--stages"></a>
+### Nested Schema for `pipeline.stages`
+
+Required:
+
+- `environment` (String)
+
+Optional:
+
+- `allow_alerts` (Boolean) A firing alert of the app does not hold its promotion.
+- `max_burn_rate` (Number) Hold while an SLO objective of the app burns its error budget faster than this (1h burn rate); 0: not checked.
+- `soak` (String) How long the deploy here stays healthy before the next stage gets its image: 1m to 30d ("2h", "1d"). Every stage but the last.
+
 
 
 <a id="nestedatt--policies"></a>

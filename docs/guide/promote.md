@@ -4,7 +4,8 @@ Staging and production drift apart without anyone noticing: a variable
 added in one, more memory in the other, a release tested in staging that
 never made it further. flotila compares two environments of a project side
 by side, promotes apps from one to the other, and clones a single app
-into another environment or project.
+into another environment or project. A release pipeline promotes by itself:
+from staging to production after a soak time.
 
 ## Compare
 
@@ -95,6 +96,73 @@ dialog shows what each app would get before anything changes.
 
 AI agents have the same as [MCP tools](/guide/mcp): `compare_environments`
 and `promote`.
+
+## Release pipelines
+
+A project's `pipeline` promotes by itself: an ordered list of
+environments, say `staging` → `production`, where each stage but the last
+has a **soak** time. Once an app's deploy in a stage is healthy and has
+stayed healthy for the soak time, and the stage's conditions hold, a loop
+promotes the app's image to the app of the same name in the next stage.
+
+```json
+PUT /api/projects/shop
+{"environments":["production","staging"],
+ "pipeline":{"stages":[
+   {"environment":"staging","soak":"2h","max_burn_rate":2},
+   {"environment":"production"}]}}
+```
+
+- **soak**: a duration such as `30m`, `2h` or `1d` (1 minute to 30 days).
+  It counts from the moment Nomad marked the deployment of the running
+  version healthy, so any new deploy in the stage (a new image, a changed
+  variable) starts the soak again. A failed deployment holds the image.
+- **Conditions**, checked when the soak is over:
+  - no firing [alert](/guide/notifications#alerts) of the app (not
+    silenced); `allow_alerts: true` skips this;
+  - the app's [deploy verification](/guide/verification) of that version
+    passed, if it has one (a running one waits, a failed one holds);
+  - `max_burn_rate`: the 1-hour [error budget burn rate](/guide/slo) of
+    each objective of the app's SLOs stays at or under this (`0` or
+    omitted: not checked; an app without SLOs passes). When the burn
+    cannot be measured, the image waits.
+- `apps`: only these apps (names) move; omitted, every app does.
+  `paused: true` stops all promotions while the status stays visible.
+- 2 to 6 stages, each an environment of the project once. Removing an
+  environment takes it out of the pipeline.
+
+The promotion is the same `POST /api/projects/{project}/promote` as above,
+with the image only, sent as `pipeline:<project>` with the deployer role
+in the project. So a [protected environment](/guide/approvals) holds it as
+an approval (the next stage gets the image when the approvals are given; a
+rejected one waits for the next image), a [deploy freeze](/guide/freezes)
+makes it wait until the window ends, and [policies](/guide/policies) and
+[image signatures](/guide/signatures) apply. A promotion that fails for
+another reason is retried after 10 minutes. Each one is in the audit log
+as `pipeline:<project>`.
+
+The loop runs every 30 seconds under a lease, one replica at a time, and
+keeps what it did per app and step in `flotila/pipelines/<project>`. Two
+[events](/guide/events) come from it: `pipeline_promoted` (an image moved
+on, directly or after its approval) and `pipeline_held` (an image that
+finished its soak is held: a condition, a freeze, a failed or paused
+deploy, a rejected approval or a failed promotion; once per reason).
+
+Where each app stands: the **Release pipeline** card on the project page
+(each app in each stage with its image, whether its deploy is healthy and
+since when, and its move to the next stage: soaking with the time left,
+held and why, waiting for an approval, in sync, the last promotion), and
+
+```sh
+flotila pipeline status -p shop
+```
+
+```
+GET /api/projects/shop/pipeline
+```
+
+Changing the pipeline needs the admin role in the project. Terraform:
+`flotila_project.pipeline`.
 
 ## Clone an app
 

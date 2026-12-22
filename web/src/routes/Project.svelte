@@ -20,6 +20,7 @@
   import ProjectTraffic from '../components/ProjectTraffic.svelte'
   import ServiceMap from '../components/ServiceMap.svelte'
   import EnvCompare from '../components/EnvCompare.svelte'
+  import ReleasePipeline from '../components/ReleasePipeline.svelte'
   import Rightsizing from '../components/Rightsizing.svelte'
   import ExportCode from '../components/ExportCode.svelte'
   import DeployFreezes from '../components/DeployFreezes.svelte'
@@ -334,6 +335,8 @@
   </section>
 
   <EnvCompare {project} environments={p.environments.filter((e) => !isPreview(e))} />
+
+  <ReleasePipeline {p} environments={p.environments.filter((e) => !isPreview(e))} save={(pipeline, msg) => put({ pipeline }, msg)} />
 
   <ServiceMap {project} environments={p.environments.filter((e) => !isPreview(e))} />
 

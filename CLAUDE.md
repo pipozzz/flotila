@@ -1166,6 +1166,20 @@ value dropped after 90 s); copies drop unlinked queues; `GET
 `autoscale.metric`; `app/scalemetric.go`, `render/scaling.go`,
 `server/scalequeues.go`, `ScaleMetricFields.svelte`,
 `ScaleMetricNow.svelte`, docs/guide/app-autoscaling.md).
+`MarkersToggle.svelte`, docs/guide/ui.md); release pipelines (a
+project's `pipeline`: 2-6 `stages` of environments, each but the last
+with a `soak` (1m-30d) and conditions `allow_alerts`/`max_burn_rate`,
+`apps`, `paused`; a loop every 30 s under a lease promotes an app's image
+once the deployment of the running version has been healthy for the soak,
+no firing alert, verification passed, SLO 1h burn under the limit, through
+`promoteApps` in-process as `pipeline:<project>` (deployer: protected
+environments ask for approval, freezes wait, 10 min retry after a
+failure); state in `flotila/pipelines/<project>`, `pipeline_promoted`/
+`pipeline_held` events, `GET /api/projects/{p}/pipeline` computed live,
+Release pipeline card on the project page, `flotila pipeline status`,
+Terraform `flotila_project.pipeline`; `app/pipeline.go`,
+`server/pipelines.go`, `store/pipelines.go`, `ReleasePipeline.svelte`,
+docs/guide/promote.md).
 
 What is planned next: the open GitHub issues.
 
