@@ -4,10 +4,21 @@ The `flotila` binary is also the client: sign in once, then deploy, read
 logs and open a shell without the UI. It talks to the same API with an API
 token, so it can do what the token's user can (role and projects).
 
-Get the binary for Linux or macOS from the
-[releases](https://github.com/pipozzz/flotila/releases)
-(`flotila_<version>_<os>_<arch>.tar.gz`, checksums in `SHA256SUMS`), or
-`go install github.com/pipozzz/flotila/cmd/flotila@latest`.
+Install it on Linux or macOS (amd64 or arm64) with:
+
+```sh
+curl -fsSL https://flotila.dev/cli.sh | sh
+```
+
+The script downloads the latest release's binary from GitHub, checks it
+against the release's `SHA256SUMS` and installs it into `/usr/local/bin`
+(with sudo when that is not writable). `FLOTILA_BIN_DIR=~/.local/bin`
+installs it elsewhere, `FLOTILA_VERSION=v0.23.0` picks a release. Or get
+the archive from the [releases](https://github.com/pipozzz/flotila/releases)
+yourself (`flotila_<version>_<os>_<arch>.tar.gz`, checksums in
+`SHA256SUMS`), or `go install github.com/pipozzz/flotila/cmd/flotila@latest`.
+A step-by-step first deploy with the CLI is in the
+[tutorial](/guide/getting-started#_5b-deploy-from-the-command-line).
 
 ## Sign in
 

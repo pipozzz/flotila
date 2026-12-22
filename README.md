@@ -4,6 +4,7 @@
 <h1 align="center">flotila</h1>
 <p align="center">A small PaaS on HashiCorp Nomad: git push or an image, a domain, a database.<br>
 <a href="https://flotila.dev/"><b>Documentation</b></a> ·
+<a href="https://flotila.dev/guide/getting-started">Tutorial</a> ·
 <a href="https://flotila.dev/guide/install">Install</a> ·
 <a href="https://github.com/pipozzz/flotila/releases">Releases</a></p>
 
@@ -31,6 +32,10 @@ Lightweight and HA by design:
   Raft snapshots to S3.
 
 ## Install
+
+New here? The [tutorial](https://flotila.dev/guide/getting-started) goes
+from a bare server to an HTTPS app with Postgres and git builds in about
+15 minutes.
 
 A fresh Debian 12/13 or Ubuntu 22.04/24.04 server (amd64 or arm64, 4 GB
 RAM and 20 GB disk or more). One server with only a public IPv4 is enough:
@@ -67,20 +72,29 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 (root only).
 
 - Nomad and Consul listen on the private address only (Consul's HTTP API on
-  loopback); without one the script stops (`--private-ip`, `--allow-public`).
+  loopback); without one the first node becomes a single node (above) and
+  a joining node stops (`--private-ip`, `--allow-public`).
   Task ports are published on the private interface, so only the edge's 80
   and 443 face the internet. Point the domains at the edge nodes.
 - The join command carries no keys: a 24 h ACL token that can read only the
   join bundle (gossip keys, agent certificates, an introduction token) and
   the pin of the servers' HTTPS key, so the bundle travels over verified TLS.
-- Backups (hourly Raft snapshots to restic):
-  `sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s -- ...`
-  on the first node (kept in `/etc/flotila/backup.env`).
+- Backups (databases, volumes and an hourly Raft snapshot, to restic):
+  `--backup-repo s3:... --backup-access-key ... --backup-secret-key-file FILE`
+  on the first node (kept in `/etc/flotila/backup.env`: copy it off the
+  cluster), or later on the System page. Without one the run ends with a
+  NO BACKUPS warning.
 - Consul ACLs deny by default: anonymous requests may only read the catalog,
   the edge has a token for its certificates, job services register through
   Nomad workload identity.
 - Two servers have no fault tolerance (losing either stops changes): add the
   third soon.
+
+The `flotila` CLI (Linux, macOS):
+
+```sh
+curl -fsSL https://flotila.dev/cli.sh | sh
+```
 
 More: [install on an existing cluster](https://flotila.dev/guide/install#on-an-existing-cluster),
 [concepts](https://flotila.dev/guide/concepts),

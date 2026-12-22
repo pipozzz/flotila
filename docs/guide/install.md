@@ -1,5 +1,11 @@
 # Install
 
+::: tip New to flotila?
+The [tutorial](/guide/getting-started) walks from a bare server to an
+HTTPS app with Postgres and git builds in about 15 minutes. This page is
+the reference for every install option.
+:::
+
 ## One server
 
 The simplest flotila: one fresh Debian 12/13 or Ubuntu 22.04/24.04 server
@@ -225,8 +231,12 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
 
 ## Your first app
 
-With the [CLI](/guide/cli) signed in (`flotila login https://admin.example.com`),
-run `flotila init` in the app's directory:
+The [tutorial](/guide/getting-started) does this step by step (the build
+registry, a database, the UI and the CLI). In short: turn on the build
+registry (**Components** → **Build registry**), install the CLI
+(`curl -fsSL https://flotila.dev/cli.sh | sh`), sign it in
+(`flotila login https://admin.example.com`) and run `flotila init` in the
+app's directory:
 
 ```sh
 cd ~/code/shop
