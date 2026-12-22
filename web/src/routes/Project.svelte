@@ -35,6 +35,7 @@
   import ProjectDigest from '../components/ProjectDigest.svelte'
   import StaleSecrets from '../components/StaleSecrets.svelte'
   import GitOps from '../components/GitOps.svelte'
+  import SealedValues from '../components/SealedValues.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
   import Field from '../components/form/Field.svelte'
@@ -345,6 +346,8 @@
   {#if can.admin(project)}<Certificates {project} />{/if}
 
   <GitOps {project} />
+
+  <SealedValues {project} />
 
   <EnvGroups {project} environments={p.environments.filter((e) => !isPreview(e))} />
 

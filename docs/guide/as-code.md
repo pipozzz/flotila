@@ -42,7 +42,9 @@ environments:
   Secrets are the exception: export writes every env value (of apps and
   [env groups](/guide/env)) and backup source as `null`, which keeps the value on the server, so an exported file
   applies unchanged and holds no secrets. `${NAME}` takes a value from the
-  CLI's environment (CI secrets); a missing variable is an error.
+  CLI's environment (CI secrets); a missing variable is an error. A
+  [sealed value](/guide/env#sealed-values) (`flotila seal KEY=VALUE`) can be
+  committed: only the server opens it.
 - Apps, databases and env groups the file does not name are listed as
   notes; with `-prune` they are deleted (databases keep their data on
   disk). Groups are written before the apps (an app's `env_groups` must

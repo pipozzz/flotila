@@ -3030,7 +3030,7 @@ function systemMock(method, p, body) {
 // Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
 function readOnlyGate(method, p, url, body) {
   if (!sysState.read_only || method === 'GET') return
-  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/heroku', '/api/import/render', '/api/import/dotenv'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/heroku', '/api/import/render', '/api/import/dotenv', '/api/seal'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState
@@ -3407,6 +3407,37 @@ const gitopsState = {
   blog: { project: 'blog', config: { url: 'https://raw.githubusercontent.com/acme/blog/main/flotila.yaml', mode: 'plan', role: 'deployer', interval: '15m' },
     updated_by: 'admin', status: 'synced', checked: ago(420), file_hash: 'b1', plan: { project: 'blog', plan_id: 'p0', changes: [] }, runs: [] },
 }
+// Sealed values: the cluster's keys (newest first: the current one), an
+// older key kept from a rotation so values sealed with it still open.
+const sealKeys = [
+  { key_id: '7c41e0b9a2d3', public_key: 'q3Nf2b0Yk9cV8m1xT4uR7wZpE6sL5aJhG0iD2oK9yQc=', created: ago(86400 * 40) },
+  { key_id: 'e09f3a61c4b8', public_key: 'Zx1Wc7vR2nB9mK4tY6uP3sQ8aL0dF5gH1jE7oI2rT9w=', created: ago(86400 * 400) },
+]
+const sealView = () => ({ ...sealKeys[0], format: 'sealed:v1', algorithm: 'NaCl sealed box (X25519, XSalsa20-Poly1305)', keys: sealKeys.map((k, i) => ({ ...k, current: i === 0 })) })
+const b64url = (n) => { const a = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'; let o = ''; for (let i = 0; i < n; i++) o += a[Math.floor(Math.random() * 64)]; return o }
+function sealMock(method, p, body) {
+  if (p === '/api/seal/key') return sealView()
+  if (p === '/api/seal') {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(body?.key ?? '')) fail(422, `key "${body?.key ?? ''}": letters, digits and _, not starting with a digit`)
+    const n = Math.ceil((48 + 16 + (body.key.length + (body.project ?? '').length + (body.value ?? '').length + 20)) * 4 / 3)
+    return { sealed: 'sealed:v1:' + b64url(n), key_id: sealKeys[0].key_id }
+  }
+  if (p === '/api/seal/key/rotate') {
+    if (me.role !== 'admin') fail(403, 'needs the admin role')
+    const hex = [...Array(12)].map(() => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
+    sealKeys.unshift({ key_id: hex, public_key: b64url(43) + '=', created: new Date().toISOString() })
+    return sealView()
+  }
+  const m = p.match(/^\/api\/seal\/keys\/([^/]+)$/)
+  if (m && method === 'DELETE') {
+    const i = sealKeys.findIndex((k) => k.key_id === m[1])
+    if (i < 0) fail(404, 'no such seal key')
+    if (i === 0) fail(409, 'this is the current key: rotate first, then delete it')
+    sealKeys.splice(i, 1)
+    return sealView()
+  }
+  fail(404, 'not found')
+}
 function gitopsMock(project, method, sub, q, body) {
   const g = gitopsState[project]
   const view = (x) => ({ ...structuredClone(x), next_check: x.config.paused ? undefined : new Date(Date.parse(x.checked ?? new Date()) + 5 * 60e3).toISOString(), runs: x.runs ?? [] })
@@ -3721,6 +3752,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const view = groupView(g)
     return { group: view, rollout: i >= 0 && view.apps.length ? 'mock-redeploy' : '' }
   }
+  if (p.startsWith('/api/seal')) return sealMock(method, p, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/gitops(\/sync)?$/))) return gitopsMock(decodeURIComponent(m[1]), method, m[2] ?? '', url.searchParams, body)
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/log-drains(?:\/([^/]+))?(\/test)?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2])

@@ -158,6 +158,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/projects/{project}/export", s.need(V, s.exportProject))
 	mux.HandleFunc("POST /api/plan", s.need(V, s.planProject))
 	mux.HandleFunc("POST /api/apply", s.needAny(D, s.applyProject))
+	mux.HandleFunc("GET /api/seal/key", s.need(V, s.getSealKey))             // the cluster's public key for sealed env values
+	mux.HandleFunc("POST /api/seal", s.need(V, s.sealValue))                 // {"key","value","project"} → {"sealed","key_id"}
+	mux.HandleFunc("POST /api/seal/key/rotate", s.need(A, s.rotateSealKey))  // a new current key; older ones still open
+	mux.HandleFunc("DELETE /api/seal/keys/{id}", s.need(A, s.deleteSealKey)) // an older key: its values stop opening
 	mux.HandleFunc("GET /api/projects/{project}/gitops", s.need(V, s.getGitOps))
 	mux.HandleFunc("PUT /api/projects/{project}/gitops", s.need(A, s.putGitOps))
 	mux.HandleFunc("DELETE /api/projects/{project}/gitops", s.need(A, s.deleteGitOps))
