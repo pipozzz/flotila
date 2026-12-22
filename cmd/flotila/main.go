@@ -126,6 +126,7 @@ func main() {
 	go srv.NodeMaintenance(ctx, 30*time.Second)
 	go srv.ScheduledDeploys(ctx, 30*time.Second)
 	go srv.CronRunsRecord(ctx, 30*time.Second)
+	go srv.AutoscaleQueues(ctx, 20*time.Second)
 	go srv.Digests(ctx, time.Minute)
 	go srv.CostReports(ctx, 10*time.Minute)
 	go srv.HealthChecks(ctx, time.Hour)

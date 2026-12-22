@@ -183,4 +183,5 @@ func (a *App) DropUnlinkedDependencies() {
 			sv.DependsOn = nil
 		}
 	}
+	a.dropUnlinkedQueues()
 }

@@ -46,6 +46,7 @@
   import SaveTemplate from '../components/SaveTemplate.svelte'
   import CloneApp from '../components/CloneApp.svelte'
   import BuildImages from '../components/BuildImages.svelte'
+  import ScaleMetricNow from '../components/ScaleMetricNow.svelte'
 
   let { id, tab } = $props()
   let templateOpen = $state(false)
@@ -552,6 +553,7 @@
                   <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-5 py-2.5 text-[12px] text-muted">
                     <span>Targets per instance:
                       {[s.autoscale.cpu_percent && `CPU ${s.autoscale.cpu_percent}%`, s.autoscale.memory_percent && `memory ${s.autoscale.memory_percent}%`, s.autoscale.requests_per_second && `${s.autoscale.requests_per_second} requests/s`].filter(Boolean).join(' · ')}</span>
+                    {#if s.autoscale.metric}<ScaleMetricNow metric={s.autoscale.metric} now={sc?.metric} loaded={!!sc} />{/if}
                     {#if ev}
                       <span class="min-w-0 truncate {ev.error ? 'text-bad' : ''}" title={ev.message}>
                         {ev.count != null ? `${ev.previous_count} → ${ev.count}` : 'checked'} {ago(new Date(ev.time / 1e6).toISOString())}: {ev.message}

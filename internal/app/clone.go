@@ -69,7 +69,7 @@ func (sv *Service) DropDomainSettings() []string {
 	if as := sv.Autoscale; as != nil && as.RPS > 0 {
 		c := *as
 		c.RPS = 0
-		if c.CPU == 0 && c.Memory == 0 { // no target left
+		if c.CPU == 0 && c.Memory == 0 && c.Metric == nil { // no target left
 			out = append(out, "autoscale")
 			sv.Count = max(sv.Count, as.Min)
 			sv.Autoscale = nil

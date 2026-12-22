@@ -133,7 +133,46 @@ Optional:
 - `cooldown_seconds` (Number) Between changes (default 120).
 - `cpu_percent` (Number) Average CPU use, % of the reserved.
 - `memory_percent` (Number) Average memory use, % of the reserved.
+- `metric` (Attributes) A target on one of the app's own metrics (query) or the depth of a queue in a linked redis, valkey or rabbitmq database (queue). Totals (a queue, rate, sum) are divided by the running instances (docs: App autoscaling). (see [below for nested schema](#nestedatt--services--autoscale--metric))
 - `requests_per_second` (Number) Requests per second per instance at the edge (needs domains).
+
+<a id="nestedatt--services--autoscale--metric"></a>
+### Nested Schema for `services.autoscale.metric`
+
+Required:
+
+- `target` (Number) The value per instance the autoscaler keeps the metric near.
+
+Optional:
+
+- `query` (Attributes) One of the app's metrics (a service's metrics block). (see [below for nested schema](#nestedatt--services--autoscale--metric--query))
+- `queue` (Attributes) A queue the control plane reads every 20 seconds. (see [below for nested schema](#nestedatt--services--autoscale--metric--queue))
+
+<a id="nestedatt--services--autoscale--metric--query"></a>
+### Nested Schema for `services.autoscale.metric.query`
+
+Required:
+
+- `func` (String) rate, avg, sum, max, min or histogram_quantile.
+- `metric` (String) The Prometheus metric name.
+
+Optional:
+
+- `labels` (Map of String) Label values the series must have.
+- `quantile` (Number) For histogram_quantile: above 0 and below 1.
+- `service` (String) Only this service's instances.
+- `window_seconds` (Number) 60-86400 (default 120).
+
+
+<a id="nestedatt--services--autoscale--metric--queue"></a>
+### Nested Schema for `services.autoscale.metric.queue`
+
+Required:
+
+- `database` (String) The name of a linked redis, valkey or rabbitmq database.
+- `name` (String) The redis key (a list, sorted set, set or stream) or the rabbitmq queue.
+
+
 
 
 <a id="nestedatt--services--basic_auth"></a>

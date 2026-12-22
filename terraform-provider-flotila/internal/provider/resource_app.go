@@ -510,12 +510,100 @@ type basicAuthModel struct {
 
 // autoscaleModel: the Nomad Autoscaler sets the count between min and max.
 type autoscaleModel struct {
-	Min      types.Int64   `tfsdk:"min"`
-	Max      types.Int64   `tfsdk:"max"`
-	CPU      types.Int64   `tfsdk:"cpu_percent"`
-	Memory   types.Int64   `tfsdk:"memory_percent"`
-	RPS      types.Float64 `tfsdk:"requests_per_second"`
-	Cooldown types.Int64   `tfsdk:"cooldown_seconds"`
+	Min      types.Int64       `tfsdk:"min"`
+	Max      types.Int64       `tfsdk:"max"`
+	CPU      types.Int64       `tfsdk:"cpu_percent"`
+	Memory   types.Int64       `tfsdk:"memory_percent"`
+	RPS      types.Float64     `tfsdk:"requests_per_second"`
+	Cooldown types.Int64       `tfsdk:"cooldown_seconds"`
+	Metric   *scaleMetricModel `tfsdk:"metric"`
+}
+
+// scaleMetricModel: a target on one of the app's metrics or a queue's depth.
+type scaleMetricModel struct {
+	Target types.Float64    `tfsdk:"target"`
+	Query  *scaleQueryModel `tfsdk:"query"`
+	Queue  *scaleQueueModel `tfsdk:"queue"`
+}
+
+type scaleQueryModel struct {
+	Metric   types.String  `tfsdk:"metric"`
+	Func     types.String  `tfsdk:"func"`
+	Quantile types.Float64 `tfsdk:"quantile"`
+	Window   types.Int64   `tfsdk:"window_seconds"`
+	Service  types.String  `tfsdk:"service"`
+	Labels   types.Map     `tfsdk:"labels"`
+}
+
+type scaleQueueModel struct {
+	Database types.String `tfsdk:"database"`
+	Name     types.String `tfsdk:"name"`
+}
+
+// scaleMetricJSON is autoscale.metric in the API.
+type scaleMetricJSON struct {
+	Target float64 `json:"target"`
+	Query  *struct {
+		Metric   string            `json:"metric"`
+		Func     string            `json:"func"`
+		Quantile float64           `json:"quantile,omitempty"`
+		Window   int64             `json:"window_seconds,omitempty"`
+		Service  string            `json:"service,omitempty"`
+		Labels   map[string]string `json:"labels,omitempty"`
+	} `json:"query,omitempty"`
+	Queue *struct {
+		Database string `json:"database"`
+		Name     string `json:"name"`
+	} `json:"queue,omitempty"`
+}
+
+// scaleMetricBody is a metric target for the API.
+func scaleMetricBody(ctx context.Context, m *scaleMetricModel) map[string]any {
+	out := map[string]any{"target": m.Target.ValueFloat64()}
+	if q := m.Query; q != nil {
+		qm := map[string]any{"metric": q.Metric.ValueString(), "func": q.Func.ValueString()}
+		if !q.Quantile.IsNull() && !q.Quantile.IsUnknown() {
+			qm["quantile"] = q.Quantile.ValueFloat64()
+		}
+		if p := intPtr(q.Window); p != nil {
+			qm["window_seconds"] = *p
+		}
+		if v := q.Service.ValueString(); v != "" {
+			qm["service"] = v
+		}
+		if v := strMap(ctx, q.Labels); len(v) > 0 {
+			qm["labels"] = v
+		}
+		out["query"] = qm
+	}
+	if q := m.Queue; q != nil {
+		out["queue"] = map[string]any{"database": q.Database.ValueString(), "name": q.Name.ValueString()}
+	}
+	return out
+}
+
+// scaleMetricModelOf reads a metric target back (prior: the plan's).
+func scaleMetricModelOf(m *scaleMetricJSON, prior *scaleMetricModel) *scaleMetricModel {
+	if m == nil {
+		return nil
+	}
+	out := &scaleMetricModel{Target: types.Float64Value(m.Target)}
+	if q := m.Query; q != nil {
+		pq := &scaleQueryModel{Quantile: types.Float64Null(), Window: types.Int64Null(), Service: types.StringNull(), Labels: types.MapNull(types.StringType)}
+		if prior != nil && prior.Query != nil {
+			pq = prior.Query
+		}
+		qm := &scaleQueryModel{Metric: types.StringValue(q.Metric), Func: types.StringValue(q.Func), Quantile: types.Float64Null(),
+			Window: optInt(q.Window, pq.Window), Service: optString(q.Service, pq.Service), Labels: mapOf(q.Labels, pq.Labels)}
+		if q.Quantile != 0 {
+			qm.Quantile = types.Float64Value(q.Quantile)
+		}
+		out.Query = qm
+	}
+	if q := m.Queue; q != nil {
+		out.Queue = &scaleQueueModel{Database: types.StringValue(q.Database), Name: types.StringValue(q.Name)}
+	}
+	return out
 }
 
 type appModel struct {
@@ -643,12 +731,13 @@ type apiApp struct {
 		} `json:"maintenance,omitempty"`
 		ErrorPages map[string]string `json:"error_pages,omitempty"`
 		Autoscale  *struct {
-			Min      int64   `json:"min"`
-			Max      int64   `json:"max"`
-			CPU      int64   `json:"cpu_percent,omitempty"`
-			Memory   int64   `json:"memory_percent,omitempty"`
-			RPS      float64 `json:"requests_per_second,omitempty"`
-			Cooldown int64   `json:"cooldown_seconds,omitempty"`
+			Min      int64            `json:"min"`
+			Max      int64            `json:"max"`
+			CPU      int64            `json:"cpu_percent,omitempty"`
+			Memory   int64            `json:"memory_percent,omitempty"`
+			RPS      float64          `json:"requests_per_second,omitempty"`
+			Cooldown int64            `json:"cooldown_seconds,omitempty"`
+			Metric   *scaleMetricJSON `json:"metric,omitempty"`
 		} `json:"autoscale,omitempty"`
 	} `json:"services"`
 }
@@ -832,6 +921,25 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"memory_percent":      schema.Int64Attribute{Optional: true, Description: "Average memory use, % of the reserved."},
 					"requests_per_second": schema.Float64Attribute{Optional: true, Description: "Requests per second per instance at the edge (needs domains)."},
 					"cooldown_seconds":    schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "Between changes (default 120)."},
+					"metric": schema.SingleNestedAttribute{Optional: true,
+						Description: "A target on one of the app's own metrics (query) or the depth of a queue in a linked redis, valkey or rabbitmq database (queue). Totals (a queue, rate, sum) are divided by the running instances (docs: App autoscaling).",
+						Attributes: map[string]schema.Attribute{
+							"target": schema.Float64Attribute{Required: true, Description: "The value per instance the autoscaler keeps the metric near."},
+							"query": schema.SingleNestedAttribute{Optional: true, Description: "One of the app's metrics (a service's metrics block).",
+								Attributes: map[string]schema.Attribute{
+									"metric":         schema.StringAttribute{Required: true, Description: "The Prometheus metric name."},
+									"func":           schema.StringAttribute{Required: true, Description: "rate, avg, sum, max, min or histogram_quantile."},
+									"quantile":       schema.Float64Attribute{Optional: true, Description: "For histogram_quantile: above 0 and below 1."},
+									"window_seconds": schema.Int64Attribute{Optional: true, Description: "60-86400 (default 120)."},
+									"service":        schema.StringAttribute{Optional: true, Description: "Only this service's instances."},
+									"labels":         schema.MapAttribute{Optional: true, ElementType: types.StringType, Description: "Label values the series must have."},
+								}},
+							"queue": schema.SingleNestedAttribute{Optional: true, Description: "A queue the control plane reads every 20 seconds.",
+								Attributes: map[string]schema.Attribute{
+									"database": schema.StringAttribute{Required: true, Description: "The name of a linked redis, valkey or rabbitmq database."},
+									"name":     schema.StringAttribute{Required: true, Description: "The redis key (a list, sorted set, set or stream) or the rabbitmq queue."},
+								}},
+						}},
 				}},
 			"cpu":       schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MHz per instance."},
 			"memory_mb": schema.Int64Attribute{Optional: true, Computed: true, PlanModifiers: keepInt, Description: "MB reserved per instance (scheduling, quotas, costs)."},
@@ -1087,6 +1195,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 			}
 			if !as.RPS.IsNull() && !as.RPS.IsUnknown() {
 				am["requests_per_second"] = as.RPS.ValueFloat64()
+			}
+			if as.Metric != nil {
+				am["metric"] = scaleMetricBody(ctx, as.Metric)
 			}
 			sm["autoscale"] = am
 		}
@@ -1352,6 +1463,11 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 			if as.RPS != 0 {
 				am.RPS = types.Float64Value(as.RPS)
 			}
+			var pm *scaleMetricModel
+			if p.Autoscale != nil {
+				pm = p.Autoscale.Metric
+			}
+			am.Metric = scaleMetricModelOf(as.Metric, pm)
 			sm.Autoscale = am
 		}
 		svcs = append(svcs, sm)

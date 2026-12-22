@@ -9,6 +9,7 @@
   import Stepper from '../components/form/Stepper.svelte'
   import Choice from '../components/form/Choice.svelte'
   import Toggle from '../components/form/Toggle.svelte'
+  import ScaleMetricFields from '../components/ScaleMetricFields.svelte'
   import { api } from '../lib/api.js'
   import { sys } from '../lib/system.svelte.js'
   import { fleet, refresh } from '../lib/data.svelte.js'
@@ -153,6 +154,15 @@
   // A TCP / UDP service's public ports: an empty number input is off.
   const portSet = (p) => p !== null && p !== undefined && p !== ''
   const edgePorts = (x) => [x.tcp_port, x.udp_port].filter(portSet).map(Number)
+  // autoscale.metric as form state (ScaleMetricFields) and back.
+  const metricState = (m) => ({ kind: m?.queue ? 'queue' : m?.query ? 'query' : 'off', target: m?.target ?? 10,
+    metric: m?.query?.metric ?? '', func: m?.query?.func ?? 'avg', quantile: m?.query?.quantile ?? 0.95, window: m?.query?.window_seconds ?? 0,
+    service: m?.query?.service ?? '', labels: Object.entries(m?.query?.labels ?? {}).map(([k, v]) => `${k}=${v}`).join(', '),
+    database: m?.queue?.database ?? '', queue: m?.queue?.name ?? '' })
+  const metricLabels = (t) => Object.fromEntries(t.split(',').map((x) => x.trim()).filter(Boolean).map((x) => [x.split('=')[0].trim(), x.slice(x.indexOf('=') + 1).trim()]))
+  const metricBody = (m) => m.kind === 'off' ? {} : { metric: { target: +m.target, ...(m.kind === 'queue' ? { queue: { database: m.database, name: m.queue.trim() } } : {
+    query: { metric: m.metric.trim(), func: m.func, ...(m.func === 'histogram_quantile' ? { quantile: +m.quantile } : {}), ...(+m.window ? { window_seconds: +m.window } : {}),
+      ...(m.service ? { service: m.service } : {}), ...(m.labels.trim() ? { labels: metricLabels(m.labels) } : {}) } }) } }
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
@@ -185,7 +195,8 @@
     sched: (s.schedule ?? []).map((en) => ({ key: ++seq, cron: en.cron, off: en.count === 0, count: en.count ?? 1, min: en.min ?? 1, max: en.max ?? 2 })),
     sched_tz: s.schedule_time_zone ?? '',
     as: { min: s.autoscale?.min ?? 2, max: s.autoscale?.max ?? 6, cpu: s.autoscale?.cpu_percent ?? (s.autoscale ? 0 : 70),
-      mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120 },
+      mem: s.autoscale?.memory_percent ?? 0, rps: s.autoscale?.requests_per_second ?? 0, cooldown: s.autoscale?.cooldown_seconds ?? 120,
+      metric: metricState(s.autoscale?.metric) },
     dep: { strategy: s.deploy?.strategy || 'rolling', weight: s.deploy?.weight ?? (s.deploy?.strategy === 'blue_green' ? 0 : 10),
       auto: !!s.deploy?.auto_promote_seconds, after: s.deploy?.auto_promote_seconds ?? 600 },
     vf: { on: !!s.verify, path: s.verify?.path ?? '/', status: s.verify?.status ?? '', body: s.verify?.body ?? '',
@@ -270,6 +281,9 @@
   let labels = $state([])
 
   const envDbs = $derived(fleet.dbs.filter((d) => d.project === where.project && d.environment === where.environment))
+  // Linked databases a service can scale on (autoscale.metric.queue).
+  const queueDbs = $derived(Object.entries(links).filter(([, l]) => l.on).map(([id]) => envDbs.find((d) => d.id === id) ?? fleet.dbs.find((d) => d.id === id))
+    .filter((d) => d && ['redis', 'valkey', 'rabbitmq'].includes(d.kind)).map((d) => ({ name: dbShort(d.id), kind: d.kind })))
   $effect(() => {
     for (const d of envDbs) if (!(d.id in links)) links[d.id] = { on: false, env: dbKind[d.kind]?.env ?? 'DATABASE_URL', parts: noParts(), adv: false, pooled: false, role: '', ro: { on: false, env: replicaEnv(dbKind[d.kind]?.env ?? 'DATABASE_URL') } }
   })
@@ -456,7 +470,17 @@
       if (s.auto && !s.volumes.length) {
         const rps = s.web && !s.tcp && s.domains.length ? +s.as.rps : 0
         if (!(+s.as.min >= 1 && +s.as.max >= +s.as.min)) e[`s${i}.auto`] = 'At least 1 instance, and max at least min.'
-        else if (!+s.as.cpu && !+s.as.mem && !rps) e[`s${i}.auto`] = 'Set at least one target: CPU, memory or requests per second.'
+        else if (!+s.as.cpu && !+s.as.mem && !rps && s.as.metric.kind === 'off') e[`s${i}.auto`] = 'Set at least one target: CPU, memory, requests per second or a custom metric.'
+        const m = s.as.metric
+        if (m.kind !== 'off' && !(+m.target > 0)) e[`s${i}.am`] = 'The target per instance is a number above 0.'
+        else if (m.kind === 'query' && !/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(m.metric.trim())) e[`s${i}.am`] = 'Metric: a Prometheus metric name (letters, digits, _ and :).'
+        else if (m.kind === 'query' && m.func === 'histogram_quantile' && !m.metric.trim().endsWith('_bucket')) e[`s${i}.am`] = 'A quantile reads a histogram\'s buckets: a metric named <name>_bucket.'
+        else if (m.kind === 'query' && m.func === 'histogram_quantile' && !(+m.quantile > 0 && +m.quantile < 1)) e[`s${i}.am`] = 'Quantile: above 0 and below 1, e.g. 0.95.'
+        else if (m.kind === 'query' && +m.window && !(+m.window >= 60 && +m.window <= 86400)) e[`s${i}.am`] = 'Window: 60 to 86400 seconds, or 0 for the default.'
+        else if (m.kind === 'query' && m.labels.trim() && m.labels.split(',').some((x) => x.trim() && !/^[a-zA-Z_][a-zA-Z0-9_]*=/.test(x.trim()))) e[`s${i}.am`] = 'Labels: name=value, comma separated.'
+        else if (m.kind === 'query' && !services.some((x) => x.mx.on)) e[`s${i}.am`] = 'No service exposes metrics: turn on Metrics on a service first.'
+        else if (m.kind === 'queue' && !queueDbs.some((d) => d.name === m.database)) e[`s${i}.am`] = 'Pick a linked redis, valkey or rabbitmq database.'
+        else if (m.kind === 'queue' && !/^[A-Za-z0-9._:/@{}#+-]{1,200}$/.test(m.queue.trim())) e[`s${i}.am`] = 'Queue: the redis key or rabbitmq queue (letters, digits and . _ : / @ { } # + -).'
       }
       if (dependsCycle(s)) e[`s${i}.deps`] = 'These services would wait for each other forever: remove one of the waits.'
       s.volumes.forEach((v, j) => {
@@ -670,7 +694,7 @@
       else if (s.auto) {
         const a = s.as, rps = s.web && !s.tcp && s.domains.length ? +a.rps : 0
         o.autoscale = { min: +a.min, max: +a.max, cooldown_seconds: +a.cooldown,
-          ...(+a.cpu ? { cpu_percent: +a.cpu } : {}), ...(+a.mem ? { memory_percent: +a.mem } : {}), ...(rps ? { requests_per_second: rps } : {}) }
+          ...(+a.cpu ? { cpu_percent: +a.cpu } : {}), ...(+a.mem ? { memory_percent: +a.mem } : {}), ...(rps ? { requests_per_second: rps } : {}), ...metricBody(a.metric) }
       }
       if (!s.volumes.length && s.sched.length) {
         o.schedule = s.sched.map((en) => ({ cron: en.cron.trim().replace(/\s+/g, ' '),
@@ -1338,6 +1362,7 @@
                             </Field>
                           {/if}
                         </div>
+                        <ScaleMetricFields bind:m={s.as.metric} id="s{s.key}" metricServices={services.filter((x) => x.mx.on).map((x) => x.name)} {queueDbs} error={err(`s${i}.am`)} />
                       {/if}
                     </div>
                     <div class="rounded-lg border border-line px-4 py-3 sm:col-span-2">

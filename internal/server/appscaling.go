@@ -1,10 +1,13 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"math"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -111,6 +114,67 @@ type scalingView struct {
 	Desired int            `json:"desired"`
 	Running int            `json:"running"`
 	Events  []scalingEvent `json:"events"`
+	// Metric: the service's metric target and its current value.
+	Metric *scalingMetric `json:"metric,omitempty"`
+}
+
+// scalingMetric is a metric target as the autoscaler sees it now.
+type scalingMetric struct {
+	Kind     string  `json:"kind"` // query or queue
+	Describe string  `json:"describe"`
+	Target   float64 `json:"target"`
+	// Value per instance (what the check compares with the target) and,
+	// for totals (a queue's depth, a rate or sum), the total before it is
+	// divided by the running instances.
+	Value       *float64 `json:"value,omitempty"`
+	Total       *float64 `json:"total,omitempty"`
+	PerInstance bool     `json:"per_instance,omitempty"`
+	// Error: why there is no value (Prometheus away, no data yet).
+	Error string `json:"error,omitempty"`
+	// Query: the PromQL the scaling policy runs.
+	Query string `json:"query"`
+}
+
+// scaleMetricNow reads a service's metric target from Prometheus.
+func (s *Server) scaleMetricNow(ctx context.Context, a *app.App, sv *app.Service) *scalingMetric {
+	m := sv.Autoscale.Metric
+	out := &scalingMetric{Kind: "query", Describe: m.Describe(), Target: m.Target, PerInstance: m.PerInstance(), Query: render.MetricQuery(a, sv)}
+	if m.Queue != nil {
+		out.Kind = "queue"
+	}
+	prom, err := s.prometheus()
+	if err != nil {
+		out.Error = "needs the Prometheus of app autoscaling: " + err.Error()
+		return out
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	one := func(q string) (*float64, error) {
+		res, err := promQuery(ctx, prom, q)
+		if err != nil {
+			return nil, err
+		}
+		if len(res) == 0 || math.IsNaN(res[0].Value) {
+			return nil, nil
+		}
+		return &res[0].Value, nil
+	}
+	if out.Value, err = one(out.Query); err != nil {
+		out.Error = err.Error()
+		return out
+	}
+	if out.PerInstance {
+		out.Total, _ = one(render.MetricValueQuery(a, sv))
+	}
+	if out.Value == nil {
+		out.Error = "no data yet"
+		if m.Queue != nil {
+			out.Error += ": the control plane reads the queue every 20 s and Prometheus scrapes it every 30 s (the database must run and the queue exist)"
+		} else {
+			out.Error += ": the metric has no series for this app in the window"
+		}
+	}
+	return out
 }
 
 type scalingEvent struct {
@@ -146,6 +210,9 @@ func (s *Server) appScaling(w http.ResponseWriter, r *http.Request) {
 		v := scalingView{Service: sv.Name, Desired: g.Desired, Running: g.Running, Events: []scalingEvent{}}
 		for _, e := range g.Events {
 			v.Events = append(v.Events, scalingEvent{Time: int64(e.Time), Count: e.Count, Prev: e.PreviousCount, Message: e.Message, Error: e.Error, Meta: e.Meta})
+		}
+		if sv.Autoscale != nil && sv.Autoscale.Metric != nil {
+			v.Metric = s.scaleMetricNow(r.Context(), a, &sv)
 		}
 		sort.Slice(v.Events, func(i, j int) bool { return v.Events[i].Time > v.Events[j].Time })
 		if len(v.Events) > 20 {

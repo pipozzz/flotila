@@ -1918,6 +1918,27 @@ into the job and registers it against the job's modify index (Nomad's
 PreserveCounts is all-or-nothing per job, and other services' counts must
 still change).
 
+- **Custom metric targets** (`autoscale.metric`, `app/scalemetric.go`)
+  stay a Prometheus target-value check rather than a scaler of flotila's
+  own, so scaling still runs without the control plane once the value is
+  in Prometheus. An app metric is the same structured query as charts and
+  alert rules (`MetricQuery`, `flotila_app` written by the control plane,
+  no `by`), so a policy only reads its own app's series. Queue depths need
+  a reader: instead of an exporter task per database (one more job, its
+  own credentials, a port), the replica holding a lease reads every queue
+  every 20 s through exec in the database's task, the insights' path
+  (redis-cli EVAL with `TYPE` + `LLEN`/`ZCARD`/`SCARD`/`XLEN`, the
+  RabbitMQ management API on 127.0.0.1), and exports
+  `flotila_autoscale_queue_depth` on its own `/metrics`, which the
+  autoscaler's Prometheus already scrapes. Every replica is scraped, so
+  the check takes `max` over them, and a replica drops a value it has not
+  refreshed for 90 s, so one that lost the lease stops exporting a stale
+  depth. The cost: queue scaling stops with the control plane (the
+  autoscaler then has no data and keeps the count). Totals (a queue, a
+  rate, a sum) are divided by the running instances in the query; an
+  average, maximum or quantile is taken as per instance. NATS JetStream
+  pending counts are not read yet.
+
 ### Rollouts
 A rollout record (`flotila/rollouts/<id>`) holds the selector, the patch and
 each target's state (pending → backing_up → deploying → healthy | unchanged

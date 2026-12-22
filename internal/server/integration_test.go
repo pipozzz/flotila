@@ -19343,6 +19343,76 @@ envVarGroups:
 		root.must(404, "GET", "/api/dbs/"+pr+"--prod--nope/markers", nil)
 	})
 
+	run("autoscale-metrics", func(t *testing.T) {
+		// A worker scaling on a redis list: the target is checked against
+		// the app's links and metrics, rendered as the scaling policy's
+		// metric check, and the control plane reads the list's length
+		// for the autoscaler's Prometheus.
+		root.t = t
+		root.must(200, "PUT", "/api/projects/itasm", map[string]any{"environments": []string{"prod"}})
+		db, id := "itasm--prod--q", "itasm--prod--w"
+		defer root.call("DELETE", "/api/projects/itasm", nil)
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+id+"?purge=true", nil)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		worker := func(metric map[string]any, links bool) map[string]any {
+			b := map[string]any{"image": "busybox:1.37",
+				"services": []any{map[string]any{"name": "worker", "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"},
+					"autoscale": map[string]any{"min": 1, "max": 4, "metric": metric}}}}
+			if links {
+				b["databases"] = []any{map[string]any{"db": db}}
+			}
+			return b
+		}
+		queue := map[string]any{"target": 2, "queue": map[string]any{"database": "q", "name": "jobs"}}
+		root.must(422, "PUT", "/api/apps/"+id, worker(queue, false))                                                                             // not linked
+		root.must(422, "PUT", "/api/apps/"+id, worker(map[string]any{"target": 2, "query": map[string]any{"metric": "x", "func": "avg"}}, true)) // no metrics
+		root.must(200, "PUT", "/api/apps/"+id, worker(queue, true))
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "services", 0, "autoscale", "metric", "queue", "name") != "jobs" {
+			t.Fatalf("stored %v", get(a, "app", "services", 0, "autoscale"))
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pol, _ := json.Marshal(job.TaskGroups[0].Scaling.Policy)
+		if !strings.Contains(string(pol), `"metric"`) || !strings.Contains(string(pol), `flotila_autoscale_queue_depth{flotila_app=\"`+id+`\",flotila_service=\"worker\"}`) {
+			t.Fatalf("policy %s", pol)
+		}
+		waitHealthy(t, root, "dbs", db, 0)
+		d, err := s.store.GetDB(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		al, err := s.primaryAlloc(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.redisCLI(context.Background(), d, al, 10*time.Second, "redis-cli", "--no-auth-warning", "RPUSH", "jobs", "a", "b", "c"); err != nil {
+			t.Fatal(err)
+		}
+		s.autoscaleQueuesOnce(context.Background(), time.Now().UTC())
+		var b strings.Builder
+		cp.reg.WriteText(&b)
+		if want := `flotila_autoscale_queue_depth{flotila_app="` + id + `",flotila_service="worker",database="q",queue="jobs"} 3`; !strings.Contains(b.String(), want) {
+			t.Fatalf("no %s in /metrics", want)
+		}
+		// The app page: the target with its value (Prometheus may not run here).
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(time.Second) {
+			v := root.must(200, "GET", "/api/apps/"+id+"/scaling", nil)
+			if l, _ := v.([]any); len(l) > 0 {
+				if get(v, 0, "metric", "kind") != "queue" || get(v, 0, "metric", "target") != 2.0 || get(v, 0, "metric", "query") == nil {
+					t.Fatalf("scaling %v", v)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no scaling status: %v", v)
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -19386,7 +19456,7 @@ var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"
 // the halves even. Check the halves' times in CI (the jobs' "--- PASS"
 // lines) and add new steps here or leave them in the second half,
 // whichever half is shorter.
-var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash"}
+var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash", "autoscale-metrics"}
 
 // itPart reads FLOTILA_IT_PART ("1/2" or "2/2"); 0 runs every step.
 func itPart(t *testing.T) int {

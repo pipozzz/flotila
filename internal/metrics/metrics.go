@@ -170,6 +170,16 @@ func (g *GaugeVec) Add(d float64, values ...string) { g.v.get(values).add(d) }
 // Get is the value of the series of the label values (0 when none).
 func (g *GaugeVec) Get(values ...string) float64 { return g.v.get(values).get() }
 
+// Delete removes the series of the label values (it is no longer
+// written).
+func (g *GaugeVec) Delete(values ...string) {
+	vals := make([]string, len(g.v.labels))
+	copy(vals, values)
+	g.v.mu.Lock()
+	delete(g.v.series, strings.Join(vals, "\xff"))
+	g.v.mu.Unlock()
+}
+
 // Each calls f with each series' label values and value, sorted.
 func (g *GaugeVec) Each(f func(values []string, v float64)) {
 	for _, e := range g.v.sorted() {
