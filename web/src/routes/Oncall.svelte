@@ -77,6 +77,13 @@
     return palette[all.indexOf(u) % palette.length] ?? 'bg-surface-2'
   }
 
+  // Calendar download (.ics of the schedule's shifts).
+  let calBusy = $state('')
+  async function downloadCal(sc) {
+    calBusy = sc.id
+    try { await api.downloadScheduleCalendar(sc.id) } catch (e) { toast(e.message, 'bad') } finally { calBusy = '' }
+  }
+
   // Overrides.
   let ovOpen = $state(false)
   let ov = $state({ sc: null, user: '', from: '', until: '' })
@@ -140,7 +147,7 @@
   <div class="mt-3 flex flex-wrap items-end gap-3">
     <div class="min-w-0 flex-1">
       <h1 class="text-[26px] font-semibold tracking-tight">On-call</h1>
-      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">An alert rule with an escalation policy pages the people on call, level after level, until someone acknowledges. People are reached through the contact methods on their <a class="text-accent hover:underline" href={href.account()}>account page</a>.</p>
+      <p class="mt-1 max-w-2xl text-[13.5px] text-muted">An alert rule with an escalation policy pages the people on call, level after level, until someone acknowledges. People are reached through the contact methods on their <a class="text-accent hover:underline" href={href.account()}>account page</a>, where they also get their own shifts as a calendar feed.</p>
     </div>
   </div>
 
@@ -222,6 +229,7 @@
             </div>
             <div class="mt-3 flex flex-wrap gap-1.5">
               <button type="button" class="btn-ghost h-8 text-[12.5px]" aria-expanded={!!d} onclick={() => toggleDetail(sc)}><Icon name="clock" class="size-3.5" />Next 14 days</button>
+              <button type="button" class="btn-ghost h-8 text-[12.5px]" disabled={calBusy === sc.id} title="Every shift from last week to 90 days ahead, as an .ics file to import. Your own shifts as a feed to subscribe to: Account page." onclick={() => downloadCal(sc)}><Icon name="download" class="size-3.5" />{calBusy === sc.id ? 'Downloading…' : 'Calendar (.ics)'}</button>
               {#if can.deploy(sc.project)}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => newOverride(sc)}><Icon name="users" class="size-3.5" />Override</button>{/if}
               {#if can.admin(sc.project)}
                 <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { schedEdit = sc; schedOpen = true }}><Icon name="settings" class="size-3.5" />Edit</button>

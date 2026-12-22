@@ -766,6 +766,23 @@ have no link and people acknowledge in the UI.
   instead of stacking updates. MTTA/MTTR are computed from the incident
   records on request, not from the event log: incidents hold both the
   ack and resolve times and are few.
+- **Calendar export.** Calendars are computed on request from the same
+  function as pages (no stored shift list that could drift from the
+  schedule), written with the standard library (CRLF, folding at 75
+  octets without splitting a UTF-8 character, TEXT escaping): a calendar
+  library would be a dependency for about forty lines. The window is
+  whole UTC days (the past week to 90 days ahead), so polls within a day
+  return the same events, and UIDs are a hash of schedule, user and start
+  so a client updates events instead of duplicating them. A schedule's
+  calendar is an ordinary signed-in API read (a file to import); calendar
+  apps cannot sign in, so a user's own feed is a secret URL kept by its
+  token's hash like badges, one per user (a new one replaces it), and
+  served with the user's access as of the request (identityFor), not as
+  of its creation, so a project removed from the user drops out and a
+  disabled user's feed answers 404 like an unknown token. Shifts are
+  evaluated minute by minute with the schedule's location loaded once
+  (loading it per minute made 97 days take seconds); the feed skips
+  schedules the user is in no layer or override of.
 
 ### Deploy history and diffs
 

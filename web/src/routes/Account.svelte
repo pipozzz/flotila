@@ -12,6 +12,7 @@
   import McpConnect from '../components/McpConnect.svelte'
   import OpenApiDownload from '../components/OpenApiDownload.svelte'
   import Contacts from '../components/Contacts.svelte'
+  import OncallCalendar from '../components/OncallCalendar.svelte'
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
   import { api } from '../lib/api.js'
   import { session } from '../lib/data.svelte.js'
@@ -93,6 +94,7 @@
 
   {#if hasAccount}
     <Contacts />
+    <OncallCalendar />
     <NotifyPrefs />
   {/if}
 

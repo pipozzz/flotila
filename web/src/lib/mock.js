@@ -2328,6 +2328,18 @@ const postmortems = {
       { text: 'Add a memory_high alert rule with escalation for the worker', owner: 'peter', done: false }],
     published: { page: 'shop', incident: 'f6e5d4c3b2a1', update: new Date(Date.now() - 2 * 86400e3 + 3600e3).toISOString(), by: 'peter' } },
 }
+// The signed-in user's calendar feed: made ten days ago (its URL is not
+// shown again).
+let myCalFeed = { enabled: true, created: new Date(Date.now() - 10 * 86400e3).toISOString() }
+// A tiny iCalendar writer for the mock's schedule download.
+function mockCalendar(name, evs) {
+  const t = (x) => new Date(x).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')
+  const esc = (x) => x.replace(/[\\;,]/g, (c) => '\\' + c).replace(/\n/g, '\\n')
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//flotila//on-call//EN', 'METHOD:PUBLISH', `X-WR-CALNAME:${esc(name)}`]
+  evs.forEach((e, i) => lines.push('BEGIN:VEVENT', `UID:mock-${i}-${t(e.start)}@flotila`, `DTSTAMP:${t(Date.now())}`, `DTSTART:${t(e.start)}`, `DTEND:${t(e.end)}`,
+    `SUMMARY:${esc(e.summary)}`, `DESCRIPTION:${esc(e.description)}`, 'TRANSP:TRANSPARENT', 'END:VEVENT'))
+  return lines.concat('END:VCALENDAR', '').join('\r\n')
+}
 const myContacts = [{ kind: 'slack', url: 'https://hooks.slack.com/services/T000/B000/XXXX' }, { kind: 'email', to: ['peter@example.com'], via: 'ops-mail' }]
 function onCallAt(sc, t) {
   for (const o of [...(sc.overrides ?? [])].reverse()) if (t >= new Date(o.from) && t < new Date(o.until)) return [o.user, 'override']
@@ -2356,9 +2368,25 @@ function scheduleView(sc, days = 0) {
 }
 const policyView = (p) => ({ ...structuredClone(p), rules: alertRules.filter((r) => r.escalation === p.id).map((r) => r.name),
   endpoints: inboundEndpoints.filter((e) => e.policy === p.id).map((e) => e.id) })
-function mockOncall(method, p, url, body) {
+function mockOncall(method, p, url, body, raw) {
   let m
   const segs = (id) => { if (!/^[a-z0-9-]+--[a-z0-9-]+$/.test(id)) fail(422, 'ID: <project>--<name>'); return id.split('--') }
+  if ((m = p.match(/^\/api\/oncall\/schedules\/([^/]+)\/calendar\.ics$/))) {
+    const sc = oncallSchedules.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'not found')
+    const day = Math.floor(Date.now() / 86400e3) * 86400e3
+    const ics = mockCalendar(`On call: ${sc.project}/${sc.name}`, mockShifts(sc, day - 7 * 86400e3, day + 91 * 86400e3).filter((x) => x.user)
+      .map((x) => ({ summary: `On call: ${x.user}`, description: `Schedule ${sc.project}/${sc.name}, ${x.source}.`, start: x.start, end: x.end })))
+    return raw ? new Response(ics, { headers: { 'Content-Type': 'text/calendar; charset=utf-8' } }) : ics
+  }
+  if (p === '/api/me/oncall/calendar') {
+    if (method === 'POST') {
+      myCalFeed = { enabled: true, created: new Date().toISOString() }
+      const tok = 'fcal_' + Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('')
+      return { ...myCalFeed, url: `${oncallSettings.public_url || location.origin}/oncall/ical/${tok}.ics` }
+    }
+    if (method === 'DELETE') { myCalFeed = { enabled: false }; return null }
+    return structuredClone(myCalFeed)
+  }
   if (p === '/api/oncall/schedules') return oncallSchedules.map((s) => scheduleView(s))
   if ((m = p.match(/^\/api\/oncall\/schedules\/([^/]+)\/overrides$/))) {
     const sc = oncallSchedules.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'not found')
@@ -4756,8 +4784,8 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     }
     fail(404, 'no such trace (or none of its spans are yours)')
   }
-  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts') || p === '/api/me/notifications') {
-    const r = mockOncall(method, p, url, body)
+  if (p.startsWith('/api/oncall/') || p.startsWith('/api/me/contacts') || p === '/api/me/notifications' || p === '/api/me/oncall/calendar') {
+    const r = mockOncall(method, p, url, body, raw)
     if (r !== undefined) return r
   }
   // ---- alerts ----

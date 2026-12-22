@@ -431,7 +431,12 @@ rule, `server/logalerts.go`; on-call: schedules with layers and overrides,
 escalation policies per project, user contact methods, incidents opened by
 a rule's `escalation`, escalated under a lease, acknowledged in the UI or
 through `/ack/{token}`; `server/oncall.go`, `server/oncall_api.go`,
-`store/oncall.go`, docs/guide/notifications.md; inbound alerts:
+`store/oncall.go`, docs/guide/notifications.md; calendar export:
+`GET /api/oncall/schedules/{id}/calendar.ics` (past 7 + next 90 days,
+RFC 5545 on the stdlib) and a user's secret feed `/oncall/ical/<token>.ics`
+of own shifts in the projects they see, one per user by its hash in
+`flotila/oncall/feeds/`, `GET/POST/DELETE /api/me/oncall/calendar`;
+`server/oncallical.go`, `store/oncallfeeds.go`, `OncallCalendar.svelte`; inbound alerts:
 endpoints per project at `/hooks/alerts/<token>` (Alertmanager, Grafana,
 generic JSON) open, update and resolve incidents that page the endpoint's
 policy, dedup by fingerprint with a CAS record, 202 then paged in the

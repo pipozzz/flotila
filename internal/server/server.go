@@ -253,6 +253,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/me/contacts/test", s.need(V, s.testContacts))
 	mux.HandleFunc("GET /api/me/notifications", s.need(V, s.getNotifyPrefs))
 	mux.HandleFunc("PUT /api/me/notifications", s.need(V, s.putNotifyPrefs))
+	mux.HandleFunc("GET /api/me/oncall/calendar", s.need(V, s.getMyCalendarFeed))
+	mux.HandleFunc("POST /api/me/oncall/calendar", s.need(V, s.createMyCalendarFeed))
+	mux.HandleFunc("DELETE /api/me/oncall/calendar", s.need(V, s.deleteMyCalendarFeed))
 	mux.HandleFunc("GET /api/users/{name}/contacts", s.need(A, s.getContacts))
 	mux.HandleFunc("PUT /api/users/{name}/contacts", s.need(A, s.putContacts))
 	mux.HandleFunc("GET /api/oncall/schedules", s.need(V, s.listSchedules))
@@ -260,6 +263,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/oncall/schedules/{id}", s.needAny(D, s.putSchedule))
 	mux.HandleFunc("DELETE /api/oncall/schedules/{id}", s.needAny(D, s.deleteSchedule))
 	mux.HandleFunc("PUT /api/oncall/schedules/{id}/overrides", s.needAny(D, s.putOverrides))
+	mux.HandleFunc("GET /api/oncall/schedules/{id}/calendar.ics", s.need(V, s.scheduleCalendar)) // the schedule's shifts as iCalendar
 	mux.HandleFunc("GET /api/oncall/policies", s.need(V, s.listPolicies))
 	mux.HandleFunc("PUT /api/oncall/policies/{id}", s.needAny(D, s.putPolicy))
 	mux.HandleFunc("DELETE /api/oncall/policies/{id}", s.needAny(D, s.deletePolicy))
@@ -463,6 +467,7 @@ func (s *Server) Handler() http.Handler {
 	// Public status pages (no authentication).
 	mux.HandleFunc("GET /ack/{token}", s.open(s.ackPage))
 	mux.HandleFunc("POST /ack/{token}", s.open(s.ackPage))
+	mux.HandleFunc("GET /oncall/ical/{file}", s.open(s.oncallFeed)) // a user's on-call calendar, the token is the secret
 	mux.HandleFunc("GET /dl/dump/{token}", s.open(s.downloadDump))
 	mux.HandleFunc("GET /badge/{token}", s.open(s.serveBadge)) // status badges, the token is the secret
 	mux.HandleFunc("GET /status/{name}", s.open(s.publicStatusPage))
