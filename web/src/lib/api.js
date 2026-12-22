@@ -476,6 +476,8 @@ export const api = {
   // body { from, to, apps?, image?, resources?, env?: 'keys'|'values', dry_run? }.
   compareEnvs: (project, from, to) => req('GET', `/api/projects/${enc(project)}/compare?from=${enc(from)}&to=${enc(to)}`),
   promote: (project, body) => req('POST', `/api/projects/${enc(project)}/promote`, body),
+  // Release pipeline: each app in each stage and its move to the next.
+  pipeline: (project) => req('GET', `/api/projects/${enc(project)}/pipeline`),
   deleteEnv: (project, env, purge) => req('DELETE', `/api/projects/${enc(project)}/environments/${enc(env)}${purge ? '?purge_data=true' : ''}`),
 
   // Projects as code. Export: YAML text (or JSON with format "json"). Plan and

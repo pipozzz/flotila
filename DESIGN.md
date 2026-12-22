@@ -1902,6 +1902,29 @@ takes a global lease and each run is also a check-and-set claim with a
 lease, so a cancel and a run cannot both win and a replica that dies
 mid-run is taken over.
 
+### Release pipelines
+`server/pipelines.go`, `app/pipeline.go`, `store/pipelines.go`. A
+pipeline is a field of the project, not a record of its own, so it moves
+with the project's PUT and Terraform, and an environment's teardown drops
+its stage. The promotion is the promote
+path's handler called in-process through `need()` as `pipeline:<project>`
+with the deployer role in that project only, never admin: a protected
+environment therefore always holds it as an approval and a freeze always
+refuses it (the loop waits, as the gate's own freeze check would), and
+the audit log names the pipeline. The soak counts from Nomad's
+deployment, not from the deploy record: "healthy for two hours" means the
+deployment of the running version turned successful two hours ago and the
+job still runs the record's image, so any later deploy of the stage,
+an env change too, starts it again (stricter than tracking the image
+alone, and it needs no state of its own). Conditions are read only once
+the soak is over, so the SLO query to Prometheus runs for few apps. The
+state record keeps only what the loop did (promotions, the approval it
+waits for, holds); the status is computed live on each GET, so a viewer
+never sees a status older than Nomad's. Events come from that record like
+scheduled deploys' (`pipeline_held` once per hold kind and image); a
+rejected approval holds that image until the source gets a new one, so a
+declined promotion is not asked again every 30 seconds.
+
 ### App autoscaling
 Services scale with the Nomad Autoscaler rather than a loop of flotila's
 own: it is the standard way on Nomad, keeps scaling going while the

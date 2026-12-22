@@ -423,6 +423,28 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Release pipeline: omitted keeps it (stages of environments this
+	// change removes dropped), {} removes it; admins of the project only.
+	{
+		var oldP *app.Pipeline
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldP = old.Pipeline
+		}
+		if p.Pipeline == nil && oldP != nil {
+			p.Pipeline = oldP
+			for _, st := range oldP.Stages {
+				if !slices.Contains(p.Environments, st.Environment) {
+					p.DropPipelineEnv(st.Environment)
+				}
+			}
+		} else if p.Pipeline.Empty() {
+			p.Pipeline = nil
+		}
+		if !reflect.DeepEqual(oldP, p.Pipeline) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("pipeline: only an admin of the project can change it"))
+			return
+		}
+	}
 	// Digest: omitted keeps it, {} removes it; its channels must exist,
 	// take the project and not be PagerDuty or Opsgenie.
 	{
@@ -575,6 +597,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	s.store.DeletePipelineState(name)
 	if err := s.store.DeleteProject(name); err != nil {
 		httpErr(w, 500, err)
 		return
@@ -970,6 +993,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
 	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })
 	p.DropFreezeEnv(env)
+	p.DropPipelineEnv(env)
 	slog.Info("environment removed", "project", p.Name, "env", env, "purge", purge)
 	return out, s.store.PutProject(p)
 }

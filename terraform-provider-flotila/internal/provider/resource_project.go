@@ -182,6 +182,30 @@ type secretsModel struct {
 	Patterns   types.List  `tfsdk:"patterns"`
 }
 
+type pipelineModel struct {
+	Stages []pipelineStageModel `tfsdk:"stages"`
+	Apps   types.List           `tfsdk:"apps"`
+	Paused types.Bool           `tfsdk:"paused"`
+}
+
+type pipelineStageModel struct {
+	Environment types.String  `tfsdk:"environment"`
+	Soak        types.String  `tfsdk:"soak"`
+	AllowAlerts types.Bool    `tfsdk:"allow_alerts"`
+	MaxBurnRate types.Float64 `tfsdk:"max_burn_rate"`
+}
+
+type apiPipeline struct {
+	Stages []struct {
+		Environment string  `json:"environment"`
+		Soak        string  `json:"soak,omitempty"`
+		AllowAlerts bool    `json:"allow_alerts,omitempty"`
+		MaxBurnRate float64 `json:"max_burn_rate,omitempty"`
+	} `json:"stages"`
+	Apps   []string `json:"apps,omitempty"`
+	Paused bool     `json:"paused,omitempty"`
+}
+
 type terminalModel struct {
 	RequireRecording types.Bool `tfsdk:"require_recording"`
 }
@@ -221,6 +245,7 @@ type projectModel struct {
 	Quota        *quotaModel      `tfsdk:"quota"`
 	Secrets      *secretsModel    `tfsdk:"secrets"`
 	TrashDays    types.Int64      `tfsdk:"trash_days"`
+	Pipeline     *pipelineModel   `tfsdk:"pipeline"`
 }
 
 type apiProject struct {
@@ -254,7 +279,8 @@ type apiProject struct {
 		MaxAgeDays int64    `json:"max_age_days"`
 		Patterns   []string `json:"patterns,omitempty"`
 	} `json:"secrets,omitempty"`
-	TrashDays *int64 `json:"trash_days,omitempty"`
+	TrashDays *int64       `json:"trash_days,omitempty"`
+	Pipeline  *apiPipeline `json:"pipeline,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -367,6 +393,19 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"volumes":   schema.Int64Attribute{Optional: true, Description: "Service volumes and one per database, counted."},
 					"volume_gb": schema.Int64Attribute{Optional: true, Description: "The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running."},
 					"gpus":      schema.Int64Attribute{Optional: true, Description: "GPUs the services ask for: each instance's gpu.count, counted like cpu."},
+				}},
+			"pipeline": schema.SingleNestedAttribute{Optional: true,
+				Description: "The release pipeline: an app's image moves from each stage to the next once its deploy there stayed healthy for the stage's soak time and the conditions hold, promoted as pipeline:<project> (protected environments ask for an approval, freezes wait). Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"stages": schema.ListNestedAttribute{Required: true, Description: "2-6 environments of the project, in the order an image moves.",
+						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+							"environment":   schema.StringAttribute{Required: true},
+							"soak":          schema.StringAttribute{Optional: true, Description: "How long the deploy here stays healthy before the next stage gets its image: 1m to 30d (\"2h\", \"1d\"). Every stage but the last."},
+							"allow_alerts":  schema.BoolAttribute{Optional: true, Description: "A firing alert of the app does not hold its promotion."},
+							"max_burn_rate": schema.Float64Attribute{Optional: true, Description: "Hold while an SLO objective of the app burns its error budget faster than this (1h burn rate); 0: not checked."},
+						}}},
+					"apps":   schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "The apps (names) it moves; omitted: every app."},
+					"paused": schema.BoolAttribute{Optional: true, Description: "Promote nothing for now."},
 				}},
 			"secrets": schema.SingleNestedAttribute{Optional: true,
 				Description: "Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -507,6 +546,29 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 			sb["patterns"] = ps
 		}
 		b["secrets"] = sb
+	}
+	if pl := m.Pipeline; pl != nil {
+		stages := []map[string]any{}
+		for _, st := range pl.Stages {
+			sm := map[string]any{"environment": st.Environment.ValueString()}
+			if v := st.Soak.ValueString(); v != "" {
+				sm["soak"] = v
+			}
+			if st.AllowAlerts.ValueBool() {
+				sm["allow_alerts"] = true
+			}
+			if v := st.MaxBurnRate.ValueFloat64(); v != 0 {
+				sm["max_burn_rate"] = v
+			}
+			stages = append(stages, sm)
+		}
+		pb := map[string]any{"stages": stages, "paused": pl.Paused.ValueBool()}
+		if !pl.Apps.IsNull() && !pl.Apps.IsUnknown() {
+			var apps []string
+			pl.Apps.ElementsAs(ctx, &apps, false)
+			pb["apps"] = apps
+		}
+		b["pipeline"] = pb
 	}
 	if tm := m.Terminal; tm != nil {
 		if tm.RequireRecording.ValueBool() {
@@ -692,6 +754,7 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	if m.Terminal != nil { // only when managed here
 		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}
 	}
+	fillPipeline(p.Pipeline, m)
 	if m.Secrets != nil { // only when managed here
 		if p.Secrets == nil {
 			m.Secrets = nil
@@ -708,6 +771,36 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 			m.Secrets = sc
 		}
 	}
+}
+
+// fillPipeline sets the managed pipeline from the stored one; optional
+// settings left out of the configuration stay null while unset.
+func fillPipeline(p *apiPipeline, m *projectModel) {
+	if m.Pipeline == nil { // only when managed here
+		return
+	}
+	if p == nil {
+		m.Pipeline = nil
+		return
+	}
+	prior := *m.Pipeline
+	pm := &pipelineModel{Apps: prior.Apps, Paused: optBool(p.Paused, prior.Paused)}
+	if len(p.Apps) > 0 || !prior.Apps.IsNull() {
+		pm.Apps = listOf(p.Apps, prior.Apps)
+	}
+	for i, st := range p.Stages {
+		ps := pipelineStageModel{Soak: types.StringNull(), AllowAlerts: types.BoolNull(), MaxBurnRate: types.Float64Null()}
+		if i < len(prior.Stages) {
+			ps = prior.Stages[i]
+		}
+		burn := ps.MaxBurnRate
+		if st.MaxBurnRate != 0 || !burn.IsNull() {
+			burn = types.Float64Value(st.MaxBurnRate)
+		}
+		pm.Stages = append(pm.Stages, pipelineStageModel{Environment: types.StringValue(st.Environment), Soak: optString(st.Soak, ps.Soak),
+			AllowAlerts: optBool(st.AllowAlerts, ps.AllowAlerts), MaxBurnRate: burn})
+	}
+	m.Pipeline = pm
 }
 
 // fillQuota sets the managed quota's limits from the stored one; a limit

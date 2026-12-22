@@ -8,7 +8,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
 
 const projects = [
-  { name: 'shop', secrets: { max_age_days: 90 }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
+  { name: 'shop', secrets: { max_age_days: 90 }, pipeline: { stages: [{ environment: 'staging', soak: '2h', max_burn_rate: 2 }, { environment: 'production' }] }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
     branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
@@ -4425,6 +4425,15 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     const secrets = body.secrets === undefined ? pr.secrets : body.secrets?.max_age_days || body.secrets?.patterns?.length ? structuredClone(body.secrets) : undefined
     if (secrets && !(secrets.max_age_days >= 1 && secrets.max_age_days <= 3650)) fail(422, 'secrets.max_age_days: 1-3650')
     pr.secrets = secrets
+    const pipeline = body.pipeline === undefined ? pr.pipeline : body.pipeline?.stages?.length ? structuredClone(body.pipeline) : undefined
+    if (pipeline) {
+      if (pipeline.stages.length < 2) fail(422, 'pipeline.stages: 2-6 environments, in the order an image moves')
+      pipeline.stages.forEach((st, i) => {
+        if (!envs.includes(st.environment)) fail(422, `pipeline.stages[${i}]: no environment "${st.environment}" in the project`)
+        if (i < pipeline.stages.length - 1 && !/^(\d+d|(\d+h)?(\d+m)?(\d+s)?)$/.test(st.soak ?? '')) fail(422, `pipeline.stages[${i}].soak: a duration like 36h or 7d`)
+      })
+    }
+    pr.pipeline = pipeline
     const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
     if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })
@@ -4498,6 +4507,10 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (!r?.id) fail(404, 'no such recording')
     const cast = mockCast(r)
     return raw ? new Response(cast) : cast
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/pipeline$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    return mockPipeline(pr)
   }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/(compare|promote)$/))) {
     const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
@@ -6603,4 +6616,40 @@ function mockSearch(q, limit) {
   out.sort(order)
   if (out.length > limit) { truncated = true; out = out.slice(0, limit) }
   return { query: q, results: out.map(({ rank: _, ...r }) => r), truncated }
+}
+
+// Release pipeline view (GET /api/projects/{p}/pipeline): shop/web is held
+// by a firing alert after its soak, api soaks, cron runs only in production.
+function mockPipeline(pr) {
+  const pl = pr.pipeline
+  if (!pl?.stages?.length) return { project: pr.name, pipeline: null, apps: [] }
+  const now = Date.now(), iso = (ms) => new Date(now + ms).toISOString()
+  const envs = pl.stages.map((s) => s.environment)
+  const names = [...new Set(apps.filter((a) => a.project === pr.name && envs.includes(a.environment) && (!pl.apps?.length || pl.apps.includes(a.name))).map((a) => a.name))].sort()
+  const soakMs = (v) => (/d$/.test(v) ? parseInt(v) * 864e5 : ((+(v.match(/(\d+)h/)?.[1] ?? 0)) * 3600 + (+(v.match(/(\d+)m/)?.[1] ?? 0)) * 60) * 1000)
+  const out = names.map((n) => {
+    const stages = pl.stages.map((st) => {
+      const a = apps.find((x) => x.project === pr.name && x.environment === st.environment && x.name === n)
+      if (!a) return { environment: st.environment, deploy: 'missing' }
+      const image = a.image || (n === 'api' ? 'ghcr.io/acme/shop-api:2.4.0-rc2' : '')
+      const healthy = n === 'api' && st.environment === envs[0] ? -80 * 60e3 : n === 'web' && st.environment === envs[0] ? -3.2 * 3600e3 : -4 * 864e5
+      return { environment: st.environment, id: a.id, image, deploy: 'healthy', healthy_since: iso(healthy) }
+    })
+    pl.stages.slice(0, -1).forEach((st, i) => {
+      const src = stages[i], dst = stages[i + 1], to = pl.stages[i + 1].environment
+      const mv = { to, soak: st.soak, status: 'none' }
+      if (n === 'web') Object.assign(mv, { promoted: iso(-3 * 864e5), promoted_image: dst.image })
+      if (src.deploy === 'missing') { src.next = mv; return }
+      const until = new Date(new Date(src.healthy_since).getTime() + soakMs(st.soak)).toISOString()
+      if (dst.deploy === 'missing') Object.assign(mv, { status: 'no_target', reason: 'no app of that name in the next stage' })
+      else if (src.image === dst.image) mv.status = 'in_sync'
+      else if (new Date(until) > now) Object.assign(mv, { status: 'soaking', soak_until: until })
+      else if (pl.paused) Object.assign(mv, { status: 'paused', reason: 'the pipeline is paused', soak_until: until })
+      else if (n === 'web' && !st.allow_alerts) Object.assign(mv, { status: 'held', hold: 'alert', reason: 'firing alert error_rate: 5xx responses 3.4% of requests on web (over 2%)', soak_until: until })
+      else Object.assign(mv, { status: 'pending_approval', reason: 'waits for approval apr-' + n, approval: 'apr-' + n, soak_until: until })
+      src.next = mv
+    })
+    return { name: n, stages }
+  })
+  return { project: pr.name, pipeline: structuredClone(pl), checked: new Date(now - 12e3).toISOString(), apps: out }
 }

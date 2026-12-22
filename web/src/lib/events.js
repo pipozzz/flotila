@@ -4,7 +4,7 @@ export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_hi
 export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
   { label: 'Deploys and builds', types: ['deploy_succeeded', 'deploy_failed', 'build_succeeded', 'build_failed', 'build_skipped', 'release_failed', 'deploy_scheduled', 'scheduled_deploy_done', 'scheduled_deploy_failed'] },
-  { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available'] },
+  { label: 'Rollouts and watches', types: ['rollout_succeeded', 'rollout_failed', 'update_available', 'pipeline_promoted', 'pipeline_held'] },
   { label: 'Approvals', types: ['approval_requested', 'approval_partial', 'approval_decided'] },
   { label: 'Access', types: ['access_requested', 'access_decided', 'access_break_glass', 'terminal_session', 'file_copy'] },
   { label: 'Security', types: ['vulnerabilities_found'] },
@@ -31,11 +31,12 @@ export function eventTone(t, e) {
   if (t === 'update_available' || t === 'deploy_scheduled') return 'text-info bg-info/10'
   if (t === 'scheduled_deploy_done') return / waits for approval /.test(e?.detail ?? '') ? 'text-warn bg-warn/10' : 'text-ok bg-ok/10'
   if (t === 'build_skipped') return 'text-muted bg-surface-2'
+  if (t === 'pipeline_held') return 'text-warn bg-warn/10'
   if (t === 'vulnerabilities_found') return 'text-bad bg-bad/10'
   if (t === 'node_maintenance') return / did not start: /.test(e?.detail ?? '') ? 'text-bad bg-bad/10' : 'text-info bg-info/10'
   return 'text-ok bg-ok/10'
 }
 
 export const eventIcon = (t) =>
-  t === 'audit' ? 'settings' : alertTypes.includes(t) ? 'alert' : t.startsWith('build') ? 'hammer' : t.startsWith('rollout') ? 'rollout' : t === 'deploy_scheduled' || t.startsWith('scheduled_deploy') ? 'clock'
+  t === 'audit' ? 'settings' : alertTypes.includes(t) ? 'alert' : t.startsWith('build') ? 'hammer' : t.startsWith('rollout') || t.startsWith('pipeline') ? 'rollout' : t === 'deploy_scheduled' || t.startsWith('scheduled_deploy') ? 'clock'
     : t.startsWith('deploy') || t === 'release_failed' ? 'rocket' : t === 'update_available' ? 'download' : t === 'vulnerabilities_found' ? 'shield' : t.startsWith('approval') ? 'check' : t.startsWith('access') ? 'key' : t === 'terminal_session' ? 'terminal' : t === 'file_copy' ? 'download' : 'clock'

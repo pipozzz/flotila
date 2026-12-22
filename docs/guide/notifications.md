@@ -22,7 +22,8 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 `token_expired` ([token expiry](/guide/sign-in#token-expiry)), `node_maintenance`
 ([node maintenance](/guide/cluster#scheduled-maintenance): a window started, ended or did not start),
 `deploy_scheduled`, `scheduled_deploy_done`, `scheduled_deploy_failed`
-([scheduled deploys](/guide/scheduled-deploys))) and [alerts](#alerts) (`node_down`, `service_down`,
+([scheduled deploys](/guide/scheduled-deploys)), `pipeline_promoted`, `pipeline_held`
+([release pipelines](/guide/promote#release-pipelines))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
 `check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `log_match`, `metric`), and
 optionally projects. The URL or

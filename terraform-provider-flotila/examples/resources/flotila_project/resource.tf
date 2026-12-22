@@ -26,6 +26,8 @@ resource "flotila_project" "shop" {
   terminal = { require_recording = true }
   # Remind about API keys, tokens and passwords not rotated in 90 days.
   secrets = { max_age_days = 90 }
+  # Images move to production after a day without alerts in staging.
+  pipeline = { stages = [{ environment = "staging", soak = "1d" }, { environment = "production" }] }
   # At most 50 apps, and 500 GB of measured volume sizes (set by a global admin).
   quota = { apps = 50, volume_gb = 500 }
 }

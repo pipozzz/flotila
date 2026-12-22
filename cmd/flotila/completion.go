@@ -117,6 +117,7 @@ var completions = map[string]*compSpec{
 	"open":       {flags: "a=app logs metrics deploys site print", args: []string{"app"}},
 	"top":        {flags: "p=project e=env sort=cpu|mem|restarts|name n= once json"},
 	"trash":      {flags: "json data", args: []string{"list|restore|purge", "project"}},
+	"pipeline":   {flags: "p=project json", args: []string{"status", "project"}},
 }
 
 type compFlag struct {

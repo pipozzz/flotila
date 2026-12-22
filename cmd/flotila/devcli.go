@@ -39,7 +39,7 @@ var devCommands = map[string]func(args []string) error{
 	"run": cmdRun, "maintenance": cmdMaintenance, "canary": cmdCanary,
 	"approvals": cmdApprovals, "access": cmdAccess, "ci-token": cmdCIToken, "proxy": cmdProxy,
 	"db": cmdDB, "init": cmdInit, "gitops": cmdGitOps, "hooks": cmdHooks, "cron": cmdCron, "tokens": cmdTokens, "invites": cmdInvites, "nodes": cmdNodes, "doctor": cmdDoctor,
-	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "trash": cmdTrash, "completion": cmdCompletion, "__complete": cmdComplete,
+	"promote": cmdPromote, "open": cmdOpen, "top": cmdTop, "cp": cmdCp, "trash": cmdTrash, "pipeline": cmdPipeline, "completion": cmdCompletion, "__complete": cmdComplete,
 }
 
 // cmdCIToken: flotila ci-token prints a short-lived token for this CI job
@@ -95,6 +95,8 @@ const devUsage = `
   flotila trash restore PROJECT/ENV/NAME       bring one back (domains and edge ports
                                                re-checked)
   flotila trash purge PROJECT/ENV/NAME [-data] remove it for good now (-data: volumes)
+  flotila pipeline status [-p PROJECT] [-json] each app of the release pipeline per stage:
+                                               soaking, held and why, waiting for approval
   flotila status  -a APP                       instances (service, node, health)
   flotila logs    -a APP [-s service | -run RUN] [-task T] [-n bytes] [-f]
   flotila logs search [-saved NAME] [-p project] [-e env] [-app NAME] [-s service]

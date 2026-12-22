@@ -342,6 +342,11 @@ PUT    /api/projects/{project}   If-Match: 412 when the project changed since it
                                  "secrets":{"max_age_days":1-3650,"patterns":["*_KEY",...]}:
                                  stale secret reminders (an admin of the project; omitted keeps
                                  it, {} removes it), see [Stale secrets](/guide/env#stale-secrets)
+                                 "pipeline":{"stages":[{"environment":"staging","soak":"2h",
+                                 "allow_alerts":false,"max_burn_rate":2},{"environment":
+                                 "production"}],"apps":[names],"paused":false}: the release
+                                 pipeline (an admin of the project; omitted keeps it, {} removes
+                                 it), see [Release pipelines](/guide/promote#release-pipelines)
                                  "trash_days":0-90: how long deleted apps and databases stay
                                  in the trash (default 7, 0: deletes are final; an admin of the
                                  project; omitted keeps it), see [Trash](/guide/trash)
@@ -480,6 +485,14 @@ POST   /api/projects/{project}/promote[?override_freeze=true]  {"from","to","app
                                  status (promoted|pending approval|unchanged|skipped|failed|
                                  planned),image:{from,to,from_commit,to_commit},services,
                                  env_keys,approval,error}]}
+GET    /api/projects/{project}/pipeline  the release pipeline → {"project","pipeline",
+                                 "checked","apps":[{name,stages:[{environment,id,image,commit,
+                                 deploy (healthy|deploying|failed|paused|stopped|missing),deploy_reason,
+                                 healthy_since,next:{to,status (none|no_target|in_sync|deploying|
+                                 soaking|paused|held|pending_approval|rejected|failed|ready),hold
+                                 (alert|verify|slo|frozen|unhealthy|paused|stopped),reason,soak,
+                                 soak_until,approval,promoted,promoted_image}}]}]}; see
+                                 [Release pipelines](/guide/promote#release-pipelines)
 GET    /api/projects/{project}/env-groups  env groups: project, environment (none = every
                                  environment), name, description, env_keys, apps taking it
 GET    /api/projects/{project}/env-groups/{name}[?environment=e]  one group

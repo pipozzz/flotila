@@ -19413,6 +19413,142 @@ envVarGroups:
 		}
 	})
 
+	run("release pipelines", func(t *testing.T) {
+		// staging → prod with a soak of an hour: the loop, run as of two
+		// hours later, promotes the healthy staging images through the
+		// promote path as pipeline:<project>; a freeze holds them and a
+		// protected prod asks for an approval.
+		root.t = t
+		const pr = "itpipe"
+		envs := []string{"staging", "prod"}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		worker := func(img string, count int) map[string]any {
+			return map[string]any{"image": img, "services": []any{map[string]any{"name": "worker", "count": count, "cpu": 50, "memory_mb": 32,
+				"command": []string{"sleep", "3600"}}}}
+		}
+		for _, n := range []string{"a", "b"} {
+			stg, prod := pr+"--staging--"+n, pr+"--prod--"+n
+			defer root.call("DELETE", "/api/apps/"+stg+"?purge=true", nil)
+			defer root.call("DELETE", "/api/apps/"+prod+"?purge=true", nil)
+			root.must(200, "PUT", "/api/apps/"+stg, worker("busybox:1.37", 1))
+			root.must(200, "PUT", "/api/apps/"+prod, worker("busybox:1.36", 0))
+		}
+		stages := []any{map[string]any{"environment": "staging", "soak": "1h"}, map[string]any{"environment": "prod"}}
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "pipeline": map[string]any{"stages": []any{
+			map[string]any{"environment": "staging"}, map[string]any{"environment": "prod"}}}}) // no soak
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "pipeline": map[string]any{"stages": []any{
+			map[string]any{"environment": "staging", "soak": "1h"}, map[string]any{"environment": "qa"}}}})
+		now := time.Now().UTC()
+		freeze := []any{map[string]any{"environments": []string{"prod"}, "from": now.Add(-time.Hour), "until": now.Add(5 * time.Hour), "reason": "it pipe"}}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "freezes": freeze, "pipeline": map[string]any{"stages": stages}})
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs}); get(p, "pipeline", "stages", 0, "soak") != "1h" {
+			t.Fatalf("pipeline not kept: %v", p)
+		}
+		waitHealthy(t, root, "apps", pr+"--staging--a", 0)
+		waitHealthy(t, root, "apps", pr+"--staging--b", 0)
+		view := func() map[string]any {
+			t.Helper()
+			out := map[string]any{}
+			for _, a := range get(root.must(200, "GET", "/api/projects/"+pr+"/pipeline", nil), "apps").([]any) {
+				out[fmt.Sprint(get(a, "name"))] = a
+			}
+			return out
+		}
+		if v := view()["a"]; get(v, "stages", 0, "deploy") != "healthy" || get(v, "stages", 0, "next", "status") != "soaking" ||
+			get(v, "stages", 0, "next", "soak_until") == nil || get(v, "stages", 1, "next") != nil {
+			t.Fatalf("soaking: %v", v)
+		}
+		begin := time.Now().UTC().Add(-time.Second)
+		pass := func(after time.Duration) {
+			t.Helper()
+			s.loopRun("pipelines", func() { s.pipelinesOnce(time.Now().UTC().Add(after)) })
+		}
+		move := func(n string) *store.PipelineMove {
+			t.Helper()
+			st, err := s.store.GetPipelineState(pr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m := st.Steps[store.MoveKey(n, "prod")]; m != nil {
+				return m
+			}
+			return &store.PipelineMove{}
+		}
+		image := func(n string) any {
+			return get(root.must(200, "GET", "/api/apps/"+pr+"--prod--"+n, nil), "app", "image")
+		}
+		pass(0) // still soaking: nothing happens
+		if image("a") != "busybox:1.36" || move("a").Status != "" {
+			t.Fatalf("promoted while soaking: %v %+v", image("a"), move("a"))
+		}
+		// Soaked, but prod is frozen: held.
+		pass(2 * time.Hour)
+		if m := move("a"); m.Status != "held" || m.Hold != "frozen" || image("a") != "busybox:1.36" {
+			t.Fatalf("frozen: %+v", m)
+		}
+		held := 0
+		for _, e := range s.pipelineEvents(begin) {
+			if e.Event == "pipeline_held" && e.Project == pr && strings.Contains(e.Detail, "frozen") {
+				held++
+			}
+		}
+		if held != 2 {
+			t.Fatalf("held events: %d", held)
+		}
+		// Thawed, only a in the pipeline: promoted directly.
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "freezes": []any{}, "pipeline": map[string]any{"stages": stages, "apps": []string{"a"}}})
+		pass(2 * time.Hour)
+		if m := move("a"); m.Status != "promoted" || m.PromotedImage != "busybox:1.37" || m.PromotedFrom != "busybox:1.36" || image("a") != "busybox:1.37" {
+			t.Fatalf("promoted: %+v, image %v", m, image("a"))
+		}
+		if image("b") != "busybox:1.36" {
+			t.Fatal("b promoted though not in the pipeline")
+		}
+		// A protected prod: b waits for an approval, which applies it.
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "protected": []any{map[string]any{"environment": "prod"}},
+			"pipeline": map[string]any{"stages": stages}})
+		pass(2 * time.Hour)
+		m := move("b")
+		if m.Status != "pending_approval" || m.Approval == "" || image("b") != "busybox:1.36" {
+			t.Fatalf("approval: %+v", m)
+		}
+		if ap := root.must(200, "GET", "/api/approvals/"+m.Approval, nil); !strings.Contains(fmt.Sprint(ap), "pipeline:"+pr) {
+			t.Fatalf("approval not requested by the pipeline: %v", ap)
+		}
+		pass(2 * time.Hour) // still waiting: no second approval
+		if m2 := move("b"); m2.Approval != m.Approval || m2.Status != "pending_approval" {
+			t.Fatalf("second pass: %+v", m2)
+		}
+		root.must(200, "POST", "/api/approvals/"+m.Approval+"/approve", map[string]any{"comment": "ok"})
+		if image("b") != "busybox:1.37" {
+			t.Fatalf("approved, image %v", image("b"))
+		}
+		pass(2 * time.Hour)
+		if m := move("b"); m.Status != "promoted" || m.PromotedImage != "busybox:1.37" {
+			t.Fatalf("after the approval: %+v", m)
+		}
+		v := view()
+		for _, n := range []string{"a", "b"} {
+			if get(v[n], "stages", 0, "next", "status") != "in_sync" || get(v[n], "stages", 0, "next", "promoted") == nil {
+				t.Fatalf("%s in sync: %v", n, v[n])
+			}
+		}
+		promoted := 0
+		for _, e := range s.pipelineEvents(begin) {
+			if e.Event == "pipeline_promoted" && e.Project == pr {
+				promoted++
+			}
+		}
+		if promoted != 2 {
+			t.Fatalf("promoted events: %d", promoted)
+		}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": envs, "pipeline": map[string]any{}})
+		if p := root.must(200, "GET", "/api/projects/"+pr, nil); get(p, "pipeline") != nil {
+			t.Fatalf("pipeline not removed: %v", get(p, "pipeline"))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -19456,7 +19592,7 @@ var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"
 // the halves even. Check the halves' times in CI (the jobs' "--- PASS"
 // lines) and add new steps here or leave them in the second half,
 // whichever half is shorter.
-var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash", "autoscale-metrics"}
+var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash", "autoscale-metrics", "release pipelines"}
 
 // itPart reads FLOTILA_IT_PART ("1/2" or "2/2"); 0 runs every step.
 func itPart(t *testing.T) int {

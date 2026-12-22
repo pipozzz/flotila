@@ -340,6 +340,13 @@ flotila promote -p shop staging production web -dry-run
 flotila promote -p shop staging production [APP...] [-resources] [-env keys|values] [-no-image]
 ```
 
+A project's [release pipeline](/guide/promote#release-pipelines): each app
+in each stage, soaking, held and why, or waiting for an approval:
+
+```sh
+flotila pipeline status -p shop [-json]
+```
+
 Clone one app into another environment or project
 ([Clone an app](/guide/promote#clone-an-app)): domains only with
 `-domain`, env values only for the source project's admin (`-no-values`
