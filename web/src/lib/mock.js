@@ -1861,6 +1861,43 @@ function deploysFor(id) {
   ]
   return (deploysMock[id] = list)
 }
+// Deploy markers (GET /api/{apps,dbs}/{id}/markers): the deploy history
+// above plus restarts, scaling, a failed deploy, a rollback and a pause
+// spread over 15 days, so every range shows a few.
+function markersMock(kind, id, q) {
+  const now = Date.now() / 1000
+  const to = +(q.get('to') || now), from = +(q.get('from') || to - 86400)
+  if (!(from < to)) fail(400, 'from must be before to')
+  const at = (h) => new Date((now - h * 3600) * 1000).toISOString()
+  let list
+  if (kind === 'dbs') {
+    if (!dbs.some((d) => d.id === id || d.name === id)) fail(404, 'not found')
+    list = [
+      { time: at(0.4), kind: 'change', by: 'peter' },
+      { time: at(9), kind: 'update', detail: 'postgres:17.2 → postgres:17.4' },
+      { time: at(60), kind: 'restore', by: 'ana' },
+      { time: at(150), kind: 'failover', detail: 'member 2 promoted: node n1 down' },
+    ]
+  } else {
+    const ds = deploysFor(id)
+    const img = ds.at(-1).image, prevImg = ds.at(-2)?.image ?? img
+    list = [
+      ...ds.map((d) => ({ time: d.time, kind: 'deploy', by: d.by, version: d.job_version, image: d.image, commit: d.commit })),
+      { time: at(0.3), kind: 'restart', by: 'ana' },
+      { time: at(0.75), kind: 'scale', version: 9, image: img, detail: 'web 2 → 3', by: 'peter' },
+      { time: at(4.5), kind: 'failed', detail: 'version 8 failed its checks and was rolled back (version 7): GET /healthz answered 502' },
+      { time: at(4.45), kind: 'rollback', version: 8, image: prevImg },
+      { time: at(20), kind: 'restart', version: 5, image: prevImg, by: 'ana' },
+      { time: at(100), kind: 'pause', by: 'ana' },
+      { time: at(97), kind: 'resume', by: 'ana' },
+      { time: at(300), kind: 'scale', detail: 'web 1 → 2', by: 'peter' },
+    ]
+  }
+  const markers = list.map((m) => Object.fromEntries(Object.entries(m).filter(([, v]) => v != null)))
+    .filter((m) => { const t = Date.parse(m.time) / 1000; return t >= from && t <= to })
+    .sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+  return { from: new Date(from * 1000).toISOString(), to: new Date(to * 1000).toISOString(), markers }
+}
 function deployDiffMock(id, q) {
   const ds = deploysFor(id)
   const last = ds[ds.length - 1].seq
@@ -4860,6 +4897,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
   if (p === '/api/dbs') return dbs.map(({ _def, ...d }) => structuredClone(d))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/status$/))) return allocs(decodeURIComponent(m[2]))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics$/))) return metrics(decodeURIComponent(m[2]))
+  if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/markers$/))) return markersMock(m[1], decodeURIComponent(m[2]), url.searchParams)
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if ((m = p.match(/^\/api\/(apps|dbs)\/([^/]+)\/metrics\/history$/))) return history(m[1], decodeURIComponent(m[2]), url.searchParams.get('range'))
   if (p === '/api/cluster/metrics') return history('cluster', '', url.searchParams.get('range'))

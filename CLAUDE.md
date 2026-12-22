@@ -1142,6 +1142,16 @@ format, values <= 512, `flotila_*`/`connect.*` reserved (409 without
 node list's `meta` from Node.Info (~10 s lag), labels on the node row and
 a Meta dialog on the Cluster page, `flotila nodes meta NODE k=v k- [-yes]`;
 `server/nodemeta.go`, `NodeMeta.svelte`, docs/guide/cluster.md).
+deploy markers on metric charts (`GET /api/{apps,dbs}/{id}/markers?from=&to=`:
+an app's deploy records classified by their spec diff (deploy, rollback,
+restart, scale, pause/resume, sleep/wake) plus the event log (failed
+deploys, in-place restarts; database changes, restores, updates,
+failovers, refreshes; deploy kinds only before the oldest record), read
+cached 30 s per replica, at most 31 days and 200 markers; dashed lines
+with a tooltip in `TimeChart` (metrics history, custom metrics, traffic,
+SLO burn), a Markers switch remembered in localStorage;
+`server/markers.go`, `web/src/lib/markers.svelte.js`,
+`MarkersToggle.svelte`, docs/guide/ui.md).
 
 What is planned next: the open GitHub issues.
 

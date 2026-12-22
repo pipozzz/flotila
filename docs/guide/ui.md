@@ -137,6 +137,31 @@ and `prometheus_metrics = true` in the Nomad telemetry (bootstrap.sh sets
 both). Per-node network traffic is not shown: Nomad does not report it; the
 edge charts show the HTTP traffic. Database disk use is not measured yet.
 
+### Deploy markers
+
+The time charts of an app (Metrics, the custom metrics charts, Traffic and
+the SLO burn rate) and of a database draw a thin dashed vertical line
+wherever something changed it inside the chart's window, so a jump in
+latency or memory can be put next to its cause. Hover near a line for what
+it was, who did it, the job version, the image and the commit. **Markers**
+next to the range picker turns them off and on; the browser remembers the
+choice for every chart.
+
+| Marker | Colour | What |
+|---|---|---|
+| Deploy | accent | a new job version: an image, a build or a settings change |
+| Rollback | warning | a deploy of an image deployed before the previous one |
+| Failed | red | a deploy that failed (or failed its verification) |
+| Restart | grey | a redeploy that only restarts, or an in-place restart |
+| Scale, Pause, Resume, Sleep, Wake | grey | counts or autoscaling bounds changed, the app paused or resumed, a service slept or woke |
+| Change, Restore, Update, Failover, Refresh | accent / warning | databases: a saved change, a restore, a minor version update, a failover, a refresh |
+
+Nothing new is stored: an app's markers come from its
+[deploy history](/guide/concepts) (the last 30 deploys, classified by what
+changed against the deploy before) and, for older or other changes, from the
+[event log](/guide/events) (10,000 events). The markers of a window come
+from `GET /api/apps/{id}/markers?from=&to=` (and `/api/dbs/{id}/markers`).
+
 ## Terminal
 
 App and database pages have a **Terminal** card: a shell (bash, else sh) in a

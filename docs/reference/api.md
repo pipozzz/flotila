@@ -1138,6 +1138,13 @@ GET    /api/apps/{id}/metrics/history?range=1h  charts over 1h, 6h, 24h, 7d or 1
                                  traffic_out, traffic_in for services with domains;
                                  503 without the autoscaler's Prometheus. See
                                  [Metrics history](/guide/ui#metrics-history)
+GET    /api/apps/{id}/markers?from=&to=  deploy markers in a chart's window (unix seconds or
+                                 RFC 3339; default the last 24 hours, at most 31 days):
+                                 {"from","to","markers":[{"time","kind","by"?,"version"?,
+                                 "image"?,"commit"?,"detail"?}],"truncated"?} oldest first,
+                                 the newest 200; kind deploy | rollback | restart | scale |
+                                 pause | resume | sleep | wake | failed. See
+                                 [Deploy markers](/guide/ui#deploy-markers)
 GET    /api/apps/{id}/metrics/custom/names  the app's own metrics: {"names":[…] (series of the
                                  last day; up and scrape_* left out),"targets":[{"service",
                                  "instance","up"}],"services":[services with metrics]}; 503
@@ -1510,6 +1517,8 @@ DELETE /api/dbs/{id}           If-Match like PUT (412); ?purge_data=true also de
 GET    /api/dbs/{id}/status    allocation + health
 GET    /api/dbs/{id}/metrics   as for apps
 GET    /api/dbs/{id}/metrics/history?range=1h  as for apps: cpu, memory, restarts
+GET    /api/dbs/{id}/markers?from=&to=  as for apps; kind change (PUT/PATCH), restore,
+                                 update (minor version), failover, refresh, failed
 GET    /api/dbs/{id}/logs      as for apps
 GET    /api/logs                central logs, newest first: ?project, environment, app
                                  (app or database), service, level (error | warn | info:

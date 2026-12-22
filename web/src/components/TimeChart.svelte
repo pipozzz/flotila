@@ -2,11 +2,15 @@
   // A line chart over time (metrics history): one line per series in the
   // fixed series colours, y from zero, a crosshair with every series' value.
   // Gaps (no data for longer than two steps) break the line.
+  // markers (lib/markers.svelte.js): thin dashed lines where the app or
+  // database changed, described in the tooltip when the pointer is near.
   import { fmtValue, fmtTime } from '../lib/metrics.js'
+  import { markerStyle, shortImage } from '../lib/markers.svelte.js'
 
-  let { chart, start, end, step, height = 150 } = $props()
+  let { chart, start, end, step, height = 150, markers = [] } = $props()
   let w = $state(320)
   let hover = $state(null) // time under the pointer (unix s)
+  let hoverPx = $state(null) // its x in the chart
 
   const padL = 44, padR = 8, padT = 8, padB = 20
   const plotW = $derived(Math.max(40, w - padL - padR))
@@ -42,9 +46,30 @@
   function move(e) {
     const r = e.currentTarget.getBoundingClientRect()
     const px = e.clientX - r.left
-    if (px < padL || px > padL + plotW) { hover = null; return }
-    hover = start + ((px - padL) / plotW) * (end - start)
+    if (px < padL - 4 || px > padL + plotW + 4) { hover = null; hoverPx = null; return }
+    hoverPx = px
+    hover = start + ((Math.min(Math.max(px, padL), padL + plotW) - padL) / plotW) * (end - start)
   }
+  function leave() { hover = null; hoverPx = null }
+
+  // Markers in the window, those a few pixels apart drawn as one line in
+  // the colour of the most important of them.
+  const rank = (k) => (k === 'failed' ? 3 : ['rollback', 'restore', 'failover'].includes(k) ? 2 : ['deploy', 'change', 'update', 'refresh'].includes(k) ? 1 : 0)
+  const groups = $derived.by(() => {
+    const out = []
+    for (const m of [...markers].filter((m) => m.t >= start && m.t <= end).sort((a, b) => a.t - b.t)) {
+      const mx = x(m.t), g = out.at(-1)
+      if (g && mx - g.x0 <= 4) { g.list.push(m); if (rank(m.kind) >= rank(g.top.kind)) g.top = m; g.x = (g.x0 + mx) / 2 }
+      else out.push({ x0: mx, x: mx, list: [m], top: m })
+    }
+    return out
+  })
+  const near = $derived.by(() => {
+    if (hoverPx === null) return null
+    let best = null
+    for (const g of groups) if (Math.abs(g.x - hoverPx) <= 6 && (!best || Math.abs(g.x - hoverPx) < Math.abs(best.x - hoverPx))) best = g
+    return best
+  })
   // The point of each series nearest the pointer (within a step).
   const at = $derived(hover === null ? [] : chart.series.map((s, i) => {
     let best = null
@@ -52,17 +77,32 @@
     return best && Math.abs(best[0] - hover) <= step ? { name: s.name, i, t: best[0], v: best[1] } : null
   }).filter(Boolean))
   const hx = $derived(at.length ? x(at[0].t) : null)
+  const tipX = $derived(near ? near.x : hx)
+  function markerLine(m) {
+    const parts = []
+    if (m.version != null) parts.push(`v${m.version}`)
+    if (m.image && m.kind !== 'scale') parts.push(shortImage(m.image))
+    if (m.commit) parts.push(m.commit.slice(0, 7))
+    return parts.join(' · ')
+  }
 </script>
 
 <div class="relative" bind:clientWidth={w}>
-  <svg width={w} {height} class="block select-none" role="img" aria-label={chart.title}
-    onpointermove={move} onpointerleave={() => (hover = null)}>
+  <svg width={w} {height} class="block select-none" role="img" aria-label={groups.length ? `${chart.title} (${groups.reduce((n, g) => n + g.list.length, 0)} changes marked)` : chart.title}
+    onpointermove={move} onpointerleave={leave}>
     {#each ticks as v, i (i)}
       <line x1={padL} x2={padL + plotW} y1={y(v)} y2={y(v)} stroke="var(--line)" stroke-width="1" />
       <text x={padL - 6} y={y(v) + 3.5} text-anchor="end" class="fill-faint text-[10px] tabular-nums">{fmtValue(v, chart.unit, true)}</text>
     {/each}
     {#each xTicks as t, i (i)}
       <text x={x(t)} y={height - 5} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'} class="fill-faint text-[10px] tabular-nums">{fmtTime(t, end - start)}</text>
+    {/each}
+    {#each groups as g (g.x0)}
+      {@const c = markerStyle(g.top.kind).color}
+      <g opacity={near === g ? 1 : 0.6}>
+        <line x1={g.x} x2={g.x} y1={padT} y2={padT + plotH} stroke={c} stroke-width={near === g ? 1.5 : 1} stroke-dasharray="3 3" />
+        <path d="M{(g.x - 3).toFixed(1)} {padT - 6}h6l-3 4z" fill={c} />
+      </g>
     {/each}
     {#each paths as d, i (chart.series[i].name)}
       <path {d} fill="none" stroke={color(i)} stroke-width="2" stroke-linejoin="round" stroke-linecap="round" />
@@ -74,10 +114,27 @@
       {/each}
     {/if}
   </svg>
-  {#if at.length}
-    <div class="pointer-events-none absolute top-1 z-10 min-w-32 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11.5px] shadow-lg"
-      style={hx > w / 2 ? `right:${w - hx + 10}px` : `left:${hx + 10}px`}>
-      <p class="mb-1 text-faint tabular-nums">{fmtTime(at[0].t, 0)}</p>
+  {#if at.length || near}
+    <div class="pointer-events-none absolute top-1 z-10 min-w-32 max-w-72 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[11.5px] shadow-lg"
+      style={tipX > w / 2 ? `right:${w - tipX + 10}px` : `left:${tipX + 10}px`}>
+      {#if near}
+        <ul class="space-y-1 {at.length ? 'mb-1.5 border-b border-line pb-1.5' : ''}">
+          {#each near.list.slice(-4).reverse() as m, i (i)}
+            {@const st = markerStyle(m.kind)}
+            <li>
+              <p class="flex items-center gap-1.5 font-medium text-ink">
+                <svg width="8" height="10" aria-hidden="true" class="shrink-0"><path d="M1 1h6L4 5z" fill={st.color} /><line x1="4" y1="5" x2="4" y2="10" stroke={st.color} stroke-dasharray="2 1.5" /></svg>
+                {st.label}<span class="ml-auto pl-2 font-normal text-faint tabular-nums">{fmtTime(m.t, 0)}</span>
+              </p>
+              {#if markerLine(m)}<p class="mono truncate text-muted">{markerLine(m)}</p>{/if}
+              {#if m.detail}<p class="line-clamp-2 text-muted">{m.detail}</p>{/if}
+              {#if m.by}<p class="text-faint">by {m.by}</p>{/if}
+            </li>
+          {/each}
+          {#if near.list.length > 4}<li class="text-faint">+{near.list.length - 4} more</li>{/if}
+        </ul>
+      {/if}
+      {#if at.length}<p class="mb-1 text-faint tabular-nums">{fmtTime(at[0].t, 0)}</p>{/if}
       {#each at as p (p.name)}
         <p class="flex items-center justify-between gap-3">
           <span class="inline-flex items-center gap-1.5 text-muted"><span class="size-2 rounded-full" style="background:{color(p.i)}"></span>{p.name}</span>

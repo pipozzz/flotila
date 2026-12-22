@@ -3,6 +3,8 @@
   // job): a range picker and a chart per metric, refreshed every minute.
   import TimeChart from './TimeChart.svelte'
   import MissingComponent from './MissingComponent.svelte'
+  import MarkersToggle from './MarkersToggle.svelte'
+  import { chartMarkers } from '../lib/markers.svelte.js'
   import { api } from '../lib/api.js'
   import { ranges, fmtValue } from '../lib/metrics.js'
 
@@ -34,15 +36,20 @@
     return () => { alive = false; clearInterval(t) }
   })
   const last = (s) => s.points.at(-1)?.[1]
+  // Deploy markers: apps and databases (not the cluster).
+  const marks = chartMarkers(() => (kind !== 'cluster' && h ? { kind, id, start: h.start, end: h.end } : null))
 </script>
 
 <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
   <p class="text-[12.5px] text-muted">{kind === 'cluster' ? 'Per node, and the edge in total.' : kind === 'apps' ? 'Per service; requests, errors, latency and traffic from the edge for services with domains.' : 'The database instance.'}</p>
-  <div class="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label="Time range">
-    {#each ranges as r (r)}
-      <button type="button" aria-pressed={range === r} onclick={() => pick(r)}
-        class="rounded-md px-2.5 py-1 text-[12px] font-medium tabular-nums {range === r ? 'bg-surface text-ink shadow' : 'text-muted hover:text-ink'}">{r}</button>
-    {/each}
+  <div class="flex items-center gap-2">
+    {#if kind !== 'cluster'}<MarkersToggle error={marks.error} count={h ? marks.list.length : null} />{/if}
+    <div class="inline-flex rounded-lg border border-line bg-surface-2 p-0.5" role="group" aria-label="Time range">
+      {#each ranges as r (r)}
+        <button type="button" aria-pressed={range === r} onclick={() => pick(r)}
+          class="rounded-md px-2.5 py-1 text-[12px] font-medium tabular-nums {range === r ? 'bg-surface text-ink shadow' : 'text-muted hover:text-ink'}">{r}</button>
+      {/each}
+    </div>
   </div>
 </div>
 
@@ -75,7 +82,7 @@
         {:else if !c.series.some((s) => s.points.length)}
           <p class="py-12 text-center text-[12px] text-faint">No data in this range.</p>
         {:else}
-          <TimeChart chart={c} start={h.start} end={h.end} step={h.step} />
+          <TimeChart chart={c} start={h.start} end={h.end} step={h.step} markers={marks.list} />
         {/if}
       </section>
     {/each}

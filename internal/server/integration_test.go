@@ -19274,6 +19274,75 @@ envVarGroups:
 		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "digest": map[string]any{}})
 	})
 
+	run("deploy markers", func(t *testing.T) {
+		// Deploy markers of a chart's window: an app's deploy records
+		// classified by what changed (deploy, restart, scale, rollback,
+		// pause, resume), a database's audited changes from the event log.
+		root.t = t
+		const pr = "itmarkers"
+		id, db := pr+"--prod--worker", pr+"--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "trash_days": 0})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/dbs/"+db+"?purge_data=true", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		from := time.Now().Add(-time.Minute).Unix()
+		spec := func(image string, count int) map[string]any {
+			return map[string]any{"image": image, "services": []any{
+				map[string]any{"name": "worker", "count": count, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec("busybox:1.37", 0))
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"restarted": time.Now().UTC().Format(time.RFC3339Nano)})
+		root.must(200, "PUT", "/api/apps/"+id, spec("busybox:1.37", 1))
+		root.must(200, "PUT", "/api/apps/"+id, spec("busybox:1.36", 1))
+		root.must(200, "PUT", "/api/apps/"+id, spec("busybox:1.37", 1)) // back to an earlier image
+		root.must(200, "POST", "/api/apps/"+id+"/pause", nil)
+		root.must(200, "POST", "/api/apps/"+id+"/resume", nil)
+		root.must(200, "PUT", "/api/dbs/"+db, map[string]any{"kind": "redis"})
+		s.flushEvents()
+
+		q := fmt.Sprintf("?from=%d&to=%d", from, time.Now().Add(time.Minute).Unix())
+		v := root.must(200, "GET", "/api/apps/"+id+"/markers"+q, nil)
+		var kinds []string
+		var last float64 = -1
+		for _, m := range get(v, "markers").([]any) {
+			k := fmt.Sprint(get(m, "kind"))
+			if k == "failed" { // a deploy superseded by the next one
+				continue
+			}
+			kinds = append(kinds, k)
+			ver, _ := get(m, "version").(float64)
+			if ver <= last {
+				t.Fatalf("versions not increasing: %v", v)
+			}
+			last = ver
+			if k == "rollback" && get(m, "image") != "busybox:1.37" {
+				t.Fatalf("rollback %v", m)
+			}
+		}
+		if fmt.Sprint(kinds) != "[deploy restart scale deploy rollback pause resume]" {
+			t.Fatalf("kinds %v in %v", kinds, v)
+		}
+		for _, m := range get(v, "markers").([]any) {
+			if get(m, "kind") == "scale" && get(m, "detail") != "worker 0 → 1" {
+				t.Fatalf("scale detail: %v", m)
+			}
+		}
+		// Before the window: none.
+		old := root.must(200, "GET", fmt.Sprintf("/api/apps/%s/markers?from=%d&to=%d", id, from-3600, from), nil)
+		if n := len(get(old, "markers").([]any)); n != 0 {
+			t.Fatalf("markers before the window: %v", old)
+		}
+		root.must(400, "GET", "/api/apps/"+id+"/markers?from=10&to=5", nil)
+		root.must(400, "GET", "/api/apps/"+id+"/markers?from=1&to=99999999", nil) // longer than 31 days
+		root.must(404, "GET", "/api/apps/"+pr+"--prod--nope/markers", nil)
+
+		d := root.must(200, "GET", "/api/dbs/"+db+"/markers"+q, nil)
+		if get(d, "markers", 0, "kind") != "change" || get(d, "markers", 0, "by") == nil {
+			t.Fatalf("db markers %v", d)
+		}
+		root.must(404, "GET", "/api/dbs/"+pr+"--prod--nope/markers", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

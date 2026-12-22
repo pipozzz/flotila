@@ -72,6 +72,7 @@ type Server struct {
 	staleSecretCache
 	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
 	doraCache
+	markerCache
 	scanner // test overrides of the scan job
 	// volumeUsageImage replaces the measuring job's image (tests).
 	volumeUsageImage string
@@ -552,6 +553,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/apps/{name}/env/ages", s.need(V, s.envAges))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
+	mux.HandleFunc("GET /api/apps/{name}/markers", s.need(V, s.appMarkers)) // deploys, restarts, pauses, scaling in a chart's window
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom", s.need(V, s.appMetricCharts))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/names", s.need(V, s.appMetricNames))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom/labels", s.need(V, s.appMetricLabels))
@@ -585,6 +587,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/logs", s.need(V, s.logs))
 	mux.HandleFunc("GET /api/dbs/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/dbs/{name}/metrics/history", s.need(V, s.dbHistory))
+	mux.HandleFunc("GET /api/dbs/{name}/markers", s.need(V, s.dbMarkers)) // changes, updates, failovers in a chart's window
 	mux.HandleFunc("GET /api/dbs", s.need(V, s.listDBs))
 	mux.HandleFunc("GET /api/dbs/{name}", s.need(V, s.getDB))
 	mux.HandleFunc("PUT /api/dbs/{name}", s.need(D, s.gate("db.put", s.putDB)))

@@ -5,6 +5,8 @@
   // and (admins) client IPs.
   import Icon from './Icon.svelte'
   import TimeChart from './TimeChart.svelte'
+  import MarkersToggle from './MarkersToggle.svelte'
+  import { chartMarkers } from '../lib/markers.svelte.js'
   import { api } from '../lib/api.js'
   import { href } from '../lib/router.svelte.js'
   import { bytes } from '../lib/format.js'
@@ -35,6 +37,7 @@
   })
   const start = $derived(v?.series?.length ? Date.parse(v.series[0].time) / 1000 : 0)
   const end = $derived(v?.series?.length ? Date.parse(v.series[v.series.length - 1].time) / 1000 : 1)
+  const marks = chartMarkers(() => (v?.series?.length ? { kind: 'apps', id, start, end } : null))
   const tiles = $derived(v?.available ? [
     { label: 'Requests', value: n(v.totals.requests), sub: `${n(v.totals.bots)} from bots (${pct(v.totals.bots, v.totals.requests)})` },
     { label: 'Server errors', value: pct(v.totals.status_5xx, v.totals.requests), sub: `${n(v.totals.status_5xx)} 5xx · ${n(v.totals.status_4xx)} 4xx`, bad: v.totals.status_5xx > 0 },
@@ -64,7 +67,8 @@
     </select>
   {/if}
   {#if v?.domains?.length}<span class="mono truncate text-[12px] text-faint">{v.domains.join(' · ')}</span>{/if}
-  <button type="button" class="btn-ghost ml-auto h-8 text-[12.5px]" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
+  <span class="ml-auto"><MarkersToggle error={marks.error} /></span>
+  <button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={load} disabled={loading}><Icon name="rotate" class="size-3.5 {loading ? 'animate-spin' : ''}" />Refresh</button>
 </div>
 
 {#if error}
@@ -94,7 +98,7 @@
       <ul class="mb-1.5 mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11.5px] text-muted">
         {#each chart.series as s, i (s.name)}<li class="inline-flex items-center gap-1.5"><span class="h-0.5 w-3 rounded-full" style="background:var(--s{(i % 8) + 1})"></span>{s.name}</li>{/each}
       </ul>
-      <TimeChart {chart} {start} {end} step={v.step_seconds} height={170} />
+      <TimeChart {chart} {start} {end} step={v.step_seconds} height={170} markers={marks.list} />
     {:else}
       <p class="py-12 text-center text-[12px] text-faint">No requests in this range.</p>
     {/if}
