@@ -3,12 +3,22 @@
 <div v-pre>
 
 A service runs the app's image as one task per instance. Its `sidecars`
-add more tasks to the same instance, each with its own image: a proxy or
-a log shipper running next to the app, an exporter for a database the app
-uses, or an **init task** that prepares something before the app starts
+add more tasks to the same instance, each with its own image: a log
+shipper reading the app's output, a job that syncs files the app serves,
+or an **init task** that prepares something before the app starts
 (fetching a file, waiting for a migration). All tasks of an instance share
-its network (they reach each other on `localhost`) and the alloc directory
-`/alloc` (`/alloc/data` for files, `/alloc/logs` with every task's output).
+the alloc directory `/alloc` (`/alloc/data` for files, `/alloc/logs` with
+every task's output) and run on the same node.
+
+::: warning Each task has its own network
+The tasks of an instance do **not** share a network namespace: `localhost`
+in a sidecar is the sidecar itself. A sidecar reaches the app at
+`$NOMAD_ADDR_http` (the node's address and the app's published port, set in
+every task of the instance); the app cannot reach a port a sidecar listens
+on. Share files or sockets through `/alloc` instead (a Unix socket in
+`/alloc/data` works across tasks), or run a collector the app talks to over
+the network as its own service.
+:::
 
 UI: the app's form, each service → *Sidecar and init tasks*. The app page
 lists them on each service and shows each instance's tasks with their
@@ -21,8 +31,8 @@ PUT /api/apps/shop--production--api
   "sidecars": [
     {"name": "seed", "image": "busybox:1.37", "lifecycle": "init",
      "command": ["sh", "-c", "wget -qO /alloc/data/geo.mmdb https://example.com/geo.mmdb"]},
-    {"name": "otel", "image": "otel/opentelemetry-collector-contrib:0.115.0",
-     "env": {"OTEL_LOG_LEVEL": "warn"}, "cpu": 100, "memory_mb": 128},
+    {"name": "ship", "image": "timberio/vector:0.43.0-alpine",
+     "env": {"VECTOR_LOG": "warn"}, "cpu": 100, "memory_mb": 128},
     {"name": "flush", "image": "ghcr.io/acme/api:2.14", "lifecycle": "post_stop",
      "command": ["bin/flush-queue"], "inherit_env": true}
   ]}], …}
@@ -77,10 +87,10 @@ an init task that needs a database waits for it itself.
 The task is a parameter of the instance:
 
 ```sh
-flotila logs -a shop/production/api -task otel -f
+flotila logs -a shop/production/api -task ship -f
 flotila logs -a shop/production/api -task seed       # an init task's output stays readable
-flotila exec -a shop/production/api -task otel       # a shell in a running sidecar
-flotila cp -task otel shop/production/api:/etc/otelcol ./otelcol
+flotila exec -a shop/production/api -task ship       # a shell in a running sidecar
+flotila cp -task ship shop/production/api:/etc/vector ./vector
 ```
 
 The API takes `&task=<name>` on `…/logs`, `…/exec` and `…/files`
