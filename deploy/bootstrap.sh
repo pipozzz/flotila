@@ -1156,7 +1156,12 @@ docker_registry() {
 	[ "$(printf '%s' "$cur" | jq -cS .)" != "$(printf '%s' "$new" | jq -cS .)" ] || return 0
 	install -d -m 0755 /etc/docker
 	printf '%s\n' "$new" >"$f.tmp" && mv "$f.tmp" "$f"
-	systemctl reload docker || systemctl restart docker
+	# Never a restart while Docker runs: it would stop every container.
+	if systemctl is-active -q docker; then
+		systemctl reload docker || warn "Docker did not reload $f: restart it when convenient (systemctl restart docker stops the containers)"
+	else
+		systemctl restart docker
+	fi
 	[ -z "$REGISTRY_ADDR" ] || log "Docker pulls build images from $REGISTRY_ADDR (private network, plain HTTP)"
 }
 docker_registry

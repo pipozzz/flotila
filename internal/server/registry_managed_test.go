@@ -172,3 +172,33 @@ func TestNoRegistryError(t *testing.T) {
 		t.Fatal(errNoRegistry)
 	}
 }
+
+// The Components form cannot move the registry off the address builds push
+// to, nor bind plain HTTP on a public address.
+func TestCheckRegistryVars(t *testing.T) {
+	nc, done := fakeVars(t)
+	defer done()
+	s := &Server{nomad: nc, store: store.New(nc)}
+	if err := s.checkRegistryVars("registry.example.com", ""); err != nil {
+		t.Fatalf("no record, a domain: %v", err)
+	}
+	if s.checkRegistryVars("", "") == nil {
+		t.Fatal("neither a domain nor an address")
+	}
+	for _, a := range []string{"203.0.113.5:5000", "10.0.0.2:5000"} {
+		if s.checkRegistryVars("registry.example.com", a) == nil {
+			t.Errorf("no record: %s accepted", a)
+		}
+	}
+	if _, _, err := nc.Variables().Create(&api.Variable{Path: managedRegistryPath, Items: api.VariableItems{"registry": `{"address":"10.0.0.1:5000"}`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.checkRegistryVars("", "10.0.0.1:5000"); err != nil {
+		t.Fatalf("the recorded address: %v", err)
+	}
+	for _, a := range []string{"", "10.0.0.2:5000", "203.0.113.5:5000"} {
+		if s.checkRegistryVars("registry.example.com", a) == nil {
+			t.Errorf("recorded 10.0.0.1:5000: %q accepted", a)
+		}
+	}
+}

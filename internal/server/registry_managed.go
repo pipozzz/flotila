@@ -95,6 +95,38 @@ func validPrivateAddr(a string) error {
 	return nil
 }
 
+// checkRegistryVars: the registry job needs a domain or the private
+// address, and that address is the one builds push to (the record
+// install.sh writes), so the Components form cannot move it or bind plain
+// HTTP anywhere else (a public address on an --allow-public cluster).
+func (s *Server) checkRegistryVars(domain, a string) error {
+	if domain == "" && a == "" {
+		if m, err := s.managedRegistry(); err != nil || m == nil || m.Address == "" {
+			return errors.New("domain: required (the registry has no private address)")
+		}
+	}
+	m, err := s.managedRegistry()
+	if err != nil {
+		return err
+	}
+	want := ""
+	if m != nil {
+		want = m.Address
+	}
+	if a == want {
+		return nil
+	}
+	if a != "" {
+		if err := validPrivateAddr(a); err != nil {
+			return err
+		}
+	}
+	if want == "" {
+		return errors.New("address: set by bootstrap.sh (--registry-address) or install.sh (REGISTRY_ADDRESS), not here; leave it empty")
+	}
+	return fmt.Errorf("address: builds push to %s (set by bootstrap.sh or install.sh); the registry stays there", want)
+}
+
 func (s *Server) managedRegistry() (*managedRegistry, error) {
 	v, _, err := s.nomad.Variables().Peek(managedRegistryPath, nil)
 	if err != nil || v == nil {

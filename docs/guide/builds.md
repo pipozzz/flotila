@@ -52,7 +52,8 @@ too, set it up on **Components → Build registry → Storage and login**:
    **Test bucket** writes and deletes one object) or the **node's disk**
    (the allocation's sticky disk: one node, a trial).
 3. **Install** the component (the form takes the domain and the address
-   from the settings).
+   from the settings; the address is the one builds push to, so the form
+   refuses another one, and without an address it needs the domain).
 
 Two logins are generated once, each a random password, and written as
 bcrypt htpasswd lines with the storage settings into the registry's

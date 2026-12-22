@@ -286,6 +286,11 @@ func (s *Server) componentJob(c componentDef, src string, values map[string]stri
 	if err != nil {
 		return p, 422, err
 	}
+	if c.Key == "registry" {
+		if err := s.checkRegistryVars(used["domain"], used["address"]); err != nil {
+			return p, 422, err
+		}
+	}
 	job, err := s.nomad.Jobs().ParseHCLOpts(&api.JobsParseRequest{JobHCL: src, Variables: varFile, Canonicalize: true})
 	if err != nil {
 		return p, 422, fmt.Errorf("parsing %s: %w", c.Spec, err)
