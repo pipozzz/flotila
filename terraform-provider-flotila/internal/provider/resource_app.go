@@ -74,6 +74,7 @@ type serviceModel struct {
 	AllowIPs     types.List        `tfsdk:"allow_ips"`
 	RedirectFrom types.List        `tfsdk:"redirect_from"`
 	TCPPort      types.Int64       `tfsdk:"tcp_port"`
+	UDPPort      types.Int64       `tfsdk:"udp_port"`
 	Maintenance  *maintenanceModel `tfsdk:"maintenance"`
 	ErrorPages   types.Map         `tfsdk:"error_pages"`
 	SleepAfter   types.String      `tfsdk:"sleep_after"`
@@ -596,6 +597,7 @@ type apiApp struct {
 		AllowIPs     []string `json:"allow_ips,omitempty"`
 		RedirectFrom []string `json:"redirect_from,omitempty"`
 		TCPPort      int64    `json:"tcp_port,omitempty"`
+		UDPPort      int64    `json:"udp_port,omitempty"`
 		SleepAfter   string   `json:"sleep_after,omitempty"`
 		Path         string   `json:"path,omitempty"`
 		StripPrefix  bool     `json:"strip_prefix,omitempty"`
@@ -793,6 +795,7 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 					"paths":    schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Only these path patterns (/api/*, /login, *.php); default every path."},
 				}},
 			"tcp_port": schema.Int64Attribute{Optional: true, Description: "Publish port as plain TCP on every edge node at this port (10000-10999, unique in the cluster) instead of HTTP: no domains or basic_auth."},
+			"udp_port": schema.Int64Attribute{Optional: true, Description: "Publish port as UDP on every edge node at this port (10000-10999, unique in the cluster, never another service's tcp_port) instead of HTTP: no domains or basic_auth. Without a health check of its own the service has none."},
 			"maintenance": schema.SingleNestedAttribute{Optional: true,
 				Description: "While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running.",
 				Attributes: map[string]schema.Attribute{
@@ -922,7 +925,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if d := strList(ctx, s.Domains); len(d) > 0 {
 			sm["domains"] = d
 		}
-		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB, "memory_max_mb": s.MemoryMaxMB} {
+		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "udp_port": s.UDPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB, "memory_max_mb": s.MemoryMaxMB} {
 			if p := intPtr(v); p != nil {
 				sm[k] = *p
 			}
@@ -1193,12 +1196,12 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
-			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort),
+			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort), UDPPort: optInt(s.UDPPort, p.UDPPort),
 			MemoryMaxMB:  optInt(s.MemMaxMB, p.MemoryMaxMB),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
 			Path:         optString(s.Path, p.Path),

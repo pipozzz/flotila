@@ -32,6 +32,7 @@ type mapService struct {
 	Name     string   `json:"name"`
 	Domains  []string `json:"domains,omitempty"`
 	TCPPort  int      `json:"tcp_port,omitempty"`
+	UDPPort  int      `json:"udp_port,omitempty"`
 	Count    int      `json:"count"`
 	Running  int      `json:"running"`
 	Internal bool     `json:"internal,omitempty"` // no domain: a worker or an internal service
@@ -157,8 +158,8 @@ func (s *Server) buildServiceMap(ctx context.Context, id identity, p *app.Projec
 		n := mapNode{ID: a.ID, Kind: "app", Name: a.Name, Environment: a.Environment, Detail: a.Image}
 		want, have := 0, 0
 		for _, sv := range a.Services {
-			ms := mapService{Name: sv.Name, Domains: sv.Domains, TCPPort: sv.TCPPort, Count: sv.Count, Running: running[sv.Name],
-				Internal: len(sv.Domains) == 0 && sv.TCPPort == 0}
+			ms := mapService{Name: sv.Name, Domains: sv.Domains, TCPPort: sv.TCPPort, UDPPort: sv.UDPPort, Count: sv.Count, Running: running[sv.Name],
+				Internal: len(sv.Domains) == 0 && !sv.Layer4()}
 			n.Services = append(n.Services, ms)
 			want += sv.Count
 			have += ms.Running
@@ -167,9 +168,9 @@ func (s *Server) buildServiceMap(ctx context.Context, id identity, p *app.Projec
 				b.node(mapNode{ID: "edge", Kind: "edge", Name: "Edge"})
 				b.edge("edge", a.ID, "route", d, sv.Name)
 			}
-			if sv.TCPPort > 0 {
+			for _, p := range sv.EdgePorts() {
 				b.node(mapNode{ID: "edge", Kind: "edge", Name: "Edge"})
-				b.edge("edge", a.ID, "route", "tcp :"+strconv.Itoa(sv.TCPPort), sv.Name)
+				b.edge("edge", a.ID, "route", p.Proto+" :"+strconv.Itoa(p.Port), sv.Name)
 			}
 		}
 		n.Status = mapStatus(want, have)

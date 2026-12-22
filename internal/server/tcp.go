@@ -6,8 +6,9 @@ import (
 	"github.com/pipozzz/flotila/internal/app"
 )
 
-// tcpPorts maps the edge TCP ports in use to the app that holds each one.
-// except is left out (the app being saved).
+// tcpPorts maps the edge ports in use (tcp_port and udp_port: one range,
+// a port belongs to one service whatever its protocol) to the app that
+// holds each one. except is left out (the app being saved).
 func (s *Server) tcpPorts(except string) (map[int]string, error) {
 	ids, err := s.store.List()
 	if err != nil {
@@ -23,22 +24,20 @@ func (s *Server) tcpPorts(except string) (map[int]string, error) {
 			continue // deleted meanwhile
 		}
 		for _, sv := range a.Services {
-			if sv.TCPPort > 0 {
-				used[sv.TCPPort] = id
+			for _, p := range sv.EdgePorts() {
+				used[p.Port] = id
 			}
 		}
 	}
 	return used, nil
 }
 
-// checkTCPPorts refuses a tcp_port another app already publishes: the edge
-// listens once per port.
+// checkTCPPorts refuses a tcp_port or udp_port another app already
+// publishes: the edge listens once per port.
 func (s *Server) checkTCPPorts(a *app.App) error {
-	var mine []int
+	var mine []app.EdgePort
 	for _, sv := range a.Services {
-		if sv.TCPPort > 0 {
-			mine = append(mine, sv.TCPPort)
-		}
+		mine = append(mine, sv.EdgePorts()...)
 	}
 	if len(mine) == 0 {
 		return nil
@@ -48,14 +47,14 @@ func (s *Server) checkTCPPorts(a *app.App) error {
 		return err
 	}
 	for _, p := range mine {
-		if other, ok := used[p]; ok {
-			return fmt.Errorf("tcp_port %d is used by %s", p, other)
+		if other, ok := used[p.Port]; ok {
+			return fmt.Errorf("%s %d is used by %s", p.Field(), p.Port, other)
 		}
 	}
 	return nil
 }
 
-var errNoTCPPort = fmt.Errorf("no free tcp_port left (%d-%d)", app.TCPPortMin, app.TCPPortMax)
+var errNoTCPPort = fmt.Errorf("no free edge port left for tcp_port or udp_port (%d-%d)", app.TCPPortMin, app.TCPPortMax)
 
 // freeTCPPort picks the lowest port not in used and marks it used.
 func freeTCPPort(used map[int]string, owner string) (int, error) {

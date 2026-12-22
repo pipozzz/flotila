@@ -30,7 +30,7 @@ func (sv *Service) DropDomainSettings() []string {
 	if drop("basic_auth", len(sv.BasicAuth) > 0) {
 		sv.BasicAuth = nil
 	}
-	if drop("allow_ips", len(sv.AllowIPs) > 0 && sv.TCPPort == 0) {
+	if drop("allow_ips", len(sv.AllowIPs) > 0 && !sv.Layer4()) {
 		sv.AllowIPs = nil
 	}
 	if drop("maintenance", sv.Maintenance != nil) {

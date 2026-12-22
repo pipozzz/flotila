@@ -697,14 +697,18 @@ func (s *Server) copyEnvironment(r *http.Request, p *app.Project, from, to strin
 		c.Services, dropped = copyServices(a, opts)
 		droppedBy[a.Name] = dropped
 		for i := range c.Services {
-			// A TCP service gets its own port, as web services get their own domains.
-			if c.Services[i].TCPPort > 0 {
+			// A TCP or UDP service gets its own ports, as web services get
+			// their own domains.
+			for _, p := range []*int{&c.Services[i].TCPPort, &c.Services[i].UDPPort} {
+				if *p == 0 {
+					continue
+				}
 				if tcpUsed == nil {
 					if tcpUsed, err = s.tcpPorts(""); err != nil {
 						return nil, 502, err
 					}
 				}
-				if c.Services[i].TCPPort, err = freeTCPPort(tcpUsed, newID(a.Name)); err != nil {
+				if *p, err = freeTCPPort(tcpUsed, newID(a.Name)); err != nil {
 					return nil, 409, err
 				}
 			}
@@ -783,7 +787,7 @@ func copyServices(a *app.App, opts copyOpts) ([]app.Service, []string) {
 		sv := &svcs[i]
 		note := func(d string) { dropped = append(dropped, "service "+sv.Name+": "+d) }
 		sv.Domains = nil
-		if opts.Domains != nil && sv.Port > 0 && sv.TCPPort == 0 {
+		if opts.Domains != nil && sv.Port > 0 && !sv.Layer4() {
 			sv.Domains = opts.Domains(a.Name, sv.Name)
 		}
 		if len(sv.Domains) == 0 {

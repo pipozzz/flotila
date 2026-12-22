@@ -486,7 +486,7 @@
                     {#if s.sleep_after && can.deploy(id)}
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={app.sleeping?.[s.name] ? 'Start its instances now' : 'Scale it to 0 now; the next request wakes it'} onclick={() => setSleep(s, !app.sleeping?.[s.name])}>{app.sleeping?.[s.name] ? 'Wake' : 'Sleep now'}</button>
                     {/if}
-                    {#if s.domains?.length && !s.tcp_port && can.deploy(id)}
+                    {#if s.domains?.length && !s.tcp_port && !s.udp_port && can.deploy(id)}
                       <button type="button" class="btn-ghost h-7 text-[12px]" disabled={busy} title={s.maintenance?.enabled ? 'Proxy to the app again' : 'The edge shows a maintenance page instead of the app'} onclick={() => setMaint(s, !s.maintenance?.enabled)}>{s.maintenance?.enabled ? 'End maintenance' : 'Maintenance'}</button>
                     {/if}
                     {#if live}<Pips running={live.running} count={live.count} />{/if}
@@ -497,10 +497,11 @@
                     {:else if can.deploy(id)}<Scale {id} service={s.name} count={s.count ?? live?.count ?? 1} max={s.volumes?.length ? 1 : 100} onsaved={reload} />{/if}
                   </span>
                 </div>
-                {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port}
+                {#if s.domains?.length || s.command || s.volumes?.length || s.files?.length || s.sidecars?.length || s.health_path || s.health || s.redirect_from?.length || s.tcp_port || s.udp_port}
                   <div class="flex flex-wrap gap-1.5 px-5 pb-4 text-[12px]">
                     {#each s.domains ?? [] as d}<a href="https://{d}{s.path ?? ''}" target="_blank" rel="noopener" class="chip hover:text-ink" title={s.path ? `Only ${s.path} and below${s.strip_prefix ? ', the prefix stripped' : ''}` : undefined}><Icon name="globe" class="size-3" />{d}{#if s.path}<span class="text-accent">{s.path}</span>{/if}</a>{/each}
                     {#if s.tcp_port}<span class="chip mono" title="Plain TCP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge :{s.tcp_port} → :{s.port}</span>{/if}
+                    {#if s.udp_port}<span class="chip mono" title="UDP on every edge node, to port {s.port}"><Icon name="terminal" class="size-3" />edge udp/:{s.udp_port} → :{s.port}</span>{/if}
                     {#each s.redirect_from ?? [] as d}<span class="chip mono" title="Redirects (308) to {s.domains?.[0]}">{d} → {s.domains?.[0]}</span>{/each}
                     {#if s.allow_ips?.length}<span class="chip" title={s.allow_ips.join(', ')}><Icon name="shield" class="size-3" />allow {s.allow_ips.length === 1 ? s.allow_ips[0] : `${s.allow_ips.length} ranges`}</span>{/if}
                     {#if s.basic_auth?.length}<span class="chip" title={s.basic_auth.map((u) => u.user).join(', ')}><Icon name="key" class="size-3" />basic auth · {s.basic_auth.length} {s.basic_auth.length === 1 ? 'user' : 'users'}</span>{/if}

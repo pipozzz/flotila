@@ -28,6 +28,8 @@ const (
 	RedirectTag = "flotila.redirect="
 	// TCPTag: "flotila.tcp=<port>", a TCP service the edge listens for.
 	TCPTag = "flotila.tcp="
+	// UDPTag: "flotila.udp=<port>", a UDP service the edge listens for.
+	UDPTag = "flotila.udp="
 	// CanaryTag marks the new instances of a canary or blue-green service
 	// while they wait for promotion (Nomad's canary_tags); the edge gives
 	// them the service's canary weight (meta flotila_weight, or the edge
@@ -208,8 +210,17 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			tags = append(tags, TCPTag+strconv.Itoa(sv.TCPPort))
 			check = api.ServiceCheck{Type: "tcp", Interval: 10 * time.Second, Timeout: 3 * time.Second}
 		}
+		checks := []api.ServiceCheck{check}
+		if sv.UDPPort > 0 {
+			tags = append(tags, UDPTag+strconv.Itoa(sv.UDPPort))
+			if sv.TCPPort == 0 {
+				// Nomad and Consul cannot check UDP: without a check of its
+				// own, an instance counts as healthy while it runs.
+				checks = nil
+			}
+		}
 		if sv.Check != nil {
-			check = healthCheck(&sv)
+			checks = []api.ServiceCheck{healthCheck(&sv)}
 		}
 		meta := edgeMeta(&sv)
 		var canaryTags []string
@@ -229,7 +240,7 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			// routes to an unhealthy instance (Nomad service discovery would).
 			Provider: "consul",
 			Tags:     tags,
-			Checks:   []api.ServiceCheck{check},
+			Checks:   checks,
 		}}
 	} else if sv.Check != nil {
 		// A worker with a command check: a Consul service without a port

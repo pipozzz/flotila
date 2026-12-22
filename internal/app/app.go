@@ -177,6 +177,11 @@ type Service struct {
 	// HTTP (SSH, MQTT, a database): TCPPortMin-TCPPortMax, unique in the
 	// cluster. allow_ips applies; domains and basic auth do not.
 	TCPPort int `json:"tcp_port,omitempty"`
+	// UDPPort publishes Port as UDP on every edge node (game servers, DNS,
+	// WireGuard): the same range, unique in the cluster and never a port
+	// a TCP service holds. allow_ips applies; domains and basic auth do
+	// not. Without a health check of its own the service has none.
+	UDPPort int `json:"udp_port,omitempty"`
 	// Deploy: rolling (default), canary or blue_green (deploy.go).
 	Deploy *DeployStrategy `json:"deploy,omitempty"`
 	// SleepAfter (a service with domains): scale it to 0 after this long
@@ -225,7 +230,7 @@ type Service struct {
 	Sidecars []Sidecar `json:"sidecars,omitempty"`
 }
 
-// The range bootstrap.sh opens on edge nodes for TCP services: below
+// The range bootstrap.sh opens on edge nodes for TCP and UDP services: below
 // Nomad's dynamic ports (20000-32000) and clear of the system's own.
 const (
 	TCPPortMin = 10000
@@ -487,6 +492,20 @@ func (sv *Service) validate() []error {
 			errs = append(errs, errors.New(pre+"requests_per_second needs domains"))
 		}
 	}
+	if sv.UDPPort != 0 {
+		switch {
+		case sv.UDPPort < TCPPortMin || sv.UDPPort > TCPPortMax:
+			errs = append(errs, fmt.Errorf(pre+"udp_port must be %d-%d", TCPPortMin, TCPPortMax))
+		case sv.Port == 0:
+			errs = append(errs, errors.New(pre+"udp_port needs a port"))
+		case sv.UDPPort == sv.TCPPort:
+			errs = append(errs, errors.New(pre+"udp_port and tcp_port must differ"))
+		case len(sv.Domains) > 0 || len(sv.BasicAuth) > 0 || len(sv.RedirectFrom) > 0:
+			errs = append(errs, errors.New(pre+"a UDP service has no domains, basic_auth or redirect_from"))
+		case sv.Autoscale != nil && sv.Autoscale.RPS > 0:
+			errs = append(errs, errors.New(pre+"requests_per_second needs domains"))
+		}
+	}
 	errs = append(errs, sv.validateHealth(pre)...)
 	if sv.Count < 0 || sv.Count > 100 {
 		errs = append(errs, errors.New(pre+"count must be 0-100"))
@@ -704,8 +723,8 @@ func (a *App) Defaults() {
 		if sv.MemoryMB == 0 {
 			sv.MemoryMB = DefaultMemoryMB
 		}
-		if sv.TCPPort > 0 {
-			sv.Health = "" // a TCP check
+		if sv.Layer4() {
+			sv.Health = "" // a TCP check, or none for UDP only
 		} else if sv.Health == "" && sv.Port > 0 {
 			sv.Health = "/"
 		}
@@ -873,10 +892,13 @@ func (a *App) Validate() error {
 			errs = append(errs, fmt.Errorf("service %q twice", sv.Name))
 		}
 		seenSvc[sv.Name] = true
-		if sv.TCPPort > 0 && seenTCP[sv.TCPPort] {
-			errs = append(errs, fmt.Errorf("tcp_port %d twice", sv.TCPPort))
+		// One edge port, one service: TCP and UDP ports share the range.
+		for _, p := range sv.EdgePorts() {
+			if seenTCP[p.Port] {
+				errs = append(errs, fmt.Errorf("%s %d twice", p.Field(), p.Port))
+			}
+			seenTCP[p.Port] = true
 		}
-		seenTCP[sv.TCPPort] = true
 	}
 	errs = append(errs, a.validateRoutes()...)
 	errs = append(errs, a.validateDepends()...)

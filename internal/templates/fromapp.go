@@ -211,6 +211,10 @@ func FromApp(a *app.App, dbs map[string]*app.Database, o FromAppOptions) (*Draft
 			d.Notes = append(d.Notes, fmt.Sprintf("service %s: tcp_port %d is unique in the cluster: left out", sv.Name, sv.TCPPort))
 			sv.TCPPort = 0
 		}
+		if sv.UDPPort != 0 {
+			d.Notes = append(d.Notes, fmt.Sprintf("service %s: udp_port %d is unique in the cluster: left out", sv.Name, sv.UDPPort))
+			sv.UDPPort = 0
+		}
 		if len(sv.BasicAuth) > 0 {
 			d.Notes = append(d.Notes, "service "+sv.Name+": basic_auth (password hashes) left out")
 			sv.BasicAuth = nil

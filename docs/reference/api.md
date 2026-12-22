@@ -100,7 +100,8 @@ GET    /api/edge                 edge nodes (health, Caddy allocation), image, h
                                  [The Edge page](/guide/edge#the-edge-page)
 GET    /api/edge/routes          {"routes":[{domain,path,strip_prefix,kind:app|redirect|status,app,service,…,conflict,
                                  headers (count set/removed),security_headers,cors (origins),
-                                 redirects,rewrites,limits}],"tcp":[…]} (admin)
+                                 redirects,rewrites,limits}],"tcp":[{port,protocol:tcp|udp,app,
+                                 service,target_port,allow_ips,running,count}]} (admin)
 GET    /api/edge/certificates    ?refresh=true: each domain's certificate as served by a healthy
                                  edge node (status ok|expiring|expired|untrusted|mismatch|missing|
                                  pending, source acme|uploaded, certificate_id, fingerprint,
@@ -544,6 +545,10 @@ PUT    /api/apps/{id}            create/update + deploy; omitted "env"/"backup" 
                                  [Edge](/guide/edge#maintenance-and-error-pages)
                                  TCP services: "port" + "tcp_port" (10000-10999, unique in the
                                  cluster: 409 if taken), "allow_ips"; see [Edge](/guide/edge#tcp-services)
+                                 UDP services: "port" + "udp_port" (the same range, one service
+                                 per port whether TCP or UDP: 409 if taken, 422 when it equals
+                                 the service's tcp_port; no health check unless "health" is
+                                 set), "allow_ips"; see [Edge](/guide/edge#udp-services)
                                  every service: "start_timeout":"5m" (1m-30m, default 3m; at least
                                  10m on the app's first deploy), "deploy":{"strategy":"rolling"|"canary"|
                                  "blue_green","weight":0-100,"auto_promote_seconds":30-86400};

@@ -71,7 +71,7 @@
     <dl class="mt-5 grid gap-3 sm:grid-cols-4">
       <div class="card p-4"><dt class="text-[12px] text-muted">Edge nodes</dt><dd class="mt-1 text-[20px] font-semibold">{edge.nodes.filter((n) => n.healthy).length}<span class="text-[14px] font-normal text-faint"> / {edge.nodes.length} healthy</span></dd></div>
       <div class="card p-4"><dt class="text-[12px] text-muted">Image</dt><dd class="mono mt-1 truncate text-[13.5px] font-medium" title={edge.image}>{edge.installed ? (edge.image_version ?? edge.image ?? '—') : 'not installed'}</dd>{#if edge.installed}<dd class="mt-0.5 text-[11.5px] text-faint">job v{edge.job_version} · {edge.status} · https :{edge.https_port}</dd>{/if}</div>
-      <div class="card p-4"><dt class="text-[12px] text-muted">Domains</dt><dd class="mt-1 text-[20px] font-semibold">{routes?.routes.length ?? '…'}</dd>{#if routes?.tcp.length}<dd class="mt-0.5 text-[11.5px] text-faint">+ {routes.tcp.length} TCP ports</dd>{/if}</div>
+      <div class="card p-4"><dt class="text-[12px] text-muted">Domains</dt><dd class="mt-1 text-[20px] font-semibold">{routes?.routes.length ?? '…'}</dd>{#if routes?.tcp.length}<dd class="mt-0.5 text-[11.5px] text-faint">+ {routes.tcp.length} TCP/UDP ports</dd>{/if}</div>
       <div class="card p-4"><dt class="text-[12px] text-muted">Certificates</dt>
         <dd class="mt-1 flex flex-wrap gap-1">{#if certs === null || certsLoading}<span class="text-[13px] text-faint">checking…</span>{:else if !certCounts.length}<span class="text-[13px] text-faint">—</span>{:else}{#each certCounts as [st, n] (st)}<span class="rounded-md px-1.5 py-0.5 text-[12px] font-semibold {certTone[st]}">{n} {certLabel[st].toLowerCase()}</span>{/each}{/if}</dd></div>
     </dl>
@@ -196,10 +196,10 @@
       </div>
       {#if routes?.tcp.length}
         <div class="border-t border-line px-5 py-3">
-          <p class="text-[12.5px] font-medium">TCP ports <span class="font-normal text-muted">(on every edge node)</span></p>
+          <p class="text-[12.5px] font-medium">TCP and UDP ports <span class="font-normal text-muted">(on every edge node)</span></p>
           <ul class="mt-1.5 grid gap-1 text-[12.5px]">
-            {#each routes.tcp as t (t.port)}
-              <li><span class="mono font-medium">:{t.port}</span> → <a class="mono hover:text-accent" href={href.app(t.app)}>{short(t.app)}</a> <span class="text-faint">· {t.service}:{t.target_port}{t.allow_ips ? ` · ${t.allow_ips} IP rules` : ''}</span> <span class={t.running < t.count ? 'text-warn' : 'text-muted'}>{t.running}/{t.count}</span></li>
+            {#each routes.tcp as t (`${t.protocol}:${t.port}:${t.app}`)}
+              <li><span class="mr-1 rounded bg-surface-3 px-1 text-[10.5px] font-semibold uppercase text-muted">{t.protocol ?? 'tcp'}</span><span class="mono font-medium">:{t.port}</span> → <a class="mono hover:text-accent" href={href.app(t.app)}>{short(t.app)}</a> <span class="text-faint">· {t.service}:{t.target_port}{t.allow_ips ? ` · ${t.allow_ips} IP rules` : ''}</span> <span class={t.running < t.count ? 'text-warn' : 'text-muted'}>{t.running}/{t.count}</span></li>
             {/each}
           </ul>
         </div>

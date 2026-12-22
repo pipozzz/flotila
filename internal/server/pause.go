@@ -177,9 +177,9 @@ func (s *Server) resume(id, by string, now time.Time) (*app.App, error) {
 }
 
 // pausedDomains are the domains of a service the edge answers while its
-// app is paused (TCP services have no page).
+// app is paused (TCP and UDP services have no page).
 func pausedDomains(sv *app.Service) []string {
-	if sv.Port == 0 || sv.TCPPort != 0 {
+	if sv.Port == 0 || sv.Layer4() {
 		return nil
 	}
 	return sv.Domains

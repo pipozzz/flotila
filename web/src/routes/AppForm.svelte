@@ -144,6 +144,9 @@
   const redirCodes = [301, 302, 307, 308]
   const referrerPolicies = ['no-referrer', 'no-referrer-when-downgrade', 'origin', 'origin-when-cross-origin', 'same-origin', 'strict-origin', 'strict-origin-when-cross-origin', 'unsafe-url']
   const pageHint = { 502: 'the app answered with something invalid', 503: 'no instance is healthy or reachable', 504: 'the app took too long' }
+  // A TCP / UDP service's public ports: an empty number input is off.
+  const portSet = (p) => p !== null && p !== undefined && p !== ''
+  const edgePorts = (x) => [x.tcp_port, x.udp_port].filter(portSet).map(Number)
   const svc = (s = {}) => ({
     key: ++seq, name: s.name ?? '', web: s.port ? true : s.name === undefined, port: s.port ?? 8080,
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
@@ -153,7 +156,7 @@
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
     rl: { on: !!s.rate_limit, requests: s.rate_limit?.requests ?? 100, per: s.rate_limit?.per ?? '1m', paths: s.rate_limit?.paths ?? [] },
-    tcp: !!s.tcp_port, tcp_port: s.tcp_port ?? 10000,
+    tcp: !!(s.tcp_port || s.udp_port), tcp_port: s.tcp_port ?? (s.udp_port ? null : 10000), udp_port: s.udp_port ?? null,
     pl: { pool: s.placement?.pool ?? '', prefer: !!s.placement?.prefer, spread: s.placement?.spread ?? '' },
     sleep: { on: !!s.sleep_after, after: s.sleep_after ?? '30m' },
     maint: { on: !!s.maintenance?.enabled, message: s.maintenance?.message ?? '', allow_ips: s.maintenance?.allow_ips ?? [] },
@@ -328,8 +331,16 @@
       else if (s.web && !s.tcp && s.vf.on && s.vf.status !== '' && !(+s.vf.status >= 100 && +s.vf.status <= 599)) e[`s${i}.vf`] = 'Status: an HTTP status, 100–599 (empty = any 2xx or 3xx).'
       if (s.web && !s.tcp && s.slo.on && !s.slo.availOn && !s.slo.latOn) e[`s${i}.slo`] = 'Pick availability, latency or both.'
       else if (s.web && !s.tcp && s.slo.on && !(s.domains ?? []).length) e[`s${i}.slo`] = 'Objectives are measured at the edge: give the service a domain.'
-      if (s.web && s.tcp && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
-      else if (s.web && s.tcp && services.some((x, k) => k < i && x.web && x.tcp && +x.tcp_port === +s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
+      if (s.web && s.tcp) {
+        // TCP and UDP ports share one range: a port belongs to one service.
+        const taken = (p) => services.some((x, k) => k < i && x.web && x.tcp && edgePorts(x).includes(+p))
+        if (!portSet(s.tcp_port) && !portSet(s.udp_port)) e[`s${i}.tcp`] = 'Give a TCP port, a UDP port or both.'
+        else if (portSet(s.tcp_port) && !(s.tcp_port >= 10000 && s.tcp_port <= 10999)) e[`s${i}.tcp`] = 'Public port 10000–10999.'
+        else if (portSet(s.tcp_port) && taken(s.tcp_port)) e[`s${i}.tcp`] = 'Another service uses this port.'
+        if (portSet(s.udp_port) && !(s.udp_port >= 10000 && s.udp_port <= 10999)) e[`s${i}.udp`] = 'Public port 10000–10999.'
+        else if (portSet(s.udp_port) && +s.udp_port === +s.tcp_port && portSet(s.tcp_port)) e[`s${i}.udp`] = 'TCP and UDP need different public ports.'
+        else if (portSet(s.udp_port) && taken(s.udp_port)) e[`s${i}.udp`] = 'Another service uses this port.'
+      }
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
       if (s.memmax.on && !(Number.isInteger(+s.memmax.mb) && +s.memmax.mb >= +s.memory_mb && +s.memmax.mb <= 65536)) e[`s${i}.memmax`] = 'At least the memory reserved, at most 65536 MB.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
@@ -551,7 +562,9 @@
       if (deps.length) o.depends_on = deps
       if (s.pl.pool || s.pl.spread) o.placement = { ...(s.pl.pool ? { pool: s.pl.pool } : {}), ...(s.pl.pool && s.pl.prefer ? { prefer: true } : {}), ...(s.pl.spread ? { spread: s.pl.spread } : {}) }
       if (s.web && s.tcp) {
-        o.port = +s.port; o.tcp_port = +s.tcp_port
+        o.port = +s.port
+        if (portSet(s.tcp_port)) o.tcp_port = +s.tcp_port
+        if (portSet(s.udp_port)) o.udp_port = +s.udp_port
         if (s.allow_ips.length) o.allow_ips = s.allow_ips
       } else if (s.web) {
         o.port = +s.port; o.health_path = s.health_path || '/'
@@ -894,7 +907,7 @@
                   <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.tcp && s.web ? 'terminal' : s.web ? 'globe' : 'cpu'} /></span>
                   <span class="min-w-0">
                     <span class="block truncate text-[14.5px] font-semibold">{s.name || 'new service'}</span>
-                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `TCP :${s.tcp_port} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
+                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `${[portSet(s.tcp_port) ? `TCP :${s.tcp_port}` : '', portSet(s.udp_port) ? `UDP :${s.udp_port}` : ''].filter(Boolean).join(' + ')} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
                   </span>
                   {#if tried && Object.keys(errors).some((k) => k.startsWith(`s${i}.`))}<span class="ml-1 size-1.5 rounded-full bg-bad"></span>{/if}
                   <span class="ml-auto text-faint transition-transform {s.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
@@ -911,7 +924,7 @@
                   <div>
                     <p class="mb-1.5 text-[13px] font-medium">Type</p>
                     <div class="flex h-10 rounded-lg border border-line bg-surface p-0.5" role="radiogroup" aria-label="Service type">
-                      {#each [[true, false, 'Web (HTTP)', 'globe'], [true, true, 'TCP', 'terminal'], [false, false, 'Worker', 'cpu']] as [w, t, l, ic]}
+                      {#each [[true, false, 'Web (HTTP)', 'globe'], [true, true, 'TCP / UDP', 'terminal'], [false, false, 'Worker', 'cpu']] as [w, t, l, ic]}
                         {@const on = s.web === w && (!w || s.tcp === t)}
                         <button type="button" role="radio" aria-checked={on} onclick={() => { s.web = w; s.tcp = t }}
                           class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium {on ? 'bg-surface-3 text-ink' : 'text-muted hover:text-ink'}"><Icon name={ic} class="size-3.5" />{l}</button>
@@ -920,8 +933,11 @@
                   </div>
                   {#if s.web && s.tcp}
                     <Field label="Port" id="s{s.key}-port" error={err(`s${i}.port`)} hint="Where the service listens."><input id="s{s.key}-port" class="input mono" type="number" min="1" max="65535" bind:value={s.port} aria-invalid={!!err(`s${i}.port`)} /></Field>
-                    <Field label="Public port" id="s{s.key}-tcp" error={err(`s${i}.tcp`)} hint="Every edge node forwards it here, plain TCP. 10000–10999, one service per port in the cluster.">
-                      <input id="s{s.key}-tcp" class="input mono" type="number" min="10000" max="10999" bind:value={s.tcp_port} aria-invalid={!!err(`s${i}.tcp`)} />
+                    <Field label="Public TCP port" id="s{s.key}-tcp" error={err(`s${i}.tcp`)} optional hint="Every edge node forwards it here, plain TCP. 10000–10999, one service per port in the cluster.">
+                      <input id="s{s.key}-tcp" class="input mono" type="number" min="10000" max="10999" bind:value={s.tcp_port} placeholder="none" aria-invalid={!!err(`s${i}.tcp`)} />
+                    </Field>
+                    <Field label="Public UDP port" id="s{s.key}-udp" error={err(`s${i}.udp`)} optional hint="UDP datagrams (DNS, game servers, WireGuard) from every edge node; not the TCP port's number.">
+                      <input id="s{s.key}-udp" class="input mono" type="number" min="10000" max="10999" bind:value={s.udp_port} placeholder="none" aria-invalid={!!err(`s${i}.udp`)} />
                     </Field>
                     <div class="sm:col-span-2">
                       <Field label="Allow only from" id="s{s.key}-tips" optional hint="IP addresses or CIDR ranges; the edge closes other connections. Empty = everyone.">
@@ -1399,7 +1415,7 @@
                     <Toggle id="s{s.key}-hc" bind:checked={s.hc.on} label="Custom health check" />
                     <div class="min-w-0 flex-1">
                       <label for="s{s.key}-hc" class="text-[13px] font-medium">Custom health check</label>
-                      <p class="mt-0.5 text-[12px] text-muted">{s.web ? (s.tcp ? 'Instead of a TCP connect' : 'Instead of a GET on the health path') : 'A worker has none by default'}: HTTP with headers, TCP, gRPC health or a command in the container. The edge routes only to instances that pass, and a deploy waits for them.</p>
+                      <p class="mt-0.5 text-[12px] text-muted">{s.web ? (s.tcp ? (portSet(s.tcp_port) ? 'Instead of a TCP connect' : 'UDP has no check by default (healthy while running)') : 'Instead of a GET on the health path') : 'A worker has none by default'}: HTTP with headers, TCP, gRPC health or a command in the container. The edge routes only to instances that pass, and a deploy waits for them.</p>
                       {#if s.hc.on}
                         {#if err(`s${i}.hc`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.hc`)}</p>{/if}
                         <div class="mt-3 grid gap-3 sm:grid-cols-3">

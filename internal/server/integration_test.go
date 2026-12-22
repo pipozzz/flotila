@@ -17570,6 +17570,69 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("udp service", func(t *testing.T) {
+		// A service's udp_port: validation, one edge port per service across
+		// TCP and UDP, the flotila.udp tag without a check (healthy while it
+		// runs), the Edge page's list and a clone's own port. The listener in
+		// the edge's template is covered by render's TestLayer4Template; no
+		// datagram goes through a running edge here.
+		root.t = t
+		const pr = "itudp"
+		id, other, tcpID, qa := pr+"--prod--dns", pr+"--prod--dns2", pr+"--prod--ssh", pr+"--qa--dns"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod", "qa"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, a := range []string{id, other, tcpID, qa} {
+			defer root.call("DELETE", "/api/apps/"+a, nil)
+		}
+		spec := func(extra map[string]any) map[string]any {
+			sv := map[string]any{"name": "dns", "port": 5353, "count": 1, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}
+			maps.Copy(sv, extra)
+			return map[string]any{"image": "busybox:1.37", "services": []any{sv}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"udp_port": 9000}))
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"udp_port": 10850, "tcp_port": 10850}))
+		root.must(422, "PUT", "/api/apps/"+id, spec(map[string]any{"udp_port": 10850, "domains": []string{"dns.it.localhost"}}))
+		mine := spec(map[string]any{"udp_port": 10850, "allow_ips": []string{"10.0.0.0/8"}})
+		root.must(200, "PUT", "/api/apps/"+id, mine)
+		root.must(200, "PUT", "/api/apps/"+id, mine) // its own port
+		root.must(409, "PUT", "/api/apps/"+other, spec(map[string]any{"udp_port": 10850}))
+		root.must(409, "PUT", "/api/apps/"+tcpID, spec(map[string]any{"tcp_port": 10850})) // one range for both
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sv := job.TaskGroups[0].Services[0]
+		if !slices.Contains(sv.Tags, "flotila.udp=10850") || len(sv.Checks) != 0 || sv.Meta["flotila_allow"] != "10.0.0.0/8" {
+			t.Fatalf("service %v %v %+v", sv.Tags, sv.Meta, sv.Checks)
+		}
+		if a := root.must(200, "GET", "/api/apps/"+id, nil); get(a, "app", "services", 0, "udp_port") != 10850.0 || get(a, "app", "services", 0, "health_path") != nil {
+			t.Fatalf("app %v", a)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+		var listed bool
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "tcp").([]any) {
+			if get(r, "app") == id {
+				listed = get(r, "protocol") == "udp" && get(r, "port") == 10850.0 && get(r, "target_port") == 5353.0 && get(r, "allow_ips") == 1.0
+			}
+		}
+		if !listed {
+			t.Fatalf("edge routes: %v", root.must(200, "GET", "/api/edge/routes", nil))
+		}
+		// A clone gets a free port of its own.
+		root.must(200, "POST", "/api/apps/"+id+"/clone", map[string]any{"environment": "qa"})
+		got, err := s.store.Get(qa)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := got.Services[0].UDPPort; p == 10850 || p < app.TCPPortMin || p > app.TCPPortMax {
+			t.Fatalf("clone's udp_port %d", p)
+		}
+		root.must(204, "DELETE", "/api/apps/"+qa, nil)
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/apps/"+other, spec(map[string]any{"udp_port": 10850})) // free again
+		root.must(204, "DELETE", "/api/apps/"+other, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
