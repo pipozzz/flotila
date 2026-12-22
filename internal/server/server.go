@@ -373,6 +373,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/git/connections/{name}/branches", s.need(D, s.gitConnBranches))
 	mux.HandleFunc("GET /api/backups/copy", s.need(A, s.getBackupCopy))
 	mux.HandleFunc("PUT /api/backups/copy", s.need(A, s.putBackupCopy))
+	mux.HandleFunc("GET /api/backups/repositories", s.need(A, s.getBackupRepos))                   // backup repositories: checks and keys (admin)
+	mux.HandleFunc("PUT /api/backups/repositories/{repo}/check", s.need(A, s.putRepoCheck))        // check settings: enabled, schedule, read_data_percent
+	mux.HandleFunc("POST /api/backups/repositories/{repo}/check", s.need(A, s.runRepoCheck))       // run a check now
+	mux.HandleFunc("POST /api/backups/repositories/{repo}/rotate-key", s.need(A, s.rotateRepoKey)) // start a key rotation; the new password once
 	mux.HandleFunc("GET /api/registries", s.need(A, s.listRegistries))
 	mux.HandleFunc("PUT /api/registries/{host}", s.need(A, s.putRegistry))
 	mux.HandleFunc("DELETE /api/registries/{host}", s.need(A, s.deleteRegistry))

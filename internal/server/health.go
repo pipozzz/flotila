@@ -652,7 +652,21 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 		}
 	}
 	sort.Strings(none)
+	repoFails, err := s.repoCheckFailures()
+	if err != nil {
+		return []healthCheck{unknownCheck(id, cat, title, err)}
+	}
+	var repos []string
+	for _, repo := range render.Repos {
+		if run, ok := repoFails[repo]; ok {
+			repos = append(repos, fmt.Sprintf("repository %s: %s", repo, errSummary(run.Error)))
+		}
+	}
 	switch {
+	case len(repos) > 0:
+		c.Status = "fail"
+		c.Finding = "the last check of a backup repository failed: " + strings.Join(repos, "; ")
+		c.Hint = "open Backup repositories on the Components page for the check's output; a repository with damaged data does not restore everything"
 	case len(failed) > 0:
 		c.Status = "fail"
 		c.Finding = fmt.Sprintf("the last backup failed: %s", strings.Join(failed, ", "))
@@ -668,7 +682,7 @@ func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	default:
 		c.Finding = fmt.Sprintf("%d backup(s) scheduled, the last runs succeeded", covered)
 	}
-	c.Items = slices.Concat(failed, stale, none)
+	c.Items = slices.Concat(repos, failed, stale, none)
 	return []healthCheck{c}
 }
 

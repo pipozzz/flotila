@@ -1,5 +1,5 @@
 // Event types of the event log (GET /api/events) and how they look.
-export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring', 'slo_fast_burn', 'slo_slow_burn', 'budget', 'volume_high', 'quota_exceeded', 'db_wraparound', 'db_connections', 'db_long_transaction', 'db_replication_lag', 'cron_missed', 'cron_slow', 'log_match', 'metric']
+export const alertTypes = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring', 'slo_fast_burn', 'slo_slow_burn', 'budget', 'volume_high', 'quota_exceeded', 'db_wraparound', 'db_connections', 'db_long_transaction', 'db_replication_lag', 'cron_missed', 'cron_slow', 'backup_check_failed', 'log_match', 'metric']
 
 export const eventGroups = [
   { label: 'Changes', types: ['audit'] },
@@ -10,7 +10,7 @@ export const eventGroups = [
   { label: 'Security', types: ['vulnerabilities_found'] },
   { label: 'Jobs', types: ['backup_failed', 'cron_failed', 'drill_succeeded', 'drill_failed', 'db_maintenance_failed', 'db_refreshed', 'db_refresh_failed', 'db_imported', 'db_import_failed', 'db_updated', 'db_update_failed'] },
   { label: 'Apps and databases', types: ['app_sleep', 'app_wake', 'app_paused', 'app_resumed', 'db_failover', 'db_update_available'] },
-  { label: 'Cluster', types: ['node_maintenance'] },
+  { label: 'Cluster', types: ['node_maintenance', 'backup_key_rotation_started', 'backup_key_rotated', 'backup_key_rotation_failed'] },
   { label: 'Alerts', types: alertTypes },
 ]
 export const eventTypes = eventGroups.flatMap((g) => g.types)

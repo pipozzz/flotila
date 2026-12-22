@@ -2684,6 +2684,28 @@ upload and keep the repositories independent (either can be restored
 from, neither needs the other). PITR's WAL stream and drills stay on
 the first repository.
 
+- **Repository checks and key rotation** (`server/backuprepos.go`). A
+  check is a periodic job per repository rather than a step of the backup
+  jobs: `restic check` needs the repository to itself for a while and
+  reads data, so it runs once a week with a share of the packs
+  (`--read-data-subset`, a different share each run), and its runs are
+  recorded like drills (child jobs are garbage collected). A key rotation
+  is a state machine in a record, not one request: restic keys are
+  independent passwords for one master key, so the new key is added
+  first, the new password is stored, tasks that read the old one are
+  drained, and only then is the old key removed by its ID; until the last
+  step both open the repository, so a crash or a running backup at any
+  point leaves something that works, and every step is idempotent (the
+  add is skipped when the new password already opens the repository, the
+  removal when the key is gone). A failure while adding ends the rotation
+  with nothing stored; its password is kept and a retry reuses it, so no
+  key is left that nobody knows. The primary's password lives only in
+  `nomad/jobs`, which every restic job templates (change mode restart),
+  so storing it there is the re-render; the copy's keys are copied into
+  job variables, so those jobs are synced again. The new password is
+  returned once: flotila cannot update `bootstrap.sh`'s
+  `/etc/flotila/backup.env`, which disaster recovery reads.
+
 
 ### Scheduled scaling
 

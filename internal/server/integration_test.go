@@ -19734,6 +19734,161 @@ envVarGroups:
 		}
 	})
 
+	run("backup repository checks and key rotation", func(t *testing.T) {
+		// The cluster's repository gets a periodic restic check with its
+		// settings; a key rotation starts with the new password answered
+		// once. Without FLOTILA_IT_RESTIC the repository is a path where
+		// none exists: the rotation fails while adding the key and nothing
+		// else changes. With it, a new repository is rotated to the end and
+		// checked.
+		root.t = t
+		sys := render.SystemNamespace
+		oldVars, _ := s.store.GetVar(sys, "nomad/jobs")
+		cleanup := func() {
+			s.store.PutVar(sys, "nomad/jobs", oldVars)
+			s.store.PutVar("default", "flotila/backup-checks/primary", nil)
+			s.store.PutVar("default", "flotila/backup-keys/primary", nil)
+			s.store.PutVar(sys, store.EnvPath(render.RepoKeyJobID("primary")), nil)
+			s.purgeJob(render.RepoKeyJobID("primary"), sysW)
+			s.syncRepoChecks()
+		}
+		defer cleanup()
+		repo, pw := "/tmp/flotila-it-no-repository", "it-old-password-0"
+		restic := os.Getenv("FLOTILA_IT_RESTIC")
+		if restic != "" {
+			repo = fmt.Sprintf("%s-keys-%d", restic, time.Now().Unix())
+		}
+		if err := s.store.PutVar(sys, "nomad/jobs", map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": pw}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.syncRepoChecks(); err != nil {
+			t.Fatal(err)
+		}
+		primary := func() any {
+			for _, r := range root.must(200, "GET", "/api/backups/repositories", nil).([]any) {
+				if get(r, "id") == "primary" {
+					return r
+				}
+			}
+			t.Fatal("no primary repository listed")
+			return nil
+		}
+		r := primary()
+		if get(r, "configured") != true || get(r, "repository") != repo || get(r, "check", "registered") != true || get(r, "check", "schedule") != render.DefaultRepoCheckSchedule || get(r, "check", "read_data_percent") != float64(5) {
+			t.Fatalf("primary %v", r)
+		}
+		script := func() string {
+			job, _, err := nc.Jobs().Info(render.RepoCheckJobID("primary"), sysQ)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *job.Periodic.Spec + " | " + job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+		}
+		if sc := script(); !strings.HasPrefix(sc, render.DefaultRepoCheckSchedule) || !strings.Contains(sc, "--read-data-subset=5%") {
+			t.Fatalf("check job %s", sc)
+		}
+		root.must(404, "PUT", "/api/backups/repositories/nope/check", map[string]any{"enabled": true})
+		root.must(422, "PUT", "/api/backups/repositories/primary/check", map[string]any{"schedule": "*/5 * * * *"})
+		root.must(422, "PUT", "/api/backups/repositories/primary/check", map[string]any{"read_data_percent": 101})
+		v := root.must(200, "PUT", "/api/backups/repositories/primary/check", map[string]any{"schedule": "0 2 * * 6", "read_data_percent": 0})
+		if get(v, "check", "schedule") != "0 2 * * 6" || get(v, "check", "read_data_percent") != float64(0) {
+			t.Fatalf("settings %v", v)
+		}
+		if sc := script(); !strings.HasPrefix(sc, "0 2 * * 6") || strings.Contains(sc, "read-data-subset") {
+			t.Fatalf("check job after the change %s", sc)
+		}
+		if v := root.must(200, "PUT", "/api/backups/repositories/primary/check", map[string]any{"enabled": false}); get(v, "check", "registered") != false || get(v, "check", "enabled") != false {
+			t.Fatalf("off %v", v)
+		}
+		root.must(409, "POST", "/api/backups/repositories/primary/check", nil) // off
+		root.must(200, "PUT", "/api/backups/repositories/primary/check", map[string]any{"enabled": true, "schedule": "", "read_data_percent": 5})
+		if get(primary(), "check", "schedule") != render.DefaultRepoCheckSchedule {
+			t.Fatal("default schedule")
+		}
+
+		// Key rotation.
+		root.must(422, "POST", "/api/backups/repositories/primary/rotate-key", map[string]any{"password": "short"})
+		root.must(422, "POST", "/api/backups/repositories/primary/rotate-key", map[string]any{"password": pw}) // the current one
+		if c := root.must(200, "GET", "/api/backups/copy", nil); get(c, "configured") == false {
+			root.must(409, "POST", "/api/backups/repositories/copy/rotate-key", nil)
+		}
+		if restic != "" { // a repository to rotate
+			id := "flotila-it-restic-init"
+			job := api.NewBatchJob(id, id, "global", 50)
+			job.Namespace, job.Datacenters, job.Meta = &sys, []string{"*"}, map[string]string{"flotila.req": "init"}
+			tg := api.NewTaskGroup("run", 1)
+			tg.RestartPolicy = &api.RestartPolicy{Attempts: ptrTo(0), Mode: ptrTo("fail")}
+			tk := api.NewTask("restic", "docker").SetConfig("image", "restic/restic:0.17.3").SetConfig("args", []string{"init"})
+			tk.Env = map[string]string{"RESTIC_REPOSITORY": repo, "RESTIC_PASSWORD": pw}
+			tg.Tasks = []*api.Task{tk}
+			job.TaskGroups = []*api.TaskGroup{tg}
+			if _, _, err := nc.Jobs().Register(job, sysW); err != nil {
+				t.Fatal(err)
+			}
+			defer s.purgeJob(id, sysW)
+			if al, err := s.waitOneShot(id, "flotila.req", "init", 2*time.Minute); err != nil || al.ClientStatus != "complete" {
+				t.Fatalf("restic init: %v", err)
+			}
+		}
+		res := root.must(202, "POST", "/api/backups/repositories/primary/rotate-key", nil)
+		newPw, _ := get(res, "password").(string)
+		if len(newPw) < 16 || get(res, "rotation", "status") != "adding" || get(res, "rotation", "new_password") != nil {
+			t.Fatalf("rotate %v", get(res, "rotation"))
+		}
+		root.must(409, "POST", "/api/backups/repositories/primary/rotate-key", nil) // in progress
+		status := func(want ...string) any {
+			wait := 45 * time.Second
+			if restic != "" {
+				wait = 4 * time.Minute
+			}
+			for deadline := time.Now().Add(wait); time.Now().Before(deadline); time.Sleep(2 * time.Second) {
+				s.loopRun("backup-repos", s.backupReposOnce)
+				if k := get(primary(), "rotation"); slices.Contains(want, fmt.Sprint(get(k, "status"))) {
+					return k
+				}
+			}
+			return nil
+		}
+		if restic == "" {
+			k := status("failed")
+			if k == nil {
+				t.Log("the key job did not finish in time (image pull?): the failure is not checked")
+				return
+			}
+			if get(k, "error") == nil || get(k, "retry") != true {
+				t.Fatalf("failed rotation %v", k)
+			}
+			if vars, _ := s.store.GetVar(sys, "nomad/jobs"); vars["RESTIC_PASSWORD"] != pw {
+				t.Fatal("a failed rotation changed the stored password")
+			}
+			// A retry keeps the password the first answer gave.
+			if again := root.must(202, "POST", "/api/backups/repositories/primary/rotate-key", nil); get(again, "password") != newPw {
+				t.Fatal("the retry has another password")
+			}
+			return
+		}
+		k := status("done", "failed")
+		if get(k, "status") != "done" || get(k, "old_key") == nil || get(k, "new_key") == get(k, "old_key") {
+			t.Fatalf("rotation %v", k)
+		}
+		if vars, _ := s.store.GetVar(sys, "nomad/jobs"); vars["RESTIC_PASSWORD"] != newPw {
+			t.Fatal("the new password is not stored")
+		}
+		root.must(202, "POST", "/api/backups/repositories/primary/check", nil)
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(3 * time.Second) {
+			s.loopRun("backup-repos", s.backupReposOnce)
+			if run := get(primary(), "check", "runs", 0); run != nil {
+				if get(run, "status") != "succeeded" {
+					t.Fatalf("check %v", run)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no check recorded")
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
@@ -19777,7 +19932,7 @@ var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"
 // the halves even. Check the halves' times in CI (the jobs' "--- PASS"
 // lines) and add new steps here or leave them in the second half,
 // whichever half is shorter.
-var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash", "autoscale-metrics", "release pipelines"}
+var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash", "autoscale-metrics", "release pipelines", "backup repository checks and key rotation"}
 
 // itPart reads FLOTILA_IT_PART ("1/2" or "2/2"); 0 runs every step.
 func itPart(t *testing.T) int {

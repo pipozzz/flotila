@@ -27,6 +27,7 @@ without polling the whole API.
 | `pipeline_promoted`, `pipeline_held` | a [release pipeline](/guide/promote#release-pipelines) promoted an app's image to the next stage, or holds it there after its soak (`name`: the app in the next stage, `detail`: the image and why) |
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
+| `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/databases#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |
@@ -48,7 +49,7 @@ without polling the whole API.
 | `db_updated`, `db_update_failed` | a database's minor version update finished or failed |
 | `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/databases#maintenance) failed |
 | `db_upgrade`, `db_upgrade_failed` | a [major version upgrade](/guide/databases#major-version-upgrades) started, was copied and checked, or failed |
-| `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
+| `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
 
 Everything except `audit` comes from the same loop that sends
 [notifications](/guide/notifications) (about every 20 seconds), so an event
