@@ -1001,7 +1001,17 @@ render.yaml → an app per service, crons joined to the app of the same
 code, Postgres/Key Value databases, `fromDatabase` links, `envVarGroups`,
 disks, plans as resources; `POST /api/import/heroku|render`, `flotila
 import heroku|render`, tabs on the import page `#/import?from=`;
-`server/paasimport.go`, `cmd/flotila/paasimport.go`, docs/guide/import.md).
+`server/paasimport.go`, `cmd/flotila/paasimport.go`, docs/guide/import.md);
+GPUs and ephemeral disk per service (a service's `gpu` `{count 1-8, vendor,
+model}` as the app task's `device "<vendor>/gpu"` (or `gpu`) with a
+`${device.model}` regexp constraint, `disk_mb` as the group's
+`ephemeral_disk`; putApp refuses a new or changed `gpu` no ready node has
+enough healthy devices for, from the node list with resources cached 30 s
+and re-read before a refusal; quotas `gpus`, pricing `gpu_hour` (730 h a
+month, `Cost.GPUs`), node devices with use on the Cluster page, explain
+names the devices on a device placement failure; Terraform `services.gpu`/
+`disk_mb`, `quota.gpus`; `app/gpu.go`, `render/gpu.go`, `server/gpu.go`,
+docs/guide/concepts.md).
 
 What is planned next: the open GitHub issues.
 

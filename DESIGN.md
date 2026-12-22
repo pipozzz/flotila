@@ -3025,6 +3025,24 @@ databases). Right-sizing a bursting service sizes the reservation from the
 bursting. Compose maps a reservation below the limit the same way, with a
 warning that the cluster needs oversubscription on.
 
+### GPUs and ephemeral disk per service
+A service's `gpu` is a Nomad device request on the app task, never on its
+sidecars: `<vendor>/gpu` (plain `gpu` without a vendor, so any vendor's
+plugin fits) with the model as a case-insensitive `regexp` constraint on
+`${device.model}` instead of the exact `<vendor>/gpu/<name>` form, because
+fingerprinted names are long ("NVIDIA A100-SXM4-40GB") and users think in
+"A100". Nomad would accept a request no node can ever satisfy and leave
+the deployment blocked, so putApp checks it like `memory_max_mb`: one node
+list with `resources=true` (no per-node reads), cached 30 s, re-read before
+a refusal, a request the record already has kept (its node may be
+drained). It checks one device group per node with enough healthy
+instances, as Nomad's allocator does, but not free devices: busy GPUs are
+a capacity question Nomad answers by queueing, which explain then names.
+Quotas count GPUs like CPU (instances × count, autoscaled at max) and costs
+price them per hour (730 a month) since GPU servers are rented that way.
+`disk_mb` is only the group's `ephemeral_disk` size; it is not counted in
+quotas or costs (Nomad's 300 MB default was never counted either).
+
 ### Postgres extensions per database
 A database's `pg_extensions` is a second field next to `extensions`
 rather than more names in it: `extensions` picks the image (and is

@@ -164,6 +164,7 @@ type quotaModel struct {
 	Databases types.Int64 `tfsdk:"databases"`
 	Volumes   types.Int64 `tfsdk:"volumes"`
 	VolumeGB  types.Int64 `tfsdk:"volume_gb"`
+	GPUs      types.Int64 `tfsdk:"gpus"`
 }
 
 type apiQuota struct {
@@ -173,6 +174,7 @@ type apiQuota struct {
 	Databases int64 `json:"databases,omitempty"`
 	Volumes   int64 `json:"volumes,omitempty"`
 	VolumeGB  int64 `json:"volume_gb,omitempty"`
+	GPUs      int64 `json:"gpus,omitempty"`
 }
 
 type secretsModel struct {
@@ -360,6 +362,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"databases": schema.Int64Attribute{Optional: true, Description: "Databases in all environments, previews included."},
 					"volumes":   schema.Int64Attribute{Optional: true, Description: "Service volumes and one per database, counted."},
 					"volume_gb": schema.Int64Attribute{Optional: true, Description: "The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running."},
+					"gpus":      schema.Int64Attribute{Optional: true, Description: "GPUs the services ask for: each instance's gpu.count, counted like cpu."},
 				}},
 			"secrets": schema.SingleNestedAttribute{Optional: true,
 				Description: "Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -487,7 +490,7 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	}
 	if q := m.Quota; q != nil {
 		b["quota"] = map[string]int64{"cpu": q.CPU.ValueInt64(), "memory_mb": q.MemoryMB.ValueInt64(), "apps": q.Apps.ValueInt64(),
-			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64()} // all 0: removes it
+			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64(), "gpus": q.GPUs.ValueInt64()} // all 0: removes it
 	}
 	if sc := m.Secrets; sc != nil {
 		sb := map[string]any{"max_age_days": sc.MaxAgeDays.ValueInt64()}
@@ -710,7 +713,7 @@ func fillQuota(p *apiQuota, m *projectModel) {
 	}
 	q := *m.Quota
 	m.Quota = &quotaModel{CPU: set(p.CPU, q.CPU), MemoryMB: set(p.MemoryMB, q.MemoryMB), Apps: set(p.Apps, q.Apps),
-		Databases: set(p.Databases, q.Databases), Volumes: set(p.Volumes, q.Volumes), VolumeGB: set(p.VolumeGB, q.VolumeGB)}
+		Databases: set(p.Databases, q.Databases), Volumes: set(p.Volumes, q.Volumes), VolumeGB: set(p.VolumeGB, q.VolumeGB), GPUs: set(p.GPUs, q.GPUs)}
 }
 
 // fillBudget keeps the configured budget when the stored one means the

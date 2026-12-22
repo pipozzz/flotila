@@ -8,6 +8,10 @@
   different Nomad versions, and the Nomad card shows the scheduler
   (algorithm, and whether memory oversubscription is on: services'
   [`memory_max_mb`](/guide/concepts#memory-above-the-reservation) need it).
+  A node's devices (GPUs a device plugin fingerprints) show as badges with
+  their count and model, how many are in use and any unhealthy ones;
+  services ask for them with
+  [`gpu`](/guide/concepts#gpus-and-ephemeral-disk).
 - **Servers**: the Raft members with their version, leader, and health;
   how many servers a majority needs and how many failures the cluster
   survives.

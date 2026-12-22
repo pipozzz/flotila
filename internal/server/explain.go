@@ -213,7 +213,17 @@ func blockedPlacement(e *explanation, job *api.Job, evals []*api.Evaluation) boo
 		res.cpu += " (" + res.total + ")"
 		res.mem += " (" + res.total + ")"
 	}
+	devs := groupDevices(job, g)
+	devicesShort := slices.ContainsFunc(exhausted, func(c count) bool { return strings.Contains(c.key, "device") }) ||
+		slices.ContainsFunc(filtered, func(c count) bool { return strings.Contains(c.key, "device") })
+	if devicesShort && devs != "" {
+		e.Reason += "; it asks for " + devs
+	}
 	switch {
+	case devicesShort:
+		e.Hint = fmt.Sprintf("no eligible node has %s free and healthy: lower or remove the service's gpu, or %s", orDefault(devs, "the devices the service asks for"), app.GPUPluginHint)
+	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "disk"):
+		e.Hint = "the service's ephemeral disk (disk_mb) does not fit on any node: lower disk_mb or free disk on a node"
 	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "memory"):
 		e.Hint = fmt.Sprintf("the service asks for %s of memory per instance: lower it, scale down something else or add a node", res.mem)
 	case len(exhausted) > 0 && strings.Contains(exhausted[0].key, "cpu"):
@@ -414,6 +424,35 @@ func findGroup(job *api.Job, name string) *api.TaskGroup {
 		}
 	}
 	return nil
+}
+
+// groupDevices: the devices the group's tasks ask for ("1 nvidia/gpu
+// (model A100)"), "" without any.
+func groupDevices(job *api.Job, group string) string {
+	g := findGroup(job, group)
+	if g == nil {
+		return ""
+	}
+	var out []string
+	for _, t := range g.Tasks {
+		if t.Resources == nil {
+			continue
+		}
+		for _, d := range t.Resources.Devices {
+			n := uint64(1)
+			if d.Count != nil {
+				n = *d.Count
+			}
+			s := fmt.Sprintf("%d %s", n, d.Name)
+			for _, c := range d.Constraints {
+				if c.LTarget == "${device.model}" {
+					s += " (model " + strings.TrimPrefix(strings.ReplaceAll(c.RTarget, `\`, ""), "(?i)") + ")"
+				}
+			}
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // groupRes: a task's CPU and memory as text; memMax is its memory_max

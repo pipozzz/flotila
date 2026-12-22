@@ -156,6 +156,10 @@ type Service struct {
 	// memory oversubscription, memory_max on the task; memory.go). 0 = the
 	// reservation is the limit.
 	MemoryMaxMB int `json:"memory_max_mb,omitempty"`
+	// GPU: devices the app task asks Nomad for; DiskMB: the group's
+	// ephemeral disk, 0 = Nomad's default (gpu.go).
+	GPU    *GPU `json:"gpu,omitempty"`
+	DiskMB int  `json:"disk_mb,omitempty"`
 	// Volumes are persistent directories. They pin the service to one node
 	// and to a single instance (one writer), like a database.
 	Volumes []Volume `json:"volumes,omitempty"`
@@ -541,6 +545,7 @@ func (sv *Service) validate() []error {
 	if sv.Autoscale != nil {
 		errs = append(errs, sv.Autoscale.validate(pre, sv)...)
 	}
+	errs = append(errs, sv.validateGPU(pre)...)
 	errs = append(errs, sv.validateEdge(pre)...)
 	errs = append(errs, sv.validatePath(pre)...)
 	errs = append(errs, sv.validateSignIn(pre)...)
@@ -708,6 +713,7 @@ func (a *App) Defaults() {
 		sv := &a.Services[i]
 		sv.normalizeEdge()
 		sv.normalizePath()
+		sv.normalizeGPU()
 		if sv.SignIn != nil {
 			sv.SignIn.normalize()
 		}

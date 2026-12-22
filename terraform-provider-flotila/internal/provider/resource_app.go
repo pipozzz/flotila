@@ -68,6 +68,8 @@ type serviceModel struct {
 	CPU          types.Int64       `tfsdk:"cpu"`
 	MemoryMB     types.Int64       `tfsdk:"memory_mb"`
 	MemoryMaxMB  types.Int64       `tfsdk:"memory_max_mb"`
+	GPU          *gpuModel         `tfsdk:"gpu"`
+	DiskMB       types.Int64       `tfsdk:"disk_mb"`
 	Volumes      []volumeModel     `tfsdk:"volumes"`
 	Autoscale    *autoscaleModel   `tfsdk:"autoscale"`
 	BasicAuth    []basicAuthModel  `tfsdk:"basic_auth"`
@@ -585,6 +587,8 @@ type apiApp struct {
 		CPU      int64    `json:"cpu,omitempty"`
 		MemoryMB int64    `json:"memory_mb,omitempty"`
 		MemMaxMB int64    `json:"memory_max_mb,omitempty"`
+		GPU      *apiGPU  `json:"gpu,omitempty"`
+		DiskMB   int64    `json:"disk_mb,omitempty"`
 		Volumes  []struct {
 			Name string `json:"name"`
 			Path string `json:"path"`
@@ -779,6 +783,8 @@ func (r *appResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *
 			"headers":   headersSchema(),
 			"cors":      corsSchema(),
 			"limits":    limitsSchema(),
+			"gpu":       gpuSchema(),
+			"disk_mb":   schema.Int64Attribute{Optional: true, Description: "MB of ephemeral disk per instance (Nomad's ephemeral_disk: scratch space and logs, lost when the instance moves), 10-1048576; default Nomad's 300."},
 			"redirects": redirectsSchema(),
 			"rewrites":  rewritesSchema(),
 			"sign_in": schema.SingleNestedAttribute{Optional: true,
@@ -925,7 +931,7 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		if d := strList(ctx, s.Domains); len(d) > 0 {
 			sm["domains"] = d
 		}
-		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "udp_port": s.UDPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB, "memory_max_mb": s.MemoryMaxMB} {
+		for k, v := range map[string]types.Int64{"port": s.Port, "tcp_port": s.TCPPort, "udp_port": s.UDPPort, "count": s.Count, "cpu": s.CPU, "memory_mb": s.MemoryMB, "memory_max_mb": s.MemoryMaxMB, "disk_mb": s.DiskMB} {
 			if p := intPtr(v); p != nil {
 				sm[k] = *p
 			}
@@ -977,6 +983,9 @@ func (r *appResource) body(ctx context.Context, m *appModel) map[string]any {
 		}
 		if s.CORS != nil {
 			sm["cors"] = corsBody(ctx, s.CORS)
+		}
+		if s.GPU != nil {
+			sm["gpu"] = gpuBody(s.GPU)
 		}
 		if s.Limits != nil {
 			sm["limits"] = limitsBody(s.Limits)
@@ -1196,13 +1205,15 @@ func (r *appResource) read(ctx context.Context, id string, m *appModel) error {
 		if i < len(m.Services) && m.Services[i].Name.ValueString() == s.Name {
 			p = m.Services[i]
 		} else {
-			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
+			p = serviceModel{Command: types.ListNull(types.StringType), Domains: types.ListNull(types.StringType), Port: types.Int64Null(), TCPPort: types.Int64Null(), UDPPort: types.Int64Null(), MemoryMaxMB: types.Int64Null(), DiskMB: types.Int64Null(), ErrorPages: types.MapNull(types.StringType), SleepAfter: types.StringNull(), Path: types.StringNull(), StripPrefix: types.BoolNull(), StartTimeout: types.StringNull(), ScheduleTZ: types.StringNull()}
 		}
 		sm := serviceModel{
 			Name: types.StringValue(s.Name), Command: listOf(s.Command, p.Command), Port: optInt(s.Port, p.Port),
 			Domains: listOf(s.Domains, p.Domains), HealthPath: types.StringValue(s.Health), Count: types.Int64Value(s.Count),
 			CPU: types.Int64Value(s.CPU), MemoryMB: types.Int64Value(s.MemoryMB), TCPPort: optInt(s.TCPPort, p.TCPPort), UDPPort: optInt(s.UDPPort, p.UDPPort),
 			MemoryMaxMB:  optInt(s.MemMaxMB, p.MemoryMaxMB),
+			DiskMB:       optInt(s.DiskMB, p.DiskMB),
+			GPU:          gpuState(s.GPU, p.GPU),
 			SleepAfter:   optString(s.SleepAfter, p.SleepAfter),
 			Path:         optString(s.Path, p.Path),
 			StripPrefix:  optBool(s.StripPrefix, p.StripPrefix),

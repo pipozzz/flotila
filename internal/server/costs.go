@@ -104,6 +104,7 @@ func reservedNow(a *app.App, running map[string]int) (u app.Usage, n int) {
 		n += k
 		u.CPU += k * sv.GroupCPU() // with its sidecars
 		u.MemoryMB += k * sv.GroupMemoryMB()
+		u.GPUs += k * sv.GPUs()
 		u.Volumes += len(sv.Volumes)
 	}
 	return u, n
@@ -142,7 +143,7 @@ func (s *Server) projectCosts(ctx context.Context, project, env string) (*costRe
 		if pricing == nil {
 			return nil
 		}
-		c := pricing.Monthly(u.CPU, u.MemoryMB, pricing.VolumeGB(u))
+		c := pricing.Cost(u)
 		return &c
 	}
 	// Measured volume sizes (when known) price the volumes.

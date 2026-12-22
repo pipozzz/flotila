@@ -47,6 +47,8 @@ type clusterNode struct {
 	Memory     int64  `json:"memory_mb"`
 	MemoryUsed int64  `json:"memory_used_mb"`
 	Allocs     int    `json:"allocs"` // running or pending
+	// Devices: the node's fingerprinted devices (GPUs; gpu.go).
+	Devices []deviceView `json:"devices,omitempty"`
 	// The node agent (bootstrap.sh) that carries out upgrades; nil: none.
 	Agent *store.Agent `json:"agent,omitempty"`
 }
@@ -117,6 +119,7 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 			usedMem[a.NodeID] += t.Memory.MemoryMB
 		}
 	}
+	devUsed := usedDevices(allocs)
 	v := clusterView{Nodes: []clusterNode{}, Servers: []clusterServer{}, Pools: []string{}}
 	pools := map[string]bool{"default": true}
 	for _, st := range stubs {
@@ -127,6 +130,10 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 		if d, ok := st.Drivers["docker"]; ok {
 			n.DockerOK = d.Healthy
 			n.Docker = d.Attributes["driver.docker.version"]
+		}
+		n.Devices = devicesOf(st.NodeResources)
+		for i, d := range n.Devices {
+			n.Devices[i].Used = devUsed[st.ID][d.Vendor+"/"+d.Type+"/"+d.Model]
 		}
 		if st.NodeResources != nil {
 			n.CPU, n.Memory = st.NodeResources.Cpu.CpuShares, st.NodeResources.Memory.MemoryMB

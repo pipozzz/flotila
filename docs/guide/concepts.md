@@ -136,6 +136,50 @@ oversubscription*, `memory_max` on the task). A service that idles at
 In the UI: the service's **Burst above the reserved memory** switch under
 Memory. Terraform: `services.memory_max_mb` of `flotila_app`.
 
+## GPUs and ephemeral disk
+
+A service's `gpu` asks Nomad for GPUs for each instance, and `disk_mb`
+sizes its ephemeral disk:
+
+```json
+{"services":[{"name":"infer","port":8000,"count":1,"cpu":2000,"memory_mb":16384,
+  "gpu":{"count":1,"vendor":"nvidia","model":"A100"},"disk_mb":20480}]}
+```
+
+- `gpu.count` is 1-8 per instance, taken from one group of identical
+  devices on a node. `vendor` (optional, e.g. `nvidia`) narrows it to that
+  vendor's GPUs: the job's app task gets a `device "nvidia/gpu"` block
+  (`device "gpu"` without a vendor, any vendor's). `model` (optional) keeps
+  GPUs whose model name contains the text, case ignored, as a device
+  constraint on `${device.model}`: `A100` matches `NVIDIA A100-SXM4-40GB`.
+  Sidecars get none.
+- Nodes advertise GPUs through a Nomad **device plugin** (for NVIDIA:
+  `nomad-device-nvidia` with the NVIDIA container toolkit, which the Docker
+  driver then uses for the container). The [Cluster page](/guide/cluster)
+  shows each node's devices: count, model, how many are healthy and in use.
+- A save that sets or changes a `gpu` that no ready node can satisfy
+  (enough healthy devices of that vendor and model on one node) is refused
+  with 422, listing the GPUs the ready nodes have and the hint to install
+  the device plugin. The node list is cached for 30 seconds and read again
+  before a refusal, so a GPU node that joined a moment ago counts. A
+  request the app already had is kept on later saves even while its node
+  is away (Nomad then waits to place the instances).
+- [Why a deploy failed](#why-a-deploy-failed) names the devices a service
+  asks for when Nomad cannot place it for missing or busy devices.
+- [Quotas](#quotas-and-usage) count GPUs with `gpus` (each instance's
+  `gpu.count`, like CPU), and [cost estimates](/guide/costs) price them per
+  GPU-hour (`gpu_hour` in the prices, 730 hours a month).
+- `disk_mb` (10-1048576) is the task group's `ephemeral_disk`: the
+  allocation directory with the task's `local/` and `alloc/` folders and
+  its logs, lost when the instance moves to another node. Without it Nomad
+  reserves 300 MB. Nomad places the instance on a node with that much
+  free disk; when none has, why a deploy failed says the disk is
+  exhausted. Use [volumes](#volumes) for data that must stay.
+
+In the UI: the service's **GPUs** and **Ephemeral disk** switches under
+Memory. Terraform: `services.gpu` and `services.disk_mb` of `flotila_app`,
+`quota.gpus` of `flotila_project`.
+
 ## Quotas and usage
 
 An admin can limit what a project's apps and databases reserve in Nomad
@@ -151,6 +195,7 @@ curl -X PUT https://admin.example.com/api/projects/shop -H "Authorization: Beare
 | `cpu` (MHz), `memory_mb` | every instance of every service (an autoscaled service at its `max`) plus every database; cron jobs, release commands and one-off runs are short and not counted; a service's [`memory_max_mb`](#memory-above-the-reservation) is not reserved and not counted |
 | `apps`, `databases` | apps and databases in all environments, previews included |
 | `volumes` | service volumes and one per database, counted |
+| `gpus` | the [GPUs](#gpus-and-ephemeral-disk) every instance of every service asks for, counted like `cpu` |
 | `volume_gb` | the sum of the project's volume sizes (apps' and databases'), as [measured every hour](/guide/volumes); see below |
 
 0 or a missing limit means none. A save of an app or database (create,
@@ -292,7 +337,7 @@ placement and task events and picks the most specific cause:
 
 | Kind | What it means | Hint |
 |------|---------------|------|
-| No room (`placement`) | no node can take an instance: memory or CPU exhausted, a constraint or node pool, the volume's node | the resources asked for, the placement to check |
+| No room (`placement`) | no node can take an instance: memory, CPU or disk exhausted, a constraint or node pool, the volume's node, missing or busy [GPUs](#gpus-and-ephemeral-disk) (the devices asked for are named) | the resources asked for, the placement to check, the GPU device plugin |
 | Image (`image_pull`) | the image cannot be pulled | registry credentials, the name and tag, or the node's network |
 | Out of memory (`oom`) | an instance was killed for using more memory than reserved (or than its `memory_max_mb`) | raise the memory (with `memory_max_mb`: the limit) |
 | Crash (`crash`) | the app exited with an error code, restarted | the last log lines (stderr first) |

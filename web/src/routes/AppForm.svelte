@@ -152,6 +152,8 @@
     count: s.count ?? 2, domains: s.domains ?? [], health_path: s.health_path ?? '/', start_timeout: s.start_timeout ?? '',
     cpu: s.cpu ?? 200, memory_mb: s.memory_mb ?? 256, command: formatCommand(s.command),
     memmax: { on: !!s.memory_max_mb, mb: s.memory_max_mb || Math.max(512, (s.memory_mb ?? 256) * 2) },
+    gpu: { on: !!s.gpu, count: s.gpu?.count ?? 1, vendor: s.gpu?.vendor ?? '', model: s.gpu?.model ?? '' },
+    disk: { on: !!s.disk_mb, mb: s.disk_mb || 1024 },
     volumes: (s.volumes ?? []).map((v) => ({ ...v, uid: v.uid ?? '' })), open: true,
     redirect_from: s.redirect_from ?? [], allow_ips: s.allow_ips ?? [], path: s.path ?? '', strip: !!s.strip_prefix,
     waf: { mode: s.waf?.mode ?? '', paranoia: s.waf?.paranoia || 1, exclude: (s.waf?.exclude ?? []).map(String) },
@@ -342,6 +344,10 @@
         else if (portSet(s.udp_port) && taken(s.udp_port)) e[`s${i}.udp`] = 'Another service uses this port.'
       }
       if (s.volumes.length && s.count > 1) e[`s${i}.count`] = 'A service with volumes runs as one instance.'
+      if (s.gpu.on && !(Number.isInteger(+s.gpu.count) && +s.gpu.count >= 1 && +s.gpu.count <= 8)) e[`s${i}.gpu`] = '1 to 8 GPUs per instance.'
+      else if (s.gpu.on && s.gpu.vendor.trim() && !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(s.gpu.vendor.trim().toLowerCase())) e[`s${i}.gpu`] = 'Vendor: letters, digits, - and _ (e.g. nvidia).'
+      else if (s.gpu.on && (s.gpu.model.length > 100 || /["\\]/.test(s.gpu.model))) e[`s${i}.gpu`] = 'Model: up to 100 characters, no quotes or backslashes.'
+      if (s.disk.on && !(Number.isInteger(+s.disk.mb) && +s.disk.mb >= 10 && +s.disk.mb <= 1048576)) e[`s${i}.disk`] = '10 MB to 1 TiB.'
       if (s.memmax.on && !(Number.isInteger(+s.memmax.mb) && +s.memmax.mb >= +s.memory_mb && +s.memmax.mb <= 65536)) e[`s${i}.memmax`] = 'At least the memory reserved, at most 65536 MB.'
       if (s.web && !s.tcp && s.sleep.on && !s.domains.length) e[`s${i}.sleep`] = 'Sleeping needs a domain: a request to it wakes the service.'
       const sp = s.web && !s.tcp ? s.path.trim() : ''
@@ -532,6 +538,8 @@
     b.services = services.map((s) => {
       const o = { name: s.name, count: +s.count, cpu: +s.cpu, memory_mb: +s.memory_mb }
       if (s.memmax.on && +s.memmax.mb > +s.memory_mb) o.memory_max_mb = +s.memmax.mb
+      if (s.gpu.on) o.gpu = { count: +s.gpu.count, ...(s.gpu.vendor.trim() ? { vendor: s.gpu.vendor.trim().toLowerCase() } : {}), ...(s.gpu.model.trim() ? { model: s.gpu.model.trim() } : {}) }
+      if (s.disk.on) o.disk_mb = +s.disk.mb
       const cmd = parseCommand(s.command)
       if (cmd.length) o.command = cmd
       if (s.start_timeout) o.start_timeout = s.start_timeout
@@ -907,7 +915,7 @@
                   <span class="flex size-8 items-center justify-center rounded-lg border border-line bg-surface-2 {s.web ? 'text-accent' : 'text-info'}"><Icon name={s.tcp && s.web ? 'terminal' : s.web ? 'globe' : 'cpu'} /></span>
                   <span class="min-w-0">
                     <span class="block truncate text-[14.5px] font-semibold">{s.name || 'new service'}</span>
-                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `${[portSet(s.tcp_port) ? `TCP :${s.tcp_port}` : '', portSet(s.udp_port) ? `UDP :${s.udp_port}` : ''].filter(Boolean).join(' + ')} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
+                    <span class="block text-[12px] text-faint">{s.web && s.tcp ? `${[portSet(s.tcp_port) ? `TCP :${s.tcp_port}` : '', portSet(s.udp_port) ? `UDP :${s.udp_port}` : ''].filter(Boolean).join(' + ')} → :${s.port}` : s.web ? `HTTP :${s.port}` : 'worker'} · {s.count}× · {s.cpu} MHz · {s.memory_mb}{s.memmax.on && +s.memmax.mb > +s.memory_mb ? `–${s.memmax.mb}` : ''} MB{s.gpu.on ? ` · ${s.gpu.count} GPU` : ''}{s.volumes.length ? ` · ${s.volumes.length} volume` : ''}</span>
                   </span>
                   {#if tried && Object.keys(errors).some((k) => k.startsWith(`s${i}.`))}<span class="ml-1 size-1.5 rounded-full bg-bad"></span>{/if}
                   <span class="ml-auto text-faint transition-transform {s.open ? 'rotate-90' : ''}"><Icon name="chevron" /></span>
@@ -1509,6 +1517,36 @@
                       {#if sys.info?.memory_oversubscription === false}
                         <p class="mt-2 text-[12px] text-warn" role="note">Memory oversubscription is off in this cluster's Nomad scheduler, so saving is refused. An operator turns it on with <code class="mono">nomad operator scheduler set-config -memory-oversubscription=true</code>.</p>
                       {/if}
+                    {/if}
+                  </div>
+                  <div class="sm:col-span-2">
+                    <div class="flex items-start gap-3">
+                      <Toggle id="s{s.key}-gpu" bind:checked={s.gpu.on} label="GPUs" />
+                      <div class="min-w-0">
+                        <label for="s{s.key}-gpu" class="text-[13px] font-medium">GPUs</label>
+                        <p class="mt-0.5 text-[12px] text-muted">Each instance gets GPUs from a node whose device plugin advertises them (Cluster page). Saving is refused when no ready node has enough.</p>
+                      </div>
+                    </div>
+                    {#if s.gpu.on}
+                      <div class="mt-3 grid gap-4 sm:grid-cols-3">
+                        <Field label="Per instance" id="s{s.key}-gpun" error={err(`s${i}.gpu`)}><Stepper id="s{s.key}-gpun" bind:value={s.gpu.count} min={1} max={8} suffix="GPU" /></Field>
+                        <Field label="Vendor" id="s{s.key}-gpuv" optional hint="Empty = any."><input id="s{s.key}-gpuv" class="input mono" bind:value={s.gpu.vendor} placeholder="nvidia" autocomplete="off" /></Field>
+                        <Field label="Model" id="s{s.key}-gpum" optional hint="Part of the name, e.g. A100."><input id="s{s.key}-gpum" class="input" bind:value={s.gpu.model} placeholder="any" autocomplete="off" /></Field>
+                      </div>
+                    {/if}
+                  </div>
+                  <div class="sm:col-span-2">
+                    <div class="flex items-start gap-3">
+                      <Toggle id="s{s.key}-disk" bind:checked={s.disk.on} label="Ephemeral disk" />
+                      <div class="min-w-0">
+                        <label for="s{s.key}-disk" class="text-[13px] font-medium">Ephemeral disk</label>
+                        <p class="mt-0.5 text-[12px] text-muted">Scratch space and logs of each instance, lost when it moves. Default: Nomad's 300 MB.</p>
+                      </div>
+                    </div>
+                    {#if s.disk.on}
+                      <div class="mt-3 grid gap-4 sm:grid-cols-[14rem_minmax(0,1fr)]">
+                        <Field label="Disk" id="s{s.key}-diskv" error={err(`s${i}.disk`)}><Stepper id="s{s.key}-diskv" bind:value={s.disk.mb} min={10} max={1048576} step={512} suffix="MB" /></Field>
+                      </div>
                     {/if}
                   </div>
                   <div class="sm:col-span-2">
