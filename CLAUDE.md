@@ -823,7 +823,14 @@ applied, waits for a rolling upgrade on the node; `node_down` muted for
 nodes in an active window, `node_maintenance` events; records in
 `flotila/node-maintenance/<id>`, Maintenance card and button on the
 Cluster page, `flotila nodes maintenance`; `server/nodemaint.go`,
-`store/nodemaint.go`, `NodeMaintenance.svelte`, docs/guide/cluster.md).
+`store/nodemaint.go`, `NodeMaintenance.svelte`, docs/guide/cluster.md); saved log
+searches (`GET/POST/DELETE /api/logs/searches`: the log search's filters, never LogsQL,
+under a name, own in `flotila/log-searches/user/<name>` or shared with a project (its
+deployers) in `flotila/log-searches/<project>`, 50 each, CAS writes, run through
+`logFilter` as the runner; `POST .../{id}/alert` makes a `log_match` rule (admin);
+Saved searches card on the Logs page, `flotila logs search [-saved|-save|-list]`;
+`server/logsearches.go`, `store/logsearches.go`, `SavedLogSearches.svelte`,
+`cmd/flotila/logsearch.go`, docs/guide/logs.md).
 
 What is planned next: the open GitHub issues.
 

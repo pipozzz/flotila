@@ -6,6 +6,7 @@
   // (#/logs?project=…), so an app page links here pre-filtered.
   import Icon from '../components/Icon.svelte'
   import MissingComponent from '../components/MissingComponent.svelte'
+  import SavedLogSearches from '../components/SavedLogSearches.svelte'
   import { api, streamLines } from '../lib/api.js'
   import { fleet, can } from '../lib/data.svelte.js'
   import { href } from '../lib/router.svelte.js'
@@ -79,6 +80,12 @@
   const tone = { error: 'text-bad', warn: 'text-warn', info: 'text-muted', debug: 'text-faint' }
   const where = (e) => e.app ? `${e.project}/${e.environment}/${e.app}` : e.job
   function only(field, value) { f[field] = value; search() }
+  // A saved search: its filters replace the form's, then search.
+  function openSaved(s) {
+    f = { scope: s.scope || 'apps', project: s.project ?? '', environment: s.environment ?? '', app: s.app ?? '', service: s.service ?? '',
+      level: s.level ?? '', q: s.q ?? '', trace: s.trace ?? '', range: s.range || '1h' }
+    search()
+  }
 </script>
 
 <div class="mx-auto max-w-7xl">
@@ -144,6 +151,8 @@
         {/if}
       </div>
     </form>
+
+    <SavedLogSearches filters={f} onopen={openSaved} />
 
     {#if error}<p class="mt-3 text-[13px] text-bad">{error}</p>{#if missing}<MissingComponent what="central logs and the log collector" />{/if}{/if}
 

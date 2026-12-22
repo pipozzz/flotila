@@ -499,6 +499,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.DeleteDigestState(name)
+	s.store.DeleteLogSearches(store.LogSearchPath(name, "")) // shared saved log searches (logsearches.go)
 	w.WriteHeader(http.StatusNoContent)
 }
 

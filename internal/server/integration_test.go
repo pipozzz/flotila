@@ -16306,6 +16306,92 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 			"params": map[string]any{"domain": "v.it.localhost", "nope": "1"}, "dry_run": true})
 	})
 
+	run("saved log searches", func(t *testing.T) {
+		root.t = t
+		// Saved searches need no central logs: CRUD, sharing and scoping.
+		for _, p := range []string{"itlsa", "itlsb"} {
+			root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"production"}})
+			defer root.call("DELETE", "/api/projects/"+p, nil)
+		}
+		user := func(name, role, project string) *itClient {
+			root.must(200, "PUT", "/api/users/"+name, map[string]any{"role": role, "projects": []string{project}})
+			t.Cleanup(func() { root.call("DELETE", "/api/users/"+name, nil) })
+			tok := root.must(200, "POST", "/api/users/"+name+"/tokens", map[string]any{"name": "it"})
+			return &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		}
+		dev := user("itlsdev", "deployer", "itlsa")
+		view := user("itlsview", "viewer", "itlsb")
+		list := func(c *itClient, q string) []any {
+			return get(c.must(200, "GET", "/api/logs/searches"+q, nil), "searches").([]any)
+		}
+		find := func(l []any, name string) map[string]any {
+			for _, x := range l {
+				if get(x, "name") == name {
+					return x.(map[string]any)
+				}
+			}
+			return nil
+		}
+
+		own := dev.must(200, "POST", "/api/logs/searches", map[string]any{"name": "mine", "project": "itlsa", "level": "error", "range": "6h"})
+		if get(own, "shared") != nil || get(own, "owner") != "itlsdev" || !strings.Contains(fmt.Sprint(get(own, "query")), `project:="itlsa"`) {
+			t.Fatalf("own search: %v", own)
+		}
+		sh := dev.must(200, "POST", "/api/logs/searches", map[string]any{"name": "Errors", "shared": true, "project": "itlsa", "level": "error", "q": "boom"})
+		shID := fmt.Sprint(get(sh, "id"))
+		again := dev.must(200, "POST", "/api/logs/searches", map[string]any{"name": "errors", "shared": true, "project": "itlsa", "level": "warn", "q": "boom"})
+		if get(again, "id") != shID || get(again, "level") != "warn" {
+			t.Fatalf("same name not replaced: %v", again)
+		}
+		dev.must(422, "POST", "/api/logs/searches", map[string]any{"name": "x", "shared": true, "project": "itlsb"})
+		dev.must(422, "POST", "/api/logs/searches", map[string]any{"name": "x", "scope": "platform"})
+		dev.must(422, "POST", "/api/logs/searches", map[string]any{"name": "x", "range": "1y"})
+		dev.must(422, "POST", "/api/logs/searches", map[string]any{"name": " "})
+		view.must(422, "POST", "/api/logs/searches", map[string]any{"name": "x", "shared": true, "project": "itlsb"}) // viewer
+		view.must(422, "POST", "/api/logs/searches", map[string]any{"name": "x", "project": "itlsa"})                 // not theirs
+
+		// Who lists what: own + shared of the projects one sees.
+		if l := list(dev, ""); find(l, "mine") == nil || find(l, "errors") == nil || len(l) != 2 {
+			t.Fatalf("dev lists %v", l)
+		}
+		if l := list(dev, "?project=itlsb"); len(l) != 0 {
+			t.Fatalf("dev lists of itlsb %v", l)
+		}
+		if l := list(view, ""); find(l, "mine") != nil || find(l, "errors") != nil {
+			t.Fatalf("viewer of itlsb lists itlsa's searches: %v", l)
+		}
+		if l := list(root, "?project=itlsa"); find(l, "errors") == nil || find(l, "mine") != nil {
+			t.Fatalf("admin lists %v", l)
+		}
+		view.must(404, "DELETE", "/api/logs/searches/"+shID, nil)
+
+		// A search becomes a log_match rule (admin), counting the same lines.
+		dev.must(403, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "itls-errors"})
+		rule := root.must(200, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "itls-errors", "threshold": 3})
+		defer root.call("DELETE", "/api/alerts/rules/itls-errors", nil)
+		if get(rule, "kind") != "log_match" || get(rule, "project") != "itlsa" || get(rule, "log", "text") != "boom" ||
+			get(rule, "log", "level") != "warn" || get(rule, "threshold") != 3.0 || get(rule, "log", "window_seconds") != 300.0 {
+			t.Fatalf("rule: %v", rule)
+		}
+		root.must(409, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "itls-errors", "threshold": 3})
+		root.must(422, "POST", "/api/logs/searches/"+shID+"/alert", map[string]any{"name": "Bad Name"})
+		root.must(204, "DELETE", "/api/alerts/rules/itls-errors", nil)
+
+		// Removing: own by the owner, shared by the project's deployers.
+		dev.must(204, "DELETE", "/api/logs/searches/"+fmt.Sprint(get(own, "id")), nil)
+		dev.must(404, "DELETE", "/api/logs/searches/"+fmt.Sprint(get(own, "id")), nil)
+		dev.must(204, "DELETE", "/api/logs/searches/"+shID, nil)
+		if l := list(dev, ""); len(l) != 0 {
+			t.Fatalf("left after removing: %v", l)
+		}
+		// A project's shared searches go with the project.
+		dev.must(200, "POST", "/api/logs/searches", map[string]any{"name": "kept", "shared": true, "project": "itlsa", "q": "x"})
+		root.must(204, "DELETE", "/api/projects/itlsa", nil)
+		if l, err := s.store.LogSearches(store.LogSearchPath("itlsa", "")); err != nil || len(l) != 0 {
+			t.Fatalf("shared searches of a deleted project: %v %v", l, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

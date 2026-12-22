@@ -81,6 +81,18 @@ flotila logs -task otel -f                 # a sidecar or init task of the servi
 flotila exec -task otel                    # a shell in a running sidecar
 ```
 
+`flotila logs search` reads [central logs](/guide/logs) instead: lines of
+many apps (or, for admins, `-scope platform`) by `-p`, `-e`, `-app`,
+`-s`, `-level`, `-q`, `-trace` and `-range`, newest 200 (`-n`) printed
+oldest first. `-save NAME [-shared]` keeps the filters as a [saved
+search](/guide/logs#saved-searches), `-list` lists them and `-saved NAME`
+runs one (other flags change it for that run).
+
+```sh
+flotila logs search -p shop -level error -q timeout -range 6h
+flotila logs search -saved "Shop errors" -json
+```
+
 `exec` is a real terminal (resizes with the window); piped input works
 too, and the remote shell's exit code becomes `flotila`'s. When the
 session is [recorded](/guide/terminal-recording), `exec` says so first.
