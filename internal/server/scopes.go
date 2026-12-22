@@ -185,6 +185,8 @@ var routeScopes = map[string]string{
 	"GET /api/github/apps/{name}/repos":                 scopeRead,
 	"GET /api/health/checks":                            scopeRead,
 	"POST /api/import/compose":                          scopeRead,
+	"POST /api/import/heroku":                           scopeRead,
+	"POST /api/import/render":                           scopeRead,
 	"GET /api/invites":                                  scopeRead,
 	"GET /api/me":                                       scopeRead,
 	"GET /api/me/contacts":                              scopeRead,

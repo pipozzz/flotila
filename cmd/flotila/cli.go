@@ -1,7 +1,7 @@
 package main
 
 // Client commands: flotila export | plan | apply, against FLOTILA_URL, and
-// flotila import compose (offline). The developer commands are in devcli.go.
+// flotila import compose (offline; heroku and render in paasimport.go). The developer commands are in devcli.go.
 
 import (
 	"bufio"
@@ -34,6 +34,10 @@ const cliUsage = `usage:
   flotila import compose [-f docker-compose.yml] -project P [-env production] [-o flotila.yaml]
                                                convert a compose file (offline;
                                                warnings on stderr)
+  flotila import heroku [DIR] [-project P] [-env E] [-repo URL] [-branch B] [-o flotila.yaml]
+                                               convert DIR's Procfile and app.json
+  flotila import render [render.yaml] [-project P] [-env E] [-repo URL] [-o flotila.yaml]
+                                               convert a Render Blueprint
   flotila templates index [-dir .] [-key FILE]  write index.json (and index.json.sig
                                                with -key) for a template registry
   flotila templates keygen [-o FILE]            new signing key; prints the public key
@@ -77,7 +81,7 @@ func cli(args []string) error {
 		return f(args[2:])
 	}
 	if cmd == "import" {
-		return importCompose(args[2:])
+		return importCmd(args[2:])
 	}
 	if cmd == "templates" {
 		return templatesCmd(args[2:])
@@ -187,7 +191,7 @@ func cli(args []string) error {
 func importCompose(args []string) error {
 	if len(args) == 0 || args[0] != "compose" {
 		fmt.Fprint(os.Stderr, cliUsage)
-		return errors.New("import: only \"compose\" is supported")
+		return errors.New("import: compose, heroku or render")
 	}
 	fs := flag.NewFlagSet("import compose", flag.ContinueOnError)
 	file := fs.String("f", "", "compose file (default compose.yaml, compose.yml, docker-compose.yml or docker-compose.yaml)")

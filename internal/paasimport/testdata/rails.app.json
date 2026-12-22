@@ -1,0 +1,35 @@
+{
+  "name": "Shop Front",
+  "description": "The shop's storefront",
+  "repository": "https://github.com/acme/shop-front.git",
+  "keywords": ["rails", "shop"],
+  "stack": "heroku-24",
+  "env": {
+    "RAILS_ENV": "production",
+    "RAILS_LOG_TO_STDOUT": {"value": "enabled"},
+    "SECRET_KEY_BASE": {"description": "Rails secret", "generator": "secret"},
+    "STRIPE_SECRET_KEY": {"description": "From the Stripe dashboard", "required": true},
+    "SENTRY_DSN": {"description": "Optional error tracking", "required": false},
+    "WEB_CONCURRENCY": {"value": "2", "required": false},
+    "GREETING": "Hello ${NAME}"
+  },
+  "formation": {
+    "web": {"quantity": 2, "size": "standard-2x"},
+    "worker": {"quantity": 1, "size": "Standard-1X"},
+    "clock": {"quantity": 0},
+    "urgent": {"quantity": 1}
+  },
+  "addons": [
+    "heroku-postgresql:essential-0",
+    {"plan": "heroku-redis:premium-0", "as": "REDIS", "options": {"version": "7"}},
+    "scheduler:standard",
+    "papertrail:choklad"
+  ],
+  "buildpacks": [
+    {"url": "heroku/nodejs"},
+    {"url": "heroku/ruby"},
+    {"url": "https://github.com/acme/heroku-buildpack-imagemagick"}
+  ],
+  "scripts": {"postdeploy": "bin/rails db:seed"},
+  "environments": {"test": {"scripts": {"test": "bin/rails test"}}}
+}

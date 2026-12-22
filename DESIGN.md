@@ -1625,6 +1625,21 @@ become databases and env vars that point at them become links; services
 with the same image and build merge into one app with several services.
 Anything without an equivalent is a warning, not an error.
 
+### Heroku and Render import
+`internal/paasimport` follows the compose importer: a `flotila.yaml` and
+warnings, never API calls. Heroku apps and Render's native runtimes are
+built from git with Railpack (the buildpack equivalent: language
+detection, and `RAILPACK_BUILD_CMD` carries Render's `buildCommand`), so
+a missing repository is a `${GIT_REPO}` placeholder rather than a guessed
+image. Secrets the platform would generate are generated at conversion,
+because flotila.yaml has no generator and the file is the only output;
+values the platform asks for at setup become `${NAME}` placeholders that
+plan refuses to send unfilled. A Render cron job has no service: it joins
+the app built from the same code (runtime, repo, branch, root) as a cron
+entry, or gets an app of its own with a count-0 service, since a cron
+entry belongs to an app. `fromService` references to services become
+domains or `${{app.KEY}}`: flotila apps have no private network.
+
 ### Install from bare servers
 `deploy/bootstrap.sh` (POSIX sh, idempotent: state in `/etc/flotila`) installs
 Docker, Nomad and Consul from the vendor repositories, keeps Nomad, Consul and

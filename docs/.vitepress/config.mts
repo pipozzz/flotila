@@ -75,6 +75,7 @@ export default defineConfig({
           { text: 'Deploys from CI', link: '/guide/ci' },
           { text: 'AI agents (MCP)', link: '/guide/mcp' },
           { text: 'Projects as code', link: '/guide/as-code' },
+          { text: 'Import from Heroku and Render', link: '/guide/import' },
           { text: 'GitOps', link: '/guide/gitops' },
           { text: 'Templates', link: '/guide/templates' },
           { text: 'Pull request previews', link: '/guide/previews' },

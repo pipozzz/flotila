@@ -622,6 +622,13 @@ DELETE /api/projects/{p}/gitops  stop following the file (admin); what was appli
 POST   /api/projects/{p}/gitops/sync  check now (deployer; 409 while one runs) → the status;
                                  ?apply=true (admin, mode apply) also applies drift
 POST   /api/import/compose       body: a docker-compose file; ?project=&environment= → {yaml, warnings} (changes nothing)
+POST   /api/import/heroku        {"procfile","app_json"} (either may be empty, not both);
+                                 ?project=&environment=&repo=&branch= → {project, yaml, warnings}
+                                 (changes nothing; project defaults to app.json's name);
+                                 see [Importing from Heroku and Render](/guide/import)
+POST   /api/import/render        body: a render.yaml Blueprint; ?project=&environment=&repo=&branch=
+                                 → {project, yaml, warnings} (changes nothing; project defaults to the
+                                 Blueprint's first project)
 POST   /api/import/dotenv        body: a .env file → {"keys":[{key,line,status}],"errors":[{line,error}],
                                  "duplicates":[{key,lines}],"missing"} (changes nothing, never values);
                                  ?app=ID or ?project=&environment=&group= (deployer there): status

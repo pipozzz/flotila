@@ -2693,7 +2693,7 @@ function systemMock(method, p, body) {
 // Writes while read-only, as the server: 503 (plan, logout, restore and dry runs pass).
 function readOnlyGate(method, p, url, body) {
   if (!sysState.read_only || method === 'GET') return
-  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/dotenv'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
+  if (['/api/plan', '/api/logout', '/api/login', '/api/system/restore', '/api/import/compose', '/api/import/heroku', '/api/import/render', '/api/import/dotenv'].includes(p) || url.searchParams.get('dry_run') === 'true' || body?.dry_run) return
   fail(503, 'read-only: ' + sysState.read_only)
 }
 export const mockSystem = sysState
@@ -2732,6 +2732,70 @@ function importMock(src, url) {
   }
   const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
   return { project, yaml: `# flotila project ${project}, converted from docker-compose: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
+}
+
+// Heroku import: Procfile lines become services (release the release
+// command), app.json's name the project, heroku-postgresql/redis add-ons
+// linked databases. Simplified: the server also reads env, formation and
+// buildpacks.
+function importHerokuMock(body, url) {
+  const procfile = body?.procfile ?? '', aj = body?.app_json ?? ''
+  if (!procfile.trim() && !aj.trim()) fail(400, 'give a Procfile, an app.json or both')
+  let j = {}
+  if (aj.trim()) { try { j = JSON.parse(aj) } catch (e) { fail(400, 'app.json: ' + e.message) } }
+  const project = url.searchParams.get('project') || String(j.name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(project)) fail(400, project ? `project name "${project}": lowercase letters, digits and single dashes, at most 30 characters` : 'project: give one (app.json has no name)')
+  const env = url.searchParams.get('environment') || 'production'
+  const repo = j.repository || url.searchParams.get('repo') || '${GIT_REPO}'
+  const warnings = ['demo: a simplified conversion; the real one also converts env, formation sizes and buildpacks']
+  const services = [], app = { source: { repo, builder: 'railpack' } }
+  for (const line of procfile.split('\n')) {
+    const m = line.match(/^([\w-]+)\s*:\s*(.+)$/)
+    if (!m) continue
+    const cmd = /[$&|;<>'"]/.test(m[2]) ? ['sh', '-c', m[2].trim()] : m[2].trim().split(/\s+/)
+    if (m[1] === 'release') { app.release = cmd; continue }
+    services.push({ name: m[1] === 'web' ? 'web' : m[1].toLowerCase(), command: cmd, ...(m[1] === 'web' ? { port: 5000 } : {}) })
+  }
+  if (!services.length) { services.push({ name: 'web', port: 5000 }); warnings.push('Procfile: no Procfile: one web service with the start command Railpack detects') }
+  if (services.some((x) => x.port)) warnings.push(`${project}: no domain: add domains to the web service to reach it`)
+  const databases = {}
+  for (const a of j.addons ?? []) {
+    const plan = typeof a === 'string' ? a : a.plan ?? ''
+    const kind = { 'heroku-postgresql': 'postgres', 'heroku-redis': 'redis' }[plan.split(':')[0]]
+    if (!kind) { warnings.push(`app.json: add-on ${plan} has no flotila equivalent: set the env it provided (its URL, keys) by hand`); continue }
+    const n = kind === 'postgres' ? 'db' : 'redis'
+    databases[n] = { kind }
+    ;(app.databases ??= []).push({ db: n, env: kind === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL' })
+  }
+  if (repo === '${GIT_REPO}') warnings.push('no repository named: source.repo is ${GIT_REPO} (the https URL of the code)')
+  app.services = services
+  const doc = { environments: { [env]: { apps: { [project]: app }, ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  return { project, yaml: `# flotila project ${project}, converted from Heroku: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
+}
+// Render import: "- type: …" / "name:" lines become apps, databases
+// postgres. Simplified: the server reads the whole Blueprint.
+function importRenderMock(src, url) {
+  if (typeof src !== 'string' || !/^(services|databases|projects):/m.test(src)) fail(400, 'no services or databases: not a render.yaml?')
+  const project = url.searchParams.get('project')
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(project ?? '')) fail(400, project ? `project name "${project}": lowercase letters, digits and single dashes, at most 30 characters` : 'project: give one (a render.yaml has no name)')
+  const env = url.searchParams.get('environment') || 'production'
+  const apps = {}, databases = {}, warnings = ['demo: a simplified conversion; the real one also converts env vars, links, disks, plans and cron jobs']
+  let section = '', cur = null
+  for (const line of src.split('\n')) {
+    if (/^\S/.test(line)) { section = line.replace(/:.*/, ''); cur = null; continue }
+    if (/^\s*-\s*type:/.test(line)) cur = { type: line.split(':')[1].trim() }
+    const nm = line.match(/^\s*-?\s*name:\s*["']?([\w-]+)/)
+    if (nm && section === 'databases' && /^\s*-/.test(line)) { databases[nm[1]] = { kind: 'postgres' }; warnings.push(`${nm[1]}: data is not migrated: pg_dump the Render database and restore it into the new one`) }
+    if (nm && section === 'services' && cur && !cur.name) {
+      cur.name = nm[1]
+      if (cur.type === 'cron') { warnings.push(`${nm[1]}: cron job: a cron entry`); continue }
+      apps[nm[1]] = { source: { repo: url.searchParams.get('repo') || '${GIT_REPO}', builder: 'railpack' },
+        services: [cur.type === 'worker' ? { name: 'worker' } : { name: 'web', port: 10000 }] }
+      if (cur.type === 'web') warnings.push(`${nm[1]}: no domain: add domains to the web service to reach it`)
+    }
+  }
+  const doc = { environments: { [env]: { ...(Object.keys(apps).length ? { apps } : {}), ...(Object.keys(databases).length ? { databases } : {}) } }, project }
+  return { project, yaml: `# flotila project ${project}, converted from a Render Blueprint: read the warnings,\n# then flotila plan / flotila apply.\n` + toYAML(doc), warnings }
 }
 
 // One-off runs: a non-interactive one succeeds a few seconds after it starts.
@@ -3701,6 +3765,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p === '/api/import/compose') return importMock(body, url)
+  if (p === '/api/import/heroku') return importHerokuMock(body, url)
+  if (p === '/api/import/render') return importRenderMock(body, url)
   if (p === '/api/import/dotenv') return dotenvPreviewMock(body, url)
   if (p.startsWith('/api/templates')) return templatesMock(method, p, body)
   if (p.startsWith('/api/template-registries')) return templateRegistriesMock(method, p, body)

@@ -17921,6 +17921,76 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("import heroku and render", func(t *testing.T) {
+		// Self-contained: its own project. Heroku is converted and planned
+		// (a git build, not applied); a Render Blueprint of an image worker,
+		// a cron of the same image and an env group is applied.
+		root.t = t
+		const pr = "itpaas"
+		id := pr + "--prod--jobs"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/projects/"+pr+"/env-groups/shared?environment=prod", nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		planID := func(pl any) string {
+			if pid := fmt.Sprint(get(pl, "id")); pid != "" && pid != "<nil>" {
+				return pid
+			}
+			return fmt.Sprint(get(pl, "plan_id"))
+		}
+
+		root.must(400, "POST", "/api/import/heroku", map[string]any{})
+		hk := root.must(200, "POST", "/api/import/heroku?project="+pr+"&environment=prod&repo=https://github.com/acme/shop",
+			map[string]any{"procfile": "web: npm start\nworker: node worker.js\nrelease: npm run migrate\n",
+				"app_json": `{"name": "shop", "env": {"SECRET": {"generator": "secret"}}, "formation": {"web": {"quantity": 2}}}`})
+		yml := fmt.Sprint(get(hk, "yaml"))
+		for _, want := range []string{"converted from Heroku", "builder: railpack", "repo: https://github.com/acme/shop", "- migrate", "name: worker"} {
+			if !strings.Contains(yml, want) {
+				t.Fatalf("heroku: no %q in\n%s", want, yml)
+			}
+		}
+		if pl := root.must(200, "POST", "/api/plan", yml); !strings.Contains(fmt.Sprint(pl), pr+"--prod--shop") {
+			t.Fatalf("heroku plan: %v", pl)
+		}
+
+		root.must(400, "POST", "/api/import/render?project="+pr, "foo: 1\n")
+		bp := `services:
+  - type: worker
+    name: jobs
+    runtime: image
+    image: {url: busybox:1.37}
+    dockerCommand: sleep 1d
+    envVars:
+      - key: GREETING
+        value: ahoj
+      - fromGroup: shared
+  - type: cron
+    name: tick
+    runtime: image
+    image: {url: busybox:1.37}
+    schedule: "0 3 * * *"
+    dockerCommand: echo tick
+envVarGroups:
+  - name: shared
+    envVars:
+      - key: TOKEN
+        generateValue: true
+`
+		out := root.must(200, "POST", "/api/import/render?project="+pr+"&environment=prod", bp)
+		yml = fmt.Sprint(get(out, "yaml"))
+		pl := root.must(200, "POST", "/api/plan", yml)
+		if !strings.Contains(fmt.Sprint(pl), id) {
+			t.Fatalf("render plan: %v", pl)
+		}
+		root.must(200, "POST", "/api/apply?plan="+planID(pl), yml)
+		waitHealthy(t, root, "apps", id, 0)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "cron", 0, "name") != "tick" || get(a, "app", "env_groups", 0) != "shared" || get(a, "app", "services", 0, "name") != "worker" {
+			t.Fatalf("render app: %v", a)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

@@ -125,7 +125,7 @@
       {#if can.admin(projectName)}<a href={href.project(projectName)} class="btn-ghost size-9 px-0" aria-label="Project settings" title="Project settings"><Icon name="settings" /></a>{/if}
       <a href={href.newDB(projectName, env)} class="btn-outline"><Icon name="db" class="size-3.5" />Database</a>
       <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
-      <a href={href.importCompose(projectName, env)} class="btn-ghost size-9 px-0" aria-label="Import from docker-compose" title="Import from docker-compose"><Icon name="upload" /></a>
+      <a href={href.importCompose(projectName, env)} class="btn-ghost size-9 px-0" aria-label="Import from docker-compose, Heroku or Render" title="Import from docker-compose, Heroku or Render"><Icon name="upload" /></a>
       <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
     </div>
   </div>
@@ -151,6 +151,8 @@
         <a href={href.newApp(projectName, env)} class="btn-primary"><Icon name="plus" class="size-3.5" />New app</a>
         <a href={href.fromTemplate(projectName, env)} class="btn-outline"><Icon name="template" class="size-3.5" />From template</a>
         <a href={href.importCompose(projectName, env)} class="btn-outline"><Icon name="upload" class="size-3.5" />From docker-compose</a>
+        <a href={href.importCompose(projectName, env, 'heroku')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Heroku</a>
+        <a href={href.importCompose(projectName, env, 'render')} class="btn-outline"><Icon name="upload" class="size-3.5" />From Render</a>
         {#if can.admin(projectName)}<a href={href.project(projectName)} class="btn-outline"><Icon name="copy" class="size-3.5" />Copy an environment</a>{/if}
       </div>
     </div>

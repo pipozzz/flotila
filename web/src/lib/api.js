@@ -443,6 +443,10 @@ export const api = {
   apply: (file, planId, prune) => req('POST', `/api/apply?plan=${enc(planId)}${prune ? '&prune=true' : ''}`, file, { text: true }),
   // docker-compose file → { yaml: flotila.yaml, warnings: [...] }. Changes nothing.
   importCompose: (src, project, env) => req('POST', `/api/import/compose?project=${enc(project)}&environment=${enc(env)}`, src, { text: true }),
+  // Heroku's Procfile + app.json → { project, yaml, warnings }. Changes nothing.
+  importHeroku: (procfile, appJson, project, env, repo = '') => req('POST', `/api/import/heroku?project=${enc(project)}&environment=${enc(env)}&repo=${enc(repo)}`, { procfile, app_json: appJson }),
+  // A Render Blueprint (render.yaml) → { project, yaml, warnings }. Changes nothing.
+  importRender: (src, project, env, repo = '') => req('POST', `/api/import/render?project=${enc(project)}&environment=${enc(env)}&repo=${enc(repo)}`, src, { text: true }),
 
   // Cloud accounts (admin): provider API tokens autoscaling groups use.
   clouds: () => req('GET', '/api/clouds'),

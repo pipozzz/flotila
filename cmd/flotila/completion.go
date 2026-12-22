@@ -99,7 +99,11 @@ var completions = map[string]*compSpec{
 	"export": {flags: "o=file", args: []string{"project"}},
 	"plan":   {flags: "f=file prune"},
 	"apply":  {flags: "f=file prune yes"},
-	"import": {subs: map[string]*compSpec{"compose": {flags: "f=file project=project env=env o=file"}}},
+	"import": {subs: map[string]*compSpec{
+		"compose": {flags: "f=file project=project env=env o=file"},
+		"heroku":  {flags: "project=project env=env repo= branch= o=file", args: []string{"dir"}},
+		"render":  {flags: "f=file project=project env=env repo= branch= o=file", args: []string{"file"}},
+	}},
 	"templates": {subs: map[string]*compSpec{
 		"index":  {flags: "dir=dir key=file"},
 		"keygen": {flags: "o=file"},
