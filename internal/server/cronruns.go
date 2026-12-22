@@ -85,14 +85,14 @@ func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, no
 	for _, k := range kids {
 		known[k.ID] = true
 		old := h.Find(k.ID)
-		if old != nil && old.Final() {
+		if old != nil && old.Final() && !logPending(old, now) {
 			continue
 		}
 		run, err := s.childRun(k, true)
 		if err != nil {
 			return err
 		}
-		if run.Status == "pending" || (old != nil && old.Status == run.Status) {
+		if run.Status == "pending" || (old != nil && old.Status == run.Status && (run.Log == "" || run.Log == old.Log)) {
 			continue
 		}
 		updates = append(updates, run)
@@ -113,7 +113,7 @@ func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, no
 			h.Since = now
 		}
 		for _, u := range updates {
-			if old := h.Find(u.ID); old != nil && old.Final() {
+			if old := h.Find(u.ID); old != nil && old.Final() && (old.Log != "" || u.Log == "") {
 				continue // another replica's newer write
 			}
 			h.Put(u, now)
@@ -122,11 +122,17 @@ func (s *Server) recordCronRuns(appID, entry string, kids []*api.JobListStub, no
 	})
 }
 
+// logPending: a finished run recorded without its output, which the task's
+// log files may not have had yet: read again for two minutes after its end.
+func logPending(r *store.CronRun, now time.Time) bool {
+	return r.Log == "" && !r.Finished.IsZero() && now.Sub(r.Finished) < 2*time.Minute
+}
+
 // runLogTail is the last lines of a finished task's output: up to n lines
 // of stdout, then of stderr, at most limit bytes each, read from the end of
 // the newest log file (bounded: a run may log gigabytes).
 func (s *Server) runLogTail(al *api.Allocation, task string, n int, limit int64) string {
-	files, _, err := s.nomad.AllocFS().List(al, "alloc/logs", store.Stale)
+	files, _, err := s.nomad.AllocFS().List(al, "alloc/logs", nil)
 	if err != nil {
 		return ""
 	}

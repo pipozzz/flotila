@@ -97,3 +97,20 @@ func TestTailLines(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+func TestLogPending(t *testing.T) {
+	now := time.Now()
+	for _, c := range []struct {
+		r    store.CronRun
+		want bool
+	}{
+		{store.CronRun{Status: "failed", Finished: now.Add(-time.Minute)}, true},
+		{store.CronRun{Status: "failed", Finished: now.Add(-3 * time.Minute)}, false},
+		{store.CronRun{Status: "failed", Finished: now.Add(-time.Minute), Log: "x"}, false},
+		{store.CronRun{Status: "lost"}, false},
+	} {
+		if got := logPending(&c.r, now); got != c.want {
+			t.Errorf("%+v: %v", c.r, got)
+		}
+	}
+}
