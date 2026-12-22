@@ -176,7 +176,7 @@ project reads them; its deployers create, arrange and remove them.
 | Database metrics | CPU, memory or restarts of a database |
 | Custom metric chart | a [saved chart](/guide/app-metrics) of an app's own metrics |
 | Node metrics | CPU, memory or disk per node, or the edge's requests and traffic; loads for admins only, like the Cluster page |
-| Uptime check | a check of the project: status, uptime over 24 hours, 7 and 30 days, response time, hourly bars |
+| Uptime check | a check of the project: status, uptime over 24 hours, 7 and 30 days, response time, daily bars of 30 days |
 | SLO | a web service's [objectives](/guide/slo): budget left and the burn rate |
 | Log count | the lines of a [saved search](/guide/logs) shared with the project, or of an environment, app, service, level and text, counted over the range |
 | Live usage | every service and database of the project (or one environment): instances, CPU and memory now |

@@ -39,7 +39,7 @@
       f = p ? { ...blank(), ...p, title: p.title ?? '', level: p.log?.level ?? '', q: p.log?.q ?? '', logFrom: p.search ? 'search' : 'filters',
         environment: p.environment ?? '', app: p.app ?? '', database: p.database ?? '', service: p.service ?? '', chart: p.chart ?? '', check: p.check ?? '', search: p.search ?? '' }
         : { ...blank(), environment: envs[0] ?? '' }
-      errors = {}
+      errors = {}; loadErr = ''
       setTimeout(() => document.getElementById('dp-kind')?.focus(), 30)
     }
     wasOpen = open
@@ -47,7 +47,6 @@
   // Lists the kinds need, read once per opening.
   $effect(() => {
     if (!open) return
-    loadErr = ''
     if (f.kind === 'check' && checks === null) api.checks().then((l) => (checks = l.filter((c) => c.project === project))).catch((e) => { checks = []; loadErr = e.message })
     if (f.kind === 'log_count' && searches === null) api.logSearches(project).then((l) => (searches = l.filter((s) => s.shared && s.project === project))).catch((e) => { searches = []; loadErr = e.message })
     if (f.kind === 'slo' && slos === null) api.slos(project).then((r) => (slos = r.services ?? [])).catch((e) => { slos = []; loadErr = e.message })
@@ -85,7 +84,7 @@
     if (f.kind === 'app_metric' && edgeChartKeys.includes(f.chart) && theApp && !hasWeb) errs.chart = 'This app has no web service with a domain: no edge charts.'
     errors = errs
     if (Object.keys(errs).length) return
-    const out = { kind: f.kind, title: f.title.trim(), w: +f.w, h: +f.h }
+    const out = { kind: f.kind, ...(f.title.trim() ? { title: f.title.trim() } : {}), w: +f.w, h: +f.h } // no empty title: the saved panel has none
     const take = (...ks) => { for (const k of ks) if (f[k]) out[k] = f[k] }
     switch (f.kind) {
       case 'app_metric': take('environment', 'app', 'service', 'chart'); break

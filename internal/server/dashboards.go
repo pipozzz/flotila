@@ -45,6 +45,56 @@ type dashRefs interface {
 
 type storeRefs struct{ s *Server }
 
+// cachedRefs remembers what one request looked up, so a dashboard of many
+// panels of the same apps reads each app, project and chart list once.
+type cachedRefs struct {
+	dashRefs
+	m map[string]refResult
+}
+
+type refResult struct {
+	v   any
+	err error
+}
+
+func newCachedRefs(r dashRefs) *cachedRefs {
+	return &cachedRefs{dashRefs: r, m: map[string]refResult{}}
+}
+
+func cachedRef[T any](c *cachedRefs, key string, get func() (T, error)) (T, error) {
+	if r, ok := c.m[key]; ok {
+		v, _ := r.v.(T)
+		return v, r.err
+	}
+	v, err := get()
+	c.m[key] = refResult{v, err}
+	return v, err
+}
+
+func (c *cachedRefs) app(project, env, name string) (*app.App, error) {
+	return cachedRef(c, "app\x00"+project+"\x00"+env+"\x00"+name, func() (*app.App, error) { return c.dashRefs.app(project, env, name) })
+}
+
+func (c *cachedRefs) db(project, env, name string) (*app.Database, error) {
+	return cachedRef(c, "db\x00"+project+"\x00"+env+"\x00"+name, func() (*app.Database, error) { return c.dashRefs.db(project, env, name) })
+}
+
+func (c *cachedRefs) check(project, name string) (*store.Check, error) {
+	return cachedRef(c, "check\x00"+project+"\x00"+name, func() (*store.Check, error) { return c.dashRefs.check(project, name) })
+}
+
+func (c *cachedRefs) search(project, id string) (*store.LogSearch, error) {
+	return cachedRef(c, "search\x00"+project+"\x00"+id, func() (*store.LogSearch, error) { return c.dashRefs.search(project, id) })
+}
+
+func (c *cachedRefs) charts(appID string) ([]store.MetricChart, error) {
+	return cachedRef(c, "charts\x00"+appID, func() ([]store.MetricChart, error) { return c.dashRefs.charts(appID) })
+}
+
+func (c *cachedRefs) project(name string) (*app.Project, error) {
+	return cachedRef(c, "project\x00"+name, func() (*app.Project, error) { return c.dashRefs.project(name) })
+}
+
 // app finds an app of the project by environment and name (a record from
 // before projects by its name, when it is in that place).
 func (r storeRefs) app(project, env, name string) (*app.App, error) {
@@ -218,6 +268,7 @@ func panelChanged(old *store.StoredDashboard, p *app.Panel) bool {
 // panels are added or changed by admins only (others may keep the ones
 // an admin added).
 func checkDashboard(refs dashRefs, id identity, project string, d *app.Dashboard, old *store.StoredDashboard) (int, error) {
+	refs = newCachedRefs(refs)
 	d.Normalize()
 	for i := range d.Panels {
 		if d.Panels[i].ID == "" {
@@ -253,9 +304,10 @@ type dashboardView struct {
 
 func (s *Server) viewDashboard(d *store.StoredDashboard) dashboardView {
 	v := dashboardView{StoredDashboard: d}
+	refs := newCachedRefs(storeRefs{s})
 	for i := range d.Panels {
 		p := &d.Panels[i]
-		if _, err := resolvePanel(storeRefs{s}, d.Project, p); err != nil {
+		if _, err := resolvePanel(refs, d.Project, p); err != nil {
 			if v.Problems == nil {
 				v.Problems = map[string]string{}
 			}
@@ -694,10 +746,32 @@ func readDashboardBody(id string, v any) (*app.Dashboard, error) {
 	}
 	d.ID = id
 	d.Normalize()
+	fillPanelIDs(&d)
 	if err := d.Validate(); err != nil {
 		return nil, fmt.Errorf("dashboard %s: %w", id, err)
 	}
 	return &d, nil
+}
+
+// fillPanelIDs names a file's panels written without an ID by their place
+// in the list (p1, p2, …, skipping IDs the file uses): the same file gives
+// the same IDs every time, so planning it again changes nothing.
+func fillPanelIDs(d *app.Dashboard) {
+	taken := map[string]bool{}
+	for _, p := range d.Panels {
+		taken[p.ID] = true
+	}
+	for i := range d.Panels {
+		if d.Panels[i].ID != "" {
+			continue
+		}
+		n := i + 1
+		for taken[fmt.Sprintf("p%d", n)] {
+			n += len(d.Panels)
+		}
+		d.Panels[i].ID = fmt.Sprintf("p%d", n)
+		taken[d.Panels[i].ID] = true
+	}
 }
 
 // internalDashboard calls a dashboard handler in-process as the caller.

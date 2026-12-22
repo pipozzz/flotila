@@ -90,7 +90,9 @@ environments:
 - `dashboards` are the project's [dashboards](/guide/ui#dashboards) by
   ID (title, description, range, panels; left out: kept; deployers). A
   created or changed one is a change of kind `dashboard`, written after
-  the apps; `-prune` removes the dashboards a listed set leaves out.
+  the apps; `-prune` removes the dashboards a listed set leaves out. A
+  panel written without an `id` gets `p1`, `p2`, … by its place in the
+  list.
 - The file is read as YAML 1.2, so env names like `Y` or `ON` stay strings.
 
 ## From docker-compose

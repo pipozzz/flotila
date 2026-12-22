@@ -38,7 +38,7 @@
     dashErr = ''
     try { dash = await api.dashboard(project, d); range = dash.range || '1h' } catch (e) { dash = null; dashErr = e.status === 404 ? `There is no dashboard ${d} in ${project}.` : e.message }
   }
-  $effect(() => { void project; loadList() })
+  $effect(() => { void project; list = null; loadList() }) // another project's list must not open its first dashboard here
   // No dashboard in the URL: open the first one.
   $effect(() => {
     if (!id && list?.length) go(href.dashboards(project, list[0].id))
@@ -145,14 +145,23 @@
   // Keyboard on a panel's handle: arrows move, Shift + arrows resize.
   function key(e, p) {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
-    if (!d || !editing) return
+    if (!d || !editing || narrow) return
     e.preventDefault()
     const next = e.shiftKey
       ? { w: clamp(p.w + d[0], 2, COLS - p.x), h: clamp(p.h + d[1], 2, MAX_H) }
       : { x: clamp(p.x + d[0], 0, COLS - p.w), y: Math.max(0, p.y + d[1]) }
-    draft.panels = compact(draft.panels.map((x) => (x.id === p.id ? { ...x, ...next } : x)), p.id)
-    if (!e.shiftKey && d[1] < 0) draft.panels = compact(draft.panels)
-    announce = `${panelTitle(p)}: column ${(next.x ?? p.x) + 1}, row ${(next.y ?? p.y) + 1}, ${next.w ?? p.w} wide, ${next.h ?? p.h} high`
+    if (!e.shiftKey && d[1] > 0) {
+      // Down: past the nearest panel below in its columns (a row down
+      // would only push that panel along, and gravity floats it back).
+      const below = draft.panels.filter((o) => o.id !== p.id && o.y > p.y && o.x < p.x + p.w && p.x < o.x + o.w)
+        .sort((a, b) => a.y - b.y)[0]
+      if (!below) { announce = `${panelTitle(p)} is the lowest in its columns`; return }
+      next.y = below.y + below.h
+    }
+    // The moved panel first, then gravity: no gaps are left behind.
+    draft.panels = compact(compact(draft.panels.map((x) => (x.id === p.id ? { ...x, ...next } : x)), p.id))
+    const q = draft.panels.find((x) => x.id === p.id)
+    announce = `${panelTitle(q)}: column ${q.x + 1}, row ${q.y + 1}, ${q.w} wide, ${q.h} high`
   }
   let announce = $state('')
 

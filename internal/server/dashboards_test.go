@@ -228,3 +228,60 @@ func TestDashboardFile(t *testing.T) {
 		t.Error("oversized dashboard accepted")
 	}
 }
+
+// Panels of a file without IDs get the same IDs on every read, so the
+// exported file and the file as written plan nothing.
+func TestDashboardFilePanelIDs(t *testing.T) {
+	body := map[string]any{"title": "Team", "panels": []any{
+		map[string]any{"kind": "usage", "w": 6, "h": 4},
+		map[string]any{"id": "p1", "kind": "usage", "x": 6, "w": 6, "h": 4},
+		map[string]any{"kind": "usage", "y": 4, "w": 6, "h": 4},
+	}}
+	a, err := readDashboardBody("team", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := readDashboardBody("team", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{a.Panels[0].ID, a.Panels[1].ID, a.Panels[2].ID}
+	if ids[1] != "p1" || ids[0] == "p1" || ids[0] == ids[2] || ids[0] == "" || ids[2] == "" {
+		t.Fatalf("ids %v", ids)
+	}
+	if len(diff(canonDashboard(a), canonDashboard(b))) != 0 {
+		t.Error("the same file reads differently")
+	}
+}
+
+// countingRefs counts the lookups behind a cachedRefs.
+type countingRefs struct {
+	fakeRefs
+	n *int
+}
+
+func (c countingRefs) app(project, env, name string) (*app.App, error) {
+	*c.n++
+	return c.fakeRefs.app(project, env, name)
+}
+
+// A dashboard's panels of one app look it up once, and the cache keeps
+// the project in the key: another project's name stays not found.
+func TestCachedRefs(t *testing.T) {
+	n := 0
+	refs := newCachedRefs(countingRefs{testRefs(), &n})
+	for range 5 {
+		if _, err := resolvePanel(refs, "shop", &app.Panel{Kind: app.PanelAppMetric, Environment: "production", App: "web", Chart: "cpu"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n != 1 {
+		t.Errorf("app read %d times", n)
+	}
+	if _, err := resolvePanel(refs, "shop", &app.Panel{Kind: app.PanelAppMetric, Environment: "production", App: "api", Chart: "cpu"}); err == nil {
+		t.Error("another project's app resolved through the cache")
+	}
+	if _, err := resolvePanel(refs, "bank", &app.Panel{Kind: app.PanelAppMetric, Environment: "production", App: "web", Chart: "cpu"}); err == nil {
+		t.Error("shop's app resolved for bank through the cache")
+	}
+}

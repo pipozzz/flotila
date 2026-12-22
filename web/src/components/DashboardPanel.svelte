@@ -11,7 +11,7 @@
   import { checkStatus, fmtUptime, fmtMs, lastDays, dayTone } from '../lib/uptime.js'
   import { href } from '../lib/router.svelte.js'
   import { ago } from '../lib/format.js'
-  import { panelTitle, kindOf } from '../lib/dashboards.js'
+  import { panelTitle, kindOf, pooled } from '../lib/dashboards.js'
 
   // problem: why the saved panel cannot load (what it names is gone);
   // unsaved: new or changed in the editor; bodyH: the body's height (px).
@@ -28,8 +28,9 @@
   const pid = $derived(panel.id)
   async function load(signal, id = pid, rng = range) {
     loading = true
+    const pr = project, dash = dashboard // read now: the effect reloads when they change
     try {
-      data = await api.dashboardPanel(project, dashboard, id, rng, signal)
+      data = await pooled(() => api.dashboardPanel(pr, dash, id, rng, signal), signal)
       error = ''; status = 0; at = new Date()
     } catch (e) {
       if (e.name === 'AbortError') return
@@ -41,7 +42,7 @@
     void refresh
     if (problem || unsaved) { data = null; error = ''; return }
     const ctl = new AbortController()
-    data = null
+    data = null; error = ''
     load(ctl.signal, id, rng)
     const t = setInterval(() => !document.hidden && load(ctl.signal, id, rng), 60000)
     return () => { clearInterval(t); ctl.abort() }

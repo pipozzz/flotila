@@ -88,3 +88,30 @@ export const newPanelId = () => Array.from(crypto.getRandomValues(new Uint8Array
 // A dashboard ID from its title: lowercase letters, digits and dashes.
 export const slug = (t) => t.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '')
 export const idRe = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+// Panel loads share a small pool: a dashboard of 50 panels must not take
+// every connection the browser has to the API (the rest of the UI waits
+// on them) nor send 50 metrics queries at once. A load aborted while it
+// waits leaves the queue without being sent.
+const POOL = 4
+let running = 0
+const waiting = []
+export function pooled(fn, signal) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      if (signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'))
+        // Its slot goes to the next one waiting (else the pool shrinks).
+        if (running < POOL) waiting.shift()?.()
+        return
+      }
+      running++
+      Promise.resolve().then(fn).then(resolve, reject).finally(() => {
+        running--
+        waiting.shift()?.()
+      })
+    }
+    if (running < POOL) start()
+    else waiting.push(start)
+  })
+}
