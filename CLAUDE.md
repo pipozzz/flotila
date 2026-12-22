@@ -1202,6 +1202,22 @@ key name or project, a note counts them; `flotila seal [-p] [-key]
 [-print-key] KEY=VALUE|KEY=-`; Sealed values card in project settings;
 `internal/seal`, `store/sealkeys.go`, `server/seal.go`, `cmd/flotila/seal.go`,
 `SealedValues.svelte`, docs/guide/env.md).
+`MarkersToggle.svelte`, docs/guide/ui.md); backup repository checks and
+key rotation (repositories `primary` (nomad/jobs) and `copy`
+(flotila/backup-copy): periodic `flotila-repocheck-<repo>` jobs running
+`restic check --read-data-subset=N%`, weekly by default, settings and the
+last 20 runs in `flotila/backup-checks/<repo>`, recorded by the
+`backup-repos` loop, `backup_check_failed` alert and the `backups` health
+check; `POST /api/backups/repositories/{repo}/rotate-key` (admin, the new
+password answered once): a record in `flotila/backup-keys/<repo>` moved
+under a lease through adding (one-shot `flotila-repokey-<repo>`, skipped
+when the new password opens the repository), storing (nomad/jobs, or the
+copy's settings + copying DBs' jobs re-synced), draining (restic tasks
+started before the switch), removing (the old key by ID) and done, each
+step safe to repeat; ACL lines for `nomad/jobs` write and the two job
+prefixes; Backup repositories card on the Components page;
+`store/backuprepos.go`, `render/repocheck.go`, `server/backuprepos.go`,
+`BackupRepos.svelte`, docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

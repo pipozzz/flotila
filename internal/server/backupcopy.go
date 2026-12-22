@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -105,6 +106,12 @@ func (s *Server) putBackupCopy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Repository = strings.TrimSpace(req.Repository)
+	if req.Repository != old["repository"] || (req.Password != nil && *req.Password != old["password"]) {
+		if err := s.copyRotating(); err != nil {
+			httpErr(w, 409, err)
+			return
+		}
+	}
 	if req.Repository == "" {
 		if len(dbs) > 0 {
 			httpErr(w, 409, fmt.Errorf("databases copy their backups to it: %s; turn their copy off first", strings.Join(dbs, ", ")))
@@ -113,6 +120,9 @@ func (s *Server) putBackupCopy(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.PutVar("default", backupCopyPath, nil); err != nil {
 			httpErr(w, 500, err)
 			return
+		}
+		if err := s.syncRepoCheck(render.RepoCopy); err != nil {
+			slog.Warn("backup copy: check job", "err", err)
 		}
 		writeJSON(w, backupCopyView{Databases: []string{}})
 		return
@@ -159,6 +169,9 @@ func (s *Server) putBackupCopy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if err := s.syncRepoCheck(render.RepoCopy); err != nil { // the loop tries again
+		slog.Warn("backup copy: check job", "err", err)
 	}
 	writeJSON(w, backupCopyView{Configured: true, Repository: v["repository"], AccessKeyID: v["access_key_id"], Region: v["region"], Databases: dbs})
 }

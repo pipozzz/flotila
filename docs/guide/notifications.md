@@ -25,7 +25,7 @@ event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 ([scheduled deploys](/guide/scheduled-deploys)), `pipeline_promoted`, `pipeline_held`
 ([release pipelines](/guide/promote#release-pipelines))) and [alerts](#alerts) (`node_down`, `service_down`,
 `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`,
-`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `log_match`, `metric`), and
+`check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `budget`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `log_match`, `metric`), and
 optionally projects. The URL or
 token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
@@ -277,6 +277,7 @@ alerts.
 | `db_replication_lag` | how far a replica of a database with replicas ([postgres](/guide/databases#postgres-replicas), [mysql and mariadb](/guide/databases#mysql-and-mariadb-replicas)) is behind its primary, in seconds; a replica that stopped replicating counts as over any threshold ([database health](#database-health)) | 60 s for 2 minutes |
 | `cron_missed` | a [cron entry](/guide/cron#alerts) with a `grace` started no run within it after a scheduled time (suspended entries and paused apps are not judged) | at once |
 | `cron_slow` | the newest run of a [cron entry](/guide/cron#alerts) with a `max_duration` takes, or took, longer | at once |
+| `backup_check_failed` | the newest [check of a backup repository](/guide/databases#repository-checks-and-key-rotation) failed (resolved by one that succeeds) | at once |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 | `metric` | a value of an app's own Prometheus metrics: a metric, a function and a window, at or above the threshold or below it ([metric rules](/guide/app-metrics#alert-rules); no built-in rule) | the rule's threshold, for 5 minutes |
 

@@ -2005,6 +2005,27 @@ PUT    /api/backups/copy       {"repository","password","access_key_id","secret_
                                  copying databases' backup jobs get the new keys;
                                  {"repository":""} removes it (409 while databases copy);
                                  see [Backup retention and a second repository](/guide/databases#backup-retention-and-a-second-repository)
+GET    /api/backups/repositories  (admin) the backup repositories [{"id" (primary, copy),
+                                 "configured","repository","check":{"enabled","schedule",
+                                 "read_data_percent","job","registered","running","next",
+                                 "runs":[{"job","status","read_data_percent","error","started",
+                                 "finished"}]},"rotation":{"id","status" (adding, storing,
+                                 draining, removing, done, failed),"by","started","updated",
+                                 "switched","finished","old_key","new_key","error","attempts",
+                                 "waiting","retry"}}]; passwords are never returned
+PUT    /api/backups/repositories/{repo}/check  {"enabled","schedule","read_data_percent"}
+                                 (admin; omitted fields stay): the periodic restic check;
+                                 schedule cron at most hourly (default "0 4 * * 0"), percent
+                                 0-100 (default 5) → the repository; 422 otherwise
+POST   /api/backups/repositories/{repo}/check  (admin) run a check now → 202 {"eval_id"};
+                                 409 when the repository is not configured or checks are off
+POST   /api/backups/repositories/{repo}/rotate-key  {"password"} optional (admin): start a key
+                                 rotation → 202 {"rotation","password"} (the new password,
+                                 only here); a failed one is retried with its password; 409
+                                 while one is in progress or the repository is not
+                                 configured, 422 for a password under 16 characters or the
+                                 current one, 502 when the control plane may not write
+                                 nomad/jobs; see [Repository checks and key rotation](/guide/databases#repository-checks-and-key-rotation)
 POST   /api/dbs/{id}/promote   {"member":1} (admin): that member becomes the primary; the
                                  old one restarts as its replica → {"primary","previous"};
                                  409 when it is the primary already

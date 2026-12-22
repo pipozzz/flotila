@@ -65,6 +65,7 @@ var alertKinds = []alertKind{
 	{"db_replication_lag", "Replication lag", "s", 60, 120, true, false, "How far a replica of a postgres, mysql or mariadb database with replicas is behind its primary, measured every minute; a replica that stopped replicating is over any threshold."},
 	{"cron_missed", "Cron run missed", "", 0, 0, true, false, "A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run)."},
 	{"cron_slow", "Cron run slow", "", 0, 0, true, false, "The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it)."},
+	{"backup_check_failed", "Backup repository check failed", "", 0, 0, false, false, "The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds)."},
 	{"log_match", "Log lines", "count", 1, 0, true, false, "Log lines of apps and databases matching the rule's text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule)."},
 	{"metric", "App metric", "value", 0, 300, true, true, "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)."},
 }
@@ -376,6 +377,13 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "cert_expiring/")
 	} else {
 		out = append(out, cs...)
+	}
+
+	// Backup repositories whose newest check failed.
+	if rs, err := s.repoCheckObservations(); err != nil {
+		unknown = append(unknown, "backup_check_failed/")
+	} else {
+		out = append(out, rs...)
 	}
 
 	// Postgres transaction ID age (measured by the maintenance loop).

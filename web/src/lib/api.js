@@ -317,6 +317,12 @@ export const api = {
   // The second backup repository (admin): GET never returns the secrets.
   backupCopy: () => req('GET', '/api/backups/copy'),
   putBackupCopy: (body) => req('PUT', '/api/backups/copy', body),
+  // Backup repositories (admin): [{id: primary|copy, configured, repository, check: {enabled, schedule, read_data_percent, registered, running, next, runs}, rotation}].
+  backupRepos: () => req('GET', '/api/backups/repositories'),
+  putRepoCheck: (repo, body) => req('PUT', `/api/backups/repositories/${enc(repo)}/check`, body),
+  runRepoCheck: (repo) => req('POST', `/api/backups/repositories/${enc(repo)}/check`),
+  // → {rotation, password}: the new password, shown once.
+  rotateRepoKey: (repo, password) => req('POST', `/api/backups/repositories/${enc(repo)}/rotate-key`, password ? { password } : {}),
   // only (databases): { tables, target: 'rename'|'original', replace, from } restores just those tables.
   restore: (kind, id, snapshot, node, repo, service, maskFrom, only) => req('POST', `/api/${kind}/${enc(id)}/restore`, { snapshot, node: node || '', ...(repo ? { repo } : {}), ...(service ? { service } : {}), ...(maskFrom ? { mask: true, from: maskFrom } : {}), ...(only ? { tables: only.tables, target: only.target, replace: !!only.replace, ...(only.from && only.from !== id ? { from: only.from } : {}) } : {}) }),
   // The tables a snapshot's dump holds (postgres schema.table), read by a short job.

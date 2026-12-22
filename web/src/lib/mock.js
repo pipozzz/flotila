@@ -1771,6 +1771,59 @@ function rerenderMock(method) {
   return { version: 'v0.9.0', done: !r.skipped.length && !r.failed.length, last_run: structuredClone(r) }
 }
 
+// Backup repositories: checks and key rotation. The primary's checks pass
+// and its key was rotated weeks ago; the copy's newest check failed. A
+// rotation started here moves one step on each read.
+const checkRuns = (fail) => Array.from({ length: 6 }, (_, i) => ({ job: `flotila-repocheck-x/periodic-${1766300000 - i * 604800}`, status: fail && i === 0 ? 'failed' : 'succeeded', read_data_percent: 5,
+  ...(fail && i === 0 ? { error: 'load indexes\ncheck all packs\nread 5% of the data\npack 3f9a1c0e: not referenced in any index\nFatal: repository contains errors' } : {}),
+  started: hAgo(i * 168 + 30), finished: hAgo(i * 168 + 29.6) }))
+let backupRepos = null
+const backupReposInit = () => ({
+  primary: { id: 'primary', configured: true, repository: 's3:https://s3.eu-central-1.amazonaws.com/acme-flotila-backups',
+    check: { enabled: true, schedule: '0 4 * * 0', read_data_percent: 5, job: 'flotila-repocheck-primary', registered: true, running: false, next: new Date(Date.now() + 2.5 * 864e5).toISOString(), runs: checkRuns(false) },
+    rotation: { id: 'r0', status: 'done', by: 'admin', started: hAgo(960), updated: hAgo(959.9), switched: hAgo(959.95), finished: hAgo(959.9), old_key: '8c1f2a90', new_key: 'd41b7e3c' } },
+  copy: { id: 'copy', configured: true, repository: 's3:https://s3.eu-central-003.backblazeb2.com/acme-flotila-copy',
+    check: { enabled: true, schedule: '0 5 * * 0', read_data_percent: 10, job: 'flotila-repocheck-copy', registered: true, running: false, next: new Date(Date.now() + 2.6 * 864e5).toISOString(), runs: checkRuns(true) } },
+})
+const rotationSteps = ['adding', 'storing', 'draining', 'removing', 'done']
+function backupReposMock(method, p, body) {
+  let m
+  backupRepos ??= backupReposInit()
+  if (p === '/api/backups/repositories') {
+    for (const r of Object.values(backupRepos)) {
+      const k = r.rotation
+      if (k && rotationSteps.indexOf(k.status) >= 0 && k.status !== 'done') {
+        const next = rotationSteps[rotationSteps.indexOf(k.status) + 1]
+        r.rotation = { ...k, status: next, updated: new Date().toISOString(), ...(next === 'draining' ? { switched: new Date().toISOString(), waiting: ['flotila-backup-shop--production--db/periodic-1766390400'] } : { waiting: undefined }),
+          ...(next === 'storing' ? { old_key: '' + 'd41b7e3c', new_key: '5e0c93ab' } : {}), ...(next === 'done' ? { finished: new Date().toISOString() } : {}) }
+      }
+      if (r.check.running && Math.random() < 0.5) {
+        r.check = { ...r.check, running: false, runs: [{ job: `flotila-repocheck-${r.id}/periodic-${Math.floor(Date.now() / 1000)}`, status: 'succeeded', read_data_percent: r.check.read_data_percent, started: hAgo(0.05), finished: new Date().toISOString() }, ...r.check.runs].slice(0, 20) }
+      }
+    }
+    return structuredClone(Object.values(backupRepos))
+  }
+  if (!(m = p.match(/^\/api\/backups\/repositories\/([^/]+)\/(check|rotate-key)$/))) return undefined
+  const r = backupRepos[m[1]] ?? fail(404, `no repository "${m[1]}" (primary, copy)`)
+  if (m[2] === 'check' && method === 'PUT') {
+    if (body.schedule !== undefined && body.schedule && body.schedule.trim().split(/\s+/).length !== 5 && !body.schedule.startsWith('@')) fail(422, 'schedule: expected 5 fields')
+    if (body.schedule && /^\*\/?\d* \*/.test(body.schedule)) fail(422, 'schedule: at most once an hour (a check reads the repository\'s data)')
+    if (body.read_data_percent !== undefined && (body.read_data_percent < 0 || body.read_data_percent > 100)) fail(422, 'read_data_percent: 0 (the structure only) to 100 (every pack file)')
+    r.check = { ...r.check, ...(body.enabled !== undefined ? { enabled: body.enabled, registered: body.enabled } : {}), ...(body.schedule !== undefined ? { schedule: body.schedule || '0 4 * * 0' } : {}), ...(body.read_data_percent !== undefined ? { read_data_percent: body.read_data_percent } : {}) }
+    return structuredClone(r)
+  }
+  if (m[2] === 'check') {
+    if (!r.check.enabled) fail(409, 'checks of this repository are off: turn them on first')
+    r.check = { ...r.check, running: true }
+    return { eval_id: 'e-' + Math.floor(Math.random() * 1e6) }
+  }
+  if (r.rotation && !['done', 'failed'].includes(r.rotation.status)) fail(409, `a key rotation of this repository is in progress (${r.rotation.status})`)
+  if (body?.password && body.password.length < 16) fail(422, 'password: 16 to 256 characters on one line (empty: a generated one)')
+  const now = new Date().toISOString()
+  r.rotation = { id: 'r' + Date.now(), status: 'adding', by: 'admin', started: now, updated: now }
+  return { rotation: structuredClone(r.rotation), password: body?.password || Array.from({ length: 40 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('') }
+}
+
 // Deploy explanations: plausible crashes on a missing secret; the other
 // apps are fine. A version (Deploys tab) explains plausible's deploy 3
 // (and 2: a failing command health check).
@@ -2278,6 +2331,7 @@ const alertKinds = [
   { kind: 'db_replication_lag', title: 'Replication lag', unit: 's', default_threshold: 60, default_for_seconds: 120, scoped: true, metrics: false, help: 'How far a replica of a postgres, mysql or mariadb database with replicas is behind its primary, measured every minute; a replica that stopped replicating is over any threshold.' },
   { kind: 'cron_missed', title: 'Cron run missed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run).' },
   { kind: 'cron_slow', title: 'Cron run slow', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it).' },
+  { kind: 'backup_check_failed', title: 'Backup repository check failed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: false, metrics: false, help: 'The newest check of a backup repository (restic check reading a share of the data, weekly by default) failed: backups in it may not restore (resolved by a check that succeeds).' },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
@@ -3797,6 +3851,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) secretStores.push(s); else secretStores[i] = s
     return { store: view(s), rollout: '' }
   }
+  if (p.startsWith('/api/backups/repositories')) { const r = backupReposMock(method, p, body); if (r !== undefined) return r }
   if (p === '/api/backups/copy') {
     if (method === 'PUT') {
       if (!body.repository) { backupCopy = { configured: false, databases: [] }; return backupCopy }

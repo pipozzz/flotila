@@ -21,7 +21,12 @@ namespace "flotila-system" {
     # point-in-time recovery: the WAL stream job's secrets, and the
     # repository credentials (nomad/jobs) a restore copies (server/pitr.go)
     path "nomad/jobs/flotila-wal-*"     { capabilities = ["read", "write", "list", "destroy"] }
-    path "nomad/jobs"                   { capabilities = ["read"] }
+    # and the new password of a key rotation (server/backuprepos.go)
+    path "nomad/jobs"                   { capabilities = ["read", "write"] }
+    # backup repository checks and key rotation: the second repository's
+    # keys and the rotation's passwords for one job (server/backuprepos.go)
+    path "nomad/jobs/flotila-repocheck-*" { capabilities = ["read", "write", "list", "destroy"] }
+    path "nomad/jobs/flotila-repokey-*"   { capabilities = ["read", "write", "list", "destroy"] }
     # restore drills: a copy of the database's secrets (server/drills.go)
     path "nomad/jobs/flotila-drill-*"   { capabilities = ["read", "write", "list", "destroy"] }
     # image scans: registry credentials for one scan job (server/scans.go)

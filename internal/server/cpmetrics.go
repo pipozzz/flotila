@@ -156,6 +156,7 @@ var cpLoops = map[string]*cpLoop{
 	"template-registries":  {prefixes: []string{"template registry refresh", "template registries"}, lease: "template-sync"},
 	"metrics-token":        {prefixes: []string{"metrics token"}},
 	"rerender":             {prefixes: []string{"rerender"}, lease: "rerender"},
+	"backup-repos":         {prefixes: []string{"backup repositories"}, lease: "backup-repos"},
 	"node-maintenance":     {prefixes: []string{"node maintenance"}},
 	"scheduled-deploys":    {prefixes: []string{"scheduled deploy"}, lease: "scheduled-deploys"},
 	"cron-runs":            {prefixes: []string{"cron runs"}, lease: "cron-record"},

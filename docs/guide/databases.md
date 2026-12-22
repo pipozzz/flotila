@@ -363,6 +363,72 @@ snapshots in either repository, and a restore can come from either
 {"snapshot": "…", "repo": "copy"}`). Point-in-time recovery and restore
 drills use the first repository.
 
+## Repository checks and key rotation
+
+Backups that sit in a damaged repository fail only when you restore them.
+flotila checks each backup repository (the cluster's one, `primary`, and the
+second one, `copy`, when it is set) on a schedule: a periodic job
+`flotila-repocheck-<repo>` in the `flotila-system` namespace runs `restic
+check --read-data-subset=5%`, which verifies the repository's structure and
+reads and decrypts 5% of the data, a different share each run. The default
+is weekly, Sunday 04:00 UTC; an admin changes the schedule (cron, at most
+hourly), the share (0 checks the structure only, 100 reads everything) or
+turns the check off under **Backup repositories** on the **Components**
+page, where **Check now** runs one and the last 20 runs are listed with
+restic's output when one failed.
+
+```sh
+curl -X PUT .../api/backups/repositories/primary/check \
+  -d '{"schedule": "0 4 * * 6", "read_data_percent": 10}'
+```
+
+A failed check raises the `backup_check_failed` [alert](/guide/notifications#alerts)
+(resolved by the next check that succeeds) and fails the `backups`
+[health check](/guide/cluster#health-checks). The runs are kept in
+flotila's own variables (`flotila/backup-checks/<repo>`). A check waits
+(`--retry-lock 30m`) while a backup's forget holds the repository's lock.
+
+### Rotating a repository's key
+
+restic encrypts a repository with a master key that is itself stored
+encrypted under each password (a *key*). **Rotate key** (or `POST
+/api/backups/repositories/{repo}/rotate-key`) replaces the password flotila
+uses, without re-encrypting any data:
+
+1. a one-shot job adds a key for the new password next to the old one;
+2. the new password is stored where the jobs read it: for `primary` in
+   `nomad/jobs` of `flotila-system` (every backup, drill, restore, WAL and
+   Raft snapshot job reads it through its template, and running tasks
+   restart with it), for `copy` in the second repository's settings and in
+   the variable of every backup job that copies, which is registered again;
+3. it waits until tasks that started with the old password have finished
+   or restarted (at most 6 hours);
+4. a one-shot job removes the old password's key.
+
+Until the last step both passwords open the repository, so a backup that
+read the old one keeps working. Each step can run again after a crash of
+the control plane: the record in `flotila/backup-keys/<repo>` names the
+step, a replica holding the lease takes it again, the add is skipped when
+the new password opens the repository already and the removal when the old
+key is gone. A failure while adding stops the rotation with nothing else
+changed; **Retry** (the same request) tries again with the same password. A
+failure of a later step is retried every 2 minutes. Other keys of the
+repository (one you added by hand) are left alone.
+
+The new password is generated (or `{"password": "…"}` of 16 to 256
+characters) and shown **once**, in the answer. Keep it with the cluster's
+recovery secrets: `bootstrap.sh --restore latest` reads `RESTIC_PASSWORD`
+from `/etc/flotila/backup.env` on the node it runs on, which flotila does
+not change. Update that file on the nodes too: running `bootstrap.sh`
+again with the old password would write it back into `nomad/jobs`, where
+it no longer opens the repository.
+
+On a cluster installed before this feature, apply the control plane's ACL
+policy again (`nomad acl policy apply -namespace default -job flotila
+flotila-cp deploy/acl/flotila-cp.hcl`): writing `nomad/jobs` and the check
+and key jobs' variables needs its new lines; a rotation refuses to start
+without them.
+
 ## Pinned backups
 
 Retention deletes old snapshots; a **pinned** snapshot stays until someone
