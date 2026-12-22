@@ -405,6 +405,18 @@ flotila release              # the release command's last run
 flotila release retry        # run it again after fixing the cause
 ```
 
+## Cron jobs
+
+```sh
+flotila cron -a shop/prod/web                      # entries: schedule, next run, last run, alert bounds
+flotila cron -a shop/prod/web runs cleanup         # 30 days of runs: status, exit code, duration
+flotila cron -a shop/prod/web runs cleanup -status failed -log   # failed ones with their last lines
+flotila cron -a shop/prod/web run cleanup          # start a run now (deployer)
+```
+
+`runs` takes `-n` (default 20, at most 150) and `-json` (the API's answer);
+see [run history](/guide/cron#run-history).
+
 ## Deploy hooks
 
 ```sh

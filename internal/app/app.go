@@ -298,7 +298,25 @@ type Cron struct {
 	MemoryMB int      `json:"memory_mb,omitempty"`
 	// Suspended keeps the definition but starts no runs (also not "run now").
 	Suspended bool `json:"suspended,omitempty"`
+	// MaxDuration (a Go duration, "30m"): a run taking longer raises the
+	// cron_slow alert. Grace ("10m"): no run started within this after a
+	// scheduled time raises cron_missed. Empty: no such alert.
+	MaxDuration string `json:"max_duration,omitempty"`
+	Grace       string `json:"grace,omitempty"`
 }
+
+// Cron alert bounds (validate).
+const (
+	CronMinDuration = 10 * time.Second
+	CronMinGrace    = time.Minute
+	CronMaxAlert    = 7 * 24 * time.Hour
+)
+
+// MaxRun is MaxDuration parsed (0: none).
+func (c *Cron) MaxRun() time.Duration { d, _ := time.ParseDuration(c.MaxDuration); return d }
+
+// GraceTime is Grace parsed (0: none).
+func (c *Cron) GraceTime() time.Duration { d, _ := time.ParseDuration(c.Grace); return d }
 
 // CronJobID is the Nomad job of an app's cron entry. IDs of apps have
 // exactly two separators (legacy ones none), so "<id>--cron-<name>" can be
@@ -345,6 +363,16 @@ func (c *Cron) validate() []error {
 	}
 	if c.MemoryMB < 16 || c.CPU < 10 {
 		errs = append(errs, errors.New(pre+"memory_mb >= 16 and cpu >= 10"))
+	}
+	if c.MaxDuration != "" {
+		if d, err := time.ParseDuration(c.MaxDuration); err != nil || d < CronMinDuration || d > CronMaxAlert {
+			errs = append(errs, errors.New(pre+`max_duration: a duration from 10s to 168h, e.g. "30m"`))
+		}
+	}
+	if c.Grace != "" {
+		if d, err := time.ParseDuration(c.Grace); err != nil || d < CronMinGrace || d > CronMaxAlert {
+			errs = append(errs, errors.New(pre+`grace: a duration from 1m to 168h, e.g. "10m"`))
+		}
 	}
 	return errs
 }

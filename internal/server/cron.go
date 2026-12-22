@@ -50,6 +50,7 @@ func (s *Server) syncCron(a, old *app.App, linkPw map[string]string) error {
 				if err := s.removeCron(app.CronJobID(a.ID, c.Name)); err != nil {
 					return err
 				}
+				s.store.DeleteCronRuns(a.ID, c.Name)
 			}
 		}
 	}
@@ -87,10 +88,22 @@ func (s *Server) removeCron(id string) error {
 	return s.store.PutVar("default", store.EnvPath(id), nil)
 }
 
+// jobsWithMeta lists jobs (with an ID prefix) including their meta, which
+// Nomad's job list leaves out unless asked.
+func (s *Server) jobsWithMeta(prefix string, q *api.QueryOptions) ([]*api.JobListStub, error) {
+	qo := api.QueryOptions{}
+	if q != nil {
+		qo = *q
+	}
+	qo.Prefix = prefix
+	stubs, _, err := s.nomad.Jobs().ListOptions(&api.JobListOptions{Fields: &api.JobListFields{Meta: true}}, &qo)
+	return stubs, err
+}
+
 // removeAllCron removes every cron job of an app, also ones its record no
 // longer names (a record lost or edited by hand).
 func (s *Server) removeAllCron(appID string) error {
-	stubs, _, err := s.nomad.Jobs().PrefixList(app.CronJobID(appID, ""))
+	stubs, err := s.jobsWithMeta(app.CronJobID(appID, ""), nil)
 	if err != nil {
 		return err
 	}
@@ -103,26 +116,18 @@ func (s *Server) removeAllCron(appID string) error {
 		if err := s.removeCron(j.ID); err != nil {
 			return err
 		}
+		s.store.DeleteCronRuns(appID, j.Meta["flotila.cron"])
 	}
 	return nil
-}
-
-// cronRun is one run of a cron entry (a child job of the periodic job).
-type cronRun struct {
-	ID       string    `json:"id"` // child job ID; ?run= for logs
-	Started  time.Time `json:"started"`
-	Finished time.Time `json:"finished,omitzero"`
-	// Status: pending | running | succeeded | failed | lost
-	Status string `json:"status"`
-	Alloc  string `json:"alloc,omitempty"`
-	Error  string `json:"error,omitempty"`
 }
 
 type cronView struct {
 	app.Cron
 	Job  string    `json:"job"`
 	Next time.Time `json:"next,omitzero"`
-	Runs []cronRun `json:"runs"` // newest first; Nomad keeps finished runs for a few hours
+	// Runs: the newest first, live from Nomad (which keeps finished runs
+	// for a few hours) and from the recorded history (cronruns.go).
+	Runs []store.CronRun `json:"runs"`
 }
 
 // listCron: the app's cron entries with their next run and recent runs.
@@ -138,14 +143,19 @@ func (s *Server) listCron(w http.ResponseWriter, r *http.Request) {
 	out := []cronView{}
 	for _, c := range a.Cron {
 		id := app.CronJobID(a.ID, c.Name)
-		v := cronView{Cron: c, Job: id, Runs: []cronRun{}}
+		v := cronView{Cron: c, Job: id}
 		if !c.Suspended {
 			v.Next = nextRun(c, time.Now())
 		}
-		v.Runs, err = s.cronRuns(id, 10)
+		live, err := s.cronRuns(id, 10, false)
 		if err != nil {
 			httpErr(w, 502, err)
 			return
+		}
+		h, _ := s.store.CronRuns(a.ID, c.Name) // best effort: the live runs alone
+		v.Runs = mergeCronRuns(live, h, time.Now())
+		if len(v.Runs) > 10 {
+			v.Runs = v.Runs[:10]
 		}
 		out = append(out, v)
 	}
@@ -166,14 +176,16 @@ func nextRun(c app.Cron, now time.Time) time.Time {
 	return e.Next(now.In(loc)).UTC()
 }
 
-// cronRuns lists the newest runs of a cron job.
-func (s *Server) cronRuns(id string, n int) ([]cronRun, error) {
+// cronRuns lists the newest runs of a cron job that Nomad still knows.
+// withLog: finished runs get the last lines of their output (the loop
+// that records them).
+func (s *Server) cronRuns(id string, n int, withLog bool) ([]store.CronRun, error) {
 	stubs, _, err := s.nomad.Jobs().PrefixList(id + api.JobPeriodicLaunchSuffix)
 	if err != nil {
 		return nil, err
 	}
 	sort.Slice(stubs, func(i, j int) bool { return stubs[i].SubmitTime > stubs[j].SubmitTime })
-	runs := []cronRun{}
+	runs := []store.CronRun{}
 	for _, j := range stubs {
 		if j.ParentID != id {
 			continue
@@ -181,39 +193,69 @@ func (s *Server) cronRuns(id string, n int) ([]cronRun, error) {
 		if len(runs) == n {
 			break
 		}
-		run := cronRun{ID: j.ID, Started: time.Unix(0, j.SubmitTime).UTC(), Status: "pending"}
-		allocs, _, err := s.nomad.Jobs().Allocations(j.ID, true, store.Stale)
+		run, err := s.childRun(j, withLog)
 		if err != nil {
 			return nil, err
-		}
-		if len(allocs) > 0 {
-			al := allocs[0]
-			run.Alloc = al.ID
-			switch al.ClientStatus {
-			case "running":
-				run.Status = "running"
-			case "complete":
-				run.Status = "succeeded"
-			case "failed":
-				run.Status = "failed"
-			case "lost":
-				run.Status = "lost"
-			}
-			if ts := al.TaskStates["app"]; ts != nil {
-				if !ts.FinishedAt.IsZero() {
-					run.Finished = ts.FinishedAt.UTC()
-				}
-				if run.Status == "failed" {
-					run.Error = taskError(ts)
-				}
-			}
-		} else if j.Status == "dead" {
-			run.Status = "failed"
-			run.Error = "not placed"
 		}
 		runs = append(runs, run)
 	}
 	return runs, nil
+}
+
+// childRun is the state of one run (a child job of a cron job).
+func (s *Server) childRun(j *api.JobListStub, withLog bool) (store.CronRun, error) {
+	run := store.CronRun{ID: j.ID, Started: time.Unix(0, j.SubmitTime).UTC(), Status: "pending"}
+	allocs, _, err := s.nomad.Jobs().Allocations(j.ID, true, store.Stale)
+	if err != nil {
+		return run, err
+	}
+	if len(allocs) == 0 {
+		if j.Status == "dead" {
+			run.Status, run.Error = "failed", "not placed"
+		}
+		return run, nil
+	}
+	sort.Slice(allocs, func(a, b int) bool { return allocs[a].CreateTime > allocs[b].CreateTime })
+	al := allocs[0]
+	run.Alloc = al.ID
+	switch al.ClientStatus {
+	case "running":
+		run.Status = "running"
+	case "complete":
+		run.Status = "succeeded"
+	case "failed":
+		run.Status = "failed"
+	case "lost":
+		run.Status = "lost"
+	}
+	if ts := al.TaskStates["app"]; ts != nil {
+		if !ts.FinishedAt.IsZero() {
+			run.Finished = ts.FinishedAt.UTC()
+		}
+		if run.Status == "failed" {
+			run.Error = taskError(ts)
+		}
+		if run.Final() {
+			run.ExitCode = exitCode(ts)
+		}
+	}
+	if withLog && run.Final() {
+		if full, _, err := s.nomad.Allocations().Info(al.ID, store.Stale); err == nil {
+			run.Log = s.runLogTail(full, "app", 10, 2048)
+		}
+	}
+	return run, nil
+}
+
+// exitCode is the code of the task's last exit (nil: it never ran).
+func exitCode(ts *api.TaskState) *int {
+	for i := len(ts.Events) - 1; i >= 0; i-- {
+		if e := ts.Events[i]; e.Type == api.TaskTerminated {
+			c := e.ExitCode
+			return &c
+		}
+	}
+	return nil
 }
 
 // taskError is the last event of a failed task that says why.

@@ -1036,7 +1036,19 @@ history, key ages and stale secrets as `<service>:<KEY>` (`app.FlatEnv`),
 `env` token scope, deploy diff/compare hashed, promote/clone keys, export
 keys only, templates params; `flotila env set|unset|import -s`, Terraform
 `services.env`, env card per service, form's Service env; `app/svcenv.go`,
-`store/svcenv.go`, docs/guide/env.md).
+`store/svcenv.go`, docs/guide/env.md);
+cron run history (a loop under a lease every 30 s copies each run of a
+cron entry (children of its periodic job) into
+`flotila/cron-runs/<app>/<entry>` when seen running and when final: exit
+code, error, the last 10 lines of stdout/stderr read with `ReadAt`; 30
+days, 150 runs, tails on the newest 20, a 48 KiB check; removed with the
+entry; `GET /api/apps/{id}/cron/{name}/runs` (scope logs) merged with
+Nomad's live runs, stats; a cron entry's `max_duration`/`grace` raise the
+alerts `cron_slow` (newest run too long) and `cron_missed` (no run within
+grace after the next scheduled time after the newest run, `since` or the
+job's submit time); History on the Cron tab with the recorded log as
+fallback, form fields, `flotila cron [runs|run]`; `server/cronruns.go`,
+`store/cronruns.go`, `cmd/flotila/cron.go`, docs/guide/cron.md).
 
 What is planned next: the open GitHub issues.
 

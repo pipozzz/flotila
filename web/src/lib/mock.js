@@ -1414,8 +1414,8 @@ function appDetail(id) {
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
       released: s.id === 'shop--production--web' ? s.image : undefined,
       cron: s.id === 'shop--production--web' ? [
-        { name: 'cleanup', schedule: '*/15 * * * *', command: ['bin/rails', 'sessions:cleanup'], cpu: 200, memory_mb: 256 },
-        { name: 'invoices', schedule: '0 6 * * 1', time_zone: 'Europe/Bratislava', command: ['bin/rails', 'invoices:send'], cpu: 500, memory_mb: 512 },
+        { name: 'cleanup', schedule: '*/15 * * * *', command: ['bin/rails', 'sessions:cleanup'], cpu: 200, memory_mb: 256, max_duration: '1m', grace: '5m' },
+        { name: 'invoices', schedule: '0 6 * * 1', time_zone: 'Europe/Bratislava', command: ['bin/rails', 'invoices:send'], cpu: 500, memory_mb: 512, grace: '30m' },
         { name: 'reindex', schedule: '0 2 * * *', command: ['bin/rails', 'search:reindex'], cpu: 1000, memory_mb: 1024, suspended: true },
       ] : undefined,
     },
@@ -1492,14 +1492,44 @@ function cronMock(method, id, name) {
   return (a.cron ?? []).map((c) => {
     const step = every[c.name] ?? 36e5
     const base = Math.floor(Date.now() / step) * step
-    const past = c.suspended ? [] : Array.from({ length: 5 }, (_, i) => {
-      const t = base - i * step
-      const failed = c.name === 'cleanup' && i === 2
-      return { id: `${id}--cron-${c.name}/periodic-${t / 1000}`, started: new Date(t).toISOString(), finished: new Date(t + (failed ? 3e3 : 41e3)).toISOString(),
-        status: failed ? 'failed' : 'succeeded', alloc: hash(c.name + t), ...(failed ? { error: 'exit code 1' } : {}) }
-    })
+    const past = c.suspended ? [] : cronPast(id, c.name, base, step, 5)
     return { ...c, job: `${id}--cron-${c.name}`, next: c.suspended ? undefined : new Date(base + step).toISOString(), runs: [...(cronRuns[`${id}/${c.name}`] ?? []), ...past].slice(0, 10) }
   })
+}
+
+// n past runs of an entry from base back by step: every 7th failed, every
+// 11th slow (over the cleanup's max_duration of 1m).
+function cronPast(id, name, base, step, n) {
+  return Array.from({ length: n }, (_, i) => {
+    const t = base - i * step
+    const failed = i % 7 === 2, slow = name === 'cleanup' && i % 11 === 5
+    const took = failed ? 3e3 : slow ? 94e3 : 41e3
+    return { id: `${id}--cron-${name}/periodic-${t / 1000}`, started: new Date(t).toISOString(), finished: new Date(t + took).toISOString(),
+      status: failed ? 'failed' : 'succeeded', exit_code: failed ? 1 : 0, alloc: hash(name + t), ...(failed ? { error: 'exit code 1' } : {}),
+      log: failed ? `I, [${new Date(t).toISOString()}] Starting ${name}\nE, ActiveRecord::ConnectionTimeoutError: could not obtain a connection from the pool within 5.000 seconds\n  bin/rails:4:in '<main>'`
+        : `I, [${new Date(t).toISOString()}] Starting ${name}\nI, processed ${(i * 37) % 900 + 12} records\nI, done in ${took / 1e3}s` }
+  })
+}
+
+// An entry's history: 30 days, newest first (?limit, ?status).
+function cronHistoryMock(id, name, url) {
+  const a = appDetail(id).app
+  const c = (a.cron ?? []).find((x) => x.name === name) ?? fail(404, 'no such cron entry')
+  const step = { cleanup: 15 * 60e3, invoices: 7 * 864e5, reindex: 864e5 }[name] ?? 36e5
+  const base = Math.floor(Date.now() / step) * step
+  const n = c.suspended ? 4 : Math.min(150, Math.floor(30 * 864e5 / step))
+  let runs = [...(cronRuns[`${id}/${name}`] ?? []), ...cronPast(id, name, c.suspended ? base - 20 * 864e5 : base, step, n)]
+  const fin = runs.filter((r) => r.finished)
+  const secs = fin.map((r) => (Date.parse(r.finished) - Date.parse(r.started)) / 1e3)
+  const max = c.max_duration ? parseInt(c.max_duration) * (c.max_duration.endsWith('m') ? 60 : c.max_duration.endsWith('h') ? 3600 : 1) : 0
+  const stats = { runs: runs.length, succeeded: runs.filter((r) => r.status === 'succeeded').length, failed: runs.filter((r) => r.status === 'failed' || r.status === 'lost').length,
+    avg_seconds: secs.length ? secs.reduce((x, y) => x + y, 0) / secs.length : undefined, max_seconds: secs.length ? Math.max(...secs) : undefined,
+    slow: max ? secs.filter((x) => x > max).length : undefined }
+  const status = url.searchParams.get('status')
+  if (status) runs = runs.filter((r) => r.status === status)
+  const limit = Number(url.searchParams.get('limit') ?? 50)
+  if (!(limit >= 1 && limit <= 150)) fail(400, 'limit: 1-150')
+  return { name, since: new Date(Date.now() - 40 * 864e5).toISOString(), max_duration: c.max_duration ?? '', grace: c.grace ?? '', stats, runs: runs.slice(0, limit) }
 }
 
 function allocs(id) {
@@ -2088,6 +2118,8 @@ const alertKinds = [
   { kind: 'quota_exceeded', title: 'Quota exceeded', unit: 'percent', default_threshold: 100, default_for_seconds: 0, scoped: true, metrics: false, help: "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before." },
   { kind: 'volume_high', title: 'Volume high', unit: 'GB', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)." },
   { kind: 'db_wraparound', title: 'Transaction ID wraparound', unit: 'percent', default_threshold: 50, default_for_seconds: 0, scoped: true, metrics: false, help: "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down." },
+  { kind: 'cron_missed', title: 'Cron run missed', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'A cron entry with a grace started no run within its grace after a scheduled time (suspended entries and paused apps are not judged; resolved by the next run).' },
+  { kind: 'cron_slow', title: 'Cron run slow', unit: '', default_threshold: 0, default_for_seconds: 0, scoped: true, metrics: false, help: 'The newest run of a cron entry with a max_duration takes, or took, longer than that (resolved by the next run within it).' },
   { kind: 'log_match', title: 'Log lines', unit: 'count', default_threshold: 1, default_for_seconds: 0, scoped: true, metrics: false, help: 'Log lines of apps and databases matching the rule\'s text, level and service within its window, in central logs (each rule counts its own lines; no built-in rule).' },
   { kind: 'metric', title: 'App metric', unit: 'value', default_for_seconds: 300, scoped: true, metrics: true, help: "A value of an app's own metrics (a service's metrics endpoint): a metric with a function (rate, avg, sum, max, min, histogram_quantile) over a window, at or above the threshold, or below it (each rule reads its app's series; no built-in rule)." },
 ]
@@ -4545,6 +4577,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/runs(?:\/([^/]+))?$/))) return runsMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron\/([^/]+)\/runs$/))) return structuredClone(cronHistoryMock(decodeURIComponent(m[1]), decodeURIComponent(m[2]), url))
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/restart$/)) && method === 'POST') {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'no such app')
     if (a.paused) fail(409, 'the app is paused')

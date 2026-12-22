@@ -91,6 +91,7 @@ var completions = map[string]*compSpec{
 	"init":    {flags: "dir=dir p=project e=env n= domain= port= db=dbkind upload o=file no-create y"},
 	"gitops":  {flags: "apply runs=", args: []string{"project", "sync"}},
 	"hooks":   {flags: "a=app tags= secret", args: []string{"create|delete"}},
+	"cron":    {flags: "a=app n= status=running|succeeded|failed|lost json log", args: []string{"runs|run", ""}},
 	"invites": {flags: "email= expires= projects= bind= teams= 2fa", args: []string{"list|create|revoke"}},
 	"nodes": {subs: map[string]*compSpec{
 		"maintenance": {flags: "node= start= duration= reason= deadline= force", args: []string{"list|add|end|cancel"}},

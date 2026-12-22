@@ -155,6 +155,7 @@ var cpLoops = map[string]*cpLoop{
 	"rerender":             {prefixes: []string{"rerender"}, lease: "rerender"},
 	"node-maintenance":     {prefixes: []string{"node maintenance"}},
 	"scheduled-deploys":    {prefixes: []string{"scheduled deploy"}, lease: "scheduled-deploys"},
+	"cron-runs":            {prefixes: []string{"cron runs"}, lease: "cron-record"},
 }
 
 // loopByPrefix: the loops a log message prefix belongs to.

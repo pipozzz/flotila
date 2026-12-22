@@ -148,6 +148,9 @@ export const api = {
   // Cron entries with next and recent runs; a run's log: logs with ?run=.
   cron: (id) => req('GET', `/api/apps/${enc(id)}/cron`),
   runCron: (id, name) => req('POST', `/api/apps/${enc(id)}/cron/${enc(name)}/run`),
+  // An entry's runs of the last 30 days (exit code, log tail) and stats.
+  cronHistory: (id, name, { limit = 150, status } = {}) =>
+    req('GET', `/api/apps/${enc(id)}/cron/${enc(name)}/runs?limit=${limit}${status ? `&status=${enc(status)}` : ''}`),
   cronLogs: (id, run, alloc, { follow = false, signal } = {}) =>
     req('GET', `/api/apps/${enc(id)}/logs?run=${enc(run)}&alloc=${enc(alloc)}&tail=262144&follow=${follow}`, undefined, { raw: true, signal }),
 

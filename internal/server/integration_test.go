@@ -18318,6 +18318,89 @@ envVarGroups:
 		}
 	})
 
+	run("cron history", func(t *testing.T) {
+		// A forced run is recorded by the loop with its exit code and the
+		// end of its output; the runs endpoint returns it; cron_slow and
+		// cron_missed are judged from the record (missed with a clock a day
+		// ahead); removing the entry removes its history.
+		root.t = t
+		id := proj + "--staging--cronhist"
+		job := app.CronJobID(id, "tick")
+		root.call("DELETE", "/api/apps/"+id, nil)
+		spec := func(maxDur string) map[string]any {
+			return map[string]any{"image": "busybox:1.37",
+				"services": []any{map[string]any{"name": "worker", "count": 0, "command": []string{"sleep", "1d"}}},
+				"cron": []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "max_duration": maxDur, "grace": "1m",
+					"command": []string{"sh", "-c", "echo first line; sleep 11; echo tick done; exit 3"}}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, spec("1s"))
+		root.must(200, "PUT", "/api/apps/"+id, spec("10s"))
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		if ls := root.must(200, "GET", "/api/apps/"+id+"/cron", nil); get(ls, 0, "max_duration") != "10s" || get(ls, 0, "grace") != "1m" {
+			t.Fatalf("cron list: %v", ls)
+		}
+		root.must(400, "GET", "/api/apps/"+id+"/cron/tick/runs?limit=0", nil)
+		root.must(404, "GET", "/api/apps/"+id+"/cron/nope/runs", nil)
+		root.must(200, "POST", "/api/apps/"+id+"/cron/tick/run", nil)
+		var run any
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(2 * time.Second) {
+			s.cronRunsOnce(time.Now().UTC())
+			v := root.must(200, "GET", "/api/apps/"+id+"/cron/tick/runs", nil)
+			run = get(v, "runs", 0)
+			if strings.Contains(fmt.Sprint(get(run, "log")), "tick done") {
+				if get(v, "since") == nil || get(v, "stats", "failed") != 1.0 {
+					t.Fatalf("runs: %v", v)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no recorded run: %v", v)
+			}
+		}
+		if get(run, "status") != "failed" || get(run, "exit_code") != 3.0 || !strings.Contains(fmt.Sprint(get(run, "log")), "first line") {
+			t.Fatalf("run: %v", run)
+		}
+		if v := root.must(200, "GET", "/api/apps/"+id+"/cron/tick/runs?status=succeeded", nil); len(get(v, "runs").([]any)) != 0 {
+			t.Fatalf("status filter: %v", v)
+		}
+		// The alerts, from the record.
+		a, err := s.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		jobs, err := s.jobsWithMeta("", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kinds := func(now time.Time) string {
+			obs, unknown := s.cronAlertObservations([]*app.App{a}, jobs, now)
+			if len(unknown) > 0 {
+				t.Fatalf("unknown %v", unknown)
+			}
+			var k []string
+			for _, c := range conditions(builtinRules(), obs) {
+				if !strings.HasSuffix(c.Key, "/"+job) {
+					t.Fatalf("key %s", c.Key)
+				}
+				k = append(k, c.Event)
+			}
+			slices.Sort(k)
+			return strings.Join(k, ",")
+		}
+		if k := kinds(time.Now()); k != "cron_slow" {
+			t.Fatalf("now: %q", k)
+		}
+		if k := kinds(time.Now().Add(25 * time.Hour)); k != "cron_missed,cron_slow" {
+			t.Fatalf("a day later: %q", k)
+		}
+		// Removing the entry removes its history.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"cron": map[string]any{"tick": nil}})
+		if h, _ := s.store.CronRuns(id, "tick"); len(h.Runs) != 0 {
+			t.Fatalf("history kept: %v", h)
+		}
+		root.must(204, "DELETE", "/api/apps/"+id, nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked
