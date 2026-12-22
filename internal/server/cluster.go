@@ -51,6 +51,9 @@ type clusterNode struct {
 	Devices []deviceView `json:"devices,omitempty"`
 	// The node agent (bootstrap.sh) that carries out upgrades; nil: none.
 	Agent *store.Agent `json:"agent,omitempty"`
+	// Meta: the node's merged meta (configuration + node meta API; Nomad
+	// batches API changes, so a change shows here within about 10 s).
+	Meta map[string]string `json:"meta,omitempty"`
 }
 
 type drainView struct {
@@ -149,6 +152,7 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 			n.Consul = full.Attributes["consul.version"]
 			n.OS = strings.TrimSpace(full.Attributes["os.name"] + " " + full.Attributes["os.version"])
 			n.Arch = full.Attributes["cpu.arch"]
+			n.Meta = full.Meta
 			if ds := full.DrainStrategy; ds != nil {
 				n.Drain = &drainView{Deadline: ds.ForceDeadline, Started: ds.StartedAt}
 			}

@@ -30,6 +30,7 @@ without polling the whole API.
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |
 | `env_paused`, `env_resumed` | an [environment schedule](/guide/pausing#environment-schedules) entry, or an override by hand, paused or resumed an environment (`name`: project/environment) |
+| `node_meta_changed` | an admin changed a node's [meta](/guide/cluster#node-meta) (`name`: the node, `detail`: the keys set and removed) |
 | `trashed`, `trash_restored`, `trash_purged` | an app or database went to its project's [trash](/guide/trash), was restored from it, or was purged (by hand or when it expired; `user` `trash`) |
 | `access_requested`, `access_decided`, `access_break_glass` | [just-in-time access](/guide/access) asked for, approved or rejected, or taken with break glass |
 | `terminal_session` | a terminal session ended: who, which app or database, `duration_s`, and `recording` (the ID when it was [recorded](/guide/terminal-recording)) |

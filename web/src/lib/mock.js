@@ -3402,6 +3402,36 @@ const cluster = {
   quorum: 2, failure_tolerance: 1, healthy: true, join_available: true, pools: ['default', 'workers'],
   scheduler: { algorithm: 'binpack', memory_oversubscription: mockOversub, ...(mockOversub ? {} : { hint: oversubHint }) },
 }
+// Node meta: the agents' configuration (static) and what was set through
+// the node meta API (dynamic; null hides a configuration key), like Nomad.
+const nodeMetaSrc = {
+  'node-1': { static: { flotila_edge: 'true', flotila_public_ip: '203.0.113.11', zone: 'fsn1-dc14', 'connect.log_level': 'info' }, dynamic: { rack: 'r12' } },
+  'node-2': { static: { flotila_edge: 'true', flotila_public_ip: '203.0.113.12', zone: 'fsn1-dc14', 'connect.log_level': 'info' }, dynamic: { zone: 'fsn1-dc15' } },
+  'node-3': { static: { flotila_edge: 'true', flotila_public_ip: '203.0.113.13', zone: 'fsn1-dc8', ssd: 'true', 'connect.log_level': 'info' }, dynamic: { ssd: null } },
+  'node-4': { static: { zone: 'fsn1-dc8' }, dynamic: { workload: 'batch', team: 'data' } },
+  'node-6': { static: { zone: 'fsn1-dc14', gpu_tier: 'l4' }, dynamic: {} },
+  'node-5': { static: { zone: 'nbg1-dc3' }, dynamic: {} },
+}
+const nodeMetaMerged = (src) => {
+  const m = { ...src.static }
+  for (const [k, v] of Object.entries(src.dynamic)) { if (v === null) delete m[k]; else m[k] = v }
+  return m
+}
+const nodeMetaView = (n) => {
+  const src = nodeMetaSrc[n.id] ?? { static: {}, dynamic: {} }
+  const meta = nodeMetaMerged(src)
+  const keys = [...new Set([...Object.keys(src.static), ...Object.keys(src.dynamic)])].sort()
+  const entries = []
+  for (const k of keys) {
+    const reserved = k.startsWith('flotila_') || k.startsWith('connect.')
+    const hasS = k in src.static, hasD = k in src.dynamic
+    if (hasD && src.dynamic[k] === null) { if (hasS) entries.push({ key: k, value: src.static[k], source: 'config', removed: true, ...(reserved ? { reserved } : {}) }); continue }
+    if (hasD) entries.push({ key: k, value: src.dynamic[k], source: 'api', ...(hasS && src.static[k] !== src.dynamic[k] ? { overrides: src.static[k] } : {}), ...(reserved ? { reserved } : {}) })
+    else entries.push({ key: k, value: src.static[k], source: 'config', ...(reserved ? { reserved } : {}) })
+  }
+  return { node_id: n.id, node: n.name, meta, entries }
+}
+for (const n of cluster.nodes) n.meta = nodeMetaMerged(nodeMetaSrc[n.id] ?? { static: {}, dynamic: {} })
 // Scheduled node maintenance: an active window on workers-a3f9c1 (drained
 // above), one scheduled on fsn1-2 and an ended one.
 const inH = (h) => new Date(Date.now() + h * 3600000).toISOString()
@@ -3696,6 +3726,28 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (w.status === 'active') fail(409, 'the window is active: end it first (POST …/end)')
     if (w.status === 'scheduled') { Object.assign(w, { status: 'cancelled', ended: new Date().toISOString(), ended_by: 'admin' }); return structuredClone(w) }
     nodeMaint.splice(i, 1); return null
+  }
+  if ((m = p.match(/^\/api\/cluster\/nodes\/([^/]+)\/meta$/))) {
+    const n = cluster.nodes.find((x) => x.id === decodeURIComponent(m[1]))
+    if (!n) fail(404, 'node not found')
+    if (method === 'GET') return nodeMetaView(n)
+    if (n.status !== 'ready') fail(409, `node ${n.name} is ${n.status}: its meta changes through its own agent, which must be up`)
+    const set = body.set ?? {}, unset = body.unset ?? []
+    if (!Object.keys(set).length && !unset.length) fail(422, 'nothing to change')
+    const src = (nodeMetaSrc[n.id] ??= { static: {}, dynamic: {} })
+    const cur = nodeMetaMerged(src)
+    for (const [k, v] of Object.entries(set)) {
+      if (!/^[a-zA-Z0-9_]{1,64}$/.test(k)) fail(422, `key "${k}": letters, digits and _ (up to 64), so placement.spread and \${meta.${k}} can use it`)
+      if (v.length > 512) fail(422, `${k}: the value is longer than 512 bytes`)
+    }
+    for (const k of unset) if (!(k in cur)) fail(422, `unset ${k}: the node has no such key`)
+    const reserved = [...Object.keys(set), ...unset].filter((k) => k.startsWith('flotila_') || k.startsWith('connect.')).sort()
+    if (reserved.length && !body.confirm) fail(409, `${reserved.join(', ')}: reserved (the edge, edge DNS or Nomad follow them); send "confirm": true to change them`)
+    for (const [k, v] of Object.entries(set)) src.dynamic[k] = v
+    for (const k of unset) src.dynamic[k] = null
+    n.meta = nodeMetaMerged(src)
+    if ('flotila_edge' in set || unset.includes('flotila_edge')) n.edge = n.meta.flotila_edge === 'true'
+    return nodeMetaView(n)
   }
   if ((m = p.match(/^\/api\/cluster\/nodes\/([^/]+)\/maintenance$/))) {
     const n = cluster.nodes.find((x) => x.id === decodeURIComponent(m[1]))

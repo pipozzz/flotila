@@ -205,6 +205,15 @@ POST   /api/cluster/nodes/{id}/drain   {"deadline_seconds": 600} (0: now) (admin
 DELETE /api/cluster/nodes/{id}/drain   cancel the drain, eligible again (admin)
 PUT    /api/cluster/nodes/{id}/eligibility  {"eligible": false} (admin)
 DELETE /api/cluster/nodes/{id}   remove a node that is down (admin)
+GET    /api/cluster/nodes/{id}/meta  the node's meta: node_id, node, meta (merged), entries
+                                 [{key, value, source (config|api), overrides (the config's
+                                 value an API value replaces), removed (a config key hidden
+                                 through the API), reserved (flotila_*, connect.*)}] (admin)
+PATCH  /api/cluster/nodes/{id}/meta  {"set": {"zone": "a"}, "unset": ["rack"], "confirm": false}:
+                                 change the node's dynamic meta (set keys: letters, digits, _,
+                                 up to 64; values up to 512); 409 for reserved keys without
+                                 confirm or a node that is not ready; node_meta_changed event;
+                                 answers like GET (admin)
 POST   /api/cluster/nodes/{id}/maintenance  {"start": RFC 3339 (default now), "duration": "2h"
                                  (1m-168h), "reason", "deadline_seconds": 600, "force": false}:
                                  schedule a maintenance window, 201; 409 when it overlaps an

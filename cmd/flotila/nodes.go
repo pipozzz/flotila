@@ -27,11 +27,16 @@ type cliNodeMaint struct {
 
 const nodesUsage = `usage: flotila nodes maintenance [list] [-node NODE]
        flotila nodes maintenance add NODE -duration 2h [-start TIME] [-reason R] [-deadline 10m] [-force]
-       flotila nodes maintenance end|cancel ID`
+       flotila nodes maintenance end|cancel ID
+       flotila nodes meta NODE [-json]
+       flotila nodes meta NODE key=value|key- ... [-yes]`
 
 // cmdNodes: flotila nodes maintenance [list|add|end|cancel] (admin):
 // scheduled node maintenance windows.
 func cmdNodes(args []string) error {
+	if len(args) > 0 && args[0] == "meta" {
+		return cmdNodeMeta(args[1:])
+	}
 	if len(args) == 0 || args[0] != "maintenance" {
 		return errors.New(nodesUsage)
 	}
@@ -146,4 +151,96 @@ func nodeID(c *client, ref string) (string, error) {
 		return "", fmt.Errorf("node %q: more than one node ID starts with it", ref)
 	}
 	return "", fmt.Errorf("node %q not found", ref)
+}
+
+// cliNodeMeta is a node's meta as /api/cluster/nodes/{id}/meta returns it.
+type cliNodeMeta struct {
+	Node    string `json:"node"`
+	Entries []struct {
+		Key       string  `json:"key"`
+		Value     string  `json:"value"`
+		Source    string  `json:"source"`
+		Overrides *string `json:"overrides"`
+		Removed   bool    `json:"removed"`
+		Reserved  bool    `json:"reserved"`
+	} `json:"entries"`
+}
+
+// parseNodeMetaArgs turns key=value and key- arguments into a change.
+func parseNodeMetaArgs(args []string) (set map[string]string, unset []string, err error) {
+	set = map[string]string{}
+	for _, a := range args {
+		if k, v, ok := strings.Cut(a, "="); ok {
+			if k == "" {
+				return nil, nil, fmt.Errorf("%q: key=value", a)
+			}
+			set[k] = v
+		} else if k, ok := strings.CutSuffix(a, "-"); ok && k != "" {
+			unset = append(unset, k)
+		} else {
+			return nil, nil, fmt.Errorf("%q: key=value sets a key, key- removes it", a)
+		}
+	}
+	return set, unset, nil
+}
+
+// cmdNodeMeta: flotila nodes meta NODE [key=value|key- ...] (admin).
+func cmdNodeMeta(args []string) error {
+	fs := flag.NewFlagSet("nodes meta", flag.ContinueOnError)
+	yes := fs.Bool("yes", false, "change reserved keys (flotila_*, connect.*) too")
+	asJSON := fs.Bool("json", false, "print the meta as JSON")
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 0 {
+		return errors.New(nodesUsage)
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	id, err := nodeID(c, pos[0])
+	if err != nil {
+		return err
+	}
+	path := "/api/cluster/nodes/" + url.PathEscape(id) + "/meta"
+	var out cliNodeMeta
+	if len(pos) == 1 {
+		if *asJSON {
+			body, _, err := c.do("GET", path, nil)
+			if err != nil {
+				return err
+			}
+			os.Stdout.Write(body)
+			return nil
+		}
+		if err := c.getJSON(path, &out); err != nil {
+			return err
+		}
+	} else {
+		set, unset, err := parseNodeMetaArgs(pos[1:])
+		if err != nil {
+			return err
+		}
+		if err := c.doJSON("PATCH", path, map[string]any{"set": set, "unset": unset, "confirm": *yes}, &out); err != nil {
+			return err
+		}
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "KEY\tVALUE\tSOURCE")
+	for _, e := range out.Entries {
+		src := e.Source
+		switch {
+		case e.Removed:
+			src = "config, removed"
+		case e.Overrides != nil:
+			src += " (config: " + *e.Overrides + ")"
+		}
+		if e.Reserved {
+			src += ", reserved"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", e.Key, e.Value, src)
+	}
+	return tw.Flush()
 }

@@ -1124,6 +1124,15 @@ with `Idempotent-Replayed`, 422 another request, 409 while pending, purged by
 a loop under a lease; `flotila env set` and `apply` send If-Match; the forms'
 `ConflictDialog.svelte`; `store/etag.go`, `store/idempotency.go`,
 `server/etag.go`, `server/idempotency.go`, docs/reference/api.md).
+`store/trash.go`, `server/trash.go`, docs/guide/trash.md); node meta
+(`GET/PATCH /api/cluster/nodes/{id}/meta` admin: Nomad's dynamic node meta
+API read from the client, entries with `source` config/api, `overrides`,
+`removed` (a config key hidden by a null), set keys in the placement key
+format, values <= 512, `flotila_*`/`connect.*` reserved (409 without
+`confirm`), node must be ready; audited, `node_meta_changed` event; the
+node list's `meta` from Node.Info (~10 s lag), labels on the node row and
+a Meta dialog on the Cluster page, `flotila nodes meta NODE k=v k- [-yes]`;
+`server/nodemeta.go`, `NodeMeta.svelte`, docs/guide/cluster.md).
 
 What is planned next: the open GitHub issues.
 
