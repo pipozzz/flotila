@@ -18,6 +18,15 @@ type Pause struct {
 	Cron []string `json:"cron,omitempty"`
 	// PausedAt (Resumed only): when the pause that ended began.
 	PausedAt time.Time `json:"paused_at,omitzero"`
+	// Origin: "schedule" for a pause (or resume) the environment's
+	// schedule made (app/envschedule.go); empty: by hand. A scheduled
+	// resume ends only scheduled pauses.
+	Origin string `json:"origin,omitempty"`
+}
+
+// PausedBySchedule reports whether the environment's schedule paused the app.
+func (a *App) PausedBySchedule() bool {
+	return a.Paused != nil && a.Paused.Origin == PauseOriginSchedule
 }
 
 // IsPaused reports whether the app is paused.

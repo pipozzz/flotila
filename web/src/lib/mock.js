@@ -1407,7 +1407,7 @@ function appDetail(id) {
           error_pages: { 503: 'Staging is starting up. Try again in a minute.' } } : {}),
       })),
       backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
-      paused: s.paused ? { at: s.paused, by: s.paused_by, ...(s.paused_cron?.length ? { cron: s.paused_cron } : {}) } : undefined,
+      paused: s.paused ? { at: s.paused, by: s.paused_by, ...(s.paused_origin ? { origin: s.paused_origin } : {}), ...(s.paused_cron?.length ? { cron: s.paused_cron } : {}) } : undefined,
       paused_counts: s.paused ? s.paused_counts : undefined,
       sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
       scheduled: s.environment === 'staging' && s.services.some((v) => !v.port) ? Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 7 * * 1-5', count: 1, since: new Date(Date.now() - 3 * 3600e3).toISOString() }])) : undefined,
@@ -3360,6 +3360,65 @@ const signInsOf = {
 }
 const mockCodes = () => Array.from({ length: 10 }, () => [5, 5].map((n) => Array.from({ length: n }, () => 'abcdefghjkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 31)]).join('')).join('-'))
 
+// Environment schedules (envschedule.go): shop/staging is paused at night
+// and over the weekend; the next change is computed from simple crons.
+const envScheds = [{ project: 'shop', environment: 'staging', by: 'eva', updated: new Date(Date.now() - 9 * 864e5).toISOString(),
+  schedule: { pause: ['0 20 * * 1-5'], resume: ['0 7 * * 1-5'], time_zone: 'Europe/Bratislava', exclude: ['docs'] } }]
+function cronNext(cron, from, back) {
+  // "m h * * dow" only (enough for the demo): step minute by minute.
+  const [mi, h, , , dow] = cron.split(/\s+/)
+  const days = dow === '*' ? null : dow.split(',').flatMap((r) => { const [a, b] = r.split('-').map(Number); return b === undefined ? [a] : Array.from({ length: b - a + 1 }, (_, i) => a + i) })
+  const t = new Date(from); t.setSeconds(0, 0)
+  for (let i = 0; i < 8 * 1440; i++) {
+    t.setMinutes(t.getMinutes() + (back ? -1 : 1))
+    if (t.getMinutes() === +mi && t.getHours() === +h && (!days || days.includes(t.getDay()))) return new Date(t)
+  }
+  return null
+}
+function envSchedView(x) {
+  const now = new Date(), entries = [...x.schedule.pause.map((c) => ['pause', c]), ...x.schedule.resume.map((c) => ['resume', c])]
+  const pick = (back) => entries.map(([action, cron]) => ({ action, cron, since: cronNext(cron, now, back) })).filter((e) => e.since).sort((a, b) => back ? b.since - a.since : a.since - b.since)[0]
+  const cur = pick(true), next = pick(false)
+  const envApps = apps.filter((a) => a.project === x.project && a.environment === x.environment)
+  const state = x.state ?? (cur && { action: cur.action, cron: cur.cron, since: cur.since.toISOString(), applied: cur.since.toISOString(), changed: [] })
+  return { ...structuredClone(x), state, current: cur && { ...cur, since: cur.since.toISOString() }, next: next && { ...next, since: next.since.toISOString() },
+    apps: envApps.length, paused: envApps.filter((a) => a.paused).map((a) => a.name), paused_by_hand: envApps.filter((a) => a.paused && a.paused_origin !== 'schedule').map((a) => a.name) }
+}
+function envSchedulesMock(method, p, body) {
+  let m
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-schedules$/))) return { schedules: envScheds.filter((x) => x.project === decodeURIComponent(m[1])).map(envSchedView) }
+  if (!(m = p.match(/^\/api\/projects\/([^/]+)\/environments\/([^/]+)\/schedule(\/override)?$/))) return undefined
+  const project = decodeURIComponent(m[1]), env = decodeURIComponent(m[2])
+  const i = envScheds.findIndex((x) => x.project === project && x.environment === env)
+  if (m[3]) {
+    if (i < 0) fail(404, `environment ${project}/${env} has no schedule`)
+    if (!['pause', 'resume'].includes(body?.action)) fail(422, 'action: "pause" or "resume"')
+    const at = new Date().toISOString(), changed = []
+    for (const a of apps.filter((a) => a.project === project && a.environment === env && !envScheds[i].schedule.exclude?.includes(a.name))) {
+      if (body.action === 'pause' && !a.paused) {
+        Object.assign(a, { paused: at, paused_by: 'you', paused_origin: 'schedule', paused_counts: Object.fromEntries(a.services.map((v) => [v.name, v.count])) })
+        for (const v of a.services) Object.assign(v, { count: 0, running: 0 })
+        changed.push(a.name)
+      } else if (body.action === 'resume' && a.paused && a.paused_origin === 'schedule') {
+        for (const v of a.services) v.count = v.running = a.paused_counts?.[v.name] ?? 1
+        Object.assign(a, { paused: undefined, paused_by: undefined, paused_counts: undefined, paused_origin: undefined })
+        changed.push(a.name)
+      }
+    }
+    envScheds[i].state = { action: body.action, since: at, applied: at, override: true, by: 'you', changed }
+    return envSchedView(envScheds[i])
+  }
+  if (method === 'GET') { if (i < 0) fail(404, `environment ${project}/${env} has no schedule`); return envSchedView(envScheds[i]) }
+  if (method === 'DELETE') { if (i < 0) fail(404, `environment ${project}/${env} has no schedule`); envScheds.splice(i, 1); return null }
+  const bad = [...(body.pause ?? []), ...(body.resume ?? [])].find((c) => c.trim().split(/\s+/).length !== 5)
+  if (!body.pause?.length || !body.resume?.length) fail(422, 'schedule: at least one pause and one resume entry')
+  if (bad) fail(422, `cron: five fields, e.g. "0 20 * * 1-5" (got "${bad}")`)
+  if (projects.find((x) => x.name === project)?.protected?.some((x) => x.environment === env)) fail(422, `environment ${env} is protected: its changes wait for approvals, so it cannot have a schedule`)
+  const x = { project, environment: env, by: 'you', updated: new Date().toISOString(), schedule: { pause: body.pause, resume: body.resume, time_zone: body.time_zone, exclude: body.exclude, suspend_cron: body.suspend_cron }, state: envScheds[i]?.state }
+  if (i < 0) envScheds.push(x); else envScheds[i] = x
+  return envSchedView(x)
+}
+
 export async function handle(method, path, body, { raw, signal, token } = {}) {
   body = body === undefined ? undefined : JSON.parse(JSON.stringify(body)) // as if sent over the wire
   await wait(raw ? 50 : 180)
@@ -3382,6 +3441,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   readOnlyGate(method, p, url, typeof body === 'object' ? body : undefined)
   { const v = volumesMock(method, p); if (v !== undefined) return v }
   { const v = notesMock(method, p, body); if (v !== undefined) return v }
+  { const v = envSchedulesMock(method, p, body); if (v !== undefined) return v }
   if ((m = p.match(/^\/api\/projects\/([^/]+)\/env-groups(?:\/([^/]+))?$/))) {
     const project = decodeURIComponent(m[1]), name = m[2] && decodeURIComponent(m[2]), env = url.searchParams.get('environment') ?? ''
     if (!name) return envGroups.filter((g) => g.project === project).map(groupView)
@@ -4600,7 +4660,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (!a.paused) fail(409, 'the app is not paused')
     const counts = a.paused_counts ?? {}
     for (const v of a.services) v.count = counts[v.name] ?? 1
-    Object.assign(a, { paused: undefined, paused_by: undefined, paused_counts: undefined, paused_cron: undefined })
+    Object.assign(a, { paused: undefined, paused_by: undefined, paused_counts: undefined, paused_cron: undefined, paused_origin: undefined })
     setTimeout(() => { for (const v of a.services) v.running = v.count }, 3000)
     return { app: a.id, resumed: { at: new Date().toISOString(), by: 'you' }, counts }
   }

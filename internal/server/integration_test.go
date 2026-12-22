@@ -18401,6 +18401,106 @@ envVarGroups:
 		root.must(204, "DELETE", "/api/apps/"+id, nil)
 	})
 
+	run("environment schedules", func(t *testing.T) {
+		// An environment's schedule pauses and resumes its apps (apps added
+		// later included, excluded ones and pauses by hand left alone); an
+		// override lasts until the next entry; protected environments
+		// refuse one. The loop runs with times given by the test.
+		root.t = t
+		const pr = "itenvsch"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"staging", "prod"},
+			"protected": []any{map[string]any{"environment": "prod"}}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		spec := map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		id := func(n string) string { return pr + "--staging--" + n }
+		for _, n := range []string{"a", "b", "c"} {
+			defer root.call("DELETE", "/api/apps/"+id(n), nil)
+			root.must(200, "PUT", "/api/apps/"+id(n), spec)
+		}
+		base := "/api/projects/" + pr + "/environments/"
+		sched := map[string]any{"pause": []string{"* * * * *"}, "resume": []string{"0 0 1 1 *"}, "exclude": []string{"c"}}
+		root.must(422, "PUT", base+"prod/schedule", sched)
+		root.must(422, "PUT", base+"staging/schedule", map[string]any{"pause": []string{"* * *"}, "resume": []string{"0 7 * * *"}})
+		root.must(404, "POST", base+"staging/schedule/override", map[string]any{"action": "pause"})
+		root.must(200, "POST", "/api/apps/"+id("b")+"/pause", nil) // by hand
+		from := time.Now().UTC().Add(-time.Second)
+		if v := root.must(200, "PUT", base+"staging/schedule", sched); get(v, "current", "action") != "pause" || get(v, "apps") != 3.0 {
+			t.Fatalf("put: %v", v)
+		}
+		paused := func(n string) (bool, string) {
+			t.Helper()
+			a := root.must(200, "GET", "/api/apps/"+id(n), nil)
+			if get(a, "app", "paused") == nil {
+				return false, ""
+			}
+			o, _ := get(a, "app", "paused", "origin").(string)
+			return true, o
+		}
+		want := func(what string, a, b, c bool) {
+			t.Helper()
+			for n, w := range map[string]bool{"a": a, "b": b, "c": c} {
+				if p, _ := paused(n); p != w {
+					t.Fatalf("%s: %s paused %v, want %v", what, n, p, w)
+				}
+			}
+		}
+		now := time.Now().UTC()
+		s.loopRun("env-schedules", func() { s.envScheduleOnce(now) })
+		want("scheduled pause", true, true, false)
+		if _, o := paused("a"); o != "schedule" {
+			t.Fatalf("a's origin %q", o)
+		}
+		if _, o := paused("b"); o != "" {
+			t.Fatalf("b's origin %q", o)
+		}
+		// A save keeps the pause and its origin.
+		root.must(200, "PUT", "/api/apps/"+id("a"), spec)
+		if _, o := paused("a"); o != "schedule" {
+			t.Fatalf("after a save: origin %q", o)
+		}
+		// Resume now: only what the schedule paused; it lasts past passes
+		// in the same entry.
+		v := root.must(200, "POST", base+"staging/schedule/override", map[string]any{"action": "resume"})
+		if get(v, "state", "override") != true || fmt.Sprint(get(v, "paused_by_hand")) != "[b]" {
+			t.Fatalf("override: %v", v)
+		}
+		want("override", false, true, false)
+		at, err := time.Parse(time.RFC3339Nano, fmt.Sprint(get(v, "state", "since")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.loopRun("env-schedules", func() { s.envScheduleOnce(at) }) // the same minute's entry: older than the override
+		want("same entry", false, true, false)
+		// The next entry pauses again, and an app added since.
+		defer root.call("DELETE", "/api/apps/"+id("d"), nil)
+		root.must(200, "PUT", "/api/apps/"+id("d"), spec)
+		later := at.Add(2 * time.Minute)
+		s.loopRun("env-schedules", func() { s.envScheduleOnce(later) })
+		want("next entry", true, true, false)
+		if p, _ := paused("d"); !p {
+			t.Fatal("d, added later, is not paused")
+		}
+		root.must(200, "POST", base+"staging/schedule/override", map[string]any{"action": "resume"})
+		want("resumed", false, true, false)
+		var types []string
+		for _, e := range s.envScheduleEvents(from) {
+			if e.Project == pr {
+				types = append(types, e.Event)
+			}
+		}
+		slices.Sort(types)
+		if fmt.Sprint(types) != "[env_paused env_paused env_resumed env_resumed]" {
+			t.Fatalf("events %v", types)
+		}
+		list := root.must(200, "GET", "/api/projects/"+pr+"/env-schedules", nil)
+		if get(list, "schedules", 0, "environment") != "staging" || get(list, "schedules", 0, "next") == nil {
+			t.Fatalf("list %v", list)
+		}
+		root.must(204, "DELETE", base+"staging/schedule", nil)
+		root.must(404, "GET", base+"staging/schedule", nil)
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

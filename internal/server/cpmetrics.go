@@ -144,6 +144,7 @@ var cpLoops = map[string]*cpLoop{
 	"health":               {prefixes: []string{"health"}, lease: "health"},
 	"sleep":                {prefixes: []string{"sleep", "wake"}, lease: "sleep"},
 	"schedules":            {prefixes: []string{"schedule"}, lease: "schedule"},
+	"env-schedules":        {prefixes: []string{"env schedule", "env schedule override"}, lease: "env-schedules"},
 	"webhooks":             {prefixes: []string{"webhooks"}, lease: "webhooks"},
 	"autoscaling":          {prefixes: []string{"autoscaling"}},
 	"edge-dns":             {prefixes: []string{"edge dns"}},

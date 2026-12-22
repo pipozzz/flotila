@@ -516,6 +516,7 @@ func (s *Server) deleteProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.DeleteDigestState(name)
+	s.deleteEnvSchedules(name, "")
 	s.store.DeleteLogSearches(store.LogSearchPath(name, "")) // shared saved log searches (logsearches.go)
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -896,6 +897,7 @@ func (s *Server) removeEnvironment(r *http.Request, p *app.Project, env string, 
 		return out, err
 	}
 	s.forgetBranchPreview(p.Name, env)
+	s.deleteEnvSchedules(p.Name, env)
 	p.Environments = slices.DeleteFunc(p.Environments, func(e string) bool { return e == env })
 	p.Protected = slices.DeleteFunc(p.Protected, func(pe app.ProtectedEnv) bool { return pe.Environment == env })
 	p.DropFreezeEnv(env)

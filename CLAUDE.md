@@ -1048,7 +1048,18 @@ alerts `cron_slow` (newest run too long) and `cron_missed` (no run within
 grace after the next scheduled time after the newest run, `since` or the
 job's submit time); History on the Cron tab with the recorded log as
 fallback, form fields, `flotila cron [runs|run]`; `server/cronruns.go`,
-`store/cronruns.go`, `cmd/flotila/cron.go`, docs/guide/cron.md).
+`store/cronruns.go`, `cmd/flotila/cron.go`, docs/guide/cron.md);
+environment schedules (`PUT /api/projects/{p}/environments/{env}/schedule`
+admin: `pause`/`resume` cron entries in a `time_zone`, `exclude`,
+`suspend_cron`; record + applied `state` (`done` apps) in
+`flotila/env-schedules/<project>/<env>`, a loop under a lease applies a new
+entry once per app through `pauseAs`/`resumeAs` with `Pause.Origin`
+`schedule` (a scheduled resume never ends a pause by hand), apps added
+later included, `POST .../schedule/override` (deployer) until the next
+entry, freezes ignored, protected environments 422, `env_paused`/
+`env_resumed`; Environment schedules card + chip on the project page,
+`flotila env schedule`; `app/envschedule.go`, `server/envschedule.go`,
+`store/envschedules.go`, `EnvSchedules.svelte`, docs/guide/pausing.md).
 
 What is planned next: the open GitHub issues.
 
