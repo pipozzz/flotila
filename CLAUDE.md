@@ -914,7 +914,16 @@ ones estimated from the variable's creation; `GET
 firing, digest line, `flotila env stale`, Terraform
 `flotila_project.secrets`; `app/stalesecrets.go`,
 `server/stalesecrets.go`, `EnvKeyAges.svelte`, `StaleSecrets.svelte`,
-docs/guide/env.md).
+docs/guide/env.md);
+Qdrant as a service kind (`qdrant`: the generated password is the API key
+`QDRANT__SERVICE__API_KEY`, gRPC port `grpc` as the Consul service
+`<id>--grpc`, links `QDRANT_URL` + `QDRANT_API_KEY`, credentials `api_key`/
+`grpc_url`; backups a snapshot per collection + aliases through the REST API
+in the curl image, restored by snapshot upload with priority snapshot,
+`render/qdrant_*.sh`; insights of collections read by the control plane
+over HTTP (the image has no curl), `server/qdrantinsights.go`,
+`QdrantInsights.svelte`; `flotila proxy -grpc`; compose import maps
+`qdrant/qdrant`; docs/guide/databases.md).
 
 What is planned next: the open GitHub issues.
 

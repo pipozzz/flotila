@@ -24,10 +24,10 @@
   const editing = !!id
   // Mirrors app.Kinds (internal/app/db.go).
   const defaults = { postgres: { version: '17-alpine', mem: 512 }, mysql: { version: '8.4', mem: 768 }, mariadb: { version: '11.4', mem: 512 }, mongodb: { version: '8.2', mem: 1024 }, libsql: { version: 'v0.24.33', mem: 256 }, redis: { version: '7.4-alpine', mem: 256 }, valkey: { version: '9.2-alpine', mem: 256 },
-    clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 } }
+    clickhouse: { version: '26.8-alpine', mem: 1536 }, s3: { version: 'v2.6.0', mem: 256 }, meilisearch: { version: 'v1.60', mem: 512 }, nats: { version: '2.15-alpine', mem: 256 }, rabbitmq: { version: '4.4-management-alpine', mem: 512 }, qdrant: { version: 'v1.21.0', mem: 1024 } }
   const subs = { redis: 'Cache and queues', valkey: 'Cache and queues (Redis fork)', mongodb: 'Document database', libsql: 'SQLite over HTTP', clickhouse: 'Analytics (columnar SQL)',
-    s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)', rabbitmq: 'Message broker (AMQP)' }
-  const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.', rabbitmq: 'Also the vhost name.' }
+    s3: 'Object storage, one bucket', meilisearch: 'Search engine', nats: 'Messaging and streams (JetStream)', rabbitmq: 'Message broker (AMQP)', qdrant: 'Vector database' }
+  const nameHints = { s3: 'Also the bucket name (at least 3 characters).', meilisearch: 'Names the service.', nats: 'Names the service.', rabbitmq: 'Also the vhost name.', qdrant: 'Names the service.' }
   // Mirrors app.ReservedDBNames: the server's own databases (ClickHouse turns dashes into underscores).
   const reserved = { postgres: ['postgres', 'template0', 'template1'], mysql: ['mysql', 'sys'], mariadb: ['mysql', 'sys'], mongodb: ['admin', 'config', 'local'], clickhouse: ['system', 'information-schema'] }
   const noBackup = $derived(!!dbKind[kind]?.noBackup)

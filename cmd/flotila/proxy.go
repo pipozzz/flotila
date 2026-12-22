@@ -26,7 +26,7 @@ import (
 var proxyPorts = map[string]int{
 	"postgres": 5432, "mysql": 3306, "mariadb": 3306, "mongodb": 27017, "redis": 6379, "valkey": 6379,
 	"clickhouse": 8123, "libsql": 8080, "meilisearch": 7700, "nats": 4222, "s3": 3900,
-	"rabbitmq": 5672,
+	"rabbitmq": 5672, "qdrant": 6333,
 }
 
 // cmdProxy: flotila proxy TARGET [-p port] … opens a local port that
@@ -47,6 +47,7 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 	pool := fs.Bool("pool", false, "the database's connection pooler")
 	member := fs.Int("member", -1, "a database member (0: the first; default the primary)")
 	mgmt := fs.Bool("management", false, "a rabbitmq service's management UI and API (local port 15672)")
+	grpc := fs.Bool("grpc", false, "a qdrant service's gRPC API (local port 6334)")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
 		return err
@@ -88,6 +89,9 @@ func runProxy(ctx context.Context, args []string, ready func(net.Addr)) error {
 		} else if *mgmt {
 			q.Set("management", "true")
 			def = 15672
+		} else if *grpc {
+			q.Set("grpc", "true")
+			def = 6334
 		} else if p, ok := proxyPorts[db.Kind]; ok {
 			def = p
 		}

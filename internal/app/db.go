@@ -52,7 +52,17 @@ var Kinds = map[string]Kind{
 	// user and one vhost named like the service. Backups hold the vhost's
 	// definitions (queues, exchanges, bindings, policies), not messages.
 	"rabbitmq": {Image: "rabbitmq", Version: "4.4-management-alpine", Port: 5672, DataDir: "/var/lib/rabbitmq", Scheme: "amqp", EnvVar: "RABBITMQ_URL", MemoryMB: 512, Service: true},
+	// Qdrant (vector search): REST on 6333, gRPC on 6334 (GRPCService),
+	// one API key. Backups hold a snapshot per collection.
+	"qdrant": {Image: "qdrant/qdrant", Version: "v1.21.0", Port: 6333, DataDir: "/qdrant/storage", Scheme: "http", EnvVar: "QDRANT_URL", MemoryMB: 1024, Service: true},
 }
+
+// QdrantGRPCPort is Qdrant's gRPC port; the job publishes it as the port
+// label "grpc" and registers it in Consul as GRPCService.
+const QdrantGRPCPort = 6334
+
+// GRPCService is the Consul service of a Qdrant service's gRPC API.
+func GRPCService(id string) string { return id + "--grpc" }
 
 // RabbitMQManagementPort is the management plugin's HTTP port (its API and
 // UI); the job publishes it as the port label "management" and registers
@@ -64,7 +74,7 @@ const RabbitMQManagementPort = 15672
 func ManagementService(id string) string { return id + "--management" }
 
 // KindNames lists the kinds in the order the docs and errors give them.
-var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "valkey", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq"}
+var KindNames = []string{"postgres", "mysql", "mariadb", "mongodb", "libsql", "redis", "valkey", "clickhouse", "s3", "meilisearch", "nats", "rabbitmq", "qdrant"}
 
 // EngineDB is the name of the database inside the engine: the service's
 // name, except ClickHouse, whose entrypoint does not quote it (dashes
@@ -524,6 +534,7 @@ type DBLink struct {
 //     S3_SECRET_ACCESS_KEY, S3_BUCKET, S3_REGION
 //   - rabbitmq: RABBITMQ_URL → RABBITMQ_MANAGEMENT_URL (the management
 //     API with the credentials, part "management")
+//   - qdrant: QDRANT_URL → QDRANT_API_KEY
 func (l DBLink) Companions() [][2]string {
 	if l.Env == "" {
 		return nil
@@ -548,6 +559,8 @@ func (l DBLink) Companions() [][2]string {
 		return [][2]string{{p + "_ACCESS_KEY_ID", "user"}, {p + "_SECRET_ACCESS_KEY", "password"}, {p + "_BUCKET", "database"}, {p + "_REGION", "region"}}
 	case "rabbitmq":
 		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_MANAGEMENT_URL", "management"}}
+	case "qdrant":
+		return [][2]string{{strings.TrimSuffix(l.Env, "_URL") + "_API_KEY", "password"}}
 	}
 	return nil
 }

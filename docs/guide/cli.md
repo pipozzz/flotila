@@ -235,6 +235,7 @@ flotila proxy shop/production/db -p 15432  # another local port
 flotila proxy shop/production/db -pool     # the connection pooler (6432)
 flotila proxy shop/production/db -member 1 # a replica instead of the primary
 flotila proxy shop/production/jobs -management  # a rabbitmq service's management UI (15672)
+flotila proxy shop/production/vectors -grpc      # a qdrant service's gRPC API (6334; REST: 6333)
 flotila proxy shop/production/web/api      # an app's service (8080 locally)
 ```
 

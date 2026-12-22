@@ -3231,7 +3231,7 @@ save or deploy.
 
 ### Databases (one-click templates)
 - `PUT /api/dbs/{name}` with `kind` postgres | mysql | mariadb | mongodb | libsql | redis | valkey |
-  clickhouse | s3 | meilisearch | nats | rabbitmq
+  clickhouse | s3 | meilisearch | nats | rabbitmq | qdrant
   (mariadb: like mysql with its own image, `MARIADB_*` env and the
   `mariadb-dump` / `mariadb` clients; a separate kind because dumps do not
   move freely between the two; mongodb: `app` is a root user in `admin`,
@@ -3295,6 +3295,23 @@ save or deploy.
   export of them would need a consumer). Insights run `wget` (busybox,
   curl as a fallback) against `127.0.0.1:15672` through exec with the
   task's own `RABBITMQ_DEFAULT_*` env, like the other kinds' insights.
+- **Qdrant** (`qdrant`): REST on the `db` port, gRPC as a second port
+  `grpc` and Consul service `<id>--grpc` (the RabbitMQ pattern); the
+  generated password is the API key (`QDRANT__SERVICE__API_KEY`, the link
+  companion `QDRANT_API_KEY`). Backups are **collection snapshots**, not a
+  full storage snapshot: Qdrant restores a full snapshot only at startup
+  (`--storage-snapshot`, the service stopped and its storage replaced),
+  while a collection snapshot uploads into a running service
+  (`/collections/<name>/snapshots/upload?priority=snapshot`), into another
+  service for a clone, and into a drill's throwaway Qdrant over the same
+  API. `render/qdrant_backup.sh` (curl image) snapshots each collection,
+  downloads it and deletes it on the server so snapshots do not pile up in
+  the container, and saves `/aliases`; the files are named by position
+  with the names in a list, so collection names never become paths.
+  Insights cannot exec (the image has no curl or wget), so the control
+  plane reads the REST API at the allocation's address, like the s3
+  browser and `flotila proxy`; sizes come from `/telemetry` segments and
+  are optional because that shape varies between versions.
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),
   created once by the control plane; Nomad picks the node. Single writer: no
   canary, the old alloc stops before the new one starts.

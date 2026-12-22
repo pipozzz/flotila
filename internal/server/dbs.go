@@ -129,6 +129,11 @@ func (s *Server) dbCredentials(w http.ResponseWriter, r *http.Request) {
 			out["management_url"] = fmt.Sprintf("http://%s:%s@%s", app.DBUser, pw, addr)
 		}
 	}
+	if d.Kind == "qdrant" {
+		if addr := s.dbPortAddress(name, app.MemberGroup(d.Primary), "grpc"); addr != "" {
+			out["grpc_url"] = "http://" + addr
+		}
+	}
 	writeJSON(w, out)
 }
 
@@ -147,6 +152,8 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 		out = map[string]string{"token": pw}
 	case "meilisearch":
 		out = map[string]string{"master_key": pw}
+	case "qdrant":
+		out = map[string]string{"api_key": pw}
 	case "rabbitmq":
 		out = map[string]string{"user": app.DBUser, "password": pw, "vhost": d.Name}
 	case "s3":
@@ -164,7 +171,7 @@ func credentialsOf(d *app.Database, pw, addr string) map[string]string {
 		out["url"] = fmt.Sprintf("nats://%s:%s@%s", app.DBUser, pw, addr)
 	case "rabbitmq":
 		out["url"] = fmt.Sprintf("amqp://%s:%s@%s/%s", app.DBUser, pw, addr, url.PathEscape(d.Name))
-	case "libsql", "meilisearch", "s3":
+	case "libsql", "meilisearch", "s3", "qdrant":
 		out["url"] = "http://" + addr
 	default:
 		out["url"] = fmt.Sprintf("%s://%s:%s@%s/%s%s", k.Scheme, app.DBUser, pw, addr, dbName, k.URLQuery)

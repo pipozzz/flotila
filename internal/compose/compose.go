@@ -3,8 +3,8 @@
 // is dropped with a warning.
 //
 //   - postgres/postgis, mysql/mariadb, mongo, redis/valkey and clickhouse
-//     services become databases, and minio/garage, meilisearch and nats
-//     services become flotila's services of those kinds; env values of the apps that point at them (URLs, host,
+//     services become databases, and minio/garage, meilisearch, nats,
+//     rabbitmq and qdrant services become flotila's services of those kinds; env values of the apps that point at them (URLs, host,
 //     host:port, the user/password/database the database service set)
 //     become database links, so no credentials are copied.
 //   - Every other service becomes an app; services with the same image and
@@ -376,6 +376,8 @@ func dbKind(repo string) (dbInfo, bool) {
 		return dbInfo{"nats", repo == "nats", ""}, true
 	case "rabbitmq":
 		return dbInfo{"rabbitmq", repo == "rabbitmq", ""}, true
+	case "qdrant":
+		return dbInfo{"qdrant", repo == "qdrant/qdrant", ""}, true
 	case "garage":
 		return dbInfo{"s3", repo == "dxflrs/garage", ""}, true
 	case "minio":
@@ -438,6 +440,8 @@ func (d *dbSvc) creds() map[string][]string {
 		return map[string][]string{"password": get("MEILI_MASTER_KEY")}
 	case "rabbitmq":
 		return map[string][]string{"user": get("RABBITMQ_DEFAULT_USER"), "password": get("RABBITMQ_DEFAULT_PASS"), "database": get("RABBITMQ_DEFAULT_VHOST")}
+	case "qdrant":
+		return map[string][]string{"password": get("QDRANT__SERVICE__API_KEY")}
 	case "s3":
 		return map[string][]string{"user": get("MINIO_ROOT_USER", "MINIO_ACCESS_KEY"), "password": get("MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY")}
 	}
@@ -452,6 +456,7 @@ var kindWords = map[string][]string{
 	"s3":          {"S3", "AWS", "MINIO", "STORAGE", "BUCKET"},
 	"nats":        {"NATS"},
 	"rabbitmq":    {"RABBIT", "AMQP"},
+	"qdrant":      {"QDRANT", "VECTOR"},
 }
 
 func kindish(key, kind string) bool {
@@ -566,6 +571,8 @@ func (c *conv) convert(services map[string]any) app.EnvironmentFile {
 				how = "streams start empty"
 			case "rabbitmq":
 				how = "queues start empty; export the definitions from the old management UI and import them in the new one"
+			case "qdrant":
+				how = "snapshot each collection in the old one and upload it to the new one (POST /collections/<name>/snapshots/upload)"
 			case "clickhouse":
 				how = "export the tables (SELECT … FORMAT Native) and insert them into the new database"
 			}

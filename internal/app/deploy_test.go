@@ -74,6 +74,11 @@ func TestServiceKindModel(t *testing.T) {
 	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "-management tag") {
 		t.Fatalf("rabbitmq without the management plugin: %v", err)
 	}
+	d = &Database{ID: "p--e--vectors", Project: "p", Environment: "e", Name: "vectors", Kind: "qdrant", Backup: &DBBackup{Schedule: "@daily"}}
+	d.Defaults()
+	if err := d.Validate(); err != nil || d.Version != "v1.21.0" || d.MemoryMB != 1024 || d.Image() != "qdrant/qdrant:v1.21.0" {
+		t.Fatalf("qdrant validate: %v %+v", err, d)
+	}
 	if id, secret := S3Key(strings.Repeat("a", 24) + strings.Repeat("b", 64)); id != "GK"+strings.Repeat("a", 24) || secret != strings.Repeat("b", 64) {
 		t.Fatalf("S3Key %s %s", id, secret)
 	}
@@ -89,6 +94,8 @@ func TestServiceKindModel(t *testing.T) {
 		{DBLink{Kind: "s3"}, ""},
 		{DBLink{Kind: "rabbitmq", Env: "RABBITMQ_URL"}, "RABBITMQ_MANAGEMENT_URL"},
 		{DBLink{Kind: "rabbitmq", Env: "AMQP_URL"}, "AMQP_MANAGEMENT_URL"},
+		{DBLink{Kind: "qdrant", Env: "QDRANT_URL"}, "QDRANT_API_KEY"},
+		{DBLink{Kind: "qdrant", Env: "VECTORS_URL"}, "VECTORS_API_KEY"},
 	} {
 		var got []string
 		for _, e := range c.l.Companions() {

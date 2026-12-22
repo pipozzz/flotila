@@ -31,7 +31,7 @@ features:
     link: /guide/canary
     linkText: Read more
   - title: Databases and services
-    details: Postgres (pgvector, PostGIS, TimescaleDB), MySQL, MariaDB, MongoDB, Redis, ClickHouse, libSQL, S3, Meilisearch, NATS and RabbitMQ. Replicas with failover, a pooler, query insights and a SQL console.
+    details: Postgres (pgvector, PostGIS, TimescaleDB), MySQL, MariaDB, MongoDB, Redis, ClickHouse, libSQL, S3, Meilisearch, NATS, RabbitMQ and Qdrant. Replicas with failover, a pooler, query insights and a SQL console.
     link: /guide/databases
     linkText: Read more
   - title: Backups and copies of data
