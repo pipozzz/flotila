@@ -162,6 +162,9 @@ type Token struct {
 	// AllowIPs: CIDRs the token may be used from (empty: anywhere); a
 	// request from elsewhere is refused with 403.
 	AllowIPs []string `json:"allow_ips,omitempty"`
+	// Scopes: the kinds of work the token is for (read, deploy, env,
+	// logs, exec, db, admin; empty: all its role allows).
+	Scopes []string `json:"scopes,omitempty"`
 }
 
 // Expired: the token has an expiry and it has passed.

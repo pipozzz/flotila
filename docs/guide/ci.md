@@ -29,6 +29,11 @@ Project settings → **CI deploys without a stored token** → Add rule
   runners' network; elsewhere 403 and an audit entry (see
   [IP allowlists](/guide/sign-in#token-ip-allowlists)). Hosted runners
   change addresses, so leave it empty for them.
+- **scopes** (optional): what its tokens are for, e.g. `["deploy"]` for
+  a pipeline that only ships images (add `env` if it sets env, `logs` if it
+  follows logs); empty = everything the role allows, see
+  [token scopes](/guide/sign-in#token-scopes). Changing them applies to
+  tokens already given.
 
 ```sh
 curl -X PUT $FLOTILA/api/projects/shop/ci-trust/web-main -H "Authorization: Bearer $TOKEN" \

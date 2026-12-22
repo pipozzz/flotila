@@ -22,6 +22,7 @@ type cliToken struct {
 	Projects  []string  `json:"projects"`
 	Role      string    `json:"role"`
 	AllowIPs  []string  `json:"allow_ips"`
+	Scopes    []string  `json:"scopes"`
 	IdleDays  int       `json:"idle_days"`
 	Expired   bool      `json:"expired"`
 }
@@ -42,6 +43,7 @@ func cmdTokens(args []string) error {
 	projects := fs.String("projects", "", "create: limit to these projects (comma-separated)")
 	role := fs.String("role", "", "create: at most this role (viewer, deployer, admin)")
 	allowIP := fs.String("allow-ip", "", "create, allow: only from these addresses or CIDRs (comma-separated; allow without it: anywhere)")
+	scope := fs.String("scope", "", "create: only for this work (comma-separated: read, deploy, env, logs, exec, db, admin)")
 	days := fs.Int("days", 30, "unused: idle for at least this many days")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -83,6 +85,9 @@ func cmdTokens(args []string) error {
 			if len(t.AllowIPs) > 0 {
 				lim = append(lim, "from "+strings.Join(t.AllowIPs, ","))
 			}
+			if len(t.Scopes) > 0 {
+				lim = append(lim, "scopes "+strings.Join(t.Scopes, ","))
+			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", t.ID, t.Name, dayOr(t.Created, ""), dayOr(t.LastUsed, "never"), exp, strings.Join(lim, "; "))
 		}
 		return tw.Flush()
@@ -99,6 +104,9 @@ func cmdTokens(args []string) error {
 		}
 		if *allowIP != "" {
 			body["allow_ips"] = splitList(*allowIP)
+		}
+		if *scope != "" {
+			body["scopes"] = splitList(*scope)
 		}
 		var out struct {
 			Token     string    `json:"token"`

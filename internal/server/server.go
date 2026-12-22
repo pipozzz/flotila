@@ -840,6 +840,17 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
+	// A token with scopes changes env only with "env" (scopes.go).
+	if id := who(r); !id.can(scopeEnv) {
+		var was map[string]string
+		if old != nil {
+			was = old.Env
+		}
+		if !maps.Equal(a.Env, was) {
+			httpErr(w, 403, fmt.Errorf("the token's scopes (%s) do not include env: the request changes the app's env", strings.Join(id.Scopes, ", ")))
+			return
+		}
+	}
 	if err := s.checkProject(r, a.Project); err != nil {
 		httpErr(w, 422, err)
 		return

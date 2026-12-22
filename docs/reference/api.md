@@ -8,15 +8,16 @@ POST   /api/login                {"username","password","code"} → HttpOnly ses
                                  (401 {"totp_required":true} without it)
 POST   /api/auth/ci-token    {"token","project"}: a CI job's OIDC ID token for a short-lived token
                                  limited to the project of the CI trust rule it matches →
-                                 {"token","expires","project","role","rule","subject"}, see
+                                 {"token","expires","project","role","rule","subject","scopes"}, see
                                  [Deploys from CI](/guide/ci)
 GET    /api/projects/{p}/ci-trust  CI trust rules: {"name","issuer","audience","claims","role",
-                                 "ttl_minutes","allow_ips","created","created_by","last_used",
+                                 "ttl_minutes","allow_ips","scopes","created","created_by","last_used",
                                  "last_subject"}
 PUT    /api/projects/{p}/ci-trust/{name}  {"issuer":"github"|"gitlab"|URL,"audience","claims":
                                  {claim: pattern},"role","ttl_minutes","allow_ips":[CIDR…]}
                                  (admin of the project); allow_ips: the exchange and its tokens
-                                 only from these addresses (403 elsewhere)
+                                 only from these addresses (403 elsewhere); "scopes": what its
+                                 tokens are for ([token scopes](/guide/sign-in#token-scopes))
 DELETE /api/projects/{p}/ci-trust/{name}  also revokes the tokens it gave
 POST   /api/login/passkey/options  start a passwordless sign-in → {"state","options"}
                                  (PublicKeyCredentialRequestOptions, base64url fields)
@@ -26,7 +27,8 @@ POST   /api/login/passkey        {"state","id","client_data_json","authenticator
                                  returns next to totp_required
 POST   /api/logout               ends the session (its record too)
 GET    /api/me                   name, role (account-wide), projects (visible; none = all),
-                                 project_roles (the role per project where it differs), teams
+                                 project_roles (the role per project where it differs), teams,
+                                 scopes (a token's; none = all)
 PUT    /api/me/password          {"current","new"}; signs out other sessions
 GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: optional limits,
                                  see [limited tokens](/guide/sign-in#limited-api-tokens);
@@ -34,8 +36,11 @@ GET|POST /api/me/tokens          own API tokens ({"name","projects","role"}: opt
                                  [expiry](/guide/sign-in#token-expiry), required within the
                                  cluster's maximum when one is set; "allow_ips": up to 20
                                  CIDRs or addresses it may be used from, see
-                                 [IP allowlists](/guide/sign-in#token-ip-allowlists)); the token
-                                 is shown once; GET lists "last_used", "expires_at", "allow_ips"
+                                 [IP allowlists](/guide/sign-in#token-ip-allowlists); "scopes":
+                                 read, deploy, env, logs, exec, db, admin, routes outside them
+                                 answer 403, see [token scopes](/guide/sign-in#token-scopes));
+                                 the token is shown once; GET lists "last_used", "expires_at",
+                                 "allow_ips", "scopes"
 PATCH  /api/me/tokens/{id}       {"allow_ips":[…]} change the allowlist ([] = anywhere); not
                                  with a limited or allowlisted token (403)
 DELETE /api/me/tokens/{id}

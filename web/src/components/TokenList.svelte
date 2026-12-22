@@ -1,14 +1,14 @@
 <script>
   // API tokens of one user: list (last used, expiry), create (secret shown
   // once, with an expiry; required when the cluster sets a maximum
-  // lifetime), IP allowlists, revoke. base is /api/me/tokens or
+  // lifetime), IP allowlists, scopes, revoke. base is /api/me/tokens or
   // /api/users/<name>/tokens.
   import Icon from './Icon.svelte'
   import Copy from './Copy.svelte'
   import Modal from './Modal.svelte'
   import { api } from '../lib/api.js'
   import { since, ago } from '../lib/format.js'
-  import { roles, segRe, ipRangeError } from '../lib/forms.js'
+  import { roles, segRe, ipRangeError, tokenScopes } from '../lib/forms.js'
   import { fleet } from '../lib/data.svelte.js'
   import TagInput from './form/TagInput.svelte'
   import { toast } from '../lib/toast.svelte.js'
@@ -27,6 +27,7 @@
   let limProjects = $state([])
   let limRole = $state('')
   let limIPs = $state([])
+  let limScopes = $state([])
   const projectErr = (p) => !segRe.test(p) ? 'Not a valid project name.' : ''
   const ipErr = ipRangeError
   // Editing a token's allowlist.
@@ -68,10 +69,10 @@
     if (!name.trim()) return
     creating = true
     try {
-      const opts = { ...(limit ? { projects: limProjects, role: limRole, allow_ips: limIPs } : {}), ...(expires ? { expires_in: expires } : {}) }
+      const opts = { ...(limit ? { projects: limProjects, role: limRole, allow_ips: limIPs, scopes: limScopes } : {}), ...(expires ? { expires_in: expires } : {}) }
       const r = await api.createToken(base, name.trim(), opts)
-      fresh = { name: r.name, token: r.token, limited: !!(r.projects?.length || r.role || r.allow_ips?.length), expires: r.expires_at }
-      name = ''; limit = false; limProjects = []; limRole = ''; limIPs = []
+      fresh = { name: r.name, token: r.token, limited: !!(r.projects?.length || r.role || r.allow_ips?.length || r.scopes?.length), scopes: r.scopes ?? [], expires: r.expires_at }
+      name = ''; limit = false; limProjects = []; limRole = ''; limIPs = []; limScopes = []
       await load(); onchange()
     } catch (e) { toast(e.message, 'bad') } finally { creating = false }
   }
@@ -95,7 +96,7 @@
   </select>
   <button class="btn-primary" disabled={creating || !name.trim()}><Icon name="plus" class="size-3.5" />{creating ? 'Creating…' : 'Create token'}</button>
   <label class="flex w-full items-center gap-2 text-[12.5px] text-muted">
-    <input type="checkbox" bind:checked={limit} />Limit to projects, a lower role or addresses
+    <input type="checkbox" bind:checked={limit} />Limit to projects, a lower role, addresses or scopes
   </label>
   {#if limit}
     <div class="grid w-full gap-3 rounded-lg border border-line p-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
@@ -116,6 +117,18 @@
         <TagInput id="tk-ips-{base}" bind:values={limIPs} mono max={20} placeholder="203.0.113.0/24" validate={ipErr} />
         <p class="mt-1 text-[12px] text-faint">Empty = anywhere. With addresses or CIDR ranges (up to 20), a request from elsewhere is refused (403) and audited.</p>
       </div>
+      <fieldset class="sm:col-span-2">
+        <legend class="mb-1 block text-[12.5px] font-medium">Scopes</legend>
+        <div class="grid gap-1.5 sm:grid-cols-2">
+          {#each tokenScopes as sc (sc.value)}
+            <label class="flex items-start gap-2 text-[12.5px]">
+              <input type="checkbox" class="mt-0.5" value={sc.value} bind:group={limScopes} />
+              <span><span class="font-medium">{sc.title}</span> <span class="text-faint">{sc.sub}</span></span>
+            </label>
+          {/each}
+        </div>
+        <p class="mt-1 text-[12px] text-faint">None = everything the role allows. Read comes with any scope; e.g. Deploy alone deploys but cannot read logs, open a shell or change env. Scopes never raise the role.</p>
+      </fieldset>
     </div>
   {/if}
 </form>
@@ -127,7 +140,7 @@
       <code class="mono min-w-0 flex-1 break-all text-[12.5px]">{fresh.token}</code>
       <Copy text={fresh.token} label="Copy token" />
     </div>
-    <p class="mt-2 text-[12px] text-muted">Send it as <code class="mono">Authorization: Bearer …</code>. It acts with this user's role{#if fresh.limited}, within its limits{/if}{#if fresh.expires}, until {new Date(fresh.expires).toLocaleString()}{/if}.</p>
+    <p class="mt-2 text-[12px] text-muted">Send it as <code class="mono">Authorization: Bearer …</code>. It acts with this user's role{#if fresh.limited}, within its limits{/if}{#if fresh.scopes.length}, only for {fresh.scopes.join(', ')}{/if}{#if fresh.expires}, until {new Date(fresh.expires).toLocaleString()}{/if}.</p>
   </div>
 {/if}
 
@@ -142,7 +155,7 @@
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-muted"><Icon name="key" class="size-4" /></span>
         <span class="min-w-0 flex-1">
           <span class="block truncate text-[13.5px] font-medium">{t.name}</span>
-          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}{#if t.allow_ips?.length} · <span class="mono" title="Only from {t.allow_ips.join(', ')}">from {t.allow_ips.length === 1 ? t.allow_ips[0] : `${t.allow_ips[0]} +${t.allow_ips.length - 1}`}</span>{/if}
+          <span class="block text-[12px] text-faint"><span class="mono">{t.id}</span> · created <span title={new Date(t.created).toLocaleString()}>{since(t.created)}</span>{#if t.projects?.length} · only {t.projects.join(', ')}{/if}{#if t.role} · at most {t.role}{/if}{#if t.scopes?.length} · <span title="Scopes: what the token may do">scopes {t.scopes.join(', ')}</span>{/if}{#if t.allow_ips?.length} · <span class="mono" title="Only from {t.allow_ips.join(', ')}">from {t.allow_ips.length === 1 ? t.allow_ips[0] : `${t.allow_ips[0]} +${t.allow_ips.length - 1}`}</span>{/if}
             · {#if t.last_used}<span title={new Date(t.last_used).toLocaleString()}>used {ago(t.last_used)}</span>{:else}not used yet{/if}</span>
         </span>
         {#if expired(t)}

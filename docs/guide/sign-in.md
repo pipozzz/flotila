@@ -324,6 +324,44 @@ the control plane is reached through a proxy that is none of these, every
 request looks like it comes from that proxy, and allowlisted tokens are
 refused: add it to `FLOTILA_TRUSTED_PROXIES`.
 
+## Token scopes
+
+A token can also be limited to the kinds of work it is for: `scopes`, any
+of the names below. Each API route needs one scope; a token without
+scopes may use every route its role allows (as before), and scopes never
+raise the role: a viewer token with `deploy` still cannot deploy.
+
+| Scope | Routes |
+|-------|--------|
+| `read` | reading: lists, status, metrics, settings, export, plan (comes with every other scope) |
+| `deploy` | saving apps and databases, builds, redeploys, rollbacks, rollouts, canaries, pause/sleep, deploy hooks, apply, promote |
+| `env` | changing env: an app's `env` (PUT/PATCH, `env_import`, `env_restore`), env groups, `.env` previews |
+| `logs` | app, database and build logs, log search, traces, terminal recordings |
+| `exec` | the terminal, file copy, one-off runs, `flotila proxy` |
+| `db` | database data: SQL console, schema, insights, dumps, credentials, database users, the storage browser, backups, restores, upgrades |
+| `admin` | every other change: projects, users, tokens, settings, checks, status pages, on-call, notifications |
+
+A request outside the token's scopes is refused with **403** (`the token's
+scopes (deploy) do not include logs`). The `deploy` scope saves an app but
+not its env: a PUT or PATCH that changes env values needs `env` as well
+(a PUT that omits `env` keeps it, so CI that only changes the image needs
+just `deploy`). Without `logs`, a deploy failure explanation comes without
+its log lines, and saving an app as a template with `include_values`
+needs `env`. A one-off run's output is streamed from the logs, so
+`flotila run` needs `exec` and `logs`.
+
+```sh
+curl -X POST $FLOTILA/api/me/tokens -H "Authorization: Bearer $TOKEN" \
+  -d '{"name":"CI: shop","projects":["shop"],"scopes":["deploy"]}'
+flotila tokens create "CI: shop" -projects shop -scope deploy
+```
+
+In the UI: **Limit to projects, a lower role, addresses or scopes** under
+the token name; the token lists show the scopes. A token with scopes makes
+tokens only within them (none given inherits them). [CI trust
+rules](/guide/ci) take `scopes` too, read on every use of the tokens they
+gave, and so does MCP: its tools call the API with the caller's token.
+
 ## Session policy
 
 Admins set an idle timeout and an absolute lifetime for browser sessions

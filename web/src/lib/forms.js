@@ -62,6 +62,18 @@ export const roles = [
   { value: 'admin', title: 'Admin', sub: 'Everything, including users and restores', icon: 'shield' },
 ]
 
+// API token scopes (internal/server/scopes.go): what a token is for. None
+// = everything its role allows; read comes with any scope.
+export const tokenScopes = [
+  { value: 'read', title: 'Read', sub: 'Lists, status, metrics, settings' },
+  { value: 'deploy', title: 'Deploy', sub: 'Save apps and databases, builds, redeploys, rollbacks' },
+  { value: 'env', title: 'Env', sub: 'Change env values and env groups' },
+  { value: 'logs', title: 'Logs', sub: 'App and build logs, log search, traces' },
+  { value: 'exec', title: 'Exec', sub: 'Terminal, files, one-off runs, proxy' },
+  { value: 'db', title: 'Databases', sub: 'Console, dumps, credentials, backups, restore' },
+  { value: 'admin', title: 'Admin', sub: 'Every other change: settings, users, tokens, checks' },
+]
+
 // App labels: "key=value" chips ⇄ {key: value}. Mirrors internal/app.
 export const labelKeyRe = /^[a-z0-9][a-z0-9._/-]{0,62}$/
 export const labelValRe = /^[A-Za-z0-9._-]{0,63}$/

@@ -44,6 +44,7 @@ type ciTrustBody struct {
 	Role     string            `json:"role"`
 	TTL      int               `json:"ttl_minutes"`
 	AllowIPs []string          `json:"allow_ips"`
+	Scopes   []string          `json:"scopes"`
 }
 
 func issuerURL(s string) (string, error) {
@@ -106,10 +107,14 @@ func (b *ciTrustBody) toTrust(project, name string) (*store.CITrust, error) {
 	if err != nil {
 		errs = append(errs, err)
 	}
+	scopes, err := normalizeScopes(b.Scopes)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	return &store.CITrust{Name: name, Project: project, Issuer: iss, Audience: aud, Claims: b.Claims, Role: role, TTL: ttl, AllowIPs: allow}, nil
+	return &store.CITrust{Name: name, Project: project, Issuer: iss, Audience: aud, Claims: b.Claims, Role: role, TTL: ttl, AllowIPs: allow, Scopes: scopes}, nil
 }
 
 // GET /api/projects/{project}/ci-trust
@@ -223,7 +228,7 @@ func (s *Server) ciIdentity(r *http.Request, tok string) (identity, error) {
 	}
 	role := auth.Min(auth.Role(c.Role), auth.Role(t.Role))
 	return identity{Name: name, Role: role, Via: "ci", Projects: []string{c.Project},
-		base: role, baseIn: []string{c.Project}, tokenLimited: true, allowIPs: t.AllowIPs}, nil
+		base: role, baseIn: []string{c.Project}, tokenLimited: true, allowIPs: t.AllowIPs, Scopes: t.Scopes}, nil
 }
 
 // ciToken: POST /api/auth/ci-token {"token","project"} (no sign-in: the
@@ -337,5 +342,5 @@ func (s *Server) ciToken(w http.ResponseWriter, r *http.Request) {
 		pick.LastUsed, pick.LastSubject = time.Now().UTC(), sub
 		s.store.PutCITrust(pick)
 	}
-	writeJSON(w, map[string]any{"token": tok, "expires": exp.UTC(), "project": pick.Project, "role": pick.Role, "rule": pick.Name, "subject": sub})
+	writeJSON(w, map[string]any{"token": tok, "expires": exp.UTC(), "project": pick.Project, "role": pick.Role, "rule": pick.Name, "subject": sub, "scopes": pick.Scopes})
 }

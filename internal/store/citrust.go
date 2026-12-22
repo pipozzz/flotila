@@ -24,9 +24,12 @@ type CITrust struct {
 	TTL      int               `json:"ttl_minutes"`
 	// AllowIPs: CIDRs the exchange and its tokens may be used from
 	// (empty: anywhere).
-	AllowIPs []string  `json:"allow_ips,omitempty"`
-	Created  time.Time `json:"created"`
-	By       string    `json:"created_by,omitempty"`
+	AllowIPs []string `json:"allow_ips,omitempty"`
+	// Scopes: what its tokens are for (read, deploy, env, logs, exec,
+	// db, admin; empty: all the role allows).
+	Scopes  []string  `json:"scopes,omitempty"`
+	Created time.Time `json:"created"`
+	By      string    `json:"created_by,omitempty"`
 	// LastUsed: the last exchange (best effort, one write per minute at most).
 	LastUsed    time.Time `json:"last_used,omitzero"`
 	LastSubject string    `json:"last_subject,omitempty"`

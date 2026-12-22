@@ -44,6 +44,7 @@ resource "flotila_ci_trust" "web_main" {
 - `allow_ips` (List of String) Up to 20 IPv4/IPv6 CIDR ranges or addresses the exchange and its tokens may be used from (empty: anywhere); requests from elsewhere get 403.
 - `audience` (String) The aud the CI requests for its token (default flotila).
 - `role` (String) viewer or deployer (default).
+- `scopes` (List of String) What its tokens are for: read, deploy, env, logs, exec, db, admin (empty: everything the role allows). read comes with any scope; e.g. ["deploy"] deploys but cannot read logs, exec or change env.
 - `ttl_minutes` (Number) Lifetime of the tokens it gives, 5-60 (default 15).
 
 ### Read-Only
