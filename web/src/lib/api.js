@@ -71,11 +71,15 @@ async function req(method, path, body, { raw = false, signal, text = false, blob
     }
   }
   const headers = body !== undefined ? { 'Content-Type': blob ? (body.type || 'application/octet-stream') : text ? 'application/yaml' : 'application/json' } : {}
+  const sent = token
   if (token) headers.Authorization = `Bearer ${token}`
   if (token && breakGlass) headers['X-Flotila-Break-Glass'] = breakGlass
   if (ifMatch) headers['If-Match'] = ifMatch
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text || blob ? body : JSON.stringify(body) })
-  if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); setBreakGlass(''); onUnauthorized() }
+  // A 401 for a token this tab has since dropped (the first-run setup
+  // swaps the install token for the new admin's session; a poll still in
+  // flight with the token can meet break-glass mode) signs nobody out.
+  if (r.status === 401 && !path.startsWith('/api/login') && (!sent || sent === token)) { setToken(''); setBreakGlass(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}

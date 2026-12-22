@@ -79,9 +79,10 @@ func (s *Store) ListUsers() ([]*auth.User, error) {
 	return out, nil
 }
 
-// HasUsers reports whether any user exists (auth is then mandatory).
+// HasUsers reports whether any user exists (auth is then mandatory). One
+// entry is enough: the sign-in page's hint asks this without a sign-in.
 func (s *Store) HasUsers() (bool, error) {
-	metas, _, err := s.c.Variables().PrefixList(userPrefix, &api.QueryOptions{AllowStale: true})
+	metas, _, err := s.c.Variables().PrefixList(userPrefix, &api.QueryOptions{AllowStale: true, PerPage: 1})
 	return len(metas) > 0, err
 }
 

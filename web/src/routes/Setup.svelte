@@ -98,7 +98,6 @@
     { value: 'googlechat', title: 'Google Chat', hint: 'A space webhook URL.' },
     { value: 'webhook', title: 'Webhook', hint: 'Any https URL; flotila POSTs JSON to it.' },
   ]
-  const alertKinds = ['node_down', 'service_down', 'crash_loop', 'memory_high', 'disk_high', 'error_rate', 'latency_high', 'check_down', 'cert_expiring']
   let notify = $state(null) // { channels, events }
   let notifyError = $state('')
   let ch = $state({ kind: 'slack', name: 'ops', url: '' })
@@ -116,10 +115,11 @@
     chTried = true
     if (Object.keys(chErrs).length) return
     chBusy = true
-    const events = (notify?.events ?? []).filter((x) => x.endsWith('failed') || alertKinds.includes(x))
     try {
-      await api.putChannel(ch.name, { kind: ch.kind, url: ch.url.trim(), events, projects: [] })
-      toast(`Channel ${ch.name} added: failures and alerts go there`)
+      // No events: the server's defaults (failures, alerts and security
+      // events such as root_token_used and auth_failures).
+      await api.putChannel(ch.name, { kind: ch.kind, url: ch.url.trim(), events: [], projects: [] })
+      toast(`Channel ${ch.name} added: failures, alerts and security events go there`)
       chTried = false
       await loadNotify(); loadSetup()
     } catch (err) { toast(err.message, 'bad') } finally { chBusy = false }
@@ -280,7 +280,7 @@
                       <div class="sm:col-span-2"><button class="btn-primary h-9" disabled={chBusy}>{chBusy ? 'Adding…' : 'Add the channel'}</button></div>
                     </form>
                   {/if}
-                  <p class="mt-3 text-[12.5px] text-faint">New channels get failures and alerts. Email, Telegram, PagerDuty, ntfy and the rest, and which events go where: <a class="text-accent hover:underline" href={href.notifications()}>Notifications</a>.</p>
+                  <p class="mt-3 text-[12.5px] text-faint">New channels get failures, alerts and security events (such as a use of the install token). Email, Telegram, PagerDuty, ntfy and the rest, and which events go where: <a class="text-accent hover:underline" href={href.notifications()}>Notifications</a>.</p>
                 {/if}
 
               {:else if s.id === 'registry'}
