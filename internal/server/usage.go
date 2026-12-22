@@ -165,7 +165,9 @@ func (s *Server) getUsage(w http.ResponseWriter, r *http.Request) {
 			sv := &a.Services[i]
 			row := usageRow{Kind: "app", ID: a.ID, Project: a.Project, Environment: a.Environment, Name: a.Name,
 				Service: sv.Name, Status: st, Desired: desiredCount(a, sv, live)}
-			if a.Asleep(sv.Name) {
+			if a.IsPaused() {
+				row.Status = "paused"
+			} else if a.Asleep(sv.Name) {
 				row.Status = "sleeping"
 			}
 			row.CPUReserved = row.Desired * sv.GroupCPU()

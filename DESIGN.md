@@ -1755,6 +1755,30 @@ written before the job, so a domain is never missing from both. Events
 `app_sleep`/`app_wake` are derived from the records' timestamps like the
 other record-backed events, so no extra writes happen.
 
+### Pausing apps
+
+A pause is a flag on the record (`App.Paused`, platform-owned and kept
+across PUTs like the sleep state), not a change of the services' counts:
+the renderer gives every group count 0, canary 0 and its scaling policy
+off while it is set, so a deploy, rollout or build of a paused app records
+the new version without starting it, and the user's `count` is never
+rewritten. Only an autoscaled service's live count would be lost (Nomad
+keeps it in the job, and the job now says 0), so `paused_counts` records
+each service's count at the pause and the resume deploys autoscaled groups
+with it (`App.ResumeCounts`, not stored). The edge needs no new mechanism:
+a paused app's domains join the `SLEEPING` list, and `/wake/_domain/`
+answers them with a maintenance page instead of waking anything (the
+Consul-meta maintenance page cannot work: a service with no instance has
+no registration to carry it). Pause and resume take the lock sleeps,
+wakes and schedule changes take, and the sleep and schedule loops skip a
+paused app, so none of them can start an instance behind its back; a
+resume applies the schedule entry in force itself. Alerts skip paused
+apps explicitly instead of relying on count 0 (crash_loop looks at the
+last 15 minutes, which a pause does not erase). `app_paused` is derived
+from the record like `app_sleep`; the pause's time is kept in `resumed`
+after a resume, so a pause shorter than the notify loop still produces
+both events.
+
 ### Rate limiting at the edge
 
 `rate_limit` is caddy-ratelimit's handler inside the site's route, fed by

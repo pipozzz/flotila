@@ -502,6 +502,12 @@ func TestScheduledScaling(t *testing.T) {
 	if g = groups(); *g["api"].Count != 0 || *g["worker"].Count != 3 {
 		t.Fatalf("asleep: api %d", *g["api"].Count)
 	}
+	// A paused app wins over everything: no instance, the autoscaler off.
+	a.Sleeping = nil
+	a.Paused = &app.Pause{At: time.Now()}
+	if g = groups(); *g["api"].Count != 0 || *g["worker"].Count != 0 || *g["api"].Scaling.Enabled {
+		t.Fatalf("paused: api %d worker %d", *g["api"].Count, *g["worker"].Count)
+	}
 }
 
 func TestLinkTemplateRole(t *testing.T) {

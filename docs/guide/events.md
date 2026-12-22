@@ -28,6 +28,7 @@ without polling the whole API.
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
+| `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |
 | `access_requested`, `access_decided`, `access_break_glass` | [just-in-time access](/guide/access) asked for, approved or rejected, or taken with break glass |
 | `terminal_session` | a terminal session ended: who, which app or database, `duration_s`, and `recording` (the ID when it was [recorded](/guide/terminal-recording)) |
 | `approval_requested`, `approval_partial`, `approval_decided` | a change in a [protected environment](/guide/approvals) waits, got one of several required approvals, or was approved, rejected or expired |

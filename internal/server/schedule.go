@@ -46,7 +46,7 @@ func (s *Server) scheduleOnce(now time.Time) {
 	}
 	for _, n := range names {
 		a, err := s.store.Get(n)
-		if err != nil || (len(a.Scheduled) == 0 && !a.HasSchedule()) {
+		if err != nil || (len(a.Scheduled) == 0 && !a.HasSchedule()) || a.IsPaused() {
 			continue
 		}
 		if err := s.applySchedule(a.ID, now); err != nil {
@@ -61,7 +61,7 @@ func (s *Server) applySchedule(id string, now time.Time) error {
 	s.wakeMu.Lock()
 	defer s.wakeMu.Unlock()
 	a, err := s.store.Get(id)
-	if err != nil {
+	if err != nil || a.IsPaused() { // a resume applies the entry in force
 		return err
 	}
 	before := a.Scheduled

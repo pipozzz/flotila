@@ -52,7 +52,9 @@ const apps = [
     domains: [`${n}.example.com`], status: 'running', services: [svc('ghost', 2368, 1, 1)],
     labels: { template: 'ghost', client: n, ...(i < 2 ? { tier: 'pro' } : {}) } })),
   { id: 'sites--staging--acme', name: 'acme', project: 'sites', environment: 'staging', image: 'ghost:5.116',
-    domains: ['acme.staging.example.com'], status: 'running', services: [svc('ghost', 2368, 1, 1)], labels: { template: 'ghost', client: 'acme' } },
+    domains: ['acme.staging.example.com'], status: 'running', services: [svc('ghost', 2368, 0, 0)], labels: { template: 'ghost', client: 'acme' },
+    // Paused (pause.go): scaled to 0 until resumed, the counts kept.
+    paused: new Date(Date.now() - 26 * 3600e3).toISOString(), paused_by: 'eva', paused_counts: { ghost: 1 } },
 ]
 for (const a of apps) if (a.project === 'shop') a.labels = { team: 'storefront' }
 apps.find((a) => a.id === 'blog--production--ghost').labels = { template: 'ghost' }
@@ -1138,6 +1140,8 @@ function appDetail(id) {
           error_pages: { 503: 'Staging is starting up. Try again in a minute.' } } : {}),
       })),
       backup: s.name === 'ghost' ? { kind: 'volumes', schedule: '0 4 * * *', keep_daily: 14 } : undefined,
+      paused: s.paused ? { at: s.paused, by: s.paused_by, ...(s.paused_cron?.length ? { cron: s.paused_cron } : {}) } : undefined,
+      paused_counts: s.paused ? s.paused_counts : undefined,
       sleeping: s.services.some((v) => v.sleeping) ? Object.fromEntries(s.services.filter((v) => v.sleeping).map((v) => [v.name, v.slept ?? new Date(Date.now() - 47 * 60e3).toISOString()])) : undefined,
       scheduled: s.environment === 'staging' && s.services.some((v) => !v.port) ? Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 7 * * 1-5', count: 1, since: new Date(Date.now() - 3 * 3600e3).toISOString() }])) : undefined,
       release: s.id === 'shop--production--web' ? ['bin/rails', 'db:migrate'] : undefined,
@@ -4138,6 +4142,24 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/runs(?:\/([^/]+))?$/))) return runsMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/(pause|resume)$/)) && method === 'POST') {
+    const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
+    if (!a) fail(404, 'no such app')
+    if (m[2] === 'pause') {
+      if (a.paused) fail(409, 'the app is paused')
+      const at = new Date().toISOString()
+      Object.assign(a, { paused: at, paused_by: 'you', paused_counts: Object.fromEntries(a.services.map((v) => [v.name, v.count])),
+        paused_cron: body?.suspend_cron && a.id === 'shop--production--web' ? ['cleanup', 'invoices'] : undefined })
+      for (const v of a.services) Object.assign(v, { count: 0, running: 0 })
+      return { app: a.id, paused: { at, by: 'you', cron: a.paused_cron }, paused_counts: a.paused_counts }
+    }
+    if (!a.paused) fail(409, 'the app is not paused')
+    const counts = a.paused_counts ?? {}
+    for (const v of a.services) v.count = counts[v.name] ?? 1
+    Object.assign(a, { paused: undefined, paused_by: undefined, paused_counts: undefined, paused_cron: undefined })
+    setTimeout(() => { for (const v of a.services) v.running = v.count }, 3000)
+    return { app: a.id, resumed: { at: new Date().toISOString(), by: 'you' }, counts }
+  }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/(sleep|wake)$/)) && method === 'POST') {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
     const v = a?.services.find((x) => x.name === (body?.service || (m[2] === 'sleep' ? 'web' : x.name)) && (m[2] === 'wake' ? x.sleeping : true))

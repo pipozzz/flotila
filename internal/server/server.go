@@ -477,6 +477,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/apps/{name}/canary/promote", s.need(D, s.promoteCanary))
 	mux.HandleFunc("POST /api/apps/{name}/sleep", s.need(D, s.sleepApp))
 	mux.HandleFunc("POST /api/apps/{name}/wake", s.need(D, s.wakeApp))
+	mux.HandleFunc("POST /api/apps/{name}/pause", s.need(D, s.pauseApp))
+	mux.HandleFunc("POST /api/apps/{name}/resume", s.need(D, s.resumeApp))
 	mux.HandleFunc("POST /api/apps/{name}/canary/abort", s.need(D, s.abortCanary))
 	mux.HandleFunc("PUT /api/apps/{name}/canary/weight", s.need(D, s.putCanaryWeight))
 	mux.HandleFunc("POST /api/apps/{name}/build", s.need(D, s.triggerBuild))
@@ -641,6 +643,8 @@ type appSummary struct {
 	Labels      map[string]string `json:"labels,omitempty"`
 	// VolumeBackups: backup kind volumes (copies can start from it).
 	VolumeBackups bool `json:"volume_backups,omitempty"`
+	// Paused: since when the app is paused (pause.go).
+	Paused *time.Time `json:"paused,omitempty"`
 }
 
 type svcSummary struct {
@@ -667,6 +671,9 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 		sum := appSummary{ID: a.ID, Name: a.Name, Project: a.Project, Environment: a.Environment,
 			Image: a.Image, Domains: a.AllDomains(), Status: "missing", Services: []svcSummary{}, Labels: a.Labels,
 			VolumeBackups: a.Backup != nil && a.Backup.Kind == app.BackupVolumes}
+		if a.Paused != nil {
+			sum.Paused = &a.Paused.At
+		}
 		if a.Image == "" && a.Source != nil {
 			sum.Status = "awaiting build"
 		}
@@ -696,9 +703,10 @@ func (s *Server) listApps(w http.ResponseWriter, r *http.Request) {
 
 // desiredCount is how many instances of service sv are expected now: its
 // count, the schedule's entry in force, the autoscaler's count (live: the
-// job's count per autoscaled group), none while it sleeps.
+// job's count per autoscaled group), none while it sleeps or the app is
+// paused.
 func desiredCount(a *app.App, sv *app.Service, live map[string]int) int {
-	if a.Asleep(sv.Name) {
+	if a.Asleep(sv.Name) || a.IsPaused() {
 		return 0
 	}
 	n := sv.Count
@@ -876,6 +884,7 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		a.RepoConfig = old.RepoConfig
 	}
 	a.KeepSleep(old)  // the sleep state too
+	a.KeepPause(old)  // and a pause
 	a.Scheduled = nil // owned by the platform: the entries in force
 	a.Restoring = nil // and a volume restore in progress
 	a.Filling = nil   // and services waiting for their volumes' data
@@ -991,9 +1000,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 500, err)
 		return
 	}
-	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 {
+	if len(a.Sleeping) > 0 || old != nil && len(old.Sleeping) > 0 || a.IsPaused() {
 		// A sleeping service's domains may have changed, or it woke
-		// (sleep_after removed): the edge's list follows.
+		// (sleep_after removed), or a paused app's domains changed: the
+		// edge's list follows.
 		if err := s.syncSleepEdge(time.Now().UTC()); err != nil {
 			slog.Warn("sleep: edge", "err", err)
 		}
@@ -1135,7 +1145,7 @@ func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	defer func() {
-		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0) {
+		if rec != nil && (len(rec.Sleeping) > 0 || len(rec.Woken) > 0 || rec.Paused != nil || rec.Resumed != nil) {
 			s.syncSleepEdge(time.Now().UTC()) // its domains leave the edge's list
 		}
 	}()

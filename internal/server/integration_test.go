@@ -16823,6 +16823,133 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("pause and resume", func(t *testing.T) {
+		// POST /api/apps/{id}/pause|resume: every service to 0 with the
+		// counts kept, cron suspended on request, the edge's maintenance
+		// page through the SLEEPING list; resume gives the counts back.
+		root.t = t
+		const pr = "itpause"
+		id := pr + "--prod--web"
+		host := "paused.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		spec := func(mem int) map[string]any {
+			return map[string]any{"image": "busybox:1.37", "services": []any{
+				map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": mem, "health_path": "/hostname", "domains": []string{host},
+					"command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}}},
+				"cron": []any{map[string]any{"name": "tick", "schedule": "0 3 * * *", "command": []string{"true"}}}}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, spec(32))
+		waitHealthy(t, root, "apps", id, 0)
+		root.must(409, "POST", "/api/apps/"+id+"/resume", nil)
+		from := time.Now().UTC().Add(-time.Second)
+
+		job := func() *api.Job {
+			t.Helper()
+			j, _, err := nc.Jobs().Info(id, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return j
+		}
+		cronOn := func() bool {
+			t.Helper()
+			j, _, err := nc.Jobs().Info(app.CronJobID(id, "tick"), nil)
+			if err != nil || j.Periodic == nil {
+				t.Fatalf("cron job: %v", err)
+			}
+			return j.Periodic.Enabled == nil || *j.Periodic.Enabled
+		}
+		if !cronOn() {
+			t.Fatal("cron off before the pause")
+		}
+		page := func() (int, string) {
+			t.Helper()
+			req, _ := http.NewRequest("GET", hs.URL+"/wake/_domain/", nil)
+			req.Host = host
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			return resp.StatusCode, string(b)
+		}
+
+		out := root.must(200, "POST", "/api/apps/"+id+"/pause", map[string]any{"suspend_cron": true})
+		if get(out, "paused_counts", "web") != 1.0 || fmt.Sprint(get(out, "paused", "cron")) != "[tick]" {
+			t.Fatalf("pause: %v", out)
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/pause", nil)
+		root.must(409, "POST", "/api/apps/"+id+"/wake", nil)
+		if c := *job().TaskGroups[0].Count; c != 0 {
+			t.Fatalf("paused with %d instances", c)
+		}
+		if cronOn() {
+			t.Fatal("cron still on while paused")
+		}
+		if v, _ := s.store.EdgeVarItem("SLEEPING"); !strings.Contains(v, host+"="+id+"/web") {
+			t.Fatalf("edge SLEEPING %q", v)
+		}
+		if code, body := page(); code != 503 || !strings.Contains(body, "Down for maintenance") || !strings.Contains(body, "is paused") {
+			t.Fatalf("paused page %d %s", code, body)
+		}
+		var sum any
+		for _, x := range root.must(200, "GET", "/api/apps", nil).([]any) {
+			if get(x, "id") == id {
+				sum = x
+			}
+		}
+		if get(sum, "paused") == nil || get(sum, "services", 0, "count") != 0.0 {
+			t.Fatalf("summary %v", sum)
+		}
+		if rec, err := s.store.Get(id); err != nil || !rec.IsPaused() {
+			t.Fatalf("record: %v", err)
+		} else if u := app.AppUsage(rec); u.CPU != 0 || u.MemoryMB != 0 {
+			t.Fatalf("paused usage %+v", u)
+		}
+		// A save while paused keeps it paused (and the counts).
+		root.must(200, "PUT", "/api/apps/"+id, spec(40))
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "paused", "at") == nil || get(a, "app", "paused_counts", "web") != 1.0 || get(a, "app", "cron", 0, "suspended") != true {
+			t.Fatalf("after a save: %v", a)
+		}
+		if c := *job().TaskGroups[0].Count; c != 0 {
+			t.Fatalf("a save started %d instances", c)
+		}
+
+		out = root.must(200, "POST", "/api/apps/"+id+"/resume", nil)
+		if get(out, "counts", "web") != 1.0 {
+			t.Fatalf("resume: %v", out)
+		}
+		root.must(409, "POST", "/api/apps/"+id+"/resume", nil)
+		j := job()
+		if c := *j.TaskGroups[0].Count; c != 1 {
+			t.Fatalf("resumed with %d instances", c)
+		}
+		if !cronOn() {
+			t.Fatal("cron still off after the resume")
+		}
+		a = root.must(200, "GET", "/api/apps/"+id, nil)
+		if get(a, "app", "paused") != nil || get(a, "app", "resumed", "paused_at") == nil || get(a, "app", "cron", 0, "suspended") != nil {
+			t.Fatalf("after the resume: %v", a)
+		}
+		if code, body := page(); code != 503 || !strings.Contains(body, "Starting") {
+			t.Fatalf("resumed page %d %s", code, body)
+		}
+		waitHealthy(t, root, "apps", id, *j.Version)
+		var types []string
+		for _, e := range s.pauseEvents(from) {
+			if e.Name == id {
+				types = append(types, e.Event)
+			}
+		}
+		if fmt.Sprint(types) != "[app_paused app_resumed]" {
+			t.Fatalf("events %v", types)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

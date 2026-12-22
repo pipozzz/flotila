@@ -557,6 +557,31 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/clone", body)
 		}},
+	{Name: "pause_app", Title: "Pause an app", Role: auth.Deployer, Destructive: true,
+		Description: "Pause an app: every service is scaled to 0 (the job, volumes and backups stay) and its domains answer with a maintenance page until it is resumed. Autoscaling, sleeping and scheduled scaling do nothing while paused.",
+		Props: map[string]any{"app": pApp,
+			"suspend_cron": map[string]any{"type": "boolean", "description": "also suspend the app's cron entries until the resume"}},
+		Required: []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			body := map[string]any{}
+			if v, ok := a["suspend_cron"]; ok {
+				body["suspend_cron"] = v
+			}
+			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/pause", body)
+		}},
+	{Name: "resume_app", Title: "Resume an app", Role: auth.Deployer,
+		Description: "Resume a paused app: its services get back the instance counts they had when it was paused (an autoscaled one its live count), and cron entries the pause suspended run again. Refused when the project's quota no longer allows it.",
+		Props:       map[string]any{"app": pApp},
+		Required:    []string{"app"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("app"); err != nil {
+				return nil, err
+			}
+			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/resume", map[string]any{})
+		}},
 }
 
 func mcpToolByName(name string) *mcpTool {

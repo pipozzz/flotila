@@ -195,10 +195,15 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	// Services that may burst above their reservation: job/group → memory
 	// reserved and memory_max_mb (memory_high compares with the limit).
 	bursts := map[string][2]int{}
+	paused := map[string]bool{} // paused apps (pause.go): scaled to 0 on purpose
 	if names, err := s.store.List(); err == nil {
 		for _, n := range names {
 			if a, err := s.store.Get(n); err == nil {
 				refs[n] = workloadRef{a.Project, a.Environment, a.Name}
+				if a.IsPaused() {
+					paused[n] = true
+					continue // its domains answer with the maintenance page
+				}
 				for _, sv := range a.Services {
 					if sv.Bursts() {
 						bursts[n+"/"+sv.Name] = [2]int{sv.MemoryMB, sv.MemoryMaxMB}
@@ -249,7 +254,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 	}
 	for _, j := range jobs {
 		_, ours := refs[j.ID]
-		if !ours || j.Stop || j.Type != "service" || j.JobSummary == nil {
+		if !ours || paused[j.ID] || j.Stop || j.Type != "service" || j.JobSummary == nil {
 			continue
 		}
 		job, _, err := s.nomad.Jobs().Info(j.ID, stale)
@@ -279,7 +284,7 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		by := map[[2]string]*crashes{}
 		var order [][2]string
 		for _, a := range allocs {
-			if _, ours := refs[a.JobID]; !ours {
+			if _, ours := refs[a.JobID]; !ours || paused[a.JobID] {
 				continue
 			}
 			k := [2]string{a.JobID, a.TaskGroup}

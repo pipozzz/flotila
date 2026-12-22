@@ -107,6 +107,16 @@ type App struct {
 	// instances until their volumes are filled from the source app's
 	// backup (server/volumedata.go). Set by the platform, never by a PUT.
 	Filling []string `json:"filling,omitempty"`
+	// Paused: the app is paused (pause.go): every service runs no
+	// instance, the edge shows a maintenance page. PausedCounts are the
+	// services' counts when it was paused; Resumed is the last pause that
+	// ended. Set by the platform, never by a PUT.
+	Paused       *Pause         `json:"paused,omitempty"`
+	PausedCounts map[string]int `json:"paused_counts,omitempty"`
+	Resumed      *Pause         `json:"resumed,omitempty"`
+	// ResumeCounts: the counts a resume deploys autoscaled services with
+	// (set by the control plane for that deploy).
+	ResumeCounts map[string]int `json:"-"`
 
 	// Single-service fields of older records and older API clients. Normalize
 	// folds them into Services[0] ("web") and clears them.

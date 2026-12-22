@@ -294,8 +294,9 @@ func serviceGroup(a *app.App, sv app.Service) *api.TaskGroup {
 			}
 		}
 	}
-	if a.Asleep(sv.Name) || a.RestoringService(sv.Name) {
-		// Asleep, or its volumes being restored: no instance, the autoscaler off until it wakes.
+	if a.Asleep(sv.Name) || a.RestoringService(sv.Name) || a.IsPaused() {
+		// Asleep, its volumes being restored, or the app paused: no
+		// instance, the autoscaler off until it wakes.
 		tg.Count = ptr(0)
 		tg.Update.Canary, tg.Update.AutoPromote = ptr(0), ptr(false)
 		if tg.Scaling != nil {

@@ -90,6 +90,7 @@
                     {#each st.hs as h}<span class="h-2 w-3.5 rounded-[3px] {tone[healthTone[h]]}"></span>{/each}
                     {#if !st.hs.length}<span class="text-xs text-faint">empty</span>{/if}
                   </span>
+                  {#if st.apps.some((a) => a.paused)}<span class="chip" title="Paused apps: scaled to 0 until resumed"><Icon name="pause" class="size-3" />{st.apps.filter((a) => a.paused).length} paused</span>{/if}
                   <span class="text-xs text-faint tabular-nums">{st.apps.length} app · {st.dbs.length} db</span>
                 </a>
               </li>
