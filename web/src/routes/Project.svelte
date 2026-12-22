@@ -28,6 +28,7 @@
   import TerminalPolicy from '../components/TerminalPolicy.svelte'
   import BackupPinPolicy from '../components/BackupPinPolicy.svelte'
   import ProjectDigest from '../components/ProjectDigest.svelte'
+  import StaleSecrets from '../components/StaleSecrets.svelte'
   import GitOps from '../components/GitOps.svelte'
   import Icon from '../components/Icon.svelte'
   import Modal from '../components/Modal.svelte'
@@ -377,6 +378,8 @@
   <BackupPinPolicy {p} save={(backups, msg) => put({ backups }, msg)} />
 
   <ProjectDigest {p} save={(digest, msg) => put({ digest }, msg)} />
+
+  <StaleSecrets {p} save={(secrets, msg) => put({ secrets }, msg)} />
 
   <!-- Previews -->
   <form class="card mt-6 p-5" onsubmit={savePreviews} novalidate aria-labelledby="h-pv">

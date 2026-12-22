@@ -63,6 +63,7 @@ type Server struct {
 	healthCache
 	sigstoreCache
 	budgetCache
+	staleSecretCache
 	edgeAuth edgeAuthState // sign-in at the edge (edgeauth.go)
 	doraCache
 	scanner // test overrides of the scan job
@@ -130,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/projects/{project}/digest/send", s.need(A, s.sendDigestNow))
 	mux.HandleFunc("GET /api/projects/{project}/map", s.need(V, s.getServiceMap))
 	mux.HandleFunc("GET /api/projects/{project}/compare", s.need(V, s.compareEnvironments))
+	mux.HandleFunc("GET /api/projects/{project}/stale-secrets", s.need(V, s.getStaleSecrets))
 	mux.HandleFunc("POST /api/projects/{project}/promote", s.need(D, s.promoteApps))
 	mux.HandleFunc("GET /api/projects/{project}/domains", s.need(V, s.listDomainClaims))
 	mux.HandleFunc("POST /api/projects/{project}/domains", s.need(A, s.addDomainClaim))
@@ -515,6 +517,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/dbs/{name}/notes", s.need(V, s.getNote))
 	mux.HandleFunc("PUT /api/dbs/{name}/notes", s.need(D, s.putNote))
 	mux.HandleFunc("GET /api/dbs/{name}/notes/versions/{version}", s.need(V, s.getNoteVersion))
+	mux.HandleFunc("GET /api/apps/{name}/env/ages", s.need(V, s.envAges))
 	mux.HandleFunc("GET /api/apps/{name}/metrics", s.need(V, s.metrics))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/history", s.need(V, s.appHistory))
 	mux.HandleFunc("GET /api/apps/{name}/metrics/custom", s.need(V, s.appMetricCharts))

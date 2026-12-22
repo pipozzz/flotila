@@ -17150,6 +17150,117 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(404, "GET", "/api/apps/"+id+"/notes/versions/13", nil)
 	})
 
+	run("stale secrets", func(t *testing.T) {
+		// A project's secrets policy: env keys matching its patterns that
+		// have not changed for max_age_days are listed per app and env
+		// group, shown with their age, observed as secret_stale and in the
+		// digest. Ages come from the key times kept with the env history;
+		// the test moves them back by hand.
+		root.t = t
+		const pr = "itstale"
+		id := pr + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		root.must(422, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "secrets": map[string]any{"patterns": []string{"*_KEY"}}})
+		p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "secrets": map[string]any{"max_age_days": 30}})
+		if get(p, "secrets", "max_age_days") != 30.0 {
+			t.Fatalf("policy: %v", p)
+		}
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}}); get(p, "secrets", "max_age_days") != 30.0 {
+			t.Fatalf("omitted: %v", p) // kept
+		}
+		root.must(200, "PUT", "/api/apps/"+id, map[string]any{"image": "busybox:1.37", "env": map[string]any{"STRIPE_KEY": "s1", "API_TOKEN": "t1", "PORT": "80"},
+			"services": []any{map[string]any{"name": "web", "count": 0, "port": 8080}}})
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		root.must(200, "PUT", "/api/projects/"+pr+"/env-groups/shared", map[string]any{"env": map[string]any{"SMTP_PASSWORD": "p1", "REGION": "eu"}})
+		defer root.call("DELETE", "/api/projects/"+pr+"/env-groups/shared", nil)
+
+		// Fresh keys: nothing stale; ?all lists the secrets with age 0.
+		if r := root.must(200, "GET", "/api/projects/"+pr+"/stale-secrets", nil); get(r, "stale") != 0.0 || len(get(r, "apps").([]any)) != 0 || get(r, "configured") != true {
+			t.Fatalf("fresh: %v", r)
+		}
+		if r := root.must(200, "GET", "/api/projects/"+pr+"/stale-secrets?all=true", nil); len(get(r, "apps", 0, "keys").([]any)) != 2 || get(r, "groups", 0, "keys", 0, "key") != "SMTP_PASSWORD" {
+			t.Fatalf("all: %v", r)
+		}
+
+		// Move STRIPE_KEY and SMTP_PASSWORD 100 days back.
+		old := time.Now().UTC().Add(-100 * 24 * time.Hour)
+		age := func(path, key string) {
+			t.Helper()
+			v, _, err := nc.Variables().Peek(path, nil)
+			if err != nil || v == nil || v.Items["keys"] == "" {
+				t.Fatalf("%s: %v %v", path, v, err)
+			}
+			var ks map[string]store.EnvKeyChange
+			if err := json.Unmarshal([]byte(v.Items["keys"]), &ks); err != nil {
+				t.Fatal(err)
+			}
+			ks[key] = store.EnvKeyChange{Time: old}
+			b, _ := json.Marshal(ks)
+			v.Items["keys"] = string(b)
+			if _, _, err := nc.Variables().Create(v, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		age("flotila/env-history/"+id, "STRIPE_KEY")
+		age("flotila/envgroups/"+pr+"/_/shared", "SMTP_PASSWORD")
+
+		r := root.must(200, "GET", "/api/projects/"+pr+"/stale-secrets", nil)
+		if get(r, "stale") != 2.0 || get(r, "apps", 0, "id") != id || len(get(r, "apps", 0, "keys").([]any)) != 1 ||
+			get(r, "apps", 0, "keys", 0, "key") != "STRIPE_KEY" || get(r, "apps", 0, "keys", 0, "age_days") != 100.0 ||
+			get(r, "groups", 0, "name") != "shared" || get(r, "groups", 0, "keys", 0, "key") != "SMTP_PASSWORD" {
+			t.Fatalf("stale: %v", r)
+		}
+		if b, _ := json.Marshal(r); strings.Contains(string(b), "s1") || strings.Contains(string(b), "p1") {
+			t.Fatalf("values returned: %s", b)
+		}
+		ages := root.must(200, "GET", "/api/apps/"+id+"/env/ages", nil)
+		byKey := map[string]any{}
+		for _, k := range get(ages, "keys").([]any) {
+			byKey[get(k, "key").(string)] = k
+		}
+		if get(ages, "max_age_days") != 30.0 || get(byKey["STRIPE_KEY"], "stale") != true || get(byKey["API_TOKEN"], "stale") != false ||
+			get(byKey["API_TOKEN"], "secret") != true || get(byKey["PORT"], "secret") != false {
+			t.Fatalf("ages: %v", ages)
+		}
+
+		// Alerts: one per stale key, the period in the target.
+		obs, keep, err := s.computeStaleSecretObservations(time.Now().UTC())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var targets []string
+		for _, o := range obs {
+			if o.project == pr {
+				targets = append(targets, o.target)
+			}
+		}
+		slices.Sort(targets)
+		if fmt.Sprint(targets) != "[group:"+pr+"/_/shared/SMTP_PASSWORD@3 "+id+"/STRIPE_KEY@3]" || len(keep) < 2 {
+			t.Fatalf("observations %v keep %v", targets, keep)
+		}
+		d := root.must(200, "GET", "/api/projects/"+pr+"/digest", nil)
+		if len(get(d, "report", "stale_secrets").([]any)) != 2 || !strings.Contains(get(d, "text").(string), "Stale secrets: 2 key(s)") {
+			t.Fatalf("digest: %v", get(d, "report", "stale_secrets"))
+		}
+
+		// Rotating the key ends it; the other keys keep their times.
+		root.must(200, "PATCH", "/api/apps/"+id, map[string]any{"env": map[string]any{"STRIPE_KEY": "s2"}})
+		if r := root.must(200, "GET", "/api/projects/"+pr+"/stale-secrets", nil); get(r, "stale") != 1.0 || len(get(r, "apps").([]any)) != 0 {
+			t.Fatalf("after rotating: %v", r)
+		}
+		root.must(200, "PATCH", "/api/projects/"+pr+"/env-groups/shared", map[string]any{"env": map[string]any{"REGION": "us"}})
+		if r := root.must(200, "GET", "/api/projects/"+pr+"/stale-secrets", nil); get(r, "stale") != 1.0 || get(r, "groups", 0, "keys", 0, "key") != "SMTP_PASSWORD" {
+			t.Fatalf("group key kept: %v", r)
+		}
+		if p := root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}, "secrets": map[string]any{}}); get(p, "secrets") != nil {
+			t.Fatalf("{} removes: %v", p)
+		}
+		if r := root.must(200, "GET", "/api/projects/"+pr+"/stale-secrets", nil); get(r, "stale") != 0.0 || get(r, "configured") != false {
+			t.Fatalf("no policy: %v", r)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

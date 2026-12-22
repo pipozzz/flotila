@@ -303,6 +303,9 @@ PUT    /api/projects/{project}   {"description","environments":[…],"quota":{"c
                                  "terminal":{"require_recording":true}: refuse terminals that
                                  cannot be recorded (an admin of the project; omitted keeps it,
                                  {} removes it), see [Terminal recording](/guide/terminal-recording)
+                                 "secrets":{"max_age_days":1-3650,"patterns":["*_KEY",...]}:
+                                 stale secret reminders (an admin of the project; omitted keeps
+                                 it, {} removes it), see [Stale secrets](/guide/env#stale-secrets)
                                  "backups":{"max_pinned":10}: pinned snapshots per database or
                                  app and repository, 1-100 (an admin of the project; omitted
                                  keeps it, {} removes it: 10), see [Pinned
@@ -379,10 +382,17 @@ GET    /api/projects/{project}/dora?days=30  DORA metrics over 7, 30 or 90 days:
                                  rollbacks, change_failure_rate, lead_time_median_s,
                                  time_to_restore_mean_s, ratings; see
                                  [Delivery metrics](/guide/dora)
+GET    /api/projects/{project}/stale-secrets[?all=true]  env keys of the project's apps and
+                                 env groups older than its secrets policy (all: every secret key
+                                 with its age): {"project","configured","max_age_days","patterns",
+                                 "stale" (count),"apps":[{"id","environment","name","keys":[{"key",
+                                 "changed","age_days","estimated","secret","stale"}]}],"groups":
+                                 [{"environment","name","keys"}]}; never values; see
+                                 [Stale secrets](/guide/env#stale-secrets)
 GET    /api/projects/{project}/digest[?period=day|week]  the digest of the period ending now
                                  (default: the digest's own): {"title","text","html","report":
                                  {deploys,builds,alerts,incidents,uptime,slos,cost,
-                                 vulnerabilities,expiring,approvals_waiting,errors},"digest",
+                                 vulnerabilities,expiring,approvals_waiting,stale_secrets,errors},"digest",
                                  "last_sent","last_error"}
 POST   /api/projects/{project}/digest/send  send it now to the digest's channels (admin of the
                                  project): {"sent","errors"}; 422 without a digest
@@ -865,6 +875,11 @@ PUT    /api/apps/{id}/notes    {"text","version"} (deployer): saves the next ver
 GET    /api/apps/{id}/notes/versions/{n}  a previous version with its "text" (404 when no
                                  longer kept)
 GET|PUT /api/dbs/{id}/notes, GET /api/dbs/{id}/notes/versions/{n}  the same for a database
+GET    /api/apps/{id}/env/ages  when each key of the app's own env last changed:
+                                 {"max_age_days" (the project's secrets policy; absent: none),
+                                 "patterns","keys":[{"key","changed","age_days","estimated"
+                                 (no record of a change: at least that old),"secret","stale"}]};
+                                 never values; see [Stale secrets](/guide/env#stale-secrets)
 GET    /api/apps/{id}/deploys  deploys, newest first (the last 30): {"seq","time","job_version",
                                  "image","build","commit","by" (who saved the change; none for builds
                                  and background work),"current","changes" (against the one

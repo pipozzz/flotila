@@ -24,6 +24,8 @@ resource "flotila_project" "shop" {
   budget = { monthly = 500, environments = { production = 350 } }
   # No terminal into these apps unless it is recorded.
   terminal = { require_recording = true }
+  # Remind about API keys, tokens and passwords not rotated in 90 days.
+  secrets = { max_age_days = 90 }
   # At most 50 apps, and 500 GB of measured volume sizes (set by a global admin).
   quota = { apps = 50, volume_gb = 500 }
 }

@@ -14,6 +14,10 @@ import (
 // which keys were added, changed or removed, and the values, so a version
 // can be restored). It lives under flotila/env-history/<app ID>, which
 // only the control plane reads; the API returns key names, never values.
+//
+// The same variable keeps, in its item "keys", when each current key last
+// changed (EnvKeyChange): versions are trimmed, these times are not. Stale
+// secret reminders (server/stalesecrets.go) read them.
 
 const envHistoryPrefix = "flotila/env-history/"
 
@@ -34,21 +38,106 @@ type EnvVersion struct {
 	Env map[string]string `json:"env,omitempty"`
 }
 
+// EnvKeyChange is when an env key last changed (was added or got a new
+// value). Estimated: no record of the change (an env older than the
+// history, or a group older than the tracking): Time is when the env
+// (or group) was created, so the key is at least that old.
+type EnvKeyChange struct {
+	Time      time.Time `json:"t"`
+	Estimated bool      `json:"est,omitempty"`
+}
+
 // EnvHistory: the app's env versions, newest first.
 func (s *Store) EnvHistory(id string) ([]EnvVersion, error) {
-	vs, _, err := s.envHistory(id)
+	vs, _, _, err := s.envHistory(id)
 	slices.Reverse(vs)
 	return vs, err
 }
 
-// envHistory: oldest first, with the variable's modify index.
-func (s *Store) envHistory(id string) ([]EnvVersion, uint64, error) {
+// envHistory: oldest first, the recorded key times (nil: none yet), and
+// the variable's modify index.
+func (s *Store) envHistory(id string) ([]EnvVersion, map[string]EnvKeyChange, uint64, error) {
 	v, _, err := s.c.Variables().Peek(envHistoryPrefix+id, nil)
 	if err != nil || v == nil {
-		return nil, 0, err
+		return nil, nil, 0, err
 	}
 	var vs []EnvVersion
-	return vs, v.ModifyIndex, json.Unmarshal([]byte(v.Items["versions"]), &vs)
+	if err := json.Unmarshal([]byte(v.Items["versions"]), &vs); err != nil {
+		return nil, nil, 0, err
+	}
+	var keys map[string]EnvKeyChange
+	if k := v.Items["keys"]; k != "" {
+		if err := json.Unmarshal([]byte(k), &keys); err != nil {
+			return nil, nil, 0, err
+		}
+	}
+	return vs, keys, v.ModifyIndex, nil
+}
+
+// nanoTime: a Nomad variable's unix nanoseconds (0: zero time).
+func nanoTime(ns int64) time.Time {
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns).UTC()
+}
+
+// keyChanges says when each of keys last changed: the recorded time, else
+// the newest version (oldest first in vs) that added or changed it, else
+// fallback, estimated.
+func keyChanges(recorded map[string]EnvKeyChange, vs []EnvVersion, keys []string, fallback time.Time) map[string]EnvKeyChange {
+	out := map[string]EnvKeyChange{}
+	for _, k := range keys {
+		if c, ok := recorded[k]; ok {
+			out[k] = c
+			continue
+		}
+		c := EnvKeyChange{Time: fallback, Estimated: true}
+		for _, v := range vs {
+			if slices.Contains(v.Added, k) || slices.Contains(v.Changed, k) {
+				c = EnvKeyChange{Time: v.Time}
+			}
+		}
+		out[k] = c
+	}
+	return out
+}
+
+// moveKeyChanges is prev after a change at now: added and changed keys
+// are new, removed ones gone.
+func moveKeyChanges(prev map[string]EnvKeyChange, added, changed, removed []string, now time.Time) map[string]EnvKeyChange {
+	out := maps.Clone(prev)
+	if out == nil {
+		out = map[string]EnvKeyChange{}
+	}
+	for _, k := range slices.Concat(added, changed) {
+		out[k] = EnvKeyChange{Time: now}
+	}
+	for _, k := range removed {
+		delete(out, k)
+	}
+	return out
+}
+
+// EnvKeyChanges says when each key of the app's current env last changed
+// (key names only: never values).
+func (s *Store) EnvKeyChanges(id string) (map[string]EnvKeyChange, error) {
+	env, _, err := s.c.Variables().Peek(EnvPath(id), nil)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil || len(env.Items) == 0 {
+		return map[string]EnvKeyChange{}, nil
+	}
+	vs, recorded, _, err := s.envHistory(id)
+	if err != nil {
+		return nil, err
+	}
+	fallback := nanoTime(env.CreateTime)
+	if fallback.IsZero() && len(vs) > 0 {
+		fallback = vs[0].Time
+	}
+	return keyChanges(recorded, vs, slices.Collect(maps.Keys(env.Items)), fallback), nil
 }
 
 // envDiff: the keys added, changed and removed from old to cur.
@@ -71,32 +160,46 @@ func envDiff(old, cur map[string]string) (added, changed, removed []string) {
 	return
 }
 
-// recordEnv appends a version (check-and-set, retried on a conflict).
-func (s *Store) recordEnv(id string, old, cur map[string]string, by string, restored int) error {
+// recordEnv appends a version (check-and-set, retried on a conflict) and
+// moves the key times on. created: when the env was created (zero: now),
+// the estimate for old keys the history has no change of.
+func (s *Store) recordEnv(id string, old, cur map[string]string, by string, restored int, created time.Time) error {
 	added, changed, removed := envDiff(old, cur)
 	if len(added)+len(changed)+len(removed) == 0 {
 		return nil
 	}
 	for range 5 {
-		vs, index, err := s.envHistory(id)
+		vs, recorded, index, err := s.envHistory(id)
 		if err != nil {
 			return err
 		}
+		now := time.Now().UTC()
+		if recorded == nil { // first time (or a history from before key times)
+			if created.IsZero() {
+				created = now
+				if len(vs) > 0 {
+					created = vs[0].Time
+				}
+			}
+			recorded = keyChanges(nil, vs, slices.Collect(maps.Keys(old)), created)
+		}
+		keys, _ := json.Marshal(moveKeyChanges(recorded, added, changed, removed, now))
 		n := 1
 		if len(vs) > 0 {
 			n = vs[len(vs)-1].Version + 1
 		}
-		vs = append(vs, EnvVersion{Version: n, Time: time.Now().UTC(), By: by, Added: added, Changed: changed, Removed: removed,
+		vs = append(vs, EnvVersion{Version: n, Time: now, By: by, Added: added, Changed: changed, Removed: removed,
 			Restored: restored, Env: maps.Clone(cur)})
 		if len(vs) > envHistoryMax {
 			vs = vs[len(vs)-envHistoryMax:]
 		}
 		b, _ := json.Marshal(vs)
-		for len(b) > envHistoryBytes && len(vs) > 1 {
+		for len(b)+len(keys) > envHistoryBytes && len(vs) > 1 {
 			vs = vs[1:]
 			b, _ = json.Marshal(vs)
 		}
-		_, _, err = s.c.Variables().CheckedUpdate(&api.Variable{Path: envHistoryPrefix + id, Items: api.VariableItems{"versions": string(b)}, ModifyIndex: index}, nil)
+		_, _, err = s.c.Variables().CheckedUpdate(&api.Variable{Path: envHistoryPrefix + id,
+			Items: api.VariableItems{"versions": string(b), "keys": string(keys)}, ModifyIndex: index}, nil)
 		var conflict api.ErrCASConflict
 		if !errors.As(err, &conflict) {
 			return err

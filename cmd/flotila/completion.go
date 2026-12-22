@@ -59,6 +59,7 @@ var completions = map[string]*compSpec{
 	"env": {flags: "a=app g=", args: []string{"set|unset|list|history|rollback"}, subs: map[string]*compSpec{
 		"diff":   {flags: "p=project json", args: []string{"env", "env"}},
 		"import": {flags: "a=app g= replace dry-run", args: []string{"file"}},
+		"stale":  {flags: "p=project a=app all json", args: []string{"project"}},
 		"create": {flags: "from=env ttl= data=previews", args: []string{"project"}},
 		"extend": {flags: "ttl=", args: []string{"project", "env"}},
 		"keep":   {args: []string{"project", "env"}},

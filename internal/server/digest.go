@@ -66,6 +66,8 @@ type digestReport struct {
 	Vulnerabilities []string       `json:"vulnerabilities"`           // the scans' findings in the period
 	Expiring        []digestExpiry `json:"expiring"`                  // environments and certificates in the next 7 days
 	Approvals       int            `json:"approvals_waiting"`
+	// StaleSecrets: env keys older than the project's secrets policy allows.
+	StaleSecrets []digestStale `json:"stale_secrets,omitempty"`
 	// Partial: waiting changes some (not all) of their approvers approved.
 	Partial []digestPartial `json:"approvals_partial,omitempty"`
 	Errors  []string        `json:"errors,omitempty"` // parts that could not be read
@@ -311,6 +313,14 @@ scan:
 	}
 	slices.SortFunc(r.Expiring, func(a, b digestExpiry) int { return a.At.Compare(b.At) })
 
+	if p.Secrets != nil {
+		if rep, err := s.staleSecrets(p, to, false); err != nil {
+			fail("stale secrets", err)
+		} else {
+			r.StaleSecrets = digestStaleSecrets(rep)
+		}
+	}
+
 	if as, err := s.store.ListApprovals(); err == nil {
 		for _, a := range as {
 			if a.Project == project && a.Status == "pending" {
@@ -436,6 +446,21 @@ func (r *digestReport) lines() []string {
 	}
 	for _, e := range r.Expiring {
 		l = append(l, fmt.Sprintf("Expires: %s %s on %s", e.Kind, e.Name, e.At.Format("Mon Jan 2 15:04 MST")))
+	}
+	if n := len(r.StaleSecrets); n > 0 {
+		var u []string
+		for i, k := range r.StaleSecrets {
+			if i == 5 {
+				u = append(u, fmt.Sprintf("and %d more", n-5))
+				break
+			}
+			at := ""
+			if k.Estimated {
+				at = ">"
+			}
+			u = append(u, fmt.Sprintf("%s %s (%s%d d)", k.Owner, k.Key, at, k.AgeDays))
+		}
+		l = append(l, fmt.Sprintf("Stale secrets: %d key(s) not rotated in time: %s", n, strings.Join(u, ", ")))
 	}
 	if r.Approvals > 0 {
 		l = append(l, fmt.Sprintf("Approvals waiting: %d", r.Approvals))

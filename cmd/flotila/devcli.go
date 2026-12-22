@@ -107,6 +107,9 @@ const devUsage = `
   flotila env unset -a APP KEY...              remove variables and deploy
   flotila env history -a APP                   who changed which variables, by version
   flotila env rollback -a APP VERSION          put a version's variables back and deploy
+  flotila env stale [-p PROJECT] [-all]       secret keys older than the project's
+                                               secrets policy, per app and env group
+  flotila env stale -a APP                     when each of an app's keys last changed
   flotila env [set|unset] -g GROUP ...         the same for an env group (set creates
                                                it); apps taking it are redeployed
   flotila env import -a APP|-g GROUP FILE|- [-replace] [-dry-run]
@@ -905,6 +908,9 @@ func cmdEnv(args []string) error {
 	}
 	if len(args) > 0 && args[0] == "import" {
 		return cmdEnvImport(args[1:])
+	}
+	if len(args) > 0 && args[0] == "stale" {
+		return cmdEnvStale(args[1:])
 	}
 	if len(args) > 0 && (args[0] == "create" || args[0] == "extend" || args[0] == "keep" || args[0] == "delete") {
 		return cmdEnvironment(args[0], args[1:])

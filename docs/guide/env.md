@@ -205,6 +205,49 @@ like any other change. Changes through
 env groups, references and external secrets are not app env changes and
 are not in this history; the history goes away with the app.
 
+## Stale secrets
+
+Keys like API keys, tokens and passwords should be rotated now and then.
+A project's `secrets` policy says how long one may go unchanged:
+
+```json
+PUT /api/projects/shop
+{"environments": ["production", "staging"],
+ "secrets": {"max_age_days": 90, "patterns": ["*_KEY", "*_SECRET", "*_TOKEN", "*PASSWORD*"]}}
+```
+
+- `max_age_days` (1-3650): how many days a secret may go unchanged.
+- `patterns`: globs of key names (`*` any run of characters, `?` one),
+  case ignored; the four above when left out. Keys that match none are
+  not secrets here (`PORT`, `SECRET_KEY_BASE`).
+
+Only an admin of the project sets it; omitted in a PUT keeps it, `{}`
+removes it. When each key last changed is kept per key next to the app's
+[history](#history) (and in each env group's record), so it survives the
+history's last-30 limit. A key set before flotila kept these times counts
+from when the app's env (or the group) was created, and is shown as
+estimated: at least that old.
+
+A matching key older than the limit, in an app's own env or an env group
+of the project, is **stale**:
+
+- **UI**: the project's settings → Stale secrets lists them per app and
+  group with their age; the app's Environment variables card shows every
+  key's age and marks the stale ones.
+- **API**: `GET /api/projects/{p}/stale-secrets` (`?all=true`: every
+  secret key with its age), `GET /api/apps/{id}/env/ages` (every key of an
+  app with when it changed).
+- **CLI**: `flotila env stale -p shop` (or `-all`), `flotila env stale -a
+  shop/production/web`.
+- **Alert** `secret_stale` (a [built-in rule](/guide/notifications#alerts)):
+  once when a key goes stale, and again each further `max_age_days` it
+  stays unchanged; resolved when the key gets a new value.
+- **Digest**: the project's [digest](/guide/notifications#digests) lists
+  the stale keys, oldest first.
+
+Only key names and times are returned, never values. Setting the same
+value again does not count as a change; set the rotated one.
+
 ## How it works
 
 The control plane resolves the variables before every deploy: groups

@@ -2529,6 +2529,20 @@ most 48 KiB, appended with check-and-set. Restoring is a PATCH field
 (`env_restore`) rather than its own route, so approvals, freezes, audit
 and rollbacks need nothing new; a failure to record history never fails
 the change itself.
+### Stale secrets
+When each env key last changed is a map kept next to the versions (item
+`keys` of the same history variable, and of each env group's variable),
+written by the same `recordEnv`/`PutEnvGroup` that see every change, so
+no handler knows about it and trimming versions does not lose ages. An
+old history without the map is read once: the newest version that added
+or changed a key, else the env variable's (or group's) Nomad
+`CreateTime`, flagged `estimated`. Stale keys are alert observations
+like budgets, target `<owner>/<KEY>@<n>` with n the age in whole
+periods: each new period fires once; the key's earlier periods are passed
+to `evalAlerts` as "unknown" prefixes so they stay firing instead of
+sending a "resolved" when the next period starts, and all resolve when
+the key changes. Only names and times are read; values never leave the
+store.
 ### .env import
 The file is parsed on the server (`internal/dotenv`, one parser for the
 UI, the CLI and the import), and the import is a PATCH field

@@ -904,7 +904,17 @@ the last editor, the previous 10 versions in slots
 preview and history through `Markdown.svelte`; global search type `note`;
 export/apply `notes`, planned as changes of kind `notes`; removed with the
 app or database; `server/notes.go`, `store/notes.go`, `Notes.svelte`,
-docs/guide/ui.md).
+docs/guide/ui.md); stale secret reminders (a
+project's `secrets` `max_age_days` + key patterns, default `*_KEY`/
+`*_SECRET`/`*_TOKEN`/`*PASSWORD*`; each key's last change kept in item
+`keys` of the env history variable and of env group variables, older
+ones estimated from the variable's creation; `GET
+/api/projects/{p}/stale-secrets`, `GET /api/apps/{id}/env/ages`,
+`secret_stale` alert `<owner>/<KEY>@<period>` with earlier periods kept
+firing, digest line, `flotila env stale`, Terraform
+`flotila_project.secrets`; `app/stalesecrets.go`,
+`server/stalesecrets.go`, `EnvKeyAges.svelte`, `StaleSecrets.svelte`,
+docs/guide/env.md).
 
 What is planned next: the open GitHub issues.
 
