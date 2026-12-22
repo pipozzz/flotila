@@ -212,11 +212,17 @@ func TestIntegration(t *testing.T) {
 	// both, the steps before itSplit in the first, the rest in the second.
 	// Without FLOTILA_IT_PART every step runs, in order.
 	part, half := itPart(t), 1
+	seen := map[string]bool{}
 	run := func(name string, f func(t *testing.T)) bool {
+		seen[name] = true
 		if name == itSplit {
 			half = 2
 		}
-		if part != 0 && part != half && !slices.Contains(itAlways, name) {
+		h := half
+		if slices.Contains(itHalf1, name) {
+			h = 1
+		}
+		if part != 0 && part != h && !slices.Contains(itAlways, name) {
 			return true
 		}
 		return t.Run(name, f)
@@ -18655,6 +18661,11 @@ envVarGroups:
 			t.Fatal("app job still there")
 		}
 	})
+	for _, n := range append([]string{itSplit}, itHalf1...) {
+		if !seen[n] {
+			t.Errorf("itSplit/itHalf1 name %q is not a step", n)
+		}
+	}
 }
 
 // itSplit is the first step of the second half; itAlways are the steps
@@ -18664,6 +18675,14 @@ envVarGroups:
 const itSplit = "volume backups"
 
 var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"}
+
+// itHalf1 are steps after itSplit that run in the first half anyway: new
+// steps are appended at the end (the second half), so self-contained ones
+// (their own project, or only what itAlways makes) are listed here to keep
+// the halves even. Check the halves' times in CI (the jobs' "--- PASS"
+// lines) and add new steps here or leave them in the second half,
+// whichever half is shorter.
+var itHalf1 = []string{"bulk actions", "gpu and disk", "db minor updates", "trash"}
 
 // itPart reads FLOTILA_IT_PART ("1/2" or "2/2"); 0 runs every step.
 func itPart(t *testing.T) int {
