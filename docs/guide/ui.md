@@ -21,6 +21,12 @@ Metrics need `telemetry { publish_allocation_metrics = true }` in the Nomad
 client config (since Nomad 1.10.2 clients do not collect per-allocation usage
 without it); otherwise the numbers stay at 0.
 
+The **Account** page has your API tokens, the CLI's `flotila login`
+command, the [MCP](/guide/mcp) connection for AI agents and a download of
+the API's [OpenAPI description](/reference/api#openapi)
+(`/api/openapi.json`, every route with its role and token scope, for
+client generators and API tools).
+
 ## Search and command palette
 
 **Ctrl+K** (**⌘K** on a Mac), **/** or the search box at the top of the

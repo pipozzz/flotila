@@ -1,6 +1,6 @@
 <script>
   // Own account: who am I, change password, on-call contact methods,
-  // personal notifications, personal API tokens.
+  // personal notifications, personal API tokens, the API's description.
   import Icon from '../components/Icon.svelte'
   import Field from '../components/form/Field.svelte'
   import TokenList from '../components/TokenList.svelte'
@@ -10,6 +10,7 @@
   import Sessions from '../components/Sessions.svelte'
   import SignIns from '../components/SignIns.svelte'
   import McpConnect from '../components/McpConnect.svelte'
+  import OpenApiDownload from '../components/OpenApiDownload.svelte'
   import Contacts from '../components/Contacts.svelte'
   import NotifyPrefs from '../components/NotifyPrefs.svelte'
   import { api } from '../lib/api.js'
@@ -122,5 +123,6 @@
     {:else}
       <p class="mt-1 text-[13px] text-muted">The install token has no account, so it has no personal tokens. {#if me.role === 'admin'}<a class="text-accent hover:underline" href={href.users()}>Create a user</a> and sign in as them.{/if}</p>
     {/if}
+    <OpenApiDownload />
   </section>
 </div>

@@ -118,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login/passkey/options", s.open(s.passkeyLoginOptions))
 	mux.HandleFunc("POST /api/login/passkey", s.open(s.passkeyLogin))
 	mux.HandleFunc("GET /api/system", s.need(V, s.system))
+	mux.HandleFunc("GET /api/openapi.json", s.need(V, s.getOpenAPI)) // this description (routes, roles, scopes, schemas)
 	mux.HandleFunc("POST /api/system/restore", s.need(A, s.restoreSystem))
 	mux.HandleFunc("GET /api/projects", s.need(V, s.listProjects))
 	mux.HandleFunc("PUT /api/projects/{project}", s.need(A, s.putProject))

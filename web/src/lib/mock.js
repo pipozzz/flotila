@@ -3692,6 +3692,13 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     return raw ? new Response(t) : t
   }
   if (p === '/api/plan' || p === '/api/apply') return planMock(p, body, url)
+  if (p === '/api/openapi.json') {
+    const doc = { openapi: '3.1.0', info: { title: 'flotila API', version: 'demo' }, paths: {
+      '/api/apps': { get: { operationId: 'listApps', summary: 'List apps', 'x-flotila-role': 'viewer', 'x-flotila-scope': 'read', responses: { 200: { description: 'OK' } } } },
+      '/api/apps/{name}': { put: { operationId: 'putApp', summary: 'Put app', 'x-flotila-role': 'deployer', 'x-flotila-scope': 'deploy', 'x-flotila-approval-gate': 'app.put', responses: { 200: { description: 'OK' } } } },
+    }, components: { schemas: {}, securitySchemes: { token: { type: 'http', scheme: 'bearer' } } } }
+    return raw ? new Response(JSON.stringify(doc, null, 2), { headers: { 'Content-Type': 'application/json' } }) : doc
+  }
   if (p.startsWith('/api/system')) return systemMock(method, p, body)
   if (p === '/api/import/compose') return importMock(body, url)
   if (p === '/api/import/dotenv') return dotenvPreviewMock(body, url)

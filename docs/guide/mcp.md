@@ -82,6 +82,9 @@ In the event log, an agent's writes carry the token's user and
 - `POST /api/mcp` takes one JSON-RPC 2.0 message or a batch and answers
   with JSON (no server-sent event stream, no sessions); notifications get
   `202 Accepted`. `GET` answers 405.
+- For a client that wants the whole API rather than the tools, the
+  [OpenAPI description](/reference/api#openapi) at `GET /api/openapi.json`
+  lists every route with its role and token scope.
 - Protocol versions 2025-06-18, 2025-03-26 and 2024-11-05.
 - A request with an `Origin` header from another site is refused, so a web
   page cannot use a browser's session against the endpoint.
