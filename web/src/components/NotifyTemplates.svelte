@@ -48,7 +48,10 @@
       toast(`Sample of ${label(k).toLowerCase()} sent to ${name}`)
     } catch (e) { toast(e.message, 'bad', 8000) } finally { sending = '' }
   }
-  const tooLong = (k) => (templates[k] ?? '').length > MAX
+  // The server counts bytes (UTF-8), not characters.
+  const enc = new TextEncoder()
+  const size = (k) => enc.encode(templates[k] ?? '').length
+  const tooLong = (k) => size(k) > MAX
 </script>
 
 <div>
@@ -64,7 +67,7 @@
         <li class="rounded-xl border border-line p-3">
           <div class="flex flex-wrap items-center gap-2">
             <label for="tpl-{k}" class="min-w-0 flex-1 truncate text-[12.5px] font-medium" title={k}>{label(k)}</label>
-            <span class="mono text-[11px] {tooLong(k) ? 'text-bad' : 'text-faint'}">{(templates[k] ?? '').length}/{MAX}</span>
+            <span class="mono text-[11px] {tooLong(k) ? 'text-bad' : 'text-faint'}">{size(k)}/{MAX} B</span>
             <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => preview(k)} disabled={pv?.loading}><Icon name="eye" class="size-3.5" />{pv?.loading ? 'Rendering…' : 'Preview'}</button>
             <button type="button" class="btn-ghost h-7 text-[12px]" onclick={() => send(k)} disabled={!saved || sending === k || tooLong(k)}
               title={saved ? 'Send this template with sample data to the channel, as a test message' : 'Save the channel first'}><Icon name="play" class="size-3.5" />{sending === k ? 'Sending…' : 'Send sample'}</button>
@@ -72,7 +75,7 @@
           </div>
           <textarea id="tpl-{k}" class="input mono mt-2 min-h-24 w-full text-[12.5px]" rows="4" spellcheck="false" bind:value={templates[k]} aria-invalid={tooLong(k)}
             onblur={() => previews[k] && preview(k)}></textarea>
-          {#if tooLong(k)}<p class="mt-1 text-[12px] text-bad">At most {MAX} characters.</p>{/if}
+          {#if tooLong(k)}<p class="mt-1 text-[12px] text-bad">At most {MAX} bytes.</p>{/if}
           {#if pv && !pv.loading}
             {#if pv.error}
               <p class="mt-2 flex items-start gap-1.5 text-[12px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>{pv.error}{pv.failed ? '' : ' The built-in text would be sent:'}</span></p>

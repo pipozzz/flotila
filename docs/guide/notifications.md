@@ -192,9 +192,10 @@ Fields (all strings except `.Resolved`):
 
 Functions: `and`, `or`, `not`, `len`, `index`, `eq`, `ne`, `lt`, `le`, `gt`,
 `ge`, `print`, and `upper`, `lower`, `trim`, `trunc N`, `replace OLD NEW`,
-`contains SUB`, `hasPrefix P`, `hasSuffix S`, `default VALUE`, `date LAYOUT
-[ZONE]` (the value comes last, so they work in pipes: `{{.Message | trunc
-80}}`). `range`, `define`, `block`, `template`, `call`, `printf`, `html`, `js`,
+`contains SUB`, `hasPrefix P`, `hasSuffix S`, `default VALUE` (the value
+comes last, so they work in pipes: `{{.Message | trunc 80}}`), `date LAYOUT
+TIME [ZONE]` (`{{.Time | date "15:04"}}`, or with a zone `{{date "15:04"
+.Time "Europe/Bratislava"}}`). `range`, `define`, `block`, `template`, `call`, `printf`, `html`, `js`,
 `urlquery` and `slice` are refused.
 
 Safety:
@@ -202,16 +203,21 @@ Safety:
 - Values printed by `{{…}}` are escaped for the channel: `&`, `<`, `>` as
   entities for Slack and Google Chat (so an app's detail cannot ping
   `<!channel>` or hide a link), Markdown and `@everyone`/`@here`/`@channel`
-  mentions for Discord, Mattermost and Teams. The template's own text is
-  your markup. Other kinds get plain text: Matrix's HTML part escapes the
+  mentions for Discord, Mattermost and Teams (a value that is one plain
+  http(s) URL, like `.Link`, stays as it is so it still links). The
+  template's own text is your markup. Other kinds get plain text: Matrix's HTML part escapes the
   whole message, emails are `text/plain`, JSON bodies are encoded by
   flotila, control characters (except newline and tab) are removed.
 - A template only makes text: the URL, chat, room or recipients are the
   channel's, and the webhook payload's fields stay the event's (`text` is
   the template's).
-- Up to 20 templates per channel, 4 KiB each. Saving checks each one with
+- Up to 20 templates per channel, 4 KiB each and 40 KiB together as
+  stored (JSON, where `<`, `>` and `&` take 6 bytes). Saving checks each one with
   sample events and answers 422 with the line, e.g. `templates.default:
   line 1:3: at <.Projekt>: map has no entry for key "Projekt"`.
+- Templates are kept when a PUT omits them, also when it changes the kind.
+  Discord messages are cut to 1900 characters and Telegram ones to 4000
+  (their APIs refuse longer text).
 - Rendering stops after 8 KiB of output or 200 ms; a template that fails at
   send time (say `index` on a short value) sends the built-in text and logs
   a warning.

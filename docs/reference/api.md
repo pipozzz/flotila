@@ -1369,7 +1369,7 @@ PUT    /api/notifications/{name} {"kind":"slack","url":"…","events":["deploy_f
                                  integration key, "region": "us" (default) | "eu"; omitted keeps it).
                                  url (except ntfy's, gotify's and matrix's), token and password are write-only: omitted keeps them
                                  "templates": {"default"|<event>: "text/template"} message templates (up to 20, 4 KiB
-                                 each, checked against sample data: 422 with the line); omitted keeps them, {} removes
+                                 each, 40 KiB together JSON-encoded, checked against sample data: 422 with the line); omitted keeps them, {} removes
                                  events: see GET; alerts (node_down, service_down, crash_loop, memory_high,
                                  disk_high) are also sent when they clear (webhook: "resolved": true)
 DELETE /api/notifications/{name}

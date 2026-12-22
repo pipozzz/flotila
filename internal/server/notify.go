@@ -116,10 +116,12 @@ func deliver(c *store.Channel, e event) error {
 	case "slack":
 		target, payload = c.URL, map[string]string{"text": e.text()}
 	case "discord":
-		target, payload = c.URL, map[string]string{"content": e.text()}
+		// Discord refuses content over 2000 characters, Telegram text
+		// over 4096 (UTF-16 units; a template may write up to 8 KiB).
+		target, payload = c.URL, map[string]string{"content": truncRunes(e.text(), 1900)}
 	case "telegram":
 		target = "https://api.telegram.org/bot" + c.Token + "/sendMessage"
-		payload = map[string]string{"chat_id": c.Chat, "text": e.text()}
+		payload = map[string]string{"chat_id": c.Chat, "text": truncRunes(e.text(), 4000)}
 	case "ntfy":
 		target, payload = c.URL, ntfyMessage(c, e)
 		if c.Token != "" {
@@ -599,7 +601,8 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		httpErr(w, 422, errors.New("name: lowercase letters, digits and dashes"))
 		return
 	}
-	if old, err := s.store.GetChannel(name); err == nil && old.Kind == c.Kind {
+	old, oldErr := s.store.GetChannel(name)
+	if oldErr == nil && old.Kind == c.Kind {
 		if c.URL == "" {
 			c.URL = old.URL
 		}
@@ -612,9 +615,11 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request) {
 		if c.Region == "" {
 			c.Region = old.Region
 		}
-		if keepTemplates {
-			c.Templates = old.Templates
-		}
+	}
+	// Templates are text, not tied to the kind: kept on a kind change too
+	// (checked again below in the new kind's format).
+	if oldErr == nil && keepTemplates {
+		c.Templates = old.Templates
 	}
 	if len(c.Events) == 0 {
 		c.Events = defaultEvents

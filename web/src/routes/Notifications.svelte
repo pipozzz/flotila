@@ -87,7 +87,7 @@
     ...(ed.kind === 'telegram' && (ed.isNew || ed.token) && !ed.token.trim() ? { token: 'The bot token from @BotFather.' } : {}),
     ...(ed.kind === 'telegram' && !ed.chat.trim() ? { chat: 'The chat ID, e.g. -1001234567890.' } : {}),
     ...(!ed.events.length ? { events: 'Pick at least one event.' } : {}),
-    ...(Object.values(ed.templates).some((t) => t.length > 4096) ? { templates: 'A template is longer than 4096 characters.' } : {}),
+    ...(Object.values(ed.templates).some((t) => new TextEncoder().encode(t).length > 4096) ? { templates: 'A template is longer than 4096 bytes.' } : {}),
   })
   function openNew() {
     ed = { isNew: true, name: '', kind: 'slack', url: '', token: '', chat: '', topic: '', host: '', port: '', tls: 'starttls', user: '', oldUser: '', password: '', from: '', to: [], retry: '', expire: '', region: 'us', projects: [], templates: {}, events: (data?.events ?? []).filter(isBad) }

@@ -228,6 +228,15 @@ func TestNotifyTemplateAPI(t *testing.T) {
 	if c, _ := s.store.GetChannel("ops"); c.Templates["default"] == "" {
 		t.Fatal("templates dropped by a PUT without them")
 	}
+	// ... also when the kind changes (they are text, checked again).
+	for _, k := range []string{"slack", "webhook"} {
+		if code, _ = call(s.putChannel, "PUT", "ops", `{"kind":"`+k+`","url":"`+hook.URL+`","events":["deploy_failed"]}`); code != 200 {
+			t.Fatalf("kind %s: %d", k, code)
+		}
+		if c, _ := s.store.GetChannel("ops"); c.Templates["default"] == "" {
+			t.Fatalf("templates dropped by a kind change to %s", k)
+		}
+	}
 	// Preview: sample data, nothing sent.
 	code, m = call(s.previewTemplate, "POST", "ops", `{"event":"deploy_failed"}`)
 	if code != 200 || m["text"] != "[error] shop/production/web: web: health check failing for 2 minutes (exit code 1)" || m["templated"] != true || hits.Load() != 0 {
@@ -264,5 +273,79 @@ func TestNotifyTemplateAPI(t *testing.T) {
 	src, _ := os.ReadFile("server.go")
 	if !strings.Contains(string(src), `"POST /api/notifications/{name}/preview", s.need(A, s.previewTemplate)`) {
 		t.Fatal("preview route not admin")
+	}
+}
+
+// The channel is one Nomad variable: templates that fit 20 × 4 KiB but
+// grow past 64 KiB once JSON-encoded (<, >, & as <) are refused at
+// save instead of failing in the store.
+func TestNotifyTemplateTotalSize(t *testing.T) {
+	src := strings.Repeat("<", 4000) + "{{.Kind}}"
+	tm := map[string]string{"default": src}
+	for _, ev := range notifyEvents[:12] {
+		tm[ev] = src
+	}
+	c := &store.Channel{Kind: "webhook", Templates: tm}
+	if err := checkTemplates(c); err == nil || !strings.Contains(err.Error(), "together") {
+		t.Fatalf("total: %v", err)
+	}
+	c = &store.Channel{Kind: "webhook", Templates: map[string]string{"default": src}}
+	if err := checkTemplates(c); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A template's long first line never makes an email header line over
+// 998 bytes, and a newline in a value cannot add a header.
+func TestNotifyTemplateMailSubject(t *testing.T) {
+	for _, title := range []string{strings.Repeat("a", 5000), strings.Repeat("ž", 3000)} {
+		e := event{Event: "deploy_failed", Time: time.Now(), custom: title + "\nBcc: x@evil"}
+		m := string(mailMessage(&store.Channel{From: "f@x", To: []string{"t@x"}}, e))
+		head, _, _ := strings.Cut(m, "\r\n\r\n")
+		for _, l := range strings.Split(head, "\r\n") {
+			if len(l) > 998 {
+				t.Fatalf("header line of %d bytes", len(l))
+			}
+			if strings.HasPrefix(l, "Bcc") {
+				t.Fatal("header injected")
+			}
+		}
+	}
+}
+
+// A link printed into a Markdown channel stays a working URL; anything
+// that could mask a link or mention someone is still escaped.
+func TestNotifyTemplateMarkdownLinks(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://f.example/#/events?project=shop": "https://f.example/#/events?project=shop",
+		"https://f.example/ack/0123abcd":          "https://f.example/ack/0123abcd",
+		"https://f.example/x)[a](https://evil)":   `https://f.example/x\)\[a\]\(https://evil\)`,
+		"https://f.example/ @everyone":            "https://f.example/ @\u200beveryone",
+		"https://f.example/*bold*":                `https://f.example/\*bold\*`,
+		"see https://f.example/#x":                `see https://f.example/\#x`,
+		"javascript:alert(1)":                     `javascript:alert\(1\)`,
+	} {
+		if got := escapeMarkdown(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Chat APIs with a length limit get the text cut to fit.
+func TestNotifyTemplateChatLimits(t *testing.T) {
+	var got atomic.Value
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]string
+		json.NewDecoder(r.Body).Decode(&m)
+		got.Store(m["content"])
+	}))
+	defer hook.Close()
+	e := tmplEvent()
+	e.custom = strings.Repeat("x", 8000)
+	if err := deliver(&store.Channel{Kind: "discord", URL: hook.URL}, e); err != nil {
+		t.Fatal(err)
+	}
+	if n := len([]rune(got.Load().(string))); n > 2000 {
+		t.Fatalf("discord content of %d characters", n)
 	}
 }

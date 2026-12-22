@@ -37,10 +37,11 @@ import (
 // the channel's and never comes from it.
 
 const (
-	tmplMaxBytes   = 4096 // one template's source
-	tmplMaxCount   = 20   // templates per channel
-	tmplMaxOut     = 8192 // rendered text
-	tmplMaxLayout  = 64   // date layout
+	tmplMaxBytes   = 4096     // one template's source
+	tmplMaxCount   = 20       // templates per channel
+	tmplMaxTotal   = 40 << 10 // all of a channel's templates, JSON-encoded (a variable holds 64 KiB)
+	tmplMaxOut     = 8192     // rendered text
+	tmplMaxLayout  = 64       // date layout
 	tmplBudget     = 200 * time.Millisecond
 	tmplSendPeriod = 10 * time.Second // preview sends per channel
 )
@@ -160,11 +161,30 @@ var mdEscaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, 
 // escapeMarkdown escapes Markdown and breaks channel-wide mentions with a
 // zero-width space after the @.
 func escapeMarkdown(s string) string {
+	if isBareURL(s) { // .Link: backslashes would break the autolink
+		return s
+	}
 	s = mdEscaper.Replace(s)
 	for _, m := range []string{"@everyone", "@here", "@channel", "@all"} {
 		s = replaceFold(s, m, "@​"+m[1:])
 	}
 	return s
+}
+
+// isBareURL: the whole value is one http(s) URL without spaces, brackets,
+// quotes, backticks, pipes or an @, which chat Markdown autolinks as it is
+// (it cannot mask a link, start code or mention anyone).
+func isBareURL(s string) bool {
+	if !strings.HasPrefix(s, "https://") && !strings.HasPrefix(s, "http://") {
+		return false
+	}
+	if strings.ContainsFunc(s, func(r rune) bool {
+		return r <= ' ' || r > '~' || strings.ContainsRune("[]()<>`'\"|@\\*_~", r)
+	}) {
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && u.Host != ""
 }
 
 // replaceFold replaces old (lowercase ASCII) in s, ignoring case.
@@ -506,6 +526,12 @@ func checkTemplates(c *store.Channel) error {
 	}
 	if len(c.Templates) == 0 {
 		c.Templates = nil
+	}
+	// The channel is one Nomad variable (at most 64 KiB) and json.Marshal
+	// writes <, > and & as 6 bytes each: cap the encoded size, not the
+	// source's.
+	if b, _ := json.Marshal(c.Templates); len(b) > tmplMaxTotal {
+		return fmt.Errorf("templates: together longer than %d KiB encoded (%d bytes)", tmplMaxTotal>>10, len(b))
 	}
 	return nil
 }
