@@ -388,6 +388,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/git/connections/{name}", s.need(A, s.deleteGitConn))
 	mux.HandleFunc("GET /api/git/connections/{name}/repos", s.need(D, s.gitConnRepos))
 	mux.HandleFunc("GET /api/git/connections/{name}/branches", s.need(D, s.gitConnBranches))
+	mux.HandleFunc("GET /api/backups/repository", s.need(A, s.getBackupRepo))        // the primary backup repository (admin); secrets never returned
+	mux.HandleFunc("PUT /api/backups/repository", s.need(A, s.putBackupRepo))        // set, change or remove it; omitted secrets kept; starts a test
+	mux.HandleFunc("POST /api/backups/repository/test", s.need(A, s.testBackupRepo)) // test it again (init: create one when none is there)
 	mux.HandleFunc("GET /api/backups/copy", s.need(A, s.getBackupCopy))
 	mux.HandleFunc("PUT /api/backups/copy", s.need(A, s.putBackupCopy))
 	mux.HandleFunc("GET /api/backups/repositories", s.need(A, s.getBackupRepos))                   // backup repositories: checks and keys (admin)
@@ -1096,6 +1099,11 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	viol.Deny, viol.Warn = append(viol.Deny, lic.Deny...), append(viol.Warn, lic.Warn...)
+	if a.Backup != nil && a.Backup.Schedule != "" {
+		if m := s.backupRepoWarning(); m != "" {
+			viol.Warn = append(viol.Warn, m)
+		}
+	}
 	if err := viol.Error(); err != nil {
 		if noSBOM && len(lic.Deny) > 0 {
 			s.queueLicenseScan(a.Image)

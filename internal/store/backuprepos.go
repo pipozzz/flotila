@@ -185,6 +185,12 @@ func (s *Store) TakeBackupReposLease(owner string, now, until time.Time) (bool, 
 // then the variable is written back as it is (a check that the control
 // plane may write it).
 func (s *Store) SetVarItems(ns, path string, items map[string]string, touch bool) error {
+	return s.PatchVarItems(ns, path, items, nil, touch)
+}
+
+// PatchVarItems is SetVarItems that also removes the items named in drop.
+// A variable left without items is deleted.
+func (s *Store) PatchVarItems(ns, path string, items map[string]string, drop []string, touch bool) error {
 	q := &api.QueryOptions{Namespace: ns}
 	w := &api.WriteOptions{Namespace: ns}
 	for range 5 {
@@ -201,10 +207,21 @@ func (s *Store) SetVarItems(ns, path string, items map[string]string, touch bool
 				v.Items[k], changed = val, true
 			}
 		}
+		for _, k := range drop {
+			if _, ok := v.Items[k]; ok {
+				delete(v.Items, k)
+				changed = true
+			}
+		}
 		if !changed && !touch {
 			return nil
 		}
-		if v.ModifyIndex == 0 {
+		if len(v.Items) == 0 {
+			if v.ModifyIndex == 0 {
+				return nil
+			}
+			_, err = s.c.Variables().CheckedDelete(path, v.ModifyIndex, w)
+		} else if v.ModifyIndex == 0 {
 			_, _, err = s.c.Variables().CheckedCreate(v, w)
 		} else {
 			_, _, err = s.c.Variables().CheckedUpdate(v, w)

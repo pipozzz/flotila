@@ -30,6 +30,7 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `audit_stream_failed` | an [audit stream sink](#audit-log-streaming) failed three times in a row (once per failure period), or events left the log before a sink got them (`name`: the sink) |
 | `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/databases#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
+| `backup_repository_changed` | an admin set, changed or removed the [backup repository](/guide/databases#the-backup-repository) (`detail`: the address, a password in it masked) |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |

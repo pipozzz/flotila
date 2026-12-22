@@ -103,6 +103,8 @@
     return hs.reduce((w, h) => (rank[h] > rank[w] ? h : w), 'healthy')
   }
   const cur = $derived(route.current)
+  // The admins' "No backups" banner, hidden for this browser session.
+  let noBackupsHidden = $state(sessionStorage.getItem('flotila-no-backups-hidden') === '1')
   const curProject = $derived(cur.project ?? (cur.id ? cur.id.split('--')[0] : null))
   const ago = $derived(fleet.updated ? Math.max(0, Math.round((now - fleet.updated) / 1000)) : null)
 </script>
@@ -306,6 +308,17 @@
               <span class="text-muted">Everything can be viewed; saving works again in a moment. <span class="text-faint">({sys.readOnly})</span></span>
             {/if}
             {#if can.admin()}<a href={href.system()} class="ml-auto text-accent hover:underline">System</a>{/if}
+          </p>
+        </div>
+      {/if}
+      {#if can.admin() && sys.info?.backup_repository === false && !noBackupsHidden && cur.name !== 'system'}
+        <div role="alert" class="border-b border-bad/30 bg-bad/10 px-4 py-2 text-[13px] sm:px-6 lg:px-10">
+          <p class="mx-auto flex max-w-[1400px] flex-wrap items-center gap-2">
+            <span class="text-bad"><Icon name="alert" class="size-4" /></span>
+            <b class="font-semibold">No backups: no backup repository is set up.</b>
+            <span class="text-muted">Scheduled database and volume backups fail until there is one.</span>
+            <a href={href.system()} class="ml-auto text-accent hover:underline">Set it up</a>
+            <button type="button" class="btn-ghost h-7 px-2 text-[12px]" onclick={() => { noBackupsHidden = true; sessionStorage.setItem('flotila-no-backups-hidden', '1') }}>Hide for now</button>
           </p>
         </div>
       {/if}

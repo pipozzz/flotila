@@ -179,6 +179,7 @@ func (s *Server) backupReposOnce() {
 		}
 	}
 	s.reconcileRepoChecks()
+	s.repoTestNow()
 	now := time.Now()
 	if held, err := s.store.TakeBackupReposLease(replicaID, now, now.Add(time.Minute)); err != nil || !held {
 		return

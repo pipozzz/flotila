@@ -409,10 +409,56 @@ exec in the broker's container against its own loopback listener, with
 the credentials from the container's environment, so the password is on
 no command line.
 
+## The backup repository
+
+Every backup (databases, app volumes, point-in-time recovery's WAL) and the
+hourly snapshot of flotila's own state go to **one restic repository** per
+cluster. Until there is one, nothing is backed up: a database saved with
+backups (they are on by default) answers with a warning, its form shows
+it, admins see a **No backups** banner, and the `backups` health check
+fails.
+
+`bootstrap.sh --backup-repo …` sets it at install ([Install](/guide/install));
+an admin sets or changes it on the **System** page, or through the API:
+
+```sh
+curl -X PUT https://admin.example.com/api/backups/repository -H "Authorization: Bearer $TOKEN" -d '{
+  "repository": "s3:https://s3.eu-central-003.backblazeb2.com/acme-flotila",
+  "generate_password": true, "access_key_id": "…", "secret_access_key": "…", "init": true}'
+```
+
+- `repository`: `s3:https://host/bucket/path` (AWS S3, Backblaze B2,
+  Cloudflare R2, MinIO) or `rest:https://host/path` (restic's REST
+  server). A local path is refused: the backup jobs run on any node. Put
+  it at another provider than the servers.
+- `password` or `generate_password`: the repository's encryption password.
+  A generated one is in the response **once**: store it outside the
+  cluster, no backup can be restored without it.
+- `access_key_id`, `secret_access_key`, `region`: the S3 credentials.
+- The password and the secret key are **write-only**: `GET
+  /api/backups/repository` says only whether they are set, and a PUT that
+  omits them keeps them. A password in a REST URL is shown as `***` (and
+  sending the masked URL back keeps the stored one).
+- Each save runs a **test**: a one-shot restic job that opens the
+  repository with the stored settings (`restic cat config`); with `init`
+  it creates one when the address is empty. Its result (`ok`,
+  `initialized`, `failed` with restic's output) is on the System page and
+  in `test`; `POST /api/backups/repository/test` runs it again.
+- Changing the address starts a new repository: backups made so far stay in
+  the old one. To change the password of the same repository, rotate its
+  key ([below](#rotating-a-repository-s-key)); the `password` field only
+  tells flotila the password the repository already has.
+- `{"repository": ""}` removes it, refused while databases or apps have
+  scheduled backups.
+
+The settings live where the jobs read them: `nomad/jobs` in the
+`flotila-system` namespace (the hourly Raft snapshot job, installed by
+bootstrap.sh with a management token flotila does not hold, reads them too:
+the System page says whether it runs).
+
 ## Backup retention and a second repository
 
-A database's backups go to the cluster's restic repository (set when the
-cluster was installed). `keep_daily` days of backups stay; `keep_weekly`
+A database's backups go to the cluster's restic repository ([above](#the-backup-repository)). `keep_daily` days of backups stay; `keep_weekly`
 and `keep_monthly` keep the newest backup of that many weeks and months on
 top, for a longer history at little cost:
 

@@ -1134,6 +1134,7 @@ function putDB(id, b) {
     _def: { memory_mb: b.memory_mb, backup: b.backup, extensions: ext.length ? ext : undefined, pooler: b.pooler && { mode: 'transaction', pool_size: 20, max_clients: 1000, ...b.pooler }, failover: b.failover && { after_seconds: 60, ...b.failover }, rotate: b.rotate } }
   if (i >= 0) dbs[i] = d; else dbs.push(d)
   setTimeout(() => { d.status = 'running'; d.running = 1 + (b.replicas ?? 0); d.node ||= 'node-2' }, 3000)
+  if (b.backup && !sysState.backup_repository) return { db: id, warnings: ['backups: no backup repository is configured, so the scheduled backups fail until an admin sets one (System page, PUT /api/backups/repository)'] }
   return null
 }
 
@@ -1871,6 +1872,57 @@ function rerenderMock(method) {
 const checkRuns = (fail) => Array.from({ length: 6 }, (_, i) => ({ job: `flotila-repocheck-x/periodic-${1766300000 - i * 604800}`, status: fail && i === 0 ? 'failed' : 'succeeded', read_data_percent: 5,
   ...(fail && i === 0 ? { error: 'load indexes\ncheck all packs\nread 5% of the data\npack 3f9a1c0e: not referenced in any index\nFatal: repository contains errors' } : {}),
   started: hAgo(i * 168 + 30), finished: hAgo(i * 168 + 29.6) }))
+// The primary backup repository (GET/PUT /api/backups/repository). ?nobackups: none
+// set up, so the admin banner, the database form's warning and the setup flow show.
+// A repository address with "empty" has no restic repository: the test fails unless
+// init is on; one with "fail" cannot be reached.
+let backupCopy = { configured: true, repository: 's3:https://s3.eu-central-003.backblazeb2.com/acme-flotila-copy', access_key_id: '0034f1c8a2be5d0000000003', databases: ['shop--production--main'] }
+const noBackupsDemo = new URLSearchParams(location.search).has('nobackups')
+let backupRepo = noBackupsDemo ? { configured: false } : {
+  configured: true, repository: 's3:https://s3.eu-central-1.amazonaws.com/acme-flotila-backups', access_key_id: 'AKIA4EXAMPLE7Q2D', region: 'eu-central-1', password_set: true, secret_access_key_set: true,
+  test: { req: 'r1', status: 'ok', by: 'peter', started: new Date(Date.now() - 3 * 864e5 - 9e3).toISOString(), finished: new Date(Date.now() - 3 * 864e5).toISOString() },
+}
+function backupRepoView() {
+  const t = backupRepo.test
+  if (t?.status === 'running' && Date.now() - new Date(t.started) > 4000) {
+    const r = backupRepo.repository
+    Object.assign(t, { finished: new Date().toISOString(), ...(/fail/.test(r) ? { status: 'failed', error: 'Fatal: unable to open config file: Stat: Get "https://' + r.replace(/^\w+:(https?:\/\/)?/, '') + '/config": dial tcp: lookup failed: no such host' }
+      : /empty/.test(r) && !t.init ? { status: 'failed', error: 'Fatal: repository does not exist: unable to open config file\nflotila: there is no restic repository at this address: test again with init to create one' }
+      : { status: /empty/.test(r) || t.init && backupRepo.fresh ? 'initialized' : 'ok' }) })
+    backupRepo.fresh = false
+  }
+  const { fresh, ...v } = backupRepo
+  return structuredClone({ ...v, snapshots: v.configured && !noBackupsDemo, backups: dbs.filter((d) => d.backup).length + 1 })
+}
+function backupRepoMock(method, p, body) {
+  if (me.role !== 'admin') fail(403, 'forbidden')
+  const startTest = (init) => { backupRepo.test = { req: Math.random().toString(16).slice(2, 10), status: 'running', init, by: me.name, started: new Date().toISOString() } }
+  if (p === '/api/backups/repository/test' && method === 'POST') {
+    if (!backupRepo.configured) fail(409, 'no backup repository is configured (PUT /api/backups/repository)')
+    startTest(!!body?.init)
+    return { test: structuredClone(backupRepo.test) }
+  }
+  if (p !== '/api/backups/repository') fail(404, 'not found')
+  if (method === 'PUT') {
+    const repo = (body.repository ?? '').trim()
+    if (!repo) {
+      if (backupRepo.configured && backupRepoView().backups) fail(409, `${backupRepoView().backups} database(s) and app(s) back up to it; turn their backups off first, or set another repository`)
+      backupRepo = { configured: false }; sysState.backup_repository = false
+      return backupRepoView()
+    }
+    if (!/^(s3|rest):\S{3,}$/.test(repo)) fail(422, 'repository: s3:https://host/bucket/path (S3, Backblaze B2, Cloudflare R2, MinIO) or rest:https://host/path (restic\'s REST server)')
+    const pw = body.generate_password ? Array.from({ length: 80 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('') : ''
+    if (!pw && !body.password && !backupRepo.password_set) fail(422, 'password: the repository\'s encryption password (or generate_password)')
+    const warnings = backupRepo.configured && repo !== backupRepo.repository ? [`the repository changed: backups made so far stay in ${backupRepo.repository}, and restores read the new one`] : undefined
+    const ak = (body.access_key_id ?? '').trim()
+    backupRepo = { ...backupRepo, configured: true, fresh: repo !== backupRepo.repository, repository: repo, access_key_id: ak || undefined, region: (body.region ?? '').trim() || undefined,
+      password_set: true, secret_access_key_set: !!ak && (!!body.secret_access_key || !!backupRepo.secret_access_key_set) }
+    sysState.backup_repository = true
+    if (body.test !== false) startTest(!!body.init)
+    return { ...backupRepoView(), ...(pw ? { password: pw } : {}), ...(warnings ? { warnings } : {}) }
+  }
+  return backupRepoView()
+}
 let backupRepos = null
 const backupReposInit = () => ({
   primary: { id: 'primary', configured: true, repository: 's3:https://s3.eu-central-1.amazonaws.com/acme-flotila-backups',
@@ -3439,6 +3491,7 @@ const mockOversub = !new URLSearchParams(location.search).has('nooversub')
 const oversubHint = 'nomad operator scheduler set-config -memory-oversubscription=true'
 const sysState = {
   version: 'v0.9.0', schema: 2, stored_schema: 2, memory_oversubscription: mockOversub,
+  backup_repository: !new URLSearchParams(location.search).has('nobackups'),
   read_only: new URLSearchParams(location.search).has('readonly') ? 'a migration to schema v3 is running' : '',
   history: [
     { from: 0, to: 1, at: sysAgo(41), by: 'v0.7.0', backup: '20261029T101500-v0', note: 'register projects of apps and databases from before projects' },
@@ -4376,6 +4429,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
     if (i < 0) secretStores.push(s); else secretStores[i] = s
     return { store: view(s), rollout: '' }
   }
+  if (p.startsWith('/api/backups/repository')) return backupRepoMock(method, p, body)
   if (p.startsWith('/api/backups/repositories')) { const r = backupReposMock(method, p, body); if (r !== undefined) return r }
   if (p === '/api/backups/copy') {
     if (method === 'PUT') {

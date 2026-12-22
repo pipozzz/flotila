@@ -12,6 +12,7 @@
   import { refresh, fleet, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
+  import { sys } from '../lib/system.svelte.js'
   import { dbKind, splitId, redisLike } from '../lib/format.js'
   import { nameError, schedules } from '../lib/forms.js'
 
@@ -271,7 +272,7 @@
       conflict = false
       toast(editing ? 'Saved' : 'Creating database…')
       if (res?.warning) toast(res.warning, 'bad', 8000)
-      for (const w of res?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
+      for (const w of res?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.db(target))
     } catch (e) {
@@ -623,6 +624,9 @@
       </div>
       <Toggle bind:checked={backupOn} label="Back up" />
     </div>
+    {#if backupOn && sys.info?.backup_repository === false}
+      <p role="alert" class="mt-4 flex items-start gap-2 rounded-lg border border-bad/40 bg-bad/5 p-3 text-[12.5px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>No backup repository is set up, so these backups fail until there is one. {#if can.admin()}<a class="font-medium underline" href={href.system()}>Set it up on the System page</a>.{:else}Ask an admin to set it up on the System page.{/if}</span></p>
+    {/if}
     {#if backupOn}
       <div class="mt-5 grid gap-5 sm:grid-cols-2">
         <Field label="Schedule" id="d-sch" error={err('schedule')} hint="Cron expression, server time.">

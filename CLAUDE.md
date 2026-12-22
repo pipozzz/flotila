@@ -1371,7 +1371,25 @@ HTTPS, clock, `--preflight` alone, `--skip-preflight`; Nomad client
 `APP_AUTOSCALING`/`LOGS_MAX_DISK_MB` kept in node.env; a summary with URL,
 sign-in, the health checks via `GET /api/health/checks` and what is still
 to set up (backups, registry, alert channels); `deploy/bootstrap.sh`,
-`test/bootstrap/single.sh`, docs/guide/install.md).
+`test/bootstrap/single.sh`, docs/guide/install.md); the primary backup
+repository in the API
+(`GET/PUT /api/backups/repository` admin: `s3:`/`rest:` address, password
+given or `generate_password` (returned once), S3 keys and region, secrets
+write-only and kept by a PUT without them, a password in the URL masked;
+the items of `nomad/jobs` in `flotila-system` changed check-and-set by
+`store.PatchVarItems`, others kept; each save tests it in the one-shot job
+`flotila-repotest` (`restic cat config`, `init` → `restic init`), POST
+`.../test`, result in `flotila/backup-repo-test` reconciled by GET and the
+backup-repos loop; removal 409 while backups are scheduled, 409 during a
+key rotation; `backup_repository_changed` event; putDB/putApp `warnings`
+"backups: no backup repository…", `/api/system` `backup_repository`, the
+`backups` health check fails at once without one; System page card, admin
+banner, inline form warnings; bootstrap.sh `--backup-repo`,
+`--backup-password-file`, `--backup-access-key`, `--backup-secret-key-file`,
+`--backup-region`, cluster settings win over `backup.env` on re-runs
+(install.sh `SNAPSHOTS=1`), boxed NO BACKUPS; `server/backuprepo.go`,
+`store/backuprepo.go`, `render/repocheck.go`, `BackupRepository.svelte`,
+docs/guide/databases.md#the-backup-repository).
 
 What is planned next: the open GitHub issues.
 

@@ -121,3 +121,36 @@ func RepoKeyJob(repo, step, req string) *api.Job {
 	tg.Tasks = []*api.Task{resticTask("restic", script, repoCreds+optVar(id))}
 	return job
 }
+
+// RepoTestJobID tests the primary repository (POST
+// /api/backups/repository/test).
+const RepoTestJobID = "flotila-repotest"
+
+// RepoTestResult prefixes the line a test prints when it succeeds:
+// "flotila: result ok" or "flotila: result initialized".
+const RepoTestResult = RepoLine + "result "
+
+// RepoTestScript opens the primary repository (restic cat config: the
+// address, the keys and the password); with init it creates one when
+// there is none at the address (restic's exit code 10). Exit code 12: the
+// password is wrong.
+func RepoTestScript(init bool) string {
+	missing := `echo "flotila: there is no restic repository at this address: test again with init to create one" >&2; exit 1`
+	if init {
+		missing = `restic init && echo "` + RepoTestResult + `initialized"`
+	}
+	return repoEnv(RepoPrimary) +
+		`rc=0; restic cat config --no-lock >/dev/null 2>/tmp/err || rc=$?; ` +
+		`if [ "$rc" = 0 ]; then echo "` + RepoTestResult + `ok"; ` +
+		`elif [ "$rc" = 10 ]; then ` + missing + `; ` +
+		`elif [ "$rc" = 12 ]; then echo "flotila: the password does not open the repository" >&2; exit 1; ` +
+		`else cat /tmp/err >&2; exit 1; fi`
+}
+
+// RepoTestJob renders a test of the primary repository; req makes every
+// request a new job version.
+func RepoTestJob(req string, init bool) *api.Job {
+	job, tg := oneShot(RepoTestJobID, map[string]string{"flotila": "repotest", "flotila.repo": RepoPrimary, "flotila.req": req, "flotila.init": fmt.Sprint(init)})
+	tg.Tasks = []*api.Task{resticTask("restic", RepoTestScript(init), repoCreds)}
+	return job
+}

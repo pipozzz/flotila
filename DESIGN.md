@@ -2945,6 +2945,26 @@ the first repository.
   job variables, so those jobs are synced again. The new password is
   returned once: flotila cannot update `bootstrap.sh`'s
   `/etc/flotila/backup.env`, which disaster recovery reads.
+- **The primary repository in the API** (`server/backuprepo.go`). Its
+  settings stay in `nomad/jobs` of `flotila-system`, where every restic job
+  (and the Raft snapshot job) already templates them, rather than in a
+  flotila record copied into each job: a save is then the re-render, and
+  install.sh-era clusters need no migration. A PUT changes only the items
+  it owns with check-and-set (`store.PatchVarItems`), so other items of
+  that variable survive. The test opens the *stored* settings rather than
+  candidate ones: one job reads one place, and a failing test leaves a
+  visible failed state (health check, System page) instead of a half-saved
+  form; the record is reconciled from the job by whichever replica reads
+  it next (GET, or the backup-repos loop). Only `s3:` and `rest:` are
+  accepted for new addresses: a local path would hold each node's own
+  backups, and other backends need credentials the form does not carry.
+  Backups stay on by default without a repository (the jobs fail loudly)
+  rather than being turned off silently: the save warns, admins get a
+  banner, the health check fails at once instead of after 48 h, and
+  bootstrap.sh ends with a boxed NO BACKUPS. Its precedence (this run's
+  flags, then the cluster's settings, then `backup.env`) keeps a
+  repository set or a key rotated in the UI from being overwritten by a
+  later run.
 
 
 ### Scheduled scaling

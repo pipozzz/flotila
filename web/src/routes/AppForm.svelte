@@ -12,7 +12,7 @@
   import ScaleMetricFields from '../components/ScaleMetricFields.svelte'
   import { api } from '../lib/api.js'
   import { sys } from '../lib/system.svelte.js'
-  import { fleet, refresh } from '../lib/data.svelte.js'
+  import { fleet, refresh, can } from '../lib/data.svelte.js'
   import { href, go } from '../lib/router.svelte.js'
   import { toast } from '../lib/toast.svelte.js'
   import { dbKind, linkCompanions, splitId } from '../lib/format.js'
@@ -751,7 +751,7 @@
       const r = await api.putApp(target, body(), editing ? etag || undefined : undefined)
       conflict = false
       toast(r?.waiting === 'upload' ? 'Saved: the first flotila deploy -dir builds and deploys it' : r?.waiting === 'build' ? `Saved: the first build of ${r.from_app} deploys here too` : r?.build_id ? 'Saved, starting build…' : editing ? 'Saved, deploying…' : 'App created, deploying…')
-      for (const w of r?.warnings ?? []) toast(`Policy warning: ${w}`, 'bad', 8000)
+      for (const w of r?.warnings ?? []) toast(w.startsWith('backups: ') ? w.slice(9) : `Policy warning: ${w}`, 'bad', 8000)
       await refresh()
       go(href.app(target, r?.build_id ? 'builds' : 'overview'))
     } catch (e) {
@@ -2056,6 +2056,9 @@
             { value: 'volume', title: 'Host directory', sub: 'Files via restic', icon: 'layers' },
           ]} />
         </div>
+        {#if backup.kind && sys.info?.backup_repository === false}
+          <p role="alert" class="mt-4 flex items-start gap-2 rounded-lg border border-bad/40 bg-bad/5 p-3 text-[12.5px] text-bad"><Icon name="alert" class="mt-0.5 size-3.5 shrink-0" /><span>No backup repository is set up, so this backup fails until there is one. {#if can.admin()}<a class="font-medium underline" href={href.system()}>Set it up on the System page</a>.{:else}Ask an admin to set it up on the System page.{/if}</span></p>
+        {/if}
         {#if backup.kind}
           <div class="mt-5 grid gap-5 sm:grid-cols-2">
             {#if backup.kind === 'volumes'}

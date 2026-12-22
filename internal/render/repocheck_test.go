@@ -50,3 +50,18 @@ func TestRepoKeyJob(t *testing.T) {
 		t.Fatal("order")
 	}
 }
+
+func TestRepoTestJob(t *testing.T) {
+	j := RepoTestJob("r1", true)
+	if *j.ID != RepoTestJobID || *j.Namespace != SystemNamespace || j.Meta["flotila.req"] != "r1" || j.Meta["flotila.init"] != "true" {
+		t.Fatalf("job %v %v", *j.ID, j.Meta)
+	}
+	tk := j.TaskGroups[0].Tasks[0]
+	script := tk.Config["args"].([]string)[0]
+	if !strings.Contains(script, "restic cat config") || !strings.Contains(script, "restic init") || !strings.Contains(*tk.Templates[0].EmbeddedTmpl, `nomadVar "nomad/jobs"`) {
+		t.Fatalf("script %s", script)
+	}
+	if s := RepoTestScript(false); strings.Contains(s, "restic init") || !strings.Contains(s, "test again with init") {
+		t.Fatalf("without init: %s", s)
+	}
+}

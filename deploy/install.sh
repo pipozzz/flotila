@@ -9,6 +9,7 @@
 #           EDGE_CONSUL_TOKEN (Consul ACLs: the edge's token for its certificates),
 #           ACME_EMAIL, ACME_CA (e.g. Let's Encrypt staging; set and empty: the default CA)
 # Optional (backups): RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
+#   AWS_DEFAULT_REGION; or SNAPSHOTS=1 when the repository is set in flotila already
 #           SNAPSHOT_NOMAD_ADDR: how the snapshot job reaches Nomad (default NOMAD_ADDR;
 #           unix:///secrets/api.sock = its task API socket, e.g. with a TLS-only API)
 # App autoscaling (Nomad Autoscaler + Prometheus, jobs/autoscaler.nomad.hcl):
@@ -39,9 +40,15 @@ fi
 nomad var put -force nomad/jobs/flotila FLOTILA_TOKEN="$FLOTILA_TOKEN" >/dev/null
 
 if [ -n "${RESTIC_REPOSITORY:-}" ]; then
+  set --
+  [ -z "${AWS_DEFAULT_REGION:-}" ] || set -- AWS_DEFAULT_REGION="$AWS_DEFAULT_REGION"
   nomad var put -force -namespace flotila-system nomad/jobs \
     RESTIC_REPOSITORY="$RESTIC_REPOSITORY" RESTIC_PASSWORD="$RESTIC_PASSWORD" \
-    AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}" AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}" >/dev/null
+    AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-}" AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-}" "$@" >/dev/null
+fi
+# SNAPSHOTS=1: the repository is in the cluster already (set in flotila's
+# UI): install the snapshot job without writing it.
+if [ -n "${RESTIC_REPOSITORY:-}" ] || [ "${SNAPSHOTS:-}" = 1 ]; then
   nomad var put -force -namespace flotila-system nomad/jobs/flotila-snapshot \
     NOMAD_ADDR="${SNAPSHOT_NOMAD_ADDR:-${NOMAD_ADDR:-http://127.0.0.1:4646}}" NOMAD_TOKEN="${NOMAD_TOKEN:-}" >/dev/null
   nomad job run jobs/snapshot.nomad.hcl

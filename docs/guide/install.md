@@ -32,18 +32,23 @@ flotila is installed (Nomad 2.1.1, Consul 2.1.1) on one server.
 Health (flotila doctor):
   WARN  Raft quorum: 1 server(s): losing one stops all changes (expected with one server)
   WARN  Edge nodes: one edge node: it is a single point of failure for every domain (expected with one server)
-  14 ok, 2 warning(s), 0 failure(s); ...
+  FAIL  Backups: no backup repository is configured: no database or volume is backed up
+        -> set the backup repository on the System page (PUT /api/backups/repository) or with bootstrap.sh --backup-repo
+  13 ok, 2 warning(s), 1 failure(s); ...
 
 Still to set up:
-  - Backups (flotila's state and databases): run this again with a restic repository, ...
++----------------------------------------------------------------------+
+|                          !!  NO BACKUPS  !!                          |
+|  ...                                                                 |
++----------------------------------------------------------------------+
   - Git builds: a build registry (Components page -> Build registry)
   - Alerts: a notification channel (Notifications page: email, Slack, ...), ...
 ```
 
 The health lines are the [platform health checks](/guide/cluster) (`flotila
-doctor`). Backups: run the same command again with the repository in the
-environment (see [backups](#security-and-details) below); it keeps every
-other setting.
+doctor`). Backups: set the repository on the **System** page, or run the
+same command again with `--backup-repo …` (see
+[backups](#security-and-details) below); it keeps every other setting.
 
 ### What it needs
 
@@ -173,11 +178,28 @@ safe and changes only what differs. Secrets and tokens: `/etc/flotila`
   metadata service (`169.254.169.254`).
 - Nomad and Consul versions are pinned in bootstrap.sh and the packages are
   held: upgrade deliberately, one server at a time.
-- Backups (hourly Raft snapshots of all flotila state to restic): on the
-  first node,
-  `sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s -- ...`
-  (kept in `/etc/flotila/backup.env` for later runs). To rebuild a lost
-  cluster from them, see [Disaster recovery](/guide/disaster-recovery).
+- Backups: give the first node a restic repository, at another provider
+  than the servers. Every database and volume backup goes there, and an
+  hourly Raft snapshot of all flotila state:
+  ```sh
+  printf '%s\n' "$S3_SECRET" | sudo tee /root/s3.secret >/dev/null
+  curl -fsSL https://flotila.dev/bootstrap.sh | sudo sh -s -- \
+    --domain admin.example.com --email ops@example.com \
+    --backup-repo s3:https://s3.eu-central-003.backblazeb2.com/acme-flotila \
+    --backup-access-key "$S3_KEY" --backup-secret-key-file /root/s3.secret
+  ```
+  `--backup-password-file FILE` gives an existing repository's password;
+  without it a new one is generated. `--backup-region` sets the S3 region;
+  `rest:https://…` addresses a restic REST server. The environment
+  variables `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`, `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY` and `AWS_DEFAULT_REGION` work the same. The
+  settings are kept in `/etc/flotila/backup.env`: **copy that file off the
+  cluster**, a restore needs it. Without a repository bootstrap.sh ends with
+  a boxed **NO BACKUPS** warning; set one later on the **System** page
+  ([The backup repository](/guide/databases#the-backup-repository)). A
+  repository set or changed there wins on later runs of bootstrap.sh, which
+  then only installs the snapshot job. To rebuild a lost cluster from the
+  backups, see [Disaster recovery](/guide/disaster-recovery).
 - `--acme-staging` uses Let's Encrypt's staging CA (tests, no rate limits;
   browsers do not trust it); `--acme-production` switches back.
 - Clusters bootstrapped before TLS keep running without it (turning it on

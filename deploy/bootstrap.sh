@@ -80,9 +80,20 @@ Disaster recovery (a new first node, same flags as the lost cluster's):
 On a server:
   --join-command         print a join command with a fresh token and exit
                          (with --node-pool NAME: for a client of that pool)
-Backups (first node; Nomad Raft snapshots to restic every hour): set
-  RESTIC_REPOSITORY RESTIC_PASSWORD [AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY]
-  in the environment (sudo env ... sh -s --) or in /etc/flotila/backup.env.
+Backups (first node): the restic repository every database and volume backup
+and the hourly Nomad Raft snapshots (all of flotila's state) go to. Without
+one nothing is backed up; it can also be set later in the UI (System page).
+  --backup-repo REPO     s3:https://HOST/BUCKET/PATH (AWS, B2, R2, MinIO) or
+                         rest:https://HOST/PATH (restic REST server)
+  --backup-password-file FILE   the repository's password (an existing
+                         repository's); default: a new one is generated
+  --backup-access-key ID        S3 access key ID
+  --backup-secret-key-file FILE S3 secret key
+  --backup-region REGION        S3 region (e.g. eu-central-1)
+  The same as RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID
+  AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION in the environment (sudo env ...
+  sh -s --). Kept in /etc/flotila/backup.env (copy it off the cluster: a
+  restore needs it); a repository changed in the UI wins on later runs.
 Smaller servers (first node; kept for later runs): CENTRAL_LOGS=false and
   APP_AUTOSCALING=false leave out the logs store (640 MB of memory) and the
   autoscaler with its Prometheus (448 MB); LOGS_MAX_DISK_MB (default 8000)
@@ -98,6 +109,23 @@ die() { echo "bootstrap: $*" >&2; exit 1; }
 log() { echo "==> $*"; }
 warn() { echo "warning: $*" >&2; }
 
+# no_backups_box: the summary's warning for a cluster without a backup repository.
+no_backups_box() {
+	cat <<'BOX'
++----------------------------------------------------------------------+
+|                          !!  NO BACKUPS  !!                          |
+|                                                                      |
+|  No backup repository is set: databases and volumes are NOT backed   |
+|  up, and losing this server loses flotila's own state.               |
+|                                                                      |
+|  Set one in the UI (System > Backup repository), or run this again   |
+|  with --backup-repo s3:https://HOST/BUCKET/flotila                   |
+|    --backup-access-key ID --backup-secret-key-file FILE              |
+|  Use storage at another provider than these servers.                 |
++----------------------------------------------------------------------+
+BOX
+}
+
 # value VAR FLAG ARG: checks that ARG exists and is not another flag
 value() {
 	case ${3:-} in "" | --*) die "$2 needs a value" ;; esac
@@ -107,6 +135,7 @@ value() {
 O_DOMAIN='' O_EMAIL='' O_VERSION='' O_PRIV='' O_JOIN='' O_ROLE='' O_KEYS='' O_INTRO='' O_IMAGE='' O_EDGE_IMAGE='' O_SRC='' O_CPU=''
 O_NOEDGE='' O_PUBLIC='' O_PUBLIC_IP='' O_RESTORE='' JOIN_CMD_ONLY='' O_JTOKEN='' O_PIN='' O_TRUSTED='' O_FIREWALL='' O_STAGING='' O_POOL=''
 O_SINGLE='' O_SKIP_PRE='' PREFLIGHT_ONLY=''
+O_BREPO='' O_BPWFILE='' O_BKEY='' O_BSECRETFILE='' O_BREGION=''
 while [ $# -gt 0 ]; do
 	a=$1
 	shift
@@ -142,6 +171,11 @@ while [ $# -gt 0 ]; do
 	--preflight) PREFLIGHT_ONLY=1 ;;
 	--skip-preflight) O_SKIP_PRE=1 ;;
 	--restore) value O_RESTORE "$a" "$@"; shift ;;
+	--backup-repo) value O_BREPO "$a" "$@"; shift ;;
+	--backup-password-file) value O_BPWFILE "$a" "$@"; shift ;;
+	--backup-access-key) value O_BKEY "$a" "$@"; shift ;;
+	--backup-secret-key-file) value O_BSECRETFILE "$a" "$@"; shift ;;
+	--backup-region) value O_BREGION "$a" "$@"; shift ;;
 	-h | --help) usage; exit 0 ;;
 	*) usage >&2; die "unknown flag: $a" ;;
 	esac
@@ -178,6 +212,11 @@ check LOGS_MAX_DISK_MB "$E_LOGS_DISK" '[1-9][0-9]{2,6}'
 # Read by the preflight's disk estimate (and install.sh).
 check TRACES_MAX_DISK_MB "${TRACES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
 check PROFILES_MAX_DISK_MB "${PROFILES_MAX_DISK_MB:-}" '[1-9][0-9]{2,6}'
+check --backup-repo "$O_BREPO" '(s3|rest):[A-Za-z0-9._~:/?#@!&*+,;=%-]{3,500}'
+check --backup-password-file "$O_BPWFILE" '/[A-Za-z0-9._/-]+'
+check --backup-access-key "$O_BKEY" '[A-Za-z0-9+/=._-]{1,256}'
+check --backup-secret-key-file "$O_BSECRETFILE" '/[A-Za-z0-9._/-]+'
+check --backup-region "$O_BREGION" '[a-z0-9-]{1,64}'
 
 [ "$(id -u)" = 0 ] || die "run as root (sudo sh -s -- ...)"
 
@@ -580,6 +619,20 @@ fi
 [ -z "$O_POOL" ] || NODE_POOL=$O_POOL
 [ "$MODE" = join ] || [ -z "$O_JTOKEN$O_PIN" ] || die "--join-token and --pin go with --join"
 [ "$MODE" = init ] || [ -z "$O_RESTORE" ] || die "--restore runs on the first node of a new cluster"
+[ "$MODE" = init ] || [ -z "$O_BREPO$O_BPWFILE$O_BKEY$O_BSECRETFILE$O_BREGION" ] || die "--backup-* flags go on the first node"
+# The backup flags fill the environment the rest reads (RESTIC_*, AWS_*).
+firstline() { [ -r "$2" ] || die "$1: cannot read $2"; head -n 1 "$2" | tr -d '\r\n'; }
+[ -z "$O_BREPO" ] || RESTIC_REPOSITORY=$O_BREPO
+[ -z "$O_BPWFILE" ] || RESTIC_PASSWORD=$(firstline --backup-password-file "$O_BPWFILE")
+[ -z "$O_BKEY" ] || AWS_ACCESS_KEY_ID=$O_BKEY
+[ -z "$O_BSECRETFILE" ] || AWS_SECRET_ACCESS_KEY=$(firstline --backup-secret-key-file "$O_BSECRETFILE")
+[ -z "$O_BREGION" ] || AWS_DEFAULT_REGION=$O_BREGION
+[ -z "$O_BPWFILE" ] || [ "${#RESTIC_PASSWORD}" -ge 8 ] || die "--backup-password-file: at least 8 characters on its first line"
+[ -z "$O_BSECRETFILE" ] || [ -n "$AWS_SECRET_ACCESS_KEY" ] || die "--backup-secret-key-file: the file is empty"
+[ -z "$O_BKEY" ] || [ -n "${AWS_SECRET_ACCESS_KEY:-}" ] || die "--backup-access-key needs --backup-secret-key-file"
+# Given on this run (flags or environment): written to the cluster below.
+BACKUP_GIVEN=''
+[ -z "${RESTIC_REPOSITORY:-}" ] || BACKUP_GIVEN=1
 [ -z "$O_RESTORE" ] || [ "$O_RESTORE" = latest ] || [ -s "$O_RESTORE" ] || die "--restore: no such file: $O_RESTORE"
 # A new cluster gets TLS; one bootstrapped by an older bootstrap.sh keeps
 # running without it (turning it on needs every node at once).
@@ -1828,32 +1881,53 @@ if [ ! -s "$ETC/flotila-token" ]; then
 	(umask 077; head -c 32 /dev/urandom | base64 | tr -d '\n=+/' >"$ETC/flotila-token")
 fi
 
-# Backups: Raft snapshots of Nomad (all flotila state) to restic, hourly.
-# Settings from the environment are kept in backup.env for later runs.
-if [ -n "${RESTIC_REPOSITORY:-}" ]; then
+# Backups: the restic repository of every backup job, and Raft snapshots of
+# Nomad (all flotila state) to it, hourly. Which settings win:
+#   1. given on this run (--backup-* flags or the environment): written to
+#      the cluster (nomad/jobs) and kept in backup.env;
+#   2. the cluster's own (set in the UI, or by an earlier run): kept as they
+#      are, the snapshot job installed (a rotated password stays valid);
+#   3. backup.env from an earlier run (a cluster without them yet).
+# With --backup-repo and no password one is generated: a new repository.
+mask_repo() { printf '%s' "$1" | sed 's#\(://[^/@:]*\):[^/@]*@#\1:***@#'; }
+cluster_repo=$(nomad var get -namespace flotila-system -item RESTIC_REPOSITORY nomad/jobs 2>/dev/null || true)
+SNAPSHOTS=''
+generated=''
+if [ -n "$BACKUP_GIVEN" ] && [ -n "${RESTIC_REPOSITORY:-}" ]; then
+	if [ -z "${RESTIC_PASSWORD:-}" ] && [ -n "$O_BREPO" ]; then
+		RESTIC_PASSWORD=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+		generated=1
+	fi
 	[ -n "${RESTIC_PASSWORD:-}" ] || die "RESTIC_REPOSITORY needs RESTIC_PASSWORD"
 	(
 		umask 077
-		for k in RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+		for k in RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION; do
 			eval "v=\${$k:-}"
 			# shellcheck disable=SC2154
 			[ -z "$v" ] || printf "%s='%s'\n" "$k" "$(printf '%s' "$v" | sed "s/'/'\\\\''/g")"
 		done >"$ETC/backup.env"
 	)
+elif [ -n "$cluster_repo" ]; then
+	unset RESTIC_REPOSITORY
+	SNAPSHOTS=1
 elif [ -f "$ETC/backup.env" ]; then
 	# shellcheck disable=SC1091
 	. "$ETC/backup.env"
 fi
-if [ -n "${RESTIC_REPOSITORY:-}" ] && [ "$TLS" = 1 ] && ! grep -q SNAPSHOT_NOMAD_ADDR "$SRC/deploy/install.sh"; then
+if { [ -n "${RESTIC_REPOSITORY:-}" ] || [ -n "$SNAPSHOTS" ]; } && [ "$TLS" = 1 ] && ! grep -q SNAPSHOT_NOMAD_ADDR "$SRC/deploy/install.sh"; then
 	die "backups on a TLS cluster need flotila v0.2.0 or newer (--version)"
 fi
 if [ -n "${RESTIC_REPOSITORY:-}" ]; then
-	export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-	backups="Raft snapshots hourly to $RESTIC_REPOSITORY"
+	[ -n "${RESTIC_PASSWORD:-}" ] || die "RESTIC_REPOSITORY needs RESTIC_PASSWORD"
+	export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
+	backups="to $(mask_repo "$RESTIC_REPOSITORY") (Raft snapshots hourly)"
+elif [ -n "$SNAPSHOTS" ]; then
+	backups="to $(mask_repo "$cluster_repo") as set in flotila (Raft snapshots hourly)"
 else
 	unset RESTIC_REPOSITORY
 	backups=''
 fi
+export SNAPSHOTS
 
 acme_ca=''
 [ "$ACME_STAGING" != true ] || acme_ca=$ACME_STAGING_CA
@@ -1931,8 +2005,7 @@ echo "Still to set up:"
 todo=''
 if [ -z "$backups" ]; then
 	todo=1
-	echo "  - Backups (flotila's state and databases): run this again with a restic repository,"
-	echo "    curl -fsSL $(script_url) | sudo env RESTIC_REPOSITORY=s3:... RESTIC_PASSWORD=... AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... sh -s --"
+	no_backups_box
 fi
 if [ -n "$health" ] && printf '%s' "$health" | jq -e '.checks[] | select(.id == "registry") | .finding | startswith("no build registry")' >/dev/null; then
 	todo=1
@@ -1944,6 +2017,7 @@ if [ "$channels" = 0 ]; then
 fi
 [ -n "$todo" ] || echo "  nothing: backups, builds and alerts are configured"
 [ -z "$backups" ] || echo "  (backups: $(printf '%s' "$backups" | sed 's#://[^/@]*@#://***@#'))"
+[ -z "$generated" ] || echo "  A new backup repository password was generated: copy $ETC/backup.env off this cluster (a restore needs it)."
 if [ -n "${restored:-}" ]; then
 	echo
 	echo "Restored from the snapshot. Database (and app volume) data lived on the old"
