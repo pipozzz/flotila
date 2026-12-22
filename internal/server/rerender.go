@@ -321,6 +321,12 @@ func (s *Server) runRerender(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, rerenderViewOf(run))
 }
 
+// anyApp: the cluster has an app (true when the list cannot be read).
+func (s *Server) anyApp() bool {
+	apps, err := s.store.List()
+	return err != nil || len(apps) > 0
+}
+
 // checkRerender: the platform jobs were re-rendered for this version.
 func (s *Server) checkRerender() healthCheck {
 	c := healthCheck{ID: "rerender", Category: "platform", Title: "Platform jobs", Status: "ok", Docs: "/guide/upgrading#platform-jobs"}
@@ -329,6 +335,9 @@ func (s *Server) checkRerender() healthCheck {
 		return unknownCheck(c.ID, c.Category, c.Title, err)
 	}
 	switch {
+	case r.Version == "" && !s.anyDB() && !s.anyApp():
+		// A fresh cluster: nothing to re-render until a database or app exists.
+		c.Finding = "no platform jobs yet"
 	case r.Version != Version:
 		c.Status = "warn"
 		c.Finding = fmt.Sprintf("the backup, drill and WAL jobs are not re-rendered for version %s yet", Version)

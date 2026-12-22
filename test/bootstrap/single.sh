@@ -12,7 +12,8 @@
 # changes nothing; --join-command explains why it cannot; a restart brings
 # flotila0 and flotila back; attached to a private network and re-run with
 # --private-ip, the node leaves single-node mode and prints a join command.
-# Needs the host's dummy kernel module (ip link add type dummy).
+# Needs the host's dummy kernel module (ip link add type dummy). On a host
+# with little free disk: LOGS_MAX_DISK_MB=1000 test/bootstrap/single.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=../..
@@ -53,7 +54,7 @@ check() { # name got want
 }
 bs() { # bootstrap.sh on the node with the local images; output in $OUT, exit code in $RC
   RC=0
-  OUT=$(docker exec "$@" $N sh /root/flotila/deploy/bootstrap.sh --src /root/flotila \
+  OUT=$(docker exec ${LOGS_MAX_DISK_MB:+-e LOGS_MAX_DISK_MB=$LOGS_MAX_DISK_MB} "$@" $N sh /root/flotila/deploy/bootstrap.sh --src /root/flotila \
     --image $REG/flotila:$TAG --edge-image $REG/flotila-caddy:$TAG ${ARGS[@]+"${ARGS[@]}"} 2>&1) || RC=$?
 }
 first=(--domain admin.bs.localhost --email ops@example.com --acme-staging --cpu-total-compute 4000)
@@ -98,7 +99,7 @@ check "summary: URL" "$(has 'Open      https://admin.bs.localhost')" yes
 check "summary: sign in" "$(has 'sudo cat /etc/flotila/flotila-token')" yes
 check "summary: health" "$(has 'Health (flotila doctor):')" yes
 check "summary: raft expected" "$(has '(expected with one server)')" yes
-check "summary: backups missing" "$(has '- Backups')" yes
+check "summary: backups missing" "$(has '!!  NO BACKUPS  !!')" yes
 check "summary: alerts missing" "$(has '- Alerts')" yes
 check "no join command printed" "$(has '--join-token')" no
 
@@ -128,8 +129,11 @@ check "refused with the way out" "$RC:$(has '--private-ip')" 1:yes
 echo "==> restart of the server"
 docker restart $N >/dev/null
 flotila_up() { docker exec $N sh -c 'curl -sf "http://127.0.0.1:8500/v1/health/service/flotila?passing" | jq -e "length > 0"'; }
+dummy() { [ "$(docker exec $N ip -o -4 addr show dev flotila0 | awk '{print $4}')" = 10.250.0.1/32 ]; }
+until_ok 120 "flotila0 after the restart" dummy || true
 until_ok 300 "flotila after the restart" flotila_up || true
 check "flotila0 after the restart" "$(docker exec $N ip -o -4 addr show dev flotila0 | awk '{print $4}')" 10.250.0.1/32
+check "loopback registry after reloads" "$(docker exec $N docker info --format '{{json .RegistryConfig.InsecureRegistryCIDRs}}' | grep -c '127.0.0.0/8')" 1
 check "flotila after the restart" "$(flotila_up >/dev/null 2>&1 && echo up || echo down)" up
 
 echo "==> growing: a private network, --private-ip"

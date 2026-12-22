@@ -1276,12 +1276,15 @@ fi
 [ -z "$O_REG_ADDR" ] || REGISTRY_ADDR=$O_REG_ADDR
 [ -z "$REGISTRY_ADDR" ] || is_private "${REGISTRY_ADDR%:*}" || die "--registry-address: $REGISTRY_ADDR is not a private address"
 # insecure-registries is reloaded with SIGHUP: running containers stay.
+# A reload drops Docker's built-in 127.0.0.0/8 entry once the list is set,
+# so the list carries it explicitly (pulls from a registry on loopback).
 docker_registry() {
 	f=/etc/docker/daemon.json
 	cur='{}'
 	[ ! -s "$f" ] || cur=$(cat "$f")
 	new=$(printf '%s' "$cur" | jq --arg add "$REGISTRY_ADDR" --arg old "$OLD_REGISTRY_ADDR" '
-		."insecure-registries" = ([(."insecure-registries" // [])[] | select(. != $old and . != $add)] + (if $add == "" then [] else [$add] end))
+		."insecure-registries" = ([(."insecure-registries" // [])[] | select(. != $old and . != $add and . != "127.0.0.0/8")] + (if $add == "" then [] else [$add] end))
+		| if ."insecure-registries" == [] then . else ."insecure-registries" += ["127.0.0.0/8"] end
 		| if ."insecure-registries" == [] then del(."insecure-registries") else . end') ||
 		die "$f is not valid JSON"
 	[ "$(printf '%s' "$cur" | jq -cS .)" != "$(printf '%s' "$new" | jq -cS .)" ] || return 0

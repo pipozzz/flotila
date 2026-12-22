@@ -718,6 +718,13 @@ func dailyOrMore(schedule string) bool {
 	return len(f) == 5 && f[2] == "*" && f[4] == "*"
 }
 
+// anyDB: the cluster has a database (true when the list cannot be read,
+// so a check never turns quiet on an error).
+func (s *Server) anyDB() bool {
+	dbs, err := s.store.ListDBs()
+	return err != nil || len(dbs) > 0
+}
+
 func (s *Server) checkDrills() healthCheck {
 	const id, cat, title = "drills", "data", "Restore drills"
 	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/database-backups#restore-drills"}
@@ -749,6 +756,8 @@ func (s *Server) checkDrills() healthCheck {
 		c.Status, c.Items = "warn", stale
 		c.Finding = "no restore drill in 45 days: " + strings.Join(stale, ", ")
 		c.Hint = "set backup.drill on the database, or run one from its page"
+	case n == 0 && !s.anyDB():
+		c.Finding = "no databases yet"
 	case n == 0:
 		c.Status = "warn"
 		c.Finding = "no database has run a restore drill"
