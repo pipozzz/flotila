@@ -296,7 +296,13 @@ GET    /api/openapi.json         this API's [OpenAPI 3.1 description](#openapi) 
 GET    /api/system               build version, data schema (known/stored), read-only reason,
                                  migration history, backups (admin), "memory_oversubscription"
                                  (Nomad honours memory_max_mb; absent: unknown),
-                                 "backup_repository" (the primary backup repository is set)
+                                 "backup_repository" (the primary backup repository is set), "features":
+                                 {"logs","traces","autoscaling","approvals","access"}: which
+                                 optional parts are set up (central logs / tracing running; a
+                                 cloud account or autoscaling group, admins only; a protected
+                                 environment / an access policy in a project the caller sees;
+                                 true when it cannot be read; cached 15 s); the UI hides the
+                                 pages of the others from its sidebar
 POST   /api/system/restore       {"backup"}: restore a pre-migration backup (admin)
 GET    /api/system/rerender      platform jobs re-rendered after an upgrade (admin): {"version",
                                  "done", "last_run": {"version","last","by","jobs","current",

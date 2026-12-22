@@ -1199,7 +1199,13 @@ in `flotila/dashboards/<project>/<id>`, export/apply `dashboards` (kind
 `app/dashboard.go`, `store/dashboards.go`, `server/dashboards.go`,
 `Dashboards.svelte`, `DashboardPanel.svelte`, `lib/dashboards.js`,
 docs/guide/ui.md).
-`MarkersToggle.svelte`, docs/guide/ui.md).
+`MarkersToggle.svelte`, docs/guide/ui.md); sidebar sections (Overview and Projects, then Deliver/Observe/Respond/Admin
+collapsible, kept in localStorage, the open page's section expanded, one
+table with the command palette in `web/src/lib/nav.js`); pages of parts not
+set up left out of the sidebar only (`GET /api/system` `features`: logs,
+traces, autoscaling (admins), approvals and access in projects the caller
+sees; cached 15 s, fail open; `server/features.go`); `?mock&fresh` a fresh
+cluster, docs/guide/ui.md).
 continuous profiling (Pyroscope single binary `flotila-profiles` in
 flotila-system on a static port, a Nomad service only (never the edge),
 retention; while it runs deploys set `PYROSCOPE_SERVER_ADDRESS`/

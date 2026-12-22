@@ -3520,6 +3520,24 @@ new record to keep per user. The palette's quick "Redeploy" is the deploy
 hooks' redeploy (`PATCH {"restarted": …}`), so approvals, freezes and
 policies apply as for any change.
 
+### Sidebar: sections and parts not set up
+The sidebar and the command palette's "Go to" list come from one table
+(`web/src/lib/nav.js`), so a page cannot be in one and missing from the
+other. Pages of optional parts that are not set up are left out of the
+sidebar only, never made unreachable: hiding is about a fresh cluster
+looking usable, not about access, which stays the role checks of the
+routes (the Admin section is still shown by role alone). Whether a part is
+set up is a fact the server already knows (a Nomad service registered, a
+cloud account or autoscaling group, a protected environment or access
+policy), returned as `features` booleans on `GET /api/system` rather than
+the UI calling each feature's list, which would cost five requests and
+leak nothing more. Facts are cached 15 s per replica and narrowed per
+caller: project facts count only projects the caller sees, autoscaling
+only for admins. A fact that cannot be read counts as set up (fail open):
+showing an empty page beats hiding one because Nomad was slow. Collapsed
+sections are a per-browser preference in localStorage, like recent palette
+items, not a server record.
+
 ### OpenAPI description
 `GET /api/openapi.json` is generated from the route table itself rather
 than kept as a hand-written file next to it: `server.go` is embedded

@@ -27,6 +27,38 @@ the API's [OpenAPI description](/reference/api#openapi)
 (`/api/openapi.json`, every route with its role and token scope, for
 client generators and API tools).
 
+## Navigation
+
+The sidebar starts with **Overview** and your **Projects** (each opens its
+environments, with the worst health of each as a dot, and its dashboards),
+then the pages grouped by what you do there:
+
+| Section | Pages |
+| --- | --- |
+| Deliver | Rollouts, Watches, Approvals, Templates |
+| Observe | Logs, Traces, Uptime, Events |
+| Respond | Incidents, On-call, Security, Access |
+| Admin (admins only) | Users, Notifications, Cluster, Edge, Components, Autoscaling, System |
+
+Every section header is a button that collapses it (Enter or Space with the
+keyboard); which ones are collapsed is remembered in the browser, and the
+section of the page you are on opens by itself. A collapsed section still
+shows the counts it holds (approvals waiting, your elevated access).
+
+Pages of parts that are not set up yet are left out, so a fresh cluster
+shows what can be used: **Logs** without central logs and **Traces**
+without tracing running (both installed on the Components page),
+**Autoscaling** without a cloud account or autoscaling group,
+**Approvals** without a protected environment and **Access** without a
+just-in-time access policy in a project you can see (both in the project's
+settings). The facts come from `GET /api/system` (`features`, read again at
+most once a minute as you move around); when one cannot be read the page is
+shown. A left-out page stays one search away: the command palette lists
+every page, marked "not set up yet", and the sidebar's footnote says how
+many are left out. Approvals and Access also show up while something waits
+there. What your role may open is unchanged: the Admin section is for
+admins only.
+
 ## Concurrent edits
 
 Two people (or a person and a script) editing the same app, database or

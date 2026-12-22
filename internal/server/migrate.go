@@ -255,6 +255,8 @@ type systemView struct {
 	// BackupRepository: the primary backup repository is configured
 	// (backups fail without one; backuprepo.go).
 	BackupRepository bool `json:"backup_repository"`
+	// Features: which optional parts are set up (features.go).
+	Features sysFeatures `json:"features"`
 }
 
 // system: GET /api/system — build and data versions, read-only state.
@@ -275,6 +277,7 @@ func (s *Server) system(w http.ResponseWriter, r *http.Request) {
 	if cfg, err := s.repoConfig(render.RepoPrimary); err == nil {
 		v.BackupRepository = cfg.repository != ""
 	}
+	v.Features = featuresFor(who(r), s.featureFacts())
 	writeJSON(w, v)
 }
 
