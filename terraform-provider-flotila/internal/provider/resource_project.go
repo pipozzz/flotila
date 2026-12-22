@@ -175,6 +175,11 @@ type apiQuota struct {
 	VolumeGB  int64 `json:"volume_gb,omitempty"`
 }
 
+type secretsModel struct {
+	MaxAgeDays types.Int64 `tfsdk:"max_age_days"`
+	Patterns   types.List  `tfsdk:"patterns"`
+}
+
 type terminalModel struct {
 	RequireRecording types.Bool `tfsdk:"require_recording"`
 }
@@ -212,6 +217,7 @@ type projectModel struct {
 	Budget       *budgetModel     `tfsdk:"budget"`
 	Terminal     *terminalModel   `tfsdk:"terminal"`
 	Quota        *quotaModel      `tfsdk:"quota"`
+	Secrets      *secretsModel    `tfsdk:"secrets"`
 }
 
 type apiProject struct {
@@ -241,6 +247,10 @@ type apiProject struct {
 	Terminal   *struct {
 		RequireRecording bool `json:"require_recording,omitempty"`
 	} `json:"terminal,omitempty"`
+	Secrets *struct {
+		MaxAgeDays int64    `json:"max_age_days"`
+		Patterns   []string `json:"patterns,omitempty"`
+	} `json:"secrets,omitempty"`
 }
 
 func (r *projectResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -350,6 +360,12 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 					"databases": schema.Int64Attribute{Optional: true, Description: "Databases in all environments, previews included."},
 					"volumes":   schema.Int64Attribute{Optional: true, Description: "Service volumes and one per database, counted."},
 					"volume_gb": schema.Int64Attribute{Optional: true, Description: "The sum of the project's volume sizes in GB, as measured every hour (a volume not measured yet counts 0); at the limit new volumes are refused and the quota_exceeded alert fires, existing ones keep running."},
+				}},
+			"secrets": schema.SingleNestedAttribute{Optional: true,
+				Description: "Stale secret reminders: env keys of the project's apps and env groups that match the patterns and have not changed for max_age_days are listed, shown with their age, alerted (secret_stale) and in the digest. Omitted keeps what the project has. Setting it needs the admin role in the project.",
+				Attributes: map[string]schema.Attribute{
+					"max_age_days": schema.Int64Attribute{Required: true, Description: "Days a secret may go unchanged (1-3650)."},
+					"patterns":     schema.ListAttribute{Optional: true, ElementType: types.StringType, Description: "Globs of env key names (* and ?, case ignored); default [\"*_KEY\", \"*_SECRET\", \"*_TOKEN\", \"*PASSWORD*\"]."},
 				}},
 			"terminal": schema.SingleNestedAttribute{Optional: true,
 				Description: "Terminal sessions (exec, interactive runs) are recorded whenever the central logs run. Omitted keeps what the project has. Setting it needs the admin role in the project.",
@@ -472,6 +488,15 @@ func (r *projectResource) body(ctx context.Context, m *projectModel) map[string]
 	if q := m.Quota; q != nil {
 		b["quota"] = map[string]int64{"cpu": q.CPU.ValueInt64(), "memory_mb": q.MemoryMB.ValueInt64(), "apps": q.Apps.ValueInt64(),
 			"databases": q.Databases.ValueInt64(), "volumes": q.Volumes.ValueInt64(), "volume_gb": q.VolumeGB.ValueInt64()} // all 0: removes it
+	}
+	if sc := m.Secrets; sc != nil {
+		sb := map[string]any{"max_age_days": sc.MaxAgeDays.ValueInt64()}
+		if !sc.Patterns.IsNull() && !sc.Patterns.IsUnknown() {
+			var ps []string
+			sc.Patterns.ElementsAs(ctx, &ps, false)
+			sb["patterns"] = ps
+		}
+		b["secrets"] = sb
 	}
 	if tm := m.Terminal; tm != nil {
 		if tm.RequireRecording.ValueBool() {
@@ -649,6 +674,22 @@ func (r *projectResource) fill(p *apiProject, m *projectModel) {
 	fillQuota(p.Quota, m)
 	if m.Terminal != nil { // only when managed here
 		m.Terminal = &terminalModel{RequireRecording: types.BoolValue(p.Terminal != nil && p.Terminal.RequireRecording)}
+	}
+	if m.Secrets != nil { // only when managed here
+		if p.Secrets == nil {
+			m.Secrets = nil
+		} else {
+			prior := *m.Secrets
+			sc := &secretsModel{MaxAgeDays: types.Int64Value(p.Secrets.MaxAgeDays), Patterns: prior.Patterns}
+			if len(p.Secrets.Patterns) > 0 || !prior.Patterns.IsNull() {
+				vals := []attr.Value{}
+				for _, v := range p.Secrets.Patterns {
+					vals = append(vals, types.StringValue(v))
+				}
+				sc.Patterns = types.ListValueMust(types.StringType, vals)
+			}
+			m.Secrets = sc
+		}
 	}
 }
 

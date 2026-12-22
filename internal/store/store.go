@@ -169,7 +169,7 @@ func (s *Store) Put(a *app.App) error {
 		a.EnvVersion = 0
 		if cur != nil {
 			if _, err = s.c.Variables().Delete(EnvPath(a.ID), nil); err == nil {
-				s.noteEnv(a, cur.Items, nil)
+				s.noteEnv(a, cur.Items, nil, cur.CreateTime)
 			}
 		}
 		return err
@@ -186,21 +186,24 @@ func (s *Store) Put(a *app.App) error {
 	}
 	a.EnvVersion = v.ModifyIndex
 	var before map[string]string
+	var created int64
 	if cur != nil {
-		before = cur.Items
+		before, created = cur.Items, cur.CreateTime
 	}
-	s.noteEnv(a, before, env)
+	s.noteEnv(a, before, env, created)
 	return nil
 }
 
 // noteEnv records an env change in the history; a failure there does not
-// fail the change (the env is already written).
-func (s *Store) noteEnv(a *app.App, old, cur map[string]string) {
+// fail the change (the env is already written). created: when the env's
+// variable was created (unix nanoseconds, 0: now), the estimate for keys
+// whose last change no record has.
+func (s *Store) noteEnv(a *app.App, old, cur map[string]string, created int64) {
 	by := a.EnvBy
 	if by == "" {
 		by = "flotila"
 	}
-	if err := s.recordEnv(a.ID, old, cur, by, a.EnvRestored); err != nil {
+	if err := s.recordEnv(a.ID, old, cur, by, a.EnvRestored, nanoTime(created)); err != nil {
 		slog.Warn("env history", "app", a.ID, "err", err)
 	}
 }

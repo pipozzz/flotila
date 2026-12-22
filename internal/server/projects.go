@@ -353,6 +353,23 @@ func (s *Server) putProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Stale secret policy: omitted keeps it, {} removes it; admins of
+	// the project only.
+	{
+		var oldS *app.SecretAge
+		if old, err := s.store.GetProject(p.Name); err == nil {
+			oldS = old.Secrets
+		}
+		if p.Secrets == nil {
+			p.Secrets = oldS
+		} else if p.Secrets.Empty() {
+			p.Secrets = nil
+		}
+		if !reflect.DeepEqual(oldS, p.Secrets) && !who(r).roleIn(p.Name).Allows(auth.Admin) {
+			httpErr(w, 403, errors.New("secrets: only an admin of the project can change it"))
+			return
+		}
+	}
 	// Digest: omitted keeps it, {} removes it; its channels must exist,
 	// take the project and not be PagerDuty.
 	{

@@ -3,8 +3,11 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/hashicorp/nomad/api"
 	"github.com/pipozzz/flotila/internal/app"
@@ -49,7 +52,9 @@ func decodeEnvGroup(items api.VariableItems) (*app.EnvGroup, error) {
 	return &g, nil
 }
 
-// PutEnvGroup writes a group with its values.
+// PutEnvGroup writes a group with its values, and in the item "keys" when
+// each key last changed (EnvKeyChange; groups written before it get the
+// group's creation as an estimate).
 func (s *Store) PutEnvGroup(g *app.EnvGroup) error {
 	spec := *g
 	spec.Env = nil
@@ -61,11 +66,56 @@ func (s *Store) PutEnvGroup(g *app.EnvGroup) error {
 	if err != nil {
 		return err
 	}
+	path := envGroupPath(g.Project, g.Environment, g.Name)
+	old, _, err := s.c.Variables().Peek(path, nil)
+	if err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	var oldEnv map[string]string
+	var recorded map[string]EnvKeyChange
+	if old != nil {
+		if og, err := decodeEnvGroup(old.Items); err == nil {
+			oldEnv = og.Env
+		}
+		recorded = groupKeyChanges(old, slices.Collect(maps.Keys(oldEnv)))
+	}
+	added, changed, removed := envDiff(oldEnv, g.Env)
+	keys, _ := json.Marshal(moveKeyChanges(recorded, added, changed, removed, now))
 	_, _, err = s.c.Variables().Create(&api.Variable{
-		Path:  envGroupPath(g.Project, g.Environment, g.Name),
-		Items: api.VariableItems{"spec": string(b), "env": string(env)},
+		Path:  path,
+		Items: api.VariableItems{"spec": string(b), "env": string(env), "keys": string(keys)},
 	}, nil)
 	return err
+}
+
+// groupKeyChanges: when each of a group variable's keys last changed.
+func groupKeyChanges(v *api.Variable, keys []string) map[string]EnvKeyChange {
+	var recorded map[string]EnvKeyChange
+	if k := v.Items["keys"]; k != "" {
+		_ = json.Unmarshal([]byte(k), &recorded)
+	}
+	fallback := nanoTime(v.CreateTime)
+	if fallback.IsZero() {
+		fallback = time.Now().UTC()
+	}
+	return keyChanges(recorded, nil, keys, fallback)
+}
+
+// EnvGroupKeyChanges: when each key of a group last changed (names only).
+func (s *Store) EnvGroupKeyChanges(project, env, name string) (map[string]EnvKeyChange, error) {
+	v, _, err := s.c.Variables().Peek(envGroupPath(project, env, name), nil)
+	if err != nil {
+		return nil, err
+	}
+	if v == nil {
+		return nil, ErrNotFound
+	}
+	g, err := decodeEnvGroup(v.Items)
+	if err != nil {
+		return nil, err
+	}
+	return groupKeyChanges(v, slices.Collect(maps.Keys(g.Env))), nil
 }
 
 func (s *Store) DeleteEnvGroup(project, env, name string) error {

@@ -8,7 +8,7 @@ const me = { name: 'peter', role: 'admin', via: 'session' }
 const mockTTL = (t) => parseInt(t) * (t.endsWith('d') ? 864e5 : t.endsWith('m') ? 6e4 : 36e5)
 
 const projects = [
-  { name: 'shop', description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
+  { name: 'shop', secrets: { max_age_days: 90 }, description: 'Storefront, API and background jobs', environments: ['production', 'staging', 'preview', 'pr-412', 'br-feature-checkout'], previews: { from: 'staging', domain: 'preview.shop.example.com', max: 5, data: [{ db: 'main', mode: 'backup', max_age: '2d' }], branches: ['feature/*', '!feature/wip-*'], max_branches: 3 },
     branch_previews: { 'br-feature-checkout': { branch: 'feature/checkout', repo: 'https://github.com/acme/shop', created: new Date(Date.now() - 26 * 3600e3).toISOString() } }, protected: [{ environment: 'production', approvers: 'release', required: 2 }],
     policies: [{ name: 'production', environments: ['production'], min_instances: 2, verify: true, backups: true }, { name: 'small', mode: 'warn', max_memory_mb: 1024 }],
     freezes: [{ environments: ['production'], cron: '0 16 * * 5', duration: '64h', time_zone: 'Europe/Bratislava', reason: 'weekend' }, { from: '2026-12-23T00:00:00Z', until: '2027-01-02T00:00:00Z', reason: 'holidays' }], quota: { cpu: 12000, memory_mb: 16384, apps: 10, databases: 4 },
@@ -120,6 +120,37 @@ function noteEnv(id, before, after, changed = [], restored) {
   const h = envHistory(id)
   h.unshift({ version: (h[0]?.version ?? 0) + 1, time: new Date().toISOString(), by: me.name, ...(added.length ? { added } : {}), ...(changed.length ? { changed } : {}),
     ...(removed.length ? { removed } : {}), ...(restored ? { restored } : {}), keys: [...after].sort() })
+}
+
+// Stale secrets: when each env key last changed (from the history above;
+// keys older than it get a made-up age, marked estimated), and which ones
+// the project's secrets policy counts as stale. Names only.
+const secretPats = (pol) => (pol?.patterns?.length ? pol.patterns : ['*_KEY', '*_SECRET', '*_TOKEN', '*PASSWORD*'])
+const isSecret = (pol, k) => secretPats(pol).some((pat) => new RegExp('^' + pat.toUpperCase().replace(/\*/g, '.*').replace(/\?/g, '.') + '$').test(k.toUpperCase()))
+const fakeDays = (k) => 60 + [...k].reduce((a, c) => a + c.charCodeAt(0), 0) % 240
+function mockKeyAges(pol, keys, hist = []) {
+  return [...keys].sort().map((k) => {
+    const v = hist.find((x) => x.added?.includes(k) || x.changed?.includes(k))
+    const changed = v ? v.time : hoursBack(24 * fakeDays(k))
+    const age_days = Math.floor((Date.now() - Date.parse(changed)) / 86400e3)
+    const secret = isSecret(pol, k)
+    return { key: k, changed, age_days, ...(v ? {} : { estimated: true }), secret, stale: !!(secret && pol?.max_age_days && age_days >= pol.max_age_days) }
+  })
+}
+function mockStaleSecrets(pr, all) {
+  const pol = pr.secrets
+  const keep = (ks) => ks.filter((k) => k.secret && (all || k.stale))
+  const out = { project: pr.name, configured: !!pol, ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), stale: 0, apps: [], groups: [] }
+  for (const a of [...apps.map((x) => x.id), ...Object.keys(defs)].filter((id, i, l) => id.startsWith(pr.name + '--') && l.indexOf(id) === i).sort()) {
+    const keys = keep(mockKeyAges(pol, envKeys[a] ?? appDetail(a).env_keys ?? [], envHistory(a)))
+    if (keys.length) out.apps.push({ id: a, environment: a.split('--')[1], name: a.split('--')[2], keys })
+  }
+  for (const g of envGroups.filter((x) => x.project === pr.name)) {
+    const keys = keep(mockKeyAges(pol, Object.keys(g.env)))
+    if (keys.length) out.groups.push({ ...(g.environment ? { environment: g.environment } : {}), name: g.name, keys })
+  }
+  out.stale = [...out.apps, ...out.groups].reduce((n, o) => n + o.keys.filter((k) => k.stale).length, 0)
+  return out
 }
 
 function putApp(id, b) {
@@ -1160,7 +1191,7 @@ function appDetail(id) {
         { name: 'reindex', schedule: '0 2 * * *', command: ['bin/rails', 'search:reindex'], cpu: 1000, memory_mb: 1024, suspended: true },
       ] : undefined,
     },
-    env_keys: envKeys[id] ?? ['APP_ENV', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
+    env_keys: envKeys[id] ?? ['APP_ENV', 'PAYMENTS_API_KEY', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
     webhook_url_path: `/hooks/${id}`,
     ...(s.environment === 'staging' && s.services.some((v) => !v.port) ? { schedule_next: Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 20 * * 1-5', count: 0, since: new Date(Date.now() + 8 * 3600e3).toISOString() }])) } : {}),
     ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
@@ -3610,6 +3641,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/template$/))) return appTemplateMock(decodeURIComponent(m[1]), body)
   if (method === 'POST' && (m = p.match(/^\/api\/apps\/([^/]+)\/clone$/))) return cloneAppMock(decodeURIComponent(m[1]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/history$/))) return structuredClone(envHistory(decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/env\/ages$/))) {
+    const id = decodeURIComponent(m[1]), pol = projects.find((x) => x.name === id.split('--')[0])?.secrets
+    return { ...(pol ? { max_age_days: pol.max_age_days } : {}), patterns: secretPats(pol), keys: mockKeyAges(pol, envKeys[id] ?? appDetail(id).env_keys ?? [], envHistory(id)) }
+  }
+  if ((m = p.match(/^\/api\/projects\/([^/]+)\/stale-secrets$/))) {
+    const pr = projects.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'no such project')
+    return mockStaleSecrets(pr, url.searchParams.get('all') === 'true')
+  }
   // ---- rollouts ----
   if (p === '/api/rollouts' && method === 'GET') return structuredClone(rollouts.map(pub))
   if (p === '/api/rollouts' && method === 'POST') return startRollout(body)
@@ -3673,6 +3712,9 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     if (budget && !(budget.monthly > 0) && !Object.values(budget.environments ?? {}).some((v) => v > 0)) budget = undefined
     if (budget) budget = { ...budget, basis: budget.basis || 'reserved', thresholds: [...new Set(budget.thresholds?.length ? budget.thresholds : [80, 100])].sort((x, y) => x - y) }
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, policies })
+    const secrets = body.secrets === undefined ? pr.secrets : body.secrets?.max_age_days || body.secrets?.patterns?.length ? structuredClone(body.secrets) : undefined
+    if (secrets && !(secrets.max_age_days >= 1 && secrets.max_age_days <= 3650)) fail(422, 'secrets.max_age_days: 1-3650')
+    pr.secrets = secrets
     const digest = body.digest === undefined ? pr.digest : body.digest?.frequency ? structuredClone(body.digest) : undefined
     if (digest && !digest.channels?.length) fail(422, 'digest.channels: 1 to 10 channel names')
     Object.assign(pr, { description: body.description ?? '', environments: envs, previews: body.previews ? { max: 5, ...body.previews, ...(body.previews.branches?.length ? { max_branches: body.previews.max_branches || 5 } : {}) } : undefined, quota, protected: prot.length ? prot : undefined, freezes, signatures, access, budget, terminal, digest, backups })
@@ -3858,6 +3900,8 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
       'Incidents: 1 opened, 1 resolved', 'Uptime: api 99.98%, home 100%', 'SLOs: shop/production/web availability 99.9%: 71% budget left',
       'Cost: 184.20 EUR a month (92.1% of the 200.00 budget)', 'Expires: environment qa-42 on ' + new Date(Date.now() + 2 * 86400e3).toUTCString().slice(0, 22), 'Approvals waiting: 3',
       'Partly approved: deploy build 20261219-101500-4f2a of shop/production/web in production, 1 of 2 (jana)']
+    const st = pr.secrets ? mockStaleSecrets(pr).apps.flatMap((a) => a.keys.map((k) => `${a.id.replaceAll('--', '/')} ${k.key} (${k.estimated ? '>' : ''}${k.age_days} d)`)) : []
+    if (st.length) lines.splice(lines.length - 2, 0, `Stale secrets: ${st.length} key(s) not rotated in time: ${st.slice(0, 5).join(', ')}${st.length > 5 ? `, and ${st.length - 5} more` : ''}`)
     const title = `${day ? 'Daily' : 'Weekly'} digest: ${pr.name} (${fmt(from)} – ${fmt(to)})`
     const esc = (x) => x.replace(/&/g, '&amp;').replace(/</g, '&lt;')
     const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;color:#1f2328;padding:16px"><h2 style="font-size:18px">${esc(title)}</h2><table style="border-collapse:collapse;width:100%;font-size:14px">` +

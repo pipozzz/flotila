@@ -25,6 +25,7 @@
   import Canary from '../components/Canary.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
+  import EnvKeyAges from '../components/EnvKeyAges.svelte'
   import EnvHistory from '../components/EnvHistory.svelte'
   import EnvImport from '../components/EnvImport.svelte'
   import DeployHooks from '../components/DeployHooks.svelte'
@@ -414,9 +415,7 @@
               {#if can.deploy(id)}<button type="button" class="btn-ghost -mt-1 h-7 px-2 text-[12px]" onclick={() => (envImportOpen = true)}><Icon name="upload" class="size-3" />Import .env</button>{/if}
             </div>
             <p class="mt-1 text-xs text-faint">Values are never returned by the API, only names.</p>
-            <div class="mt-3 flex flex-wrap gap-1.5">
-              {#each detail.env_keys as k}<span class="chip mono"><Icon name="key" class="size-3" />{k}</span>{:else}<span class="text-[13px] text-faint">None</span>{/each}
-            </div>
+            <EnvKeyAges {id} keys={detail.env_keys ?? []} />
             {#if detail.app.env_groups?.length}
               <p class="mt-3 text-[12.5px] text-muted">Env groups: {#each detail.app.env_groups as g, i (g)}<a class="mono text-accent hover:underline" href={href.project(detail.app.project)}>{g}</a>{i < detail.app.env_groups.length - 1 ? ', ' : ''}{/each}</p>
             {/if}

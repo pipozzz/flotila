@@ -55,6 +55,7 @@ var alertKinds = []alertKind{
 	{"slo_fast_burn", "SLO fast burn", "burn", 14.4, 0, true, true, "A service with objectives (slo) uses its error budget this many times as fast as allowed, over both 1 hour and 5 minutes: 14.4 spends 2% of a 30-day budget in an hour."},
 	{"slo_slow_burn", "SLO slow burn", "burn", 6, 0, true, true, "Like the fast burn over 6 hours and 30 minutes: 6 spends 5% of a 30-day budget in 6 hours."},
 	{"budget", "Cost budget", "", 0, 900, true, false, "A project's or environment's monthly cost forecast reaches a threshold of its budget (the project's budget sets the thresholds, 80% and 100% by default)."},
+	{"secret_stale", "Stale secret", "", 0, 0, true, false, "An env key of an app or env group that the project's secrets policy counts as a secret (patterns, *_KEY, *_SECRET, *_TOKEN, *PASSWORD* by default) has not changed for its max_age_days; once when it goes stale and again each further period, resolved when the key changes (app is the app's name)."},
 	{"volume_high", "Volume high", "GB", 50, 0, true, false, "Size of an app's or database's volume, measured every hour; with growth: what it grew by a day (over up to a week)."},
 	{"quota_exceeded", "Quota exceeded", "percent", 100, 0, true, false, "How full a project's volume size quota (volume_gb) is, of the volumes' sizes measured every hour; at 100% new volumes are refused. A rule at 90 warns before."},
 	{"db_wraparound", "Transaction ID wraparound", "percent", 50, 0, true, false, "How far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31 transactions), measured every 10 minutes; postgres stops accepting writes near 100%. VACUUM freezes old rows and brings it down."},
@@ -329,6 +330,15 @@ func (s *Server) observe(now time.Time) (out []observation, unknown []string) {
 		unknown = append(unknown, "budget/")
 	} else {
 		out = append(out, bs...)
+	}
+
+	// Env keys of the projects' secrets policies that are too old.
+	if ss, keep, err := s.staleSecretObservations(now); err != nil {
+		slog.Debug("alerts: stale secrets", "err", err)
+		unknown = append(unknown, "secret_stale/")
+	} else {
+		out = append(out, ss...)
+		unknown = append(unknown, keep...) // earlier periods of a key still stale stay firing
 	}
 
 	// Volume sizes and growth (measured every hour).

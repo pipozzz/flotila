@@ -265,6 +265,15 @@ Every change of an app's variables is a version in its
 [env history](/guide/env#history): who, when, which keys (never values).
 `rollback` puts a version back as one more change.
 
+```sh
+flotila env stale -p shop                  # keys older than the project's secrets policy
+flotila env stale -p shop -all             # every secret key with its age
+flotila env stale -a shop/production/web   # when each of an app's keys last changed
+```
+
+[Stale secrets](/guide/env#stale-secrets): key names and ages (`>=` when
+estimated), never values; `-json` prints the API's answer.
+
 Import a `.env` file (or `-` for stdin) as one change: it prints each key
 with `+` (new), `~` (changed) or `=` (unchanged) and its line, errors by
 line (nothing is changed while there are any), then sets the variables.

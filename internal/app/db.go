@@ -831,6 +831,9 @@ type Project struct {
 	// Backups: the project's backup settings (app/backuppins.go).
 	// Omitted in a PUT keeps them; {} removes them.
 	Backups *BackupPolicy `json:"backups,omitempty"`
+	// Secrets: the stale secret policy (app/stalesecrets.go). Omitted in
+	// a PUT keeps it; {} removes it.
+	Secrets *SecretAge `json:"secrets,omitempty"`
 }
 
 // TerminalPolicy: RequireRecording refuses a terminal (exec, interactive
@@ -947,6 +950,9 @@ func (p *Project) Validate() error {
 		if err := p.Digest.Validate(); err != nil {
 			errs = append(errs, err)
 		}
+	}
+	if err := p.Secrets.Validate(); err != nil {
+		errs = append(errs, err)
 	}
 	errs = append(errs, p.Signatures.validate(p.Environments)...)
 	if err := ValidatePolicies(p.Policies, p.Environments); err != nil {

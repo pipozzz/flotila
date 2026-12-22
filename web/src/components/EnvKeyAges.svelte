@@ -1,0 +1,34 @@
+<script>
+  // An app's env keys with when each last changed (from the env history;
+  // never values). Keys the project's secrets policy counts as stale are
+  // marked: rotate them and set the new value.
+  import Icon from './Icon.svelte'
+  import { api } from '../lib/api.js'
+
+  let { id, keys = [] } = $props()
+  let ages = $state(null) // key -> {age_days, estimated, secret, stale, changed}
+  let max = $state(0)
+  $effect(() => {
+    void keys.join(',') // reload when the keys change
+    api.envAges(id).then((r) => {
+      ages = Object.fromEntries((r.keys ?? []).map((x) => [x.key, x]))
+      max = r.max_age_days ?? 0
+    }).catch(() => { ages = {} })
+  })
+  const age = (a) => (a.estimated ? '≥' : '') + (a.age_days < 1 ? 'today' : `${a.age_days}d`)
+  const title = (a) => `${a.estimated ? 'At least this old: no record of a change (the env is older than its history). ' : 'Last changed '}${new Date(a.changed).toLocaleDateString('en', { dateStyle: 'medium' })}` +
+    (a.stale ? ` · older than the project's ${max}-day limit for secrets` : a.secret ? ' · a secret by the project\'s patterns' : '')
+  const stale = $derived(ages ? keys.filter((k) => ages[k]?.stale).length : 0)
+</script>
+
+<div class="mt-3 flex flex-wrap gap-1.5">
+  {#each keys as k (k)}
+    {@const a = ages?.[k]}
+    <span class="chip mono {a?.stale ? 'border-warn/50 bg-warn/10 text-warn' : ''}" title={a ? title(a) : ''}>
+      <Icon name="key" class="size-3" />{k}{#if a}<span class="ml-1 font-sans text-[10.5px] {a.stale ? '' : 'text-faint'}">{age(a)}</span>{/if}
+    </span>
+  {:else}<span class="text-[13px] text-faint">None</span>{/each}
+</div>
+{#if stale}
+  <p class="mt-2 text-[12.5px] text-warn"><Icon name="clock" class="mr-1 inline size-3.5" />{stale} secret{stale === 1 ? '' : 's'} unchanged for more than {max} days: rotate {stale === 1 ? 'it' : 'them'} and set the new value.</p>
+{/if}
