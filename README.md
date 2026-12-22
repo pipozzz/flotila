@@ -34,7 +34,7 @@ when flotila itself is down**.
 - **Off the data path.** Requests go edge → app. If every control-plane
   replica stops, apps, routing, TLS and backups keep working; only
   changes wait.
-- **No hidden agents.** Apps, the edge, builds, backups and cron jobs are
+- **Plain Nomad jobs.** Apps, the edge, builds, backups and cron jobs are
   Nomad jobs you can inspect with `nomad job status`.
 
 ## What you get
@@ -46,8 +46,8 @@ when flotila itself is down**.
 - **Databases and services**: Postgres (with pgvector, PostGIS or
   TimescaleDB), MySQL, MariaDB, MongoDB, Redis, Valkey, ClickHouse,
   libSQL, S3 storage, NATS, RabbitMQ, Qdrant, Meilisearch and Redpanda;
-  replicas with failover, a connection pooler, query insights and a SQL
-  console.
+  replicas (automatic failover for Postgres), a connection pooler, query
+  insights and a SQL console.
 - **Backups**: restic to S3-compatible storage for databases, volumes and
   the cluster's own state, retention and a second repository, Postgres
   point-in-time recovery, restore drills, disaster recovery.
@@ -80,9 +80,12 @@ clock before anything is installed. Then it installs Docker, Nomad and
 Consul (pinned versions, ACLs, mTLS between agents, a host firewall) and
 flotila's latest release, and ends with a summary: the URL, how to sign
 in, and what is left to set up. Open `https://admin.example.com` and sign
-in with the install token (`sudo cat /etc/flotila/flotila-token`).
+in with the install token (`sudo cat /etc/flotila/flotila-token`): the
+Setup page creates your own admin account with two-factor sign-in, then
+offers the backup repository, a notification channel and a first project.
 
-The CLI, on your own machine (Linux, macOS):
+The CLI, on your own machine (Linux, macOS), with an API token from
+**Account → API tokens** in the UI:
 
 ```sh
 curl -fsSL https://flotila.dev/cli.sh | sh

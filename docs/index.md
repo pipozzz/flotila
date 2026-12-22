@@ -99,7 +99,7 @@ features:
 <text x="660" y="172" class="s">2+ stateless replicas</text>
 <rect x="540" y="222" width="240" height="68" rx="10" class="box"/>
 <text x="660" y="248" class="t">Nomad servers (Raft)</text>
-<text x="660" y="267" class="s">Variables hold all of flotila's state:</text>
+<text x="660" y="267" class="s">Variables: all of flotila's state,</text>
 <text x="660" y="282" class="s">no database of its own</text>
 <rect x="540" y="336" width="240" height="56" rx="10" class="box"/>
 <text x="660" y="360" class="t">Consul</text>
@@ -145,8 +145,10 @@ curl -fsSL https://flotila.dev/bootstrap.sh \
 It checks the server first (memory, disk, ports, DNS, outbound access,
 clock), installs Docker, Nomad and Consul with ACLs, mTLS and a firewall,
 and ends with a summary. Then open **https://admin.example.com** and sign
-in with the install token it names (`sudo cat /etc/flotila/flotila-token`).
-On your own machine:
+in with the install token it names (`sudo cat /etc/flotila/flotila-token`):
+the **Setup** page creates your own admin account with two-factor sign-in
+and walks you through backups, alerts and a first project. On your own
+machine, with an API token from **Account → API tokens**:
 
 ```sh
 curl -fsSL https://flotila.dev/cli.sh | sh
@@ -172,8 +174,8 @@ flotila is not the right tool for everyone. An honest map:
 
 What it costs you: flotila needs Nomad and Consul (the bootstrap installs
 and upgrades them, but they are two more systems to understand, under
-HashiCorp's Business Source License), at least 4 GB of memory per server,
-and three servers before losing one stops nothing. It is a young project
+HashiCorp's Business Source License), 4 GB of memory on the first server
+(2 GB on the others), and three servers before losing one stops nothing. It is a young project
 with a small community.
 
 <section class="shots">
