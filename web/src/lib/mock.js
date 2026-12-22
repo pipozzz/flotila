@@ -1203,7 +1203,7 @@ function appDetail(id) {
     app: {
       id: s.id, name: s.name, project: s.project, environment: s.environment, image: s.image, labels: s.labels,
       source: s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { watch_paths: ['services/api/**', 'libs/**', '!**/*.md'] } : {}) } : undefined,
-      source: s.from_app ? { from_app: s.from_app } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'] } : {}) } : undefined,
+      source: s.from_app ? { from_app: s.from_app } : s.name === 'api' || s.project === 'shop' ? { repo: `https://github.com/acme/${s.project}-${s.name}`, ref: 'main', builder: 'auto', ...(s.name === 'api' ? { build_args: { NODE_VERSION: '22', APP_VERSION: '2.4.1' }, build_secrets: ['SENTRY_DSN'], platforms: ['linux/amd64', 'linux/arm64'] } : {}) } : undefined,
       databases: (links[id] ?? []).map(([db, env, o]) => { const d = dbs.find((x) => x.id === db); return { db, env, name: d.name, kind: d.kind, ...(o?.pooled ? { pooled: true } : {}), ...(o?.replica ? { replica: true } : {}), ...(o?.role ? { role: o.role } : {}) } }),
       services: s.services.map((v) => ({
         name: v.name, port: v.port || undefined, count: v.count, domains: v.port && !v.tcp_port ? s.domains : undefined,
@@ -1421,7 +1421,8 @@ function imagesFor(id) {
     const tag = t.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-') + '-' + (0xa1b2c3 + i * 7919).toString(16).slice(-6)
     const use = i === 0 ? ['the image of app ' + id, 'deploy #41 (rollback)', 'running'] : i === 22 ? ['deploy #29 (rollback)'] : i === 24 ? ['the image of app ' + id.replace(/--[^-]+--/, '--pr-412--')] : []
     return { tag, digest: 'sha256:' + (i * 2654435761 >>> 0).toString(16).padStart(8, '0') + 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b8', size: 148e6 + ((i * 7349) % 9000) * 1e4,
-      created: t.toISOString(), kept: use.length ? 'in use' : i < 20 ? 'newest' : '', in_use: use.length ? use : undefined }
+      created: t.toISOString(), kept: use.length ? 'in use' : i < 20 ? 'newest' : '', in_use: use.length ? use : undefined,
+      ...(i < 6 && id.endsWith('--api') ? { platforms: ['linux/amd64', 'linux/arm64'] } : {}) }
   }))
 }
 let retention = { keep_images: 0, off: false }
@@ -2988,14 +2989,14 @@ const githubRepos = [
 ]
 const mkNode = (i, o) => ({ id: `node-${i}`, name: `fsn1-${i}`, address: `10.0.0.${10 + i}`, public_ip: o.edge ? `203.0.113.${10 + i}` : '', datacenter: 'dc1', pool: 'default',
   status: 'ready', eligible: true, server: i <= 3, edge: false, nomad_version: '2.1.1', consul_version: '2.1.1', docker_version: '29.1.3', docker_healthy: true,
-  os: 'debian 12', cpu: 7800, cpu_used: 2400, memory_mb: 15400, memory_used_mb: 6100, allocs: 9,
+  os: 'debian 12', arch: 'amd64', cpu: 7800, cpu_used: 2400, memory_mb: 15400, memory_used_mb: 6100, allocs: 9,
   agent: { version: '1', mode: i === 1 ? 'init' : 'join', state: 'idle' }, ...o })
 const cluster = {
   nodes: [
     mkNode(1, { edge: true, cpu_used: 4100, memory_used_mb: 9800, allocs: 14 }),
     mkNode(2, { edge: true }),
     mkNode(3, { edge: true, cpu_used: 6900, memory_used_mb: 13900, allocs: 17 }),
-    mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
+    mkNode(4, { name: 'workers-a3f9c1', pool: 'workers', arch: 'arm64', cpu: 15800, memory_mb: 31000, cpu_used: 800, memory_used_mb: 1200, allocs: 2, drain: { deadline: new Date(Date.now() + 8 * 60000).toISOString(), started: ago(120) }, eligible: false }),
     mkNode(5, { name: 'nbg1-old', status: 'down', agent: undefined, cpu_used: 0, memory_used_mb: 0, allocs: 0, nomad_version: '2.0.4', consul_version: '', docker_healthy: false }),
   ],
   servers: [1, 2, 3].map((i) => ({ name: `fsn1-${i}.global`, address: `10.0.0.${10 + i}`, node_id: `node-${i}`, version: '2.1.1', leader: i === 1, voter: true, healthy: true, serf_status: 'alive', stable_since: ago(86400 * 4 + i * 3600) })),
@@ -3262,6 +3263,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
     for (const n of cluster.nodes) {
       const pl = (by[n.pool] ??= { name: n.pool, nodes: 0, ready: 0 })
       pl.nodes++
+      if (n.arch && !(pl.archs ??= []).includes(n.arch)) pl.archs.push(n.arch)
       if (n.status === 'ready' && n.eligible && !n.drain) pl.ready++
     }
     return Object.values(by)

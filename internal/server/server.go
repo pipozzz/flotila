@@ -78,6 +78,7 @@ type Server struct {
 	metricsTokAt    time.Time
 
 	sched   schedulerCache       // Nomad's scheduler configuration (memorymax.go)
+	archs   archCache            // the nodes' architectures per pool (platforms.go)
 	proxies proxyCache           // trusted proxies and IP refusals (clientaddr.go)
 	sessPol sessionPolicyCache   // the session policy (sessionpolicy.go)
 	tfPol   twoFactorPolicyCache // the two-factor policy (twofapolicy.go)
@@ -986,6 +987,10 @@ func (s *Server) putApp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := s.checkMemoryMax(&a, old); err != nil {
+		httpErr(w, 422, err)
+		return
+	}
+	if err := s.checkPlatforms(&a); err != nil {
 		httpErr(w, 422, err)
 		return
 	}

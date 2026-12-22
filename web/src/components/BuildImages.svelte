@@ -61,7 +61,7 @@
       <tbody class="divide-y divide-line">
         {#each shown as x (x.tag)}
           <tr>
-            <td class="px-5 py-2"><span class="mono font-medium">{x.tag}</span><span class="mono block text-[11px] text-faint" title={x.digest}>{short(x.digest)}</span></td>
+            <td class="px-5 py-2"><span class="mono font-medium">{x.tag}</span><span class="mono block text-[11px] text-faint" title={x.digest}>{short(x.digest)}{#if x.platforms?.length}<span title="An image index: one image per platform"> · {x.platforms.join(', ')}</span>{/if}</span></td>
             <td class="px-5 py-2 tabular-nums text-muted">{x.size ? bytes(x.size) : '—'}</td>
             <td class="px-5 py-2 text-muted">{x.created ? ago(x.created) : '—'}</td>
             <td class="px-5 py-2">

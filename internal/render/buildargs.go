@@ -74,3 +74,27 @@ func buildSecretTemplates(a *app.App) []*api.Template {
 	}
 	return out
 }
+
+// platformFlags are the build script's lines for source.platforms: one
+// BuildKit worker must offer every platform (natively or through QEMU
+// binfmt handlers on the build node), checked with buildctl debug
+// workers before the build so a missing emulator fails with a clear
+// message; then --opt platform= makes the frontend (Dockerfile or
+// Railpack) build each and push one image index.
+func platformFlags(g *app.GitSource) string {
+	if len(g.Platforms) == 0 {
+		return ""
+	}
+	list := strings.Join(g.Platforms, ",")
+	return fmt.Sprintf(`echo "flotila: platforms %[1]s"
+WORKERS="$(buildctl-daemonless.sh debug workers 2>&1)" || { echo "flotila: buildctl debug workers: $WORKERS"; exit 1; }
+HAVE=",$(echo "$WORKERS" | tr -s '[:space:]' ','),"
+for P in %[2]s; do
+  case "$HAVE" in
+    *",$P,"*) ;;
+    *) echo "flotila: platform $P is not available on the build node $FLOTILA_NODE (BuildKit offers: $(echo "$WORKERS" | tail -n +2 | tr -s '[:space:]' ' ')). Install QEMU binfmt handlers on the build nodes: docker run --privileged --rm tonistiigi/binfmt --install all"; exit 1 ;;
+  esac
+done
+set -- "$@" --opt platform=%[1]s
+`, list, strings.Join(g.Platforms, " "))
+}

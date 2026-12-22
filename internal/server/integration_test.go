@@ -17489,6 +17489,87 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		}
 	})
 
+	run("multi-platform builds", func(t *testing.T) {
+		// source.platforms: the build job asks BuildKit for the platforms
+		// and builds an index; the app's job is constrained to the
+		// platforms' architectures, and a save no node could run is refused.
+		root.t = t
+		const p = "itplat"
+		id := p + "--prod--web"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		arch, _ := get(root.must(200, "GET", "/api/cluster", nil), "nodes", 0, "arch").(string)
+		native := app.PlatformOf(arch)
+		if native == "" {
+			t.Fatalf("node arch %q", arch)
+		}
+		other := "linux/arm64"
+		if native == other {
+			other = "linux/amd64"
+		}
+		if pools := root.must(200, "GET", "/api/pools", nil); !strings.Contains(fmt.Sprint(pools), arch) {
+			t.Fatalf("pools without archs: %v", pools)
+		}
+		body := func(ps ...string) map[string]any {
+			return map[string]any{"source": map[string]any{"repo": "https://github.com/acme/web", "builder": "dockerfile", "platforms": ps},
+				"services": []any{map[string]any{"name": "web", "port": 3000}}}
+		}
+		root.must(422, "PUT", "/api/apps/"+id, body("windows/amd64"))
+		root.must(422, "PUT", "/api/apps/"+id, body("linux/amd64", "linux/arm64", "linux/386", "linux/riscv64", "linux/ppc64le"))
+		if native != "linux/s390x" {
+			if r := root.must(422, "PUT", "/api/apps/"+id, body("linux/s390x")); !strings.Contains(fmt.Sprint(get(r, "error")), "its nodes are "+arch) {
+				t.Fatalf("no node: %v", r)
+			}
+		}
+		root.must(200, "PUT", "/api/apps/"+id, body(native, other))
+		got := root.must(200, "GET", "/api/apps/"+id, nil)
+		if fmt.Sprint(get(got, "app", "source", "platforms")) != "["+native+" "+other+"]" {
+			t.Fatalf("stored: %v", get(got, "app", "source"))
+		}
+		job, _, err := nc.Jobs().Info(render.BuildJobID(id), &api.QueryOptions{Namespace: render.SystemNamespace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		script := job.TaskGroups[0].Tasks[0].Config["args"].([]any)[0].(string)
+		if job.Meta["flotila.platforms"] != native+","+other || !strings.Contains(script, "--opt platform="+native+","+other) || !strings.Contains(script, "debug workers") {
+			t.Fatalf("build job: %v\n%s", job.Meta, script)
+		}
+		// The app's job: Nomad's planner places it on this node only while
+		// a platform of its architecture is listed.
+		a, err := s.store.Get(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.Image = "busybox:1.36"
+		filtered := func(a *app.App) int {
+			pj := render.AppJob(a)
+			pj.ID, pj.Name = ptrTo("itplat-plan"), ptrTo("itplat-plan")
+			res, _, err := nc.Jobs().Plan(pj, false, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for _, f := range res.FailedTGAllocs {
+				for c, k := range f.ConstraintFiltered {
+					if strings.Contains(c, "cpu.arch") {
+						n += k
+					}
+				}
+			}
+			return n
+		}
+		if n := filtered(a); n != 0 {
+			t.Fatalf("native arch filtered on %d nodes", n)
+		}
+		if native != "linux/s390x" {
+			a.Source.Platforms = []string{"linux/s390x"}
+			if n := filtered(a); n == 0 {
+				t.Fatal("s390x not filtered")
+			}
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

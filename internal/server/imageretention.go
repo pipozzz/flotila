@@ -196,6 +196,8 @@ type repoImage struct {
 	// kept tag points to the same image); empty: the next run deletes it.
 	Kept  string   `json:"kept,omitempty"`
 	InUse []string `json:"in_use,omitempty"` // why it is in use
+	// Platforms of a multi-platform build (an image index).
+	Platforms []string `json:"platforms,omitempty"`
 }
 
 // repoPlan is a repository's build images, newest first, and the
@@ -206,6 +208,9 @@ type repoPlan struct {
 	Delete []string   // digests
 	freed  int64
 	tags   int // build tags the deletes remove
+	// unsigned: digests whose tag signatures go (the deleted images and
+	// their platforms' images).
+	unsigned map[string]bool
 }
 
 // describeTags reads the digest (and size) of each tag, a few at a time.
@@ -265,7 +270,7 @@ func planRepo(tags []string, desc map[string]registry.Described, keep int, useTa
 	sort.Sort(sort.Reverse(sort.StringSlice(builds)))
 	for i, t := range builds {
 		d := desc[t]
-		img := repoImage{Tag: t, Digest: d.Digest, Size: d.Size, Created: buildTagTime(t)}
+		img := repoImage{Tag: t, Digest: d.Digest, Size: d.Size, Created: buildTagTime(t), Platforms: d.Platforms}
 		img.InUse = append(img.InUse, useTags[t]...)
 		if d.Digest != "" {
 			img.InUse = append(img.InUse, useDigests[d.Digest]...)
@@ -300,10 +305,31 @@ func planRepo(tags []string, desc map[string]registry.Described, keep int, useTa
 			p.freed += img.Size
 		}
 	}
-	// Tag-based signatures of a deleted image go with it.
+	// Tag-based signatures of a deleted image go with it, and those of
+	// its platforms' images when it is an index (a multi-platform build;
+	// the registry's garbage collection removes the images themselves).
+	keptChild := map[string]bool{}
+	for _, img := range p.Images {
+		if img.Kept != "" {
+			for _, c := range desc[img.Tag].Children {
+				keptChild[c] = true
+			}
+		}
+	}
+	sigOf := maps.Clone(seen)
+	p.unsigned = sigOf
+	for _, img := range p.Images {
+		if img.Kept == "" {
+			for _, c := range desc[img.Tag].Children {
+				if !keptChild[c] && !protected[c] {
+					sigOf[c] = true
+				}
+			}
+		}
+	}
 	for _, t := range tags {
 		m := sigTagRe.FindStringSubmatch(t)
-		if m == nil || !seen["sha256:"+m[1]] {
+		if m == nil || !sigOf["sha256:"+m[1]] {
 			continue
 		}
 		if d, ok := desc[t]; ok && !protected[d.Digest] && !seen[d.Digest] {
@@ -334,12 +360,8 @@ func readRepo(ctx context.Context, rc *registry.Client, repo string, keep int, u
 	useTags, useDigests := uses.forRepo(repo)
 	p := planRepo(tags, desc, keep, useTags, useDigests)
 	var sigs []string
-	gone := map[string]bool{}
-	for _, d := range p.Delete {
-		gone[d] = true
-	}
 	for _, t := range tags {
-		if m := sigTagRe.FindStringSubmatch(t); m != nil && gone["sha256:"+m[1]] {
+		if m := sigTagRe.FindStringSubmatch(t); m != nil && p.unsigned["sha256:"+m[1]] {
 			sigs = append(sigs, t)
 		}
 	}

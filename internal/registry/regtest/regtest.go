@@ -54,6 +54,60 @@ func (r *Registry) PutImage(repo, tag string, manifest []byte) string {
 	return d
 }
 
+// PutIndex stores an image index under repo:tag (OCI index media type)
+// with one image per platform ("linux/arm/v7" style keys; the manifests
+// stored by digest) and, as BuildKit pushes them, an attestation manifest
+// per platform. It returns the index's digest and the platforms' digests.
+func (r *Registry) PutIndex(repo, tag string, platforms map[string][]byte) (string, map[string]string) {
+	type plat struct {
+		OS           string `json:"os"`
+		Architecture string `json:"architecture"`
+		Variant      string `json:"variant,omitempty"`
+	}
+	type entry struct {
+		MediaType   string            `json:"mediaType"`
+		Digest      string            `json:"digest"`
+		Size        int               `json:"size"`
+		Platform    plat              `json:"platform"`
+		Annotations map[string]string `json:"annotations,omitempty"`
+	}
+	keys := make([]string, 0, len(platforms))
+	for k := range platforms {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	children := map[string]string{}
+	var entries []entry
+	for _, k := range keys {
+		m := platforms[k]
+		d := digestOf(m)
+		children[k] = d
+		r.manifests[repo+"@"+d], r.types[repo+"@"+d] = m, "application/vnd.oci.image.manifest.v1+json"
+		parts := strings.SplitN(k, "/", 3)
+		p := plat{OS: parts[0], Architecture: parts[1]}
+		if len(parts) == 3 {
+			p.Variant = parts[2]
+		}
+		entries = append(entries, entry{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: d, Size: len(m), Platform: p})
+	}
+	for _, k := range keys {
+		att := []byte(`{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"size":1},"layers":[{"size":7}],"subject":"` + children[k] + `"}`)
+		d := digestOf(att)
+		r.manifests[repo+"@"+d], r.types[repo+"@"+d] = att, "application/vnd.oci.image.manifest.v1+json"
+		entries = append(entries, entry{MediaType: "application/vnd.oci.image.manifest.v1+json", Digest: d, Size: len(att),
+			Platform:    plat{OS: "unknown", Architecture: "unknown"},
+			Annotations: map[string]string{"vnd.docker.reference.digest": children[k], "vnd.docker.reference.type": "attestation-manifest"}})
+	}
+	idx, _ := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": "application/vnd.oci.image.index.v1+json", "manifests": entries})
+	d := digestOf(idx)
+	for _, ref := range []string{tag, d} {
+		r.manifests[repo+"@"+ref], r.types[repo+"@"+ref] = idx, "application/vnd.oci.image.index.v1+json"
+	}
+	return d, children
+}
+
 // Tag points repo:tag at the manifest already stored under digest.
 func (r *Registry) Tag(repo, tag, digest string) {
 	r.mu.Lock()

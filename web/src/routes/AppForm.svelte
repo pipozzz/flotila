@@ -39,7 +39,7 @@
   const buildApps = $derived(fleet.apps.filter((a) => a.project === where.project && a.builds && a.id !== id))
   let image = $state('')
   // conn: "gh:<name>" (GitHub App), "git:<name>" (GitLab/Gitea connection) or "" (any URL).
-  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '' })
+  let src = $state({ repo: '', ref: '', builder: 'auto', dockerfile: '', context: '', config_path: '', token: '', conn: '', cache: true, keep_images: '', build_args: '', build_secrets: [], watch_paths: '', platforms: [] })
   // Static site (builder static): output dir, build command and image, SPA fallback, redirects as lines "from to [code]".
   let site = $state({ dir: '', command: '', image: '', spa: false, redirects: '' })
   const redirectLine = (l) => l.trim().split(/\s+/)
@@ -91,6 +91,16 @@
   // Node pools for the placement pickers.
   let pools = $state([])
   api.pools().then((ps) => { pools = ps }).catch(() => {})
+  // Platforms of multi-platform builds (app.PlatformArch's keys; at most 4).
+  const platformList = ['linux/amd64', 'linux/arm64', 'linux/arm/v7', 'linux/arm/v6', 'linux/386', 'linux/ppc64le', 'linux/s390x', 'linux/riscv64']
+  const archOf = { 'linux/amd64': 'amd64', 'linux/arm64': 'arm64', 'linux/arm/v7': 'arm', 'linux/arm/v6': 'arm', 'linux/386': '386', 'linux/ppc64le': 'ppc64le', 'linux/s390x': 's390x', 'linux/riscv64': 'riscv64' }
+  // The nodes' architectures per pool, and selected platforms no node runs
+  // (the save is refused while every service's pool lacks them).
+  const nodeArchs = $derived(pools.filter((p) => p.archs?.length).map((p) => `${p.archs.join(', ')} (${p.name})`).join('; '))
+  const noNode = $derived.by(() => {
+    const have = new Set(pools.flatMap((p) => p.archs ?? []))
+    return have.size > 0 && src.platforms.length > 0 && !src.platforms.some((p) => have.has(archOf[p])) ? 'No node runs any of these platforms.' : ''
+  })
   Promise.all([
     api.githubApps().then((gs) => { ghApps = gs }).catch(() => {}),
     api.gitConnections().then((cs) => { gitConns = cs }).catch(() => {}),
@@ -251,7 +261,7 @@
       hadSource = !!a.source
       image = a.source ? '' : a.image
       if (a.source?.static) site = { dir: a.source.static.dir ?? '', command: a.source.static.command ?? '', image: a.source.static.image ?? '', spa: !!a.source.static.spa, redirects: (a.source.static.redirects ?? []).map((r) => `${r.from} ${r.to}${r.code && r.code !== 301 ? ' ' + r.code : ''}`).join('\n') }
-      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
+      if (a.source && !a.source.from_app) src = { repo: a.source.repo ?? '', ref: a.source.ref ?? '', builder: a.source.builder || 'auto', dockerfile: a.source.dockerfile ?? '', context: a.source.context ?? '', config_path: a.source.config_path ?? '', cache: a.source.cache !== false, keep_images: a.source.keep_images ? String(a.source.keep_images) : '', build_args: Object.entries(a.source.build_args ?? {}).map(([k, v]) => `${k}=${v}`).join('\n'), build_secrets: [...(a.source.build_secrets ?? [])], platforms: [...(a.source.platforms ?? [])], watch_paths: (a.source.watch_paths ?? []).join('\n'), token: '', conn: a.source.github ? 'gh:' + a.source.github : a.source.git ? 'git:' + a.source.git : '' }
       services = a.services.map((s) => ({ ...svc(s), web: !!s.port, open: a.services.length < 3 }))
       cron = (a.cron ?? []).map(cronRow)
       release = formatCommand(a.release)
@@ -498,6 +508,7 @@
       const bargs = parseBuildArgs(src.build_args)
       if (Object.keys(bargs).length) b.source.build_args = bargs
       if (src.build_secrets.length) b.source.build_secrets = [...src.build_secrets]
+      if (src.platforms.length) b.source.platforms = [...src.platforms]
       if (src.builder === 'static') {
         b.source.static = { dir: site.dir.trim(), spa: site.spa, redirects: parseRedirects(site.redirects) }
         if (site.command.trim()) Object.assign(b.source.static, { command: site.command.trim(), ...(site.image.trim() ? { image: site.image.trim() } : {}) })
@@ -836,6 +847,16 @@
               <div class="sm:col-span-2">
                 <Field label="Build secrets" id="f-bsec" optional error={err('buildSecrets')} hint="Names of this app's variables given to the build as BuildKit secrets: RUN --mount=type=secret,id=NAME in a Dockerfile. Never stored in the image or printed in the build log.">
                   <TagInput id="f-bsec" bind:values={src.build_secrets} lower={false} max={50} mono placeholder="NPM_TOKEN" validate={(k) => !envKeyRe.test(k) ? 'Letters, digits and _, not starting with a digit.' : k === 'GIT_AUTH_TOKEN' ? 'Reserved for the clone token.' : src.build_secrets.includes(k) ? 'Already listed.' : ''} />
+                </Field>
+              </div>
+              <div class="sm:col-span-2">
+                <Field label="Platforms" id="f-plat" optional error={noNode} hint="Build one image for each (an image index); the app then runs only on nodes of these architectures. Platforms the build node does not run need QEMU on it. None: the build node's own platform.{nodeArchs ? ` Your nodes: ${nodeArchs}.` : ''}">
+                  <div id="f-plat" class="flex flex-wrap gap-x-4 gap-y-1.5 pt-1">
+                    {#each platformList as p (p)}
+                      <label class="mono flex items-center gap-1.5 text-[12.5px]"><input type="checkbox" class="accent-accent" checked={src.platforms.includes(p)} disabled={!src.platforms.includes(p) && src.platforms.length >= 4}
+                        onchange={(ev) => { src.platforms = ev.currentTarget.checked ? [...src.platforms, p] : src.platforms.filter((x) => x !== p) }} />{p}</label>
+                    {/each}
+                  </div>
                 </Field>
               </div>
               <label class="flex items-center gap-2 text-[12.5px] sm:col-span-2"><input type="checkbox" bind:checked={src.cache} class="accent-accent" />Reuse the build cache <span class="text-faint">(layers stored in the build registry; unchanged steps are not built again)</span></label>

@@ -154,8 +154,9 @@ GET    /api/registry/retention   build image retention: keep_images (0 = default
 PUT    /api/registry/retention   {"keep_images": 1-1000 or 0, "off": bool}
 POST   /api/registry/retention/run  prune every app's repository now → the run (409 while another
                                  replica runs or without a build registry)
-GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups (every role)
-GET    /api/cluster              nodes (status, roles, pool, load, versions), Raft servers
+GET    /api/pools                node pools: name, nodes, ready, autoscaling_groups, archs (the
+                                 nodes' cpu.arch, for source.platforms) (every role)
+GET    /api/cluster              nodes (status, roles, pool, arch, load, versions), Raft servers
                                  and their health, quorum, failure tolerance,
                                  "scheduler":{"algorithm","memory_oversubscription","hint"}
                                  (admin); see [Cluster](/guide/cluster)
@@ -1264,7 +1265,7 @@ POST   /api/apps/{id}/builds/{id}/deploy   rollback / roll forward to a successf
 GET    /api/apps/{id}/images   build images in the build registry: registry, repository, keep,
                                  retention (on), images newest first [{tag, digest, size, created,
                                  kept: newest|in use|shared|"" (deleted at the next run), in_use:
-                                 [why]}], cache {tag: buildcache, digest, size}; no registry:
+                                 [why], platforms (an image index: a multi-platform build)}], cache {tag: buildcache, digest, size}; no registry:
                                  registry "" and no images
 DELETE /api/apps/{id}/images/{tag}  delete a build image now (admin): its manifest by digest; 409
                                  while in use or when a kept tag shares it, 400 for other tags
@@ -1817,6 +1818,14 @@ of the app's env keys given to the build as BuildKit secrets
 name not in the app's env (after env groups) is refused with 422, also by
 `POST /api/apps/{id}/build`
 ([build arguments and secrets](../guide/builds.md#build-arguments-and-secrets)).
+`platforms` (at most 4 of `linux/amd64`, `linux/arm64`, `linux/arm/v7`,
+`linux/arm/v6`, `linux/386`, `linux/ppc64le`, `linux/s390x`,
+`linux/riscv64`): build one image index with an image per platform; the
+app's services, cron jobs, release and runs then run only on nodes of those
+architectures (`${attr.cpu.arch}`). 422 when a service's pool has nodes but
+none of them runs any of the platforms (a pool an autoscaling group serves
+is not checked)
+([multi-platform builds](../guide/builds.md#multi-platform-builds)).
 `from_app` (alone, no other source field): the ID of a git app of the same
 project (any environment) whose builds this app deploys: each successful
 build of that app is deployed here too, through this app's freezes and

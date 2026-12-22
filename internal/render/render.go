@@ -122,7 +122,11 @@ func AppJob(a *app.App) *api.Job {
 	}
 	var ps []*app.Placement
 	for _, sv := range a.Services {
-		job.TaskGroups = append(job.TaskGroups, serviceGroup(a, sv))
+		tg := serviceGroup(a, sv)
+		if c := archConstraint(a); c != nil {
+			tg.Constraints = append(tg.Constraints, c)
+		}
+		job.TaskGroups = append(job.TaskGroups, tg)
 		ps = append(ps, sv.Placement)
 	}
 	placeJob(job, ps)
@@ -650,6 +654,9 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 		// applies it before deploying, see app.ApplyRepoConfig.
 		job.Meta["flotila.config"] = strings.TrimLeft(a.Source.ConfigPath, "/")
 	}
+	if ps := a.BuildPlatforms(); len(ps) > 0 {
+		job.Meta["flotila.platforms"] = strings.Join(ps, ",")
+	}
 
 	tg := api.NewTaskGroup("build", 1)
 	tg.RestartPolicy = &api.RestartPolicy{Attempts: ptr(0), Mode: ptr("fail")}
@@ -672,6 +679,7 @@ func buildJob(a *app.App, buildID, ref, upload string, o BuildOpts) *api.Job {
 	task.Env = map[string]string{
 		"BUILDKITD_FLAGS": "--oci-worker-no-process-sandbox",
 		"DOCKER_CONFIG":   "/secrets/docker",
+		"FLOTILA_NODE":    "${node.unique.name}", // named in the build's messages
 	}
 	registryHost := strings.SplitN(o.Registry, "/", 2)[0]
 	task.Templates = []*api.Template{
@@ -806,7 +814,7 @@ exec buildctl-daemonless.sh build --progress=plain \
   --local "context=$CTX" --local "dockerfile=$W/plan" \
   --output '%[7]s' $CACHE $SECRET "$@"`, image, fetch, "", ctx, builder, g.Dockerfile, output,
 		RailpackVersion, railpackAMD64, railpackARM64, staticB64, cache, cacheNote(cache),
-		buildArgFlags(g), railpackEnv(g))
+		buildArgFlags(g)+platformFlags(g), railpackEnv(g))
 }
 
 // cacheNote is the build log line's description of the cache flags.

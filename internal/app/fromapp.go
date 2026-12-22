@@ -33,8 +33,8 @@ func (a *App) validateFromApp() []error {
 	var errs []error
 	if g.Repo != "" || g.Ref != "" || g.Dockerfile != "" || g.Context != "" || g.Builder != "" || g.Static != nil ||
 		g.Token != "" || g.GitHub != "" || g.Git != "" || g.ConfigPath != "" || g.Upload || g.Cache != nil ||
-		g.KeepImages != 0 || len(g.WatchPaths) > 0 || len(g.BuildArgs) > 0 || len(g.BuildSecrets) > 0 {
-		errs = append(errs, errors.New("source.from_app: the app deploys another app's builds; no other source settings (repo, ref, builder, token, github, git, upload, cache, watch_paths, build_args, ...)"))
+		g.KeepImages != 0 || len(g.WatchPaths) > 0 || len(g.BuildArgs) > 0 || len(g.BuildSecrets) > 0 || len(g.Platforms) > 0 {
+		errs = append(errs, errors.New("source.from_app: the app deploys another app's builds; no other source settings (repo, ref, builder, token, github, git, upload, cache, watch_paths, build_args, platforms, ...)"))
 	}
 	parts := strings.Split(g.FromApp, Sep)
 	switch {
