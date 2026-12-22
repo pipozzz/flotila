@@ -18039,12 +18039,20 @@ envVarGroups:
 		}
 		sized := false
 		for _, al := range allocs {
-			if al.ClientStatus == "running" && al.AllocatedResources != nil && al.AllocatedResources.Shared.DiskMB == 512 {
+			if al.ClientStatus != "running" {
+				continue
+			}
+			full, _, err := nc.Allocations().Info(al.ID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if full.AllocatedResources != nil && full.AllocatedResources.Shared.DiskMB == 512 ||
+				full.Resources != nil && full.Resources.DiskMB != nil && *full.Resources.DiskMB == 512 {
 				sized = true
 			}
 		}
 		if !sized {
-			t.Fatal("no running allocation with 512 MB of disk")
+			t.Fatalf("no running allocation with 512 MB of disk: %d allocations", len(allocs))
 		}
 		// The GPU job as putApp would render it: planned, never registered.
 		a, err := s.store.Get(id)
