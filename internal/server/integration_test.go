@@ -17178,7 +17178,7 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 // both halves need (the project, database and app the others build on, and
 // removing them). Move itSplit when one half gets much slower than the
 // other: ci.yml gives each 30 minutes.
-const itSplit = "ephemeral environments"
+const itSplit = "volume backups"
 
 var itAlways = []string{"schema", "auth", "project", "database", "app", "delete"}
 
