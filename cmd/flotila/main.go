@@ -30,6 +30,14 @@ func main() {
 	flag.Parse()
 
 	token := os.Getenv("FLOTILA_TOKEN")
+	dev, warning, err := server.CheckStartup(token, os.Getenv("FLOTILA_DEV"))
+	if err != nil {
+		slog.Error("refusing to start", "err", err)
+		os.Exit(1)
+	}
+	if warning != "" {
+		slog.Warn(warning)
+	}
 	if v := os.Getenv("FLOTILA_HETZNER_ENDPOINT"); v != "" { // tests: a fake Hetzner API
 		autoscale.HetznerEndpoint = v
 	}
@@ -65,10 +73,6 @@ func main() {
 	if v := os.Getenv("FLOTILA_PROFILES"); v != "" { // a Pyroscope of your own (host:port)
 		server.ProfilesAddr = v
 	}
-	if token == "" {
-		slog.Warn("FLOTILA_TOKEN not set: API is unauthenticated (dev only)")
-	}
-
 	// NOMAD_ADDR / NOMAD_TOKEN / TLS settings come from the standard env vars.
 	nc, err := api.NewClient(api.DefaultConfig())
 	if err != nil {
@@ -84,6 +88,7 @@ func main() {
 		slog.Info("FLOTILA_REGISTRY not set: git builds use the managed registry when it is set up")
 	}
 	srv := server.New(nc, token, build)
+	srv.SetDev(dev)
 	// The bearer token of GET /metrics; empty: one generated and stored.
 	srv.SetMetricsToken(os.Getenv("FLOTILA_METRICS_TOKEN"))
 	// Uploaded sources (flotila deploy -dir): builds download them from this

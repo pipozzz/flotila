@@ -82,6 +82,19 @@ GET    /api/rate-limits          {"limits":{"read","write","exec","auth"},"defau
                                  (admin); see [rate limits](/guide/sign-in#rate-limits)
 PUT    /api/rate-limits          {"read","write","exec","auth": 0 | 10-100000 | null} (admin);
                                  left out or null = the default. Over a limit: 429 + Retry-After
+GET    /api/hardening            {"root_token":"full"|"break_glass","root_token_restricted",
+                                 "admins","admin_allow":[CIDR…]|["private"],"admin_domain",
+                                 "edge_enforces","your_address","dev","open_paths"} (admin); see
+                                 [Hardening](/guide/hardening)
+PUT    /api/hardening            {"root_token","admin_allow","confirm"} (admin; a field left out
+                                 stays): break_glass needs an enabled admin user (422); the
+                                 root token then needs X-Flotila-Break-Glass: <reason> (3-200
+                                 characters; websockets: subprotocol breakglass.<base64url>),
+                                 else 401 {"code":"break_glass_required"}; uses are
+                                 root_token_used events. admin_allow: up to 20 addresses/CIDRs
+                                 or ["private"], [] = none, written to the edge variable's
+                                 ADMIN_ALLOW; one without the caller's address: 409
+                                 {"code":"admin_lockout"} unless "confirm": true
 GET    /api/two-factor/policy    {"enabled","roles","grace_days","exempt_sso","since"}: the
                                  cluster's two-factor policy; see
                                  [two-factor policy](/guide/sign-in#two-factor-policy)

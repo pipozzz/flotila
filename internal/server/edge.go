@@ -69,7 +69,7 @@ type edgeSettings struct {
 // edgeKnownItems are the edge variable's settings; everything else is a
 // credential exported to Caddy as env (deploy/jobs/edge.nomad.hcl).
 var edgeKnownItems = []string{"ACME_EMAIL", "ACME_CA", "ACME_DNS", "DNS_ZONES", "WILDCARDS", "STORAGE",
-	"TRUSTED_PROXIES", "CLIENT_IP_HEADERS", "UNKNOWN_APP_PAGE", "STATUS_DOMAINS", accessLogItem, crowdsecEdgeItem}
+	"TRUSTED_PROXIES", "CLIENT_IP_HEADERS", "UNKNOWN_APP_PAGE", "STATUS_DOMAINS", accessLogItem, crowdsecEdgeItem, adminAllowItem}
 
 func fields(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == ',' || r == '\n' || r == '\t' })

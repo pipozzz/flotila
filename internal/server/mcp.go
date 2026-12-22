@@ -68,7 +68,9 @@ func (c *mcpCall) api(method, path string, body any) (any, error) {
 	req := httptest.NewRequestWithContext(ctx, method, path, rd)
 	req.Host = c.r.Host
 	req.RemoteAddr = c.r.RemoteAddr
-	for _, h := range []string{"Authorization", "Cookie", "Origin", "X-Forwarded-For", "X-Forwarded-Proto"} {
+	// The break-glass reason too: a root token restricted to break-glass
+	// use needs it on every request (hardening.go).
+	for _, h := range []string{"Authorization", "Cookie", "Origin", "X-Forwarded-For", "X-Forwarded-Proto", breakGlassHeader} {
 		if v := c.r.Header.Get(h); v != "" {
 			req.Header.Set(h, v)
 		}

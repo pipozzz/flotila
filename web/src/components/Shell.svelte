@@ -10,7 +10,7 @@
   import { tick } from 'svelte'
   import Icon from './Icon.svelte'
   import FileCopy from './FileCopy.svelte'
-  import { isMock, apiToken } from '../lib/api.js'
+  import { isMock, wsProtocols } from '../lib/api.js'
 
   let { kind, id, allocs = [], run = null, onended } = $props()
   const running = $derived(run ? [{ id: run.alloc, status: 'running' }] : allocs.filter((a) => a.status === 'running'))
@@ -63,7 +63,7 @@
     term.focus()
     const q = run ? `run=${encodeURIComponent(run.job)}` : `alloc=${encodeURIComponent(target)}${task !== 'app' ? `&task=${encodeURIComponent(task)}` : ''}`
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/${kind}/${encodeURIComponent(id)}/exec?${q}`
-    ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, apiToken() ? ['flotila', `bearer.${apiToken()}`] : ['flotila'])
+    ws = isMock ? (await import('../lib/mock.js')).mockSocket(url) : new WebSocket(url, wsProtocols())
     ws.binaryType = 'arraybuffer'
     const sock = ws
     const enc = new TextEncoder()

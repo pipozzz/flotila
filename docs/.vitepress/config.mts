@@ -125,6 +125,7 @@ export default defineConfig({
           { text: 'Image scanning', link: '/guide/scanning' },
           { text: 'Image signatures', link: '/guide/signatures' },
           { text: 'Terminal recording', link: '/guide/terminal-recording' },
+          { text: 'Hardening', link: '/guide/hardening' },
         ],
       },
       {

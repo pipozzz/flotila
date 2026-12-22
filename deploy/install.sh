@@ -1,6 +1,7 @@
 #!/usr/bin/env sh
 # One-time platform install. Run with a Nomad management token in NOMAD_TOKEN.
-# Required env: FLOTILA_IMAGE, FLOTILA_TOKEN
+# Required env: FLOTILA_IMAGE, FLOTILA_TOKEN (the root token: 32+ random characters;
+#   the control plane refuses to start without one)
 # DNS-01 / wildcards: nomad var put nomad/jobs/flotila-edge ... (see jobs/edge.nomad.hcl)
 # Optional: FLOTILA_DOMAIN (admin UI host), FLOTILA_REGISTRY (git builds: your own registry),
 #           REGISTRY_ADDRESS (IP:PORT, a private address of a node: flotila
@@ -41,7 +42,21 @@ if nomad acl policy list >/dev/null 2>&1; then
     -description "flotila control plane" flotila-cp acl/flotila-cp.hcl
 fi
 
-nomad var put -force nomad/jobs/flotila FLOTILA_TOKEN="$FLOTILA_TOKEN" >/dev/null
+# The root token: never empty (the control plane would not start), never in
+# a command line (ps) but through a 0600 file; other items of the variable
+# (metrics token, trusted proxies) are kept on a second run.
+case ${FLOTILA_TOKEN:-} in
+'' | *[[:space:]]*) echo "install.sh: FLOTILA_TOKEN must be set, without whitespace (32+ random characters)" >&2; exit 1 ;;
+esac
+tokfile=$(mktemp)
+trap 'rm -f "$tokfile"' EXIT
+printf '%s' "$FLOTILA_TOKEN" >"$tokfile"
+if cur=$(nomad var get -out json nomad/jobs/flotila 2>/dev/null); then
+  printf '%s' "$cur" | nomad var put -force -in json - FLOTILA_TOKEN=@"$tokfile" >/dev/null
+else
+  nomad var put nomad/jobs/flotila FLOTILA_TOKEN=@"$tokfile" >/dev/null
+fi
+rm -f "$tokfile"
 
 if [ -n "${RESTIC_REPOSITORY:-}" ]; then
   set --

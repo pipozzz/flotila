@@ -541,9 +541,7 @@ func newClientFrom(base, token string) *client {
 		if err != nil {
 			return nil, err
 		}
-		if c.token != "" {
-			req.Header.Set("Authorization", "Bearer "+c.token)
-		}
+		authorize(req.Header, c.token)
 		resp, err := streams.Do(req)
 		if err != nil {
 			return nil, err
@@ -603,9 +601,7 @@ func (c *client) doHeader(method, path string, body []byte, hdr map[string]strin
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
+	authorize(req.Header, c.token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -651,4 +647,17 @@ func (c *client) doJSON(method, path string, body, v any) error {
 		return err
 	}
 	return json.Unmarshal(out, v)
+}
+
+// authorize sets a request's credential: the token, and with
+// FLOTILA_BREAK_GLASS the reason a root token restricted to break-glass
+// use needs (docs/guide/hardening.md).
+func authorize(h http.Header, token string) {
+	if token == "" {
+		return
+	}
+	h.Set("Authorization", "Bearer "+token)
+	if v := strings.TrimSpace(os.Getenv("FLOTILA_BREAK_GLASS")); v != "" {
+		h.Set("X-Flotila-Break-Glass", v)
+	}
 }

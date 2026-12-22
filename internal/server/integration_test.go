@@ -21630,6 +21630,92 @@ envVarGroups:
 		}
 	})
 
+	run("hardening", func(t *testing.T) {
+		// rootReq: a root token request with a break-glass reason.
+		rootReq := func(method, path, reason string, body any) (int, map[string]any) {
+			t.Helper()
+			var rd io.Reader
+			if body != nil {
+				b, _ := json.Marshal(body)
+				rd = bytes.NewReader(b)
+			}
+			req, _ := http.NewRequest(method, hs.URL+path, rd)
+			req.Header.Set("Authorization", "Bearer "+itToken)
+			if reason != "" {
+				req.Header.Set("X-Flotila-Break-Glass", reason)
+			}
+			res, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer res.Body.Close()
+			var m map[string]any
+			json.NewDecoder(res.Body).Decode(&m)
+			return res.StatusCode, m
+		}
+		// Whatever happens, the root token and the edge are left as found.
+		t.Cleanup(func() {
+			rootReq("PUT", "/api/hardening", "it cleanup", map[string]any{"root_token": "full", "admin_allow": []string{}})
+			root.call("DELETE", "/api/users/ithard", nil)
+		})
+		h := root.must(200, "GET", "/api/hardening", nil)
+		if get(h, "root_token") != "full" || get(h, "dev") != false || get(h, "your_address") == nil {
+			t.Fatalf("hardening: %v", h)
+		}
+		// Break glass with an admin user: the root token needs a reason.
+		root.must(200, "PUT", "/api/users/ithard", map[string]any{"role": "admin", "password": "it-hardening-pw-1"})
+		h = root.must(200, "PUT", "/api/hardening", map[string]any{"root_token": "break_glass"})
+		if get(h, "root_token_restricted") != true {
+			t.Fatalf("restricted: %v", h)
+		}
+		if code, m := rootReq("GET", "/api/apps", "", nil); code != 401 || m["code"] != "break_glass_required" {
+			t.Fatalf("without a reason: %d %v", code, m)
+		}
+		if code, _ := rootReq("GET", "/api/apps", "x", nil); code != 401 {
+			t.Fatalf("a short reason: %d", code)
+		}
+		if code, m := rootReq("GET", "/api/hardening", "it: break-glass check", nil); code != 200 || m["root_token"] != "break_glass" {
+			t.Fatalf("with a reason: %d %v", code, m)
+		}
+		// The use is an event (the reason in it), the write names it in the audit.
+		if code, _ := rootReq("PUT", "/api/hardening", "it: back to full", map[string]any{"root_token": "full"}); code != 200 {
+			t.Fatalf("back to full: %d", code)
+		}
+		for q, want := range map[string]string{"root_token_used": "it: break-glass check", "audit&limit=20": "break glass: it: back to full",
+			"hardening_changed": "root token full"} {
+			for i := 0; ; i++ {
+				s.flushEvents()
+				evs := fmt.Sprint(root.must(200, "GET", "/api/events?type="+q, nil))
+				if strings.Contains(evs, want) {
+					break
+				}
+				if i == 20 {
+					t.Fatalf("%s: no %q in %v", q, want, evs)
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
+		}
+		root.must(200, "GET", "/api/apps", nil) // full again
+		// The admin allowlist: one without the caller (127.0.0.1 here) needs confirm.
+		out := root.must(409, "PUT", "/api/hardening", map[string]any{"admin_allow": []string{"198.51.100.0/24"}})
+		if get(out, "code") != "admin_lockout" {
+			t.Fatalf("lockout: %v", out)
+		}
+		root.must(422, "PUT", "/api/hardening", map[string]any{"admin_allow": []string{"private", "10.0.0.0/8"}})
+		h = root.must(200, "PUT", "/api/hardening", map[string]any{"admin_allow": []string{"private"}})
+		if fmt.Sprint(get(h, "admin_allow")) != "[private]" {
+			t.Fatalf("private: %v", h)
+		}
+		if v, _ := s.store.EdgeVarItem("ADMIN_ALLOW"); v != "private_ranges" {
+			t.Fatalf("edge item: %q", v)
+		}
+		root.must(200, "PUT", "/api/hardening", map[string]any{"admin_allow": []string{"198.51.100.0/24"}, "confirm": true})
+		h = root.must(200, "PUT", "/api/hardening", map[string]any{"admin_allow": []string{}})
+		if v, _ := s.store.EdgeVarItem("ADMIN_ALLOW"); v != "" || fmt.Sprint(get(h, "admin_allow")) != "[]" {
+			t.Fatalf("off: %q %v", v, h)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

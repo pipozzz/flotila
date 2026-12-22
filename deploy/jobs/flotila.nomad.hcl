@@ -3,7 +3,9 @@
 # no long-lived token. Bind the ACL policy first (see deploy/install.sh):
 #   nomad acl policy apply -namespace default -job flotila flotila-cp deploy/acl/flotila-cp.hcl
 #
-# Variable nomad/jobs/flotila: FLOTILA_TOKEN (API bearer token), optional
+# Variable nomad/jobs/flotila: FLOTILA_TOKEN (the root API token; required:
+# the control plane refuses to start without it; bootstrap.sh --rotate-token
+# replaces it, and this template restarts the replicas with it), optional
 # FLOTILA_METRICS_TOKEN (the scrape token of /metrics; else generated),
 # optional FLOTILA_TRUSTED_PROXIES (more proxies trusted to set
 # X-Forwarded-For for token IP allowlists, CIDRs space separated).

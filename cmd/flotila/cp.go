@@ -252,9 +252,7 @@ func (c *client) send(ctx context.Context, method, path string, body io.Reader) 
 	if err != nil {
 		return nil, err
 	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
-	}
+	authorize(req.Header, c.token)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/x-tar")
 	}

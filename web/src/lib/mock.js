@@ -3770,6 +3770,16 @@ const tokens = {
 }
 const tokenSettings = { max_days: 90 }
 const sessionPolicy = { idle_minutes: 60, max_hours: 0 }
+// Hardening (/api/hardening): the root token's mode and the admin allowlist.
+const hardening = {
+  root_token: 'full', admin_allow: ['203.0.113.0/24'], admin_domain: 'admin.example.com', edge_enforces: true,
+  your_address: '198.51.100.23', dev: false,
+  open_paths: ['/hooks/*', '/ping/*', '/badge/*', '/status/*', '/oncall/ical/*', '/ack/*', '/api/scim/*', '/healthz'],
+}
+const hardeningView = () => {
+  const admins = users.filter((u) => u.role === 'admin' && !u.disabled).length
+  return { ...structuredClone(hardening), admins, root_token_restricted: hardening.root_token === 'break_glass' && admins > 0 }
+}
 // scopes as the server writes them: known names, once, in this order.
 const mockScopeOrder = ['read', 'deploy', 'env', 'logs', 'exec', 'db', 'admin']
 function mockScopes(list) {
@@ -4866,6 +4876,28 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
       Object.assign(rateCustom, next)
     }
     return rateView()
+  }
+  if (p === '/api/hardening') {
+    if (method === 'PUT') {
+      const b = body ?? {}
+      if (b.root_token !== undefined && !['full', 'break_glass'].includes(b.root_token)) fail(422, 'root_token: "full" or "break_glass"')
+      if (b.root_token === 'break_glass' && !hardeningView().admins) fail(422, 'root_token: break_glass needs an enabled admin user first')
+      let allow
+      if (b.admin_allow !== undefined) {
+        allow = [...new Set(b.admin_allow.flatMap((v) => String(v).split(/[\s,]+/)).filter(Boolean))]
+        if (allow.includes('private') && allow.length > 1) fail(422, 'admin_allow: "private" stands alone')
+        if (allow.length > 20) fail(422, 'admin_allow: at most 20 ranges')
+        const bad = allow.find((v) => v !== 'private' && !/^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(v))
+        if (bad) fail(422, `admin_allow: "${bad}" is not an IPv4/IPv6 address or CIDR range`)
+        allow = allow.map((v) => (v === 'private' || v.includes('/') ? v : `${v}/${v.includes(':') ? 128 : 32}`)).sort()
+        const me = hardening.your_address
+        const inside = !allow.length || allow.some((v) => v === `${me}/32` || (v.endsWith('/24') && me.startsWith(v.split('.').slice(0, 3).join('.') + '.')))
+        if (!b.confirm && !inside) fail(409, `admin_allow leaves out your own address (${me}): you would lose the admin UI from here; add it, or send confirm to save anyway (the way back: bootstrap.sh --admin-allow off on the first node)`, { code: 'admin_lockout' })
+      }
+      if (b.root_token !== undefined) hardening.root_token = b.root_token
+      if (allow) hardening.admin_allow = allow
+    }
+    return hardeningView()
   }
   if (p === '/api/sessions/policy') {
     if (method === 'PUT') {
@@ -6504,6 +6536,9 @@ const evLog = (() => {
     add(b + 120, { type: 'backup_failed', project: 'shop', name: 'shop--production--orders', detail: 'the scheduled backup did not finish; see job flotila-backup-shop--production--orders/periodic-1765' })
     audit(b + 60, 'peter', 'LOGIN', '/api/login', 200, '', '', 'password sign-in')
   }
+  add(2 * 1440 + 30, { type: 'hardening_changed', user: 'peter', name: 'hardening', detail: 'root token break_glass, admin allowlist 203.0.113.0/24' })
+  add(1440 + 15, { type: 'root_token_used', user: 'root', name: 'root', detail: 'the root token was used from 198.51.100.23 (GET /api/me): SSO provider down, ticket OPS-4711' })
+  audit(1440 + 12, 'root', 'PUT', '/api/sso/providers/okta', 200, '', '', 'via root; break glass: SSO provider down, ticket OPS-4711')
   out.sort((a, b) => a.time.localeCompare(b.time))
   return out.map((e, i) => ({ seq: 4200 + i + 1, ...e }))
 })()

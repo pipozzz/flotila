@@ -416,3 +416,16 @@ func TestAppsBulk(t *testing.T) {
 		t.Fatal("no apps accepted")
 	}
 }
+
+func TestAuthorizeBreakGlass(t *testing.T) {
+	h := http.Header{}
+	authorize(h, "")
+	if len(h) != 0 {
+		t.Fatalf("no token: %v", h)
+	}
+	t.Setenv("FLOTILA_BREAK_GLASS", " SSO is down ")
+	authorize(h, "tok")
+	if h.Get("Authorization") != "Bearer tok" || h.Get("X-Flotila-Break-Glass") != "SSO is down" {
+		t.Fatalf("headers: %v", h)
+	}
+}

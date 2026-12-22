@@ -158,7 +158,9 @@ join command made for it (introduction tokens are bound to a pool):
 `--join-command --node-pool batch` prints one with `--client --node-pool batch`. New nodes can also come
 from [cluster autoscaling](/guide/autoscaling). Re-running is
 safe and changes only what differs. Secrets and tokens: `/etc/flotila`
-(root only).
+(root only). Before production, read [Hardening](/guide/hardening):
+`--rotate-token` replaces the root token, `--admin-allow CIDR,...|private|off`
+limits who reaches the admin UI.
 
 ### Security and details
 

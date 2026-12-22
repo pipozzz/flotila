@@ -11,6 +11,10 @@
   let userEl = $state()
   let codeEl = $state()
   let token = $state('')
+  // The root token restricted to break-glass use: a reason is asked for.
+  let needReason = $state(false)
+  let reason = $state('')
+  let reasonEl = $state()
   let username = $state('')
   let password = $state('')
   // Second step of a password sign-in with 2FA on.
@@ -34,11 +38,22 @@
 
   async function submit(e) {
     e.preventDefault()
+    // The reason travels in a header: browsers send only Latin-1 there and
+    // the server wants UTF-8, so plain ASCII it is.
+    if (mode === 'token' && needReason && /[^\x20-\x7e]/.test(reason.trim())) {
+      error = 'Write the reason in plain ASCII (no diacritics): it is sent in a request header.'
+      await tick(); reasonEl?.focus()
+      return
+    }
     busy = true; error = ''
     try {
-      session.me = mode === 'token' ? await api.tokenLogin(token.trim()) : await api.login(username, password, needCode ? code.trim() : undefined)
+      session.me = mode === 'token' ? await api.tokenLogin(token.trim(), needReason ? reason.trim() : '') : await api.login(username, password, needCode ? code.trim() : undefined)
     } catch (err) {
-      if (mode === 'password' && err.status === 401 && err.body?.totp_required) {
+      if (mode === 'token' && err.status === 401 && err.body?.code === 'break_glass_required') {
+        if (needReason) error = err.message
+        needReason = true
+        await tick(); reasonEl?.focus()
+      } else if (mode === 'password' && err.status === 401 && err.body?.totp_required) {
         needCode = true; code = ''; pk2fa = err.body.passkey ?? null
         await tick(); codeEl?.focus()
       } else {
@@ -63,7 +78,7 @@
     } finally { busy = false }
   }
   async function switchMode() {
-    mode = mode === 'token' ? 'password' : 'token'; error = ''; needCode = false
+    mode = mode === 'token' ? 'password' : 'token'; error = ''; needCode = false; needReason = false; reason = ''
     await tick()
     ;(mode === 'token' ? tokenEl : userEl)?.focus()
   }
@@ -142,6 +157,13 @@
           <label for="t" class="mb-1.5 block text-[13px] font-medium">API token</label>
           <input id="t" bind:this={tokenEl} class="input mono" type="password" bind:value={token} autocomplete="off" spellcheck="false" placeholder="flt_… or FLOTILA_TOKEN" required />
           <p class="mt-1.5 text-[12.5px] text-faint">Kept for this browser tab only. On a fresh install, sign in with <code>FLOTILA_TOKEN</code> and add users.</p>
+          {#if needReason}
+            <div class="mt-4 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2.5">
+              <label for="bg" class="mb-1.5 flex items-center gap-1.5 text-[13px] font-medium"><Icon name="alert" class="size-3.5 text-warn" />Break-glass reason</label>
+              <input id="bg" bind:this={reasonEl} class="input" bind:value={reason} maxlength="200" autocomplete="off" placeholder="SSO is down, no admin can sign in" required />
+              <p class="mt-1.5 text-[12.5px] text-muted">The root token is for emergencies only on this cluster. Your reason, address and every change are recorded, and the admins are notified.</p>
+            </div>
+          {/if}
         </div>
       {:else if needCode}
         <div class="mt-8">

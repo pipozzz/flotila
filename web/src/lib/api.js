@@ -18,6 +18,25 @@ export function setToken(t) {
   try { t ? sessionStorage.setItem('flotila-token', t) : sessionStorage.removeItem('flotila-token') } catch {}
 }
 
+// The reason a root token restricted to break-glass use must give
+// (X-Flotila-Break-Glass), kept with the token for this tab.
+let breakGlass = ''
+try { breakGlass = sessionStorage.getItem('flotila-break-glass') || '' } catch {}
+export const apiBreakGlass = () => breakGlass
+export function setBreakGlass(r) {
+  breakGlass = r
+  try { r ? sessionStorage.setItem('flotila-break-glass', r) : sessionStorage.removeItem('flotila-break-glass') } catch {}
+}
+
+// A websocket's subprotocols: browsers cannot set headers on one, so the
+// token and a break-glass reason (base64url) travel as subprotocols.
+export function wsProtocols() {
+  if (!token) return ['flotila']
+  const p = ['flotila', `bearer.${token}`]
+  if (breakGlass) p.push(`breakglass.${btoa(String.fromCharCode(...new TextEncoder().encode(breakGlass))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`)
+  return p
+}
+
 let onUnauthorized = () => {}
 export const setUnauthorizedHandler = (fn) => (onUnauthorized = fn)
 let onReadOnly = () => {}
@@ -44,7 +63,7 @@ export const freezeOverridden = () => overrideFreeze
 async function req(method, path, body, { raw = false, signal, text = false, blob = false, ifMatch } = {}) {
   if (overrideFreeze && method !== 'GET') path += `${path.includes('?') ? '&' : '?'}override_freeze=true`
   if (isMock) {
-    try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch }) }
+    try { return await (await import('./mock.js')).handle(method, path, body, { raw, signal, token, ifMatch, breakGlass }) }
     catch (e) {
       if (e.status === 503 && /^read-only: /.test(e.message)) throw readOnlyError(e.message, 30, e.body)
       if (e.status === 412) e.conflict = { etag: e.body?.etag ?? '' }
@@ -53,9 +72,10 @@ async function req(method, path, body, { raw = false, signal, text = false, blob
   }
   const headers = body !== undefined ? { 'Content-Type': blob ? (body.type || 'application/octet-stream') : text ? 'application/yaml' : 'application/json' } : {}
   if (token) headers.Authorization = `Bearer ${token}`
+  if (token && breakGlass) headers['X-Flotila-Break-Glass'] = breakGlass
   if (ifMatch) headers['If-Match'] = ifMatch
   const r = await fetch(path, { method, signal, headers, body: body === undefined ? undefined : text || blob ? body : JSON.stringify(body) })
-  if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); onUnauthorized() }
+  if (r.status === 401 && !path.startsWith('/api/login')) { setToken(''); setBreakGlass(''); onUnauthorized() }
   if (!r.ok) {
     let msg = r.statusText, data
     try { data = await r.json(); msg = data.error ?? msg } catch {}
@@ -109,12 +129,14 @@ export const api = {
   // Sign-in buttons: [{name, title, kind}]. The button itself is a plain link
   // to /api/sso/<name>/login (the provider redirects back to the server).
   sso: () => req('GET', '/api/sso'),
-  // Checks the token against /api/me before keeping it.
-  tokenLogin: async (t) => {
-    setToken(t)
-    try { return await req('GET', '/api/me') } catch (e) { setToken(''); throw e }
+  // Checks the token against /api/me before keeping it. reason: the
+  // break-glass reason a restricted root token needs (401 with code
+  // break_glass_required without one).
+  tokenLogin: async (t, reason = '') => {
+    setToken(t); setBreakGlass(reason)
+    try { return await req('GET', '/api/me') } catch (e) { setToken(''); setBreakGlass(''); throw e }
   },
-  logout: () => { setToken(''); return req('POST', '/api/logout') },
+  logout: () => { setToken(''); setBreakGlass(''); return req('POST', '/api/logout') },
 
   projects: () => req('GET', '/api/projects'),
   // One project as in the list, with its "etag" (for putProject's ifMatch).
@@ -768,6 +790,10 @@ export const api = {
   // (null or left out = the default). Counted per replica.
   rateLimits: () => req('GET', '/api/rate-limits'),
   putRateLimits: (body) => req('PUT', '/api/rate-limits', body),
+  // Root token mode and the admin allowlist (admin). A 409 with code
+  // admin_lockout: the list leaves out the caller; again with confirm.
+  hardening: () => req('GET', '/api/hardening'),
+  putHardening: (body) => req('PUT', '/api/hardening', body),
   // The cluster's two-factor policy { enabled, roles ([] = everyone), grace_days,
   // exempt_sso, since } (admin to change). A session past it without a second
   // factor gets 403 {code: '2fa_required'} outside enrolling.

@@ -3,7 +3,8 @@
 Sign in with a user's password (session cookie, used by the UI) or send
 `Authorization: Bearer <token>`: a user's API token (`flt_…`) or
 `FLOTILA_TOKEN`, the install token (full access; use it to create the first
-admin, then keep it as break-glass).
+admin, then keep it as break-glass: [Hardening](/guide/hardening) restricts
+it to emergencies and rotates it).
 
 | Role | Can |
 |---|---|
@@ -463,7 +464,7 @@ off, otherwise 10-100000 requests a minute. Replicas re-read the limits
 within 30 seconds. The card also lists the credentials this replica
 refused lately.
 
-Never limited: the root token (`FLOTILA_TOKEN`), dev mode without users,
+Never limited: the root token (`FLOTILA_TOKEN`), dev mode (`FLOTILA_DEV=true`) without users,
 and flotila's own in-process calls (environment copies, `flotila apply`,
 approvals replayed, templates). Tools of the [MCP endpoint](/guide/mcp)
 count as the caller's requests. The edge's own calls (`/_flotila/...`:
