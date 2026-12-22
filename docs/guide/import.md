@@ -35,7 +35,7 @@ Common to both:
   environment; in the UI, replace them before planning.
 - **Data is not migrated** by the import: databases start empty. Fill
   each from the old one by URL with an [import of an external
-  database](/guide/databases#importing-an-external-database)
+  database](/guide/database-backups#importing-an-external-database)
   (`flotila db import`).
 - `${NAME}` in a value is written as `$${NAME}` so that it stays text.
 

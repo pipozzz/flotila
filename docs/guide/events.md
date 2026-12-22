@@ -31,8 +31,8 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `node_maintenance` | a [node maintenance window](/guide/cluster#scheduled-maintenance) started, ended or could not start (`name`: the node) |
 | `health_check_failed` | a [platform health check](/guide/cluster#health-checks) turned to fail |
 | `audit_stream_failed` | an [audit stream sink](#audit-log-streaming) failed three times in a row (once per failure period), or events left the log before a sink got them (`name`: the sink) |
-| `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/databases#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
-| `backup_repository_changed` | an admin set, changed or removed the [backup repository](/guide/databases#the-backup-repository) (`detail`: the address, a password in it masked) |
+| `backup_key_rotation_started`, `backup_key_rotated`, `backup_key_rotation_failed` | an admin started a [key rotation](/guide/database-backups#rotating-a-repository-s-key) of a backup repository (`name`: `primary` or `copy`), it finished (the old and new key IDs in `detail`) or failed while adding the new key (the error) |
+| `backup_repository_changed` | an admin set, changed or removed the [backup repository](/guide/database-backups#the-backup-repository) (`detail`: the address, a password in it masked) |
 | `jobs_rerendered` | after an upgrade (or Re-render now), backup, drill or WAL jobs were [re-registered](/guide/upgrading#platform-jobs) or could not be: `name` is the version, the jobs in `detail` |
 | `app_sleep`, `app_wake` | a service [went to sleep or woke up](/guide/sleeping) |
 | `app_paused`, `app_resumed` | an app was [paused or resumed](/guide/pausing) |
@@ -45,17 +45,17 @@ an HTTP endpoint. External systems can react without polling the whole API.
 | `approval_requested`, `approval_partial`, `approval_decided` | a change in a [protected environment](/guide/approvals) waits, got one of several required approvals, or was approved, rejected or expired |
 | `build_skipped` | a push changed no file under a git app's [watch paths](/guide/builds#watch-paths): the commit and the reason in `detail` |
 | `file_copy` | files were copied to or from an instance ([`flotila cp`](/guide/cli#copying-files)): who, which app or database, the direction, path and bytes in `detail` (never the content), `recording` when recorded |
-| `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/databases#automatic-failover) |
-| `db_rotated`, `db_rotation_failed` | a database's [password rotation](/guide/databases#password-rotation) finished or failed |
-| `db_refreshed` | a database was [refreshed](/guide/databases#refresh-from-another-database) from another one |
+| `db_failover` | a postgres database's replica was promoted by [automatic failover](/guide/database-replicas#automatic-failover) |
+| `db_rotated`, `db_rotation_failed` | a database's [password rotation](/guide/database-users#password-rotation) finished or failed |
+| `db_refreshed` | a database was [refreshed](/guide/database-backups#refresh-from-another-database) from another one |
 | `db_refresh_failed` | a database's refresh from another one failed |
-| `db_imported` | a database was [imported](/guide/databases#importing-an-external-database) from an external one |
+| `db_imported` | a database was [imported](/guide/database-backups#importing-an-external-database) from an external one |
 | `db_import_failed` | a database's import from an external one failed or was cancelled |
 | `app_idle` | an app had no requests, deploys or CPU use over the project's window ([idle apps](/guide/costs#idle-apps)); again once per window it stays idle |
-| `db_update_available` | a newer tag of a database's series was found ([minor version updates](/guide/databases#minor-version-updates)) |
+| `db_update_available` | a newer tag of a database's series was found ([minor version updates](/guide/database-replicas#minor-version-updates)) |
 | `db_updated`, `db_update_failed` | a database's minor version update finished or failed |
-| `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/databases#maintenance) failed |
-| `db_upgrade`, `db_upgrade_failed` | a [major version upgrade](/guide/databases#major-version-upgrades) started, was copied and checked, or failed |
+| `db_maintenance_failed` | a postgres database's scheduled [VACUUM (ANALYZE)](/guide/database-insights#maintenance) failed |
+| `db_upgrade`, `db_upgrade_failed` | a [major version upgrade](/guide/database-replicas#major-version-upgrades) started, was copied and checked, or failed |
 | `node_down`, `service_down`, `crash_loop`, `memory_high`, `disk_high`, `error_rate`, `latency_high`, `check_down`, `cert_expiring`, `slo_fast_burn`, `slo_slow_burn`, `secret_stale`, `volume_high`, `quota_exceeded`, `db_wraparound`, `db_connections`, `db_long_transaction`, `db_replication_lag`, `cron_missed`, `cron_slow`, `backup_check_failed`, `dns_record_failed` | an [alert](/guide/notifications#alerts) fired, or cleared (`"resolved": true`) |
 
 Everything except `audit` comes from the same loop that sends

@@ -1,5 +1,55 @@
 # Edge, TLS & DNS
 
+The **edge** is Caddy, running as a system job on the nodes with the meta
+`flotila_edge=true`. It is the only part of flotila on the internet's
+path: it gets and renews the TLS certificates, routes each domain to the
+healthy instances of its service (read from the Consul catalog, so a deploy
+or a failed node changes the routes within seconds), and applies what a
+service asks for on the way: redirects, access rules, rate limits, a
+firewall, headers, CORS, limits and error pages. Apps never handle TLS or
+public ports themselves.
+
+```
+ visitor ──https──► edge node (Caddy, meta flotila_edge=true)
+                      │  TLS certificate for the domain
+                      │  the service's rules: redirects, access, rate limit,
+                      │  firewall, headers, CORS, limits, error pages
+                      ▼
+                    healthy instances of the service (Consul catalog)
+```
+
+Everything is set on the service, so it travels with the app through
+`flotila.yaml`, environment copies and previews:
+
+```json
+"services": [{
+  "name": "web", "port": 8080,
+  "domains": ["shop.example.com"],
+  "redirect_from": ["www.shop.example.com"],
+  "rate_limit": {"requests": 100, "per": "1m", "paths": ["/api/*", "/login"]},
+  "waf": {"mode": "detect", "paranoia": 1},
+  "headers": {"remove": ["Server", "X-Powered-By"], "security": {"hsts_max_age": 31536000}},
+  "limits": {"max_body": "10MB"}
+}]
+```
+
+| Section | For |
+| --- | --- |
+| [TLS certificates](#tls-certificates) | ACME over HTTP-01 or DNS-01, wildcards, and [your own certificates](#own-certificates) |
+| [The Edge page](#the-edge-page) | nodes, certificates, routes and settings in one place |
+| [Routing](#routing) | [several services on one domain](#several-services-on-one-domain), [redirects and rewrites](#redirects-and-rewrites), [response headers](#response-headers), [CORS](#cors), [limits and timeouts](#limits-and-timeouts), [maintenance and error pages](#maintenance-and-error-pages) |
+| [Access control](#access-control) | [IP allowlists and basic auth](#access-rules-redirects-ip-allowlist-basic-auth), [sign-in with flotila](#sign-in-with-flotila), [client certificates](#client-certificates), [rate limiting](#rate-limiting), the [web application firewall](#web-application-firewall), [CrowdSec](#crowdsec) |
+| [TCP and UDP services](#tcp-and-udp-services) | databases, game servers and other protocols on ports 10000-10999 |
+| [In front of the edge](#in-front-of-the-edge) | [a CDN or load balancer](#behind-a-cdn-or-load-balancer) and [edge DNS](#edge-dns) records for the edge nodes |
+
+## TLS certificates
+
+Caddy gets a certificate for every domain over ACME (Let's Encrypt by default). By
+default it proves a domain over HTTP-01, which needs the domain's DNS to
+point at the edge already; with DNS-01 it proves domains through your DNS
+provider's API instead, which also allows wildcard certificates. The
+settings are keys of the edge's variable:
+
 ```sh
 # build the edge image (add DNS providers via DNS_MODULES)
 docker build -t registry.example.com/flotila-caddy deploy/caddy
@@ -19,6 +69,59 @@ Without any DNS settings Caddy uses HTTP-01. Details in [Design](/reference/desi
 
 A cluster that hosts other people's domains can require each project to prove a domain
 with a TXT record first: [Custom domains](/guide/domains).
+
+### Own certificates
+
+Some domains need a certificate from a company CA or a purchased one
+instead of Let's Encrypt. A project's admin uploads it on the project's
+**Certificates** card (paste the PEM or pick the files), or through the API:
+
+```sh
+curl -X POST https://admin.example.com/api/projects/shop/certificates \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d "$(jq -n --rawfile c fullchain.pem --rawfile k key.pem \
+        '{certificate: $c, key: $k, domains: ["shop.example.com"]}')"
+```
+
+- **certificate**: the PEM chain, the server's certificate first, then
+  each intermediate (each signed by the next); the root may be left out.
+- **key**: its private key, unencrypted PEM (RSA of at least 2048 bits,
+  ECDSA or Ed25519). Decrypt one with `openssl pkey -in key.pem -out plain.pem`.
+- **domains**: the names it is for, each covered by the certificate's DNS
+  names; `*.example.com` is a wildcard. Without it: the certificate's own names.
+
+flotila checks it before storing it: the key matches the certificate, the
+chain is in order, the names are covered, and it has not expired; it shows
+the subject, issuer, names, expiry and SHA-256 fingerprint. A project may
+only upload certificates for names it may use: with
+[domain verification](/guide/domains) on, a verified claim of the project
+(or a name it already serves) for each; and never for a site another
+project serves, or a name another project's certificate has.
+
+The edge serves a site with the uploaded certificate for its name or,
+failing that, for the wildcard of its parent (`a.example.com` →
+`*.example.com`, one label only); everything else keeps ACME. Of two
+certificates for one name (a renewal uploaded before the old one is
+removed) the one that expires last wins. Removing one gives its sites back
+to ACME.
+
+- **Storage**: the chain and key are in the Nomad variable
+  `nomad/jobs/flotila-edge/caddy`, which only the edge's Caddy tasks can
+  read (Nomad encrypts variables at rest); the API never returns the key.
+  The edge renders each into its secrets directory and reloads Caddy
+  within moments of a change, without a restart.
+- **Limits**: 16 KiB per certificate with its key, 16 certificates and
+  56 KiB for the whole cluster (one Nomad variable holds them all).
+- **Expiry**: uploaded certificates do not renew. The `cert_expiring`
+  [alert](/guide/notifications#alerts) fires 14 days before the end (and
+  once expired), the Edge page and the certificates
+  [health check](/guide/cluster#health-checks) mark them, and project digests list them.
+  Upload the renewed one, then remove the old one.
+- The edge job must be the one of this release (an older one ignores
+  uploads; the Edge page shows them as *pending*): update it on the
+  **Components** page.
+- A wildcard certificate also covers a name below it that another project
+  starts to serve later, unless that name has a certificate of its own.
 
 ## The Edge page
 
@@ -55,7 +158,11 @@ The same through the API: `GET /api/edge`, `GET /api/edge/routes`,
 `GET /api/edge/certificates[?refresh=true]`, `GET /api/edge/waf`,
 `PUT /api/edge/settings`.
 
-## Several services on one domain
+## Routing
+
+How requests for a domain reach a service, and what the edge changes on the way.
+
+### Several services on one domain
 
 A web service's `path` gives it only a prefix of its domains, so one domain
 can be shared by services of one app, or by apps of one project (app →
@@ -100,153 +207,68 @@ The edge job must be the one from this release (update it on the
 Components page) before a service gets a path: an older edge renders one
 site per service and fails to load two for one domain.
 
-## Access rules: redirects, IP allowlist, basic auth
+### Redirects and rewrites
 
-A web service can ask the edge to do more than proxy to it (see also
-[rate limiting](#rate-limiting)). In the UI: app →
-Edit → a service → **Access**.
-
-```json
-"services": [{
-  "name": "web", "port": 8080,
-  "domains": ["shop.example.com"],
-  "redirect_from": ["www.shop.example.com", "shop.example.org"],
-  "allow_ips": ["203.0.113.0/24", "198.51.100.7"],
-  "basic_auth": [{"user": "qa", "password": "a long password"}]
-}]
-```
-
-- `redirect_from`: these domains answer with a permanent redirect (308) to
-  the service's first domain, path and query kept. Each gets its own
-  certificate. Up to 10.
-- `allow_ips`: IP addresses or CIDR ranges (IPv4 or IPv6); a request from
-  anywhere else gets `403 forbidden`, before any password prompt. Addresses
-  are stored as ranges (`198.51.100.7` → `198.51.100.7/32`). Behind a CDN
-  or load balancer, set [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer)
-  so the rule checks the visitor's address, not the proxy's.
-- `basic_auth`: users the browser asks for (up to 10). The password (8 to
-  72 characters) is stored only as a bcrypt hash: `GET` returns
-  `password_hash`, never the password. Sending a user back with its
-  `password_hash`, or without a password, keeps it; the same password again
-  (Terraform) keeps the same hash, so the job does not change.
-
-All three need a domain, and apply to every domain of the service. The rules
-travel with the service's Consul registration (meta and tags), so they keep
-working when the control plane is down, like the routes themselves.
-Terraform: the same attributes on a `flotila_app` service (`password` is
-sensitive).
-
-## Sign-in with flotila
-
-Internal tools (an admin panel, Grafana, a staging site) often need "only
-our people", and basic auth means shared passwords. With `sign_in`, the
-edge lets through only flotila users who can see the app's project, with
-whatever sign-in they use for flotila: password with 2FA, passkeys or
-[single sign-on](/guide/sign-in). In the UI: app → Edit → a service →
-**Access** → **Sign in with flotila**.
+A web service can have the edge redirect old paths or change the path the
+app gets (app → Edit → a service → **Redirects and rewrites**), without
+code in the app:
 
 ```json
-"services": [{
-  "name": "web", "port": 3000,
-  "domains": ["grafana.example.com"],
-  "sign_in": {"teams": ["ops"], "users": ["ann"]}
-}]
+"redirects": [
+  {"from": "/old-pricing", "to": "/pricing"},
+  {"from": "/blog/*", "to": "https://blog.example.com/{path}", "code": 308}
+],
+"rewrites": [
+  {"from": "/v1/*", "to": "/api/v1/{path}"},
+  {"from": "/healthz", "to": "/internal/health"}
+]
 ```
 
-- `sign_in: {}` lets in every user with at least the viewer role in the
-  project (account role, a [project binding](/guide/access) or a team's).
-- `teams` and `users` narrow it: a user must also be in one of the teams
-  or among the users. Admins always get through.
-- The app gets the user's name in the `X-Flotila-User` request header
-  (the edge removes any the client sends), so it can skip its own login.
-- It cannot be combined with `basic_auth`, and needs a domain.
+- `from`: a path (`/old-pricing`) or a prefix ending in `*` (`/blog/*`
+  matches `/blog/` and everything below it, not `/blog` itself: add a
+  rule for that). Matched without regard to case, like
+  [path routing](#several-services-on-one-domain), against the path as the
+  visitor sends it. Letters, digits and `. _ ~ ! $ & ' ( ) + , ; = : @ / -`;
+  no `%`, spaces, quotes or braces; `*` only at the end; not under
+  `/_flotila`.
+- `to`: for a redirect a path or an `http(s)://` URL (a query and fragment
+  may follow), for a rewrite a path (no query, `%` or `*`). `{path}` in it,
+  once, is what the `*` matched: `/blog/2024/hello` →
+  `https://blog.example.com/2024/hello`. No other braces.
+- `code` (redirects): `301` (default), `302`, `307` or `308`.
+- At most 100 redirects and rewrites together (and about 3000 characters
+  of rules, which the edge carries in the service's Consul metadata).
 
-How it works: the edge asks the control plane about each request (Caddy's
-`forward_auth` to `/_flotila/auth/check`). Without a valid cookie, a page
-load goes to flotila's own domain (`/_flotila/auth/start`), which signs the
-user in first when needed, then comes back to the app's domain with a
-one-minute code (`/_flotila/auth/callback`) that becomes a cookie for that
-domain. The cookie lasts 12 hours; a disabled user, a new password or role
-ends it within 30 seconds. `/_flotila/auth/logout` on the app's domain
-signs out of it. Requests other than GET get 401 instead of a redirect.
+How the edge applies them, inside the service's route:
 
-flotila needs to know its own address: the control plane's `domain`
-(the edge passes it along), or `FLOTILA_PUBLIC_URL`. Unlike the other
-access rules, this one needs the control plane at request time: while no
-replica runs, the edge answers 503 for these services.
+- After the access rules (maintenance, IP allowlist, rate limit, WAF,
+  sign-in or basic auth), so a protected service does not reveal where its
+  paths lead. Response headers and CORS apply to the redirects too.
+- Redirects first: the first rule that matches answers, and the request
+  never reaches the app (also while no instance is healthy). The visitor's
+  query string is not carried over to the target.
+- Then the rewrites, in order: each one sees the path the ones before it
+  left, so rules can chain. The query string stays. The app sees only the
+  new path (its access log too).
+- With [several services on one domain](#several-services-on-one-domain)
+  each service has its own rules and only sees requests for its path:
+  `from` starts with the service's `path` (`/api/old/*` for a service at
+  `/api`). Rules run before `strip_prefix`: a rewrite's `to` under the
+  prefix has it removed like any request, one outside it reaches the app
+  as it is.
 
-## Rate limiting
+A [static site](/guide/builds#static-sites) has `source.static.redirects`
+of the same shape (`from`, `to`, `code`), served by the site's own Caddy in
+the container (`{path}` there is the whole path). The service's
+`redirects` run at the edge for any web service and can carry the matched
+rest; use them for apps, or when the rules should not need a new build.
 
-A web service can cap how many requests each client IP sends to its
-domains (app → Edit → a service → **Access** → Rate limit):
+The Edge page's routes show the number of redirects and rewrites, and the
+rules when you point at them. Any edge image works: the edge uses only
+Caddy's built-in `path_regexp` matcher and the `redir` and `rewrite`
+directives.
 
-```json
-"rate_limit": {"requests": 100, "per": "1m", "paths": ["/api/*", "/login"]}
-```
-
-- `requests` per `per` (a window of whole seconds, `1s` to `24h`; `60s`
-  is stored as `1m`), from 1 to 1,000,000.
-- `paths` (optional, up to 10): only requests to these are counted and
-  limited; Caddy path patterns: an exact path, or `*` at the start or the
-  end (`/api/*`, `*.php`). Without `paths`, every request counts.
-- Over the limit the edge answers `429 Too Many Requests` with
-  `Retry-After` (seconds until the window lets the next one through),
-  after the IP allowlist and before basic auth, so a password prompt cannot
-  be hammered either.
-- The client is the visitor's address: behind a CDN set
-  [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer), or every visitor
-  shares the CDN's few addresses and its limit.
-- Each edge node counts on its own (a sliding window in its memory): with
-  DNS spreading clients over 3 edge nodes, a client that switches between
-  them gets up to 3 times the limit. A restart of the edge starts the
-  counts over.
-
-The Edge page's routes show the limit and how many requests to the domain
-were answered `429` in the last hour (from the edge's metrics in the
-autoscaler's Prometheus; the app's own 429 answers count too). The edge
-image needs the `caddy-ratelimit` module: edge image `2.11-4` and later
-(update the edge on the Components page).
-
-## Web application firewall
-
-A web service can have the edge filter its requests with the
-[OWASP Core Rule Set](https://coreruleset.org/) (CRS) through
-[Coraza](https://coraza.io/) (app → Edit → a service → **Access** → Web
-application firewall):
-
-```json
-"waf": {"mode": "detect", "paranoia": 1, "exclude": [942100]}
-```
-
-- `mode`: `detect` only logs what the rules match; `block` answers
-  `403 Forbidden` to a request whose anomaly score reaches the CRS
-  threshold (5: one critical match). Start with `detect`, watch the
-  matches for a few days of real traffic, exclude the rules that misfire
-  for the app, then switch to `block`.
-- `paranoia`: the CRS paranoia level, 1 (default) to 4. Higher levels add
-  rules that catch more attacks and misfire more often on normal traffic.
-- `exclude`: rule IDs (up to 100) removed for this service, e.g. `942100`
-  when a field of the app legitimately holds SQL-like text.
-- The WAF runs after the IP allowlist and the rate limit and before basic
-  auth. Request bodies are checked up to 12.5 MB; a larger body (an
-  upload) passes with its first part checked. Responses are not inspected,
-  so streamed responses (server-sent events, live logs) stay streamed.
-- Each service with a firewall loads the rule set into every edge node
-  (about 20 MB of memory each; services with the same mode, paranoia and
-  exclusions share one), and every request costs some CPU at the edge. The
-  edge job reserves 256 MB: with many different settings, raise its
-  `memory` in `deploy/jobs/edge.nomad.hcl`.
-
-The Edge page lists what the WAF matched, read from the end of every edge
-node's log: per domain the requests it **blocked**, the ones it **would
-block** (detect mode) and the ones that matched a rule without reaching the
-threshold, with each domain's most matched rules (the candidates for
-`exclude`), and the newest 100 requests with their rules. The log is
-Caddy's own on each node, so after an edge restart the list starts over.
-The edge image needs the `coraza-caddy` module: edge image `2.11-5` and
-later (update the edge on the Components page).
-
-## Response headers
+### Response headers
 
 A web service can have the edge set or remove headers on its responses
 (app → Edit → a service → **Response headers**), for headers the app
@@ -289,7 +311,7 @@ Headers apply to every domain of the service. The Edge page's routes show
 how many headers each domain gets and whether the security preset is on.
 Any edge image works: Caddy's `header` directive is built in.
 
-## CORS
+### CORS
 
 A web service can have the edge handle cross-origin requests from
 browsers (app → Edit → a service → **CORS**), so a frontend on another
@@ -348,7 +370,7 @@ The response headers of the service cannot set or remove
 the allowed origins. Any edge image works: the edge uses only Caddy's
 built-in matchers and the `header` and `respond` directives.
 
-## Limits and timeouts
+### Limits and timeouts
 
 A web service can cap the size of request bodies and set the edge's
 timeouts toward its instances (app → Edit → a service → **Limits and
@@ -398,7 +420,144 @@ should send their length (browsers and most HTTP clients do).
 The Edge page's routes show a service's limits. Any edge image works: the
 edge uses Caddy's built-in `request_body` and `reverse_proxy` timeouts.
 
-## Client certificates
+### Maintenance and error pages
+
+The edge can answer for a web service itself. In the UI: app → Edit → a
+service → **Maintenance & error pages**; the app page has a
+**Maintenance** button per service, the CLI `flotila maintenance on|off`.
+
+```json
+"services": [{
+  "name": "web", "port": 8080,
+  "domains": ["shop.example.com"],
+  "maintenance": {
+    "enabled": true,
+    "message": "We are moving to a new database. Back at 14:00.",
+    "allow_ips": ["203.0.113.0/24"]
+  },
+  "error_pages": {
+    "502": "The shop answered with an error. Please try again.",
+    "503": "The shop is starting up. Try again in a minute.",
+    "504": "The shop is taking too long. Please try again."
+  }
+}]
+```
+
+- `maintenance`: while `enabled`, every request gets a maintenance page
+  (`503`, `Retry-After: 300`, not cached) with the `message` (plain text, up
+  to 300 characters; without one a generic message). Clients in
+  `allow_ips` still reach the app, so you can check it before opening it
+  again; the service's own `allow_ips` and basic auth still apply to them.
+  The instances keep running: switching maintenance changes only the
+  service's Consul registration, so nothing restarts. `enabled: false`
+  keeps the message and addresses for next time.
+- `error_pages`: messages on the pages the edge shows when it gets no
+  proper answer from the service: `502` (the app's answer was not valid
+  HTTP), `503` (no healthy instance, or none could be reached), `504` (the
+  app took too long). Plain text, up to 300 characters; the edge puts it
+  into a small page of its own. Errors the app returns itself (its own
+  500 or 503) pass through unchanged.
+
+Messages are HTML escaped (line breaks become `<br>`) before they reach the
+edge. Like the access rules, both need a domain and travel with the
+service's Consul registration, so they work while the control plane is down,
+and while no instance is healthy (that is when a 503 page matters).
+
+**Unknown app.** A request for a domain that no app has gets `404 unknown
+app` over plain HTTP and on wildcard domains (`WILDCARDS`; over HTTPS
+without a wildcard there is no certificate for it, so the browser shows a TLS
+error first). An admin can replace it with a whole HTML page: Edge page →
+**Unknown app page**, or `PUT /api/edge/pages {"unknown_app": "<html>…"}`
+(up to 32 KiB). It is stored as `UNKNOWN_APP_PAGE` in the edge's variable;
+Caddy placeholders such as `{http.request.host}` work, those that read the
+edge's environment or files (`{$…}`, `{env.…}`, `{file.…}`) are refused.
+
+These pages need the edge job of this release (it renders the new Consul
+meta); an older edge ignores them and keeps proxying.
+
+**Status pages** on their own domain are edge sites too: see
+[Uptime and status pages](/guide/uptime#status-pages).
+
+## Access control
+
+Who may reach a service at all, checked at the edge before a request gets to the app.
+
+### Access rules: redirects, IP allowlist, basic auth
+
+A web service can ask the edge to do more than proxy to it (see also
+[rate limiting](#rate-limiting)). In the UI: app →
+Edit → a service → **Access**.
+
+```json
+"services": [{
+  "name": "web", "port": 8080,
+  "domains": ["shop.example.com"],
+  "redirect_from": ["www.shop.example.com", "shop.example.org"],
+  "allow_ips": ["203.0.113.0/24", "198.51.100.7"],
+  "basic_auth": [{"user": "qa", "password": "a long password"}]
+}]
+```
+
+- `redirect_from`: these domains answer with a permanent redirect (308) to
+  the service's first domain, path and query kept. Each gets its own
+  certificate. Up to 10.
+- `allow_ips`: IP addresses or CIDR ranges (IPv4 or IPv6); a request from
+  anywhere else gets `403 forbidden`, before any password prompt. Addresses
+  are stored as ranges (`198.51.100.7` → `198.51.100.7/32`). Behind a CDN
+  or load balancer, set [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer)
+  so the rule checks the visitor's address, not the proxy's.
+- `basic_auth`: users the browser asks for (up to 10). The password (8 to
+  72 characters) is stored only as a bcrypt hash: `GET` returns
+  `password_hash`, never the password. Sending a user back with its
+  `password_hash`, or without a password, keeps it; the same password again
+  (Terraform) keeps the same hash, so the job does not change.
+
+All three need a domain, and apply to every domain of the service. The rules
+travel with the service's Consul registration (meta and tags), so they keep
+working when the control plane is down, like the routes themselves.
+Terraform: the same attributes on a `flotila_app` service (`password` is
+sensitive).
+
+### Sign-in with flotila
+
+Internal tools (an admin panel, Grafana, a staging site) often need "only
+our people", and basic auth means shared passwords. With `sign_in`, the
+edge lets through only flotila users who can see the app's project, with
+whatever sign-in they use for flotila: password with 2FA, passkeys or
+[single sign-on](/guide/sign-in). In the UI: app → Edit → a service →
+**Access** → **Sign in with flotila**.
+
+```json
+"services": [{
+  "name": "web", "port": 3000,
+  "domains": ["grafana.example.com"],
+  "sign_in": {"teams": ["ops"], "users": ["ann"]}
+}]
+```
+
+- `sign_in: {}` lets in every user with at least the viewer role in the
+  project (account role, a [project binding](/guide/access) or a team's).
+- `teams` and `users` narrow it: a user must also be in one of the teams
+  or among the users. Admins always get through.
+- The app gets the user's name in the `X-Flotila-User` request header
+  (the edge removes any the client sends), so it can skip its own login.
+- It cannot be combined with `basic_auth`, and needs a domain.
+
+How it works: the edge asks the control plane about each request (Caddy's
+`forward_auth` to `/_flotila/auth/check`). Without a valid cookie, a page
+load goes to flotila's own domain (`/_flotila/auth/start`), which signs the
+user in first when needed, then comes back to the app's domain with a
+one-minute code (`/_flotila/auth/callback`) that becomes a cookie for that
+domain. The cookie lasts 12 hours; a disabled user, a new password or role
+ends it within 30 seconds. `/_flotila/auth/logout` on the app's domain
+signs out of it. Requests other than GET get 401 instead of a redirect.
+
+flotila needs to know its own address: the control plane's `domain`
+(the edge passes it along), or `FLOTILA_PUBLIC_URL`. Unlike the other
+access rules, this one needs the control plane at request time: while no
+replica runs, the edge answers 503 for these services.
+
+### Client certificates
 
 A web service can let in only clients with a TLS certificate from your own
 CA (mutual TLS): partners calling an API, devices, internal tools (app →
@@ -491,267 +650,78 @@ openssl x509 -req -in alice.csr -CA ca.pem -CAkey ca.key -days 90 \
 curl --cert alice.pem --key alice.key https://api.example.com/
 ```
 
-## Redirects and rewrites
+### Rate limiting
 
-A web service can have the edge redirect old paths or change the path the
-app gets (app → Edit → a service → **Redirects and rewrites**), without
-code in the app:
-
-```json
-"redirects": [
-  {"from": "/old-pricing", "to": "/pricing"},
-  {"from": "/blog/*", "to": "https://blog.example.com/{path}", "code": 308}
-],
-"rewrites": [
-  {"from": "/v1/*", "to": "/api/v1/{path}"},
-  {"from": "/healthz", "to": "/internal/health"}
-]
-```
-
-- `from`: a path (`/old-pricing`) or a prefix ending in `*` (`/blog/*`
-  matches `/blog/` and everything below it, not `/blog` itself: add a
-  rule for that). Matched without regard to case, like
-  [path routing](#several-services-on-one-domain), against the path as the
-  visitor sends it. Letters, digits and `. _ ~ ! $ & ' ( ) + , ; = : @ / -`;
-  no `%`, spaces, quotes or braces; `*` only at the end; not under
-  `/_flotila`.
-- `to`: for a redirect a path or an `http(s)://` URL (a query and fragment
-  may follow), for a rewrite a path (no query, `%` or `*`). `{path}` in it,
-  once, is what the `*` matched: `/blog/2024/hello` →
-  `https://blog.example.com/2024/hello`. No other braces.
-- `code` (redirects): `301` (default), `302`, `307` or `308`.
-- At most 100 redirects and rewrites together (and about 3000 characters
-  of rules, which the edge carries in the service's Consul metadata).
-
-How the edge applies them, inside the service's route:
-
-- After the access rules (maintenance, IP allowlist, rate limit, WAF,
-  sign-in or basic auth), so a protected service does not reveal where its
-  paths lead. Response headers and CORS apply to the redirects too.
-- Redirects first: the first rule that matches answers, and the request
-  never reaches the app (also while no instance is healthy). The visitor's
-  query string is not carried over to the target.
-- Then the rewrites, in order: each one sees the path the ones before it
-  left, so rules can chain. The query string stays. The app sees only the
-  new path (its access log too).
-- With [several services on one domain](#several-services-on-one-domain)
-  each service has its own rules and only sees requests for its path:
-  `from` starts with the service's `path` (`/api/old/*` for a service at
-  `/api`). Rules run before `strip_prefix`: a rewrite's `to` under the
-  prefix has it removed like any request, one outside it reaches the app
-  as it is.
-
-A [static site](/guide/builds#static-sites) has `source.static.redirects`
-of the same shape (`from`, `to`, `code`), served by the site's own Caddy in
-the container (`{path}` there is the whole path). The service's
-`redirects` run at the edge for any web service and can carry the matched
-rest; use them for apps, or when the rules should not need a new build.
-
-The Edge page's routes show the number of redirects and rewrites, and the
-rules when you point at them. Any edge image works: the edge uses only
-Caddy's built-in `path_regexp` matcher and the `redir` and `rewrite`
-directives.
-
-## Maintenance and error pages
-
-The edge can answer for a web service itself. In the UI: app → Edit → a
-service → **Maintenance & error pages**; the app page has a
-**Maintenance** button per service, the CLI `flotila maintenance on|off`.
+A web service can cap how many requests each client IP sends to its
+domains (app → Edit → a service → **Access** → Rate limit):
 
 ```json
-"services": [{
-  "name": "web", "port": 8080,
-  "domains": ["shop.example.com"],
-  "maintenance": {
-    "enabled": true,
-    "message": "We are moving to a new database. Back at 14:00.",
-    "allow_ips": ["203.0.113.0/24"]
-  },
-  "error_pages": {
-    "502": "The shop answered with an error. Please try again.",
-    "503": "The shop is starting up. Try again in a minute.",
-    "504": "The shop is taking too long. Please try again."
-  }
-}]
+"rate_limit": {"requests": 100, "per": "1m", "paths": ["/api/*", "/login"]}
 ```
 
-- `maintenance`: while `enabled`, every request gets a maintenance page
-  (`503`, `Retry-After: 300`, not cached) with the `message` (plain text, up
-  to 300 characters; without one a generic message). Clients in
-  `allow_ips` still reach the app, so you can check it before opening it
-  again; the service's own `allow_ips` and basic auth still apply to them.
-  The instances keep running: switching maintenance changes only the
-  service's Consul registration, so nothing restarts. `enabled: false`
-  keeps the message and addresses for next time.
-- `error_pages`: messages on the pages the edge shows when it gets no
-  proper answer from the service: `502` (the app's answer was not valid
-  HTTP), `503` (no healthy instance, or none could be reached), `504` (the
-  app took too long). Plain text, up to 300 characters; the edge puts it
-  into a small page of its own. Errors the app returns itself (its own
-  500 or 503) pass through unchanged.
+- `requests` per `per` (a window of whole seconds, `1s` to `24h`; `60s`
+  is stored as `1m`), from 1 to 1,000,000.
+- `paths` (optional, up to 10): only requests to these are counted and
+  limited; Caddy path patterns: an exact path, or `*` at the start or the
+  end (`/api/*`, `*.php`). Without `paths`, every request counts.
+- Over the limit the edge answers `429 Too Many Requests` with
+  `Retry-After` (seconds until the window lets the next one through),
+  after the IP allowlist and before basic auth, so a password prompt cannot
+  be hammered either.
+- The client is the visitor's address: behind a CDN set
+  [`TRUSTED_PROXIES`](#behind-a-cdn-or-load-balancer), or every visitor
+  shares the CDN's few addresses and its limit.
+- Each edge node counts on its own (a sliding window in its memory): with
+  DNS spreading clients over 3 edge nodes, a client that switches between
+  them gets up to 3 times the limit. A restart of the edge starts the
+  counts over.
 
-Messages are HTML escaped (line breaks become `<br>`) before they reach the
-edge. Like the access rules, both need a domain and travel with the
-service's Consul registration, so they work while the control plane is down,
-and while no instance is healthy (that is when a 503 page matters).
+The Edge page's routes show the limit and how many requests to the domain
+were answered `429` in the last hour (from the edge's metrics in the
+autoscaler's Prometheus; the app's own 429 answers count too). The edge
+image needs the `caddy-ratelimit` module: edge image `2.11-4` and later
+(update the edge on the Components page).
 
-**Unknown app.** A request for a domain that no app has gets `404 unknown
-app` over plain HTTP and on wildcard domains (`WILDCARDS`; over HTTPS
-without a wildcard there is no certificate for it, so the browser shows a TLS
-error first). An admin can replace it with a whole HTML page: Edge page →
-**Unknown app page**, or `PUT /api/edge/pages {"unknown_app": "<html>…"}`
-(up to 32 KiB). It is stored as `UNKNOWN_APP_PAGE` in the edge's variable;
-Caddy placeholders such as `{http.request.host}` work, those that read the
-edge's environment or files (`{$…}`, `{env.…}`, `{file.…}`) are refused.
+### Web application firewall
 
-These pages need the edge job of this release (it renders the new Consul
-meta); an older edge ignores them and keeps proxying.
+A web service can have the edge filter its requests with the
+[OWASP Core Rule Set](https://coreruleset.org/) (CRS) through
+[Coraza](https://coraza.io/) (app → Edit → a service → **Access** → Web
+application firewall):
 
-**Status pages** on their own domain are edge sites too: see
-[Uptime and status pages](/guide/uptime#status-pages).
-
-## Own certificates
-
-Some domains need a certificate from a company CA or a purchased one
-instead of Let's Encrypt. A project's admin uploads it on the project's
-**Certificates** card (paste the PEM or pick the files), or through the API:
-
-```sh
-curl -X POST https://admin.example.com/api/projects/shop/certificates \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d "$(jq -n --rawfile c fullchain.pem --rawfile k key.pem \
-        '{certificate: $c, key: $k, domains: ["shop.example.com"]}')"
+```json
+"waf": {"mode": "detect", "paranoia": 1, "exclude": [942100]}
 ```
 
-- **certificate**: the PEM chain, the server's certificate first, then
-  each intermediate (each signed by the next); the root may be left out.
-- **key**: its private key, unencrypted PEM (RSA of at least 2048 bits,
-  ECDSA or Ed25519). Decrypt one with `openssl pkey -in key.pem -out plain.pem`.
-- **domains**: the names it is for, each covered by the certificate's DNS
-  names; `*.example.com` is a wildcard. Without it: the certificate's own names.
+- `mode`: `detect` only logs what the rules match; `block` answers
+  `403 Forbidden` to a request whose anomaly score reaches the CRS
+  threshold (5: one critical match). Start with `detect`, watch the
+  matches for a few days of real traffic, exclude the rules that misfire
+  for the app, then switch to `block`.
+- `paranoia`: the CRS paranoia level, 1 (default) to 4. Higher levels add
+  rules that catch more attacks and misfire more often on normal traffic.
+- `exclude`: rule IDs (up to 100) removed for this service, e.g. `942100`
+  when a field of the app legitimately holds SQL-like text.
+- The WAF runs after the IP allowlist and the rate limit and before basic
+  auth. Request bodies are checked up to 12.5 MB; a larger body (an
+  upload) passes with its first part checked. Responses are not inspected,
+  so streamed responses (server-sent events, live logs) stay streamed.
+- Each service with a firewall loads the rule set into every edge node
+  (about 20 MB of memory each; services with the same mode, paranoia and
+  exclusions share one), and every request costs some CPU at the edge. The
+  edge job reserves 256 MB: with many different settings, raise its
+  `memory` in `deploy/jobs/edge.nomad.hcl`.
 
-flotila checks it before storing it: the key matches the certificate, the
-chain is in order, the names are covered, and it has not expired; it shows
-the subject, issuer, names, expiry and SHA-256 fingerprint. A project may
-only upload certificates for names it may use: with
-[domain verification](/guide/domains) on, a verified claim of the project
-(or a name it already serves) for each; and never for a site another
-project serves, or a name another project's certificate has.
+The Edge page lists what the WAF matched, read from the end of every edge
+node's log: per domain the requests it **blocked**, the ones it **would
+block** (detect mode) and the ones that matched a rule without reaching the
+threshold, with each domain's most matched rules (the candidates for
+`exclude`), and the newest 100 requests with their rules. The log is
+Caddy's own on each node, so after an edge restart the list starts over.
+The edge image needs the `coraza-caddy` module: edge image `2.11-5` and
+later (update the edge on the Components page).
 
-The edge serves a site with the uploaded certificate for its name or,
-failing that, for the wildcard of its parent (`a.example.com` →
-`*.example.com`, one label only); everything else keeps ACME. Of two
-certificates for one name (a renewal uploaded before the old one is
-removed) the one that expires last wins. Removing one gives its sites back
-to ACME.
-
-- **Storage**: the chain and key are in the Nomad variable
-  `nomad/jobs/flotila-edge/caddy`, which only the edge's Caddy tasks can
-  read (Nomad encrypts variables at rest); the API never returns the key.
-  The edge renders each into its secrets directory and reloads Caddy
-  within moments of a change, without a restart.
-- **Limits**: 16 KiB per certificate with its key, 16 certificates and
-  56 KiB for the whole cluster (one Nomad variable holds them all).
-- **Expiry**: uploaded certificates do not renew. The `cert_expiring`
-  [alert](/guide/notifications#alerts) fires 14 days before the end (and
-  once expired), the Edge page and the certificates
-  [health check](/guide/cluster#health-checks) mark them, and project digests list them.
-  Upload the renewed one, then remove the old one.
-- The edge job must be the one of this release (an older one ignores
-  uploads; the Edge page shows them as *pending*): update it on the
-  **Components** page.
-- A wildcard certificate also covers a name below it that another project
-  starts to serve later, unless that name has a certificate of its own.
-
-## TCP services
-
-A service that does not speak HTTP (SSH for git, MQTT, a database you
-connect to from outside) can be published as plain TCP: set its
-`tcp_port`, or choose **TCP** as the service type in the app form.
-
-```yaml
-services:
-  - name: mqtt
-    port: 1883          # where the container listens
-    tcp_port: 10883     # where every edge node listens
-    allow_ips: [203.0.113.0/24]
-```
-
-- Ports are 10000-10999 (bootstrap.sh opens that range on edge nodes);
-  each one belongs to a single service in the cluster.
-- The edge forwards connections to the instances that pass a TCP check,
-  without TLS: use the protocol's own (MQTT over TLS, `sslmode=require`).
-- `allow_ips` closes connections from other addresses. Behind a TCP load
-  balancer the edge sees the balancer's address, not the client's.
-- No domains, basic auth or redirects; DNS for the edge nodes is enough
-  (`mqtt.example.com` → the edge, then port 10883).
-- Copies of an environment and pull request previews get the lowest free
-  port.
-
-Needs edge image 2.11-2 or newer (caddy-l4); `deploy/install.sh` updates it.
-
-## UDP services
-
-Game servers, DNS, WireGuard, syslog or a TURN server speak UDP: set the
-service's `udp_port`, or give a UDP port in the app form (service type
-**TCP / UDP**).
-
-```yaml
-services:
-  - name: dns
-    port: 53            # where the container listens (UDP, and TCP if it does)
-    udp_port: 10053     # where every edge node listens for UDP
-    tcp_port: 10054     # optional: the same service over TCP too
-    allow_ips: [203.0.113.0/24]
-```
-
-- The range is the TCP services' 10000-10999 (bootstrap.sh opens it for
-  UDP too), and one port belongs to one service whatever the protocol:
-  `udp_port` cannot be a port another service, or the same one, holds as
-  `tcp_port` (409 from another app, 422 within one).
-- The edge sorts datagrams into flows by the client's address and port;
-  each flow goes to one instance until it has been idle for 30 seconds,
-  then its next datagram may go to another.
-- Nomad cannot check UDP: a service with only a `udp_port` has no health
-  check and counts as healthy while it runs. Give it a
-  [`health`](/guide/concepts#health-checks) check of its own (a command,
-  or `tcp` when it also listens on TCP) so that the edge and deploys
-  wait for it to be ready. With a `tcp_port` as well, the TCP check is
-  the default.
-- `allow_ips` drops datagrams from other addresses. Behind a load
-  balancer the edge sees the balancer's address.
-- The app page and the Edge page show the port as `udp/:10053`; clones,
-  environment copies and previews get the lowest free port.
-
-Edge nodes behind a cloud firewall need the UDP range opened there too.
-
-## Behind a CDN or load balancer
-
-With Cloudflare (proxied DNS) or a cloud load balancer in front of the
-edge, every request comes from the proxy's address. Tell the edge which
-proxies to trust: on the Edge page (Settings), or in the same variable as
-the DNS settings:
-
-```sh
-nomad var get nomad/jobs/flotila-edge   # keep the existing keys in the put below
-nomad var put -force nomad/jobs/flotila-edge ... \
-  TRUSTED_PROXIES='173.245.48.0/20 103.21.244.0/22 ...' \
-  CLIENT_IP_HEADERS='CF-Connecting-IP X-Forwarded-For'
-```
-
-- `TRUSTED_PROXIES`: CIDR ranges (space or comma separated), or
-  `private_ranges` for a load balancer on the private network. For
-  Cloudflare use its published list (https://www.cloudflare.com/ips/) and
-  update it when that changes.
-- `CLIENT_IP_HEADERS` (optional): where the client address is, in order;
-  default `X-Forwarded-For`.
-
-Only requests from those ranges are believed; the forwarded chain is read
-from the right (`trusted_proxies_strict`), so a client cannot spoof its
-address by sending its own `X-Forwarded-For`. The visitor's address then
-applies to `allow_ips`, and apps get it in `X-Forwarded-For`.
-
-## CrowdSec
+### CrowdSec
 
 [CrowdSec](https://www.crowdsec.net/) bans addresses that scan for files,
 probe for known vulnerabilities or brute-force logins, and the edge blocks
@@ -805,7 +775,103 @@ reaches [central logs](/guide/logs) (job `flotila-edge`).
 Turning it off removes the edge's key first (the edge stops checking), then
 stops both jobs; their decisions go with them.
 
-## Edge DNS
+## TCP and UDP services
+
+Not everything is HTTP: a service can take a TCP or UDP port of the edge.
+
+### TCP services
+
+A service that does not speak HTTP (SSH for git, MQTT, a database you
+connect to from outside) can be published as plain TCP: set its
+`tcp_port`, or choose **TCP** as the service type in the app form.
+
+```yaml
+services:
+  - name: mqtt
+    port: 1883          # where the container listens
+    tcp_port: 10883     # where every edge node listens
+    allow_ips: [203.0.113.0/24]
+```
+
+- Ports are 10000-10999 (bootstrap.sh opens that range on edge nodes);
+  each one belongs to a single service in the cluster.
+- The edge forwards connections to the instances that pass a TCP check,
+  without TLS: use the protocol's own (MQTT over TLS, `sslmode=require`).
+- `allow_ips` closes connections from other addresses. Behind a TCP load
+  balancer the edge sees the balancer's address, not the client's.
+- No domains, basic auth or redirects; DNS for the edge nodes is enough
+  (`mqtt.example.com` → the edge, then port 10883).
+- Copies of an environment and pull request previews get the lowest free
+  port.
+
+Needs edge image 2.11-2 or newer (caddy-l4); `deploy/install.sh` updates it.
+
+### UDP services
+
+Game servers, DNS, WireGuard, syslog or a TURN server speak UDP: set the
+service's `udp_port`, or give a UDP port in the app form (service type
+**TCP / UDP**).
+
+```yaml
+services:
+  - name: dns
+    port: 53            # where the container listens (UDP, and TCP if it does)
+    udp_port: 10053     # where every edge node listens for UDP
+    tcp_port: 10054     # optional: the same service over TCP too
+    allow_ips: [203.0.113.0/24]
+```
+
+- The range is the TCP services' 10000-10999 (bootstrap.sh opens it for
+  UDP too), and one port belongs to one service whatever the protocol:
+  `udp_port` cannot be a port another service, or the same one, holds as
+  `tcp_port` (409 from another app, 422 within one).
+- The edge sorts datagrams into flows by the client's address and port;
+  each flow goes to one instance until it has been idle for 30 seconds,
+  then its next datagram may go to another.
+- Nomad cannot check UDP: a service with only a `udp_port` has no health
+  check and counts as healthy while it runs. Give it a
+  [`health`](/guide/concepts#health-checks) check of its own (a command,
+  or `tcp` when it also listens on TCP) so that the edge and deploys
+  wait for it to be ready. With a `tcp_port` as well, the TCP check is
+  the default.
+- `allow_ips` drops datagrams from other addresses. Behind a load
+  balancer the edge sees the balancer's address.
+- The app page and the Edge page show the port as `udp/:10053`; clones,
+  environment copies and previews get the lowest free port.
+
+Edge nodes behind a cloud firewall need the UDP range opened there too.
+
+## In front of the edge
+
+What sits between your users and the edge nodes: a CDN or a load balancer, and the DNS records that point at the nodes.
+
+### Behind a CDN or load balancer
+
+With Cloudflare (proxied DNS) or a cloud load balancer in front of the
+edge, every request comes from the proxy's address. Tell the edge which
+proxies to trust: on the Edge page (Settings), or in the same variable as
+the DNS settings:
+
+```sh
+nomad var get nomad/jobs/flotila-edge   # keep the existing keys in the put below
+nomad var put -force nomad/jobs/flotila-edge ... \
+  TRUSTED_PROXIES='173.245.48.0/20 103.21.244.0/22 ...' \
+  CLIENT_IP_HEADERS='CF-Connecting-IP X-Forwarded-For'
+```
+
+- `TRUSTED_PROXIES`: CIDR ranges (space or comma separated), or
+  `private_ranges` for a load balancer on the private network. For
+  Cloudflare use its published list (https://www.cloudflare.com/ips/) and
+  update it when that changes.
+- `CLIENT_IP_HEADERS` (optional): where the client address is, in order;
+  default `X-Forwarded-For`.
+
+Only requests from those ranges are believed; the forwarded chain is read
+from the right (`trusted_proxies_strict`), so a client cannot spoof its
+address by sending its own `X-Forwarded-For`. The visitor's address then
+applies to `allow_ips`, and apps get it in `X-Forwarded-For`.
+
+### Edge DNS
 
 Every node with meta `flotila_edge=true` runs the edge, so any of them can
 take the traffic. Edge DNS keeps A records with the public addresses of the

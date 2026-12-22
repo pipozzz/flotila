@@ -556,7 +556,7 @@ flotila db upgrade shop/production/main 8.4 -name main-new -nowait
 
 A new database with the new major version is filled from the old one
 (backup first, dump and restore, row counts compared); the old one stays.
-See [Major version upgrades](/guide/databases#major-version-upgrades).
+See [Major version upgrades](/guide/database-replicas#major-version-upgrades).
 
 ## Database dumps
 
@@ -570,8 +570,8 @@ flotila db dump shop/production/main -unmasked              # without the maskin
 Starts a dump, waits until its file is ready and downloads it through a
 short-lived link. An existing file is not overwritten. A database with
 masking rules dumps masked unless `-unmasked` (the project's admins);
-`-masked` asks for it explicitly. See [Dumps](/guide/databases#dumps)
-and [Masked dumps](/guide/databases#masked-dumps).
+`-masked` asks for it explicitly. See [Dumps](/guide/database-backups#dumps)
+and [Masked dumps](/guide/database-backups#masked-dumps).
 
 ## Database schema
 
@@ -584,7 +584,7 @@ flotila db schema shop/production/main billing.invoices -json
 
 Postgres, MySQL and MariaDB, read from the catalogs. A table is `name`
 (Postgres: in `public`) or `schema.name`; the list shows 200 tables
-(`-limit` up to 1000). See [Schema browser](/guide/databases#schema-browser).
+(`-limit` up to 1000). See [Schema browser](/guide/database-insights#schema-browser).
 
 ## SQL console and explain
 
@@ -595,12 +595,12 @@ flotila db query shop/production/main -explain plan "SELECT * FROM orders WHERE 
 flotila db query shop/production/main -explain analyze - < slow.sql
 ```
 
-Runs one statement in the [SQL console](/guide/databases#sql-console):
+Runs one statement in the [SQL console](/guide/database-insights#sql-console):
 read-only unless `-write` (the project's admins); `-` reads it from
 stdin. `-explain` prints the plan as a tree instead, the most expensive
 nodes marked `*`, nodes with a hint `!` and the hints below;
 `analyze` runs the statement (rolled back). `-json` prints the API's
-answer. See [Explain](/guide/databases#explain).
+answer. See [Explain](/guide/database-insights#explain).
 
 ## Backups and pins
 
@@ -615,7 +615,7 @@ flotila db unpin shop/production/main 4f2a91c0          # the project's admins
 `-pin` pins the backup's snapshots when it ends (in both repositories with
 `backup.copy`); `pin` pins a snapshot that exists (an ID or its short ID
 from the Backups tab). Retention keeps pinned snapshots until they are
-unpinned. See [Pinned backups](/guide/databases#pinned-backups).
+unpinned. See [Pinned backups](/guide/database-backups#pinned-backups).
 
 ## Restoring single tables
 
@@ -633,7 +633,7 @@ tables; `-original` under their own names (refused when one exists);
 `-from` takes the snapshot from another database of the same kind,
 `-copy` from the second repository. It waits for the restore and prints
 the row counts (`-nowait` returns at once). See [Restoring single
-tables](/guide/databases#restoring-single-tables).
+tables](/guide/database-backups#restoring-single-tables).
 
 ## Refreshing a database
 
@@ -645,7 +645,7 @@ flotila db refresh shop/staging/main -status    # the setting and the last runs
 
 Starts a refresh of a database that has `refresh` set (the project's
 admins) and prints its stages until it succeeds or fails. See [Refresh
-from another database](/guide/databases#refresh-from-another-database).
+from another database](/guide/database-backups#refresh-from-another-database).
 
 ## Importing a database
 
@@ -661,7 +661,7 @@ Fills a database from an external one (the project's admins) and prints
 its stages, then the row counts per table for SQL kinds. Pass the URL on
 stdin or in `FLOTILA_IMPORT_URL` to keep its password out of the shell's
 history. `-skip-backup` leaves out the backup taken first. See [Importing
-an external database](/guide/databases#importing-an-external-database).
+an external database](/guide/database-backups#importing-an-external-database).
 
 ## Temporary database credentials
 
@@ -674,7 +674,7 @@ flotila db connect shop/production/main -print      # print the URL and keep the
 Makes your own temporary user, opens a tunnel like `flotila proxy` and
 starts `psql` (Postgres) or `mysql`/`mariadb` with it; when the client
 exits (or Ctrl-C with `-print`) the user is revoked (`-keep`: left to
-expire). See [temporary credentials](/guide/databases#temporary-credentials).
+expire). See [temporary credentials](/guide/database-users#temporary-credentials).
 
 ## Database users
 
@@ -689,7 +689,7 @@ flotila db users delete shop/production/main metabase       # drop it, end its s
 `rotate` print the user, its password and an in-cluster URL once
 (`-json`: the API's answer); `-rotate-with-db` lets the database's
 password rotation renew it too. See [users made by
-hand](/guide/databases#users-made-by-hand).
+hand](/guide/database-users#users-made-by-hand).
 
 ## Approvals
 

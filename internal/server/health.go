@@ -597,7 +597,7 @@ func (s *Server) lastBackups(ctx context.Context) (map[string]lastRun, error) {
 
 func (s *Server) checkBackups(ctx context.Context) []healthCheck {
 	const id, cat, title = "backups", "data", "Backups"
-	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/databases#backup-retention-and-a-second-repository"}
+	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/database-backups#backup-retention-and-a-second-repository"}
 	runs, err := s.lastBackups(ctx)
 	if err != nil {
 		return []healthCheck{unknownCheck(id, cat, title, err)}
@@ -720,7 +720,7 @@ func dailyOrMore(schedule string) bool {
 
 func (s *Server) checkDrills() healthCheck {
 	const id, cat, title = "drills", "data", "Restore drills"
-	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/databases#restore-drills"}
+	c := healthCheck{ID: id, Category: cat, Title: title, Status: "ok", Docs: "/guide/database-backups#restore-drills"}
 	all, err := s.store.ListDrills()
 	if err != nil {
 		return unknownCheck(id, cat, title, err)

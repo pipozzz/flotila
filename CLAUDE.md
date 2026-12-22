@@ -1397,7 +1397,7 @@ banner, inline form warnings; bootstrap.sh `--backup-repo`,
 `--backup-region`, cluster settings win over `backup.env` on re-runs
 (install.sh `SNAPSHOTS=1`), boxed NO BACKUPS; `server/backuprepo.go`,
 `store/backuprepo.go`, `render/repocheck.go`, `BackupRepository.svelte`,
-docs/guide/databases.md#the-backup-repository); the build registry out
+docs/guide/database-backups.md#the-backup-repository); the build registry out
 of the box (bootstrap.sh: zot on the first node's private address
 `<ip>:5000` in plain HTTP, `--no-registry`/`--registry`,
 `--registry-address`, Docker `insecure-registries` in

@@ -110,9 +110,9 @@ importers of their own: [Importing from Heroku and Render](/guide/import).
 - `postgres`/`postgis`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` and
   `clickhouse/clickhouse-server` services become databases, and
   `minio/minio` or `dxflrs/garage`, `getmeili/meilisearch`, `nats`,
-  `rabbitmq`, `qdrant/qdrant` and `redpandadata/redpanda` become [services](/guide/databases#services-s3-storage-search-and-messaging)
+  `rabbitmq`, `qdrant/qdrant` and `redpandadata/redpanda` become [services](/guide/database-services)
   of the kinds `s3`, `meilisearch`, `nats`, `rabbitmq`, `qdrant` and `redpanda` (`valkey/valkey`
-  becomes a [valkey](/guide/databases#valkey-or-redis) database; the official
+  becomes a [valkey](/guide/database-engines#valkey-or-redis) database; the official
   image's tag is kept, other images take flotila's default; RabbitMQ only
   keeps a `-management` tag; MinIO becomes Garage). Their
   data is not migrated. An `s3` service is the bucket's name, so a

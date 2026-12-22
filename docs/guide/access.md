@@ -20,7 +20,7 @@ PUT /api/projects/shop
 - `approvers`: a team whose members approve, next to the project's admins
   (optional).
 - `break_glass`: a request may approve itself in an emergency (see below).
-- `credentials`: [temporary database credentials](/guide/databases#temporary-credentials)
+- `credentials`: [temporary database credentials](/guide/database-users#temporary-credentials)
   in the project need an elevation in force, and end with it.
 
 Omitting `access` in a PUT keeps it, and `"access": {}` turns it off. Only

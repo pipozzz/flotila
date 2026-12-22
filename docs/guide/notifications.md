@@ -1,13 +1,49 @@
 # Notifications
 
+Something broke at 3 a.m.: who hears about it, where, and who gets out of
+bed? This page answers that in four layers:
+
+- **Channels** are the places messages go: a Slack channel, an e-mail
+  list, PagerDuty, a phone through Pushover. A channel picks **events**
+  (something finished: a deploy failed, a backup ran) and **alerts**
+  (a condition that lasts: a service is down, a disk is full).
+- **Personal notifications** let each user follow what they care about
+  without an admin setting up a channel, with quiet hours; **digests**
+  send a project's week in one message.
+- **Alert rules** decide when a condition is worth a message: thresholds,
+  how long it must last, for which project, app or database, to which
+  channels.
+- **On-call** turns an alert into a page to a person, escalates until
+  someone acknowledges it, and keeps the incident's timeline and its
+  postmortem.
+
+A channel and a stricter rule for one project, in two calls:
+
+```sh
+curl -X PUT $FLOTILA/api/notifications/shop-team -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"slack","url":"https://hooks.slack.com/services/…","events":["deploy_failed","service_down"],"projects":["shop"]}'
+curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOKEN" \
+  -d '{"kind":"memory_high","threshold":75,"for_seconds":600,"project":"shop","channels":["shop-team"]}'
+```
+
+| Section | For |
+| --- | --- |
+| [Channels](#channels) | what a channel gets, [the kinds](#channel-kinds) and their settings, [message templates](#message-templates) |
+| [Personal notifications](#personal-notifications) | a user's own subscriptions and quiet hours |
+| [Digests](#digests) | a project's day or week in one message |
+| [Alerts](#alerts) | every alert and its default, [rules](#rules), [database health](#database-health), [log rules](#log-rules), [muting](#muting) |
+| [On-call and escalation](#on-call-and-escalation) | schedules, escalation policies, [calendar export](#calendar-export), [inbound alerts](#inbound-alerts), [incident timelines and postmortems](#incident-timelines-and-postmortems) |
+
+## Channels
+
 Admins add channels under Notifications (or `PUT /api/notifications/{name}`):
 Slack, Discord, Microsoft Teams, Mattermost or Google Chat webhook, Telegram
 bot (`token` + `chat`), a Matrix room, email over SMTP, ntfy, Gotify,
 Pushover, PagerDuty, Opsgenie, or a generic webhook that receives the
 event as JSON (see [channel kinds](#channel-kinds)). Each channel picks events
 (`deploy_failed` with [why it failed](/guide/concepts#why-a-deploy-failed), `build_failed`, `backup_failed`, `cron_failed`, `release_failed`,
-`drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/databases#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/databases#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/databases#maintenance)), `db_refresh_failed` ([refresh from another database](/guide/databases#refresh-from-another-database)), `db_import_failed` ([imports](/guide/databases#importing-an-external-database)), `db_update_available` and `db_update_failed` ([minor version updates](/guide/databases#minor-version-updates)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `db_refreshed`, `db_imported`, `db_updated`, `deploy_succeeded`, `build_succeeded`,
-`drill_succeeded` ([restore drills](/guide/databases#restore-drills)),
+`drill_failed`, `vulnerabilities_found` ([image scanning](/guide/scanning)), `db_failover` ([automatic failover](/guide/database-replicas#automatic-failover)), `db_rotation_failed` ([password rotation](/guide/database-users#password-rotation)), `db_maintenance_failed` (a scheduled [VACUUM](/guide/database-insights#maintenance)), `db_refresh_failed` ([refresh from another database](/guide/database-backups#refresh-from-another-database)), `db_import_failed` ([imports](/guide/database-backups#importing-an-external-database)), `db_update_available` and `db_update_failed` ([minor version updates](/guide/database-replicas#minor-version-updates)), `access_break_glass` ([just-in-time access](/guide/access)) and `gitops_failed` ([GitOps](/guide/gitops)) by default; also `db_rotated`, `db_refreshed`, `db_imported`, `db_updated`, `deploy_succeeded`, `build_succeeded`,
+`drill_succeeded` ([restore drills](/guide/database-backups#restore-drills)),
 `health_check_failed` ([health checks](/guide/cluster#health-checks)),
 `audit_stream_failed` ([audit log streaming](/guide/events#audit-log-streaming), by default),
 `auth_new_device` and `auth_failures` ([sign-in history](/guide/sign-in); `auth_failures` by default),
@@ -33,7 +69,7 @@ token is write-only. Every replica checks about every 20 s; a check-and-set
 write on `flotila/notify-state` decides which replica sends, so each event is
 sent once per channel (and is not retried after three failed attempts).
 
-## Channel kinds
+### Channel kinds
 
 | Kind | Settings | Notes |
 |---|---|---|
@@ -156,7 +192,7 @@ curl -X PUT $FLOTILA/api/notifications/ops-genie -H "Authorization: Bearer $TOKE
   -d '{"kind":"opsgenie","token":"0b2a8c1e-3f4d-4e5a-9b6c-7d8e9f0a1b2c","region":"eu"}'
 ```
 
-## Message templates
+### Message templates
 
 <div v-pre>
 
@@ -351,13 +387,13 @@ alerts.
 | `secret_stale` | an env key of an app or env group that the project's [secrets policy](/guide/env#stale-secrets) counts as a secret has not changed for its `max_age_days`; once when it goes stale and again each further period, resolved when the key changes (no threshold in the rule) | at once |
 | `volume_high` | size of an app's or database's volume, [measured every hour](/guide/volumes); a rule with `"growth": true` looks at what it grows by a day | 50 GB, at once |
 | `quota_exceeded` | how full a project's `volume_gb` [quota](/guide/concepts#volume-size) is, in percent of the volumes' measured sizes; at 100% new volumes are refused | 100%, at once |
-| `db_wraparound` | how far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31), [measured every 10 minutes](/guide/databases#maintenance); postgres stops accepting writes near 100% | 50%, at once |
+| `db_wraparound` | how far a postgres database's oldest unfrozen transaction ID is on the way to wraparound (2^31), [measured every 10 minutes](/guide/database-insights#maintenance); postgres stops accepting writes near 100% | 50%, at once |
 | `db_connections` | client connections of a postgres, mysql or mariadb database, in percent of its `max_connections`, [measured every minute](#database-health); at 100% new connections are refused | 80% for 5 minutes |
 | `db_long_transaction` | age of the oldest open transaction or running statement of a client in a postgres, mysql or mariadb database, in seconds ([database health](#database-health)) | 1800 s (30 minutes), at once |
-| `db_replication_lag` | how far a replica of a database with replicas ([postgres](/guide/databases#postgres-replicas), [mysql and mariadb](/guide/databases#mysql-and-mariadb-replicas)) is behind its primary, in seconds; a replica that stopped replicating counts as over any threshold ([database health](#database-health)) | 60 s for 2 minutes |
+| `db_replication_lag` | how far a replica of a database with replicas ([postgres](/guide/database-replicas#postgres-replicas), [mysql and mariadb](/guide/database-replicas#mysql-and-mariadb-replicas)) is behind its primary, in seconds; a replica that stopped replicating counts as over any threshold ([database health](#database-health)) | 60 s for 2 minutes |
 | `cron_missed` | a [cron entry](/guide/cron#alerts) with a `grace` started no run within it after a scheduled time (suspended entries and paused apps are not judged) | at once |
 | `cron_slow` | the newest run of a [cron entry](/guide/cron#alerts) with a `max_duration` takes, or took, longer | at once |
-| `backup_check_failed` | the newest [check of a backup repository](/guide/databases#repository-checks-and-key-rotation) failed (resolved by one that succeeds) | at once |
+| `backup_check_failed` | the newest [check of a backup repository](/guide/database-backups#repository-checks-and-key-rotation) failed (resolved by one that succeeds) | at once |
 | `dns_record_failed` | a domain with [managed DNS records](/guide/domains#managed-dns-records) has A records flotila did not create, or the provider refuses changes (resolved when the name is in sync or no longer managed) | 10 min |
 | `log_match` | log lines of apps and databases matching a rule's text, level and service within its window ([log rules](#log-rules); no built-in rule) | the rule's count, at once |
 | `metric` | a value of an app's own Prometheus metrics: a metric, a function and a window, at or above the threshold or below it ([metric rules](/guide/app-metrics#alert-rules); no built-in rule) | the rule's threshold, for 5 minutes |
@@ -383,7 +419,7 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-memory -H "Authorization: Bearer $TOK
 ### Database health
 
 Every postgres, mysql and mariadb database is measured once a minute, through
-the same exec into its servers that the [query insights](/guide/databases#query-insights)
+the same exec into its servers that the [query insights](/guide/database-insights#query-insights)
 use (one control-plane replica at a time, under a lease):
 
 - **connections**: client connections against `max_connections` (postgres:
@@ -441,7 +477,38 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-payments -H "Authorization: Bearer $T
 The rule is checked with the other alerts (about every 20 s) by one
 query per rule; while central logs cannot be reached its state stays as
 it was.
-### On-call and escalation
+
+### Muting
+
+**Mute** an alert that is firing (just that one) or a whole rule for an
+hour, a day, a week. Muted alerts are still tracked and recorded in the
+history (marked muted), they are just not sent, and neither is their
+resolution. End a silence early with Unmute.
+
+### Where alerts go and where they come from
+
+New channels get all alerts with the failure events; existing channels keep
+their events until you add the alerts (Notifications → edit). A webhook
+receives `"resolved": true` on the message that closes an alert and the
+`"rule"` that fired it. Project filters apply to service alerts; node
+alerts have no project, so only channels without a project filter get
+them.
+
+Every event a channel could get is also in the [event log](/guide/events),
+which programs can read with a cursor or receive through a project's
+signed [webhooks](/guide/events#webhooks) (in order, retried).
+
+`memory_high`, `disk_high`, `error_rate`, `latency_high` and the `slo_*` alerts come from the
+Prometheus that runs for app autoscaling (job `flotila-autoscaler`, service
+`flotila-prometheus`, see [metrics history](/guide/ui#metrics-history)); the
+node ones need Nomad's `telemetry { prometheus_metrics = true,
+publish_node_metrics = true }` (bootstrap.sh sets both; existing clusters:
+re-run it on each node). Without that Prometheus (`APP_AUTOSCALING=false`)
+they are not checked, and the other alerts still are. When a source cannot
+be read for a while, its alerts stay as they were: an outage of Prometheus
+does not send "resolved". Database disk use is not measured yet.
+
+## On-call and escalation
 
 Channels send an alert to a place; **on-call** sends it to a person and
 keeps going until someone takes it. Three pieces, per project, on the
@@ -487,7 +554,7 @@ curl -X PUT $FLOTILA/api/alerts/rules/shop-down -H "Authorization: Bearer $TOKEN
   -d '{"kind":"service_down","project":"shop","escalation":"shop--urgent"}'
 ```
 
-#### Calendar export
+### Calendar export
 
 Shifts can go into a calendar app, so people see when they are on call
 next to their other plans. Both calendars are iCalendar files (`.ics`)
@@ -518,7 +585,7 @@ curl -X POST $FLOTILA/api/me/oncall/calendar -H "Authorization: Bearer $TOKEN"
 # {"enabled":true,"created":"…","url":"https://flotila.example.com/oncall/ical/fcal_….ics"}
 ```
 
-#### Inbound alerts
+### Inbound alerts
 
 Teams that already run Prometheus' Alertmanager or Grafana alerting can
 page through the same schedules and policies instead of a second pager.
@@ -580,7 +647,7 @@ Incidents, acknowledgements and resolutions are in the
 [event log](/guide/events) (`incident_opened`, `incident_acknowledged`,
 `incident_resolved`).
 
-#### Incident timelines and postmortems
+### Incident timelines and postmortems
 
 Every incident keeps a **timeline**: when it opened and by what (a rule
 or an inbound alert endpoint), each page (the level, who, how: the
@@ -627,31 +694,3 @@ curl "$FLOTILA/api/oncall/incidents/stats?days=90&project=shop" -H "Authorizatio
 
 Resolved incidents are kept for 90 days; an incident with a postmortem
 is kept until the postmortem is deleted.
-
-### Muting
-
-**Mute** an alert that is firing (just that one) or a whole rule for an
-hour, a day, a week. Muted alerts are still tracked and recorded in the
-history (marked muted), they are just not sent, and neither is their
-resolution. End a silence early with Unmute.
-
-New channels get all alerts with the failure events; existing channels keep
-their events until you add the alerts (Notifications → edit). A webhook
-receives `"resolved": true` on the message that closes an alert and the
-`"rule"` that fired it. Project filters apply to service alerts; node
-alerts have no project, so only channels without a project filter get
-them.
-
-Every event a channel could get is also in the [event log](/guide/events),
-which programs can read with a cursor or receive through a project's
-signed [webhooks](/guide/events#webhooks) (in order, retried).
-
-`memory_high`, `disk_high`, `error_rate`, `latency_high` and the `slo_*` alerts come from the
-Prometheus that runs for app autoscaling (job `flotila-autoscaler`, service
-`flotila-prometheus`, see [metrics history](/guide/ui#metrics-history)); the
-node ones need Nomad's `telemetry { prometheus_metrics = true,
-publish_node_metrics = true }` (bootstrap.sh sets both; existing clusters:
-re-run it on each node). Without that Prometheus (`APP_AUTOSCALING=false`)
-they are not checked, and the other alerts still are. When a source cannot
-be read for a while, its alerts stay as they were: an outage of Prometheus
-does not send "resolved". Database disk use is not measured yet.

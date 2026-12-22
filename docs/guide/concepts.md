@@ -464,8 +464,8 @@ apps:
   does not wait.
 - Saving refuses unknown names, a service waiting for itself and cycles
   (`web` waits for `admin`, `admin` for `web`). An app switched to a
-  [restored](/guide/databases#point-in-time-recovery) or
-  [upgraded](/guide/databases#major-version-upgrades) database
+  [restored](/guide/database-replicas#point-in-time-recovery) or
+  [upgraded](/guide/database-replicas#major-version-upgrades) database
   waits for the new one.
 - Apps do not wait for other apps: each starts on its own.
 
@@ -516,7 +516,7 @@ belong in [flotila's databases](/guide/databases), which dump consistently.
 In the UI: **What to back up → Service volumes** in the app form; the
 app's **Backups** tab lists the snapshots and has **Back up now**
 (`POST /api/apps/{id}/backups`); a snapshot can be
-[pinned](/guide/databases#pinned-backups) so retention keeps it. A [rollout](/guide/rollouts) with
+[pinned](/guide/database-backups#pinned-backups) so retention keeps it. A [rollout](/guide/rollouts) with
 pre-change backups runs it before changing the app.
 
 A restore (admin) picks a snapshot, which names its service:

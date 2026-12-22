@@ -132,7 +132,7 @@ the objects in the backup.
 
 A backup holds staging's real data. A preview gets staging's secrets
 anyway, but if staging holds personal data, give staging's database
-[masking rules](/guide/databases#data-masking): the preview's copy runs
+[masking rules](/guide/database-users#data-masking): the preview's copy runs
 them after the restore (status `masking`), or prefer a seed.
 
 The UI sets this per database in the project's settings, under Pull
