@@ -85,7 +85,8 @@ flotila plan            # then apply
 
 Offline, best effort; every dropped or changed thing is a warning (stderr;
 `POST /api/import/compose?project=P&environment=E` and *Import from
-docker-compose* in the UI return them too).
+docker-compose* in the UI return them too). Heroku and Render apps have
+importers of their own: [Importing from Heroku and Render](/guide/import).
 
 - `postgres`/`postgis`, `mysql`, `mariadb`, `mongo`, `redis`/`valkey` and
   `clickhouse/clickhouse-server` services become databases, and

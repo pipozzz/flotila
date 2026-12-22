@@ -14,7 +14,7 @@
 //   #/p/<project>/settings   project settings (admin)
 //   #/rollouts[/new|/<id>]   batch changes across apps
 //   #/plan                   plan/apply a flotila.yaml
-//   #/import[/<p>/<e>]       docker-compose → flotila.yaml (then plan)
+//   #/import[/<p>/<e>][?from=heroku|render]  docker-compose, Heroku or Render → flotila.yaml (then plan)
 //   #/watches[/new|/<n>[/edit]]  image watches
 //   #/uptime[/checks/<id>|/pages/<n>]  uptime checks and status pages
 //   #/oncall                          on-call schedules, escalation, incidents
@@ -51,7 +51,7 @@ function parse(h) {
     case 'traces': return { name: 'traces', query: Object.fromEntries(new URLSearchParams(qs)) }
     case 'rollouts': return parts[1] === 'new' ? { name: 'rolloutForm' } : parts[1] ? { name: 'rollout', id: parts[1] } : { name: 'rollouts' }
     case 'plan': return { name: 'plan' }
-    case 'import': return { name: 'importCompose', project: parts[1], env: parts[2] }
+    case 'import': return { name: 'importCompose', project: parts[1], env: parts[2], from: new URLSearchParams(qs).get('from') ?? 'compose' }
     case 'templates': return { name: 'templates' }
     case 'system': return { name: 'system' }
     case 'cluster': return { name: 'cluster' }
@@ -100,7 +100,7 @@ export const href = {
   rollout: (id) => `#/rollouts/${encodeURIComponent(id)}`,
   newRollout: () => '#/rollouts/new',
   plan: () => '#/plan',
-  importCompose: (p, e) => `#/import${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}`,
+  importCompose: (p, e, from) => `#/import${p ? `/${encodeURIComponent(p)}/${encodeURIComponent(e)}` : ''}${from && from !== 'compose' ? `?from=${from}` : ''}`,
   templates: () => '#/templates',
   system: () => '#/system',
   cluster: () => '#/cluster',

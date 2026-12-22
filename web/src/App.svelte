@@ -337,7 +337,7 @@
         {:else if cur.name === 'plan'}
           <Plan />
         {:else if cur.name === 'importCompose'}
-          {#key (cur.project ?? '') + '/' + (cur.env ?? '')}<ImportCompose project={cur.project} env={cur.env} />{/key}
+          {#key (cur.project ?? '') + '/' + (cur.env ?? '') + '/' + cur.from}<ImportCompose project={cur.project} env={cur.env} from={cur.from} />{/key}
         {:else if cur.name === 'cluster' && can.admin()}
           <Cluster />
         {:else if cur.name === 'components' && can.admin()}

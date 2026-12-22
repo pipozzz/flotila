@@ -634,6 +634,19 @@ A project that follows its file in git ([GitOps](/guide/gitops)) shows its
 sync with `flotila gitops <project>`; `flotila gitops <project> sync`
 checks now (`-apply`: also apply drift, admin).
 
+Files of other platforms convert offline into a `flotila.yaml` (warnings
+on stderr):
+
+```sh
+flotila import compose -f docker-compose.yml -project shop -o flotila.yaml
+flotila import heroku . -env production -o flotila.yaml   # Procfile + app.json
+flotila import render render.yaml -project shop -o flotila.yaml
+```
+
+`heroku` and `render` take `-repo URL` and `-branch B` for code the files
+do not name (default: the directory's git remote and branch); see
+[Importing from Heroku and Render](/guide/import).
+
 ## Template registries
 
 `flotila templates index [-dir .] [-key FILE]` and `flotila templates

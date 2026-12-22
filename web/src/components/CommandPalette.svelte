@@ -118,6 +118,8 @@
       ...(can.deployAny() ? [nav('plus', 'New rollout', href.newRollout())] : []),
       nav('code', 'Plan from file (flotila.yaml)', href.plan()),
       nav('upload', 'Import from docker-compose', href.importCompose()),
+      nav('upload', 'Import from Heroku (Procfile, app.json)', href.importCompose('', '', 'heroku')),
+      nav('upload', 'Import from Render (render.yaml)', href.importCompose('', '', 'render')),
       nav('eye', 'Image watches', href.watches()),
       ...(can.deployAny() ? [nav('plus', 'New watch', href.newWatch())] : []),
       nav('globe', 'Uptime checks and status pages', href.uptime()),

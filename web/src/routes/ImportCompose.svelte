@@ -1,7 +1,8 @@
 <script>
-  // Import from docker-compose: paste or upload a compose file, pick the
-  // project and environment, convert (server side, changes nothing), read
-  // the warnings, edit the resulting flotila.yaml, then plan and apply it.
+  // Import from docker-compose, Heroku (Procfile + app.json) or a Render
+  // Blueprint (render.yaml): paste or upload the files, pick the project
+  // and environment, convert (server side, changes nothing), read the
+  // warnings, edit the resulting flotila.yaml, then plan and apply it.
   import { untrack } from 'svelte'
   import Icon from '../components/Icon.svelte'
   import Copy from '../components/Copy.svelte'
@@ -12,15 +13,29 @@
   import { setDraft } from '../lib/plan.js'
   import { nameError } from '../lib/forms.js'
 
-  let { project: p0 = '', env: e0 = '' } = $props()
+  let { project: p0 = '', env: e0 = '', from: f0 = 'compose' } = $props()
 
-  const KEY = 'flotila-compose-file'
-  let src = $state((() => { try { return sessionStorage.getItem(KEY) ?? '' } catch { return '' } })())
-  $effect(() => { try { src ? sessionStorage.setItem(KEY, src) : sessionStorage.removeItem(KEY) } catch {} })
+  const SOURCES = [
+    { id: 'compose', label: 'docker-compose', title: 'Import from docker-compose' },
+    { id: 'heroku', label: 'Heroku', title: 'Import from Heroku' },
+    { id: 'render', label: 'Render', title: 'Import from Render' },
+  ]
+  const from = untrack(() => (SOURCES.some((x) => x.id === f0) ? f0 : 'compose'))
+  const source = SOURCES.find((x) => x.id === from)
+
+  // The pasted files survive a reload (per source).
+  const stored = (k) => { try { return sessionStorage.getItem(k) ?? '' } catch { return '' } }
+  const keep = (k, v) => { try { v ? sessionStorage.setItem(k, v) : sessionStorage.removeItem(k) } catch {} }
+  const KEY = { compose: 'flotila-compose-file', heroku: 'flotila-heroku-procfile', render: 'flotila-render-file' }[from]
+  let src = $state(stored(KEY)) // compose file, Procfile or render.yaml
+  let appJson = $state(from === 'heroku' ? stored('flotila-heroku-appjson') : '')
+  $effect(() => keep(KEY, src))
+  $effect(() => { if (from === 'heroku') keep('flotila-heroku-appjson', appJson) })
 
   // Initial values only: App remounts the page for another project/env.
   let project = $state(untrack(() => p0))
   let env = $state(untrack(() => e0) || 'production')
+  let repo = $state('')
   let result = $state(null) // { yaml, warnings, key }
   let yaml = $state('') // editable copy of result.yaml
   let error = $state('')
@@ -29,15 +44,19 @@
 
   const proj = $derived(fleet.projects.find((p) => p.name === project))
   const errs = $derived({
-    ...(nameError(project, 'Project') ? { project: nameError(project, 'Project') } : {}),
+    // Heroku and Render name the project themselves (app.json, projects:).
+    ...(from === 'compose' || project ? (nameError(project, 'Project') ? { project: nameError(project, 'Project') } : {}) : {}),
     ...(nameError(env, 'Environment') ? { env: nameError(env, 'Environment') } : {}),
+    ...(repo && !/^https:\/\/[^\s/]+\/\S+$/.test(repo) ? { repo: 'An https:// URL of the repository.' } : {}),
   })
-  const key = $derived(JSON.stringify([src, project, env]))
+  const filled = $derived(!!(src.trim() || appJson.trim()))
+  const key = $derived(JSON.stringify([src, appJson, project, env, repo]))
   const stale = $derived(!!result && result.key !== key)
   // ${VAR} left in the file: the CLI fills them, the plan page sends them as is.
   const placeholders = $derived([...new Set([...yaml.matchAll(/(?:^|[^$])\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g)].map((m) => m[1]))])
 
-  const example = `services:
+  const examples = {
+    compose: `services:
   wordpress:
     image: wordpress:6-apache
     ports: ["8080:80"]
@@ -58,27 +77,85 @@
       MYSQL_RANDOM_ROOT_PASSWORD: "1"
     volumes: [db:/var/lib/mysql]
 volumes: {wp: {}, db: {}}
-`
+`,
+    heroku: `web: bundle exec puma -C config/puma.rb
+worker: bundle exec sidekiq
+release: bin/rails db:migrate
+`,
+    herokuJson: `{
+  "name": "shop",
+  "repository": "https://github.com/acme/shop",
+  "env": {
+    "SECRET_KEY_BASE": { "generator": "secret" },
+    "STRIPE_KEY": { "description": "From the Stripe dashboard", "required": true }
+  },
+  "formation": { "web": { "quantity": 2, "size": "standard-2x" } },
+  "addons": ["heroku-postgresql", "heroku-redis"]
+}
+`,
+    render: `services:
+  - type: web
+    name: api
+    runtime: node
+    repo: https://github.com/acme/shop
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    domains: [api.example.com]
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: shop-db, property: connectionString }
+      - key: JWT_SECRET
+        generateValue: true
+  - type: cron
+    name: nightly
+    runtime: node
+    repo: https://github.com/acme/shop
+    schedule: "0 3 * * *"
+    startCommand: node scripts/nightly.js
+databases:
+  - name: shop-db
+    postgresMajorVersion: "16"
+`,
+  }
+  const placeholderText = {
+    compose: 'services:\n  web:\n    image: ghcr.io/you/app:1.0\n    ports: ["3000:3000"]\n    environment:\n      DATABASE_URL: postgres://app:secret@db:5432/app\n  db:\n    image: postgres:17',
+    heroku: 'web: npm start\nworker: node worker.js\nrelease: npm run migrate',
+    render: 'services:\n  - type: web\n    name: api\n    runtime: docker\n    repo: https://github.com/you/app\n    envVars:\n      - key: DATABASE_URL\n        fromDatabase: { name: db, property: connectionString }\ndatabases:\n  - name: db',
+  }[from]
+  const fileName = { compose: 'compose.yaml / docker-compose.yml', heroku: 'Procfile', render: 'render.yaml' }[from]
 
   async function convert(e) {
     e?.preventDefault()
     tried = true
-    if (!src.trim()) { error = 'Paste or upload a docker-compose file first.'; return }
+    if (!filled) { error = { compose: 'Paste or upload a docker-compose file first.', heroku: 'Paste or upload a Procfile, an app.json or both first.', render: 'Paste or upload a render.yaml first.' }[from]; return }
     if (Object.keys(errs).length) return
     busy = true; error = ''
     try {
       const k = key
-      const r = await api.importCompose(src, project, env)
-      result = { ...r, key: k }; yaml = r.yaml
+      const r = from === 'heroku' ? await api.importHeroku(src, appJson, project, env, repo)
+        : from === 'render' ? await api.importRender(src, project, env, repo)
+        : await api.importCompose(src, project, env)
+      if (!project && r.project) { project = r.project; result = { ...r, key } } else result = { ...r, key: k }
+      yaml = r.yaml
     } catch (err) { error = err.message } finally { busy = false }
   }
 
+  // Upload: Heroku takes both files at once (app.json by its name).
   async function upload(e) {
-    const f = e.currentTarget.files?.[0]
+    const files = [...(e.currentTarget.files ?? [])]
     e.currentTarget.value = ''
-    if (!f) return
-    if (f.size > 4 << 20) { error = 'That file is over 4 MiB.'; return }
-    src = await f.text(); error = ''
+    if (!files.length) return
+    if (files.some((f) => f.size > 4 << 20)) { error = 'That file is over 4 MiB.'; return }
+    for (const f of files) {
+      if (from === 'heroku' && /\.json$/i.test(f.name)) appJson = await f.text()
+      else src = await f.text()
+    }
+    error = ''
+  }
+  function loadExample() {
+    src = examples[from]
+    if (from === 'heroku') appJson = examples.herokuJson
   }
   function download() {
     const url = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }))
@@ -97,14 +174,30 @@ volumes: {wp: {}, db: {}}
   <nav aria-label="Breadcrumb" class="flex items-center gap-1.5 text-[13px] text-muted">
     <a href={href.overview()} class="hover:text-ink">Overview</a><Icon name="chevron" class="size-3 text-faint" />
     {#if proj && proj.environments.includes(env)}<a href={href.env(project, env)} class="hover:text-ink">{project} / {env}</a><Icon name="chevron" class="size-3 text-faint" />{/if}
-    <span class="text-ink">Import from compose</span>
+    <span class="text-ink">{source.title}</span>
   </nav>
-  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">Import from docker-compose</h1>
-  <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a <span class="mono">docker-compose.yml</span> into a <span class="mono">flotila.yaml</span> for one environment: PostgreSQL, MySQL, MariaDB, MongoDB and Redis services become databases linked to the apps, the rest become apps. Nothing changes until you plan and apply the result.</p>
+  <h1 class="mt-3 text-[26px] font-semibold tracking-tight">{source.title}</h1>
+  {#if from === 'heroku'}
+    <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a Heroku app's <span class="mono">Procfile</span> and <span class="mono">app.json</span> into a <span class="mono">flotila.yaml</span> for one environment: one app built from the repository with Railpack, a service per process type (<span class="mono">release</span> becomes the release command), Heroku Postgres and Redis add-ons linked databases. Nothing changes until you plan and apply the result.</p>
+  {:else if from === 'render'}
+    <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a Render Blueprint (<span class="mono">render.yaml</span>) into a <span class="mono">flotila.yaml</span> for one environment: each service an app, cron jobs cron entries, Postgres and Key Value databases linked to the apps, env groups env groups. Nothing changes until you plan and apply the result.</p>
+  {:else}
+    <p class="mt-1 max-w-2xl text-[13.5px] text-muted">Converts a <span class="mono">docker-compose.yml</span> into a <span class="mono">flotila.yaml</span> for one environment: PostgreSQL, MySQL, MariaDB, MongoDB and Redis services become databases linked to the apps, the rest become apps. Nothing changes until you plan and apply the result.</p>
+  {/if}
+  <nav aria-label="Import from" class="mt-4 flex gap-1 border-b border-line">
+    {#each SOURCES as x (x.id)}
+      {@const sel = x.id === from}
+      <a href={href.importCompose(p0, e0, x.id)} aria-current={sel ? 'page' : undefined}
+        class="relative inline-flex shrink-0 items-center px-3 pb-2.5 pt-1 text-[13.5px] font-medium {sel ? 'text-ink' : 'text-muted hover:text-ink'}">
+        {x.label}
+        {#if sel}<span class="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" style="box-shadow:0 0 12px var(--accent)"></span>{/if}
+      </a>
+    {/each}
+  </nav>
 
   <form class="card mt-6 overflow-hidden" onsubmit={convert} novalidate>
     <div class="grid gap-4 border-b border-line px-4 py-4 sm:grid-cols-2">
-      <Field label="Project" id="ic-project" error={tried ? errs.project : ''} hint={project && !proj && !errs.project ? 'A new project: applying it needs an admin.' : ''}>
+      <Field label="Project" id="ic-project" error={tried ? errs.project : ''} hint={project && !proj && !errs.project ? 'A new project: applying it needs an admin.' : !project && from !== 'compose' ? (from === 'heroku' ? "Empty: app.json's name." : "Empty: the Blueprint's project.") : ''}>
         <input id="ic-project" class="input mono" bind:value={project} list="ic-projects" autocomplete="off" spellcheck="false" placeholder="shop" aria-invalid={tried && !!errs.project} />
         <datalist id="ic-projects">{#each fleet.projects as p (p.name)}<option value={p.name}></option>{/each}</datalist>
       </Field>
@@ -112,21 +205,46 @@ volumes: {wp: {}, db: {}}
         <input id="ic-env" class="input mono" bind:value={env} list="ic-envs" autocomplete="off" spellcheck="false" placeholder="production" aria-invalid={tried && !!errs.env} />
         <datalist id="ic-envs">{#each proj?.environments ?? ['production'] as e (e)}<option value={e}></option>{/each}</datalist>
       </Field>
+      {#if from !== 'compose'}
+        <div class="sm:col-span-2">
+          <Field label="Repository" id="ic-repo" error={tried ? errs.repo : ''} hint={from === 'heroku' ? "Optional: when app.json names no repository. Built with Railpack, like Heroku's buildpacks." : 'Optional: for services without repo (Render takes the Blueprint\'s own repository).'}>
+            <input id="ic-repo" class="input mono" bind:value={repo} autocomplete="off" spellcheck="false" placeholder="https://github.com/you/app" aria-invalid={tried && !!errs.repo} />
+          </Field>
+        </div>
+      {/if}
     </div>
     <div class="flex flex-wrap items-center gap-2 border-b border-line px-3 py-2">
-      <label class="btn-ghost h-8 cursor-pointer text-[12.5px]"><Icon name="upload" class="size-3.5" />Upload file
-        <input type="file" accept=".yaml,.yml,application/yaml,text/yaml" class="sr-only" onchange={upload} /></label>
-      {#if !src}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => (src = example)}>Load an example</button>{/if}
-      {#if src}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { src = ''; result = null; yaml = ''; error = '' }}>Clear</button>{/if}
-      <span class="ml-auto text-[11.5px] text-faint">compose.yaml / docker-compose.yml</span>
+      <label class="btn-ghost h-8 cursor-pointer text-[12.5px]"><Icon name="upload" class="size-3.5" />{from === 'heroku' ? 'Upload files' : 'Upload file'}
+        {#if from === 'heroku'}
+          <input type="file" multiple class="sr-only" onchange={upload} />
+        {:else}
+          <input type="file" accept=".yaml,.yml,application/yaml,text/yaml" class="sr-only" onchange={upload} />
+        {/if}</label>
+      {#if !filled}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={loadExample}>Load an example</button>{/if}
+      {#if filled}<button type="button" class="btn-ghost h-8 text-[12.5px]" onclick={() => { src = ''; appJson = ''; result = null; yaml = ''; error = '' }}>Clear</button>{/if}
+      <span class="ml-auto text-[11.5px] text-faint">{from === 'heroku' ? 'Procfile + app.json' : fileName}</span>
     </div>
-    <label class="sr-only" for="ic-src">docker-compose file</label>
-    <textarea id="ic-src" bind:value={src} spellcheck="false" autocomplete="off"
-      placeholder={'services:\n  web:\n    image: ghcr.io/you/app:1.0\n    ports: ["3000:3000"]\n    environment:\n      DATABASE_URL: postgres://app:secret@db:5432/app\n  db:\n    image: postgres:17'}
-      class="mono block h-[36vh] min-h-48 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
+    {#if from === 'heroku'}
+      <div class="grid divide-line md:grid-cols-2 md:divide-x">
+        <div>
+          <label class="block border-b border-line px-4 py-1.5 text-[11.5px] font-medium text-muted" for="ic-src">Procfile</label>
+          <textarea id="ic-src" bind:value={src} spellcheck="false" autocomplete="off" placeholder={placeholderText}
+            class="mono block h-[36vh] min-h-48 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
+        </div>
+        <div class="border-t border-line md:border-t-0">
+          <label class="block border-b border-line px-4 py-1.5 text-[11.5px] font-medium text-muted" for="ic-appjson">app.json</label>
+          <textarea id="ic-appjson" bind:value={appJson} spellcheck="false" autocomplete="off" placeholder={'{\n  "name": "shop",\n  "addons": ["heroku-postgresql"]\n}'}
+            class="mono block h-[36vh] min-h-48 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
+        </div>
+      </div>
+    {:else}
+      <label class="sr-only" for="ic-src">{from === 'render' ? 'render.yaml' : 'docker-compose file'}</label>
+      <textarea id="ic-src" bind:value={src} spellcheck="false" autocomplete="off" placeholder={placeholderText}
+        class="mono block h-[36vh] min-h-48 w-full resize-y bg-surface-2/40 p-4 text-[12.5px] leading-relaxed text-ink placeholder:text-faint focus:outline-none"></textarea>
+    {/if}
     <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
-      <p class="text-[12.5px] text-faint">Env files, .env and build contexts on your disk are not read: the warnings say what to fill in.</p>
-      <button class="btn-primary ml-auto" disabled={busy || !src.trim()}><Icon name="code" class="size-3.5" />{busy ? 'Converting…' : result && !stale ? 'Convert again' : 'Convert'}</button>
+      <p class="text-[12.5px] text-faint">{from === 'compose' ? 'Env files, .env and build contexts on your disk are not read: the warnings say what to fill in.' : 'Generated secrets are generated here, so the result holds them; values asked at setup become ${NAME} placeholders.'}</p>
+      <button class="btn-primary ml-auto" disabled={busy || !filled}><Icon name="code" class="size-3.5" />{busy ? 'Converting…' : result && !stale ? 'Convert again' : 'Convert'}</button>
     </div>
   </form>
 
@@ -134,7 +252,7 @@ volumes: {wp: {}, db: {}}
 
   {#if result}
     <div class="mt-6 grid gap-6 {stale ? 'opacity-60' : ''}" aria-live="polite">
-      {#if stale}<p class="text-[12.5px] text-warn">The compose file, project or environment changed: convert again.</p>{/if}
+      {#if stale}<p class="text-[12.5px] text-warn">The file, project or environment changed: convert again.</p>{/if}
       <section class="card overflow-hidden" aria-labelledby="h-warn">
         <div class="flex items-center gap-2 border-b border-line px-5 py-3">
           <span class={result.warnings.length ? 'text-warn' : 'text-ok'}><Icon name={result.warnings.length ? 'alert' : 'check'} class="size-4" /></span>

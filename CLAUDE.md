@@ -992,7 +992,16 @@ path, role, gate, handler, comment) + `routeScopes`, schemas by reflection
 over JSON tags for the main records (`openAPIBodies`), built once; a unit
 test checks every need() route is in it and every route has a line in
 docs/reference/api.md; download on the Account page; `server/openapi.go`,
-`OpenApiDownload.svelte`, docs/reference/api.md#openapi).
+`OpenApiDownload.svelte`, docs/reference/api.md#openapi);
+imports from Heroku and Render (`internal/paasimport`: Procfile + app.json
+→ one app built with Railpack, `web` port 5000, `release` the release
+command, formation sizes, env with generated secrets and `${NAME}`
+placeholders, heroku-postgresql/redis add-ons as linked databases;
+render.yaml → an app per service, crons joined to the app of the same
+code, Postgres/Key Value databases, `fromDatabase` links, `envVarGroups`,
+disks, plans as resources; `POST /api/import/heroku|render`, `flotila
+import heroku|render`, tabs on the import page `#/import?from=`;
+`server/paasimport.go`, `cmd/flotila/paasimport.go`, docs/guide/import.md).
 
 What is planned next: the open GitHub issues.
 
