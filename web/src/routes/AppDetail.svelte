@@ -187,6 +187,16 @@
       reload(); refresh()
     } catch (e) { toast(e.message, 'bad') } finally { busy = false }
   }
+  // Restart in place: the running instances' tasks, no new deployment.
+  async function restart() {
+    if (!confirm(`Restart every running instance of ${app.name} in place? They restart at once (a short interruption); Redeploy rolls them one by one.`)) return
+    busy = true
+    try {
+      const r = await api.restartApp(id)
+      toast(`Restarted ${r.restarted} instance(s) of ${app.name}`)
+      reload()
+    } catch (e) { toast(e.message, 'bad') } finally { busy = false }
+  }
   const pausedCounts = $derived(Object.entries(app?.paused_counts ?? {}).map(([s, n]) => `${s} ${n}`).join(', '))
   // The maintenance page of a service (edge only: instances keep running).
   async function setMaint(s, on) {
@@ -235,7 +245,8 @@
         {#if app && can.deploy(id)}<button type="button" class="btn-outline" title="Copy this app into another environment or project" onclick={() => (cloneOpen = true)}><Icon name="copy" class="size-3.5" />Clone</button>{/if}
         {#if app && can.deploy(id)}
           {#if app.paused}<button type="button" class="btn-outline" disabled={busy} title="Start its services with the counts they had" onclick={() => setPaused(false)}><Icon name="play" class="size-3.5" />Resume</button>
-          {:else}<button type="button" class="btn-outline" title="Scale every service to 0 until resumed" onclick={() => (pauseOpen = true)}><Icon name="pause" class="size-3.5" />Pause</button>{/if}
+          {:else}<button type="button" class="btn-outline" disabled={busy} title="Restart the running instances in place (no new deployment)" onclick={restart}><Icon name="rotate" class="size-3.5" />Restart</button>
+          <button type="button" class="btn-outline" title="Scale every service to 0 until resumed" onclick={() => (pauseOpen = true)}><Icon name="pause" class="size-3.5" />Pause</button>{/if}
         {/if}
         {#if hasSource && !follows && can.deploy(id)}
           <button type="button" class="btn-primary" onclick={() => (buildOpen = true)} disabled={busy}><Icon name="hammer" class="size-3.5" />New build</button>

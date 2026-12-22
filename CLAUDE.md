@@ -951,7 +951,15 @@ block with `udp/` upstreams, tag `flotila.udp=<port>`, one port range and
 uniqueness map with `tcp_port` (`app.EdgePorts`, `server/tcp.go`), no
 check unless its own `health`, bootstrap.sh opens 10000-10999/udp; Edge page
 `protocol`, app chip, Terraform `services.udp_port`; `app/udp.go`,
-`render/udp_test.go`, docs/guide/edge.md).
+`render/udp_test.go`, docs/guide/edge.md); bulk actions on apps
+(`POST /api/apps/bulk`: up to 50 IDs, redeploy (`PATCH restarted`), restart
+(Nomad allocation restart in place, also `POST /api/apps/{id}/restart`),
+pause, resume, scale (`counts` per service name), env_set/env_unset; each
+app through its own route in-process as the caller in `need()` (role,
+approvals 202 per app, freezes, policies, audit), no-op changes skipped, a
+result per app; checkboxes + action bar in the environment's List view,
+`flotila apps bulk`, MCP `bulk_apps`; `server/bulk.go`,
+`BulkActions.svelte`, docs/guide/bulk-actions.md).
 
 What is planned next: the open GitHub issues.
 

@@ -13,6 +13,7 @@ POST /api/apps/shop--staging--web/resume
 Or **Pause** and **Resume** on the app's page, `flotila apps pause|resume`,
 or the MCP tools `pause_app` and `resume_app`. Pausing and resuming need
 the deployer role in the app's project.
+Several apps pause or resume at once with [bulk actions](/guide/bulk-actions).
 
 - **What a pause does.** Every service is scaled to 0. The job stays (as
   a job with no instance), and so do its volumes, database links, backups,

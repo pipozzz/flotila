@@ -582,6 +582,27 @@ var mcpTools = []*mcpTool{
 			}
 			return c.api("POST", "/api/apps/"+url.PathEscape(a.str("app"))+"/resume", map[string]any{})
 		}},
+	{Name: "bulk_apps", Title: "Bulk action on apps", Role: auth.Deployer, Destructive: true,
+		Description: "Run one action on up to 50 apps at once: redeploy (a new job version rolled out instance by instance), restart (the running instances' tasks restart in place, no new version), pause, resume, scale (counts per service name) or env_set/env_unset. Each app goes through its own single-app route as you, so roles, approvals (a pending approval per app in a protected environment), freezes, policies and quotas apply per app. The answer has a result per app.",
+		Props: map[string]any{"apps": map[string]any{"type": "array", "description": "app IDs (project--environment--name)", "items": map[string]any{"type": "string"}},
+			"action":       pStr("redeploy, restart, pause, resume, scale, env_set or env_unset"),
+			"counts":       map[string]any{"type": "object", "description": `scale: instances per service name, e.g. {"web": 2}`, "additionalProperties": map[string]any{"type": "integer"}},
+			"env":          map[string]any{"type": "object", "description": "env_set: keys and values", "additionalProperties": map[string]any{"type": "string"}},
+			"keys":         map[string]any{"type": "array", "description": "env_unset: the keys to remove", "items": map[string]any{"type": "string"}},
+			"suspend_cron": map[string]any{"type": "boolean", "description": "pause: also suspend the apps' cron entries"}},
+		Required: []string{"apps", "action"},
+		Run: func(c *mcpCall, a mcpArgs) (any, error) {
+			if err := a.need("action"); err != nil {
+				return nil, err
+			}
+			body := map[string]any{"ids": a["apps"], "action": a.str("action")}
+			for _, k := range []string{"counts", "env", "keys", "suspend_cron"} {
+				if v, ok := a[k]; ok {
+					body[k] = v
+				}
+			}
+			return c.api("POST", "/api/apps/bulk", body)
+		}},
 }
 
 func mcpToolByName(name string) *mcpTool {

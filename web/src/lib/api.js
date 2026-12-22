@@ -267,6 +267,11 @@ export const api = {
   // Pause (every service to 0, the edge's maintenance page) and resume.
   pauseApp: (id, suspendCron) => req('POST', `/api/apps/${enc(id)}/pause`, suspendCron ? { suspend_cron: true } : {}),
   resumeApp: (id) => req('POST', `/api/apps/${enc(id)}/resume`, {}),
+  // Restart in place: every running instance's tasks restart (no new job version).
+  restartApp: (id) => req('POST', `/api/apps/${enc(id)}/restart`, {}),
+  // One action on up to 50 apps, each through its own route (bulk.go):
+  // {ids, action: redeploy|restart|pause|resume|scale|env_set|env_unset, counts, env, keys, suspend_cron}.
+  bulkApps: (body) => req('POST', '/api/apps/bulk', body),
   promoteDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/promote`, { member }),
   resyncDB: (id, member) => req('POST', `/api/dbs/${enc(id)}/resync`, { member }),
   deleteApp: (id, purge) => req('DELETE', `/api/apps/${enc(id)}${purge ? '?purge_data=true' : ''}`),

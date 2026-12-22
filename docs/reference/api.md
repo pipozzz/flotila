@@ -804,6 +804,16 @@ POST   /api/apps/{id}/pause  {"suspend_cron":true} (deployer): every service to 
 POST   /api/apps/{id}/resume (deployer): the counts it had, cron entries the pause suspended
                                  run again → {"resumed","counts"}; 409 when not paused, 422 over
                                  the project's quota
+POST   /api/apps/{id}/restart (deployer): the running instances' tasks restart in place, no
+                                 new job version → {"app","restarted": n}; 409 when paused or
+                                 nothing runs (a redeploy is PATCH {"restarted": …})
+POST   /api/apps/bulk[?override_freeze=true]  {"ids":[…] (≤ 50),"action": redeploy|restart|
+                                 pause|resume|scale|env_set|env_unset,"counts":{service: n},
+                                 "env":{K: V},"keys":[K],"suspend_cron"}: each app through its
+                                 own route as you (role, approvals, freezes, policies, audit per
+                                 app) → {"action","results":[{"id","status" (done|pending
+                                 approval|skipped|failed),"code","error","approval"}],"summary"};
+                                 see [Bulk actions](/guide/bulk-actions)
 GET    /_flotila/auth/check|start|callback|logout   sign-in at the edge (no token; the
                                  edge and the browser use them, see
                                  [Edge](/guide/edge#sign-in-with-flotila)): check answers 200 with

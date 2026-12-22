@@ -344,6 +344,51 @@ function patchApp(id, patch) {
   return { changed, res: changed ? putApp(id, next) : { app: id } }
 }
 
+// Bulk actions (bulk.go): each app through its own route; a deployer's
+// PATCH in a protected environment waits for an approval.
+async function bulkMock(b) {
+  const ids = [...new Set((b?.ids ?? []).map((x) => x.trim()).filter(Boolean))]
+  if (!ids.length) fail(422, 'ids: at least one app')
+  if (ids.length > 50) fail(422, 'ids: at most 50 apps at once')
+  const actions = ['redeploy', 'restart', 'pause', 'resume', 'scale', 'env_set', 'env_unset']
+  if (!actions.includes(b.action)) fail(422, `action: one of ${actions.join(', ')}`)
+  if (b.action === 'scale' && !Object.keys(b.counts ?? {}).length) fail(422, 'counts: instances per service name')
+  if (b.action === 'env_set' && !Object.keys(b.env ?? {}).length) fail(422, 'env: the keys and values to set')
+  if (b.action === 'env_unset' && !(b.keys ?? []).length) fail(422, 'keys: the env keys to remove')
+  const one = async (id) => {
+    const a = apps.find((x) => x.id === id)
+    if (!a) return { id, status: 'failed', code: 404, error: 'no such app' }
+    const held = projects.find((x) => x.name === a.project)?.protected?.some((x) => x.environment === a.environment) && me.role !== 'admin'
+    let patch
+    if (b.action === 'redeploy') patch = { restarted: new Date().toISOString() }
+    else if (b.action === 'scale') {
+      const svcs = Object.fromEntries(a.services.filter((v) => v.name in b.counts && b.counts[v.name] !== v.count).map((v) => [v.name, { count: b.counts[v.name] }]))
+      if (!Object.keys(svcs).length) return { id, status: 'skipped', code: 200, error: a.services.some((v) => v.name in b.counts) ? 'the counts are already these' : 'no service of these names' }
+      patch = { services: svcs }
+    } else if (b.action === 'env_set') patch = { env: b.env }
+    else if (b.action === 'env_unset') {
+      const env = Object.fromEntries(b.keys.filter((k) => k in mockAppEnv(id)).map((k) => [k, null]))
+      if (!Object.keys(env).length) return { id, status: 'skipped', code: 200, error: 'none of these keys is set' }
+      patch = { env }
+    }
+    try {
+      if (patch) {
+        if (held) return { id, status: 'pending approval', code: 202, approval: `a-bulk-${id.split('--').pop()}` }
+        patchApp(id, patch)
+        if (b.action === 'scale') for (const v of a.services) if (v.name in b.counts) { v.count = b.counts[v.name]; v.running = Math.min(v.running, v.count); setTimeout(() => (v.running = v.count), 2500) }
+      } else await handle('POST', `/api/apps/${encodeURIComponent(id)}/${b.action}`, b.action === 'pause' && b.suspend_cron ? { suspend_cron: true } : {})
+      return { id, status: 'done', code: 200 }
+    } catch (x) {
+      return { id, status: x.status === 409 && b.action !== 'restart' ? 'skipped' : 'failed', code: x.status ?? 500, error: x.message }
+    }
+  }
+  const results = []
+  for (const id of ids) results.push(await one(id))
+  const summary = { done: 0, 'pending approval': 0, skipped: 0, failed: 0 }
+  for (const r of results) summary[r.status]++
+  return { action: b.action, results, summary }
+}
+
 // Rollouts: a timer walks running rollouts batch by batch, a few seconds per step.
 const rollouts = []
 let rolloutSeq = 0
@@ -4271,6 +4316,14 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
   }
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/runs(?:\/([^/]+))?$/))) return runsMock(method, decodeURIComponent(m[1]), m[2] && decodeURIComponent(m[2]), body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/cron$/))) return structuredClone(cronMock('GET', decodeURIComponent(m[1])))
+  if ((m = p.match(/^\/api\/apps\/([^/]+)\/restart$/)) && method === 'POST') {
+    const a = apps.find((x) => x.id === decodeURIComponent(m[1])) ?? fail(404, 'no such app')
+    if (a.paused) fail(409, 'the app is paused')
+    const n = a.services.reduce((k, v) => k + (v.running ?? 0), 0)
+    if (!n) fail(409, 'the app has no running instance')
+    return { app: a.id, restarted: n }
+  }
+  if (p === '/api/apps/bulk' && method === 'POST') return bulkMock(body)
   if ((m = p.match(/^\/api\/apps\/([^/]+)\/(pause|resume)$/)) && method === 'POST') {
     const a = apps.find((x) => x.id === decodeURIComponent(m[1]))
     if (!a) fail(404, 'no such app')

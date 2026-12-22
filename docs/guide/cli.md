@@ -72,6 +72,7 @@ An app is named `<project>/<environment>/<name>` (or its ID
 flotila apps -p shop                       # state, instances, image, domains
 flotila apps pause shop/staging/web -suspend-cron   # every service to 0, a maintenance page
 flotila apps resume shop/staging/web       # the counts it had when paused
+flotila apps bulk -action redeploy -env shop/staging   # one action on many apps
 export FLOTILA_APP=shop/production/web
 
 flotila status                             # instances: service, state, health, version, node
@@ -96,6 +97,10 @@ flotila logs search -saved "Shop errors" -json
 ```
 `apps pause` keeps the job, volumes and backups; see
 [Pausing apps](/guide/pausing).
+`apps bulk -action A` runs redeploy, restart (in place), pause, resume,
+scale (`-count SVC=N`), env-set (`-set K=V`) or env-unset (`-unset K`) on
+the apps given and/or every app of `-env PROJECT/ENV` (at most 50), each
+as its own request; see [Bulk actions](/guide/bulk-actions).
 
 `exec` is a real terminal (resizes with the window); piped input works
 too, and the remote shell's exit code becomes `flotila`'s. When the

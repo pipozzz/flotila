@@ -80,6 +80,12 @@ const devUsage = `
   flotila apps pause [-a] APP [-suspend-cron]  scale every service to 0, the edge shows a
                                                maintenance page (job, volumes, backups stay)
   flotila apps resume [-a] APP                 the counts it had when paused
+  flotila apps bulk -action A [-env PROJECT/ENV] [APP...] [-count SVC=N]... [-set K=V]...
+             [-unset K]... [-suspend-cron] [-json]
+                                               one action on up to 50 apps, each as its own
+                                               request (approvals, freezes per app): redeploy,
+                                               restart (in place), pause, resume, scale,
+                                               env-set, env-unset
   flotila apps clone [-a] APP PROJECT/ENV[/NAME] [-domain SVC=DOMAIN]... [-values | -no-values]
              [-suspend-cron]                   a new app from APP's spec in another environment
                                                or project; links follow databases of the same
@@ -430,6 +436,9 @@ func cmdApps(args []string) error {
 	if len(args) > 0 && (args[0] == "pause" || args[0] == "resume") {
 		return appsPause(args[0], args[1:])
 	}
+	if len(args) > 0 && args[0] == "bulk" {
+		return appsBulk(args[1:])
+	}
 	fs := flag.NewFlagSet("apps", flag.ContinueOnError)
 	project := fs.String("p", "", "only this project")
 	if err := fs.Parse(args); err != nil {
@@ -517,6 +526,122 @@ func appsPause(verb string, args []string) error {
 		}
 	} else {
 		fmt.Printf("resumed %s (%s)\n", shown, strings.Join(parts, " "))
+	}
+	return nil
+}
+
+// appsBulk: flotila apps bulk -action ACTION [-env P/E] [APP...].
+func appsBulk(args []string) error {
+	fs := flag.NewFlagSet("apps bulk", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Fprint(os.Stderr, "usage:"+devUsage) }
+	action := fs.String("action", "", "redeploy, restart, pause, resume, scale, env-set or env-unset")
+	env := fs.String("env", "", "every app of this environment (PROJECT/ENV), with or instead of APPs")
+	counts := map[string]int{}
+	fs.Func("count", "scale: SERVICE=N (repeat)", func(v string) error {
+		svc, n, ok := strings.Cut(v, "=")
+		c, err := strconv.Atoi(n)
+		if !ok || svc == "" || err != nil {
+			return errors.New("-count SERVICE=N")
+		}
+		counts[svc] = c
+		return nil
+	})
+	set := map[string]string{}
+	fs.Func("set", "env-set: KEY=VALUE (repeat)", func(v string) error {
+		k, val, ok := strings.Cut(v, "=")
+		if !ok || k == "" {
+			return errors.New("-set KEY=VALUE")
+		}
+		set[k] = val
+		return nil
+	})
+	var unset []string
+	fs.Func("unset", "env-unset: KEY (repeat)", func(v string) error { unset = append(unset, v); return nil })
+	suspend := fs.Bool("suspend-cron", false, "pause: also suspend the apps' cron entries")
+	asJSON := fs.Bool("json", false, "print the API's answer")
+	pos, err := parseInterleaved(fs, args)
+	if err != nil {
+		return err
+	}
+	act := strings.ReplaceAll(*action, "-", "_")
+	if act == "" {
+		return errors.New("usage: flotila apps bulk -action redeploy|restart|pause|resume|scale|env-set|env-unset [-env PROJECT/ENV] [APP...]")
+	}
+	c, err := newClient()
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, p := range pos {
+		if strings.Count(p, "/") == 2 {
+			p = strings.ReplaceAll(p, "/", "--")
+		}
+		ids = append(ids, p)
+	}
+	if *env != "" {
+		proj, e, ok := strings.Cut(*env, "/")
+		if !ok || proj == "" || e == "" {
+			return errors.New("-env PROJECT/ENV")
+		}
+		var apps []struct{ ID, Project, Environment string }
+		if err := c.getJSON("/api/apps", &apps); err != nil {
+			return err
+		}
+		for _, a := range apps {
+			if a.Project == proj && a.Environment == e {
+				ids = append(ids, a.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return errors.New("which apps? APP... (project/environment/name) or -env PROJECT/ENV")
+	}
+	body := map[string]any{"ids": ids, "action": act}
+	switch {
+	case len(counts) > 0:
+		body["counts"] = counts
+	case len(set) > 0:
+		body["env"] = set
+	case len(unset) > 0:
+		body["keys"] = unset
+	}
+	if *suspend {
+		body["suspend_cron"] = true
+	}
+	path := "/api/apps/bulk" // FLOTILA_OVERRIDE_FREEZE=true: through a freeze (admins)
+	var res struct {
+		Results []struct {
+			ID, Status, Error, Approval string
+			Code                        int
+		} `json:"results"`
+		Summary map[string]int `json:"summary"`
+	}
+	in, _ := json.Marshal(body)
+	out, _, err := c.do("POST", path, in)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		os.Stdout.Write(out)
+		fmt.Println()
+		return nil
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "APP\tRESULT\tDETAIL")
+	for _, r := range res.Results {
+		detail := r.Error
+		if r.Approval != "" {
+			detail = "approval " + r.Approval
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", strings.ReplaceAll(r.ID, "--", "/"), r.Status, detail)
+	}
+	tw.Flush()
+	fmt.Printf("%d done, %d pending approval, %d skipped, %d failed\n", res.Summary["done"], res.Summary["pending approval"], res.Summary["skipped"], res.Summary["failed"])
+	if res.Summary["failed"] > 0 {
+		return fmt.Errorf("%d of %d apps failed", res.Summary["failed"], len(res.Results))
 	}
 	return nil
 }

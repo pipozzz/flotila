@@ -17633,6 +17633,136 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(204, "DELETE", "/api/apps/"+other, nil)
 	})
 
+	run("bulk actions", func(t *testing.T) {
+		// POST /api/apps/bulk: each app through its own route as the
+		// caller; a result per app; no-op changes skipped; a deployer's
+		// PATCH in a protected environment waits as an approval.
+		root.t = t
+		const pr = "itbulk"
+		web, worker, prodWorker := pr+"--dev--web", pr+"--dev--worker", pr+"--prod--worker"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"dev", "prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		for _, id := range []string{web, worker, prodWorker} {
+			defer root.call("DELETE", "/api/apps/"+id, nil)
+		}
+		root.must(200, "PUT", "/api/apps/"+web, map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "web", "port": 8080, "count": 1, "cpu": 50, "memory_mb": 32, "health_path": "/hostname",
+				"command": []string{"httpd", "-f", "-p", "8080", "-h", "/etc"}}}})
+		wk := map[string]any{"image": "busybox:1.37", "services": []any{
+			map[string]any{"name": "worker", "count": 0, "cpu": 50, "memory_mb": 32, "command": []string{"sleep", "3600"}}}}
+		root.must(200, "PUT", "/api/apps/"+worker, wk)
+		root.must(200, "PUT", "/api/apps/"+prodWorker, wk)
+		bulk := func(c *itClient, body map[string]any) (map[string]any, any) {
+			t.Helper()
+			out := c.must(200, "POST", "/api/apps/bulk", body)
+			by := map[string]any{}
+			for _, r := range get(out, "results").([]any) {
+				by[get(r, "id").(string)] = r
+			}
+			return by, out
+		}
+		status := func(r any) string { return fmt.Sprint(get(r, "status")) }
+
+		root.must(422, "POST", "/api/apps/bulk", map[string]any{"ids": []string{web}, "action": "delete"})
+		many := make([]string, 51)
+		for i := range many {
+			many[i] = fmt.Sprintf("%s--dev--a%d", pr, i)
+		}
+		root.must(422, "POST", "/api/apps/bulk", map[string]any{"ids": many, "action": "redeploy"})
+		root.must(422, "POST", "/api/apps/bulk", map[string]any{"ids": []string{web}, "action": "env_set", "env": map[string]string{"1X": "y"}})
+
+		// env_set: done where it changes, skipped where it would not.
+		by, _ := bulk(root, map[string]any{"ids": []string{web, worker, pr + "--dev--nope"}, "action": "env_set", "env": map[string]string{"BULK": "1"}})
+		if status(by[web]) != "done" || status(by[worker]) != "done" || status(by[pr+"--dev--nope"]) != "failed" || get(by[pr+"--dev--nope"], "code") != 404.0 {
+			t.Fatalf("env_set: %v", by)
+		}
+		if a, _ := s.store.Get(worker); a.Env["BULK"] != "1" {
+			t.Fatalf("env after the bulk: %v", a.Env)
+		}
+		by, out := bulk(root, map[string]any{"ids": []string{web, worker}, "action": "env_set", "env": map[string]string{"BULK": "1"}})
+		if status(by[web]) != "skipped" || get(out, "summary", "skipped") != 2.0 {
+			t.Fatalf("env_set again: %v", out)
+		}
+
+		// scale: by service name; apps without it are skipped.
+		by, _ = bulk(root, map[string]any{"ids": []string{web, worker}, "action": "scale", "counts": map[string]int{"worker": 0}})
+		if status(by[web]) != "skipped" || status(by[worker]) != "skipped" {
+			t.Fatalf("scale to the same: %v", by)
+		}
+		by, _ = bulk(root, map[string]any{"ids": []string{web}, "action": "scale", "counts": map[string]int{"web": 2}})
+		if status(by[web]) != "done" {
+			t.Fatalf("scale: %v", by)
+		}
+		if a, _ := s.store.Get(web); a.Services[0].Count != 2 {
+			t.Fatalf("count after the scale: %d", a.Services[0].Count)
+		}
+		bulk(root, map[string]any{"ids": []string{web}, "action": "scale", "counts": map[string]int{"web": 1}})
+
+		// restart: in place, no new job version; redeploy: a new one.
+		j, _, err := nc.Jobs().Info(web, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitHealthy(t, root, "apps", web, *j.Version)
+		by, _ = bulk(root, map[string]any{"ids": []string{web, worker}, "action": "restart"})
+		if status(by[web]) != "done" || status(by[worker]) != "failed" || get(by[worker], "code") != 409.0 {
+			t.Fatalf("restart: %v", by)
+		}
+		if j2, _, _ := nc.Jobs().Info(web, nil); *j2.Version != *j.Version {
+			t.Fatalf("restart made version %d (was %d)", *j2.Version, *j.Version)
+		}
+		by, _ = bulk(root, map[string]any{"ids": []string{web}, "action": "redeploy"})
+		if status(by[web]) != "done" {
+			t.Fatalf("redeploy: %v", by)
+		}
+		if j2, _, _ := nc.Jobs().Info(web, nil); *j2.Version <= *j.Version {
+			t.Fatalf("redeploy kept version %d", *j2.Version)
+		}
+
+		// pause and resume; a second pause is skipped.
+		by, _ = bulk(root, map[string]any{"ids": []string{web, worker}, "action": "pause"})
+		if status(by[web]) != "done" || status(by[worker]) != "done" {
+			t.Fatalf("pause: %v", by)
+		}
+		by, _ = bulk(root, map[string]any{"ids": []string{web}, "action": "pause"})
+		if status(by[web]) != "skipped" {
+			t.Fatalf("pause again: %v", by)
+		}
+		by, _ = bulk(root, map[string]any{"ids": []string{web, worker}, "action": "resume"})
+		if status(by[web]) != "done" || status(by[worker]) != "done" {
+			t.Fatalf("resume: %v", by)
+		}
+		if a, _ := s.store.Get(web); a.IsPaused() {
+			t.Fatal("still paused")
+		}
+
+		// A deployer: prod is protected (an approval per app), other
+		// projects are not theirs.
+		root.must(200, "PUT", "/api/users/itbulkdep", map[string]any{"role": "deployer", "projects": []string{pr}})
+		defer root.call("DELETE", "/api/users/itbulkdep", nil)
+		tok := root.must(200, "POST", "/api/users/itbulkdep/tokens", map[string]any{"name": "it"})
+		dep := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"dev", "prod"}, "protected": []any{map[string]any{"environment": "prod"}}})
+		by, _ = bulk(dep, map[string]any{"ids": []string{web, prodWorker, "itother--dev--x"}, "action": "env_unset", "keys": []string{"BULK"}})
+		if status(by[web]) != "done" || status(by["itother--dev--x"]) != "failed" || get(by["itother--dev--x"], "code") != 403.0 {
+			t.Fatalf("deployer: %v", by)
+		}
+		if status(by[prodWorker]) != "skipped" { // it has no BULK
+			t.Fatalf("prod unset: %v", by[prodWorker])
+		}
+		by, _ = bulk(dep, map[string]any{"ids": []string{prodWorker}, "action": "env_set", "env": map[string]string{"BULK": "2"}})
+		if status(by[prodWorker]) != "pending approval" || get(by[prodWorker], "approval") == nil || get(by[prodWorker], "code") != 202.0 {
+			t.Fatalf("protected: %v", by)
+		}
+		if a, _ := s.store.Get(prodWorker); a.Env["BULK"] != "" {
+			t.Fatal("a held change was applied")
+		}
+		root.must(200, "POST", "/api/approvals/"+fmt.Sprint(get(by[prodWorker], "approval"))+"/approve", nil)
+		if a, _ := s.store.Get(prodWorker); a.Env["BULK"] != "2" {
+			t.Fatalf("after the approval: %v", a.Env)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

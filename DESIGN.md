@@ -1856,6 +1856,24 @@ from the record like `app_sleep`; the pause's time is kept in `resumed`
 after a resume, so a pause shorter than the notify loop still produces
 both events.
 
+### Bulk actions on apps
+
+`POST /api/apps/bulk` adds no logic of its own: each app is an in-process
+call of the single-app route wrapped in `need()` with the caller's
+identity (the deploy hooks' `hookIDKey`), so the role in each app's
+project, the read-only guard, the audit entry, the approvals gate, freezes,
+policies and quotas are exactly those of the app page, and a protected
+environment answers 202 per app. That is why the answer is a result per
+app with the route's status code and the request itself is 200: a bulk
+change is not atomic, and a partial result is normal (some apps held,
+some skipped). Apps run four at a time (each deploy registers a job) and
+at most 50 per request. Actions that would change nothing (counts or env
+already set, keys absent) are skipped before the call, so they make no
+deploy and no empty approval; a pause of a paused app, the route's 409,
+also counts as skipped. `restart` is Nomad's allocation restart of the
+running instances, not a deploy: no job version, every instance at once,
+for a stuck app; `redeploy` is `PATCH restarted`, the rolling way.
+
 ### Rate limiting at the edge
 
 `rate_limit` is caddy-ratelimit's handler inside the site's route, fed by

@@ -48,6 +48,7 @@ var completions = map[string]*compSpec{
 		"clone":  {flags: "a=app domain= values no-values suspend-cron", args: []string{"app", ""}},
 		"pause":  {flags: "a=app suspend-cron", args: []string{"app"}},
 		"resume": {flags: "a=app", args: []string{"app"}},
+		"bulk":   {flags: "action=redeploy|restart|pause|resume|scale|env-set|env-unset env= count= set= unset= suspend-cron json", args: []string{"app..."}},
 	}},
 	"status": {flags: "a=app s="},
 	"logs": {flags: "a=app s= f n= run= task=", subs: map[string]*compSpec{

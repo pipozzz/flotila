@@ -89,6 +89,7 @@ export default defineConfig({
           { text: 'App autoscaling', link: '/guide/app-autoscaling' },
           { text: 'Sleeping idle apps', link: '/guide/sleeping' },
           { text: 'Pausing apps', link: '/guide/pausing' },
+          { text: 'Bulk actions', link: '/guide/bulk-actions' },
           { text: 'Scheduled scaling', link: '/guide/scheduled-scaling' },
           { text: 'Right-sizing', link: '/guide/rightsizing' },
           { text: 'Service map', link: '/guide/service-map' },

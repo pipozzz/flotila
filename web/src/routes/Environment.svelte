@@ -7,6 +7,7 @@
   import Health from '../components/Health.svelte'
   import Pips from '../components/Pips.svelte'
   import Labels from '../components/Labels.svelte'
+  import BulkActions from '../components/BulkActions.svelte'
   import { fleet, can } from '../lib/data.svelte.js'
   import { api } from '../lib/api.js'
   import { href, go } from '../lib/router.svelte.js'
@@ -22,6 +23,14 @@
 
   let view = $state((() => { try { return localStorage.getItem('envView') ?? 'canvas' } catch { return 'canvas' } })())
   $effect(() => { try { localStorage.setItem('envView', view) } catch {} })
+
+  // Apps selected in the list for a bulk action (BulkActions.svelte).
+  let picked = $state({})
+  const deployable = $derived(apps.filter((a) => can.deploy(a.id)))
+  const selected = $derived(deployable.filter((a) => picked[a.id]))
+  $effect(() => { projectName; env; picked = {} })
+  const allPicked = $derived(deployable.length > 0 && selected.length === deployable.length)
+  function pickAll(on) { picked = on ? Object.fromEntries(deployable.map((a) => [a.id, true])) : {} }
 
   // App → linked databases, from GET /api/apps/{id} (the list has no links).
   let links = $state({})
@@ -254,18 +263,20 @@
         </div>
       </div>
     </div>
-    <p class="mt-3 hidden text-xs text-faint md:block">Tip: hover an app or database to trace its connections. <kbd class="mono">⌘K</kbd> opens search.</p>
+    <p class="mt-3 hidden text-xs text-faint md:block">Tip: hover an app or database to trace its connections. <kbd class="mono">⌘K</kbd> opens search. Select apps in the List view to redeploy, restart, pause, scale or change env of several at once.</p>
   {:else}
     <div role="tabpanel" aria-label="List of environment {env}" class="card mt-6 overflow-x-auto">
       <table class="w-full text-[13px]">
         <thead class="border-b border-line text-left">
           <tr class="[&>th]:label [&>th]:px-4 [&>th]:py-2.5 [&>th]:font-medium">
+            <th scope="col" class="w-8 !pr-0">{#if deployable.length}<input type="checkbox" class="accent-[var(--accent)]" aria-label="Select every app" checked={allPicked} indeterminate={selected.length > 0 && !allPicked} onchange={(e) => pickAll(e.currentTarget.checked)} />{/if}</th>
             <th scope="col">Name</th><th scope="col">Type</th><th scope="col">Status</th><th scope="col">Instances</th><th scope="col">Domains / node</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-line">
           {#each apps as a (a.id)}
-            <tr class="hover:bg-surface-2/60">
+            <tr class="hover:bg-surface-2/60 {picked[a.id] ? 'bg-accent/[.05]' : ''}">
+              <td class="w-8 py-3 pl-4 pr-0">{#if can.deploy(a.id)}<input type="checkbox" class="accent-[var(--accent)]" aria-label="Select {a.name}" bind:checked={picked[a.id]} />{/if}</td>
               <th scope="row" class="px-4 py-3 text-left font-medium"><a href={href.app(a.id)} class="hover:text-accent">{a.name}</a><Labels labels={a.labels} max={4} class="ml-2 align-middle" /></th>
               <td class="px-4 py-3 text-muted">app · {a.services.length} {a.services.length === 1 ? 'service' : 'services'}</td>
               <td class="px-4 py-3"><Health health={appHealth(a)} /></td>
@@ -275,6 +286,7 @@
           {/each}
           {#each dbs as d (d.id)}
             <tr class="hover:bg-surface-2/60">
+              <td></td>
               <th scope="row" class="px-4 py-3 text-left font-medium"><a href={href.db(d.id)} class="hover:text-accent">{d.name}</a></th>
               <td class="px-4 py-3 text-muted">{dbKind[d.kind]?.label ?? d.kind} {d.version}</td>
               <td class="px-4 py-3"><Health health={dbHealth(d)} /></td>
@@ -285,5 +297,6 @@
         </tbody>
       </table>
     </div>
+    <BulkActions apps={selected} onclear={() => (picked = {})} />
   {/if}
 {/if}

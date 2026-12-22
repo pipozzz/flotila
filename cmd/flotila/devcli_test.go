@@ -376,3 +376,37 @@ func TestAppsPause(t *testing.T) {
 		t.Fatal("two apps accepted")
 	}
 }
+
+func TestAppsBulk(t *testing.T) {
+	f, _ := newFakeAPI(t, map[string]string{
+		"GET /api/apps": `[{"id":"shop--prod--web","project":"shop","environment":"prod"},{"id":"shop--prod--api","project":"shop","environment":"prod"},{"id":"shop--dev--web","project":"shop","environment":"dev"}]`,
+		"POST /api/apps/bulk": `{"action":"scale","results":[{"id":"shop--prod--web","status":"done","code":200},{"id":"shop--prod--api","status":"pending approval","code":202,"approval":"ap1"},{"id":"blog--prod--x","status":"skipped","code":200,"error":"no service of these names"}],
+			"summary":{"done":1,"pending approval":1,"skipped":1,"failed":0}}`,
+	})
+	out := captureStdout(t, func() {
+		if err := cmdApps([]string{"bulk", "-action", "scale", "-count", "web=3", "-env", "shop/prod", "blog/prod/x"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var body map[string]any
+	json.Unmarshal([]byte(f.body["POST /api/apps/bulk"]), &body)
+	if fmt.Sprint(body["ids"]) != "[blog--prod--x shop--prod--web shop--prod--api]" || body["action"] != "scale" || fmt.Sprint(body["counts"]) != "map[web:3]" {
+		t.Fatalf("body %v", body)
+	}
+	if !strings.Contains(out, "shop/prod/api") || !strings.Contains(out, "approval ap1") || !strings.Contains(out, "1 done, 1 pending approval, 1 skipped, 0 failed") {
+		t.Fatalf("output %q", out)
+	}
+	if err := cmdApps([]string{"bulk", "-action", "env-unset", "-unset", "A", "shop/prod/web"}); err != nil {
+		t.Fatal(err)
+	}
+	json.Unmarshal([]byte(f.body["POST /api/apps/bulk"]), &body)
+	if body["action"] != "env_unset" || fmt.Sprint(body["keys"]) != "[A]" {
+		t.Fatalf("body %v", body)
+	}
+	if err := cmdApps([]string{"bulk", "shop/prod/web"}); err == nil {
+		t.Fatal("no action accepted")
+	}
+	if err := cmdApps([]string{"bulk", "-action", "redeploy"}); err == nil {
+		t.Fatal("no apps accepted")
+	}
+}
