@@ -855,7 +855,15 @@ minute for a week, a protected environment's approval counts as done;
 `deploy_scheduled`/`scheduled_deploy_done|failed`, cancel by DELETE, Scheduled
 deploys card on the app page, `flotila deploy -at|-scheduled|-cancel`;
 `server/scheduleddeploys.go`, `store/scheduleddeploys.go`,
-`ScheduledDeploys.svelte`, docs/guide/scheduled-deploys.md).
+`ScheduledDeploys.svelte`, docs/guide/scheduled-deploys.md);
+request body limit and proxy timeouts per web service (`limits`: `max_body`
+1KiB-10GiB, `dial_timeout`/`read_timeout`/`write_timeout`; one meta value
+`flotila_limits` re-printed from parsed values, Caddy's built-in
+`request_body max_size` + a `header_regexp Content-Length` 413 from
+`app.LargerThan` before the body is read, `reverse_proxy transport http`
+timeouts on the service's and its canary's proxy, inside the path handle;
+Edge page routes, Terraform `services.limits`; `app/limits.go`,
+`render/limits_test.go`, docs/guide/edge.md).
 
 What is planned next: the open GitHub issues.
 

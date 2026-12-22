@@ -20,7 +20,10 @@
 # flotila_cors_methods, flotila_cors_headers, flotila_cors_expose and
 # flotila_cors_credentials (preflights answered at the edge),
 # flotila_redir_<n> and flotila_rw_<n> (path redirects and rewrites:
-# space-separated "<n>><code>><regexp>><to>" and "<n>><regexp>><to>");
+# space-separated "<n>><code>><regexp>><to>" and "<n>><regexp>><to>"),
+# flotila_limits ("<max_body> <dial> <read> <write> <regexp>": request_body
+# max_size, a 413 for a Content-Length matching <regexp>, and the proxy's
+# transport timeouts; "-" for an unset one);
 # a "flotila.redirect=<from> <to>" tag is a site redirecting to <to>.
 # Canary and blue-green deploys: instances tagged "flotila.canary" (a new
 # version waiting for promotion) get flotila_weight % of the traffic (or
@@ -397,6 +400,10 @@ job "flotila-edge" {
         {{- range $n := loop $ncan }}{{ $lb = printf "%s %d" $lb (divide $x $b) }}{{ end }}{{ $up = printf "%s%s" $up $can }}
         {{- end }}
         {{- $pfx := $m.flotila_path }}{{ $strip := and $pfx $m.flotila_strip }}
+        {{- /* Limits (flotila_limits): "<max_body> <dial> <read> <write>
+               <content-length regexp>", "-" for an unset one. */}}
+        {{- $lim := "- - - - -" | split " " }}{{ with $m.flotila_limits }}{{ if . | regexMatch "^[^ ]+ [^ ]+ [^ ]+ [^ ]+ [^ ]+$" }}{{ $lim = . | split " " }}{{ end }}{{ end }}
+        {{- $dial := "1s" }}{{ if ne (index $lim 1) "-" }}{{ $dial = index $lim 1 }}{{ end }}
         {{- if $pfx }}
 
           # {{ $svc }}: {{ $pfx }} and below.
@@ -408,8 +415,8 @@ job "flotila-edge" {
           handle {
         {{- end }}
             # In this order: response headers, CORS, maintenance, IP allowlist,
-            # rate limit, WAF, sign-in or basic auth, redirects, rewrites,
-            # the proxy.
+            # rate limit, body limit, WAF, sign-in or basic auth, redirects,
+            # rewrites, the proxy.
             route {
               vars flotila_route r{{ $i }}
         {{- if or $m.flotila_hdr_0 $m.flotila_hdr_remove }}
@@ -507,6 +514,16 @@ job "flotila-edge" {
                 }
               }
         {{- end }}
+        {{- if ne (index $lim 0) "-" }}
+              # Request body limit (app.Limits): a Content-Length above it is
+              # answered here, before anything reads the body; a body without
+              # one (chunked) is cut at the limit, 413 as well.
+              @flotila_big{{ $i }} header_regexp Content-Length `{{ index $lim 4 }}`
+              respond @flotila_big{{ $i }} "request body too large" 413
+              request_body {
+                max_size {{ index $lim 0 }}
+              }
+        {{- end }}
         {{- with $m.flotila_waf }}{{ $wf := . | split " " }}
               # OWASP Core Rule Set (compiled into the image). Detect only logs
               # matches; block answers 403 once the anomaly score is reached.
@@ -600,7 +617,13 @@ job "flotila-edge" {
                 header_up X-Forwarded-Prefix {{ $pfx }}
         {{- end }}
                 transport http {
-                  dial_timeout 1s
+                  dial_timeout {{ $dial }}
+        {{- if ne (index $lim 2) "-" }}
+                  read_timeout {{ index $lim 2 }}
+        {{- end }}
+        {{- if ne (index $lim 3) "-" }}
+                  write_timeout {{ index $lim 3 }}
+        {{- end }}
                 }
               }
         {{- end }}
@@ -619,7 +642,13 @@ job "flotila-edge" {
                 header_up X-Forwarded-Prefix {{ $pfx }}
         {{- end }}
                 transport http {
-                  dial_timeout 1s
+                  dial_timeout {{ $dial }}
+        {{- if ne (index $lim 2) "-" }}
+                  read_timeout {{ index $lim 2 }}
+        {{- end }}
+        {{- if ne (index $lim 3) "-" }}
+                  write_timeout {{ index $lim 3 }}
+        {{- end }}
                 }
               }
         {{- else if and $m.flotila_sleep $cpw }}

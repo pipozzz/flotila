@@ -85,8 +85,8 @@ Edit → a service → **Path**):
   project; [domain verification](/guide/domains) applies per domain as
   always. A `redirect_from` domain cannot be anybody's domain.
 - The service's own rules apply to its paths only: IP allowlist, basic auth,
-  rate limit, firewall, response headers, CORS, maintenance and error pages,
-  canary weights. `rate_limit.paths` match the full path (before the prefix
+  rate limit, firewall, response headers, CORS, limits and timeouts,
+  maintenance and error pages, canary weights. `rate_limit.paths` match the full path (before the prefix
   is stripped).
 - Per-domain features stay with the domain's service without a path and are
   refused with a path: `sign_in` (the sign-in cookie and callback belong to
@@ -347,6 +347,56 @@ The response headers of the service cannot set or remove
 `Access-Control-*` or `Vary` while CORS is on. The Edge page's routes show
 the allowed origins. Any edge image works: the edge uses only Caddy's
 built-in matchers and the `header` and `respond` directives.
+
+## Limits and timeouts
+
+A web service can cap the size of request bodies and set the edge's
+timeouts toward its instances (app → Edit → a service → **Limits and
+timeouts**):
+
+```json
+"limits": {
+  "max_body": "10MB",
+  "dial_timeout": "2s",
+  "read_timeout": "5m",
+  "write_timeout": "1m"
+}
+```
+
+- `max_body`: the largest request body, a number and a unit as Caddy
+  reads it: `KB`, `MB`, `GB` (powers of 1000) or `KiB`, `MiB`, `GiB`
+  (powers of 1024), 1 KiB to 10 GiB. A request whose `Content-Length` is
+  larger is answered `413` before anything reads its body (the WAF, sign-in
+  or the app); a body without a length (chunked uploads) is cut at the
+  limit and answered `413` as well. Default: no limit.
+- `dial_timeout`: how long the edge waits to connect to an instance before
+  it tries another (100ms to 1m, default 1s: a dead node does not answer at
+  all, so the edge gives up fast).
+- `read_timeout`: the longest wait for the next read from the app: its
+  response headers, or the next part of a response already started (1s to
+  24h; default none). A response that has not started by then is answered
+  `504`. It is a wait between reads, so a long download that keeps sending
+  is not cut, but a stream (server-sent events, long polling, WebSockets)
+  that stays quiet longer than it is.
+- `write_timeout`: the longest wait to send the next part of the request to
+  the app (1s to 24h; default none).
+
+Durations are Go's (`500ms`, `30s`, `1m30s`, `2h`) and stored in their
+short form (`90s` becomes `1m30s`). The timeouts apply to the service's own
+instances (and a canary's), not to the control plane's pages (sign-in,
+waking a sleeping service). With [several services on one
+domain](#several-services-on-one-domain) each service has its own limits.
+
+A request that times out before the response starts counts as a failure
+of that instance, as an unreachable one does: the edge sends it no requests
+for 30 seconds (with one instance, the service answers `503` meanwhile). Set `read_timeout`
+above the slowest response the app should still give (a report, an export),
+not at its usual latency. A body cut at `max_body` without a
+`Content-Length` counts the same way, so clients that upload large files
+should send their length (browsers and most HTTP clients do).
+
+The Edge page's routes show a service's limits. Any edge image works: the
+edge uses Caddy's built-in `request_body` and `reverse_proxy` timeouts.
 
 ## Redirects and rewrites
 

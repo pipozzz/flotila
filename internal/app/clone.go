@@ -63,6 +63,9 @@ func (sv *Service) DropDomainSettings() []string {
 	if drop("headers", sv.Headers != nil) {
 		sv.Headers = nil
 	}
+	if drop("limits", sv.Limits != nil) {
+		sv.Limits = nil
+	}
 	if as := sv.Autoscale; as != nil && as.RPS > 0 {
 		c := *as
 		c.RPS = 0

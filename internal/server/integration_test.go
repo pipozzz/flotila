@@ -16656,6 +16656,93 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		root.must(404, "PATCH", base+"/nope", map[string]any{"tags": []string{"v*"}})
 	})
 
+	run("edge limits", func(t *testing.T) {
+		// Request body limit and proxy timeouts at the edge: validated,
+		// carried in one service meta value, answered by the real edge
+		// (Caddy's built-in request_body and reverse_proxy timeouts).
+		root.t = t
+		const p = "itlimits"
+		id := p + "--prod--web"
+		host := "limits.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+p, nil)
+		web := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}
+		spec := map[string]any{"image": "traefik/whoami:v1.10", "services": []any{web}}
+		for _, bad := range []map[string]any{
+			{"max_body": "1MB }\nrespond 200"},
+			{"max_body": "10 parsecs"},
+			{"max_body": "20GiB"},
+			{"read_timeout": "1s\n}"},
+			{"read_timeout": "{env.HOME}"},
+			{"dial_timeout": "5m"},
+			{"write_timeout": "100ms"},
+		} {
+			web["limits"] = bad
+			root.must(422, "PUT", "/api/apps/"+id, spec)
+		}
+		web["limits"] = map[string]any{"max_body": "2 kb", "read_timeout": "1000ms", "dial_timeout": "2s"}
+		root.must(200, "PUT", "/api/apps/"+id, spec)
+		defer root.call("DELETE", "/api/apps/"+id, nil)
+		a := root.must(200, "GET", "/api/apps/"+id, nil)
+		if l := get(a, "app", "services", 0, "limits"); fmt.Sprint(l) != "map[dial_timeout:2s max_body:2KB read_timeout:1s]" {
+			t.Fatalf("normalized: %v", l)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == host {
+				rt = r
+			}
+		}
+		if get(rt, "limits", "max_body") != "2KB" {
+			t.Fatalf("edge route: %v", rt)
+		}
+		job, _, err := nc.Jobs().Info(id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := job.TaskGroups[0].Services[0].Meta; !maps.Equal(m, map[string]string{"flotila_limits": "2KB 2s 1s - " + app.LargerThan(2000)}) {
+			t.Fatalf("job service meta %v", m)
+		}
+		waitHealthy(t, root, "apps", id, 0)
+
+		defer runEdge(t)()
+		tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true, ServerName: host},
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+			}}
+		hc := &http.Client{Transport: tr, Timeout: 10 * time.Second}
+		defer tr.CloseIdleConnections()
+		do := func(method, path string, body io.Reader, length int64) int {
+			req, _ := http.NewRequest(method, "https://"+host+path, body)
+			req.ContentLength = length
+			resp, err := hc.Do(req)
+			if err != nil {
+				return 0
+			}
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			return resp.StatusCode
+		}
+		for deadline := time.Now().Add(3 * time.Minute); do("GET", "/", nil, 0) != 200; time.Sleep(2 * time.Second) {
+			if time.Now().After(deadline) {
+				t.Fatal("the edge does not serve the app")
+			}
+		}
+		// A body within the limit passes; a Content-Length above it is
+		// answered by the edge.
+		if c := do("POST", "/", strings.NewReader(strings.Repeat("a", 2000)), 2000); c != 200 {
+			t.Fatalf("2000 bytes: %d", c)
+		}
+		if c := do("POST", "/", strings.NewReader(strings.Repeat("a", 2001)), 2001); c != 413 {
+			t.Fatalf("2001 bytes: %d", c)
+		}
+		// whoami waits before it answers (?wait=): past read_timeout, 504.
+		// Last: the timeout sidelines the instance for 30 s.
+		if c := do("GET", "/?wait=3s", nil, 0); c != 504 {
+			t.Fatalf("slow response: %d", c)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

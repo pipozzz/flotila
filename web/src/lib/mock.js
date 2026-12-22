@@ -184,7 +184,7 @@ function cloneAppMock(id, b = {}) {
   const values = b.env_values ?? admin
   const dropped = [], links = []
   if (a.backup) dropped.push('backup')
-  const edge = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'redirects', 'rewrites', 'rate_limit', 'waf', 'headers']
+  const edge = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'redirects', 'rewrites', 'rate_limit', 'waf', 'headers', 'limits']
   const services = a.services.map((sv) => {
     const o = structuredClone(sv)
     const given = b.domains?.[sv.name] ?? []
@@ -1052,6 +1052,7 @@ function appDetail(id) {
         ...(v.port && s.id === 'shop--production--web' ? { deploy: { strategy: 'canary', weight: 10, auto_promote_seconds: 900 }, rate_limit: { requests: 100, per: '1m', paths: ['/api/*', '/login'] }, waf: { mode: 'block', exclude: [920350] },
           headers: { set: { 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': "default-src 'self'; img-src * data:" }, remove: ['Server', 'X-Powered-By'], security: { include_subdomains: true } },
           cors: { origins: ['https://shop.example.com', 'https://*.partners.example.com'], headers: ['Content-Type', 'Authorization'], expose: ['X-Request-Id'], credentials: true, max_age: 3600 },
+          limits: { max_body: '25MB', read_timeout: '2m' },
           redirects: [{ from: '/blog/*', to: 'https://blog.example.com/{path}', code: 301 }, { from: '/sale', to: '/collections/winter', code: 302 }],
           rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}),
         ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
@@ -3935,7 +3936,7 @@ export async function handle(method, path, body, { raw, signal, token } = {}) {
         const id = `${name}--${to}--${a.name}`
         const src = appDetail(a.id).app
         // Settings that need a domain go with the domains (copyServices).
-        const needDomain = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers']
+        const needDomain = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers', 'limits']
         const dropped = []
         const services = src.services.map((v) => {
           const c = { ...v, domains: undefined }
@@ -4976,7 +4977,7 @@ function edgeMock(method, p, body) {
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
-          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'],
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'], limits: { max_body: '25MB', read_timeout: '2m' },
             redirects: [{ from: '/blog/*', to: 'https://blog.example.com/{path}', code: 301 }, { from: '/sale', to: '/collections/winter', code: 302 }], rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}) })
       }
       break

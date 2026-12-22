@@ -141,6 +141,7 @@ func (sv *Service) normalizeEdge() {
 	}
 	sv.normalizeHeaders()
 	sv.normalizeCORS()
+	sv.normalizeLimits()
 	sv.normalizeRouteRules()
 	if rl := sv.RateLimit; rl != nil {
 		rl.Per = strings.TrimSpace(rl.Per)

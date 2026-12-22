@@ -90,6 +90,7 @@ Optional:
 - `headers` (Attributes) Response headers the edge sets or removes on the service's responses (docs: Edge, Response headers). Needs domains; at most 20 set and removed together. (see [below for nested schema](#nestedatt--services--headers))
 - `health` (Attributes) The service's own health check instead of an HTTP GET on health_path (docs: Health checks). health.path wins over health_path, which then only mirrors it. (see [below for nested schema](#nestedatt--services--health))
 - `health_path` (String) HTTP check path (default /); the short form of health. With health set it is ignored.
+- `limits` (Attributes) Request body limit and proxy timeouts at the edge (docs: Edge, Limits and timeouts). Needs domains. (see [below for nested schema](#nestedatt--services--limits))
 - `maintenance` (Attributes) While enabled, the edge answers every request with a maintenance page (503) instead of proxying (needs domains); instances keep running. (see [below for nested schema](#nestedatt--services--maintenance))
 - `memory_max_mb` (Number) MB an instance may use above memory_mb (at least memory_mb, up to 65536): Nomad's memory oversubscription, which must be on in the scheduler configuration (nomad operator scheduler set-config -memory-oversubscription=true).
 - `memory_mb` (Number) MB reserved per instance (scheduling, quotas, costs).
@@ -219,6 +220,17 @@ Optional:
 - `path` (String) Path of an http check (default health_path, else /); any 2xx passes.
 - `timeout` (String) Timeout of one check, 1s-1m and below the interval (default 3s).
 - `type` (String) http (default), tcp, grpc (the gRPC health protocol) or command (run in the container, healthy on exit 0; the only type for a worker).
+
+
+<a id="nestedatt--services--limits"></a>
+### Nested Schema for `services.limits`
+
+Optional:
+
+- `dial_timeout` (String) How long the edge waits to connect to an instance before it tries another (100ms-1m, default 1s).
+- `max_body` (String) The largest request body, e.g. 10MB or 512KiB (1KiB-10GiB); larger ones are answered 413. Default: no limit.
+- `read_timeout` (String) The longest wait for the next read from the service: its response headers or the next part of the response (1s-24h, default none). A response that has not started by then is answered 504.
+- `write_timeout` (String) The longest wait for the next write of the request to the service (1s-24h, default none).
 
 
 <a id="nestedatt--services--maintenance"></a>

@@ -121,6 +121,9 @@
   // CORS (app/cors.go): an origin is a scheme and a host (an optional "*." first label) and port.
   const corsOriginRe = /^https?:\/\/(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?(:[0-9]{1,5})?$/
   const corsDefaultMethods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE']
+  // Limits (app/limits.go): a size as Caddy reads it, SI (KB) or binary (KiB).
+  const limSizeRe = /^\d{1,12}\s*([kmg]i?b|b)?$/i
+  const limDurRe = /^(\d+(\.\d+)?(ms|s|m|h))+$/
   // Redirects and rewrites (app/redirects.go): from is a path or a prefix ending in *; to may use {path} once.
   const ruleFromRe = /^\/[A-Za-z0-9._~!$&'()+,;=:@/-]*\*?$/
   const redirToRe = /^(\/|https?:\/\/[A-Za-z0-9.-]+(:[0-9]{1,5})?(\/|$))[A-Za-z0-9._~!$&'()*+,;=:@%/?#-]*$/
@@ -148,6 +151,7 @@
         frame: s.headers?.security?.frame_options || 'SAMEORIGIN', ref: s.headers?.security?.referrer_policy || 'strict-origin-when-cross-origin' } },
     cors: { on: !!s.cors, origins: s.cors?.origins ?? [], methods: s.cors?.methods ?? [], headers: s.cors?.headers ?? [], expose: s.cors?.expose ?? [],
       credentials: !!s.cors?.credentials, max_age: s.cors?.max_age || 600 },
+    lim: { on: !!s.limits, max_body: s.limits?.max_body ?? '', dial: s.limits?.dial_timeout ?? '', read: s.limits?.read_timeout ?? '', write: s.limits?.write_timeout ?? '' },
     redirs: (s.redirects ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to, code: r.code || 301 })),
     rewrites: (s.rewrites ?? []).map((r) => ({ key: ++seq, from: r.from, to: r.to })),
     auth: (s.basic_auth ?? []).map((u) => ({ key: ++seq, user: u.user, password: '', hash: u.password_hash ?? '' })),
@@ -362,6 +366,13 @@
           else if (!(+c.max_age >= 1 && +c.max_age <= 86400)) e[`s${i}.cors`] = 'Max age: 1 to 86400 seconds.'
           else if ([...h.set.map((x) => x.name.trim()), ...h.remove].some((n) => /^(access-control-|vary$)/i.test(n))) e[`s${i}.cors`] = 'Access-Control-* and Vary are set by CORS: drop them from the response headers.'
         }
+        const l = s.lim
+        if (l.on) {
+          if (!s.domains.length) e[`s${i}.lim`] = 'Limits apply at the edge: add a domain.'
+          else if (!l.max_body.trim() && !l.dial.trim() && !l.read.trim() && !l.write.trim()) e[`s${i}.lim`] = 'Set a body limit or a timeout (or turn limits off).'
+          else if (l.max_body.trim() && !limSizeRe.test(l.max_body.trim())) e[`s${i}.lim`] = 'Max body: a number and a unit, like 10MB or 512KiB (1KiB to 10GiB).'
+          else if ([l.dial, l.read, l.write].some((v) => v.trim() && !limDurRe.test(v.trim()))) e[`s${i}.lim`] = 'Timeouts: durations like 500ms, 30s, 5m or 1h.'
+        }
         const ruleErr = (r, toRe, toHint, earlier) => {
           const from = r.from.trim(), to = r.to.trim(), rest = to.replace('{path}', '')
           if (!ruleFromRe.test(from)) return 'From: a path like /old or a prefix like /blog/* (no spaces, %, quotes or braces).'
@@ -555,6 +566,11 @@
         const c = s.cors
         if (c.on) o.cors = { origins: c.origins, ...(c.methods.length ? { methods: c.methods } : {}), ...(c.headers.length ? { headers: c.headers } : {}),
           ...(c.expose.length ? { expose: c.expose } : {}), ...(c.credentials ? { credentials: true } : {}), ...(+c.max_age !== 600 ? { max_age: +c.max_age } : {}) }
+        const l = s.lim
+        if (l.on) {
+          const lim = { max_body: l.max_body.trim(), dial_timeout: l.dial.trim(), read_timeout: l.read.trim(), write_timeout: l.write.trim() }
+          o.limits = Object.fromEntries(Object.entries(lim).filter(([, v]) => v))
+        }
         if (s.redirs.length) o.redirects = s.redirs.map((r) => ({ from: r.from.trim(), to: r.to.trim(), ...(+r.code !== 301 ? { code: +r.code } : {}) }))
         if (s.rewrites.length) o.rewrites = s.rewrites.map((r) => ({ from: r.from.trim(), to: r.to.trim() }))
         const v = s.vf
@@ -1099,6 +1115,35 @@
                             </Field>
                           </div>
                           <label class="flex items-center gap-2 text-[12.5px]"><input type="checkbox" bind:checked={s.cors.credentials} /> Allow credentials (cookies, <span class="mono">Authorization</span>); not with <span class="mono">*</span></label>
+                        {/if}
+                      </div>
+                    </details>
+                    <details class="rounded-lg border border-line px-4 py-3 sm:col-span-2" open={s.lim.on}>
+                      <summary class="cursor-pointer text-[13.5px] font-medium">Limits and timeouts <span class="text-[12px] font-normal text-faint">request body size and proxy timeouts at the edge</span></summary>
+                      {#if err(`s${i}.lim`)}<p class="mt-2 text-[12px] text-bad" role="alert">{err(`s${i}.lim`)}</p>{/if}
+                      <div class="mt-3 grid gap-3">
+                        <div class="flex items-start gap-3">
+                          <Toggle id="s{s.key}-lim" bind:checked={s.lim.on} label="Limits" />
+                          <div>
+                            <label for="s{s.key}-lim" class="text-[13px] font-medium">Limit request bodies and proxy timeouts</label>
+                            <p class="mt-0.5 text-[12px] text-muted">A larger body is answered <span class="mono">413</span> by the edge. Timeouts are waits between reads or writes, not for a whole request; empty keeps the edge's default (1s to connect, no read or write timeout).</p>
+                          </div>
+                        </div>
+                        {#if s.lim.on}
+                          <div class="grid gap-3 sm:grid-cols-2">
+                            <Field label="Max request body" id="s{s.key}-limb" optional hint="10MB, 512KiB, 1GB (1KiB to 10GiB).">
+                              <input id="s{s.key}-limb" class="input mono" bind:value={s.lim.max_body} placeholder="10MB" />
+                            </Field>
+                            <Field label="Connect timeout" id="s{s.key}-limd" optional hint="Before trying another instance (100ms to 1m, default 1s).">
+                              <input id="s{s.key}-limd" class="input mono" bind:value={s.lim.dial} placeholder="1s" />
+                            </Field>
+                            <Field label="Read timeout" id="s{s.key}-limr" optional hint="Longest wait for the app's response or its next part (1s to 24h); a response not started by then is a 504.">
+                              <input id="s{s.key}-limr" class="input mono" bind:value={s.lim.read} placeholder="60s" />
+                            </Field>
+                            <Field label="Write timeout" id="s{s.key}-limw" optional hint="Longest wait to send the next part of the request to the app (1s to 24h).">
+                              <input id="s{s.key}-limw" class="input mono" bind:value={s.lim.write} placeholder="60s" />
+                            </Field>
+                          </div>
                         {/if}
                       </div>
                     </details>
