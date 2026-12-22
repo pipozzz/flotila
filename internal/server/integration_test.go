@@ -20708,7 +20708,7 @@ envVarGroups:
 		defer root.call("DELETE", "/api/users/itmdnsv", nil)
 		tok := root.must(200, "POST", "/api/users/itmdnsv/tokens", map[string]any{"name": "ro"})
 		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok, "token"))}
-		root.must(200, "PUT", "/api/users/itmdnso", map[string]any{"role": "admin", "projects": []string{other}})
+		root.must(200, "PUT", "/api/users/itmdnso", map[string]any{"role": "viewer", "bindings": []any{map[string]any{"project": other, "role": "admin"}}})
 		defer root.call("DELETE", "/api/users/itmdnso", nil)
 		tok2 := root.must(200, "POST", "/api/users/itmdnso/tokens", map[string]any{"name": "adm"})
 		outsider := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tok2, "token"))}
