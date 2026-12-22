@@ -20915,6 +20915,184 @@ envVarGroups:
 		}
 	})
 
+	run("client certificates", func(t *testing.T) {
+		// client_auth: CA validation, agreement on a shared domain, the CA
+		// set in the edge's variable, and the real edge: require refuses a
+		// client without a certificate (or with one of another CA),
+		// verify_if_given lets it through; the app gets the verified
+		// subject, never one a client sent.
+		root.t = t
+		const pr = "itmtls"
+		req, opt, other := pr+"--prod--req", pr+"--prod--opt", pr+"--prod--other"
+		hostReq, hostOpt := "mtls.it.localhost", "mtls-opt.it.localhost"
+		root.must(200, "PUT", "/api/projects/"+pr, map[string]any{"environments": []string{"prod"}})
+		defer root.call("DELETE", "/api/projects/"+pr, nil)
+		type issued struct {
+			pem  string
+			cert tls.Certificate
+			x    *x509.Certificate
+			key  *ecdsa.PrivateKey
+		}
+		// mk issues a CA (parent nil, self-signed) or a client certificate.
+		mk := func(cn string, parent *issued, notAfter time.Time) *issued {
+			t.Helper()
+			k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tmpl := &x509.Certificate{SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: cn},
+				NotBefore: time.Now().Add(-time.Hour), NotAfter: notAfter}
+			signer, signKey := tmpl, k
+			if parent == nil {
+				tmpl.IsCA, tmpl.BasicConstraintsValid, tmpl.KeyUsage = true, true, x509.KeyUsageCertSign
+			} else {
+				tmpl.KeyUsage, tmpl.ExtKeyUsage = x509.KeyUsageDigitalSignature, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}
+				signer, signKey = parent.x, parent.key
+			}
+			der, err := x509.CreateCertificate(rand.Reader, tmpl, signer, k.Public(), signKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x, _ := x509.ParseCertificate(der)
+			return &issued{string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), tls.Certificate{Certificate: [][]byte{der}, PrivateKey: k}, x, k}
+		}
+		year := time.Now().Add(365 * 24 * time.Hour)
+		ca, stranger := mk("IT Clients CA", nil, year), mk("IT Other CA", nil, year)
+		alice, mallory := mk("it-alice", ca, year), mk("it-mallory", stranger, year)
+		web := func(host string, auth map[string]any) map[string]any {
+			sv := map[string]any{"name": "web", "port": 80, "count": 1, "cpu": 50, "memory_mb": 32, "domains": []string{host}}
+			if auth != nil {
+				sv["client_auth"] = auth
+			}
+			return map[string]any{"image": "traefik/whoami:v1.10", "services": []any{sv}}
+		}
+		for what, auth := range map[string]map[string]any{
+			"a client certificate": {"ca": alice.pem},
+			"expired CA":           {"ca": mk("IT Old CA", nil, time.Now().Add(-time.Minute)).pem},
+			"a key":                {"ca": ca.pem + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n"},
+			"mode":                 {"ca": ca.pem, "mode": "request"},
+		} {
+			if code, out := root.call("PUT", "/api/apps/"+req, web(hostReq, auth)); code != 422 {
+				t.Errorf("%s: %d %v", what, code, out)
+			}
+		}
+		defer root.call("DELETE", "/api/apps/"+req+"?purge=true", nil)
+		defer root.call("DELETE", "/api/apps/"+opt+"?purge=true", nil)
+		root.must(200, "PUT", "/api/apps/"+req, web(hostReq, map[string]any{"ca": ca.pem + "\n" + ca.pem}))
+		root.must(200, "PUT", "/api/apps/"+opt, web(hostOpt, map[string]any{"ca": ca.pem, "mode": "verify_if_given"}))
+		// Another app on the domain (at a path) must agree.
+		otherSpec := web(hostReq, nil)
+		otherSpec["services"].([]any)[0].(map[string]any)["path"] = "/api"
+		if code, out := root.call("PUT", "/api/apps/"+other, otherSpec); code != 422 || !strings.Contains(fmt.Sprint(out), "same client_auth") {
+			t.Fatalf("disagreeing app on the domain: %d %v", code, out)
+		}
+		a := root.must(200, "GET", "/api/apps/"+req, nil)
+		if get(a, "app", "services", 0, "client_auth", "mode") != "require" || strings.Count(fmt.Sprint(get(a, "app", "services", 0, "client_auth", "ca")), "BEGIN CERTIFICATE") != 1 ||
+			get(a, "client_cas", "web", 0, "subject") != "CN=IT Clients CA" {
+			t.Fatalf("app: %v", get(a, "client_cas"))
+		}
+		// One CA set for both apps in the caddy task's variable.
+		v, _, err := nc.Variables().Peek(store.EdgeClientCAsPath, nil)
+		if err != nil || v == nil {
+			t.Fatalf("CA variable: %v", err)
+		}
+		var hash string
+		for k := range v.Items {
+			if h, ok := strings.CutPrefix(k, "ca_"); ok {
+				hash = h
+			}
+		}
+		if len(v.Items) != 2 || v.Items["refs_"+hash] != opt+" "+req {
+			t.Fatalf("CA variable items: %v", slices.Collect(maps.Keys(v.Items)))
+		}
+		job, _, err := nc.Jobs().Info(req, nil)
+		if err != nil || job.TaskGroups[0].Services[0].Meta["flotila_mtls"] != "require "+hash {
+			t.Fatalf("meta: %v %v", err, job.TaskGroups[0].Services[0].Meta)
+		}
+		var rt any
+		for _, r := range get(root.must(200, "GET", "/api/edge/routes", nil), "routes").([]any) {
+			if get(r, "domain") == hostOpt {
+				rt = r
+			}
+		}
+		if get(rt, "client_auth") != "verify_if_given" || get(rt, "client_cas") != 1.0 {
+			t.Fatalf("edge route: %v", rt)
+		}
+		waitHealthy(t, root, "apps", req, 0)
+		waitHealthy(t, root, "apps", opt, 0)
+
+		defer runEdge(t)()
+		// fetch: the status and whoami's echo of the request, with cert as
+		// the client certificate (nil: none) and a spoofed subject header.
+		fetchSNI := func(sni, host string, cert *issued) (int, string, error) {
+			cfg := &tls.Config{InsecureSkipVerify: true, ServerName: sni}
+			if cert != nil {
+				cfg.Certificates = []tls.Certificate{cert.cert}
+			}
+			tr := &http.Transport{TLSClientConfig: cfg, DisableKeepAlives: true,
+				DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+					return (&net.Dialer{}).DialContext(ctx, network, "127.0.0.1:18444")
+				}}
+			defer tr.CloseIdleConnections()
+			rq, _ := http.NewRequest("GET", "https://"+host+"/", nil)
+			rq.Header.Set("X-Client-Cert-Subject", "CN=admin")
+			rq.Header["X_Client_Cert_Subject"] = []string{"CN=admin"} // CGI-style servers read it as the same
+			res, err := (&http.Client{Transport: tr, Timeout: 10 * time.Second}).Do(rq)
+			if err != nil {
+				return 0, "", err
+			}
+			defer res.Body.Close()
+			b, _ := io.ReadAll(res.Body)
+			return res.StatusCode, string(b), nil
+		}
+		fetch := func(host string, cert *issued) (int, string, error) { return fetchSNI(host, host, cert) }
+		for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(time.Second) {
+			code, _, _ := fetch(hostReq, alice)
+			code2, _, _ := fetch(hostOpt, nil)
+			if code == 200 && code2 == 200 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the edge does not serve the apps: %d %d", code, code2)
+			}
+		}
+		fp := sha256.Sum256(alice.x.Raw)
+		for _, host := range []string{hostReq, hostOpt} {
+			_, body, _ := fetch(host, alice)
+			if !strings.Contains(body, "X-Client-Cert-Subject: CN=it-alice") || strings.Count(body, "X-Client-Cert-Subject:") != 1 || strings.Contains(body, "CN=admin") || strings.Contains(strings.ToLower(body), "x_client_cert") ||
+				!strings.Contains(body, "X-Client-Cert-Issuer: CN=IT Clients CA") || !strings.Contains(body, "X-Client-Cert-Fingerprint: "+hex.EncodeToString(fp[:])) {
+				t.Fatalf("%s with a certificate: %q", host, body)
+			}
+			// Another CA's certificate: refused in both modes.
+			if code, _, err := fetch(host, mallory); err == nil {
+				t.Fatalf("%s: another CA's certificate got %d", host, code)
+			}
+		}
+		if code, _, err := fetch(hostReq, nil); err == nil {
+			t.Fatalf("require without a certificate: %d", code)
+		}
+		// Domain fronting: a handshake for the optional site (no
+		// certificate asked for) and a request for the required one gets
+		// 421 (Caddy's strict SNI-Host check, on with client auth).
+		if code, body, err := fetchSNI(hostOpt, hostReq, nil); err != nil || code != 421 {
+			t.Fatalf("SNI %s, Host %s: %d %v %q", hostOpt, hostReq, code, err, body)
+		}
+		// verify_if_given without one: through, without the spoofed header.
+		if code, body, err := fetch(hostOpt, nil); err != nil || code != 200 || strings.Contains(body, "X-Client-Cert") || strings.Contains(strings.ToLower(body), "x_client_cert") {
+			t.Fatalf("verify_if_given without a certificate: %d %v %q", code, err, body)
+		}
+
+		// Deleted: the set goes with its last user.
+		root.must(204, "DELETE", "/api/apps/"+req+"?purge=true", nil)
+		if v, _, _ := nc.Variables().Peek(store.EdgeClientCAsPath, nil); v == nil || v.Items["refs_"+hash] != opt {
+			t.Fatalf("after one delete: %v", v)
+		}
+		root.must(204, "DELETE", "/api/apps/"+opt+"?purge=true", nil)
+		if v, _, _ := nc.Variables().Peek(store.EdgeClientCAsPath, nil); v != nil {
+			t.Fatalf("CA variable left: %v", slices.Collect(maps.Keys(v.Items)))
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

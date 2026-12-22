@@ -324,7 +324,7 @@ function cloneAppMock(id, b = {}) {
   const values = b.env_values ?? admin
   const dropped = [], links = []
   if (a.backup) dropped.push('backup')
-  const edge = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'redirects', 'rewrites', 'rate_limit', 'waf', 'headers', 'limits']
+  const edge = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'redirects', 'rewrites', 'rate_limit', 'waf', 'headers', 'limits', 'client_auth']
   const services = a.services.map((sv) => {
     const o = structuredClone(sv)
     const given = b.domains?.[sv.name] ?? []
@@ -1525,6 +1525,16 @@ function switchDB(to, from) {
   return { apps: [...new Set(moved)].sort(), groups: [], skipped_groups: [] }
 }
 
+// Client certificate CAs (client_auth): the PEM as stored and its facts.
+const mockClientCA = '-----BEGIN CERTIFICATE-----\nMIIBkTCCATegAwIBAgIIGPOI0Ac2aNowCgYIKoZIzj0EAwIwHjEcMBoGA1UEAxMT\nQWNtZSBQYXJ0bmVycyBSb290MB4XDTI2MDEwNTEwMDAwMFoXDTI4MDEwNTEwMDAw\nMFowHjEcMBoGA1UEAxMTQWNtZSBQYXJ0bmVycyBSb290MFkwEwYHKoZIzj0CAQYI\n-----END CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\nMIIBjTCCATOgAwIBAgIIGPOI0Ac2aNswCgYIKoZIzj0EAwIwGjEYMBYGA1UEAxMP\nQWNtZSBMZWdhY3kgQ0EwHhcNMjQwMTEwMDkwMDAwWhcNMjcwMTEwMDkwMDAwWjAa\n-----END CERTIFICATE-----\n'
+function mockClientCAFacts() {
+  const day = 86400e3
+  return [
+    { subject: 'CN=Acme Partners Root,O=Acme', issuer: 'CN=Acme Partners Root,O=Acme', not_before: '2026-01-05T10:00:00Z', not_after: '2028-01-05T10:00:00Z', fingerprint: '4f1c2a9b7e30d5c86a1b9e2f70c4d3a85e6f1b2c3d4e5f60718293a4b5c6d7e8', self_signed: true, days_left: Math.floor((Date.parse('2028-01-05T10:00:00Z') - Date.now()) / day) },
+    { subject: 'CN=Acme Legacy CA,O=Acme', issuer: 'CN=Acme Legacy CA,O=Acme', not_before: '2024-01-10T09:00:00Z', not_after: new Date(Date.now() + 9 * day).toISOString(), fingerprint: '9a8b7c6d5e4f30211f2e3d4c5b6a79880a1b2c3d4e5f6071829304a5b6c7d8e9', self_signed: true, days_left: 9 },
+  ]
+}
+
 function appDetail(id) {
   if (defs[id]) return { app: structuredClone(defs[id]), env_keys: envKeys[id] ?? [], service_env_keys: structuredClone(svcEnvKeys[id] ?? {}), webhook_url_path: `/hooks/${id}` }
   const s = apps.find((a) => a.id === id)
@@ -1552,6 +1562,8 @@ function appDetail(id) {
           rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}),
         ...(!v.port && s.id === 'shop--production--web' ? { depends_on: [{ service: 'web' }, { database: 'main' }, { database: 'cache', condition: 'started' }] } : {}),
         ...(v.port && s.id === 'shop--production--api' ? { verify: { path: '/healthz', body: '"db":"ok"', for: '2m', every: '10s', failures: 3 }, slo: { window: '28d', availability: 99.95 } } : {}),
+        // Client certificates: partners call the API with certificates of two CAs.
+        ...(v.port && s.id === 'shop--production--api' ? { client_auth: { mode: 'require', ca: mockClientCA } } : {}),
         ...(v.port && s.id === 'analytics--production--plausible' ? { sign_in: { teams: ['marketing'] } } : {}),
         ...(v.port && s.id === 'shop--production--web' ? { slo: { availability: 99.9, latency: { percentile: 95, ms: 500 } } } : {}),
         ...(s.id === 'shop--production--web' && v.name === 'web' ? { metrics: {} } : {}),
@@ -1591,6 +1603,7 @@ function appDetail(id) {
     env_keys: envKeys[id] ?? ['APP_ENV', 'PAYMENTS_API_KEY', 'SECRET_KEY_BASE', 'SENTRY_DSN', 'SMTP_URL'],
     service_env_keys: structuredClone(svcEnvKeys[id] ?? {}),
     webhook_url_path: `/hooks/${id}`,
+    ...(s.id === 'shop--production--api' ? { client_cas: { [s.services.find((v) => v.port)?.name ?? 'web']: mockClientCAFacts() } } : {}),
     ...(s.environment === 'staging' && s.services.some((v) => !v.port) ? { schedule_next: Object.fromEntries(s.services.filter((v) => !v.port).map((v) => [v.name, { cron: '0 20 * * 1-5', count: 0, since: new Date(Date.now() + 8 * 3600e3).toISOString() }])) } : {}),
     ...(s.name === 'api' || s.project === 'shop' ? { webhook_secret: 'whsec_demo_9f2c41ab77' } : {}),
   }
@@ -5279,7 +5292,7 @@ async function handleInner(method, path, body, { raw, signal, token } = {}) {
         const id = `${name}--${to}--${a.name}`
         const src = appDetail(a.id).app
         // Settings that need a domain go with the domains (copyServices).
-        const needDomain = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers', 'limits']
+        const needDomain = ['path', 'sleep_after', 'redirect_from', 'basic_auth', 'allow_ips', 'maintenance', 'error_pages', 'slo', 'sign_in', 'cors', 'rate_limit', 'waf', 'headers', 'limits', 'client_auth']
         const dropped = []
         const services = src.services.map((v) => {
           const c = { ...v, domains: undefined }
@@ -6396,7 +6409,7 @@ function edgeMock(method, p, body) {
       for (const d of a.domains.filter((x) => x === a.domains[0] || s.name === 'web' || s.name === a.services[0].name)) {
         if (routes.some((r) => r.domain === d)) continue
         routes.push({ domain: d, kind: 'app', app: a.id, project: a.project, environment: a.environment, service: s.name, port: s.port, running: s.running, count: s.count,
-          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'], limits: { max_body: '25MB', read_timeout: '2m' },
+          ...(d.endsWith('.apps.example.com') ? { wildcard: '*.apps.example.com' } : {}), ...(a.id === 'shop--staging--web' ? { allow_ips: 2, basic_auth_users: 1, waf: 'detect/2' } : {}), ...(a.id === 'analytics--production--plausible' ? { sign_in: true } : {}), ...(a.id === 'shop--production--api' ? { client_auth: 'require', client_cas: 2 } : {}), ...(a.id === 'shop--production--web' ? { rate_limit: '100/1m', rate_limited_1h: 37, waf: 'block/1', headers: 8, security_headers: true, cors: ['https://shop.example.com', 'https://*.partners.example.com'], limits: { max_body: '25MB', read_timeout: '2m' },
             redirects: [{ from: '/blog/*', to: 'https://blog.example.com/{path}', code: 301 }, { from: '/sale', to: '/collections/winter', code: 302 }], rewrites: [{ from: '/v1/*', to: '/api/v1/{path}' }] } : {}) })
       }
       break

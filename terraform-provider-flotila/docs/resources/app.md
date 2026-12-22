@@ -79,6 +79,7 @@ Optional:
 - `allow_ips` (List of String) IP addresses or CIDR ranges allowed at the edge; others get 403 (TCP: the connection is closed).
 - `autoscale` (Attributes) The Nomad Autoscaler keeps the instances between min and max; targets are per instance, the busiest wins. (see [below for nested schema](#nestedatt--services--autoscale))
 - `basic_auth` (Attributes List) HTTP basic auth at the edge. (see [below for nested schema](#nestedatt--services--basic_auth))
+- `client_auth` (Attributes) TLS client certificates (mutual TLS) for the service's domains, checked by the edge (docs: Edge, Client certificates). Needs domains; every service on a domain needs the same client_auth. The app gets the verified certificate as X-Client-Cert-Subject, X-Client-Cert-Issuer and X-Client-Cert-Fingerprint. (see [below for nested schema](#nestedatt--services--client_auth))
 - `command` (List of String) Overrides the image's command.
 - `cors` (Attributes) CORS at the edge (docs: Edge, CORS): preflight OPTIONS requests are answered by the edge with 204, responses to an allowed origin get Access-Control-Allow-Origin (the app's own Access-Control-* headers are replaced) and every response Vary: Origin. Needs domains. (see [below for nested schema](#nestedatt--services--cors))
 - `count` (Number) Instances (default 2, or 1 with volumes). With autoscale: only the first deploy's.
@@ -186,6 +187,18 @@ Optional:
 
 - `password` (String, Sensitive) 8 to 72 characters; or set password_hash.
 - `password_hash` (String) bcrypt hash of the password.
+
+
+<a id="nestedatt--services--client_auth"></a>
+### Nested Schema for `services.client_auth`
+
+Required:
+
+- `ca` (String) PEM certificates of the CAs whose client certificates are accepted (1-10 CA certificates, no keys), e.g. file("clients-ca.pem").
+
+Optional:
+
+- `mode` (String) require (default): no connection without a certificate the CAs issued. verify_if_given: a certificate is verified when sent, but requests without one go through without the X-Client-Cert-* headers, so the app must check them.
 
 
 <a id="nestedatt--services--cors"></a>

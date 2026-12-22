@@ -398,6 +398,95 @@ should send their length (browsers and most HTTP clients do).
 The Edge page's routes show a service's limits. Any edge image works: the
 edge uses Caddy's built-in `request_body` and `reverse_proxy` timeouts.
 
+## Client certificates
+
+A web service can let in only clients with a TLS certificate from your own
+CA (mutual TLS): partners calling an API, devices, internal tools (app →
+Edit → a service → **Client certificates**):
+
+```json
+"client_auth": {
+  "mode": "require",
+  "ca": "-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n"
+}
+```
+
+- `ca`: the PEM certificates of the CAs that issue the client certificates
+  (1 to 10, 32 KiB of PEM at most). Only CA certificates: each needs the
+  basic constraint `CA:TRUE` (and, with a key usage, certificate signing),
+  RSA keys of at least 2048 bits, and none may have expired when it is
+  added. Keys, client certificates and text around the PEM are refused. They
+  are stored once each, sorted, so the same set in another order is the same
+  setting. To rotate a CA, add the new one next to the old one, move the
+  clients over, then remove the old one.
+- `mode`: `require` (default): the TLS handshake fails without a certificate
+  that one of the CAs issued (and that has not expired), so nothing reaches
+  the app. `verify_if_given`: the edge asks for a certificate and verifies
+  one that is sent, but a client without one gets through too.
+
+The app gets the verified certificate as request headers:
+
+| Header | Value |
+| --- | --- |
+| `X-Client-Cert-Subject` | the subject, e.g. `CN=alice,O=Acme` |
+| `X-Client-Cert-Issuer` | the issuer, e.g. `CN=Acme Clients CA` |
+| `X-Client-Cert-Fingerprint` | the SHA-256 of the certificate (DER), hex |
+
+The edge removes these headers from every request before it sets them, so
+a client cannot send its own. They are set only for a verified
+certificate: with `verify_if_given`, a request without a certificate
+arrives **without** them, and the app must check `X-Client-Cert-Subject`
+itself on everything that needs a client certificate. Use `require` unless
+the app has public parts.
+
+Client certificates are part of the TLS handshake, which knows the host
+but not the path, so they apply to whole domains:
+
+- Every service on a domain ([several services on one
+  domain](#several-services-on-one-domain)) needs the same `client_auth`
+  (mode and CAs); a save that would make them differ is refused (422), in
+  one app and across the apps of a project. To turn it on for a domain
+  several apps share, take the domain off the other apps, save the first
+  one with `client_auth`, then add the domain back to the others with the
+  same setting (or give the whole domain to one app).
+- A service's `redirect_from` domains, a sleeping service's waking page
+  and status pages are not covered: they never reach the app.
+- Once any site uses client certificates, the edge requires the TLS name
+  (SNI) of every connection to match its `Host` header, so a connection
+  opened for one domain cannot be reused for another that needs a
+  certificate. Clients that send no SNI, or another name than the host,
+  are refused.
+
+An edge job from before client certificates would ignore them, so turning
+them on is refused (422) until the edge is updated on the **Components**
+page. If the edge cannot find a service's CAs (a save still on its way),
+the service's routes answer `503` instead of going without a client
+certificate. The CAs' expiry raises the
+`cert_expiring` [alert](/guide/notifications#alerts) 14 days before the end
+(and once expired: then no client certificate they issued is accepted).
+
+- **Storage**: CA certificates are public; the app's record keeps the PEM
+  (GET `/api/apps/{id}` returns it, with each CA's subject, issuer, expiry
+  and fingerprint under `client_cas`). The edge reads them from the Nomad
+  variable `nomad/jobs/flotila-edge/caddy/caddy`, one entry per CA set,
+  60 KiB for the whole cluster.
+- The app page shows a *mTLS* chip with the CAs, and the Edge page's routes
+  the mode. With an [uploaded certificate](#own-certificates) for the domain
+  both apply.
+
+A client certificate for testing, with OpenSSL:
+
+```sh
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+  -subj "/CN=Acme Clients CA" -addext basicConstraints=critical,CA:TRUE \
+  -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.pem
+openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=alice" \
+  -keyout alice.key -out alice.csr
+openssl x509 -req -in alice.csr -CA ca.pem -CAkey ca.key -days 90 \
+  -extfile <(printf "extendedKeyUsage=clientAuth") -out alice.pem
+curl --cert alice.pem --key alice.key https://api.example.com/
+```
+
 ## Redirects and rewrites
 
 A web service can have the edge redirect old paths or change the path the
