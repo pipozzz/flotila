@@ -18091,6 +18091,118 @@ envVarGroups:
 		}
 	})
 
+	run("db minor updates", func(t *testing.T) {
+		// A database's updates: validation, the registry check with a
+		// fake tag list (notify, db_update_available once), a window that
+		// is not open starts nothing, and an update run end to end
+		// (healthy, job registered, deployment watched, recorded) to the
+		// tag the database runs (dbUpdateSameTag: no image to pull).
+		root.t = t
+		const p = "itminor"
+		id := p + "--prod--cache"
+		root.must(200, "PUT", "/api/projects/"+p, map[string]any{"environments": []string{"prod"}})
+		defer func() {
+			s.dbTags, s.dbUpdateSameTag = nil, false
+			root.call("DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+			root.call("DELETE", "/api/projects/"+p, nil)
+		}()
+		var asked []string
+		var askedMu sync.Mutex
+		s.dbTags = func(_ context.Context, image string) ([]string, error) {
+			askedMu.Lock()
+			asked = append(asked, image)
+			askedMu.Unlock()
+			return []string{"7.2-alpine", "7.4-alpine", "7.6-alpine", "7.6", "8.0-alpine", "7.4.2-alpine", "latest"}, nil
+		}
+		db := func(u map[string]any) map[string]any {
+			return map[string]any{"kind": "redis", "memory_mb": 128, "updates": u}
+		}
+		root.must(422, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "sometimes"}))
+		root.must(422, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply"})) // no window
+		root.must(422, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply", "window": map[string]any{"cron": "0 3 * * 0", "duration": "5m"}}))
+		root.must(200, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "notify"}))
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "updates", "minor") != "notify" || get(d, "db", "version") != "7.4-alpine" {
+			t.Fatalf("db: %v", d)
+		}
+		if v := root.must(200, "GET", "/api/dbs/"+id+"/update", nil); get(v, "mode") != "notify" || get(v, "checked") != nil || fmt.Sprint(get(v, "runs")) != "[]" || get(v, "series") != float64(1) {
+			t.Fatalf("before a check: %v", v)
+		}
+
+		started := time.Now().UTC().Add(-time.Second)
+		s.updatesOnce(ctx, time.Now().UTC())
+		v := root.must(200, "GET", "/api/dbs/"+id+"/update", nil)
+		if get(v, "available") != "7.6-alpine" || get(v, "checked") == nil || get(v, "found") == nil || get(v, "running") != nil {
+			t.Fatalf("after a check: %v", v)
+		}
+		if fmt.Sprint(asked) != "[redis:7.4-alpine]" {
+			t.Fatalf("asked: %v", asked)
+		}
+		s.updatesOnce(ctx, time.Now().UTC()) // checked a moment ago: not again
+		if len(asked) != 1 {
+			t.Fatalf("asked again: %v", asked)
+		}
+		evs := s.updateEvents(started, nil)
+		if len(evs) != 1 || evs[0].Event != "db_update_available" || evs[0].Name != id || !strings.Contains(evs[0].Detail, "7.6-alpine") {
+			t.Fatalf("events: %+v", evs)
+		}
+		root.must(200, "GET", "/api/events?type=db_update_available&project="+p, nil)
+
+		// apply with a window that opens in three hours: nothing starts.
+		later := time.Now().UTC().Add(3 * time.Hour)
+		win := map[string]any{"cron": fmt.Sprintf("0 %d * * *", later.Hour()), "duration": "1h"}
+		root.must(200, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply", "window": win}))
+		s.updatesOnce(ctx, time.Now().UTC())
+		v = root.must(200, "GET", "/api/dbs/"+id+"/update", nil)
+		if get(v, "running") != nil || get(v, "window") != nil || get(v, "next_window") == nil || get(v, "mode") != "apply" {
+			t.Fatalf("outside the window: %v", v)
+		}
+
+		// Now, by hand: a tag of another major or form is refused; the
+		// update runs to the tag the database has (the test hook).
+		waitHealthy(t, root, "dbs", id, 0)
+		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "8.0-alpine"})
+		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.6"})
+		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.9-alpine"}) // no such tag
+		root.must(422, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.4-alpine"}) // not newer
+		s.dbUpdateSameTag = true
+		res := root.must(202, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.4-alpine"})
+		runID := fmt.Sprint(get(res, "running", "id"))
+		if get(res, "running", "status") != "waiting" || get(res, "running", "from") != "7.4-alpine" || get(res, "running", "by") != "root" {
+			t.Fatalf("started: %v", res)
+		}
+		root.must(409, "POST", "/api/dbs/"+id+"/update", map[string]any{"version": "7.4-alpine"})
+		var done map[string]any
+		for deadline := time.Now().Add(4 * time.Minute); done == nil; time.Sleep(2 * time.Second) {
+			s.updatesOnce(ctx, time.Now().UTC())
+			v = root.must(200, "GET", "/api/dbs/"+id+"/update", nil)
+			for _, r := range get(v, "runs").([]any) {
+				if r.(map[string]any)["id"] == runID {
+					done = r.(map[string]any)
+				}
+			}
+			if done == nil && time.Now().After(deadline) {
+				t.Fatalf("not finished: %v", v)
+			}
+		}
+		if done["status"] != "succeeded" || done["to"] != "7.4-alpine" || done["reverted"] != nil {
+			t.Fatalf("update: %v", done)
+		}
+		if d := root.must(200, "GET", "/api/dbs/"+id, nil); get(d, "db", "version") != "7.4-alpine" || get(d, "db", "updating") != nil {
+			t.Fatalf("db after the update: %v", d)
+		}
+		evs = s.updateEvents(started, nil)
+		if !slices.ContainsFunc(evs, func(e event) bool { return e.Event == "db_updated" && e.Name == id }) {
+			t.Fatalf("events: %+v", evs)
+		}
+		root.must(200, "GET", "/api/events?type=db_updated", nil)
+		// A save keeps the setting; deleting the database drops the record.
+		root.must(200, "PUT", "/api/dbs/"+id, db(map[string]any{"minor": "apply", "window": win}))
+		root.must(204, "DELETE", "/api/dbs/"+id+"?purge_data=true", nil)
+		if m, err := s.store.GetDBUpdate(id); err != nil || m.Index != 0 {
+			t.Fatalf("record left: %+v %v", m, err)
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

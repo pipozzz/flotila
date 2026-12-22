@@ -197,6 +197,12 @@ type Database struct {
 	// Refresh: restore another database's latest backup into this one on
 	// a schedule or on demand (app/dbrefresh.go).
 	Refresh *DBRefresh `json:"refresh,omitempty"`
+	// Updates: look for newer tags of the same major and notify or update
+	// in a maintenance window (app/dbupdates.go).
+	Updates *DBUpdates `json:"updates,omitempty"`
+	// Updating: a minor update moving the members in turn (set by the
+	// platform, never by a PUT; app/dbupdates.go).
+	Updating *DBMemberUpdate `json:"updating,omitempty"`
 	// Params: engine configuration parameters from the kind's allow list
 	// (ParamDefs), rendered onto the server's command line after the
 	// platform's own options; changing one restarts the database
@@ -604,6 +610,7 @@ func (d *Database) Defaults() {
 	d.normalizeRedis()
 	d.normalizeMaintenance()
 	d.normalizeRefresh()
+	d.normalizeUpdates()
 	d.normalizeParams()
 	if f := d.Failover; f != nil && f.AfterSeconds == 0 {
 		f.AfterSeconds = 60
@@ -692,6 +699,7 @@ func (d *Database) Validate() error {
 	errs = append(errs, d.validateMongoProfile()...)
 	errs = append(errs, d.validateMaintenance()...)
 	errs = append(errs, d.validateRefresh()...)
+	errs = append(errs, d.validateUpdates()...)
 	errs = append(errs, d.validateParams()...)
 	if f := d.Failover; f != nil {
 		if d.Kind != "postgres" || !d.HA() {

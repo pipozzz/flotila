@@ -1163,6 +1163,28 @@ data, so only the project's admins get them.
   an environment they control), and protected environments are refused
   both on save and at the start of each run, since protecting an
   environment later does not touch its databases' settings.
+- **Database minor updates** (`Database.Updates`, `app/dbupdates.go`,
+  `server/dbupdates.go`): "same major" is a per-kind count of leading tag
+  numbers (postgres, redis, valkey: one; the others: two, because MySQL,
+  MariaDB, MongoDB and ClickHouse ship features in their second number),
+  and only tags of the same shape count (`registry.NewestInSeries`), so
+  `-alpine` never becomes Debian and a release candidate never wins. A
+  floating tag (`17-alpine`) is reported, not rewritten: pinning it would
+  change what the owner chose. The update is an in-place tag change
+  through the database's own job, not a copy like a major upgrade, because
+  minor versions read the same data directory; the backup before it is
+  the safety net, not a second database. Replicas move before the primary
+  through a platform field (`Database.Updating`: the members already on
+  the new tag) that `render/ha.go` reads per group, so the job stays one
+  job and a PUT meanwhile re-renders the same half-way state; the version
+  itself only changes for the primary's step. Each step waits for the
+  deployment of exactly the job version it registered (Nomad's auto-revert
+  makes a newer one), and a failure writes the old tag back into the
+  record, since otherwise the next save would deploy the failed tag again.
+  Checks claim the record with a check-and-set on `checked`, so one replica
+  asks the registry; the window starts an update once per tag (a failed
+  tag waits for a newer one or a person), and the tag lister is a server
+  field so tests never reach a real registry.
 - **Volume data in copies** (preview data mode `volumes`,
   `server/volumedata.go`): the record is queued before the copy is made,
   and putApp creates an app with a waiting record already held

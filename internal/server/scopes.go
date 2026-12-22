@@ -306,6 +306,8 @@ var routeScopes = map[string]string{
 	"GET /api/projects/{project}/stale-secrets":     scopeRead,
 	"GET /api/dbs/{name}/refresh":                   scopeRead,
 	"POST /api/dbs/{name}/refresh":                  scopeDB,
+	"GET /api/dbs/{name}/update":                    scopeRead,
+	"POST /api/dbs/{name}/update":                   scopeDB,
 	"POST /api/apps/{name}/pause":                   scopeDeploy,
 	"POST /api/apps/{name}/release":                 scopeDeploy,
 	"POST /api/apps/{name}/resume":                  scopeDeploy,

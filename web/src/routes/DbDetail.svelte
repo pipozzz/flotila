@@ -16,6 +16,7 @@
   import Dumps from '../components/Dumps.svelte'
   import SwitchApps from '../components/SwitchApps.svelte'
   import DbUpgrade from '../components/DbUpgrade.svelte'
+  import DbUpdates from '../components/DbUpdates.svelte'
   import Replicas from '../components/Replicas.svelte'
   import PendingChanges from '../components/PendingChanges.svelte'
   import FreezeBanner from '../components/FreezeBanner.svelte'
@@ -380,6 +381,9 @@
         </section>
         {#if can.deploy(id) && detail && (!origin || origin.status === 'ready') && (!upgrade || ['ready', 'switched'].includes(upgrade.status))}
           <div class="lg:col-span-2"><SwitchApps {id} name={detail.db.name} peers={detail.peers ?? []} from={origin?.db ?? upgrade?.from ?? ''} done={load} /></div>
+        {/if}
+        {#if detail && !upgrading && (!origin || origin.status === 'ready')}
+          <div class="lg:col-span-2"><DbUpdates {id} onchange={load} /></div>
         {/if}
         {#if can.admin(id) && detail && ['postgres', 'mysql', 'mariadb'].includes(detail.db.kind) && !upgrading && upgrade?.status !== 'failed' && (!origin || origin.status === 'ready')}
           <div class="lg:col-span-2"><DbUpgrade {id} db={detail.db} /></div>

@@ -122,3 +122,26 @@ func TestTagsWithCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestNewestInSeries(t *testing.T) {
+	tags := []string{"16.2", "16.4", "16.6", "16.6-alpine", "16.8-alpine", "17.2", "16", "16-alpine", "16.10rc1", "8.4.3", "8.4.5", "8.4.12", "8.5.0", "8.4.6-oracle", "latest"}
+	for _, c := range []struct {
+		cur  string
+		keep int
+		want string
+	}{
+		{"16.4", 1, "16.6"},
+		{"16.6", 1, ""},
+		{"16.6-alpine", 1, "16.8-alpine"},
+		{"16", 1, ""},        // floating
+		{"16-alpine", 1, ""}, // floating
+		{"8.4.3", 2, "8.4.12"},
+		{"8.4.3", 1, "8.5.0"},
+		{"8.4", 2, ""}, // floating
+		{"latest", 1, ""},
+	} {
+		if got := NewestInSeries(c.cur, tags, c.keep); got != c.want {
+			t.Errorf("NewestInSeries(%q, %d) = %q, want %q", c.cur, c.keep, got, c.want)
+		}
+	}
+}

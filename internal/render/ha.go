@@ -49,6 +49,12 @@ func haSlot(group string) string { return "flotila_" + strings.ReplaceAll(group,
 func haMember(d *app.Database, i int) *api.TaskGroup {
 	group := app.MemberGroup(i)
 	tg := dbGroup(d, group, d.MemberVolume(i))
+	// A minor update moves the replicas before the primary.
+	for _, t := range tg.Tasks {
+		if t.Name == d.Kind {
+			t.SetConfig("image", d.MemberImage(i))
+		}
+	}
 	// A new replica copies the whole database before its checks pass.
 	tg.Update.HealthyDeadline = ptr(2 * time.Hour)
 	tg.Update.ProgressDeadline = ptr(3 * time.Hour)

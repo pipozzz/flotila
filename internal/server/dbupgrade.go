@@ -98,6 +98,10 @@ func (s *Server) upgradeDB(w http.ResponseWriter, r *http.Request) {
 		f := *src.Failover
 		d.Failover = &f
 	}
+	if src.Updates != nil {
+		u := *src.Updates
+		d.Updates = &u
+	}
 	d.Defaults()
 	if err := d.Validate(); err != nil {
 		httpErr(w, 422, err)

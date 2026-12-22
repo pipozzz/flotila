@@ -307,6 +307,10 @@ export const api = {
   // Refresh from another database (refresh): setting, runs, start one now (admin).
   dbRefresh: (id) => req('GET', `/api/dbs/${enc(id)}/refresh`),
   runDbRefresh: (id) => req('POST', `/api/dbs/${enc(id)}/refresh`, {}),
+  // Minor version updates (updates): newest tag of the series (check: look
+  // in the registry now), runs; start one now (deployer).
+  dbUpdate: (id, check) => req('GET', `/api/dbs/${enc(id)}/update${check ? '?check=true' : ''}`),
+  runDbUpdate: (id, version) => req('POST', `/api/dbs/${enc(id)}/update`, version ? { version } : {}),
   // Dumps: a logical dump of the live database or a backup, downloaded
   // through a short-lived link (url without signing in).
   dumps: (id) => req('GET', `/api/dbs/${enc(id)}/dumps`),
