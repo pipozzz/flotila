@@ -4055,9 +4055,13 @@ save or deploy.
   job spec). Our own `redpanda.yaml` (copied over the image's, which
   starts the HTTP Proxy and Schema Registry without authentication and
   binds the Admin API to 0.0.0.0) puts the Admin API and RPC on loopback.
-  `developer_mode` stays on only to skip the start-up hardware checks
-  (2 GB per core, XFS) a shared node fails; `--mode dev-container` (no
-  fsync, write caching) is not used. The data volume is created owned by
+  `developer_mode` stays on to skip the start-up hardware checks
+  (2 GB per core, XFS) a shared node fails. rpk turns `developer_mode`
+  into `--mode dev-container`, which bundles `--unsafe-bypass-fsync`:
+  the start command passes `--unsafe-bypass-fsync=false` (rpk keeps a
+  flag given on the command line), and the mode's cluster properties in
+  `redpanda.yaml` are ignored because `.bootstrap.yaml` exists (which
+  also sets `write_caching_default: "false"`). The data volume is created owned by
   uid 101 (`app.VolumeUID`): the image does not start as root. No backups
   at first (`NoBackup`).
 - Data on a Nomad **dynamic host volume** `<name>-data` (plugin `mkdir`),

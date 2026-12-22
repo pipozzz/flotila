@@ -379,10 +379,10 @@ What flotila sets up:
   default); producers are refused when less than 1 GiB of the volume's
   disk is free.
 - The broker runs on one core (`--smp 1`) and takes 80 % of `memory_mb`
-  for itself (at least 512 MB; the default is 1024). It does not run in
-  `dev-container` mode: data is written with fsync like in production.
-  Only the start-up hardware checks (memory per core, XFS) are skipped,
-  which a shared node would fail.
+  for itself (at least 512 MB; the default is 1024). Data is written with
+  fsync like in production (`--unsafe-bypass-fsync=false`, no write
+  caching); only the start-up hardware checks (memory per core, XFS) are
+  skipped, which a shared node would fail.
 - The Admin API listens only inside the container (`127.0.0.1:9644`) and
   asks for the same credentials; the internal RPC listens on `127.0.0.1`.
   The HTTP Proxy (Pandaproxy) and the Schema Registry are off.

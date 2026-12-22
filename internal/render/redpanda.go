@@ -12,10 +12,13 @@ import (
 // internal RPC and the Admin API on the loopback address only, so neither
 // is reachable from outside the task, and no HTTP Proxy or Schema Registry
 // (the image's default file starts both without authentication).
-// developer_mode only skips the start-up hardware checks (memory per core,
-// XFS) that a shared node with a small reservation fails; the durability
-// settings stay those of production (no --mode dev-container: fsync on,
-// no write caching).
+// developer_mode skips the start-up hardware checks (memory per core, XFS)
+// that a shared node with a small reservation fails. rpk redpanda start
+// turns developer_mode into --mode dev-container, which bundles
+// --unsafe-bypass-fsync: redpandaTask passes --unsafe-bypass-fsync=false
+// (rpk keeps a flag given on the command line), and the cluster properties
+// the mode writes into redpanda.yaml are ignored because .bootstrap.yaml
+// exists (redpandaBootstrap turns write caching off explicitly too).
 const redpandaConfig = `redpanda:
   data_directory: %[1]q
   seed_servers: []
@@ -57,6 +60,7 @@ http_authentication: ["BASIC"]
 superusers: [%q]
 auto_create_topics_enabled: true
 storage_min_free_bytes: 1073741824
+write_caching_default: "false"
 `
 
 // RedpandaListeners are the Kafka listeners (rpk's --kafka-addr) and what
@@ -83,7 +87,7 @@ func redpandaTask(task *api.Task, d *app.Database, varID string) {
 	task.SetConfig("args", []string{fmt.Sprintf(`set -e
 cp /local/redpanda.yaml /etc/redpanda/redpanda.yaml
 cp /local/bootstrap.yaml /etc/redpanda/.bootstrap.yaml
-exec rpk redpanda start --check=false --kafka-addr %s --advertise-kafka-addr %s --smp 1 --memory %dM --reserve-memory 0M --overprovisioned`, listen, advertise, mem)})
+exec rpk redpanda start --check=false --kafka-addr %s --advertise-kafka-addr %s --smp 1 --memory %dM --reserve-memory 0M --overprovisioned --unsafe-bypass-fsync=false`, listen, advertise, mem)})
 	// Redpanda flushes its logs on SIGTERM; give it the time.
 	task.KillTimeout = ptr(30 * time.Second)
 	task.Templates = []*api.Template{

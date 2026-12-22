@@ -36,6 +36,9 @@ func TestRedpanda(t *testing.T) {
 		"--advertise-kafka-addr internal://${NOMAD_HOST_IP_db}:${NOMAD_HOST_PORT_db},proxy://127.0.0.1:9092,local://127.0.0.1:9094",
 		"--memory 800M", "--smp 1", "--overprovisioned",
 		"cp /local/bootstrap.yaml /etc/redpanda/.bootstrap.yaml",
+		// developer_mode makes rpk apply dev-container mode, which
+		// bundles --unsafe-bypass-fsync unless the flag is given.
+		"--unsafe-bypass-fsync=false",
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("start lacks %q:\n%s", want, args)
@@ -73,7 +76,7 @@ func TestRedpanda(t *testing.T) {
 		strings.Contains(cfg, "pandaproxy") || strings.Contains(cfg, "schema_registry") || strings.Contains(cfg, "0.0.0.0") {
 		t.Fatalf("node config:\n%s", cfg)
 	}
-	for _, want := range []string{"enable_sasl: true", "admin_api_require_auth: true", `superusers: ["app"]`} {
+	for _, want := range []string{"enable_sasl: true", "admin_api_require_auth: true", `superusers: ["app"]`, `write_caching_default: "false"`} {
 		if !strings.Contains(boot, want) {
 			t.Errorf("bootstrap lacks %q:\n%s", want, boot)
 		}
