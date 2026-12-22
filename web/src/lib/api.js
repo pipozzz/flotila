@@ -84,6 +84,13 @@ export const api = {
   me: () => req('GET', '/api/me'),
   // Build, data schema, read-only reason, migrations, backups (admin).
   system: () => req('GET', '/api/system'),
+  // The API's OpenAPI 3.1 description, saved as a file (fetched into a
+  // blob, so a bearer token or the mock works too).
+  downloadOpenAPI: async () => {
+    const href = URL.createObjectURL(await (await req('GET', '/api/openapi.json', undefined, { raw: true })).blob())
+    Object.assign(document.createElement('a'), { href, download: 'flotila-openapi.json' }).click()
+    setTimeout(() => URL.revokeObjectURL(href), 30000)
+  },
   restoreSystem: (backup) => req('POST', '/api/system/restore', { backup }),
   // code: the 2FA code, after a 401 with totp_required.
   login: (username, password, code) => { setToken(''); return req('POST', '/api/login', code ? { username, password, code } : { username, password }) },

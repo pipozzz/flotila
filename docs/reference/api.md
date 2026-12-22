@@ -3,6 +3,8 @@
 Authentication and roles: [Users and sign-in](/guide/sign-in). Any route
 may answer `429` with `Retry-After` when a credential or address goes over
 the [rate limits](/guide/sign-in#rate-limits).
+A machine-readable [OpenAPI](#openapi) description of every route is at
+`GET /api/openapi.json`.
 
 ```
 POST   /api/login                {"username","password","code"} → HttpOnly session cookie (12 h);
@@ -101,6 +103,7 @@ GET|PUT|DELETE /api/sso/providers[/{name}]               (admin); kind oidc, git
                                  carry callback (SAML: the ACS URL), entity_id, scim, scim_url;
                                  see [Sign-in](/guide/sign-in)
 GET    /api/sso/{name}/metadata  the SAML service provider's metadata (no auth)
+GET    /api/sso/{name}/callback  OpenID Connect and GitHub: the provider redirects here after sign-in
 POST   /api/sso/{name}/callback  SAML ACS (the IdP posts SAMLResponse here)
 POST   /api/sso/providers/{name}/scim  turn SCIM on / new token → {"token","url"}, shown once (admin)
 DELETE /api/sso/providers/{name}/scim  turn SCIM off (admin)
@@ -152,7 +155,8 @@ GET    /api/crowdsec/alerts?since=24h  what the scenarios reported (admin)
 GET    /api/components           flotila's own jobs with health, image, instances, nodes,
                                  schedule, what needs them and an available update ("update":
                                  images running → in this release) (admin), see [Components](/guide/components)
-GET    /api/components/{key}     one of them; DELETE stops and purges an optional one → 204
+GET    /api/components/{key}     one of them
+DELETE /api/components/{key}     stops and purges an optional one → 204
 GET    /api/components/{key}/install  the job file's variables (defaults, current values with this
                                  release's images) and "updates" [{variable,from,to}]
 POST   /api/components/{key}/plan     {"variables"} → Nomad's plan: type, changes, failed placements
@@ -267,6 +271,8 @@ GET    /api/tokens/unused        ?days=30: every user's tokens idle that long (f
 ```
 
 ```
+GET    /api/openapi.json         this API's [OpenAPI 3.1 description](#openapi) (viewer);
+                                 ?download=1 as an attachment
 GET    /api/system               build version, data schema (known/stored), read-only reason,
                                  migration history, backups (admin), "memory_oversubscription"
                                  (Nomad honours memory_max_mb; absent: unknown)
@@ -651,7 +657,8 @@ POST   /api/template-registries/{name}/refresh  (admin) 502 {error, registry} wh
                                  see [Template registries](/guide/templates#registries)
 POST   /api/mcp                  MCP for AI agents (JSON-RPC 2.0, streamable HTTP, JSON answers):
                                  initialize, tools/list (by role), tools/call; tools call this
-                                 API with the caller's token; see [AI agents (MCP)](/guide/mcp)
+                                 API with the caller's token; see [AI agents (MCP)](/guide/mcp);
+                                 GET /api/mcp answers 405 (no server-sent stream)
 GET    /api/events               the event log, see [Events and webhooks](/guide/events):
                                  ?after=<seq> (oldest first) | ?before=<seq> (newest first),
                                  &limit=1-500&type=a,b&project=p → {"events","next"[,"latest"]};
@@ -680,8 +687,8 @@ GET    /api/volumes              every volume (largest first, without history), 
                                  "measured","error"}]},"last_run","running","requested","error"
                                  (admin)
 POST   /api/volumes/measure      measure on the next round, within a minute (admin) → 202
-GET    /api/scanning             image scanning settings and the scan job in flight; PUT (admin)
-                                 {"enabled","block_severity","rescan_hours","ignore_unfixed","image"},
+GET    /api/scanning             image scanning settings and the scan job in flight
+PUT    /api/scanning             (admin) {"enabled","block_severity","rescan_hours","ignore_unfixed","image"},
                                  see [Image scanning](/guide/scanning)
 GET    /api/scans                every app's image with its last scan: counts, worst, scanned, error
 GET    /api/apps/{id}/scan       {"image","enabled","queued","result":{counts,vulns,scanned,
@@ -752,7 +759,7 @@ DELETE /api/status-pages/{name}/incidents/{id}
                                  (empty: every viewer of the project)
 GET    /api/status-pages/{name}/feed-token  a private page's feed token (deployer): {"token",
                                  "urls": {"feed.atom","feed.rss","status.json","embed","badge.svg"}};
-                                 POST makes a new one; 409 for a public page
+POST   /api/status-pages/{name}/feed-token  makes a new one (deployer); 409 for a public page
 GET    /api/status-pages/{name}/subscribers     [{"id","kind","email","url","confirmed","created","by"}]
 POST   /api/status-pages/{name}/subscribers     {"email"} (sends a confirmation) | {"webhook": url}
                                  → {"subscriber", "secret"} (the webhook's signing secret, once)
@@ -782,7 +789,8 @@ GET    /api/clouds/{name}/options  locations, server types (prices), images, net
 GET    /api/autoscaling          cluster autoscaling groups (admin), see [Cluster autoscaling](/guide/autoscaling)
 GET/PUT/DELETE /api/autoscaling/{name}  PUT: checked against the cloud project when "cloud"/"hetzner" change (422); DELETE: 409 while it has servers
 POST   /api/autoscaling/{name}/check  ?dry_run=true: check the pool now
-GET    /api/apps/{id}/deployment the job version and its latest deployment (also /api/dbs/{id}/deployment)
+GET    /api/apps/{id}/deployment the job version and its latest deployment
+GET    /api/dbs/{id}/deployment  the same for a database
 GET    /api/apps/{id}/explain  why the latest deployment (?version=N: of that job version)
                                  failed or is stuck: {"version","status","kind":
                                  "placement|image_pull|oom|crash|depends_on|health_check|deadline"
@@ -827,6 +835,9 @@ POST   /api/apps/bulk[?override_freeze=true]  {"ids":[…] (≤ 50),"action": re
                                  app) → {"action","results":[{"id","status" (done|pending
                                  approval|skipped|failed),"code","error","approval"}],"summary"};
                                  see [Bulk actions](/guide/bulk-actions)
+GET|POST /wake/_domain/{path}  for the edge, no auth: the page a sleeping or paused service's
+                                 domain shows; the Host picks the service, a sleeping one wakes
+                                 ([Sleeping apps](/guide/sleeping))
 GET    /_flotila/auth/check|start|callback|logout   sign-in at the edge (no token; the
                                  edge and the browser use them, see
                                  [Edge](/guide/edge#sign-in-with-flotila)): check answers 200 with
@@ -1108,9 +1119,12 @@ PUT    /api/apps/{id}/files?path=/dir[&service=&alloc=&max=]   body: a tar strea
                                  links only; absolute names, "..", entries through a symlink
                                  of the archive: 422 (the copy stops there). A file_copy event
                                  records who, where, the path and the bytes ([flotila cp](/guide/cli#copying-files))
-GET    /api/apps/{id}/files/stat?path=[&service=&alloc=]   {"path","exists","type","size","alloc"}
-                                 (the same under /api/dbs/{id}/files…); apps also take
-                                 &task=<sidecar> (without service: the service it belongs to)
+GET    /api/apps/{id}/files/stat?path=[&service=&alloc=]   {"path","exists","type","size","alloc"};
+                                 apps also take &task=<sidecar> (without service: the service
+                                 it belongs to)
+GET    /api/dbs/{id}/exec        a shell in the database's primary (admin), as for apps
+GET|PUT /api/dbs/{id}/files      file copy from or into the database's primary (admin), as for apps
+GET    /api/dbs/{id}/files/stat  the same probe for a database
 GET    /api/recordings?project=&user=  terminal sessions and file copies of the retention, newest first
                                  (admin): {"recordings":[{id,time,user,project,target,
                                  duration_s,detail}],"retention_days"}; id "" = not recorded
@@ -1262,8 +1276,9 @@ PUT    /api/me/notifications   {"subscriptions","quiet"}: at most 20; via email|
                                  no quiet = none; empty removes them; 422 invalid. Own only:
                                  no admin route for another user's. See [Personal
                                  notifications](/guide/notifications#personal-notifications)
-GET    /ack/{token}            public: the incident with an Acknowledge button; POST
-                                 acknowledges (the link in on-call messages); see
+GET    /ack/{token}            public: the incident with an Acknowledge button (the link in
+                                 on-call messages)
+POST   /ack/{token}            acknowledges it; see
                                  [On-call](/guide/notifications#on-call-and-escalation)
 GET    /api/slos?project=        every service with objectives the caller sees, as in
                                  /api/apps/{id}/slo without history, worst budget first
@@ -1900,3 +1915,26 @@ PUT /api/apps/web
 {"image": "ghcr.io/acme/web:1.4.2", "port": 3000,
  "databases": [{"db": "maindb"}, {"db": "cache", "env": "REDIS_URL"}]}
 ```
+
+## OpenAPI
+
+`GET /api/openapi.json` (any signed-in user, token scope `read`) answers an
+[OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0) document generated from
+the control plane's own route table, so it always matches the running
+version: every route with its method, path parameters, a summary from the
+handler's name, the role it needs (`x-flotila-role`: viewer, deployer or
+admin, in the request's project), the [token scope](/guide/sign-in#token-scopes)
+(`x-flotila-scope`), the approval gate of writes that a protected environment
+or a freeze can hold (`x-flotila-approval-gate`, answers 202 and 423), and the
+routes without sign-in (`security: []`). The main records (`App`, `Database`,
+`Project`, the app and database lists, `GET /api/system`) carry JSON Schemas
+made from the Go types; other bodies are described in the list above.
+Authentication: a bearer API token or the session cookie.
+
+```sh
+curl -H "Authorization: Bearer $FLOTILA_TOKEN" https://flotila.example.com/api/openapi.json > flotila-openapi.json
+```
+
+It works with OpenAPI tooling (client generators, Postman, Swagger UI) and as
+the API's description for AI agents next to the [MCP endpoint](/guide/mcp).
+The UI offers it as a download on the Account page.

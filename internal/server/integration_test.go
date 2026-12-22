@@ -17899,6 +17899,28 @@ CREATE VIEW recent AS SELECT id FROM orders`})
 		busy.must(200, "GET", "/api/me", nil)
 	})
 
+	run("openapi", func(t *testing.T) {
+		(&itClient{t: t, base: hs.URL}).must(401, "GET", "/api/openapi.json", nil)
+		// A viewer's token limited to the read scope may read it.
+		root.must(200, "PUT", "/api/users/itopenapi", map[string]any{"role": "viewer", "password": "openapi-pass-12"})
+		defer root.call("DELETE", "/api/users/itopenapi", nil)
+		tk := root.must(200, "POST", "/api/users/itopenapi/tokens", map[string]any{"name": "spec", "scopes": []string{"read"}})
+		viewer := &itClient{t: t, base: hs.URL, token: fmt.Sprint(get(tk, "token"))}
+		doc := viewer.must(200, "GET", "/api/openapi.json", nil)
+		if get(doc, "openapi") != "3.1.0" || get(doc, "info", "version") == nil {
+			t.Fatalf("top level: %v %v", get(doc, "openapi"), get(doc, "info"))
+		}
+		put := get(doc, "paths", "/api/apps/{name}", "put")
+		if get(put, "x-flotila-role") != "deployer" || get(put, "x-flotila-scope") != "deploy" ||
+			get(put, "requestBody", "content", "application/json", "schema", "$ref") != "#/components/schemas/App" {
+			t.Fatalf("PUT app: %v", put)
+		}
+		if get(doc, "paths", "/api/openapi.json", "get", "x-flotila-role") != "viewer" ||
+			get(doc, "components", "schemas", "App", "properties", "services") == nil {
+			t.Fatal("openapi route or App schema missing")
+		}
+	})
+
 	run("delete", func(t *testing.T) {
 		root.t = t
 		root.must(409, "DELETE", "/api/dbs/"+cache, nil) // still linked

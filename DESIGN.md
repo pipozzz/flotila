@@ -2942,6 +2942,25 @@ new record to keep per user. The palette's quick "Redeploy" is the deploy
 hooks' redeploy (`PATCH {"restarted": …}`), so approvals, freezes and
 policies apply as for any change.
 
+### OpenAPI description
+`GET /api/openapi.json` is generated from the route table itself rather
+than kept as a hand-written file next to it: `server.go` is embedded
+(`//go:embed server.go`) and its `mux.HandleFunc` lines are parsed with
+the same pattern `TestRouteScopes` uses, giving method, path, the role
+`need()` asks for, the approval gate, the handler's name (operationId and
+summary) and a trailing comment (description); the scope comes from
+`routeScopes`. A route cannot be added without appearing in it, and no
+annotation layer over the 500 registrations is needed. Schemas are made
+by reflection over JSON tags (`json:"-"` skipped, embedded structs
+flattened, custom marshalers left open) only for the main records (App,
+Database, Project, the lists, system): the rest of the bodies are built
+from maps in the handlers and would need a type per route, so their
+shape stays in api.md. It describes the API only, no data, but is served
+to signed-in viewers like every other `/api` route (no new open route to
+rate-limit). Built once per process (`sync.OnceValues`), about 270 KB.
+A unit test also requires a line in `docs/reference/api.md` for every
+route, so the hand-written reference cannot fall behind either.
+
 ### App and database notes
 A note is its own variable (`flotila/notes/<id>`), not a field of the app
 or database record: editing a runbook must not count as a change of the

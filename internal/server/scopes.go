@@ -252,6 +252,7 @@ var routeScopes = map[string]string{
 	"GET /api/status-pages/{name}":                      scopeRead,
 	"GET /api/status-pages/{name}/subscribers":          scopeRead,
 	"GET /api/system":                                   scopeRead,
+	"GET /api/openapi.json":                             scopeRead,
 	"GET /api/system/rerender":                          scopeRead,
 	"GET /api/teams":                                    scopeRead,
 	"GET /api/template-registries":                      scopeRead,

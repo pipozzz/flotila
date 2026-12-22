@@ -985,7 +985,14 @@ apps/databases filtered by environment in the provider, a database's
 with a warning when the token may not, `credentials = false` skips it;
 tested against a fake API by calling Read directly;
 `terraform-provider-flotila/internal/provider/data_source_*.go`,
-docs/guide/as-code.md).
+docs/guide/as-code.md);
+OpenAPI description (`GET /api/openapi.json` for viewers: OpenAPI 3.1
+generated from the embedded `server.go`'s `mux.HandleFunc` lines (method,
+path, role, gate, handler, comment) + `routeScopes`, schemas by reflection
+over JSON tags for the main records (`openAPIBodies`), built once; a unit
+test checks every need() route is in it and every route has a line in
+docs/reference/api.md; download on the Account page; `server/openapi.go`,
+`OpenApiDownload.svelte`, docs/reference/api.md#openapi).
 
 What is planned next: the open GitHub issues.
 
