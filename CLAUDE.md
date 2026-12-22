@@ -19,6 +19,8 @@ file is the short version plus the rules of the house.
   in `docs/reference/api.md`; README is only the intro and install),
   DESIGN (if design changed),
   and a row in `test/ha/README.md` results when tested on the HA cluster.
+- Releases add a `CHANGELOG.md` entry (Breaking / action needed first,
+  then features with issue numbers), matching the release notes.
 - Do not touch a Nomad/Consul the owner runs on the default ports (4646,
   8500/8600/8300). Tests use their own ports (below).
 

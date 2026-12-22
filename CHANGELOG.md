@@ -1,0 +1,546 @@
+# Changelog
+
+All notable changes to flotila, newest first. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[semantic versioning](https://semver.org/) with the 0.x rules described in
+[Stability](https://flotila.dev/reference/stability).
+
+Each release lists **Breaking / action needed** first: what changes
+behaviour for existing setups and what to do when upgrading beyond the
+usual steps in [Upgrading](https://flotila.dev/guide/upgrading). The
+[GitHub release notes](https://github.com/pipozzz/flotila/releases) have
+the full text with links to the docs.
+
+## [Unreleased]
+
+## [0.23.0] - 2026-12-22
+
+### Breaking / action needed
+
+- Update the edge on the Components page: its job file changed for client
+  certificates, and `client_auth` is refused until the edge runs the new file.
+- Optional: install continuous profiling on the Components page (or
+  `PROFILING=true` with install.sh).
+
+### Added
+
+- Project dashboards: a grid of metric, check, SLO, log and usage panels per project, also in `flotila.yaml` (#478).
+- Continuous profiling with Pyroscope as an optional component; flame graphs on the app's Profiles tab (#479).
+- DigitalOcean in cluster autoscaling groups (#480).
+- Managed DNS records for app domains at Cloudflare, Route 53, Hetzner or DigitalOcean (#481).
+- License policy from SBOMs, per project or cluster-wide, with violations on the Security page (#482).
+- Client certificate authentication at the edge per web service (`client_auth`) (#483).
+- Redpanda as a Kafka-compatible service kind with SASL users, links and topic insights (#484).
+- Notification message templates per channel and event kind (#485).
+- Audit log streaming to syslog (TLS), an S3 bucket or an HTTP endpoint (#486).
+
+### Changed
+
+- The integration test runs in four parallel CI jobs (#488).
+
+## [0.22.0] - 2026-12-22
+
+### Breaking / action needed
+
+- Re-apply the control plane's ACL policy before replacing the image:
+  `nomad acl policy apply flotila-cp deploy/acl/flotila-cp.hcl` (new
+  variable paths for repository checks and key rotation).
+- Reinstall the log collector on the Components page (its job file changed
+  for log exclusions).
+- After a backup key rotation, update `RESTIC_PASSWORD` in
+  `/etc/flotila/backup.env` on the nodes, which `bootstrap.sh --restore` reads.
+
+### Added
+
+- Autoscaling on custom metrics and on the queue depth of a linked redis, valkey or rabbitmq (#469).
+- Release pipelines that promote an image from stage to stage after a soak time; `flotila pipeline` (#470).
+- Encrypted env values in `flotila.yaml` with `flotila seal` and a project's seal key (#471).
+- SSO group mapping from OpenID Connect and SAML to teams and project roles (#472).
+- Scheduled `restic check` of the backup repositories and rotation of the repository password (#473).
+- GitOps plan comments on pull requests that change the followed `flotila.yaml` (#474).
+- Log exclusion filters (`log_exclusions`) that drop or sample lines in the log collector (#475).
+- Idle app report with savings and an `app_idle` notification (#476).
+- One-click templates: Paperless-ngx, NocoDB, Baserow, Docmost, Immich and Actual Budget (#477).
+
+## [0.21.0] - 2026-12-22
+
+### Breaking / action needed
+
+- None. To allow kill timeouts above 30 s on existing nodes, add
+  `max_kill_timeout = "30m"` to the Nomad client config (new nodes made by
+  `bootstrap.sh` get it).
+
+### Added
+
+- Graceful shutdown per service: stop timeout, signal and a delay out of the edge (`shutdown`) (#461).
+- Database health alerts `db_connections`, `db_long_transaction` and `db_replication_lag` with a Health card (#462).
+- Import an external postgres, mysql, mariadb, mongodb, redis or valkey database from a URL; `flotila db import` (#463).
+- Optimistic concurrency (`ETag`/`If-Match`, 412 on a conflict) and `Idempotency-Key` on creating POSTs (#464).
+- Node meta on the Cluster page; `flotila nodes meta` (#465).
+- On-call calendars: iCalendar export of schedules and a personal feed of own shifts (#466).
+- Matrix and Opsgenie notification channels (#467).
+- Deploy markers on metric charts (#468).
+
+### Changed
+
+- CI: self-contained late integration steps can run in the first half (#460).
+
+## [0.20.0] - 2026-12-22
+
+### Breaking / action needed
+
+- A deleted app or database now goes to the project's trash, and its name
+  cannot be reused until the entry is restored or purged. Use
+  `?purge=true` (project admin), the trash's purge or `trash_days: 0` for
+  the old immediate delete.
+
+### Added
+
+- Trash for deleted apps and databases, kept for `trash_days` (default 7); `flotila trash` (#442).
+- OpenAPI 3.1 description at `GET /api/openapi.json` (#443).
+- Import from Heroku (Procfile + app.json) and Render (render.yaml) (#444).
+- GPUs (`gpu`) and ephemeral disk (`disk_mb`) per service, counted by quotas and pricing (#445).
+- Database minor version updates (`updates.minor`) in a maintenance window (#446).
+- Per-service environment variables, write-only like app env (#447).
+- Terraform data sources `flotila_project`, `flotila_environment`, `flotila_app`, `flotila_apps` and `flotila_database` (#448).
+- Environment schedules: pause and resume an environment's apps on cron entries (#449).
+- Cron job run history with `cron_slow` and `cron_missed` alerts (#450).
+
+### Fixed
+
+- Listing an app's cron jobs asks Nomad for their meta, so removing an app removes all its cron jobs again.
+
+## [0.19.0] - 2026-12-22
+
+### Breaking / action needed
+
+- None. To use UDP services on existing edge nodes, re-run `bootstrap.sh`
+  there to open the UDP range in their firewall.
+
+### Added
+
+- API token scopes for tokens and CI trust rules (#424).
+- App and database notes in Markdown with history (#425).
+- Multi-platform builds (`source.platforms`) (#426).
+- Scheduled database refresh from another database's latest backup (#427).
+- UDP services at the edge (`udp_port`) (#428).
+- Qdrant as a vector database kind (#429).
+- Bulk actions on up to 50 apps; `flotila apps bulk` (#430).
+- API rate limits per credential and per address, 429 + `Retry-After` (#431).
+- Stale secret reminders (`secrets.max_age_days`) (#432).
+
+## [0.18.0] - 2026-12-22
+
+### Breaking / action needed
+
+- None.
+
+### Added
+
+- Scheduled deploys; `flotila deploy -at` (#406).
+- Registry webhooks (Docker Hub, GHCR, Harbor, Quay, generic) for deploy hooks (#407).
+- Request body limit and proxy timeouts per web service (`limits`) (#408).
+- Database configuration parameters (`params`) from typed allow lists (#409).
+- Saved log searches, private or per project, and `log_match` rules from them (#410).
+- Pause and resume an app; `flotila apps pause|resume` (#411).
+- One-click templates: Grafana, Vaultwarden, Nextcloud, Mattermost, PocketBase and Forgejo (#412).
+- Cluster-wide two-factor policy (#413).
+- Apps that deploy another app's builds (`source.from_app`) (#414).
+
+## [0.17.0] - 2026-12-21
+
+### Breaking / action needed
+
+- If you installed the edge from Components, install it again there before
+  using redirects or rewrites (its job file changed, its image did not).
+- After the upgrade every backup, drill and WAL job is re-registered once,
+  so each WAL stream restarts once.
+- Environment names starting with `br-` are reserved for branch previews;
+  existing ones keep working.
+
+### Added
+
+- Re-rendered platform jobs (backup, drill, WAL) after a control-plane upgrade (#388).
+- Database users made by hand; `flotila db users`, Terraform `flotila_database_user` (#390).
+- Path redirects and rewrites at the edge (#391).
+- `flotila top` and a Live usage card (#392).
+- Branch previews (`previews.branches`) (#393).
+- Scheduled node maintenance (#394).
+- Restore single tables from a backup (#395).
+- Multi-step HTTP uptime checks (#396).
+
+### Fixed
+
+- Copying an environment whose app used domain-only settings no longer fails; the copy lists what it left out (#389).
+
+## [0.16.0] - 2026-12-21
+
+### Breaking / action needed
+
+- Backup jobs keep pinned snapshots once this version renders them again:
+  save a database (or its backup settings) once before relying on a pin
+  made right after the upgrade.
+- Optional: set `FLOTILA_TRUSTED_PROXIES` in `nomad/jobs/flotila` only if a
+  proxy outside private ranges sits in front of the control plane and you
+  use token IP allowlists.
+
+### Added
+
+- Build watch paths (`source.watch_paths`) for monorepos (#370).
+- Build arguments and build secrets (#371).
+- DNS uptime checks and JSON assertions (#372).
+- Notification channels: Mattermost, Google Chat, Gotify and Pushover (#373).
+- Postgres extensions per database (`pg_extensions`) (#374).
+- Token IP allowlists and a session policy (#375).
+- Clone an app into another environment or project; `flotila apps clone` (#376).
+- Sidecar and init tasks per service (#377).
+- Pinned backups that retention keeps (#378).
+
+## [0.15.0] - 2026-12-21
+
+### Breaking / action needed
+
+- HTTPS uptime checks now fail on an invalid certificate; set `ignore_tls`
+  on checks of sites with self-signed certificates.
+- If you installed the edge from Components, install it again there before
+  using CORS, uploaded certificates or `ignore_tls` at edge locations.
+- `memory_max_mb` needs Nomad's memory oversubscription:
+  `nomad operator scheduler set-config -memory-oversubscription=true`.
+
+### Added
+
+- CORS per service at the edge (#352).
+- Own TLS certificates per domain (#353).
+- EXPLAIN in the SQL console; `flotila db query` (#354).
+- Valkey as a database kind (#355).
+- Global search and command palette (Ctrl/⌘K) (#356).
+- TLS certificate checks and expiry in uptime checks (#357).
+- `flotila cp` and the terminal's Files dialog (#358).
+- Required approvals in protected environments (#359).
+- Memory above the reservation (`memory_max_mb`) (#360).
+
+## [0.14.0] - 2026-12-21
+
+### Breaking / action needed
+
+- The ACL policy changed. If you upgrade other than with `bootstrap.sh`,
+  Cluster → Upgrades or `deploy/install.sh`, apply it yourself:
+  `nomad acl policy apply -namespace default -job flotila flotila-cp deploy/acl/flotila-cp.hcl`.
+- Install again from Components, if installed there: the edge (before any
+  service gets a `path`), the build registry (zot keeps every tag; the old
+  `keep_tags`/`keep_pulled_days` settings are no longer used) and the
+  autoscaler and metrics.
+- Two apps can no longer be saved with the same domain unless they use
+  distinct paths; existing routes keep working.
+- A new database can no longer be named like its server's own databases
+  (`postgres`, `mysql`, `sys`, `admin`, `config`, `local`, …).
+
+### Added
+
+- Several services on one domain by path (`path`, `strip_prefix`) (#336).
+- Response headers per service at the edge (#335).
+- RabbitMQ as a service kind (#342).
+- Database schema browser (#338).
+- Redis key browser (#337).
+- Import a `.env` file; `flotila env import` (#339).
+- Build image retention (`source.keep_images`) (#340).
+- Control plane metrics at `GET /metrics` (#341).
+
+### Fixed
+
+- Database names that are a server's own schema are refused (#332).
+
+## [0.13.0] - 2026-12-21
+
+### Breaking / action needed
+
+- Install the edge component again from Components for private status
+  pages on their own domains.
+- MariaDB statement statistics and unused indexes need Query insights
+  (`"insights": true`), which restarts the database.
+- Resolved incidents are kept for 90 days (with a postmortem: until it is deleted).
+
+### Added
+
+- Private status pages (password or project sign-in) (#314).
+- Config files per service (`files`) (#315).
+- API token expiry and unused token report (#316).
+- Health check types: HTTP, gRPC, TCP and command (#317).
+- Postgres maintenance: bloat, vacuum and scheduled `VACUUM (ANALYZE)` (#318).
+- MySQL and MariaDB insights (#319).
+- MongoDB insights (#320).
+- Incident timelines and postmortems (#321).
+- User invitations; `flotila invites` (#322).
+
+## [0.12.0] - 2026-12-20
+
+### Breaking / action needed
+
+- Install the Autoscaler and metrics component again from Components to
+  scrape custom app metrics.
+- Deploys made before this release have no `by`, so "only my deploys"
+  does not match them.
+
+### Added
+
+- Volume size quotas (`volume_gb`) (#295).
+- Redis insights (#296).
+- Custom app metrics and `metric` alert rules (#297).
+- Inbound alerts from Alertmanager, Grafana and generic webhooks (#298).
+- Sign-in history and new-device alerts (#299).
+- One-click templates: Metabase, Gitea, listmonk, Outline and Directus (#300).
+- Shell completion and `flotila open` (#301).
+- Status page feeds, `status.json`, an embeddable widget and a badge (#302).
+- Personal notification preferences with quiet hours (#303).
+
+## [0.11.0] - 2026-12-20
+
+### Breaking / action needed
+
+- Install the edge job again from Components for uptime checks from the
+  edge nodes.
+- Volume sizes need Docker's `volumes.enabled` on the clients.
+- Masked dumps need the database's memory once more while they run.
+- Deployers on databases with masking rules now get only masked dumps.
+
+### Added
+
+- Compare and promote environments; `flotila env diff`, `flotila promote` (#278).
+- Masked dumps (#269).
+- Start order (`depends_on`) (#279).
+- Volume sizes, the `volume_high` alert and real sizes in costs (#280).
+- Status badges (#281).
+- Monthly cost reports (#282).
+- Save an app as a template (#283).
+- Status page branding (#284).
+- Uptime checks from the edge nodes (`locations`, `down_when`) (#285).
+
+## [0.10.0] - 2026-12-20
+
+### Breaking / action needed
+
+- The edge job file changed (`ACCESS_LOG` for traffic analytics); apply
+  the update Components offers.
+- Traffic analytics needs central logs and the access log on, which adds a
+  line per request to central logs.
+- Status page subscriptions by email need an email channel on the page.
+- Before rolling back to v0.9.0, revoke temporary credentials and finish
+  or remove copies whose volumes are being filled.
+
+### Added
+
+- Deploy failure explanations (#255).
+- Traffic analytics from the edge's access log (#256).
+- Status page subscribers and scheduled maintenance (#257).
+- Deploy hooks; `flotila hooks`, Terraform `flotila_deploy_hook` (#258).
+- Temporary database credentials; `flotila db connect` (#259).
+- Data masking for database copies (#260).
+- Platform health checks and `flotila doctor` (#261).
+- Project digests (#262).
+- Volume data in previews and environment copies (#263).
+
+## [0.9.0] - 2026-12-20
+
+### Breaking / action needed
+
+- Acknowledge links of on-call pages need flotila's public address, set
+  under On-call → Acknowledge links.
+- Log rules need the central logs component; the build cache needs a
+  build registry.
+
+### Added
+
+- On-call schedules and escalation policies (#241).
+- Log-based alert rules (`log_match`) (#238).
+- Heartbeat checks (#237).
+- Deploy history with diffs (#242).
+- SQL console (#239).
+- S3 storage browser (#240).
+- Database dumps; `flotila db dump` (#243).
+- Backups of service volumes (`backup.kind: volumes`) (#236).
+- Build cache in the registry (#244).
+
+## [0.8.0] - 2026-12-20
+
+### Breaking / action needed
+
+- Upgrade the edge (done by the upgrade) before turning on sign-in with
+  flotila for a service: an older edge serves the site without sign-in.
+- Terminal recording needs central logs; a project that requires
+  recording refuses terminals without it.
+
+### Added
+
+- GitOps: a project follows a `flotila.yaml` in a repository; `flotila gitops`, Terraform `flotila_gitops` (#215).
+- Sign-in with flotila at the edge (#216).
+- Database users per app (#217).
+- Ephemeral environments with a TTL (#218).
+- DORA metrics (#219).
+- Cost budgets with alerts (#220).
+- Terminal session recording (#221).
+- Service map (#222).
+- PostGIS and TimescaleDB for postgres (#223).
+- Custom domains with ownership verification (#224).
+
+## [0.7.0] - 2026-12-19
+
+### Breaking / action needed
+
+- The WAF needs edge image `2.11-5`: update the edge on the Components page
+  before turning the WAF on.
+- The control plane refreshes Sigstore's trust root from
+  `tuf-repo-cdn.sigstore.dev`; set `FLOTILA_SIGSTORE_TUF` to a mirror or
+  `off` without internet access.
+
+### Added
+
+- Deploy verification with automatic rollback (#189).
+- Guardrail policies (#190).
+- Preview data from a backup or a seed command (#191).
+- `flotila init` (#192).
+- GitHub deployments (#193).
+- Database password rotation (#194).
+- Just-in-time access; `flotila access` (#195).
+- Tamper-evident event log: hash chain, verify and export (#196).
+- Service level objectives with burn alerts (#197).
+- Web application firewall (OWASP CRS through Coraza) (#198).
+- Cost estimates (#199).
+- Keyless image signatures with Sigstore (#181).
+
+## [0.6.0] - 2026-12-19
+
+### Breaking / action needed
+
+- Reinstall the log collector on the Components page for log drains.
+- Keyless CI deploys are off until `FLOTILA_OIDC=true` is set on the
+  control plane.
+
+### Added
+
+- Keyless CI deploys with OIDC ID tokens (#161).
+- Passkeys and active sessions (#162).
+- Deploy freezes (#159); deploy approvals ask for `force` when stale and hold pushed builds (#157).
+- Env history and rollback (#160).
+- `flotila proxy` (#163).
+- Config in the repository (`source.config_path`) (#164).
+- SBOMs and image signatures (#165).
+- Placement: node pools and spread (#166).
+- Log drains (#167).
+- Database major version upgrades; `flotila db upgrade` (#168).
+- Right-sizing (#169).
+
+## [0.5.0] - 2026-12-18
+
+### Breaking / action needed
+
+- The ACL policy and the edge job and image (`2.11-4`) changed: upgrade
+  with `bootstrap.sh`, Cluster → Upgrades or `deploy/install.sh`.
+- Clusters run on, and CI tests, Nomad 2.1.1 and Consul 2.1.1.
+
+### Added
+
+- Deploy approvals for protected environments (#148).
+- Scheduled scaling (#146).
+- Rate limiting at the edge (#147).
+- Static sites (`source.static`) (#136).
+- Postgres query insights (#134).
+- Weekly and monthly backup retention and a second backup repository (#135).
+- Notification channels: Microsoft Teams, email over SMTP, ntfy and PagerDuty (#145).
+
+## [0.4.0] - 2026-12-18
+
+### Breaking / action needed
+
+- Swapping only the control-plane image is not enough: run the release's
+  `bootstrap.sh` or `deploy/install.sh`. The ACL policy, the edge job and
+  image (`2.11-3`), the autoscaler and registry jobs changed; a node agent
+  (`flotila-agent`) and central logs jobs are added (`CENTRAL_LOGS=false`
+  leaves the logs out).
+- Tracing is off by default (`TRACING=true` or Components).
+
+### Added
+
+- Databases and services: MariaDB, MongoDB, libSQL, pgvector, ClickHouse, S3 storage (Garage), Meilisearch and NATS (#65, #123).
+- Postgres replicas with promote and resync (#64), automatic failover (#131), PgBouncer (#130); MySQL/MariaDB read replicas (#132).
+- Postgres point-in-time recovery and restore drills.
+- Canary and blue-green deploys (#66).
+- Start timeout per service (#142).
+- Sleeping idle apps (#133).
+- Release command (#141), one-off runs and the developer CLI.
+- Railpack builds, deploys from a local directory, GitHub App, GitLab and Gitea/Forgejo connections.
+- Env groups and references; external secrets from Vault, 1Password Connect and Infisical (#73).
+- Central logs, tracing (#69), metrics history, alert rules, uptime checks and status pages, event log with signed webhooks.
+- Edge: CrowdSec, maintenance mode and error pages, edge DNS, the Edge page.
+- Roles per project, teams, limited API tokens, project quotas, SAML and SCIM (#72).
+- Components and Cluster pages, rolling upgrades through a node agent, image scanning with Trivy.
+- Template registries (#125) and an MCP endpoint for AI agents.
+
+## [0.3.0] - 2026-12-11
+
+### Breaking / action needed
+
+- Swapping only the control-plane image is not enough: the ACL policy, the
+  edge job and image (`2.11-2`), the edge nodes' firewall (10000-10999) and
+  a new `flotila-autoscaler` job changed.
+- Each app gets a new job version at its next deploy (registry credentials
+  are rendered); running apps are not restarted by the upgrade.
+
+### Added
+
+- Cluster autoscaling on Hetzner Cloud.
+- App autoscaling with the Nomad Autoscaler.
+- Edge access rules: redirects, IP allowlists, basic auth, client IP behind a CDN.
+- TCP services at the edge (`tcp_port`).
+- Alerts: node down, service down, crash loop, high memory, full disk.
+- Disaster recovery: `bootstrap.sh --restore`.
+- Private registry credentials per host.
+
+## [0.2.0] - 2026-12-10
+
+### Breaking / action needed
+
+- None.
+
+### Added
+
+- Cron jobs per app.
+- `bootstrap.sh`: mTLS, host firewall, pinned versions, backups, ACME staging; Consul ACLs deny by default.
+- The edge image is versioned on its own; releases no longer compile Caddy.
+
+## [0.1.0] - 2026-12-10
+
+First release: sign-in (2FA, SSO), import from docker-compose, install
+from a bare server, and the documentation site.
+
+## Terraform provider
+
+The Terraform provider is released separately on `terraform-provider/v*`
+tags to the [Terraform Registry](https://registry.terraform.io/providers/pipozzz/flotila)
+through the mirror repository
+[pipozzz/terraform-provider-flotila](https://github.com/pipozzz/terraform-provider-flotila);
+its changes ship with the flotila release that adds them above.
+
+[Unreleased]: https://github.com/pipozzz/flotila/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/pipozzz/flotila/releases/tag/v0.23.0
+[0.22.0]: https://github.com/pipozzz/flotila/releases/tag/v0.22.0
+[0.21.0]: https://github.com/pipozzz/flotila/releases/tag/v0.21.0
+[0.20.0]: https://github.com/pipozzz/flotila/releases/tag/v0.20.0
+[0.19.0]: https://github.com/pipozzz/flotila/releases/tag/v0.19.0
+[0.18.0]: https://github.com/pipozzz/flotila/releases/tag/v0.18.0
+[0.17.0]: https://github.com/pipozzz/flotila/releases/tag/v0.17.0
+[0.16.0]: https://github.com/pipozzz/flotila/releases/tag/v0.16.0
+[0.15.0]: https://github.com/pipozzz/flotila/releases/tag/v0.15.0
+[0.14.0]: https://github.com/pipozzz/flotila/releases/tag/v0.14.0
+[0.13.0]: https://github.com/pipozzz/flotila/releases/tag/v0.13.0
+[0.12.0]: https://github.com/pipozzz/flotila/releases/tag/v0.12.0
+[0.11.0]: https://github.com/pipozzz/flotila/releases/tag/v0.11.0
+[0.10.0]: https://github.com/pipozzz/flotila/releases/tag/v0.10.0
+[0.9.0]: https://github.com/pipozzz/flotila/releases/tag/v0.9.0
+[0.8.0]: https://github.com/pipozzz/flotila/releases/tag/v0.8.0
+[0.7.0]: https://github.com/pipozzz/flotila/releases/tag/v0.7.0
+[0.6.0]: https://github.com/pipozzz/flotila/releases/tag/v0.6.0
+[0.5.0]: https://github.com/pipozzz/flotila/releases/tag/v0.5.0
+[0.4.0]: https://github.com/pipozzz/flotila/releases/tag/v0.4.0
+[0.3.0]: https://github.com/pipozzz/flotila/releases/tag/v0.3.0
+[0.2.0]: https://github.com/pipozzz/flotila/releases/tag/v0.2.0
+[0.1.0]: https://github.com/pipozzz/flotila/releases/tag/v0.1.0
